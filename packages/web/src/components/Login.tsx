@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
@@ -92,6 +92,11 @@ const CodeInput = ({
         autoComplete="one-time-code"
         autoCapitalize="characters"
         spellCheck={false}
+        // Password managers offer to fill or save here; each has its own opt-out.
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
+        data-form-type="other"
         disabled={busy || verdict === "ok"}
         autoFocus
       />
@@ -111,7 +116,7 @@ const spring = { type: "spring", stiffness: 420, damping: 36, mass: 0.8 } as con
 const rise = { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 } };
 const field = "h-11 text-base md:text-base";
 // Checking feels like something happened even when the daemon answers instantly.
-const CHECK_MS = 2000;
+const CHECK_MS = 1000;
 
 export const Login = ({ onDone }: { onDone: () => void }) => {
   const [status, setStatus] = useState<Status>();
@@ -124,6 +129,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const [dir, setDir] = useState(1);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   // Rows stagger on first paint only; a step change just slides.
   const [entered, setEntered] = useState(false);
   const row = (i: number) => (entered ? spring : { ...spring, delay: 0.3 + i * 0.07 });
@@ -165,11 +171,20 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     // `check` is stable enough: it only closes over setters.
   }, [claim, step, verdict, code]);
 
-  if (!status) return null;
-  if (status.user && !status.claimable) {
-    onDone();
-    return null;
-  }
+  // Signed in and nothing to claim: this page has no job.
+  const done = status !== undefined && status.user !== null && !status.claimable;
+  useEffect(() => {
+    if (done) onDone();
+  }, [done]);
+
+  if (!status || done)
+    return error ? (
+      <main className="grid min-h-dvh place-items-center p-6">
+        <p role="alert" className="text-center text-sm text-balance text-destructive">
+          {error}
+        </p>
+      </main>
+    ) : null;
 
   const back = () => {
     setDir(-1);
@@ -195,7 +210,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const heading = claim ? (step === "code" ? "Claim this Skoop" : "Create the owner account") : "Welcome back";
   const lede = claim
     ? step === "code"
-      ? "This is a fresh Skoop install. Enter the setup code from the logs to claim the admin account."
+      ? "This is a fresh Skoop install. Enter the setup code to become its owner."
       : "The owner manages downloads, settings and everyone else’s access."
     : "Sign in to your library.";
 
@@ -217,9 +232,45 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         )}
         {verdict === "typing" && error && <span className="text-destructive">{error}</span>}
       </m.div>
-      <m.p variants={rise} transition={row(2)} className="text-center text-xs text-muted-foreground">
-        Run <code className="font-mono">skoop service logs</code>
-      </m.p>
+      <m.div variants={rise} transition={row(2)} className="space-y-2 text-center text-xs text-muted-foreground">
+        <p>
+          Get the code with <code className="font-mono">skoop claim</code> on the server.{" "}
+          <button
+            type="button"
+            aria-expanded={more}
+            onClick={() => setMore((v) => !v)}
+            className="inline-flex items-center gap-0.5 text-foreground/80 underline-offset-4 hover:underline"
+          >
+            Where else?
+            <ChevronDown className={cn("size-3 transition-transform", more && "rotate-180")} />
+          </button>
+        </p>
+        <AnimatePresence initial={false}>
+          {more && (
+            <m.dl
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={spring}
+              className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 overflow-hidden text-left"
+            >
+              <dt>Docker</dt>
+              <dd>
+                <code className="font-mono">docker exec -it skoop skoop claim</code>
+              </dd>
+              <dt>Logs</dt>
+              <dd>
+                <code className="font-mono">skoop service logs</code> or{" "}
+                <code className="font-mono">docker logs skoop</code>
+              </dd>
+              <dt>Link</dt>
+              <dd>
+                The logged <code className="font-mono">/claim?token=…</code> URL fills the code in for you.
+              </dd>
+            </m.dl>
+          )}
+        </AnimatePresence>
+      </m.div>
     </>
   );
   const accountStep = (

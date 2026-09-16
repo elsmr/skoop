@@ -98,13 +98,15 @@ export const claim: Command = {
       if (owner) return errAsync(fail("claim", `already claimed: ${owner.name} is the owner`));
       return setupCode().andThen((code) => {
         p.intro("skoop claim");
-        p.log.message(
-          code
-            ? `From a browser: open ${c.bold(claimUrl(ctx.config, code))} and enter ${c.bold(formatSetupCode(code))}`
-            : c.dim("daemon not running; start it to claim from a browser"),
-        );
+        // The browser route needs a running daemon; without one only this terminal can claim.
+        if (code)
+          p.log.message(
+            `From a browser: open ${c.bold(claimUrl(ctx.config, code))} and enter ${c.bold(formatSetupCode(code))}`,
+          );
         if (!isTty()) {
-          p.outro("run in a terminal to create the owner account here");
+          p.outro(
+            code ? "or run this in a terminal to create the owner here" : "run this in a terminal to create the owner",
+          );
           return okAsync(EXIT.ok);
         }
         const given = ctx.positionals[0];
