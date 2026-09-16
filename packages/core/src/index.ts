@@ -7,7 +7,17 @@ export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { subtitleProviders } from "./adapters/subtitles";
-export { SCHEMA_URL, hookUrl, loadConfig, parseConfig, parseToml, paths, type Config } from "./config";
+export {
+  SCHEMA_URL,
+  hookUrl,
+  lanAddress,
+  loadConfig,
+  parseConfig,
+  parseToml,
+  paths,
+  publicUrl,
+  type Config,
+} from "./config";
 export {
   deleteFollow,
   emit,

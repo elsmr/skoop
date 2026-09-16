@@ -1,8 +1,8 @@
 import { unlink } from "node:fs/promises";
-import { hostname } from "node:os";
 import * as p from "@clack/prompts";
 import {
   attemptAsync,
+  type Config,
   countUsers,
   createUser,
   errAsync,
@@ -13,6 +13,7 @@ import {
   okAsync,
   PASSWORD_MIN,
   paths,
+  publicUrl,
   type RA,
   USER_NAME,
   USER_NAME_MAX,
@@ -21,15 +22,23 @@ import { type Command, type Ctx, EXIT } from "./main";
 import { isTty, password, text } from "./prompt";
 import { c, mark } from "./style";
 
-// The address a browser on the LAN reaches: the listen host, or this
-// machine's name when the daemon binds everywhere.
-const origin = (listen: string) => {
-  const i = listen.lastIndexOf(":");
-  const host = listen.slice(0, i);
-  const reachable = host === "" || host === "0.0.0.0" || host === "[::]" ? hostname() : host;
-  return `http://${reachable}:${listen.slice(i + 1)}`;
-};
-export const claimUrl = (listen: string, code: string) => `${origin(listen)}/claim?token=${code}`;
+export const claimUrl = (config: Config, code: string) => `${publicUrl(config)}/claim?token=${code}`;
+// The daemon's logfmt record for an unowned install; `service logs` keys on it.
+export const CLAIM_MSG = "no owner yet: run `skoop claim`, or open the url and enter the code";
+
+// How to claim, for a terminal: the daemon prints it at start, `service
+// logs` redraws it from the stored line, `claim` and `status` shorten it.
+// `code` is the formatted ABCD-EFGH, `url` the full claim link.
+export const claimBanner = (code: string, url: string) =>
+  [
+    "",
+    `  ${c.yellow("!")} ${c.bold("No owner yet.")} Claim this Skoop:`,
+    `      run   ${c.bold("skoop claim")}`,
+    `      or    open ${url} and enter ${c.bold(code)}`,
+    `            ${c.dim("(any address you reach the app at works: <address>/claim)")}`,
+    "",
+    "",
+  ].join("\n");
 
 // The code the daemon mirrored to disk; undefined when it is not running or
 // the install already has an owner.
@@ -45,7 +54,7 @@ export const claimHint = (ctx: Ctx): RA<string | undefined> =>
     : setupCode().map((code) =>
         [
           `${mark.warn} no owner yet — run ${c.bold("skoop claim")}`,
-          code && `or open ${claimUrl(ctx.config.daemon.listen, code)} (code ${c.bold(formatSetupCode(code))})`,
+          code && `or open ${claimUrl(ctx.config, code)} (code ${c.bold(formatSetupCode(code))})`,
         ]
           .filter(Boolean)
           .join(" "),
@@ -72,7 +81,7 @@ const create = (ctx: Ctx, name: string, plain: string): RA<number> =>
       ).map(() => user),
     )
     .map((user) => {
-      p.outro(`${mark.ok} ${user.name} owns this Skoop — sign in at ${origin(ctx.config.daemon.listen)}`);
+      p.outro(`${mark.ok} ${user.name} owns this Skoop — sign in at ${publicUrl(ctx.config)}`);
       return EXIT.ok;
     });
 
@@ -91,7 +100,7 @@ export const claim: Command = {
         p.intro("skoop claim");
         p.log.message(
           code
-            ? `From a browser: open ${c.bold(claimUrl(ctx.config.daemon.listen, code))} and enter ${c.bold(formatSetupCode(code))}`
+            ? `From a browser: open ${c.bold(claimUrl(ctx.config, code))} and enter ${c.bold(formatSetupCode(code))}`
             : c.dim("daemon not running; start it to claim from a browser"),
         );
         if (!isTty()) {

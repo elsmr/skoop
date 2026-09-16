@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { RqbitSession, type TorrentStats } from "rqbit-napi";
+import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../../auth";
 import { paths } from "../../config";
@@ -47,101 +47,109 @@ export type Engine = {
 
 type Entry = { id: number; seedRatio: number };
 
+// Loaded here, not at the top: the native binding needs a recent glibc, and
+// every CLI command imports this module whether or not the engine is used.
 export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
-  attemptAsync(
-    SCOPE,
-    RqbitSession.create(cfg.download_dir, {
-      listenPort: cfg.listen_port,
-      fastresume: true,
-      disableDhtPersistence: false,
-      dhtConfigFilename: dhtFile,
-    }),
-  ).map((session) => {
-    const entries = new Map<string, Entry>();
+  attemptAsync(SCOPE, import("rqbit-napi"))
+    .andThen(({ RqbitSession }) =>
+      attemptAsync(
+        SCOPE,
+        RqbitSession.create(cfg.download_dir, {
+          listenPort: cfg.listen_port,
+          fastresume: true,
+          disableDhtPersistence: false,
+          dhtConfigFilename: dhtFile,
+        }),
+      ),
+    )
+    .map((session) => {
+      const entries = new Map<string, Entry>();
 
-    const toTorrent = (key: string, e: Entry, s: TorrentStats, files: string[]): Torrent => {
-      const ratio = s.totalBytes > 0 ? s.uploadedBytes / s.totalBytes : 0;
-      return {
-        clientId: key,
-        name: s.name,
-        hash: key,
-        progress: s.totalBytes > 0 ? s.downloadedBytes / s.totalBytes : 0,
-        rateDown: s.downloadSpeed * MIB,
-        sizeBytes: s.totalBytes,
-        ratio,
-        downloaded: s.finished,
-        seeded: s.finished && ratio >= e.seedRatio,
-        downloadDir: cfg.download_dir,
-        files,
+      const toTorrent = (key: string, e: Entry, s: TorrentStats, files: string[]): Torrent => {
+        const ratio = s.totalBytes > 0 ? s.uploadedBytes / s.totalBytes : 0;
+        return {
+          clientId: key,
+          name: s.name,
+          hash: key,
+          progress: s.totalBytes > 0 ? s.downloadedBytes / s.totalBytes : 0,
+          rateDown: s.downloadSpeed * MIB,
+          sizeBytes: s.totalBytes,
+          ratio,
+          downloaded: s.finished,
+          seeded: s.finished && ratio >= e.seedRatio,
+          downloadDir: cfg.download_dir,
+          files,
+        };
       };
-    };
 
-    const one = (key: string, e: Entry): RA<Torrent | undefined> =>
-      attemptAsync(SCOPE, session.getTorrentStats(e.id)).andThen((s) =>
-        s
-          ? fromSafe(filesUnder(cfg.download_dir, s.name)).map((files) => toTorrent(key, e, s, files))
-          : okAsync(undefined),
-      );
+      const one = (key: string, e: Entry): RA<Torrent | undefined> =>
+        attemptAsync(SCOPE, session.getTorrentStats(e.id)).andThen((s) =>
+          s
+            ? fromSafe(filesUnder(cfg.download_dir, s.name)).map((files) => toTorrent(key, e, s, files))
+            : okAsync(undefined),
+        );
 
-    const list = (): RA<Torrent[]> =>
-      settle([...entries].map(([key, e]) => one(key, e))).map((ts) => ts.filter((t): t is Torrent => t !== undefined));
+      const list = (): RA<Torrent[]> =>
+        settle([...entries].map(([key, e]) => one(key, e))).map((ts) =>
+          ts.filter((t): t is Torrent => t !== undefined),
+        );
 
-    const stop = () => session.stop();
+      const stop = () => session.stop();
 
-    return {
-      // overwrite is rqbit's "may reuse files already on disk", which a
-      // re-add after restart and a hardlinked import both rely on.
-      add: (release, opts) => {
-        const key = keyOf(release);
-        const source = release.magnet ?? release.url;
-        if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
-        if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-        if (entries.has(key)) return okAsync(key);
-        return attemptAsync(
-          SCOPE,
-          session.addTorrent(source, {
-            outputFolder: opts.downloadDir,
-            overwrite: true,
-            initialPeers: peersOf(release.magnet),
-          }),
-        ).map((id) => {
-          entries.set(key, { id, seedRatio: opts.seedRatio });
-          return key;
-        });
-      },
-      list,
-      remove: (key, deleteData) => {
-        const e = entries.get(key);
-        if (!e) return okAsync(undefined);
-        return attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(() => {
-          entries.delete(key);
-        });
-      },
-      test: () =>
-        Promise.resolve(session.getSessionStats()).then(
-          (s) =>
-            `rqbit in-process · ${entries.size} torrents · ↓ ${s.downloadSpeed.toFixed(1)} ↑ ${s.uploadSpeed.toFixed(1)} MiB/s`,
-        ),
-      watch: (onEvent, everyMs = 2_000) => {
-        const seen = new Map<string, { downloaded: boolean; seeded: boolean }>();
-        const state = { primed: false };
-        const tick = () =>
-          void list().map((ts) => {
-            for (const t of ts) {
-              const prev = seen.get(t.clientId);
-              if (state.primed && t.downloaded && !prev?.downloaded) onEvent(t.clientId, "downloaded");
-              if (state.primed && t.seeded && !prev?.seeded) onEvent(t.clientId, "seeded");
-              seen.set(t.clientId, { downloaded: t.downloaded, seeded: t.seeded });
-            }
-            state.primed = true;
+      return {
+        // overwrite is rqbit's "may reuse files already on disk", which a
+        // re-add after restart and a hardlinked import both rely on.
+        add: (release, opts) => {
+          const key = keyOf(release);
+          const source = release.magnet ?? release.url;
+          if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
+          if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
+          if (entries.has(key)) return okAsync(key);
+          return attemptAsync(
+            SCOPE,
+            session.addTorrent(source, {
+              outputFolder: opts.downloadDir,
+              overwrite: true,
+              initialPeers: peersOf(release.magnet),
+            }),
+          ).map((id) => {
+            entries.set(key, { id, seedRatio: opts.seedRatio });
+            return key;
           });
-        const timer = setInterval(tick, everyMs);
-        tick();
-        return () => clearInterval(timer);
-      },
-      stop,
-    };
-  });
+        },
+        list,
+        remove: (key, deleteData) => {
+          const e = entries.get(key);
+          if (!e) return okAsync(undefined);
+          return attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(() => {
+            entries.delete(key);
+          });
+        },
+        test: () =>
+          Promise.resolve(session.getSessionStats()).then(
+            (s) =>
+              `rqbit in-process · ${entries.size} torrents · ↓ ${s.downloadSpeed.toFixed(1)} ↑ ${s.uploadSpeed.toFixed(1)} MiB/s`,
+          ),
+        watch: (onEvent, everyMs = 2_000) => {
+          const seen = new Map<string, { downloaded: boolean; seeded: boolean }>();
+          const state = { primed: false };
+          const tick = () =>
+            void list().map((ts) => {
+              for (const t of ts) {
+                const prev = seen.get(t.clientId);
+                if (state.primed && t.downloaded && !prev?.downloaded) onEvent(t.clientId, "downloaded");
+                if (state.primed && t.seeded && !prev?.seeded) onEvent(t.clientId, "seeded");
+                seen.set(t.clientId, { downloaded: t.downloaded, seeded: t.seeded });
+              }
+              state.primed = true;
+            });
+          const timer = setInterval(tick, everyMs);
+          tick();
+          return () => clearInterval(timer);
+        },
+        stop,
+      };
+    });
 
 // The daemon's half: the engine lives in this process.
 export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({

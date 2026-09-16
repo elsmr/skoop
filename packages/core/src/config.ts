@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
 import { attempt, attemptAsync, err, fail, ok, parse, type R, type RA } from "./result";
@@ -309,6 +309,12 @@ export const ConfigSchema = v.object({
             "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:7788).",
           ),
         ),
+        url: v.optional(
+          doc(
+            v.pipe(v.string(), v.url()),
+            "Where people open the web app, when that is not this machine's LAN address: behind a reverse proxy (https://skoop.example.com) or under a name of your own. Printed in setup hints; the app itself works from any address.",
+          ),
+        ),
         reconcile_min: v.optional(
           doc(
             duration("minutes"),
@@ -364,6 +370,30 @@ export const ConfigSchema = v.object({
 });
 
 export const hookUrl = (c: Config) => c.daemon.hook_url ?? `http://${c.daemon.listen}`;
+
+// The address of this machine a phone on the same network would use. A guess:
+// virtual interfaces (docker, bridges, VPNs) are skipped by name, and the
+// home ranges are preferred in the order they are usually handed out.
+const VIRTUAL = /^(docker|br-|veth|virbr|vmnet|tailscale|wg|tun|utun|zt|lo)/;
+const rank = (ip: string) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : 2);
+export const lanAddress = (): string | undefined =>
+  Object.entries(networkInterfaces())
+    .filter(([name]) => !VIRTUAL.test(name))
+    .flatMap(([, addrs]) => addrs ?? [])
+    .filter((a) => a.family === "IPv4" && !a.internal)
+    .map((a) => a.address)
+    .toSorted((a, b) => rank(a) - rank(b))[0];
+
+// Where to tell a person to open the web app: `daemon.url` when set, else
+// this machine on the listen port, by LAN address when it binds everywhere.
+export const publicUrl = (c: Config) => {
+  if (c.daemon.url) return c.daemon.url.replace(/\/$/, "");
+  const i = c.daemon.listen.lastIndexOf(":");
+  const host = c.daemon.listen.slice(0, i);
+  const port = c.daemon.listen.slice(i + 1);
+  const everywhere = host === "" || host === "0.0.0.0" || host === "[::]";
+  return `http://${everywhere ? (lanAddress() ?? "localhost") : host}:${port}`;
+};
 
 export type Config = v.InferOutput<typeof ConfigSchema>;
 export type ProfileLayer = v.InferOutput<typeof profile>;

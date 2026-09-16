@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { attemptAsync, err, errAsync, fail, fromSafe, hookUrl, ok, okAsync, type R, type RA } from "@skoop/core";
 import type { Health } from "@skoop/api";
-import { claimHint } from "./claim";
+import { CLAIM_MSG, claimBanner, claimHint } from "./claim";
 import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT, usage } from "./main";
 import { local } from "./status";
@@ -18,7 +18,15 @@ const binary = (): R<string> =>
     ? err(fail("service", "run from the compiled binary (dist/skoop), not `bun src/main.ts`"))
     : ok(process.execPath);
 
-type Unit = { file: string; body: string; install: string[][]; uninstall: string[][]; logs: string[] };
+// `running` exits 0 while the service manager has the daemon up.
+type Unit = {
+  file: string;
+  body: string;
+  install: string[][];
+  uninstall: string[][];
+  running: string[];
+  logs: string[];
+};
 
 const systemd = (bin: string, args: string[]): Unit => {
   const file = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user", "skoop.service");
@@ -49,6 +57,7 @@ WantedBy=default.target
       ["systemctl", "--user", "disable", "--now", "skoop.service"],
       ["systemctl", "--user", "daemon-reload"],
     ],
+    running: ["systemctl", "--user", "is-active", "--quiet", "skoop.service"],
     logs: ["journalctl", "--user", "-u", "skoop.service", "-n", "100", "-f"],
   };
 };
@@ -83,6 +92,7 @@ ${env}  <key>RunAtLoad</key><true/>
       ["launchctl", "enable", `${domain}/${LABEL}`],
     ],
     uninstall: [["launchctl", "bootout", `${domain}/${LABEL}`]],
+    running: ["launchctl", "print", `${domain}/${LABEL}`],
     logs: ["tail", "-n", "100", "-f", join(logDir, "daemon.log")],
   };
 };
@@ -220,35 +230,55 @@ const status = (ctx: Ctx): RA<number> =>
     ),
   );
 
-// Where the daemon's output went: the registered unit, or a container named
-// skoop when there is none (the usual Docker setup on the same host).
+// Where the daemon's output goes: the service unit while it is running, else
+// a container named skoop (the usual Docker setup on the same host). A unit
+// file left behind by an earlier install must not win over a live container.
+const exits0 = (cmd: string[]) =>
+  attemptAsync("service", Bun.$`${cmd}`.quiet().nothrow())
+    .map((out) => out.exitCode === 0)
+    .orElse(() => okAsync(false));
 const logSource = (): RA<string[]> => {
   const unit = binary()
     .andThen(unitFor)
-    .asyncAndThen((u) => fromSafe(Bun.file(u.file).exists()).map((exists) => (exists ? u.logs : undefined)));
-  const container = attemptAsync("service", Bun.$`docker container inspect skoop`.quiet().nothrow()).map((out) =>
-    out.exitCode === 0 ? ["docker", "logs", "-n", "100", "-f", "skoop"] : undefined,
+    .asyncAndThen((u) => exits0(u.running).map((up) => (up ? u.logs : undefined)))
+    .orElse(() => okAsync(undefined));
+  const container = exits0(["docker", "container", "inspect", "skoop"]).map((up) =>
+    up ? ["docker", "logs", "-n", "100", "-f", "skoop"] : undefined,
   );
   return unit
-    .orElse(() => okAsync(undefined))
-    .andThen((cmd) => (cmd ? okAsync(cmd) : container.orElse(() => okAsync(undefined))))
+    .andThen((cmd) => (cmd ? okAsync(cmd) : container))
     .andThen((cmd) =>
-      cmd ? okAsync(cmd) : errAsync(fail("service", "no skoop service registered and no `skoop` container found")),
+      cmd ? okAsync(cmd) : errAsync(fail("service", "no running skoop service and no `skoop` container found")),
     );
 };
 
 // The stored lines are logfmt; on a terminal they are rendered the way the
 // daemon itself would have on one. Piped, or not logfmt: passed through.
+// Spawned, not Bun.$: the shell's lines() waits for the process to end, and
+// this one follows.
 const logs = (): RA<number> =>
   logSource().andThen((cmd) =>
     attemptAsync(
       "service",
       (async () => {
-        for await (const line of Bun.$`${cmd} 2>&1`.nothrow().lines()) {
+        // Warnings went to the daemon's stderr; docker keeps the split, so merge here.
+        const proc = Bun.spawn(["sh", "-c", 'exec "$@" 2>&1', "sh", ...cmd], { stdout: "pipe", stderr: "inherit" });
+        const render = (line: string) => {
           const rec = color ? parseLogfmt(line) : undefined;
-          console.log(rec ? format.pretty(rec.level, rec.msg, rec.fields, rec.at) : line);
+          if (!rec) return console.log(line);
+          const { code, url } = rec.fields;
+          if (rec.msg === CLAIM_MSG && typeof code === "string" && typeof url === "string")
+            return process.stdout.write(claimBanner(code, url));
+          console.log(format.pretty(rec.level, rec.msg, rec.fields, rec.at));
+        };
+        const rest = { buf: "" };
+        for await (const chunk of proc.stdout.pipeThrough(new TextDecoderStream())) {
+          const lines = (rest.buf + chunk).split("\n");
+          rest.buf = lines.pop() ?? "";
+          lines.forEach(render);
         }
-        return EXIT.ok;
+        if (rest.buf) render(rest.buf);
+        return await proc.exited;
       })(),
     ),
   );

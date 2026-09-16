@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attemptAsync, errAsync, fail, okAsync, parseJson, paths, type RA, settle } from "@skoop/core";
+import { attemptAsync, errAsync, fail, okAsync, parseJson, paths, publicUrl, type RA, settle } from "@skoop/core";
 import * as v from "valibot";
 import { version as VERSION } from "../package.json";
 import { type Command, type Ctx, EXIT, print, usage } from "./main";
@@ -86,7 +86,7 @@ const install = (ctx: Ctx, source: string): RA<number> => {
         [
           `${mark.ok} ${NAME} ${m.version} installed from ${source}`,
           `  ${c.dim("→")} ${dir}`,
-          `  restart the daemon to serve it: ${c.bold("skoop service install")}  (then http://${ctx.config.daemon.listen}/)`,
+          `  restart the daemon to serve it: ${c.bold("skoop service install")}  (then ${publicUrl(ctx.config)})`,
         ].join("\n"),
       );
       return EXIT.ok;

@@ -1019,6 +1019,11 @@
           "type": "string",
           "description": "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:7788)."
         },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where people open the web app, when that is not this machine's LAN address: behind a reverse proxy (https://skoop.example.com) or under a name of your own. Printed in setup hints; the app itself works from any address."
+        },
         "reconcile_min": {
           "type": "number",
           "description": "Minutes between safety-net passes over active jobs; hooks and inotify do the real-time work.",

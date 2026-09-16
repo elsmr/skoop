@@ -29,8 +29,8 @@ import {
   subtitleProviders,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
-import { claimUrl } from "./claim";
-import { c, color } from "./style";
+import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
+import { color } from "./style";
 import { type Fields, type Logger, logger } from "./log";
 import { type Command, type Ctx, EXIT, flag } from "./main";
 
@@ -223,25 +223,11 @@ const start = (
       });
       const setup = a.setupToken();
       if (setup) {
-        const url = claimUrl(`${srv.hostname}:${srv.port}`, setup);
+        const url = claimUrl(ctx.config, setup);
         // Logfmt keeps one line; on a terminal the code gets a block of its own
         // (not console.error: Bun paints that red on a TTY).
-        if (color)
-          process.stderr.write(
-            [
-              "",
-              `  ${c.yellow("!")} ${c.bold("No owner yet.")} Claim this Skoop:`,
-              `      run   ${c.bold("skoop claim")}`,
-              `      or    open ${url} and enter ${c.bold(formatSetupCode(setup))}`,
-              "",
-              "",
-            ].join("\n"),
-          );
-        else
-          log.warn("no owner yet: run `skoop claim`, or open the url and enter the code", {
-            code: formatSetupCode(setup),
-            url,
-          });
+        if (color) process.stderr.write(claimBanner(formatSetupCode(setup), url));
+        else log.warn(CLAIM_MSG, { code: formatSetupCode(setup), url });
       }
       return restored.andThen((keys) => {
         if (eng) log.info("engine", { restored: keys.length });
