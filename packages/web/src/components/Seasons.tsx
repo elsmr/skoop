@@ -127,12 +127,12 @@ const Row = ({
             type="button"
             aria-label={`Play ${e.key}`}
             onClick={() => onPlay(e.key)}
-            className="relative shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <Still e={e} dim={false} />
             <span
               aria-hidden
-              className="absolute inset-0 grid place-items-center rounded-md bg-black/40 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
+              className="absolute inset-0 grid place-items-center rounded-md bg-black/55 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
             >
               <Play className="size-5 fill-white text-white" />
             </span>
@@ -252,7 +252,7 @@ export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playa
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggle(s.season)}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <ChevronDown
                   className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !isOpen && "-rotate-90")}

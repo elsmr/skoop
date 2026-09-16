@@ -289,7 +289,7 @@ export const App = () => {
       </a>
 
       <div inert={page || undefined}>
-        <header className="sticky top-0 z-30 border-b bg-background/80 glass">
+        <header className="sticky top-0 z-30 border-b bg-background/95 glass">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
             <h1 className="flex items-center gap-2 font-[ui-rounded,ui-sans-serif,system-ui,sans-serif] text-2xl leading-none font-black tracking-[-0.04em] text-primary">
               <img src={logo} alt="" className="size-8" />
@@ -315,7 +315,7 @@ export const App = () => {
                     href={libraryPath({ ...lib, tab: t.id })}
                     aria-current={tab === t.id ? "page" : undefined}
                     className={cn(
-                      "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                      "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
                       tab === t.id && "text-foreground",
                     )}
                   >

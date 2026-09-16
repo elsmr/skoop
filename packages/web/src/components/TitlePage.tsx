@@ -462,7 +462,7 @@ export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, on
 
   return (
     <>
-      <div className="sticky top-0 z-30 border-b bg-background/80 glass">
+      <div className="sticky top-0 z-30 border-b bg-background/95 glass">
         <div className="mx-auto flex h-12 max-w-5xl items-center gap-2 px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
             <ArrowLeft aria-hidden className="size-4" /> Library

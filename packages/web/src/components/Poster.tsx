@@ -30,7 +30,7 @@ export const Poster = ({ imdbId, title, src, pending, dim, className, layoutId, 
       layoutId={layoutId}
       transition={POSTER_SPRING}
       className={cn(
-        "relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted ring-offset-2 ring-offset-background transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-ring",
+        "relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-muted ring-offset-2 ring-offset-background transition-shadow group-focus-visible:ring-1 group-focus-visible:ring-ring",
         className,
       )}
       style={{

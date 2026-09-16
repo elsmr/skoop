@@ -24,7 +24,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.6 0.22 27);
+  --ring: oklch(0.56 0.23 18 / 55%);
   --success: oklch(0.6 0.17 155);
   --info: oklch(0.55 0.2 250);
   --warning: oklch(0.7 0.16 80);
@@ -56,7 +56,7 @@
   --destructive: oklch(0.66 0.2 27);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.68 0.2 27);
+  --ring: oklch(0.66 0.22 18 / 55%);
   --success: oklch(0.72 0.17 155);
   --info: oklch(0.62 0.19 250);
   --warning: oklch(0.8 0.16 80);
@@ -100,10 +100,16 @@
 }
 
 /* Translucent surfaces blur what is behind them. Pairs with a tint such
-   as bg-popover/80 or bg-black/50; the tint carries the theme. */
+   as bg-popover/95 or bg-black/65; the tint carries the theme. */
 @utility glass {
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
+}
+
+/* Focus: the ring utilities draw the thin line; this adds a glow that fades
+   out from it. Unlayered so it composes with the utilities' box-shadow. */
+:focus-visible {
+  --tw-shadow: 0 0 0 3px oklch(from var(--ring) l c h / 10%), 0 0 12px 1px oklch(from var(--ring) l c h / 18%);
 }
 
 @layer base {
@@ -121,6 +127,50 @@
   }
   ::selection {
     background: oklch(0.52 0.2 22 / 35%);
+  }
+}
+
+/* Login backdrop: two crimson glows drifting slowly behind a glass card. */
+.glow::before,
+.glow::after {
+  content: "";
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, oklch(0.55 0.22 22 / 22%), oklch(0.55 0.22 22 / 6%) 55%, transparent);
+  animation: drift 40s ease-in-out infinite alternate;
+}
+.glow::before {
+  top: -55vmax;
+  left: -50vmax;
+}
+.glow::after {
+  right: -55vmax;
+  bottom: -60vmax;
+  background: radial-gradient(closest-side, oklch(0.62 0.18 32 / 18%), oklch(0.62 0.18 32 / 5%) 55%, transparent);
+  animation-duration: 52s;
+  animation-direction: alternate-reverse;
+}
+.dark .glow::before {
+  background: radial-gradient(closest-side, oklch(0.5 0.22 22 / 36%), oklch(0.5 0.22 22 / 9%) 55%, transparent);
+}
+.dark .glow::after {
+  background: radial-gradient(closest-side, oklch(0.55 0.2 32 / 28%), oklch(0.55 0.2 32 / 7%) 55%, transparent);
+}
+@keyframes drift {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    transform: translate(6vmax, 5vmax) scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow::before,
+  .glow::after {
+    animation: none;
   }
 }
 

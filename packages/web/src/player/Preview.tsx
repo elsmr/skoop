@@ -39,7 +39,7 @@ export const Preview = ({ imdbId, file, at, x }: { imdbId: string; file: MediaFi
           }
         />
       )}
-      <span className="rounded bg-black/50 px-1.5 glass text-xs tabular-nums">{clock(at)}</span>
+      <span className="rounded bg-black/65 px-1.5 glass text-xs tabular-nums">{clock(at)}</span>
     </div>
   );
 };

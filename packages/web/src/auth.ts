@@ -69,7 +69,12 @@ const tokenRequest = async (fields: Record<string, string>): Promise<Grant | und
 // over if there is no session there, and /callback lands the code.
 export const login = async (returnTo = location.pathname + location.search): Promise<never> => {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  // No SubtleCrypto outside secure contexts (http://<lan-ip>): fall back to
+  // the plain method, which the daemon accepts on such origins only.
+  const s256 = crypto.subtle !== undefined;
+  const challenge = s256
+    ? b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))))
+    : verifier;
   const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
   sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, returnTo, nonce }));
   const q = new URLSearchParams({
@@ -80,7 +85,7 @@ export const login = async (returnTo = location.pathname + location.search): Pro
     state: nonce,
     nonce,
     code_challenge: challenge,
-    code_challenge_method: "S256",
+    code_challenge_method: s256 ? "S256" : "plain",
   });
   location.replace(`/oauth/authorize?${q}`);
   return new Promise<never>(() => {});

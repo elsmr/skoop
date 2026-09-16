@@ -93,7 +93,7 @@ export const MarkLink = ({ href, label, children, value, className }: LinkProps)
     rel="noreferrer"
     aria-label={value ? `${label}: ${value}, opens in a new tab` : `${label}, opens in a new tab`}
     className={cn(
-      "inline-flex items-center gap-1.5 rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+      "inline-flex items-center gap-1.5 rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
       className,
     )}
   >

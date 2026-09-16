@@ -330,7 +330,7 @@ export const Player = ({
   };
   // The picture is the subject: chrome sits back until pointed at.
   const controls = "text-white/70 hover:bg-white/10 hover:text-white focus-visible:text-white";
-  const glass = "border border-white/10 bg-black/40 glass";
+  const glass = "border border-white/10 bg-black/55 glass";
   const skipping = flash?.icon === "fwd" || flash?.icon === "back";
 
   return (
@@ -425,7 +425,7 @@ export const Player = ({
             onClick={toggle}
             aria-label={time > 0 ? `Play from ${clock(time)}` : "Play"}
             className={cn(
-              "absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-full p-6 text-white outline-none hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white",
+              "absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-full p-6 text-white outline-none hover:bg-black/60 focus-visible:ring-1 focus-visible:ring-white",
               glass,
             )}
           >

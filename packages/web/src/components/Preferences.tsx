@@ -59,7 +59,7 @@ const Segmented = <V extends string | number>({
           aria-label={o.swatch ? o.label : undefined}
           onClick={() => onChange(o.value)}
           className={cn(
-            "flex items-center justify-center rounded-md py-1 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            "flex items-center justify-center rounded-md py-1 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
             value === o.value && "bg-background text-foreground shadow-sm",
           )}
         >
@@ -150,7 +150,7 @@ const LanguageTags = ({
           <ul
             id={`${id}-list`}
             role="listbox"
-            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/80 p-1 text-sm shadow-md glass"
+            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/95 p-1 text-sm shadow-md glass"
           >
             {matches.map((c, i) => (
               <li
@@ -204,7 +204,7 @@ const SubtitleStyleForm = ({
               aria-checked={range === id}
               onClick={() => setRange(id)}
               className={cn(
-                "rounded-md px-2.5 py-0.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-md px-2.5 py-0.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
                 range === id && "bg-background text-foreground shadow-sm",
               )}
             >
@@ -222,7 +222,7 @@ const SubtitleStyleForm = ({
             aria-checked={preset === p.value}
             onClick={() => onChange(range, SUBTITLE_PRESETS[p.value] ?? DEFAULT_SUBTITLES)}
             className={cn(
-              "rounded-md py-1.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              "rounded-md py-1.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
               preset === p.value && "bg-background text-foreground shadow-sm",
             )}
           >
@@ -286,7 +286,7 @@ export const Preferences = ({ onClose, prefs, onChange, players }: Props) => {
   }, [onClose]);
   return (
     <>
-      <div className="sticky top-0 z-30 border-b bg-background/80 glass">
+      <div className="sticky top-0 z-30 border-b bg-background/95 glass">
         <div className="mx-auto flex h-12 max-w-5xl items-center px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
             <ArrowLeft aria-hidden className="size-4" /> Library
@@ -308,7 +308,7 @@ export const Preferences = ({ onClose, prefs, onChange, players }: Props) => {
                   aria-checked={prefs.theme === id}
                   onClick={() => onChange({ theme: id })}
                   className={cn(
-                    "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
                     prefs.theme === id && "bg-background text-foreground shadow-sm",
                   )}
                 >

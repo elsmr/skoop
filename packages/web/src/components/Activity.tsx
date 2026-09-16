@@ -65,7 +65,7 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
     <button
       type="button"
       onClick={() => onOpen(j)}
-      className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate text-sm">{label(j)}</span>

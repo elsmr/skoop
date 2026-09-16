@@ -17,15 +17,19 @@ const afterLogin = () => {
   else void login("/");
 };
 
-const render = (node: React.ReactNode) => root && createRoot(root).render(<StrictMode>{node}</StrictMode>);
+const render = (node: React.ReactNode) =>
+  root &&
+  createRoot(root).render(
+    <StrictMode>
+      <LazyMotion strict features={() => import("./motion-features").then((f) => f.default)}>
+        {node}
+      </LazyMotion>
+    </StrictMode>,
+  );
 
 if (onAuthPage) render(<Login onDone={afterLogin} />);
 else
   void ready().then((path) => {
     if (location.pathname + location.search !== path) history.replaceState(null, "", path);
-    render(
-      <LazyMotion strict features={() => import("./motion-features").then((f) => f.default)}>
-        <App />
-      </LazyMotion>,
-    );
+    render(<App />);
   });
