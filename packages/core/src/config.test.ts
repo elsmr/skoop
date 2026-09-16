@@ -1,0 +1,37 @@
+import { configJsonSchema } from "../scripts/schema";
+import { expect, test } from "bun:test";
+import { applyEnv, parseConfig } from "./config";
+import { unwrap } from "./test";
+
+const minimal = { library: { movies: "/m", shows: "/s" } };
+
+test("defaults fill in", () => {
+  const c = unwrap(parseConfig(minimal));
+  expect(c.handoff.strategy).toBe("hardlink");
+  expect(c.metadata.order).toEqual(["tmdb", "omdb", "tvmaze", "cinemeta"]);
+  expect(c.disk.min_free_gb).toBe(20);
+});
+
+test("env overrides nest on double underscore and coerce", () => {
+  const raw = applyEnv(minimal, {
+    SKOOP_CLIENTS__TRANSMISSION__PASS: "s3cret",
+    SKOOP_CLIENTS__TRANSMISSION__URL: "http://x:9091",
+    SKOOP_DISK__MIN_FREE_GB: "50",
+    SKOOP_HOME: "/ignored",
+  });
+  const c = unwrap(parseConfig(raw));
+  expect(c.clients.transmission).toEqual({ url: "http://x:9091", pass: "s3cret" });
+  expect(c.disk.min_free_gb).toBe(50);
+});
+
+test("invalid config reports dotted paths", () => {
+  const r = parseConfig({ library: { movies: "/m" }, handoff: { strategy: "nope" } });
+  expect(r).toBeErr(
+    expect.objectContaining({ message: expect.stringMatching(/library.shows.*\n.*handoff.strategy/s) }),
+  );
+});
+
+test("schema/config.json is generated from ConfigSchema (bun run schema)", async () => {
+  const committed = await Bun.file(new URL("../../../schema/config.json", import.meta.url)).json();
+  expect(committed).toEqual(configJsonSchema());
+});

@@ -1,0 +1,233 @@
+import { readdir, rm } from "node:fs/promises";
+import { basename, dirname, extname, join, relative } from "node:path";
+import { attemptAsync, fromSafe, okAsync, pool, type RA, traverse } from "../result";
+import type { Kind, MediaItem, MetadataService } from "../types";
+import { type Applied, applyPlan, type Move, planImport, relation, type Strategy } from "./import";
+import { imdbTag, walk } from "./library";
+import { pickConfident, rankMatches } from "../vocabulary/match";
+import type { Templates } from "../vocabulary/naming";
+import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
+
+export type Library = { movies: string; shows: string; templates: Templates };
+
+// One unit of organizing: a top-level entry in a library root (a release
+// folder or a loose file) with the media files under it. `pinned` is an
+// identity chosen by the user and bypasses matching.
+export type Entry = { root: string; kind: Kind; path: string; files: string[]; pinned?: MediaItem };
+
+export type Proposal = {
+  entry: Entry;
+  guess: string;
+  item?: MediaItem;
+  candidates: MediaItem[];
+  best?: { score: number; reasons: string[] };
+  moves: Move[];
+  // Destination holds a different file. Left alone unless resolved.
+  conflicts: Move[];
+  resolutions: Resolution[];
+  skipped: { file: string; reason: string }[];
+  verified: boolean;
+  note?: string;
+};
+
+export type Resolution = { move: Move; keep: "library" | "this" };
+
+const ext = (f: string) => extname(f).slice(1).toLowerCase();
+const isMedia = (f: string) => VIDEO_EXT.has(ext(f)) || SUBTITLE_EXT.has(ext(f));
+
+const SCOPE = "organize";
+const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
+
+// Folders always count (a media-less one is a leftover to sweep); a loose
+// non-media file is none of our business.
+const entryFor = (root: string, kind: Kind, e: { name: string; isDirectory(): boolean }): RA<Entry | undefined> => {
+  const path = join(root, e.name);
+  return (e.isDirectory() ? walk(path) : okAsync([path])).map((found) => {
+    const files = found.filter(isMedia);
+    return e.isDirectory() || files.length ? { root, kind, path, files } : undefined;
+  });
+};
+
+export const scan = (root: string, kind: Kind, skip: Set<string>): RA<Entry[]> =>
+  fs(readdir(root, { withFileTypes: true }))
+    .andThen((entries) =>
+      fromSafe(
+        Promise.all(
+          entries
+            .filter((e) => !skip.has(e.name) && !e.name.startsWith("."))
+            .map((e) => entryFor(root, kind, e).unwrapOr(undefined)),
+        ),
+      ),
+    )
+    .map((all) => all.filter((e): e is Entry => e !== undefined));
+
+// Idempotency: an entry whose every file already sits at its target path is
+// already organized and produces no moves.
+const settled = (moves: Move[]) => moves.every((m) => m.src === m.dst);
+
+const parseEntry = (entry: Entry) => {
+  const fromDir = parseRelease(basename(entry.path));
+  const fromFile = parseRelease(basename(entry.files[0] ?? entry.path));
+  const dirUseless = /^(www\.|\[)/i.test(basename(entry.path)) || fromDir.title.length < 2;
+  return dirUseless || (fromDir.type === "unknown" && fromFile.type !== "unknown") ? fromFile : fromDir;
+};
+
+export const NO_MEDIA = "no media";
+export const CONFLICT = "different file already in library";
+
+// No destination means no conflict; an unreadable one is left alone too.
+const conflicting = (m: Move) =>
+  fs(Bun.file(m.dst).stat())
+    .andThen(() => relation(m.src, m.dst))
+    .map((rel) => rel === "different")
+    .unwrapOr(false);
+
+// A folder in a library root without a single video or subtitle is a
+// leftover (nfo, artwork, sample) — removed on apply, nothing to match.
+export const propose = (lib: Library, meta: MetadataService, entry: Entry): RA<Proposal> => {
+  if (entry.files.length === 0)
+    return okAsync({
+      entry,
+      guess: basename(entry.path),
+      candidates: [],
+      moves: [],
+      conflicts: [],
+      resolutions: [],
+      skipped: [],
+      verified: false,
+      note: NO_MEDIA,
+    });
+  const parsed = parseEntry(entry);
+  const tagged = imdbTag(basename(entry.path));
+  type Found = { item?: MediaItem; candidates: MediaItem[]; best?: Proposal["best"] };
+  const lookup: RA<Found> = entry.pinned
+    ? okAsync({ item: entry.pinned, candidates: [entry.pinned] })
+    : tagged
+      ? meta.get(tagged).map((item) => ({ item, candidates: item ? [item] : [] }))
+      : meta.search(parsed.title, entry.kind).map((found) => {
+          const ranked = rankMatches(parsed.title, parsed.year, found);
+          const top = ranked[0];
+          return {
+            item: pickConfident(ranked),
+            candidates: ranked.map((m) => m.item),
+            best: top ? { score: top.score, reasons: top.reasons } : undefined,
+          };
+        });
+  const guess = `${parsed.title}${parsed.year ? ` (${parsed.year})` : ""}`;
+  return lookup.andThen(({ item, candidates, best }) => {
+    const empty = { entry, guess, candidates, best, moves: [], conflicts: [], resolutions: [], skipped: [] };
+    if (!item) return okAsync({ ...empty, verified: false, note: "no confident match" });
+    const plan = planImport(lib, item, basename(entry.path), entry.files);
+    const pending = plan.moves.filter((m) => m.src !== m.dst);
+    return fromSafe(Promise.all(pending.map(async (m) => [m, await conflicting(m)] as const))).map((checked) => {
+      const moves = checked.filter(([, c]) => !c).map(([m]) => m);
+      const conflicts = checked.filter(([, c]) => c).map(([m]) => m);
+      return {
+        ...empty,
+        item,
+        moves,
+        conflicts,
+        verified: plan.skipped.length === 0 && plan.moves.length > 0,
+        note: settled(plan.moves) ? "already organized" : conflicts.length && !moves.length ? CONFLICT : undefined,
+      };
+    });
+  });
+};
+
+export type Progress = (started: number, total: number, entry: Entry) => void;
+
+// Metadata lookups are network-bound; a few in flight keeps every provider
+// under its rate limit while hiding most of the latency.
+const LOOKUPS_IN_FLIGHT = 4;
+
+export const proposeAll = (
+  lib: Library,
+  meta: MetadataService,
+  entries: Entry[],
+  onFail?: (f: { scope: string; message: string }) => void,
+  onProgress: Progress = () => {},
+): RA<Proposal[]> =>
+  pool(entries, LOOKUPS_IN_FLIGHT, (e, i) =>
+    okAsync(onProgress(i, entries.length, e))
+      .andThen(() => propose(lib, meta, e))
+      .orElse(() =>
+        okAsync<Proposal>({
+          entry: e,
+          guess: basename(e.path),
+          candidates: [],
+          moves: [],
+          conflicts: [],
+          resolutions: [],
+          skipped: [],
+          verified: false,
+          note: "metadata lookup failed",
+        }),
+      ),
+  ).andTee((ps) => {
+    for (const failed of ps.filter((p) => p.note === "metadata lookup failed"))
+      onFail?.({ scope: SCOPE, message: `${failed.entry.path}: metadata lookup failed` });
+  });
+
+// After a move the old release folder is left with nfo/txt/samples; remove it
+// only when nothing we consider media remains.
+// Sweeping does not depend on what this run did: an old folder that holds no
+// media any more is done, whichever run got it there. Files still reported as
+// "exists" are the user's other version and keep the folder alive.
+export const sweep = (entry: Entry, applied: Applied[]): RA<boolean> =>
+  fs(Bun.file(entry.path).stat())
+    .map((s) => s.isDirectory())
+    .orElse(() => okAsync(false))
+    .andThen((isDir) => {
+      if (!isDir || applied.some((a) => a.strategy === "exists")) return okAsync(false);
+      return walk(entry.path).andThen((left) =>
+        left.some(isMedia) ? okAsync(false) : fs(rm(entry.path, { recursive: true, force: true })).map(() => true),
+      );
+    });
+
+export type Outcome = { proposal: Proposal; applied: Applied[]; swept: boolean; failure?: string };
+
+export type ApplyProgress = (done: number, total: number, p: Proposal, failure?: string) => void;
+
+// A resolved conflict is the user's explicit call: "library" drops this copy,
+// "this" makes room so the move goes through as a normal placement.
+type Resolved = { moves: Move[]; dropped: Applied[] };
+
+const resolve = (p: Proposal): RA<Resolved> =>
+  p.resolutions.reduce<RA<Resolved>>(
+    (acc, { move, keep }) =>
+      acc.andThen(({ moves, dropped }): RA<Resolved> => {
+        if (keep === "library") {
+          const gone: Applied = { ...move, strategy: "dropped" };
+          return fs(Bun.file(move.src).delete()).map(() => ({ moves, dropped: [...dropped, gone] }));
+        }
+        return fs(Bun.file(move.dst).delete()).map(() => ({ moves: [...moves, move], dropped }));
+      }),
+    okAsync({ moves: p.moves, dropped: [] }),
+  );
+
+// One entry at a time; a failing entry is reported and the rest continue.
+export const apply = (
+  lib: Library,
+  strategy: Strategy,
+  proposals: Proposal[],
+  onProgress: ApplyProgress = () => {},
+): RA<Outcome[]> =>
+  traverse(proposals, (proposal, i) => {
+    onProgress(i, proposals.length, proposal);
+    const replaced = new Set(proposal.resolutions.filter((r) => r.keep === "this").map((r) => r.move.src));
+    return resolve(proposal)
+      .andThen(({ moves, dropped }) =>
+        applyPlan(strategy, { moves, skipped: proposal.skipped }, [lib.movies, lib.shows]).map((applied) => [
+          ...dropped,
+          ...applied.map((a): Applied => (replaced.has(a.src) ? { ...a, strategy: "replaced" } : a)),
+        ]),
+      )
+      .andThen((applied) => sweep(proposal.entry, applied).map((swept) => ({ proposal, applied, swept })))
+      .orElse((f) => {
+        onProgress(i, proposals.length, proposal, f.message);
+        return okAsync<Outcome>({ proposal, applied: [], swept: false, failure: f.message });
+      });
+  });
+
+export const describeMove = (root: string, m: Move) =>
+  `${relative(root, m.src)}\n      → ${relative(dirname(root), m.dst)}`;

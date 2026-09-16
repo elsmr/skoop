@@ -1,0 +1,362 @@
+import {
+  BUILTIN,
+  confident,
+  emit,
+  type Episode,
+  err,
+  errAsync,
+  fail,
+  type Follow,
+  type FollowResult,
+  isImdbId,
+  isKind,
+  type Job,
+  type Kind,
+  libraryIds,
+  lift,
+  listFollows,
+  type MediaItem,
+  ok,
+  okAsync,
+  type Pipeline,
+  planWants,
+  plausible,
+  type R,
+  type RA,
+  releasableAt,
+  ResultAsync,
+  type Scope,
+  scopeLabel,
+  type Scored,
+  splitQuery,
+  traverse,
+  type Want,
+} from "@skoop/core";
+import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import { choice, confirm, isTty, pick, pickMany } from "./prompt";
+import { c, imdb, mark } from "./style";
+
+const label = (i: MediaItem) => `${i.title}${i.year ? ` (${i.year})` : ""} · ${i.kind} · ${imdb(i.imdbId)}`;
+
+const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
+  if (!raw) return ok(undefined);
+  const nums = raw.split(",").map((s) => Number(s.trim()));
+  return nums.every((n) => Number.isInteger(n) && n > 0)
+    ? ok(nums)
+    : err(fail("usage", "--season expects numbers like 1,2"));
+};
+
+// Ambiguity is broken by the library first: if exactly one candidate is
+// already on disk, that is the one being asked about.
+export const resolveItem = (
+  pl: Pipeline,
+  ctx: Ctx,
+  title: string,
+  year: number | undefined,
+  kind?: Kind,
+): RA<MediaItem> =>
+  ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).andThen(([items, inLibrary]) => {
+    if (items.length === 0) return errAsync(fail("get", `nothing found for "${title}"`));
+    const held = items.filter((i) => inLibrary.has(i.imdbId));
+    const sure =
+      confident(title, year, items) ??
+      (held.length === 1 ? held[0] : undefined) ??
+      (ctx.flags.yes === true ? plausible(title, items) : undefined);
+    if (sure) return okAsync(sure);
+    const top = items.slice(0, 8);
+    if (!isTty())
+      return errAsync(
+        choice(
+          `"${title}" is ambiguous; pass --imdb <id>${ctx.flags.yes === true ? "" : " or --yes"}`,
+          top.map(label),
+          ctx.json,
+        ),
+      );
+    return pick(
+      `Which "${title}"?`,
+      top.map((i) => ({ value: i, label: label(i), hint: i.overview?.slice(0, 80) })),
+    );
+  });
+
+// A show already in the library means "everything aired that I don't have";
+// a new show asks which seasons unless --yes takes them all.
+const resolveSeasons = (
+  ctx: Ctx,
+  item: MediaItem,
+  eps: Episode[],
+  inLibrary: boolean,
+  given: number[] | undefined,
+): RA<number[] | undefined> => {
+  if (given || item.kind === "movie" || inLibrary || ctx.flags.yes === true) return okAsync(given);
+  const seasons = [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
+  if (seasons.length <= 1) return okAsync(undefined);
+  if (!isTty())
+    return errAsync(
+      choice(`${item.title} has ${seasons.length} seasons; pass --season 1,2 or --yes for all`, seasons, ctx.json),
+    );
+  return pickMany(
+    "Which seasons?",
+    seasons.map((s) => ({ value: s, label: `Season ${s} (${eps.filter((e) => e.season === s).length} episodes)` })),
+  );
+};
+
+const explain = (scored: Scored[], profileName: string, json: boolean) =>
+  console.error(
+    json
+      ? JSON.stringify({ profile: profileName, candidates: scored.slice(0, 15) }, null, 2)
+      : [
+          `profile ${profileName} · ${scored.filter((s) => !s.rejected).length} of ${scored.length} acceptable`,
+          ...scored
+            .slice(0, 15)
+            .map(
+              (s) =>
+                `${s.rejected ? "✗" : "✓"} ${String(s.score).padStart(4)} ${s.release.title}${s.mbps ? c.dim(`  ${s.mbps.toFixed(1)} Mbps`) : ""}  ${s.rejected ?? s.reasons.join(" ")}`,
+            ),
+        ].join("\n"),
+  );
+
+export const reportFollows = (results: FollowResult[]) => {
+  for (const r of results) {
+    for (const n of r.notes) console.error(`  ${n}`);
+    for (const j of r.jobs) console.log(`${mark.ok} job ${j.id}: ${j.release.title} → ${j.client}`);
+  }
+};
+
+// Create (or revive) and run once, so a backlog scope starts grabbing now
+// and a movie says what it is waiting for.
+export const startFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<Follow> =>
+  pl.follow(item, scope, { profile: flag(ctx, "profile"), client: flag(ctx, "client") }).andThen((f) =>
+    pl.runFollows([f]).map((results) => {
+      console.error(
+        `${mark.ok} following ${item.title} · ${scopeLabel(scope)}  ${c.dim(`(#${f.id}; skoop follow ls)`)}`,
+      );
+      reportFollows(results);
+      return results[0]?.follow ?? f;
+    }),
+  );
+
+// The follow a want maps onto when the user chooses to wait for it.
+const scopeOf = (w: Want): Scope =>
+  w.item.kind === "movie"
+    ? { kind: "movie" }
+    : w.season === undefined
+      ? { kind: "all" }
+      : w.episode === undefined
+        ? { kind: "season", season: w.season }
+        : { kind: "episode", season: w.season, episode: w.episode };
+
+const wantLabel = (w: Want) =>
+  `${w.item.title}${w.season ? ` S${String(w.season).padStart(2, "0")}` : ""}${w.episode ? `E${String(w.episode).padStart(2, "0")}` : ""}`;
+
+const rankList = (scored: Scored[]) =>
+  scored.slice(0, 15).map((s) => ({
+    value: s,
+    label: s.release.title,
+    hint: s.rejected ? `✗ ${s.rejected}` : `${s.score} · ${s.reasons.join(" ")}`,
+  }));
+
+// Nothing passed the profile. --follow waits; a terminal asks; a script is
+// told which flag would have decided.
+const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, scored: Scored[]): RA<Scored | undefined> => {
+  const what = wantLabel(want);
+  const summary = `${scored.length ? `${scored.length} releases, none acceptable` : "no releases"} for ${what}`;
+  if (ctx.flags.follow === true) return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
+  if (!isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true)
+    return errAsync(
+      fail("get", `${summary} (--follow to wait for one, --explain to see why, --profile hd or --pick to relax)`),
+    );
+  const profiles = [...Object.keys(BUILTIN), ...Object.keys(ctx.config.profiles)].filter(
+    (p) => p !== flag(ctx, "profile"),
+  );
+  return pick<"wait" | "profile" | "pick" | "quit">(`${summary}. What now?`, [
+    { value: "wait", label: "Wait for one", hint: "follow it; the daemon grabs the first acceptable release" },
+    { value: "profile", label: "Try another quality profile" },
+    ...(scored.length ? [{ value: "pick" as const, label: "Pick one anyway", hint: "overrides the profile" }] : []),
+    { value: "quit", label: "Quit" },
+  ]).andThen((what2): RA<Scored | undefined> => {
+    switch (what2) {
+      case "wait":
+        return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
+      case "profile":
+        return pick(
+          "Which profile?",
+          profiles.map((p) => ({ value: p, label: p })),
+        ).andThen((p) => choose(pl, { ...ctx, flags: { ...ctx.flags, profile: p } }, want));
+      case "pick":
+        return pick("Which release?", rankList(scored));
+      case "quit":
+        return okAsync(undefined);
+    }
+  });
+};
+
+const choose = (pl: Pipeline, ctx: Ctx, want: Want): RA<Scored | undefined> =>
+  lift(pl.profileFor(want, flag(ctx, "profile"))).andThen(({ name }) =>
+    pl.candidates(want, flag(ctx, "profile")).andThen((scored) => {
+      if (ctx.flags.explain === true || ctx.flags["dry-run"] === true) explain(scored, name, ctx.json);
+      const viable = scored.filter((s) => !s.rejected);
+      if (viable.length === 0) return nothingAcceptable(pl, ctx, want, scored);
+      if (ctx.flags.pick === true && isTty()) return pick("Which release?", rankList(viable));
+      return pl.downloader(flag(ctx, "client")).andThen((d) => pl.diskGate(d, scored));
+    }),
+  );
+
+const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R<number | undefined> => {
+  if (!raw) return ok(undefined);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) return err(fail("usage", "--episode expects a number"));
+  return seasons?.length === 1 ? ok(n) : err(fail("usage", "--episode needs exactly one --season"));
+};
+
+const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Job | undefined> =>
+  pl.existing(want).asyncAndThen((dup) => {
+    if (dup && ctx.flags.replace !== true) {
+      console.error(
+        `already ${dup.state}: ${dup.release.title}${dup.paths[0] ? ` → ${dup.paths[0]}` : ""} (job ${dup.id}; --replace to fetch anyway)`,
+      );
+      return okAsync(undefined);
+    }
+    return choose(pl, ctx, want).andThen((chosen): RA<Job | undefined> => {
+      if (!chosen) return okAsync(undefined);
+      if (ctx.flags["dry-run"] === true) {
+        console.error(`would add: ${chosen.release.title}  ${c.dim(`score ${chosen.score}`)}`);
+        return okAsync(undefined);
+      }
+      return pl
+        .add(want, chosen, flag(ctx, "client"))
+        .andThen((job) => emit(ctx.db, "job.requested", { query: ctx.positionals.join(" ") }, job.id).map(() => job));
+    });
+  });
+
+// A movie before its digital/disc date has only cams to offer. Say so and
+// offer to wait instead of searching.
+const unreleased = (pl: Pipeline, ctx: Ctx, raw: MediaItem): RA<MediaItem | undefined> =>
+  pl.dated(raw).andThen((item) => {
+    const at = releasableAt(item, ctx.config.follow.movie_wait_days);
+    const today = Temporal.Now.plainDateISO("UTC");
+    if (at === undefined || Temporal.PlainDate.compare(at, today) <= 0 || ctx.flags.replace === true)
+      return okAsync(item);
+    const theatrical = item.released?.theatrical;
+    const why = item.released?.digital
+      ? `digital release ${item.released.digital}`
+      : item.released?.physical
+        ? `disc release ${item.released.physical}`
+        : `in cinemas ${theatrical && Temporal.PlainDate.compare(theatrical, today) > 0 ? "from" : "since"} ${theatrical}; searching from ${at}`;
+    console.error(`${item.title} is not out yet (${why}); anything listed now is a cam.`);
+    const wait =
+      ctx.flags.follow === true
+        ? okAsync(true)
+        : !isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true
+          ? okAsync(false)
+          : confirm("Follow it and grab a release when it is out?");
+    return wait.andThen((go) =>
+      go
+        ? startFollow(pl, ctx, item, { kind: "movie" }).map(() => undefined)
+        : errAsync(fail("get", "not released yet; --follow to wait, --replace to search anyway")),
+    );
+  });
+
+// After a show is fetched: keep it coming, unless it is over or already followed.
+const offerFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem): RA<void> => {
+  if (item.kind !== "show" || item.status === "ended" || ctx.flags["no-follow"] === true) return okAsync(undefined);
+  return lift(listFollows(ctx.db, { imdbId: item.imdbId, state: "active" })).andThen((existing) => {
+    if (existing.length) return okAsync(undefined);
+    const go =
+      ctx.flags.follow === true
+        ? okAsync(true)
+        : isTty() && ctx.flags.yes !== true
+          ? confirm(`Follow ${item.title} for new episodes?`)
+          : okAsync(false);
+    return go.andThen((yes) =>
+      yes ? startFollow(pl, ctx, item, { kind: "new" }).map(() => undefined) : okAsync(undefined),
+    );
+  });
+};
+
+export const get: Command = {
+  name: "get",
+  summary: "search media, pick the best release, send it to your torrent client",
+  args: "<title> [year]",
+  description:
+    "Resolves the title against metadata providers (prompts when ambiguous), searches all indexers, scores releases against your quality profile and adds the winner. Shows: fetch all seasons or pick some.",
+  options: {
+    season: { type: "string", description: "seasons to fetch, e.g. 1,2 (shows only)" },
+    episode: { type: "string", description: "a single episode; requires one --season" },
+    imdb: { type: "string", description: "skip the search: fetch exactly this IMDb id" },
+    kind: { type: "string", description: "movie | show" },
+    yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
+    pick: { type: "boolean", default: false, description: "choose the release yourself from the ranked list" },
+    explain: {
+      type: "boolean",
+      default: false,
+      description: "print every candidate with its score and rejection reason",
+    },
+    replace: { type: "boolean", default: false, description: "fetch even if already in the library" },
+    follow: {
+      type: "boolean",
+      default: false,
+      description: "also follow: new episodes as they air, or a release once one is acceptable",
+    },
+    "no-follow": { type: "boolean", default: false, description: "never offer to follow" },
+    client: { type: "string", description: "torrent client to use when several are configured" },
+    profile: {
+      type: "string",
+      description: "quality profile for this run (builtin: uhd, hd, compact, or [profiles.*])",
+    },
+    "dry-run": { type: "boolean", short: "n", default: false, description: "resolve, plan and rank, add nothing" },
+  },
+  examples: [
+    "skoop get 'harbor lights 2017'",
+    "skoop get 'quiet signal' --season 1,2 --yes",
+    "skoop get 'quiet signal' --season 3 --episode 5",
+    "skoop get --imdb tt0000001 --explain",
+    "skoop get 'quiet signal s03e05' --profile hd --dry-run",
+    "skoop get 'quiet signal' --follow",
+  ],
+  run: (ctx) => {
+    const query = ctx.positionals.join(" ").trim();
+    const id = flag(ctx, "imdb");
+    const kind = flag(ctx, "kind");
+    if (!query && !id) return errAsync(usage("give a title or --imdb"));
+    if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
+    if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or show, got ${kind}`));
+    const pl = pipelineOf(ctx);
+    const q = splitQuery(query);
+    const item = id
+      ? pl.meta.get(id).andThen((i) => (i ? okAsync(i) : errAsync(fail("get", `${id} not found`))))
+      : resolveItem(pl, ctx, q.title, q.year, kind);
+    const seasonFlag = parseSeasons(flag(ctx, "season")).map(
+      (s) => s ?? (q.season === undefined ? undefined : [q.season]),
+    );
+    const fetch = (i: MediaItem): RA<number> =>
+      ResultAsync.combine([pl.facts(i), lift(seasonFlag)])
+        .andThen(([facts, given]) =>
+          resolveSeasons(ctx, i, facts.episodes, facts.have.size > 0, given).andThen((seasons) =>
+            lift(
+              parseEpisode(flag(ctx, "episode") ?? (q.episode === undefined ? undefined : String(q.episode)), seasons),
+            ).map((episode) => ({
+              item: i,
+              plan: planWants({
+                item: i,
+                ...facts,
+                seasons,
+                episode,
+                replace: ctx.flags.replace === true,
+                today: Temporal.Now.plainDateISO("UTC"),
+              }),
+            })),
+          ),
+        )
+        .andThen(({ plan: { wants, notes } }) => {
+          for (const n of notes) console.error(n);
+          return traverse(wants, (w) => grab(pl, ctx, w)).andThen((maybe) => offerFollow(pl, ctx, i).map(() => maybe));
+        })
+        .map((maybe) => {
+          const jobs = maybe.filter((j) => j !== undefined);
+          if (jobs.length || ctx.json)
+            print(ctx.json, jobs, () => jobs.map((j) => `✓ job ${j.id}: ${j.release.title} → ${j.client}`).join("\n"));
+          return EXIT.ok;
+        });
+    return item.andThen((i) => unreleased(pl, ctx, i)).andThen((i) => (i ? fetch(i) : okAsync(EXIT.ok)));
+  },
+};

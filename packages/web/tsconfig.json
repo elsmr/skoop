@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["bun-types", "react", "react-dom"],
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src", "dev.ts", "build.ts"]
+}

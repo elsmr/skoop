@@ -1,0 +1,585 @@
+import { rm } from "node:fs/promises";
+import { basename, join } from "node:path";
+import type { Adapters } from "../adapters";
+import type { Config } from "../config";
+import {
+  type Db,
+  dueEnrichments,
+  dueFollows,
+  emit,
+  getItem,
+  insertJob,
+  listEnrichments,
+  listJobs,
+  requireJob,
+  transition,
+  upsertFollow,
+  upsertItem,
+} from "../db";
+import {
+  attemptAsync,
+  err,
+  errAsync,
+  type Failure,
+  fail,
+  lift,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+  ResultAsync,
+  settle,
+  traverse,
+} from "../result";
+import type {
+  Debug,
+  Downloader,
+  Episode,
+  HookEvent,
+  ImdbId,
+  MediaItem,
+  MetadataService,
+  Torrent,
+  Want,
+} from "../types";
+import type { Enrichment, Follow, Job } from "../db/schema";
+import { freeBytes } from "../plan/disk";
+import { filesOf, folderOf, owned } from "../plan/library";
+import { derivedOf } from "../plan/trickplay";
+import { type EnrichHooks, enqueue, enrichmentsFor, runAll } from "./enrich";
+import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
+import { releasableAt, type Scope, scopeText } from "../plan/scope";
+import { type Applied, applyPlan, planImport, type Strategy } from "../plan/import";
+import { cached, metadataService } from "./metadata";
+import { templatesFrom } from "../vocabulary/naming";
+import { BUILTIN, BUILTIN_LABELS, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
+import { findReleases } from "../plan/search";
+import { wantMinutes } from "../plan/wants";
+
+export type Pipeline = ReturnType<typeof pipeline>;
+
+export type Facts = { episodes: Episode[]; have: Set<string>; active: (string | null)[] };
+
+export type GrabOptions = {
+  profile?: string;
+  client?: string;
+  replace?: boolean;
+  release?: string;
+  by: Record<string, unknown>;
+};
+
+export type JobView = { job: Job; item?: MediaItem; torrent?: Torrent; subs: Enrichment[] };
+
+export const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+
+export const episodeKey = (w: Want) =>
+  w.season === undefined
+    ? null
+    : `S${String(w.season).padStart(2, "0")}${w.episode === undefined ? "" : `E${String(w.episode).padStart(2, "0")}`}`;
+
+const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
+  d.list().andThen((ts) => {
+    const t = ts.find((x) => x.clientId === job.clientId);
+    return t ? ok(t) : err(fail(d.name, `torrent ${job.clientId} not found for job ${job.id}`));
+  });
+
+export const pipeline = (
+  config: Config,
+  adapters: Adapters,
+  db: Db,
+  log: (f: Failure) => void = () => {},
+  debug: Debug = () => {},
+) => {
+  const uncached = cached(db, metadataService(adapters.metadata, log));
+  // Not persisted (episode lists grow), but within one process `get` asks for
+  // the same list once to plan seasons and once more per season to score.
+  const episodeLists = new Map<ImdbId, RA<Episode[]>>();
+  const meta: MetadataService = {
+    ...uncached,
+    episodes: (imdbId) => {
+      const hit = episodeLists.get(imdbId);
+      if (hit) return hit;
+      const fetched = uncached.episodes(imdbId).orTee(() => episodeLists.delete(imdbId));
+      episodeLists.set(imdbId, fetched);
+      return fetched;
+    },
+  };
+  const lib = { movies: config.library.movies, shows: config.library.shows, templates: templatesFrom(config.naming) };
+  const roots = [lib.movies, lib.shows];
+
+  // `flag` is --profile; a title pinned in [titles] wins over it.
+  const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> => {
+    const kind = w.item.kind === "movie" ? "movie" : "episode";
+    const picked = resolveProfile(config.quality, config.profiles, kind, {
+      title: config.titles[w.item.imdbId]?.profile,
+      flag,
+    });
+    return picked.profile
+      ? ok({ name: picked.name, profile: picked.profile })
+      : err(
+          fail(
+            "quality",
+            `unknown profile '${picked.name}' (builtin: ${Object.keys(BUILTIN).join(", ")}; yours: ${Object.keys(config.profiles).join(", ") || "none"})`,
+          ),
+        );
+  };
+
+  const downloader = (name?: string): RA<Downloader> => {
+    const d = name ? adapters.downloaders.find((x) => x.name === name) : adapters.downloaders[0];
+    return d
+      ? okAsync(d)
+      : errAsync(
+          fail("client", name ? `no client '${name}' configured` : "no torrent client configured; run skoop init"),
+        );
+  };
+
+  const minutes = (w: Want): RA<number> =>
+    w.item.kind === "movie"
+      ? okAsync(wantMinutes(w, []))
+      : meta.episodes(w.item.imdbId).map((eps) => wantMinutes(w, eps));
+
+  const sameWant = (w: Want) => (j: Job) => j.imdbId === w.item.imdbId && j.episodeKey === episodeKey(w);
+
+  // Releases behind failed or abandoned jobs for the same item are not tried
+  // again; the next candidate gets its turn.
+  const burned = (w: Want): R<Set<string>> =>
+    listJobs(db, ["failed"], w.item.imdbId).map(
+      (jobs) => new Set(jobs.filter(sameWant(w)).map((j) => releaseKey(j.release))),
+    );
+
+  const candidates = (w: Want, profileFlag?: string): RA<Scored[]> =>
+    lift(profileFor(w, profileFlag))
+      .andThen(({ profile }) => minutes(w).map((mins) => ({ profile, mins })))
+      .andThen(({ profile, mins }) =>
+        findReleases({ indexers: adapters.indexers, want: w, profile, minutes: mins, onFail: log }),
+      )
+      .andThen((scored) =>
+        burned(w).map((skip) =>
+          scored.map((s) => (skip.has(releaseKey(s.release)) ? { ...s, score: -1, rejected: "failed before" } : s)),
+        ),
+      );
+
+  const inFlightBytes = (): R<number> =>
+    listJobs(db, ["downloading"]).map((jobs) => jobs.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0));
+
+  // Reserve room for what is still downloading, and for the copy fallback
+  // when the library sits on another filesystem.
+  const fits = (dir: string, size: number): RA<boolean> =>
+    freeBytes(dir).andThen((free) =>
+      free === undefined
+        ? ok(true)
+        : inFlightBytes().map((inFlight) => free - inFlight - size >= config.disk.min_free_gb * 1e9),
+    );
+
+  const diskGate = (d: Downloader, scored: Scored[]): RA<Scored> =>
+    d.downloadDir().andThen((dir) =>
+      scored
+        .filter((s) => !s.rejected)
+        .reduce<RA<Scored | undefined>>(
+          (acc, s) =>
+            acc.andThen((found) =>
+              found ? okAsync(found) : fits(dir, s.release.sizeBytes ?? 0).map((room) => (room ? s : undefined)),
+            ),
+          okAsync(undefined),
+        )
+        .andThen((s) =>
+          s
+            ? ok(s)
+            : err(
+                fail(
+                  "disk",
+                  `no candidate fits: need ${config.disk.min_free_gb} GB free in ${dir} after in-flight downloads`,
+                ),
+              ),
+        ),
+    );
+
+  const add = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
+    downloader(clientName).andThen((d) =>
+      d.add(chosen.release, { seedRatio: config.handoff.seed_ratio }).andThen((clientId) =>
+        upsertItem(db, w.item)
+          .andThen(() =>
+            insertJob(db, {
+              imdbId: w.item.imdbId,
+              episodeKey: episodeKey(w),
+              release: chosen.release,
+              client: d.name,
+              clientId,
+            }),
+          )
+          .andThen((job) =>
+            emit(
+              db,
+              "job.added",
+              { title: chosen.release.title, score: chosen.score, reasons: chosen.reasons },
+              job.id,
+            ).map(() => job),
+          ),
+      ),
+    );
+
+  // Only in-flight jobs block a want; whether a finished one is still on
+  // disk is the library's business (core/library.ts), not the job table's.
+  const existing = (w: Want): R<Job | undefined> =>
+    listJobs(db, ["downloading", "imported"], w.item.imdbId).map((jobs) => jobs.find(sameWant(w)));
+
+  const strategy: Strategy = config.handoff.strategy;
+
+  const refreshPlayers = (paths: string[]) =>
+    settle(
+      adapters.players.map((p) => p.refresh(paths)),
+      log,
+    ).map(() => undefined);
+
+  // Whoever hosts the pipeline (the daemon) watches every run, including
+  // the ones imports start on their own.
+  const watchers: EnrichHooks[] = [];
+  const fanout: EnrichHooks = {
+    onRow: (e) => watchers.forEach((w) => w.onRow?.(e)),
+    onProgress: (e, r) => watchers.forEach((w) => w.onProgress?.(e, r)),
+  };
+  const watchEnrich = (hooks: EnrichHooks) => {
+    watchers.push(hooks);
+  };
+
+  // Enrichment never fails an import: a provider outage is logged and the
+  // rows stay pending for the next reconcile pass.
+  const enrich = (rows: Enrichment[], hooks: EnrichHooks = {}): RA<Enrichment[]> =>
+    runAll(db, adapters.enrichers, config.enrich.deadline_days, rows, {
+      onRow: (e) => (hooks.onRow?.(e), fanout.onRow?.(e)),
+      onProgress: (e, r) => (hooks.onProgress?.(e, r), fanout.onProgress?.(e, r)),
+    })
+      .andThrough((done) => {
+        const fresh = done.filter((e) => e.state === "done").map((e) => e.path);
+        return fresh.length ? refreshPlayers(fresh) : okAsync(undefined);
+      })
+      .orElse((f) => (log(f), okAsync([])));
+
+  const enrichNew = (job: Job, applied: Applied[]): RA<Enrichment[]> =>
+    lift(
+      enqueue(
+        db,
+        enrichmentsFor(
+          job,
+          adapters.enrichers.map((e) => e.name),
+          applied,
+        ),
+      ),
+    ).andThen(enrich);
+
+  // Same path as `get`, minus the prompts: nothing acceptable is a reason to
+  // keep waiting, not an error; disk and client trouble are. `release` picks
+  // a specific candidate (by info hash or title) instead of the top one;
+  // `by` is recorded on the job.requested event.
+  const grab = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
+    existing(w).asyncAndThen((dup) => {
+      const what = episodeKey(w) ?? "movie";
+      if (dup && !o.replace) return okAsync({ reason: `${what} already ${dup.state} (job ${dup.id})` });
+      return candidates(w, o.profile).andThen((scored) => {
+        const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);
+        if (o.release !== undefined && !picked) return okAsync({ reason: `${what}: release ${o.release} not offered` });
+        if (scored.every((s) => s.rejected))
+          return okAsync({
+            reason: `${what}: ${scored.length ? `${scored.length} releases, none acceptable` : "no releases"}`,
+          });
+        return downloader(o.client)
+          .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
+          .andThen((chosen) => add(w, chosen, o.client))
+          .andThen((job) => emit(db, "job.requested", o.by, job.id).map(() => ({ job })));
+      });
+    });
+
+  const grabFor: FollowDeps["grab"] = (w, f) =>
+    grab(w, { profile: f.profile ?? undefined, client: f.client ?? undefined, by: { follow: f.id } });
+
+  const followDeps: FollowDeps = {
+    fresh: meta.fresh,
+    episodes: meta.episodes,
+    inFlight: (id) => listJobs(db, ["downloading", "imported"], id).map((jobs) => jobs.map((j) => j.episodeKey)),
+    grab: grabFor,
+    lib,
+    config: config.follow,
+  };
+
+  // Search results carry no release dates (cinemeta's catalog omits them);
+  // a movie's detail record does. One extra call, only for movies.
+  const dated = (item: MediaItem): RA<MediaItem> =>
+    item.kind === "movie" && item.released === undefined
+      ? meta.fresh(item.imdbId).map((fresh) => fresh ?? item)
+      : okAsync(item);
+
+  const follow = (raw: MediaItem, scope: Scope, pins: { profile?: string; client?: string } = {}): RA<Follow> =>
+    dated(raw).andThen((item) =>
+      lift(
+        upsertItem(db, item)
+          .andThen(() =>
+            upsertFollow(db, {
+              imdbId: item.imdbId,
+              scope: scopeText(scope),
+              since: scope.kind === "new" ? Temporal.Now.plainDateISO("UTC") : null,
+              profile: pins.profile ?? null,
+              client: pins.client ?? null,
+              releasableAt: releasableAt(item, config.follow.movie_wait_days) ?? null,
+            }),
+          )
+          .andThen((f) => emit(db, "follow.added", { follow: f.id, scope: f.scope, title: item.title }).map(() => f)),
+      ),
+    );
+
+  // Never fails a pass: a metadata or indexer outage is logged and the rows
+  // stay due.
+  const runFollowRows = (rows: Follow[]): RA<FollowResult[]> =>
+    runFollows(db, followDeps, rows)
+      .andTee((results) => {
+        for (const r of results)
+          debug("follow.check", {
+            follow: r.follow.id,
+            scope: r.follow.scope,
+            state: r.follow.state,
+            grabbed: r.jobs.length,
+            next: r.follow.nextAt,
+            note: r.notes.join("; "),
+          });
+      })
+      .orElse((f) => (log(f), okAsync([])));
+
+  const followDue = (): RA<FollowResult[]> => lift(dueFollows(db)).andThen(runFollowRows);
+
+  // Dry run: the plan plus the release each want would get, nothing written.
+  const previewFollowNow = (raw: MediaItem, scope: Scope, profile?: string) =>
+    dated(raw)
+      .andThen((item) => previewFollow(followDeps, item, scope))
+      .andThen((p) =>
+        traverse(p.plan.wants, (w) =>
+          candidates(w, profile).map((scored) => ({
+            want: w,
+            best: scored.find((s) => !s.rejected),
+            total: scored.length,
+          })),
+        ).map((picks) => ({ ...p, picks })),
+      );
+
+  const importJob = (d: Downloader, job: Job, t: Torrent): RA<Job> =>
+    getItem(db, job.imdbId)
+      .andThen((item) => (item ? ok(item) : err(fail("import", `item ${job.imdbId} missing for job ${job.id}`))))
+      .asyncAndThen((item): RA<Job> => {
+        const files = t.files.map((f) => join(t.downloadDir, f));
+        const plan = planImport(lib, item, t.name, files);
+        if (plan.moves.length === 0)
+          return errAsync(
+            fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
+          );
+        return applyPlan(strategy, plan, roots).andThen((applied) => {
+          const paths = applied.map((a) => a.dst);
+          const record = () =>
+            emit(db, "job.imported", { paths, skipped: plan.skipped, strategy: applied[0]?.strategy }, job.id);
+          return lift(transition(db, job.id, "downloading", "imported", paths))
+            .andThen((won) =>
+              won
+                ? record()
+                    .asyncAndThen(() => refreshPlayers(paths))
+                    .andThen(() => enrichNew(job, applied))
+                : okAsync(undefined),
+            )
+            .andThen(() => requireJob(db, job.id));
+        });
+      });
+
+  const finishJob = (d: Downloader, job: Job): RA<Job> =>
+    d
+      .remove(job.clientId, strategy !== "move")
+      .andThen(() => transition(db, job.id, "imported", "done"))
+      .andThen((won) => (won ? emit(db, "job.done", {}, job.id) : ok(undefined)))
+      .andThen(() => requireJob(db, job.id));
+
+  // The hook and the periodic `process` both land here; compare-and-set in
+  // `transition` makes a double arrival harmless.
+  const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> => {
+    if (job.state === "downloading" && t.downloaded)
+      return importJob(d, job, t).andThen((j) => (t.seeded ? finishJob(d, j) : ok(j)));
+    if (job.state === "imported" && (t.seeded || strategy === "move")) return finishJob(d, job);
+    return okAsync(job);
+  };
+
+  const active = () => listJobs(db, ["downloading", "imported"]);
+
+  // Episode keys of in-flight jobs for one title; what disk cannot know yet.
+  const inFlight = (imdbId: MediaItem["imdbId"]): R<(string | null)[]> =>
+    listJobs(db, ["downloading", "imported"], imdbId).map((jobs) => jobs.map((j) => j.episodeKey));
+
+  // The three facts a get, a follow or a season grid plans from: what aired,
+  // what disk has, what is on its way.
+  const facts = (item: MediaItem): RA<Facts> =>
+    ResultAsync.combine([
+      item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
+      owned(lib, item),
+      lift(inFlight(item.imdbId)),
+    ]).map(([episodes, have, inflight]) => ({ episodes, have, active: inflight }));
+
+  const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Job | undefined> =>
+    downloader(clientName).andThen((d) =>
+      active().asyncAndThen((jobs) => {
+        const job = jobs.find((j) => j.client === d.name && j.clientId === clientId);
+        if (!job) return okAsync(undefined);
+        return emit(db, `hook.${event}`, {}, job.id)
+          .asyncAndThen(() => torrentFor(d, job))
+          .andThen((t) => advance(job, t, d));
+      }),
+    );
+
+  // Gone after import means the client (or the user) removed it once seeded:
+  // that is the job finishing, not failing. Gone while still downloading is.
+  const vanished = (j: Job): RA<Job> => {
+    const [to, type] = j.state === "imported" ? (["done", "job.done"] as const) : (["failed", "job.failed"] as const);
+    return lift(
+      transition(db, j.id, j.state, to)
+        .andThen(() => emit(db, type, { reason: "torrent vanished from client" }, j.id))
+        .andThen(() => requireJob(db, j.id)),
+    );
+  };
+
+  const processAll = (): RA<Job[]> =>
+    settle(
+      adapters.downloaders.map((d) =>
+        d.list().andThen((ts) =>
+          active().asyncAndThen((jobs) =>
+            settle(
+              jobs
+                .filter((j) => j.client === d.name)
+                .map((j) => {
+                  const t = ts.find((x) => x.clientId === j.clientId);
+                  return t ? advance(j, t, d) : vanished(j);
+                }),
+              log,
+            ),
+          ),
+        ),
+      ),
+      log,
+    )
+      .map((lists) => lists.flat())
+      .andThen((jobs) =>
+        lift(dueEnrichments(db))
+          .andThen(enrich)
+          .map(() => jobs),
+      )
+      .andThen((jobs) => followDue().map((grabbed) => [...jobs, ...grabbed.flatMap((r) => r.jobs)]));
+
+  const abandon = (job: Job, deleteData: boolean): RA<Job> =>
+    downloader(job.client).andThen((d) =>
+      d
+        .remove(job.clientId, deleteData)
+        .andThen(() => transition(db, job.id, job.state, "failed"))
+        .andThen((won) => (won ? emit(db, "job.abandoned", { deleteData }, job.id) : ok(undefined)))
+        .andThen(() => requireJob(db, job.id)),
+    );
+
+  // One job with everything the client knows about it. The torrent list is
+  // read once for all jobs; the `items` row may be missing for a job whose
+  // title was never cached.
+  const views = (jobs: Job[]): RA<JobView[]> =>
+    settle(
+      adapters.downloaders.map((d) => d.list()),
+      log,
+    )
+      .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
+      .map(({ lists, subs }) => {
+        const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));
+        return jobs.map((job) => ({
+          job,
+          item: getItem(db, job.imdbId).unwrapOr(undefined),
+          torrent: torrents.get(job.clientId),
+          subs: subs.filter((e) => e.jobId === job.id),
+        }));
+      });
+
+  // Where each configured player would open this title; players that do not
+  // know it (or are down) are simply absent.
+  const locate = (item: MediaItem): RA<{ player: string; url: string }[]> =>
+    settle(
+      adapters.players.map((p) => p.locate(item).map((url) => (url ? [{ player: p.name, url }] : []))),
+      log,
+    ).map((lists) => lists.flat());
+
+  // Everything skoop knows about a title, gone: torrents still seeding
+  // (with their data), the library folder, and the players told. Follows
+  // stay; deleting a season is not unsubscribing from the show.
+  const deleteTitle = (item: MediaItem): RA<{ folder?: string; abandoned: number }> =>
+    lift(listJobs(db, ["downloading", "imported"], item.imdbId))
+      .andThen((jobs) => traverse(jobs, (j) => abandon(j, true)).map(() => jobs.length))
+      .andThen((abandoned) =>
+        folderOf(lib, item).andThen((folder) =>
+          folder
+            ? attemptAsync("library", rm(folder, { recursive: true, force: true }))
+                .andThen(() => emit(db, "title.deleted", { folder }, undefined))
+                .andThen(() => refreshPlayers([folder]))
+                .map(() => ({ folder, abandoned }))
+            : okAsync({ abandoned }),
+        ),
+      );
+
+  // One episode's video, its sidecar subtitles and derived files, gone; a
+  // pack that holds several episodes in one file is left alone (nothing here
+  // is that file).
+  const deleteEpisode = (item: MediaItem, key: string): RA<{ removed: string[] }> =>
+    filesOf(lib, item).andThen((files) => {
+      const hit = files.filter((f) => f.key === key);
+      const own = hit.flatMap((f) => [f.path, ...f.sidecars.map((s) => s.path)]);
+      if (own.length === 0) return errAsync(fail("library", `${item.title} ${key} is not on disk`));
+      return traverse(hit, (f) => derivedOf(f.path))
+        .map((sheets) => [...own, ...sheets.flat()])
+        .andThen((paths) => traverse(paths, (p) => attemptAsync("library", rm(p, { force: true }))).map(() => paths))
+        .andThen((paths) =>
+          emit(db, "episode.deleted", { imdbId: item.imdbId, key, paths }, undefined).map(() => paths),
+        )
+        .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths })));
+    });
+
+  // Profiles a user may pick from, with their labels, and the one a want gets by default.
+  const profiles = (w: Want): { options: { id: string; label: string }[]; default: string } => ({
+    options: [
+      ...Object.keys(BUILTIN).map((id) => ({ id, label: BUILTIN_LABELS[id] ?? id })),
+      ...Object.entries(config.profiles).map(([id, p]) => ({ id, label: p.label ?? id })),
+    ],
+    default: profileFor(w)
+      .map((p) => p.name)
+      .unwrapOr(config.quality.profile ?? "uhd"),
+  });
+
+  return {
+    meta,
+    candidates,
+    locate,
+    deleteTitle,
+    deleteEpisode,
+    profiles,
+    grab,
+    views,
+    diskGate,
+    add,
+    existing,
+    inFlight,
+    facts,
+    downloader,
+    onHook,
+    processAll,
+    refreshPlayers,
+    players: adapters.players.map((p) => p.name),
+    enrich,
+    watchEnrich,
+    enrichers: adapters.enrichers,
+    follow,
+    dated,
+    previewFollow: previewFollowNow,
+    runFollows: runFollowRows,
+    followDue,
+    abandon,
+    profileFor,
+    lib,
+  };
+};
+
+export const fileLabel = (t: Torrent) => {
+  const [only, ...rest] = t.files;
+  return only !== undefined && rest.length === 0 ? basename(only) : `${t.files.length} files`;
+};

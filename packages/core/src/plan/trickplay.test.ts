@@ -1,0 +1,18 @@
+import { expect, test } from "bun:test";
+import { ffmpegArgs, trickplayPaths } from "./trickplay";
+
+const cfg = { interval: 15, width: 240, tile: 10, quality: 6 };
+
+test("paths: dot-folder beside the video, stem shared with the sheets", () => {
+  const p = trickplayPaths("/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/Harbor Lights (2017).mkv");
+  expect(p.dir).toBe("/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/.skoop");
+  expect(p.info).toBe(`${p.dir}/Harbor Lights (2017).trickplay.json`);
+  expect(p.sheet(3)).toBe(`${p.dir}/Harbor Lights (2017).trickplay-3.jpg`);
+});
+
+test("ffmpeg: keyframes only, one filter chain, numbered from zero", () => {
+  const args = ffmpegArgs(cfg, "in.mkv", "out/%d.jpg");
+  expect(args.slice(args.indexOf("-skip_frame"), args.indexOf("-i"))).toEqual(["-skip_frame", "nokey"]);
+  expect(args[args.indexOf("-vf") + 1]).toBe("fps=1/15,scale=240:-2,tile=10x10");
+  expect(args.slice(-3)).toEqual(["-start_number", "0", "out/%d.jpg"]);
+});

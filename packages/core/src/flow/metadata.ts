@@ -1,0 +1,79 @@
+import { type Db, getItem, upsertItem } from "../db";
+import { type Failure, okAsync, type RA, settle } from "../result";
+import type { Episode, ImdbId, Kind, MediaItem, Metadata, MetadataService } from "../types";
+
+// Later providers only fill gaps; the first provider that knows the item
+// decides its identity.
+export const merge = (a: MediaItem, b: MediaItem): MediaItem => ({
+  ...a,
+  year: a.year ?? b.year,
+  runtimeMin: a.runtimeMin ?? b.runtimeMin,
+  overview: a.overview ?? b.overview,
+  poster: a.poster ?? b.poster,
+  ratings: a.ratings || b.ratings ? { ...b.ratings, ...a.ratings } : undefined,
+  genres: a.genres?.length ? a.genres : b.genres,
+  language: a.language ?? b.language,
+  status: a.status ?? b.status,
+  released: a.released || b.released ? { ...b.released, ...a.released } : undefined,
+  ids: { ...b.ids, ...a.ids },
+});
+
+const mergeAll = (lists: MediaItem[][]): MediaItem[] => {
+  const byId = lists.flat().reduce((acc, item) => {
+    const seen = acc.get(item.imdbId);
+    return acc.set(item.imdbId, seen ? merge(seen, item) : item);
+  }, new Map<ImdbId, MediaItem>());
+  return [...byId.values()];
+};
+
+const supports = (p: Metadata, kind?: Kind) => kind === undefined || p.kinds.includes(kind);
+
+export const metadataService = (providers: Metadata[], onFail: (f: Failure) => void = () => {}): MetadataService => {
+  const get = (imdbId: ImdbId) =>
+    settle(
+      providers.map((p) => p.get(imdbId)),
+      onFail,
+    ).map((items) => {
+      const found = items.filter((i): i is MediaItem => i !== undefined);
+      return found.length ? found.reduce(merge) : undefined;
+    });
+  return {
+    // Provider order is preserved in the merged list so the configured favourite
+    // ranks first when titles tie.
+    search: (query, kind) =>
+      settle(
+        providers.filter((p) => supports(p, kind)).map((p) => p.search(query, kind)),
+        onFail,
+      ).map(mergeAll),
+    get,
+    fresh: get,
+    episodes: (imdbId) =>
+      providers
+        .filter((p) => supports(p, "show"))
+        .reduce<RA<Episode[]>>(
+          (acc, p) =>
+            acc.andThen((eps) =>
+              eps.length ? okAsync(eps) : p.episodes(imdbId).orElse((f) => (onFail(f), okAsync([]))),
+            ),
+          okAsync([]),
+        ),
+  };
+};
+
+// Identity by IMDb id never changes, so `get` is served from the items table
+// once seen; `fresh` forces a provider round-trip. Search hits are not
+// cached: they can be partial (no runtime) and `get` must stay complete.
+// Episodes are the one thing that grows, so they are not cached either.
+export const cached = (db: Db, meta: MetadataService): MetadataService => {
+  const fresh = (imdbId: ImdbId) =>
+    meta.get(imdbId).andTee((item) => {
+      if (item) upsertItem(db, item);
+    });
+  return {
+    ...meta,
+    get: (imdbId) => getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId))),
+    fresh,
+  };
+};
+
+export { confident, plausible } from "../vocabulary/match";

@@ -1,0 +1,109 @@
+import {
+  type Filters,
+  isResolution,
+  isRuntime,
+  isShowStatus,
+  isSize,
+  isSort,
+  NO_FILTERS,
+  type Sort,
+  type Tab,
+} from "@/model";
+
+// The URL is the source of truth for where the user is. Library state lives
+// there too so a filtered, sorted view survives a reload and can be shared:
+//   /movies?sort=imdb&q=alien&active=1&from=1990&to=1999&imdb=7&runtime=long
+// Overlays (title, player, downloads, settings) are paths of their own.
+
+export type LibraryState = { tab: Tab; f: Filters; sort: Sort; q: string };
+
+const TABS: Tab[] = ["all", "movie", "show"];
+const TAB_PATH: Record<Tab, string> = { all: "/", movie: "/movies", show: "/shows" };
+
+export const tabOf = (path: string): Tab | undefined => TABS.find((t) => TAB_PATH[t] === path);
+
+const year = (v: string | null) => {
+  const n = Number(v);
+  return v !== null && Number.isInteger(n) && n >= 1880 && n <= 2100 ? n : undefined;
+};
+const score = (v: string | null, max: number) => {
+  const n = Number(v);
+  return v !== null && Number.isFinite(n) && n > 0 && n <= max ? n : undefined;
+};
+
+const size = (v: string | null) => (isSize(v) ? v : undefined);
+
+export const parseLibrary = (path: string, search: string): LibraryState => {
+  const p = new URLSearchParams(search);
+  const sort = p.get("sort");
+  return {
+    tab: tabOf(path) ?? "all",
+    f: {
+      active: p.has("active"),
+      following: p.has("following"),
+      noSubs: p.has("nosubs"),
+      years: { from: year(p.get("from")), to: year(p.get("to")) },
+      imdb: score(p.get("imdb"), 10),
+      rt: score(p.get("rt"), 100),
+      runtime: p.getAll("runtime").filter(isRuntime),
+      genres: p.getAll("genre"),
+      language: p.get("lang") ?? undefined,
+      status: p.getAll("status").filter(isShowStatus),
+      missing: p.has("missing"),
+      complete: p.has("complete"),
+      fresh: p.has("fresh"),
+      unreleased: p.has("unreleased"),
+      unrated: p.has("unrated"),
+      extras: p.has("extras"),
+      resolution: p.getAll("res").filter(isResolution),
+      hdr: p.has("hdr"),
+      dolby: p.has("dolby"),
+      playable: p.has("playable"),
+      embeddedSubs: p.has("embeddedsubs"),
+      size: size(p.get("size")),
+    },
+    sort: isSort(sort) ? sort : "title",
+    q: p.get("q") ?? "",
+  };
+};
+
+export const libraryPath = ({ tab, f, sort, q }: LibraryState) => {
+  const p = new URLSearchParams();
+  if (sort !== "title") p.set("sort", sort);
+  if (q) p.set("q", q);
+  if (f.active) p.set("active", "1");
+  if (f.following) p.set("following", "1");
+  if (f.noSubs) p.set("nosubs", "1");
+  if (f.years.from !== undefined) p.set("from", String(f.years.from));
+  if (f.years.to !== undefined) p.set("to", String(f.years.to));
+  if (f.imdb !== undefined) p.set("imdb", String(f.imdb));
+  if (f.rt !== undefined) p.set("rt", String(f.rt));
+  for (const r of f.runtime) p.append("runtime", r);
+  for (const g of f.genres) p.append("genre", g);
+  if (f.language) p.set("lang", f.language);
+  for (const s of f.status) p.append("status", s);
+  for (const k of [
+    "missing",
+    "complete",
+    "fresh",
+    "unreleased",
+    "unrated",
+    "extras",
+    "hdr",
+    "dolby",
+    "playable",
+  ] as const)
+    if (f[k]) p.set(k, "1");
+  if (f.embeddedSubs) p.set("embeddedsubs", "1");
+  for (const r of f.resolution) p.append("res", r);
+  if (f.size) p.set("size", f.size);
+  const s = p.toString();
+  return TAB_PATH[tab] + (s ? `?${s}` : "");
+};
+
+export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "" });
+export const titlePath = (imdbId: string) => `/title/${imdbId}`;
+export const playPath = (imdbId: string, key: string, at?: number) =>
+  `${titlePath(imdbId)}/play/${key}${at !== undefined && at >= 1 ? `?t=${Math.floor(at)}` : ""}`;
+export const DOWNLOADS = "/downloads";
+export const SETTINGS = "/settings";

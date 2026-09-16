@@ -1,0 +1,135 @@
+import { attemptAsync, err, fail, ok, type R, type RA, type Segment } from "@skoop/core";
+import { type Box, boxes } from "./mp4";
+
+const SCOPE = "hls";
+// A viewer who stops asking for segments (paused, gone) keeps ffmpeg this long.
+const IDLE_MS = 60_000;
+// Keyframe times in the index and fragment times out of the remux come from
+// the same millisecond timestamps; this only absorbs float noise.
+const EPS = 0.005;
+
+export type Layout = { offset: number; times: number[]; segments: Segment[] };
+type Fragment = Extract<Box, { kind: "fragment" }>;
+type Proc = Bun.Subprocess<"ignore", "pipe", "pipe">;
+
+// One ffmpeg, reading the remux one GOP at a time. `cursor` is the segment
+// it will hand out next; `carry` is a fragment already read that belongs to
+// that segment.
+type Run = { cursor: number; carry?: Fragment; gen: AsyncGenerator<Box>; proc: Proc };
+// A viewer's place on one file, surviving the runs it kills and restarts.
+type Slot = { chain: Promise<unknown>; run?: Run; timer?: ReturnType<typeof setTimeout> };
+
+const concat = (parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((o, p) => (out.set(p, o), o + p.length), 0);
+  return out;
+};
+
+// Serves HLS segments out of live ffmpeg pipes. A segment is the fragments
+// whose first video time falls inside it; the pipe is read only as far as
+// the segment being served, so ffmpeg blocks on the socket instead of
+// remuxing the whole film into memory. Sequential requests reuse the run;
+// anything else (a seek) kills it and starts one at the keyframe before the
+// asked segment. The init segment is the same for every run on a file, so
+// the first one seen is kept.
+export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: boolean }) => Proc) => {
+  const slots = new Map<string, Slot>();
+  const inits = new Map<string, Uint8Array<ArrayBuffer>>();
+
+  const stop = (run: Run | undefined) => {
+    if (!run) return;
+    run.proc.kill();
+    void run.gen.return(undefined);
+  };
+  const forget = (key: string) => {
+    const s = slots.get(key);
+    stop(s?.run);
+    clearTimeout(s?.timer);
+    slots.delete(key);
+  };
+  const touch = (key: string): Slot => {
+    const s = slots.get(key) ?? { chain: Promise.resolve() };
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => forget(key), IDLE_MS);
+    slots.set(key, s);
+    return s;
+  };
+
+  // `key` names the file; `file` is whatever `spawn` needs to remux it.
+  type Target = { key: string; file: F; audio?: number; aac: boolean; layout: Layout };
+  const start = (t: Target, n: number): Run => {
+    const at = t.layout.segments[n]?.start;
+    const i = at === undefined ? -1 : t.layout.times.indexOf(at);
+    // The keyframe before the segment: `-ss` lands at or before what it is
+    // given, never after, so the segment's own keyframe is always in the pipe.
+    const ss = i > 0 ? t.layout.times[i - 1] : undefined;
+    const proc = spawn(t.file, { ss, audio: t.audio, aac: t.aac });
+    return { cursor: n, gen: boxes(proc.stdout), proc };
+  };
+
+  const fileKey = (t: Target) => `${t.key}|${t.audio ?? ""}|${t.aac ? "aac" : ""}`;
+
+  const pull = async (t: Target, run: Run): Promise<R<Fragment | undefined>> => {
+    for (;;) {
+      const { done, value } = await run.gen.next();
+      if (done) return ok(undefined);
+      if (value.kind === "error") return err(fail(SCOPE, value.message));
+      if (value.kind === "fragment") return ok(value);
+      if (!inits.has(fileKey(t))) inits.set(fileKey(t), value.bytes);
+    }
+  };
+
+  const read = async (t: Target, slot: Slot, n: number): Promise<R<Uint8Array<ArrayBuffer>>> => {
+    const seg = t.layout.segments[n];
+    if (!seg) return err(fail("not-found", `no segment ${n}`));
+    if (slot.run?.cursor !== n) {
+      stop(slot.run);
+      slot.run = start(t, n);
+    }
+    const run = slot.run;
+    const lo = seg.start + t.layout.offset - EPS;
+    const hi = seg.end + t.layout.offset - EPS;
+    const parts: Uint8Array[] = [];
+    for (let next = run.carry ? ok(run.carry) : await pull(t, run); ; next = await pull(t, run)) {
+      if (next.isErr()) return err(next.error);
+      const frag = next.value;
+      if (frag === undefined || frag.pts >= hi) {
+        run.carry = frag;
+        break;
+      }
+      if (frag.pts >= lo) parts.push(frag.bytes);
+    }
+    run.cursor = n + 1;
+    return parts.length
+      ? ok(concat(parts))
+      : err(fail(SCOPE, `no fragments for segment ${n} (${seg.start}–${seg.end}s): keyframe index is stale`));
+  };
+
+  // Requests on one slot run one at a time, in order.
+  const queue = <T>(key: string, job: (slot: Slot) => Promise<R<T>>): RA<T> => {
+    const slot = touch(key);
+    const p = slot.chain.then(() => job(slot));
+    slot.chain = p.catch(() => undefined);
+    return attemptAsync(SCOPE, p).andThen((r) => r);
+  };
+
+  return {
+    // `viewer` separates two players on the same file.
+    segment: (viewer: string, t: Target, n: number): RA<Uint8Array<ArrayBuffer>> =>
+      queue(`${viewer}|${fileKey(t)}`, (slot) => read(t, slot, n)),
+    init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>
+      queue(`${viewer}|${fileKey(t)}`, async (slot) => {
+        const have = inits.get(fileKey(t));
+        if (have) return ok(have);
+        slot.run ??= start(t, 0);
+        const first = await pull(t, slot.run);
+        if (first.isErr()) return err(first.error);
+        if (first.value) slot.run.carry = first.value;
+        const init = inits.get(fileKey(t));
+        return init ? ok(init) : err(fail(SCOPE, "remux produced no init segment"));
+      }),
+    close: () => {
+      for (const key of slots.keys()) forget(key);
+    },
+  };
+};

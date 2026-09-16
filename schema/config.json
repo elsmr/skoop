@@ -1,0 +1,1073 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/elsmr/skoop/main/schema/config.json",
+  "title": "skoop config.toml",
+  "type": "object",
+  "properties": {
+    "library": {
+      "type": "object",
+      "properties": {
+        "movies": {
+          "type": "string",
+          "description": "Root folder for movies; one subfolder per film."
+        },
+        "shows": {
+          "type": "string",
+          "description": "Root folder for shows; one subfolder per show, seasons below."
+        }
+      },
+      "required": [
+        "movies",
+        "shows"
+      ],
+      "description": "Where the organized media lives. skoop never writes outside these two roots."
+    },
+    "handoff": {
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "enum": [
+            "hardlink",
+            "copy",
+            "move"
+          ],
+          "type": "string",
+          "description": "hardlink: library and seeding copy share one inode (same filesystem). copy: across filesystems. move: stop seeding at import.",
+          "default": "hardlink"
+        },
+        "seed_ratio": {
+          "type": "number",
+          "description": "Per-torrent ratio limit set on add; the torrent and its data are removed once reached.",
+          "default": 1
+        }
+      },
+      "required": [],
+      "description": "How a finished download becomes a library file.",
+      "default": {}
+    },
+    "naming": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "enum": [
+            "jellyfin",
+            "plex"
+          ],
+          "type": "string",
+          "description": "Folder and file naming convention.",
+          "default": "jellyfin"
+        },
+        "movie": {
+          "type": "string",
+          "description": "Custom movie path template; overrides the preset."
+        },
+        "episode": {
+          "type": "string",
+          "description": "Custom episode path template; overrides the preset."
+        }
+      },
+      "required": [],
+      "description": "Library layout.",
+      "default": {}
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Default quality profile: uhd (built in, default), hd, compact, or one from [profiles]."
+        },
+        "label": {
+          "type": "string",
+          "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+        },
+        "base": {
+          "type": "string",
+          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+        },
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "2160p",
+              "1440p",
+              "1080p",
+              "720p",
+              "480p"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+        },
+        "hdr": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "dv+hdr",
+              "hdr",
+              "sdr",
+              "dv"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "remux",
+              "bluray",
+              "web",
+              "hdtv",
+              "dvd"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+        },
+        "codecs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "x265",
+              "x264",
+              "av1"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (10 per step). Not listed = rejected."
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+        },
+        "reject": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Words that reject a release outright when they appear as a token in its name."
+        },
+        "min_seeders": {
+          "type": "number",
+          "description": "Releases with fewer seeders are rejected."
+        },
+        "bitrate": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "2160p",
+              "1440p",
+              "1080p",
+              "720p",
+              "480p"
+            ],
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [],
+            "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+          },
+          "description": "Per-resolution bitrate windows in Mbps."
+        },
+        "mb_per_min": {
+          "not": {},
+          "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+        },
+        "movie": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+            },
+            "base": {
+              "type": "string",
+              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+            },
+            "resolutions": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "2160p",
+                  "1440p",
+                  "1080p",
+                  "720p",
+                  "480p"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+            },
+            "hdr": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "dv+hdr",
+                  "hdr",
+                  "sdr",
+                  "dv"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "remux",
+                  "bluray",
+                  "web",
+                  "hdtv",
+                  "dvd"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+            },
+            "codecs": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "x265",
+                  "x264",
+                  "av1"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (10 per step). Not listed = rejected."
+            },
+            "audio": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+            },
+            "reject": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Words that reject a release outright when they appear as a token in its name."
+            },
+            "min_seeders": {
+              "type": "number",
+              "description": "Releases with fewer seeders are rejected."
+            },
+            "bitrate": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "2160p",
+                  "1440p",
+                  "1080p",
+                  "720p",
+                  "480p"
+                ],
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [],
+                "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+              },
+              "description": "Per-resolution bitrate windows in Mbps."
+            },
+            "mb_per_min": {
+              "not": {},
+              "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+            }
+          },
+          "required": [],
+          "description": "Tweaks applied to movies only.",
+          "default": {}
+        },
+        "episode": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+            },
+            "base": {
+              "type": "string",
+              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+            },
+            "resolutions": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "2160p",
+                  "1440p",
+                  "1080p",
+                  "720p",
+                  "480p"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+            },
+            "hdr": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "dv+hdr",
+                  "hdr",
+                  "sdr",
+                  "dv"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "remux",
+                  "bluray",
+                  "web",
+                  "hdtv",
+                  "dvd"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+            },
+            "codecs": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "x265",
+                  "x264",
+                  "av1"
+                ],
+                "type": "string"
+              },
+              "description": "Preference order (10 per step). Not listed = rejected."
+            },
+            "audio": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+            },
+            "reject": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Words that reject a release outright when they appear as a token in its name."
+            },
+            "min_seeders": {
+              "type": "number",
+              "description": "Releases with fewer seeders are rejected."
+            },
+            "bitrate": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "2160p",
+                  "1440p",
+                  "1080p",
+                  "720p",
+                  "480p"
+                ],
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [],
+                "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+              },
+              "description": "Per-resolution bitrate windows in Mbps."
+            },
+            "mb_per_min": {
+              "not": {},
+              "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+            }
+          },
+          "required": [],
+          "description": "Tweaks applied to episodes and season packs only.",
+          "default": {}
+        }
+      },
+      "required": [],
+      "description": "Which release to pick. Keys here tweak the chosen profile for everything.",
+      "default": {}
+    },
+    "profiles": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+          },
+          "base": {
+            "type": "string",
+            "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "2160p",
+                "1440p",
+                "1080p",
+                "720p",
+                "480p"
+              ],
+              "type": "string"
+            },
+            "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+          },
+          "hdr": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "dv+hdr",
+                "hdr",
+                "sdr",
+                "dv"
+              ],
+              "type": "string"
+            },
+            "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "remux",
+                "bluray",
+                "web",
+                "hdtv",
+                "dvd"
+              ],
+              "type": "string"
+            },
+            "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+          },
+          "codecs": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "x265",
+                "x264",
+                "av1"
+              ],
+              "type": "string"
+            },
+            "description": "Preference order (10 per step). Not listed = rejected."
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+          },
+          "reject": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Words that reject a release outright when they appear as a token in its name."
+          },
+          "min_seeders": {
+            "type": "number",
+            "description": "Releases with fewer seeders are rejected."
+          },
+          "bitrate": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "2160p",
+                "1440p",
+                "1080p",
+                "720p",
+                "480p"
+              ],
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                }
+              },
+              "required": [],
+              "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+            },
+            "description": "Per-resolution bitrate windows in Mbps."
+          },
+          "mb_per_min": {
+            "not": {},
+            "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+          }
+        },
+        "required": []
+      },
+      "default": {},
+      "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --profile, or [titles]."
+    },
+    "titles": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "description": "Profile name for this title."
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "default": {},
+      "description": "Per-title profile pins, keyed by IMDb id (tt…). `skoop profile <title> <profile>` writes these."
+    },
+    "disk": {
+      "type": "object",
+      "properties": {
+        "min_free_gb": {
+          "type": "number",
+          "description": "Free space that must remain in the download dir after a release is added.",
+          "default": 20
+        }
+      },
+      "required": [],
+      "default": {}
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "tmdb",
+              "omdb",
+              "tvmaze",
+              "cinemeta"
+            ],
+            "type": "string"
+          },
+          "description": "Provider precedence; keyless providers are skipped when no key is configured.",
+          "default": [
+            "tmdb",
+            "omdb",
+            "tvmaze",
+            "cinemeta"
+          ]
+        },
+        "tmdb": {
+          "type": "object",
+          "properties": {
+            "api_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_key"
+          ]
+        },
+        "omdb": {
+          "type": "object",
+          "properties": {
+            "api_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_key"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Title resolution. IMDb id is the canonical key; providers fill in the rest.",
+      "default": {}
+    },
+    "indexers": {
+      "type": "object",
+      "properties": {
+        "custom": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
+              },
+              "format": {
+                "enum": [
+                  "json",
+                  "rss"
+                ],
+                "type": "string",
+                "description": "Response format."
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                "description": "What this site is searched for.",
+                "default": [
+                  "movie",
+                  "show"
+                ]
+              },
+              "cat": {
+                "type": "object",
+                "properties": {
+                  "movie": {
+                    "type": "string"
+                  },
+                  "show": {
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "description": "Category id per kind, filled into {cat}."
+              },
+              "trackers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Announce URLs added to magnets built from a bare hash; DHT only when empty.",
+                "default": []
+              },
+              "items": {
+                "type": "string",
+                "description": "json: dot path to the result array. Omit when the body is the array."
+              },
+              "title": {
+                "type": "string",
+                "description": "json: dot path within an item; rss: element name. Default: title."
+              },
+              "hash": {
+                "type": "string",
+                "description": "Info hash field. At least one of hash, magnet, link is needed."
+              },
+              "magnet": {
+                "type": "string",
+                "description": "Magnet URI field. rss default: <link> when it is a magnet."
+              },
+              "link": {
+                "type": "string",
+                "description": ".torrent URL field. rss default: <enclosure>, else an http <link>."
+              },
+              "size": {
+                "type": "string",
+                "description": "Size field: bytes or a '1.5 GiB' string. rss default: <size> or enclosure length."
+              },
+              "seeders": {
+                "type": "string",
+                "description": "Seeder count field. rss default: the torznab seeders attribute."
+              }
+            },
+            "required": [
+              "url",
+              "format"
+            ]
+          },
+          "default": {},
+          "description": "Any site with a search API that returns JSON or RSS, one table per site. Nothing is configured by default."
+        },
+        "torznab": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Torznab endpoint, e.g. Jackett's /api/v2.0/indexers/all/results/torznab"
+              },
+              "api_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "api_key"
+            ]
+          },
+          "default": {},
+          "description": "Torznab/Newznab endpoints (Jackett, Prowlarr), one table per indexer."
+        }
+      },
+      "required": [],
+      "description": "Where releases are searched.",
+      "default": {}
+    },
+    "clients": {
+      "type": "object",
+      "properties": {
+        "transmission": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "RPC / WebUI URL, e.g. http://127.0.0.1:9091"
+            },
+            "user": {
+              "type": "string"
+            },
+            "pass": {
+              "type": "string"
+            },
+            "download_dir": {
+              "type": "string",
+              "description": "Override the client's download directory as seen from this machine."
+            }
+          },
+          "required": [
+            "url"
+          ]
+        },
+        "qbittorrent": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "RPC / WebUI URL, e.g. http://127.0.0.1:9091"
+            },
+            "user": {
+              "type": "string"
+            },
+            "pass": {
+              "type": "string"
+            },
+            "download_dir": {
+              "type": "string",
+              "description": "Override the client's download directory as seen from this machine."
+            }
+          },
+          "required": [
+            "url"
+          ]
+        },
+        "builtin": {
+          "type": "object",
+          "properties": {
+            "download_dir": {
+              "type": "string",
+              "description": "Where the daemon's own torrent engine writes downloads."
+            },
+            "listen_port": {
+              "type": "number",
+              "description": "TCP/uTP port for incoming peers. Random when unset."
+            }
+          },
+          "required": [
+            "download_dir"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Torrent clients. The first configured one is used unless --client says otherwise. `builtin` runs inside the skoop daemon; no other software needed.",
+      "default": {}
+    },
+    "players": {
+      "type": "object",
+      "properties": {
+        "jellyfin": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "api_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "api_key"
+          ]
+        },
+        "plex": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "token": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "token"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Media servers to notify when files land; only the changed folders are rescanned.",
+      "default": {}
+    },
+    "enrich": {
+      "type": "object",
+      "properties": {
+        "deadline_days": {
+          "type": "number",
+          "default": 30
+        },
+        "subtitles": {
+          "type": "object",
+          "properties": {
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "en"
+              ]
+            },
+            "providers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "subdl",
+                "opensubtitles"
+              ]
+            },
+            "sdh": {
+              "enum": [
+                "never",
+                "fallback",
+                "prefer"
+              ],
+              "type": "string",
+              "default": "never"
+            },
+            "opensubtitles": {
+              "type": "object",
+              "properties": {
+                "api_key": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": "string"
+                },
+                "pass": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "api_key",
+                "user",
+                "pass"
+              ]
+            },
+            "subdl": {
+              "type": "object",
+              "properties": {
+                "api_key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "api_key"
+              ]
+            }
+          },
+          "required": [],
+          "default": {}
+        },
+        "trickplay": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "interval": {
+              "type": "number",
+              "description": "Seconds between thumbnails.",
+              "default": 15
+            },
+            "width": {
+              "type": "number",
+              "description": "Thumbnail width in pixels.",
+              "default": 240
+            },
+            "tile": {
+              "type": "number",
+              "description": "Thumbnails per sheet row and column.",
+              "default": 10
+            },
+            "quality": {
+              "type": "number",
+              "description": "ffmpeg JPEG qscale, 2 (best) to 31.",
+              "default": 6
+            }
+          },
+          "required": [],
+          "description": "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/.",
+          "default": {}
+        },
+        "keyframes": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "required": [],
+          "description": "Keyframe index the web player needs to stream anything the browser cannot play as is; one ffprobe read of each file into <title>/.skoop/.",
+          "default": {}
+        }
+      },
+      "required": [],
+      "default": {}
+    },
+    "follow": {
+      "type": "object",
+      "properties": {
+        "movie_wait_days": {
+          "type": "number",
+          "description": "Days after theatrical release before a followed movie is searched, when no digital date is known.",
+          "default": 60
+        },
+        "check_hours": {
+          "type": "number",
+          "description": "Hours between searches for a followed title. Hourly while something aired in the last 14 days.",
+          "default": 6
+        },
+        "stale_days": {
+          "type": "number",
+          "description": "A follow wanting something this long with nothing found is flagged in status and doctor.",
+          "default": 60
+        }
+      },
+      "required": [],
+      "description": "Standing wants created by `skoop follow` or `get --follow`; the daemon re-checks them.",
+      "default": {}
+    },
+    "daemon": {
+      "type": "object",
+      "properties": {
+        "listen": {
+          "type": "string",
+          "description": "host:port the daemon listens on for hook pings and /health.",
+          "default": "127.0.0.1:7788"
+        },
+        "hook_url": {
+          "type": "string",
+          "description": "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:7788)."
+        },
+        "reconcile_min": {
+          "type": "number",
+          "description": "Minutes between safety-net passes over active jobs; hooks and inotify do the real-time work.",
+          "default": 15
+        },
+        "trust_proxy": {
+          "type": "boolean",
+          "description": "Trust X-Forwarded-Host/Proto from a reverse proxy in front of the daemon. The web app's origin (login, passkeys, token issuer) is derived from them.",
+          "default": false
+        }
+      },
+      "required": [],
+      "description": "The background process registered by `skoop service install`.",
+      "default": {}
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "session_days": {
+          "type": "number",
+          "description": "How long a browser stays signed in to the login page without re-authenticating.",
+          "default": 30
+        },
+        "refresh_days": {
+          "type": "number",
+          "description": "Lifetime of a refresh token; each use issues a new one and retires the old.",
+          "default": 30
+        },
+        "access_minutes": {
+          "type": "number",
+          "description": "Lifetime of an access token. Role changes take effect within this window.",
+          "default": 15
+        },
+        "media_hours": {
+          "type": "number",
+          "description": "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long.",
+          "default": 12
+        },
+        "issuer": {
+          "type": "string",
+          "description": "Fixed OAuth issuer URL (https). Unset: derived from each request's origin, and OpenID Connect is offered only on https or localhost origins."
+        }
+      },
+      "required": [],
+      "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+      "default": {}
+    }
+  },
+  "required": [
+    "library"
+  ]
+}

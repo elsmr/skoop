@@ -1,0 +1,274 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* shadcn neutral palette. Crimson is the one brand colour; green/blue/amber
+   are states (on disk, moving, warning) and keep their meaning in both themes. */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.5 0.2 22);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.6 0.22 27);
+  --success: oklch(0.6 0.17 155);
+  --info: oklch(0.55 0.2 250);
+  --warning: oklch(0.7 0.16 80);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
+  --background: oklch(0.11 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.16 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.16 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.52 0.2 22);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.22 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.22 0 0);
+  --muted-foreground: oklch(0.65 0 0);
+  --accent: oklch(0.24 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.66 0.2 27);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.68 0.2 27);
+  --success: oklch(0.72 0.17 155);
+  --info: oklch(0.62 0.19 250);
+  --warning: oklch(0.8 0.16 80);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Translucent surfaces blur what is behind them. Pairs with a tint such
+   as bg-popover/80 or bg-black/50; the tint carries the theme. */
+@utility glass {
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  ::selection {
+    background: oklch(0.52 0.2 22 / 35%);
+  }
+}
+
+/* Loading shimmer: one soft band crossing a muted block. */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.shimmer {
+  @apply relative overflow-hidden bg-muted;
+}
+.shimmer::after {
+  content: "";
+  @apply absolute inset-0;
+  background: linear-gradient(90deg, transparent, oklch(0.5 0 0 / 8%), transparent);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Subtitles drawn by the player. Size tracks the smaller viewport side so
+   it survives letterboxing and rotation, with a floor for small screens and
+   a ceiling for TVs; everything else is the viewer's (prefs.ts sets the
+   variables). Never pure white by default: on an HDR screen SDR white sits
+   well above the picture's average level and glares. */
+:root {
+  --subtitle-scale: 1;
+  --subtitle-color: #e6e6e6;
+  --subtitle-opacity: 1;
+  --subtitle-bg: transparent;
+  --subtitle-shadow: 0 0 0.16em rgb(0 0 0 / 0.9), 0 0.04em 0.1em rgb(0 0 0 / 0.85), 0 0 0.4em rgb(0 0 0 / 0.6);
+  --subtitle-stroke: 0.03em rgb(0 0 0 / 0.7);
+  --subtitle-hdr-scale: 1;
+  --subtitle-hdr-color: #cfcfcf;
+  --subtitle-hdr-opacity: 0.85;
+  --subtitle-hdr-bg: transparent;
+  --subtitle-hdr-shadow: var(--subtitle-shadow);
+  --subtitle-hdr-stroke: var(--subtitle-stroke);
+}
+/* The player sets data-hdr when an HDR picture plays on an HDR screen. */
+.subtitles[data-hdr] {
+  --subtitle-scale: var(--subtitle-hdr-scale);
+  --subtitle-color: var(--subtitle-hdr-color);
+  --subtitle-opacity: var(--subtitle-hdr-opacity);
+  --subtitle-bg: var(--subtitle-hdr-bg);
+  --subtitle-shadow: var(--subtitle-hdr-shadow);
+  --subtitle-stroke: var(--subtitle-hdr-stroke);
+}
+.subtitles {
+  font-size: calc(var(--subtitle-scale) * clamp(15px, 3.6vmin + 4px, 60px));
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--subtitle-color);
+  opacity: var(--subtitle-opacity);
+  text-shadow: var(--subtitle-shadow);
+  paint-order: stroke fill;
+  -webkit-text-stroke: var(--subtitle-stroke);
+}
+.subtitles > div {
+  display: inline-block;
+  padding: 0.05em 0.3em;
+  border-radius: 0.15em;
+  background: var(--subtitle-bg);
+  white-space: pre-line;
+}
+.subtitles > div + div {
+  margin-top: 0.15em;
+}
+
+/* Player sliders. Native ranges disagree across browsers (Firefox greys the
+   thumb, Chrome tints the fill), so both parts are drawn here. The input is
+   taller than the track it shows, which is the click target. Chrome has no
+   progress pseudo-element: the fill is a gradient stopped at --p. */
+.slider {
+  --track: 4px;
+  --thumb: 0;
+  appearance: none;
+  height: 1.5rem;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.slider:hover,
+.slider:active,
+.slider:focus-visible {
+  --track: 6px;
+  --thumb: 1;
+}
+.slider::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: 9999px;
+  background: linear-gradient(to right, #fff var(--p, 0%), rgb(255 255 255 / 0.3) var(--p, 0%));
+  transition: height 150ms;
+}
+.slider::-moz-range-track {
+  height: var(--track);
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.3);
+  transition: height 150ms;
+}
+.slider::-moz-range-progress {
+  height: var(--track);
+  border-radius: 9999px;
+  background: #fff;
+  transition: height 150ms;
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: calc((var(--track) - 14px) / 2);
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 4px rgb(0 0 0 / 0.4);
+  transform: scale(var(--thumb));
+  transition:
+    transform 150ms,
+    margin-top 150ms;
+}
+.slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 4px rgb(0 0 0 / 0.4);
+  transform: scale(var(--thumb));
+  transition: transform 150ms;
+}
+
+/* The Downloads icon's arrow nudges down while something is downloading. */
+@keyframes drop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+}
+.animate-drop {
+  animation: drop 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-drop {
+    animation: none;
+  }
+}

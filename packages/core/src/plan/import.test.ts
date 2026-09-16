@@ -1,0 +1,110 @@
+import { expect, test } from "bun:test";
+import { chmod, mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MediaItem } from "../types";
+import { applyPlan, planImport } from "./import";
+import { templatesFrom } from "../vocabulary/naming";
+import "../test";
+
+const lib = { movies: "/lib/Movies", shows: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
+const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
+
+test("movie: main video + matching subtitle, junk dropped", () => {
+  const plan = planImport(lib, movie, "Harbor.Lights.2017.1080p.WEB-GRP", [
+    "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Harbor.Lights.2017.1080p.WEB-GRP.mkv",
+    "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Harbor.Lights.2017.1080p.WEB-GRP.en.srt",
+    "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Sample/sample.mkv",
+    "/dl/Harbor.Lights.2017.1080p.WEB-GRP/GRP.txt",
+  ]);
+  expect(plan.moves.map((m) => m.dst)).toEqual([
+    "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv",
+    "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).en.srt",
+  ]);
+  expect(plan.skipped).toEqual([]);
+});
+
+test("season pack: episodes resolved from file names", () => {
+  const plan = planImport(lib, show, "Quiet.Signal.S01.1080p.WEB-GRP", [
+    "/dl/pack/Quiet.Signal.S01E01.1080p.WEB-GRP.mkv",
+    "/dl/pack/Quiet.Signal.S01E02.1080p.WEB-GRP.mkv",
+    "/dl/pack/03.mkv",
+    "/dl/pack/extras.mkv",
+  ]);
+  expect(plan.moves.map((m) => m.dst.split("/").pop())).toEqual([
+    "Quiet Signal S01E01.mkv",
+    "Quiet Signal S01E02.mkv",
+    "Quiet Signal S01E03.mkv",
+  ]);
+  expect(plan.skipped.map((s) => s.file)).toEqual(["/dl/pack/extras.mkv"]);
+});
+
+test("applyPlan hardlinks, refuses paths outside roots, never overwrites", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  const src = join(root, "dl", "a.mkv");
+  await Bun.write(src, "video");
+  const dst = join(root, "lib", "Movies", "A (2000)", "A (2000).mkv");
+  expect(await applyPlan("hardlink", { moves: [{ src, dst }], skipped: [] }, [join(root, "lib", "Movies")])).toBeOk([
+    expect.objectContaining({ strategy: "hardlink" }),
+  ]);
+  expect((await Bun.file(dst).stat()).nlink).toBe(2);
+
+  await Bun.file(dst).delete();
+  await Bun.write(dst, "user copy");
+  expect(await applyPlan("hardlink", { moves: [{ src, dst }], skipped: [] }, [join(root, "lib", "Movies")])).toBeOk([
+    expect.objectContaining({ strategy: "exists" }),
+  ]);
+  expect(await Bun.file(dst).text()).toBe("user copy");
+
+  const outside = await applyPlan("hardlink", { moves: [{ src, dst: join(root, "elsewhere.mkv") }], skipped: [] }, [
+    join(root, "lib"),
+  ]);
+  expect(outside.isErr()).toBe(true);
+  expect(await readdir(root)).not.toContain("elsewhere.mkv");
+});
+
+test("indexer-prefixed file names are not junk", () => {
+  const plan = planImport(lib, movie, "www.Example.org - Harbor.Lights.2017.1080p", [
+    "/dl/www.Example.org - Harbor.Lights.2017.1080p.mkv",
+  ]);
+  expect(plan.moves.length).toBe(1);
+});
+
+test("season extras go to featurettes, root-level oddities are skipped", () => {
+  const plan = planImport(lib, show, "Quiet Signal Season 6 [1080p]", [
+    "/dl/pack/Quiet Signal S06E05 Title.mkv",
+    "/dl/pack/Featurettes/Quiet Signal S06 - Gag Reel.mkv",
+    "/dl/pack/Quiet Signal S06 - Bloopers.mkv",
+  ]);
+  expect(plan.moves.map((m) => m.dst.split("/").slice(-2).join("/"))).toEqual([
+    "Season 06/Quiet Signal S06E05.mkv",
+    "featurettes/Quiet Signal S06 - Gag Reel.mkv",
+  ]);
+  expect(plan.skipped.map((s) => s.file.split("/").pop())).toEqual(["Quiet Signal S06 - Bloopers.mkv"]);
+});
+
+test("applyPlan move: identical file at destination removes the source (interrupted-run leftover)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  const src = join(root, "old", "a.mkv");
+  const dst = join(root, "lib", "A (2000)", "A (2000).mkv");
+  await Bun.write(src, "same bytes");
+  await Bun.write(dst, "same bytes");
+  expect(await applyPlan("move", { moves: [{ src, dst }], skipped: [] }, [join(root, "lib")])).toBeOk([
+    expect.objectContaining({ strategy: "dedupe" }),
+  ]);
+  expect(await Bun.file(src).exists()).toBe(false);
+  expect(await Bun.file(dst).text()).toBe("same bytes");
+});
+
+test("applyPlan move: permission failure surfaces instead of copying", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  const src = join(root, "locked", "a.mkv");
+  await Bun.write(src, "x");
+  await chmod(join(root, "locked"), 0o555);
+  const r = await applyPlan("move", { moves: [{ src, dst: join(root, "lib", "a.mkv") }], skipped: [] }, [
+    join(root, "lib"),
+  ]);
+  await chmod(join(root, "locked"), 0o755);
+  expect(r).toBeErr(expect.objectContaining({ message: expect.stringMatching(/EACCES|permission/i) }));
+});

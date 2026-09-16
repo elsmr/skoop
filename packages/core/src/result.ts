@@ -1,0 +1,78 @@
+import { err, ok, okAsync, Result, ResultAsync } from "neverthrow";
+import * as v from "valibot";
+
+export { err, errAsync, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
+
+export type Failure = { scope: string; message: string; cause?: unknown };
+
+export const failure =
+  (scope: string) =>
+  (cause: unknown): Failure => ({
+    scope,
+    message: cause instanceof Error ? cause.message : String(cause),
+    cause,
+  });
+
+export const fail = (scope: string, message: string, cause?: unknown): Failure => ({ scope, message, cause });
+
+export type R<T> = Result<T, Failure>;
+export type RA<T> = ResultAsync<T, Failure>;
+
+export const attempt = <T>(scope: string, fn: () => T): R<T> => Result.fromThrowable(fn, failure(scope))();
+
+export const attemptAsync = <T>(scope: string, p: Promise<T>): RA<T> => ResultAsync.fromPromise(p, failure(scope));
+
+// Trust boundary: anything that arrived as bytes (HTTP body, sqlite row,
+// TOML, JSON column) goes through a schema before it gets a type.
+export const parse =
+  <T>(scope: string, schema: v.GenericSchema<unknown, T>) =>
+  (input: unknown): R<T> => {
+    const r = v.safeParse(schema, input);
+    return r.success
+      ? ok(r.output)
+      : err(fail(scope, r.issues.map((i) => `${v.getDotPath(i) ?? "(root)"}: ${i.message}`).join("; "), r.issues));
+  };
+
+export const parseJson = <T>(scope: string, schema: v.GenericSchema<unknown, T>, text: string): R<T> =>
+  attempt(scope, (): unknown => JSON.parse(text)).andThen(parse(scope, schema));
+
+export const describe = (f: Failure) => `${f.scope}: ${f.message}`;
+
+export const fromSafe = <T>(p: Promise<T>): RA<T> => ResultAsync.fromSafePromise(p);
+
+// Fan-out where one failing source must not fail the whole: keeps successes,
+// hands failures to `onFail` (logging, event) and moves on.
+export const settle = <T>(rs: RA<T>[], onFail: (f: Failure) => void = () => {}): RA<T[]> =>
+  fromSafe(
+    Promise.all(
+      rs.map((r) =>
+        r.match(
+          (value) => [value],
+          (f) => (onFail(f), []),
+        ),
+      ),
+    ),
+  ).map((xs) => xs.flat());
+
+// Sequential counterpart of `settle`: one at a time, first failure stops the rest.
+export const traverse = <T, U>(xs: T[], f: (x: T, i: number) => RA<U>): RA<U[]> =>
+  xs.reduce<RA<U[]>>((acc, x, i) => acc.andThen((done) => f(x, i).map((u) => [...done, u])), okAsync([]));
+
+// `traverse` with up to `n` in flight. Results keep input order; a shared
+// iterator is the work queue, so each worker just pulls the next index.
+export const pool = <T, U>(xs: T[], n: number, f: (x: T, i: number) => RA<U>): RA<U[]> => {
+  const queue = xs.entries();
+  const results: U[] = [];
+  const worker = (): RA<void> => {
+    const next = queue.next();
+    if (next.done) return okAsync(undefined);
+    const [i, x] = next.value;
+    return f(x, i).andThen((u) => {
+      results[i] = u;
+      return worker();
+    });
+  };
+  return ResultAsync.combine(Array.from({ length: Math.min(n, xs.length) }, worker)).map(() => results);
+};
+
+export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(value));

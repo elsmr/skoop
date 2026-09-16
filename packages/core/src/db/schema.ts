@@ -1,0 +1,190 @@
+import { sql } from "drizzle-orm";
+import { customType, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import * as v from "valibot";
+import { ROLES } from "../auth";
+import { ENRICHMENT_STATES, FOLLOW_STATES, type ImdbId, JOB_STATES, MediaItem, Release } from "../types";
+
+// Every entity the tool persists, once. `drizzle-kit generate` derives the
+// migrations under ../drizzle from this file; `$inferSelect` derives the types
+// the rest of the code uses. Change a column here and both follow.
+
+// JSON columns go through their valibot schema on the way out, so a row edited
+// by hand or by an older binary fails loudly instead of mistyping downstream.
+const json = <S extends v.GenericSchema>(schema: S) =>
+  customType<{ data: v.InferOutput<S>; driverData: string }>({
+    dataType: () => "text",
+    toDriver: (value) => JSON.stringify(value),
+    fromDriver: (raw) => v.parse(schema, JSON.parse(raw)),
+  });
+
+// Moments are unix seconds in the file and Temporal.Instant in code; days
+// (`since`, `releasableAt`) are "YYYY-MM-DD" text and Temporal.PlainDate.
+const instant = customType<{ data: Temporal.Instant; driverData: number }>({
+  dataType: () => "integer",
+  toDriver: (i) => Math.floor(i.epochMilliseconds / 1000),
+  fromDriver: (s) => Temporal.Instant.fromEpochMilliseconds(s * 1000),
+});
+const day = customType<{ data: Temporal.PlainDate; driverData: string }>({
+  dataType: () => "text",
+  toDriver: (d) => d.toString(),
+  fromDriver: (s) => Temporal.PlainDate.from(s),
+});
+const now = sql`(unixepoch())`;
+const stamps = {
+  createdAt: instant("created_at").notNull().default(now),
+  updatedAt: instant("updated_at").notNull().default(now),
+};
+
+const imdbId = () => text("imdb_id").$type<ImdbId>();
+
+export const items = sqliteTable("items", {
+  imdbId: imdbId().primaryKey(),
+  data: json(MediaItem)().notNull(),
+  fetchedAt: instant("fetched_at").notNull().default(now),
+});
+
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    id: integer().primaryKey(),
+    imdbId: imdbId()
+      .notNull()
+      .references(() => items.imdbId),
+    episodeKey: text("episode_key"),
+    state: text({ enum: JOB_STATES }).notNull(),
+    release: json(Release)().notNull(),
+    client: text().notNull(),
+    clientId: text("client_id").notNull(),
+    paths: json(v.array(v.string()))()
+      .notNull()
+      .default(sql`'[]'`),
+    ...stamps,
+  },
+  (t) => [index("jobs_state").on(t.state), uniqueIndex("jobs_client").on(t.client, t.clientId)],
+);
+
+export const events = sqliteTable("events", {
+  id: integer().primaryKey(),
+  ts: instant("ts").notNull().default(now),
+  jobId: integer("job_id").references(() => jobs.id),
+  type: text().notNull(),
+  payload: json(v.record(v.string(), v.unknown()))()
+    .notNull()
+    .default(sql`'{}'`),
+});
+
+export const enrichments = sqliteTable(
+  "enrichments",
+  {
+    id: integer().primaryKey(),
+    jobId: integer("job_id").references(() => jobs.id),
+    enricher: text().notNull(),
+    path: text().notNull(),
+    originalName: text("original_name").notNull(),
+    releaseName: text("release_name").notNull(),
+    imdbId: imdbId()
+      .notNull()
+      .references(() => items.imdbId),
+    episodeKey: text("episode_key"),
+    state: text({ enum: ENRICHMENT_STATES }).notNull().default("pending"),
+    attempts: integer().notNull().default(0),
+    nextAt: instant("next_at").notNull().default(now),
+    lastError: text("last_error"),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("enrichments_target").on(t.enricher, t.path), index("enrichments_due").on(t.state, t.nextAt)],
+);
+
+// A standing want: `get`'s planning loop, persisted and re-run by reconcile
+// until the scope is on disk. `scope` is one of "*" (movie), "new", "all",
+// "from:S03", "S03", "S03E05"; plan/scope.ts parses it.
+export const follows = sqliteTable(
+  "follows",
+  {
+    id: integer().primaryKey(),
+    imdbId: imdbId()
+      .notNull()
+      .references(() => items.imdbId),
+    scope: text().notNull(),
+    since: day(),
+    profile: text(),
+    client: text(),
+    state: text({ enum: FOLLOW_STATES }).notNull().default("active"),
+    releasableAt: day("releasable_at"),
+    nextAt: instant("next_at").notNull().default(now),
+    wantingSince: instant("wanting_since"),
+    lastCheckedAt: instant("last_checked_at"),
+    lastFoundAt: instant("last_found_at"),
+    lastError: text("last_error"),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("follows_scope").on(t.imdbId, t.scope), index("follows_due").on(t.state, t.nextAt)],
+);
+
+// ---- auth ------------------------------------------------------------------
+// The daemon is its own OAuth authorization server. Users log in once at
+// /oauth/authorize (a `sessions` row, cookie-bound) and clients hold JWT
+// access tokens whose `jti` is an `oauth_tokens` row; the refresh token is the
+// same row's `refresh_id`. Secrets are stored hashed; a leaked db yields nothing.
+
+export const users = sqliteTable("users", {
+  id: integer().primaryKey(),
+  name: text().notNull().unique(),
+  role: text({ enum: ROLES }).notNull(),
+  passwordHash: text("password_hash"),
+  ...stamps,
+});
+
+export const sessions = sqliteTable("sessions", {
+  idHash: text("id_hash").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: instant("expires_at").notNull(),
+  createdAt: instant("created_at").notNull().default(now),
+});
+
+export const oauthCodes = sqliteTable("oauth_codes", {
+  code: text().primaryKey(),
+  clientId: text("client_id").notNull(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  scope: text().notNull(),
+  redirectUri: text("redirect_uri"),
+  codeChallenge: text("code_challenge"),
+  codeChallengeMethod: text("code_challenge_method"),
+  nonce: text(),
+  authTime: integer("auth_time"),
+  maxAge: integer("max_age"),
+  expiresAt: instant("expires_at").notNull(),
+  revokedAt: instant("revoked_at"),
+});
+
+// `codeId` is the token family: every token refreshed from one authorization
+// shares it, so a replayed refresh token revokes the whole line.
+export const oauthTokens = sqliteTable(
+  "oauth_tokens",
+  {
+    id: text().primaryKey(),
+    refreshId: text("refresh_id").unique(),
+    clientId: text("client_id").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+    scope: text().notNull(),
+    codeId: text("code_id"),
+    accessExpiresAt: instant("access_expires_at").notNull(),
+    refreshExpiresAt: instant("refresh_expires_at"),
+    revokedAt: instant("revoked_at"),
+    createdAt: instant("created_at").notNull().default(now),
+  },
+  (t) => [index("oauth_tokens_family").on(t.codeId)],
+);
+
+export type User = typeof users.$inferSelect;
+export type Session = typeof sessions.$inferSelect;
+export type OAuthCode = typeof oauthCodes.$inferSelect;
+export type OAuthToken = typeof oauthTokens.$inferSelect;
+export type Job = typeof jobs.$inferSelect;
+export type Event = typeof events.$inferSelect;
+export type Enrichment = typeof enrichments.$inferSelect;
+export type Follow = typeof follows.$inferSelect;

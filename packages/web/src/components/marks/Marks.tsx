@@ -1,0 +1,137 @@
+import { cn } from "@/lib/utils";
+import type { MediaItem } from "@skoop/api";
+
+// Small provider marks for outbound links. Drawn here rather than shipped as
+// brand files: a badge shape with the wordmark reads as the service at 16px
+// and keeps the bundle free of third-party assets.
+type MarkProps = { className?: string };
+
+export const ImdbMark = ({ className }: MarkProps) => (
+  <svg viewBox="0 0 44 20" className={cn("h-4 w-auto", className)} aria-hidden>
+    <rect width="44" height="20" rx="3" fill="#F5C518" />
+    <text
+      x="22"
+      y="14.5"
+      textAnchor="middle"
+      fontFamily="Impact, 'Arial Black', sans-serif"
+      fontWeight="700"
+      fontSize="12"
+      fill="#000"
+    >
+      IMDb
+    </text>
+  </svg>
+);
+
+// The square badge IMDb uses as its app icon; reads at 12px where the wordmark does not.
+export const ImdbSquare = ({ className }: MarkProps) => (
+  <svg viewBox="0 0 20 20" className={cn("h-4 w-auto", className)} aria-hidden>
+    <rect width="20" height="20" rx="4" fill="#F5C518" />
+    <text
+      x="10"
+      y="13.2"
+      textAnchor="middle"
+      fontFamily="Impact, 'Arial Black', sans-serif"
+      fontWeight="700"
+      fontSize="7.5"
+      fill="#000"
+    >
+      IMDb
+    </text>
+  </svg>
+);
+
+export const TmdbMark = ({ className }: MarkProps) => (
+  <svg viewBox="0 0 44 20" className={cn("h-4 w-auto", className)} aria-hidden>
+    <defs>
+      <linearGradient id="tmdb" x1="0" x2="1">
+        <stop offset="0" stopColor="#90CEA1" />
+        <stop offset="1" stopColor="#01B4E4" />
+      </linearGradient>
+    </defs>
+    <rect width="44" height="20" rx="10" fill="url(#tmdb)" />
+    <text
+      x="22"
+      y="14"
+      textAnchor="middle"
+      fontFamily="system-ui, sans-serif"
+      fontWeight="800"
+      fontSize="10"
+      fill="#0d253f"
+    >
+      TMDB
+    </text>
+  </svg>
+);
+
+// Rotten Tomatoes' own convention: a ripe tomato from 60% up, a green splat below.
+export const RtMark = ({ className, score }: MarkProps & { score?: number }) =>
+  score !== undefined && score < 60 ? (
+    <svg viewBox="0 0 20 20" className={cn("h-4 w-auto", className)} aria-hidden>
+      <path
+        d="M10 2.5c1.6 0 2.4 1.4 3.6 1.6 1.4.2 3.2-.6 3.6.9.4 1.4-1.2 2-1.1 3.4.1 1.3 2.2 2 1.5 3.4-.7 1.3-2.4.4-3.4 1.3-1 .9-.6 3-2.1 3.3-1.5.3-2-1.6-3.3-1.8-1.3-.2-2.8 1.3-3.8.2-1-1 .5-2.3.2-3.6C4.9 10 2.9 9.6 3 8.2c.1-1.4 2.2-1.1 3-2.2.8-1.1.1-3.1 1.6-3.5.8-.2 1.4.6 2.4 0Z"
+        fill="#0AC855"
+      />
+      <circle cx="8.5" cy="9.5" r="1.1" fill="#0a7a36" />
+      <circle cx="12.2" cy="11.8" r="0.9" fill="#0a7a36" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 20 20" className={cn("h-4 w-auto", className)} aria-hidden>
+      <circle cx="10" cy="11" r="8" fill="#FA320A" />
+      <path d="M10 3c1-1.5 3-1.8 4.5-1.2-1.2.3-2.2 1-2.8 2.1C10.9 3.4 10.4 3.1 10 3Z" fill="#00912D" />
+      <path d="M10 3c-1.2-.4-2.6 0-3.6.9 1.3-.2 2.5.2 3.3 1" fill="#00912D" />
+    </svg>
+  );
+
+type LinkProps = { href: string; label: string; children: React.ReactNode; value?: string; className?: string };
+
+// A mark plus an optional value (a rating), as one link.
+export const MarkLink = ({ href, label, children, value, className }: LinkProps) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noreferrer"
+    aria-label={value ? `${label}: ${value}, opens in a new tab` : `${label}, opens in a new tab`}
+    className={cn(
+      "inline-flex items-center gap-1.5 rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+      className,
+    )}
+  >
+    {children}
+    {value && <span className="text-xs font-medium tabular-nums text-foreground">{value}</span>}
+  </a>
+);
+
+type RatingsProps = { item: MediaItem; className?: string; compact?: boolean };
+
+// IMDb and TMDB link to the title; Rotten Tomatoes has no id in any
+// provider we use, so it links to their search.
+export const Ratings = ({ item, className, compact }: RatingsProps) => {
+  const r = item.ratings;
+  const mark = compact ? "h-3" : "h-4";
+  return (
+    <span className={cn("flex flex-wrap items-center gap-3", className)}>
+      <MarkLink href={`https://www.imdb.com/title/${item.imdbId}/`} label="IMDb" value={r?.imdb?.toFixed(1)}>
+        <ImdbSquare className={mark} />
+      </MarkLink>
+      {r?.rottenTomatoes !== undefined && (
+        <MarkLink
+          href={`https://www.rottentomatoes.com/search?search=${encodeURIComponent(item.title)}`}
+          label="Rotten Tomatoes"
+          value={`${r.rottenTomatoes}%`}
+        >
+          <RtMark className={mark} score={r.rottenTomatoes} />
+        </MarkLink>
+      )}
+      {item.ids.tmdb !== undefined && (
+        <MarkLink
+          href={`https://www.themoviedb.org/${item.kind === "show" ? "tv" : "movie"}/${item.ids.tmdb}`}
+          label="TMDB"
+          value={compact ? undefined : r?.tmdb?.toFixed(1)}
+        >
+          <TmdbMark className={mark} />
+        </MarkLink>
+      )}
+    </span>
+  );
+};

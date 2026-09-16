@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemon, fakes, home, MOVIE, seeder, SHOW, skoop, TWINS, until } from "./harness";
+
+type Job = { id: number; state: string; episodeKey: string | null; release: { title: string } };
+type Status = { daemon: unknown; follows: { id: number; state: string; scope: string }[]; jobs: Job[] };
+
+const fake = fakes();
+const seed = await seeder();
+const h = await home(fake.url);
+const d = await daemon(h);
+
+beforeAll(() => expect(d.up).toBe(true));
+afterAll(async () => {
+  await d.stop();
+  await seed.stop();
+  fake.stop();
+});
+
+const jobs = async () => (await skoop(h, "status", "--json", "--all")).json<Status>().jobs;
+const jobIn = (id: number, ...states: string[]) =>
+  until(async () => (await jobs()).find((j) => j.id === id && states.includes(j.state)));
+
+test("init --yes writes a config without prompting", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-init-"));
+  const r = await skoop({ ...h, env: { ...h.env, SKOOP_HOME: dir } }, "init", "--yes");
+  const file = join(dir, "config.toml");
+  expect(existsSync(file)).toBe(true);
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(await Bun.file(file).text()).toStartWith("#:schema");
+  expect(r.stdout + r.stderr).not.toContain("?");
+});
+
+test("ambiguous title: exit 3 with candidates, a year or --imdb resolves it", async () => {
+  const vague = await skoop(h, "get", "northern lights", "--dry-run", "--json");
+  expect(vague.code).toBe(3);
+  const out: { candidates: string[] } = JSON.parse(vague.stderr);
+  expect(out.candidates).toHaveLength(2);
+  for (const t of TWINS) expect(vague.stderr).toContain(t.imdb_id);
+
+  // Resolved and searched; no release exists yet, which is exit 1, not 3.
+  const dated = await skoop(h, "get", "northern lights 2019", "--dry-run");
+  expect(dated.code).toBe(1);
+  expect(dated.stderr).toContain("no releases for Northern Lights");
+  const pinned = await skoop(h, "get", "--imdb", TWINS[0]?.imdb_id ?? "", "--dry-run");
+  expect(pinned.code).toBe(1);
+  expect(pinned.stderr).toContain("no releases for Northern Lights");
+});
+
+test("get movie: downloads, hardlinks into the library, finishes when seeded", async () => {
+  fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
+  const r = await skoop(h, "get", "harbor lights", "--yes", "--json");
+  expect(r.code).toBe(0);
+  const [job] = r.json<Job[]>();
+  expect(job).toMatchObject({ state: "downloading", release: { title: "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP" } });
+
+  const file = join(h.movies, `Harbor Lights (2017) [imdbid-${MOVIE.imdb_id}]`, "Harbor Lights (2017).mkv");
+  expect(await until(async () => existsSync(file) || undefined)).toBe(true);
+  expect(await Bun.file(file).bytes()).toEqual(seed.sample);
+  expect(await jobIn(job?.id ?? 0, "imported", "done")).toBeDefined();
+
+  // seed_ratio = 0: seeded on completion, so the torrent goes and the library keeps the file.
+  expect(await jobIn(job?.id ?? 0, "done")).toMatchObject({ state: "done" });
+  expect(await d.api<unknown[]>("/api/client/torrents")).toEqual([]);
+  expect(existsSync(file)).toBe(true);
+});
+
+const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
+const season = join(h.shows, `Quiet Signal (2021) [imdbid-${SHOW.imdb_id}]`, "Season 01");
+const seasonFiles = (n: number) =>
+  until(async () => {
+    const names = existsSync(season) ? await readdir(season) : [];
+    return names.length === n ? names.toSorted() : undefined;
+  });
+
+test("get show --season: one job per aired episode, season layout", async () => {
+  fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
+  const r = await skoop(h, "get", "--imdb", SHOW.imdb_id, "--season", "1", "--yes", "--json");
+  expect(r.code).toBe(0);
+  const got = r.json<Job[]>();
+  expect(got.map((j) => j.episodeKey).toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
+  expect(await seasonFiles(3)).toEqual([1, 2, 3].map((n) => `Quiet Signal S01E0${n}.mkv`));
+  for (const j of got) expect(await jobIn(j.id, "done")).toBeDefined();
+});
+
+test("follow: waits for the unaired episode, grabs it once it airs", async () => {
+  const r = await skoop(h, "follow", "--imdb", SHOW.imdb_id, "--season", "1", "--json");
+  expect(r.code).toBe(0);
+  const status = (await skoop(h, "status", "--json")).json<Status>();
+  expect(status.follows).toEqual([expect.objectContaining({ state: "active", scope: "S01" })]);
+  const ls = await skoop(h, "follow", "ls");
+  expect(ls.stdout).toContain("Quiet Signal (2021) · S01");
+
+  fake.air();
+  fake.releases.push(await seed.seed(episode(4)));
+  const check = await skoop(h, "follow", "check");
+  expect(check.code).toBe(0);
+  expect(check.stdout).toContain(episode(4));
+  const job = (await jobs()).find((j) => j.episodeKey === "S01E04");
+  expect(await jobIn(job?.id ?? 0, "done")).toBeDefined();
+  expect(await seasonFiles(4)).toHaveLength(4);
+});
+
+test("rm abandons a stalled job and removes its torrent", async () => {
+  const stalled = fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP");
+  fake.releases.push(stalled);
+  const r = await skoop(h, "get", "--imdb", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
+  expect(r.code).toBe(0);
+  const [job] = r.json<Job[]>();
+  expect(job?.state).toBe("downloading");
+  const torrents = () => d.api<{ hash: string }[]>("/api/client/torrents");
+  expect((await torrents()).map((t) => t.hash)).toContain(stalled.infoHash);
+
+  const rm = await skoop(h, "rm", String(job?.id), "--json");
+  expect(rm.code).toBe(0);
+  expect(rm.json<Job[]>()[0]?.state).toBe("failed");
+  expect((await torrents()).map((t) => t.hash)).not.toContain(stalled.infoHash);
+});
+
+test("organize: dry-run plans, apply moves a messy folder into the layout", async () => {
+  const messy = join(h.movies, "Northern.Lights.2019.1080p.BluRay.x264-GRP");
+  await mkdir(messy);
+  await writeFile(join(messy, "Northern.Lights.2019.1080p.BluRay.x264-GRP.mkv"), seed.sample);
+
+  const plan = await skoop(h, "organize", "movies", "--dry-run", "--json");
+  expect(plan.code).toBe(0);
+  const proposals: { verified: boolean; moves: { src: string; dst: string }[] }[] = plan.json();
+  const target = join(h.movies, `Northern Lights (2019) [imdbid-${TWINS[1]?.imdb_id}]`, "Northern Lights (2019).mkv");
+  expect(proposals.filter((p) => p.moves.length)).toEqual([
+    expect.objectContaining({ verified: true, moves: [expect.objectContaining({ dst: target })] }),
+  ]);
+  expect(existsSync(messy)).toBe(true);
+
+  const apply = await skoop(h, "organize", "movies", "-y");
+  expect(apply.code).toBe(0);
+  expect(existsSync(target)).toBe(true);
+  expect(existsSync(messy)).toBe(false);
+});

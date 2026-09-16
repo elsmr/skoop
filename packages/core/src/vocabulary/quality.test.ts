@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import type { Release } from "../types";
+import { BUILTINS, layer, namedProfile, rank, resolveProfile, score } from "./quality";
+
+const { uhd, hd, compact } = BUILTINS;
+
+// size for a 120-minute movie at the given Mbps
+const rel = (title: string, mbps: number, seeders = 50, runtimeMin = 120): Release => ({
+  indexer: "t",
+  title,
+  sizeBytes: (mbps * 1e6 * runtimeMin * 60) / 8,
+  seeders,
+});
+const movie = { minutes: 120 };
+
+test("uhd: 2160p WEB-DL beats 1080p; hd: the reverse", () => {
+  const releases = [
+    rel("Harbor.Lights.2017.2160p.WEB-DL.HDR.x265", 18),
+    rel("Harbor.Lights.2017.1080p.WEB-DL.x265", 8),
+  ];
+  expect(rank({ profile: uhd, ...movie, releases })[0]?.parsed.resolution).toBe("2160p");
+  expect(rank({ profile: hd, ...movie, releases })[0]?.parsed.resolution).toBe("1080p");
+});
+
+test("bitrate windows are per resolution, in Mbps, and higher inside the window scores more", () => {
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.2160p.WEB-DL", 15.6) }).rejected).toBeUndefined();
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.2160p.REMUX", 80) }).rejected).toMatch(/Mbps > 60/);
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL", 30) }).rejected).toMatch(/Mbps > 25/);
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL", 1) }).rejected).toMatch(/Mbps < 2/);
+  const lo = score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL", 5) }).score;
+  const hi = score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL", 15) }).score;
+  expect(hi).toBeGreaterThan(lo);
+  expect(hi - lo).toBeLessThan(100);
+});
+
+test("hdr order: uhd prefers hdr10 over dv-only; a list without dv rejects dv-only", () => {
+  const hdr = score({ profile: uhd, ...movie, release: rel("H.2017.2160p.WEB-DL.HDR10.x265", 18) });
+  const dv = score({ profile: uhd, ...movie, release: rel("H.2017.2160p.WEB-DL.DV.x265", 18) });
+  const both = score({ profile: uhd, ...movie, release: rel("H.2017.2160p.WEB-DL.DV.HDR10.x265", 18) });
+  expect(hdr.score).toBeGreaterThan(both.score);
+  expect(both.score).toBeGreaterThan(dv.score);
+  const noDv = layer(uhd, { hdr: ["hdr", "dv+hdr", "sdr"] });
+  expect(score({ profile: noDv, ...movie, release: rel("H.2017.2160p.WEB-DL.DV.x265", 18) }).rejected).toMatch(
+    /dv not in profile/,
+  );
+});
+
+test("audio: untagged is neutral, wanted or MULTi is a bonus, foreign-only is a penalty", () => {
+  const plain = score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL.x265", 8) }).score;
+  const eng = score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL.ENG.ITA.x265", 8) }).score;
+  const multi = score({ profile: uhd, ...movie, release: rel("H.2017.MULTi.1080p.WEB-DL.x265", 8) }).score;
+  const ita = score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB-DL.ITA.x265", 8) });
+  expect(eng).toBe(plain + 40);
+  expect(multi).toBe(plain + 40);
+  expect(ita.score).toBe(plain - 100);
+  expect(ita.rejected).toBeUndefined();
+});
+
+test("compact rejects 2160p and x264, caps 1080p at 6 Mbps", () => {
+  expect(score({ profile: compact, ...movie, release: rel("H.2017.2160p.WEB-DL.x265", 10) }).rejected).toMatch(/2160p/);
+  expect(score({ profile: compact, ...movie, release: rel("H.2017.1080p.WEB-DL.x264", 4) }).rejected).toMatch(/x264/);
+  expect(score({ profile: compact, ...movie, release: rel("H.2017.1080p.WEB-DL.x265", 8) }).rejected).toMatch(
+    /Mbps > 6/,
+  );
+  expect(score({ profile: compact, ...movie, release: rel("H.2017.1080p.WEB-DL.x265", 4) }).rejected).toBeUndefined();
+});
+
+test("rejects cam, low seeders, reject words", () => {
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.HDTS", 4) }).rejected).toMatch(/reject word|cam/);
+  expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB", 8, 1) }).rejected).toMatch(/seeders/);
+});
+
+test("season pack divides size by episode count", () => {
+  const pack = rel("Quiet.Signal.S01.1080p.WEB", 80, 50, 45); // 80 Mbps as one episode, 8 as ten
+  expect(score({ profile: uhd, minutes: 450, release: pack }).mbps).toBeCloseTo(8, 1);
+  expect(score({ profile: uhd, minutes: 450, release: pack }).rejected).toBeUndefined();
+});
+
+test("layers: named profile ← [quality] keys ← per-kind; bitrate merges per resolution", () => {
+  const user = { small: { base: "hd", bitrate: { "1080p": { max: 10 } } } };
+  expect(namedProfile("small", user)?.bitrate["1080p"]).toEqual({ min: 2, max: 10 });
+  expect(namedProfile("small", user)?.bitrate["720p"]).toEqual(hd.bitrate["720p"]);
+  expect(namedProfile("nope", user)).toBeUndefined();
+
+  const picked = resolveProfile({ profile: "hd", min_seeders: 20, episode: { min_seeders: 1 } }, user, "episode");
+  expect(picked.name).toBe("hd");
+  expect(picked.profile?.min_seeders).toBe(1);
+  expect(picked.profile?.resolutions).toEqual(hd.resolutions);
+
+  const pinned = resolveProfile({ profile: "hd" }, user, "movie", { title: "small", flag: "compact" });
+  expect(pinned.name).toBe("small");
+  const flagged = resolveProfile({ profile: "hd" }, user, "movie", { flag: "compact" });
+  expect(flagged.name).toBe("compact");
+  expect(resolveProfile({}, {}, "movie").name).toBe("uhd");
+});
+
+test("a movie without a source tag is rejected; an episode is not", () => {
+  const untagged = rel("H.2017.1080p.x264-GRP", 8);
+  expect(score({ profile: uhd, ...movie, kind: "movie", release: untagged }).rejected).toMatch(/no source tag/);
+  expect(score({ profile: uhd, ...movie, kind: "episode", release: untagged }).rejected).toBeUndefined();
+  expect(
+    score({ profile: uhd, ...movie, kind: "movie", release: rel("H.2017.1080p.WEB-DL", 8) }).rejected,
+  ).toBeUndefined();
+});

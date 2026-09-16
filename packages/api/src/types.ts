@@ -1,0 +1,161 @@
+// The wire: what the daemon's /api serves and the web package consumes.
+// Domain types come straight from core; these only add the joins.
+import type {
+  Enrichment,
+  Episode,
+  Event,
+  Follow,
+  Job,
+  LibraryEntry,
+  MediaItem,
+  Scored,
+  Stream,
+  Torrent,
+  VideoResolution,
+} from "@skoop/core";
+
+export type {
+  Enrichment,
+  Episode,
+  Event,
+  Follow,
+  Job,
+  MediaItem,
+  Scored,
+  Stream,
+  Torrent,
+  VideoResolution as Resolution,
+} from "@skoop/core";
+
+export type Health = {
+  pid: number;
+  startedAt: string;
+  lastPass?: { at: string; reason: string; active: number };
+  lastHook?: { at: string; client: string; torrent: string; event: string; job?: number };
+  hooks: number;
+  watching: string[];
+};
+
+// `reason` is the last failure/abandon event's explanation, for failed jobs.
+export type JobRow = Job & { item?: MediaItem; torrent?: Torrent; subs: Enrichment[]; reason?: string };
+export type JobDetail = JobRow & { events: Event[] };
+
+// An essential enrichment a file still lacks: queued, running (with a
+// ratio when the enricher reports one) or given up on. Until it is done the
+// file cannot be played in the web player.
+export type Indexing = {
+  imdbId: string;
+  episodeKey: string | null;
+  name: string;
+  state: "pending" | "failed";
+  ratio?: number;
+  error?: string;
+};
+// `languages`: subtitle languages the daemon fetches (config), ISO 639-1.
+export type Snapshot = {
+  daemon: Health;
+  jobs: JobRow[];
+  follows: Follow[];
+  players: string[];
+  languages: string[];
+  indexing: Indexing[];
+};
+
+export type SearchHit = MediaItem & { inLibrary: boolean };
+
+export type EpisodeView = Episode & { key: string; owned: boolean; active: boolean };
+export type ItemDetail = {
+  item: MediaItem;
+  owned: boolean;
+  seasons: { season: number; episodes: EpisodeView[] }[];
+  jobs: Job[];
+  follows: Follow[];
+  // Quality profiles the user may pick, and the one this title gets by default.
+  profiles: { options: { id: string; label: string }[]; default: string };
+};
+
+export type PlayLink = { player: string; url: string };
+
+// One playable file of a title. `key` is "movie" or "S01E02". Sidecar
+// subtitles are served as WebVTT; embedded text tracks are listed so the UI can
+// say they exist, but only sidecars are served (extracting means reading the
+// whole file).
+export type SubtitleTrack = {
+  id: string;
+  source: "sidecar" | "embedded";
+  codec: string;
+  lang?: string;
+  title?: string;
+  forced: boolean;
+  sdh: boolean;
+};
+export type MediaFile = {
+  key: string;
+  name: string;
+  container: string;
+  size: number;
+  duration?: number;
+  probed: boolean;
+  // Has a keyframe index, so it can be served as HLS.
+  indexed: boolean;
+  video?: Stream;
+  audio: Stream[];
+  subtitles: SubtitleTrack[];
+  trickplay?: { interval: number; cols: number; rows: number };
+};
+export type Deleted = { folder?: string; abandoned: number };
+
+export type Candidates = { profile: string; candidates: Scored[] };
+
+export type AddRequest = {
+  imdbId: string;
+  seasons?: number[];
+  episode?: number;
+  replace?: boolean;
+  profile?: string;
+  client?: string;
+  // `releaseKey` of a candidate: info hash, else title.
+  release?: string;
+};
+export type AddResult = { jobs: Job[]; skipped: { want: string; reason: string }[]; notes: string[] };
+
+export type FollowRequest = { imdbId: string; scope: string; profile?: string; client?: string };
+
+export type SubsSummary = { done: number; pending: number; failed: number };
+// What the title's files add up to (scan.ts), filled in by the background scan.
+export type MediaSummary = {
+  files: number;
+  probed: number;
+  sizeBytes: number;
+  resolution?: VideoResolution;
+  hdr: boolean;
+  dv: boolean;
+  video: string[];
+  audio: string[];
+  // AC-3 / E-AC-3 / TrueHD / DTS: browsers other than Safari cannot decode these.
+  dolby: boolean;
+  subs: "none" | "sidecar" | "embedded" | "both";
+};
+// Shows: aired episodes (to today) against what is on disk. `latestOwned` is
+// the highest-numbered episode key on disk, what "play" on the card opens.
+export type EpisodeStats = {
+  aired: number;
+  owned: number;
+  seasons: number;
+  latestAired?: string;
+  latestOwned?: string;
+};
+export type LibraryRow = LibraryEntry & {
+  item?: MediaItem;
+  subs?: SubsSummary;
+  // Files of the title still waiting on an essential enrichment.
+  indexing?: number;
+  media?: MediaSummary;
+  episodes?: EpisodeStats;
+  extras?: number;
+};
+
+export type ApiError = { error: { scope: string; message: string } };
+
+// SSE: `status` carries a Snapshot; `library` says the library listing changed.
+export type SseEvent = { event: "status"; data: Snapshot } | { event: "library"; data: LibraryRow[] };

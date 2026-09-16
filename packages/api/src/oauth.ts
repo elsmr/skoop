@@ -1,0 +1,558 @@
+import { timingSafeEqual } from "node:crypto";
+import {
+  AccessTokenVerifier,
+  type AccessTokenPayload,
+  AuthorizationServer,
+  type AuthorizationServerOptions,
+  DateInterval,
+  DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
+  JwtService,
+  type OAuthAuthCode,
+  type OAuthAuthCodeRepository,
+  type OAuthClient,
+  type OAuthClientRepository,
+  OAuthException,
+  type OAuthScope,
+  type OAuthScopeRepository,
+  type OAuthToken,
+  type OAuthTokenRepository,
+  type OAuthUser,
+  type OAuthUserRepository,
+} from "@jmondi/oauth2-server";
+import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
+import {
+  CLIENTS,
+  type Config,
+  countUsers,
+  createSession,
+  createUser,
+  type Db,
+  deleteSession,
+  type Failure,
+  fail,
+  getCode,
+  getSession,
+  getTokenByRefresh,
+  getUser,
+  getUserByName,
+  hasScope,
+  hashPassword,
+  insertCode,
+  insertToken,
+  isScope,
+  type R,
+  revokeCode,
+  revokeFamily,
+  revokeToken,
+  type AuthScope,
+  scopesOf,
+  secret,
+  setRefresh,
+  type User,
+  verifyPassword,
+} from "@skoop/core";
+import * as v from "valibot";
+
+export type OAuthDeps = {
+  db: Db;
+  config: Config;
+  // PEM private key; see core signingKey().
+  key: string;
+  // client_secret of the skoop-cli client; see core cliSecret().
+  cliSecret: string;
+  log: (f: Failure) => void;
+};
+
+const OIDC_SCOPES = ["openid", "profile"];
+const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
+const COOKIE = "skoop_as";
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+
+// The library's repository contract is exception-based (OAuthException maps
+// to the RFC 6749 error response), so this file is the one place that throws;
+// .oxlintrc.json exempts it. Our own R failures are logged and rethrown as
+// server errors here.
+const unwrap =
+  (log: (f: Failure) => void) =>
+  <T>(r: R<T>): T =>
+    r.match(
+      (x) => x,
+      (f) => {
+        log(f);
+        throw OAuthException.internalServerError(f.message);
+      },
+    );
+
+const scopeEntities = (names: readonly string[]): OAuthScope[] => names.map((name) => ({ name }));
+const scopeString = (scopes: OAuthScope[]) => scopes.map((s) => s.name).join(" ");
+const instant = (d: Date) => Temporal.Instant.fromEpochMilliseconds(d.getTime());
+const date = (i: Temporal.Instant) => new Date(i.epochMilliseconds);
+const asUser = (u: User): OAuthUser => ({ id: u.id, name: u.name, role: u.role });
+
+// The origin the browser sees. Behind a proxy that is the forwarded one; the
+// daemon's own Host header otherwise. Issuer, redirect URIs and cookie flags
+// all follow from it.
+export const originOf = (req: Request, trustProxy: boolean): string => {
+  const url = new URL(req.url, "http://localhost");
+  if (trustProxy) {
+    const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    if (host) return `${proto ?? url.protocol.replace(":", "")}://${host}`;
+  }
+  return url.origin;
+};
+const secureContext = (origin: string) => {
+  const u = new URL(origin);
+  return u.protocol === "https:" || LOOPBACK.test(u.hostname);
+};
+
+const clientRepo = (origin: string, cliSecret: string): OAuthClientRepository => {
+  const web: OAuthClient = {
+    id: CLIENTS.web.id,
+    name: "skoop web",
+    redirectUris: [`${origin}/callback`],
+    allowedGrants: [...CLIENTS.web.grants],
+    scopes: scopeEntities([...CLIENTS.web.scopes, ...OIDC_SCOPES]),
+  };
+  const cli: OAuthClient = {
+    id: CLIENTS.cli.id,
+    name: "skoop cli",
+    secret: "file",
+    redirectUris: [],
+    allowedGrants: [...CLIENTS.cli.grants],
+    scopes: scopeEntities(CLIENTS.cli.scopes),
+  };
+  const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  return {
+    getByIdentifier: async (id) => {
+      if (id === web.id) return web;
+      if (id === cli.id) return cli;
+      throw OAuthException.invalidClient();
+    },
+    isClientValid: async (grant, client, clientSecret) => {
+      if (!client.allowedGrants.includes(grant)) return false;
+      return client.id === cli.id ? clientSecret !== undefined && same(clientSecret, cliSecret) : true;
+    },
+  };
+};
+
+// Requested scopes are narrowed to what the user's role allows right now, so
+// a demotion shows up at the next refresh rather than the next login.
+const scopeRepo = (db: Db, take: ReturnType<typeof unwrap>): OAuthScopeRepository => ({
+  getAllByIdentifiers: async (names) => scopeEntities(names.filter((n) => isScope(n) || OIDC_SCOPES.includes(n))),
+  finalize: async (requested, grant, client, userId) => {
+    if (grant === "client_credentials") {
+      const allowed = new Set(client.scopes.map((s) => s.name));
+      return requested.filter((s) => allowed.has(s.name));
+    }
+    if (grant === EXCHANGE) return requested.filter((s) => s.name === "media:read");
+    // /authorize validates before anyone is logged in; the code exchange
+    // and every refresh come back here with the user.
+    if (userId === undefined) return requested;
+    const user = take(getUser(db, Number(userId)));
+    if (!user) throw OAuthException.accessDenied("unknown user");
+    const allowed = new Set<string>([...scopesOf(user.role), ...OIDC_SCOPES]);
+    return requested.filter((s) => allowed.has(s.name));
+  },
+});
+
+const userRepo = (db: Db, take: ReturnType<typeof unwrap>): OAuthUserRepository => ({
+  getUserByCredentials: async (id) => {
+    const u = take(getUser(db, Number(id)));
+    return u ? asUser(u) : undefined;
+  },
+});
+
+const codeRepo = (
+  db: Db,
+  take: ReturnType<typeof unwrap>,
+  clients: OAuthClientRepository,
+): OAuthAuthCodeRepository => ({
+  issueAuthCode: (client, user, granted) => ({
+    code: secret(),
+    client,
+    user,
+    scopes: granted,
+    expiresAt: new Date(Date.now() + 60_000),
+  }),
+  persist: async (c) => {
+    if (!c.user) throw OAuthException.badRequest("authorization code without a user");
+    take(
+      insertCode(db, {
+        code: c.code,
+        clientId: c.client.id,
+        userId: Number(c.user.id),
+        scope: scopeString(c.scopes),
+        redirectUri: c.redirectUri ?? null,
+        codeChallenge: c.codeChallenge ?? null,
+        codeChallengeMethod: c.codeChallengeMethod ?? null,
+        nonce: c.nonce ?? null,
+        authTime: c.authTime ?? null,
+        maxAge: c.maxAge ?? null,
+        expiresAt: instant(c.expiresAt),
+      }),
+    );
+  },
+  getByIdentifier: async (code) => {
+    const row = take(getCode(db, code));
+    if (!row) throw OAuthException.invalidGrant("unknown authorization code");
+    const out: OAuthAuthCode = {
+      code: row.code,
+      client: await clients.getByIdentifier(row.clientId),
+      user: asUser(row.user),
+      scopes: scopeEntities(row.scope.split(" ").filter(Boolean)),
+      redirectUri: row.redirectUri,
+      codeChallenge: row.codeChallenge,
+      codeChallengeMethod:
+        row.codeChallengeMethod === "S256" || row.codeChallengeMethod === "plain" ? row.codeChallengeMethod : null,
+      nonce: row.nonce,
+      authTime: row.authTime,
+      maxAge: row.maxAge,
+      expiresAt: date(row.expiresAt),
+    };
+    return out;
+  },
+  isRevoked: async (code) => take(getCode(db, code))?.revokedAt != null,
+  revoke: async (code) => take(revokeCode(db, code)),
+});
+
+const tokenRepo = (
+  db: Db,
+  take: ReturnType<typeof unwrap>,
+  clients: OAuthClientRepository,
+  refreshTtl: Temporal.Duration,
+): OAuthTokenRepository => ({
+  issueToken: async (client, granted, user) => ({
+    accessToken: secret(),
+    accessTokenExpiresAt: new Date(),
+    client,
+    user,
+    scopes: granted,
+  }),
+  persist: async (t) =>
+    take(
+      insertToken(db, {
+        id: t.accessToken,
+        refreshId: null,
+        clientId: t.client.id,
+        userId: t.user ? Number(t.user.id) : null,
+        scope: scopeString(t.scopes),
+        codeId: t.originatingAuthCodeId ?? null,
+        accessExpiresAt: instant(t.accessTokenExpiresAt),
+        refreshExpiresAt: null,
+      }),
+    ),
+  issueRefreshToken: async (t) => {
+    const refreshId = secret();
+    const expires = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(refreshTtl).toInstant();
+    take(setRefresh(db, t.accessToken, refreshId, expires));
+    return { ...t, refreshToken: refreshId, refreshTokenExpiresAt: date(expires) };
+  },
+  revoke: async (t) => take(revokeToken(db, t.accessToken)),
+  revokeDescendantsOf: async (codeId) => take(revokeFamily(db, codeId)),
+  // A revoked refresh token presented again is a replay: the whole family goes.
+  isRefreshTokenRevoked: async (t) => {
+    const row = t.refreshToken ? take(getTokenByRefresh(db, t.refreshToken)) : undefined;
+    const revoked = row?.revokedAt != null;
+    if (revoked && row?.codeId) take(revokeFamily(db, row.codeId));
+    return revoked;
+  },
+  getByRefreshToken: async (refreshId) => {
+    const row = take(getTokenByRefresh(db, refreshId));
+    if (!row) throw OAuthException.invalidGrant("unknown refresh token");
+    const out: OAuthToken = {
+      accessToken: row.id,
+      accessTokenExpiresAt: date(row.accessExpiresAt),
+      refreshToken: row.refreshId,
+      refreshTokenExpiresAt: row.refreshExpiresAt ? date(row.refreshExpiresAt) : null,
+      client: await clients.getByIdentifier(row.clientId),
+      user: row.user ? asUser(row.user) : null,
+      scopes: scopeEntities(row.scope.split(" ").filter(Boolean)),
+      originatingAuthCodeId: row.codeId ?? undefined,
+    };
+    return out;
+  },
+});
+
+type Server = { as: AuthorizationServer; verifier: AccessTokenVerifier; oidc: boolean };
+
+const cookieHeader = (value: string, origin: string, maxAge: number) =>
+  new Bun.Cookie(COOKIE, value, {
+    path: "/oauth",
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge,
+    secure: origin.startsWith("https:"),
+  }).serialize();
+const cookieOf = (req: Request) => new Bun.CookieMap(req.headers.get("cookie") ?? "").get(COOKIE) ?? undefined;
+
+// A browser can only cause a state change here from this origin; the cookie
+// alone does not suffice.
+const sameOrigin = (req: Request, origin: string) => {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin" || site === "none";
+  return req.headers.get("origin") === origin;
+};
+
+const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
+const Claim = v.object({
+  token: v.string(),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(64), v.regex(/^[\w.-]+$/)),
+  password: v.pipe(v.string(), v.minLength(8)),
+});
+const json = (status: number, body: unknown, headers?: Record<string, string>) =>
+  Response.json(body, { status, headers });
+const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
+
+export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) => {
+  const take = unwrap(log);
+  const jwt = new JwtService({ key });
+  const servers = new Map<string, Server>();
+  const trust = config.daemon.trust_proxy;
+  const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
+  // Issued once per empty database; claiming consumes it.
+  const state = { setup: take(countUsers(db)) === 0 ? secret(16) : undefined };
+
+  // One server per origin: the issuer is the origin, so tokens minted on
+  // localhost do not verify on the LAN name and vice versa.
+  const server = (origin: string): Server => {
+    const cached = servers.get(origin);
+    if (cached) return cached;
+    const issuer = config.auth.issuer ?? origin;
+    const oidc = secureContext(issuer);
+    const options: AuthorizationServerOptions = {
+      ...DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
+      issuer,
+      useOpaqueAuthorizationCodes: true,
+      useOpaqueRefreshTokens: true,
+      logger: { log: (...a: unknown[]) => log(fail("oauth", a.map(String).join(" "))) },
+      ...(oidc && {
+        oidc: {
+          authorizationEndpoint: `${issuer}/oauth/authorize`,
+          tokenEndpoint: `${issuer}/oauth/token`,
+          userinfoEndpoint: `${issuer}/oauth/userinfo`,
+          jwksUri: `${issuer}/oauth/jwks`,
+          getUserClaims: async (sub: string) => {
+            const u = take(getUser(db, Number(sub)));
+            return u ? { sub, name: u.name, preferred_username: u.name, role: u.role } : { sub };
+          },
+          metadata: {
+            scopes_supported: [...OIDC_SCOPES, ...CLIENTS.web.scopes],
+            code_challenge_methods_supported: ["S256"],
+          },
+        },
+      }),
+    };
+    const clientsOf = clientRepo(origin, cliPass);
+    const verifier = new AccessTokenVerifier(jwt, options);
+    // A player trades its short access token for a long, media-only one to
+    // put in stream URLs (<video> and HLS segment lists cannot send headers).
+    const exchange = async ({ subjectToken, scopes: asked }: { subjectToken: string; scopes: OAuthScope[] }) => {
+      const payload = await verifier.verify(subjectToken).catch(() => undefined);
+      if (!payload || typeof payload.scope !== "string" || !hasScope(payload.scope, "media:read") || !payload.sub)
+        throw OAuthException.invalidGrant("subject token cannot read media");
+      if (asked.some((s) => s.name !== "media:read"))
+        throw OAuthException.invalidScope("only media:read can be exchanged");
+      const u = take(getUser(db, Number(payload.sub)));
+      return u ? asUser(u) : undefined;
+    };
+    const as = new AuthorizationServer(
+      clientsOf,
+      tokenRepo(db, take, clientsOf, config.auth.refresh_days),
+      scopeRepo(db, take),
+      jwt,
+      options,
+    );
+    as.enableGrantTypes(
+      ["client_credentials", accessTtl],
+      ["refresh_token", accessTtl],
+      [
+        {
+          grant: "authorization_code",
+          userRepository: userRepo(db, take),
+          authCodeRepository: codeRepo(db, take, clientsOf),
+          authCodeTTL: new DateInterval("1m"),
+        },
+        accessTtl,
+      ],
+      [
+        { grant: EXCHANGE, processTokenExchange: exchange },
+        new DateInterval(`${config.auth.media_hours.total("hours")}h`),
+      ],
+    );
+    const built = { as, verifier, oidc };
+    servers.set(origin, built);
+    return built;
+  };
+
+  const sessionUser = (req: Request): User | undefined => {
+    const raw = cookieOf(req);
+    return raw ? take(getSession(db, raw))?.user : undefined;
+  };
+  const login = (user: User, origin: string, headers: Headers = new Headers()) => {
+    const ttl = config.auth.session_days;
+    const raw = take(createSession(db, user.id, ttl));
+    headers.append("Set-Cookie", cookieHeader(raw, origin, ttl.total("seconds")));
+    return headers;
+  };
+
+  const via =
+    (handler: (as: AuthorizationServer, req: Request, origin: string) => Promise<Response>) => (req: Request) => {
+      const origin = originOf(req, trust);
+      return handler(server(origin).as, req, origin).catch(oauthError);
+    };
+
+  const routes = {
+    // GET: the SPA lands here from its PKCE start. A live login session turns
+    // straight into a code; otherwise the login page takes over and returns.
+    "/oauth/authorize": {
+      GET: via(async (as, req, origin) => {
+        const auth = await as.validateAuthorizationRequest(await requestFromVanilla(req));
+        const user = sessionUser(req);
+        if (!user) {
+          const back = new URL("/login", origin);
+          back.searchParams.set("return", new URL(req.url).pathname + new URL(req.url).search);
+          return Response.redirect(back.toString(), 302);
+        }
+        auth.user = asUser(user);
+        auth.isAuthorizationApproved = true;
+        auth.authTime = Math.floor(Date.now() / 1000);
+        return responseToVanilla(await as.completeAuthorizationRequest(auth));
+      }),
+    },
+    "/oauth/token": {
+      POST: via(async (as, req) =>
+        responseToVanilla(await as.respondToAccessTokenRequest(await requestFromVanilla(req))),
+      ),
+    },
+    "/oauth/revoke": {
+      POST: via(async (as, req) => responseToVanilla(await as.revoke(await requestFromVanilla(req)))),
+    },
+    "/oauth/jwks": { GET: via(async (as) => responseToVanilla(as.jwks())) },
+    "/oauth/userinfo": {
+      GET: via(async (as, req) => responseToVanilla(await as.userInfo(await requestFromVanilla(req)))),
+    },
+    "/.well-known/openid-configuration": {
+      GET: via(async (as, _req, origin) =>
+        server(origin).oidc
+          ? responseToVanilla(as.openidConfiguration())
+          : json(404, { error: "openid connect needs https or localhost" }),
+      ),
+    },
+    "/.well-known/oauth-authorization-server": {
+      GET: via(async (as, _req, origin) => {
+        const issuer = config.auth.issuer ?? origin;
+        return json(200, {
+          issuer,
+          authorization_endpoint: `${issuer}/oauth/authorize`,
+          token_endpoint: `${issuer}/oauth/token`,
+          revocation_endpoint: `${issuer}/oauth/revoke`,
+          jwks_uri: `${issuer}/oauth/jwks`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token", "client_credentials", EXCHANGE],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+          scopes_supported: [...CLIENTS.web.scopes, ...CLIENTS.cli.scopes],
+        });
+      }),
+    },
+    // What the login page needs before it renders: is there anyone to log in
+    // as, and who is this browser already.
+    "/oauth/status": {
+      GET: (req: Request) => {
+        const user = sessionUser(req);
+        return json(200, {
+          claimable: state.setup !== undefined,
+          user: user ? { name: user.name, role: user.role } : null,
+          secure: secureContext(originOf(req, trust)),
+        });
+      },
+    },
+    "/oauth/login": {
+      POST: async (req: Request) => {
+        const origin = originOf(req, trust);
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin login refused" });
+        const body = v.safeParse(Login, await req.json().catch(() => undefined));
+        if (!body.success) return json(400, { error: "name and password expected" });
+        const user = take(getUserByName(db, body.output.name));
+        const ok = user?.passwordHash ? await verifyPassword(body.output.password, user.passwordHash) : false;
+        if (!user || !ok) return json(401, { error: "wrong name or password" });
+        return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
+      },
+    },
+    "/oauth/logout": {
+      POST: (req: Request) => {
+        const raw = cookieOf(req);
+        if (raw) take(deleteSession(db, raw));
+        return json(200, { ok: true }, { "Set-Cookie": cookieHeader("", originOf(req, trust), 0) });
+      },
+    },
+    // First user. The token is printed by the daemon at start while the
+    // database has no users; it is single use and dies with the process.
+    "/oauth/claim": {
+      POST: async (req: Request) => {
+        const origin = originOf(req, trust);
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
+        const body = v.safeParse(Claim, await req.json().catch(() => undefined));
+        if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
+        const expected = state.setup;
+        const given = body.output.token.trim();
+        if (
+          !expected ||
+          given.length !== expected.length ||
+          !timingSafeEqual(Buffer.from(given), Buffer.from(expected))
+        )
+          return json(403, { error: "setup token does not match" });
+        if (take(countUsers(db)) !== 0) return json(409, { error: "already claimed" });
+        const user = take(
+          createUser(db, {
+            name: body.output.name,
+            role: "owner",
+            passwordHash: await hashPassword(body.output.password),
+          }),
+        );
+        state.setup = undefined;
+        return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
+      },
+    },
+  };
+
+  // Resource-server side. Media elements cannot send headers, so `/media`
+  // routes also accept RFC 6750 §2.3's query parameter.
+  const bearer = (req: Request, allowQuery: boolean): string | undefined => {
+    const h = req.headers.get("authorization");
+    if (h?.startsWith("Bearer ")) return h.slice(7);
+    return allowQuery
+      ? (new URL(req.url, "http://localhost").searchParams.get("access_token") ?? undefined)
+      : undefined;
+  };
+  const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
+  const verify = async (req: Request, allowQuery: boolean): Promise<AccessTokenPayload | Response> => {
+    const raw = bearer(req, allowQuery);
+    if (!raw)
+      return json(401, { error: "sign in" }, challenge("invalid_token", ', error_description="no access token"'));
+    try {
+      return await server(originOf(req, trust)).verifier.verify(raw);
+    } catch (e) {
+      const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
+      return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
+    }
+  };
+  const guard =
+    <Req extends Request, S extends Bun.Server<unknown>>(
+      scope: AuthScope,
+      handler: (req: Req, server: S) => Response | Promise<Response>,
+      o: { query?: boolean } = {},
+    ) =>
+    async (req: Req, srv: S): Promise<Response> => {
+      const payload = await verify(req, o.query === true);
+      if (payload instanceof Response) return payload;
+      if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
+        return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
+      return handler(req, srv);
+    };
+
+  return { routes, guard, verify, setupToken: () => state.setup };
+};
+
+export type OAuth = ReturnType<typeof oauth>;

@@ -1,0 +1,259 @@
+import { link, mkdir, rename } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
+import {
+  attemptAsync,
+  err,
+  errAsync,
+  type Failure,
+  fail,
+  fromSafe,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+  traverse,
+} from "../result";
+import type { Kind, MediaItem } from "../types";
+import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
+import { parseRelease, standaloneEpisode, SUBTITLE_EXT, subtitleSuffix, VIDEO_EXT } from "../vocabulary/parse";
+
+export const STRATEGIES = ["hardlink", "copy", "move"] as const;
+export type Strategy = (typeof STRATEGIES)[number];
+export const isStrategy = (s: string): s is Strategy => STRATEGIES.some((k) => k === s);
+
+export type Move = { src: string; dst: string };
+
+export type Plan = { moves: Move[]; skipped: { file: string; reason: string }[] };
+
+const ext = (f: string) => extname(f).slice(1).toLowerCase();
+const isVideo = (f: string) => VIDEO_EXT.has(ext(f));
+const isSubtitle = (f: string) => SUBTITLE_EXT.has(ext(f));
+const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
+
+// Extras travel with the title into a `featurettes/` folder, which Jellyfin
+// and Plex both pick up as bonus content.
+const EXTRAS_DIR =
+  /\/(featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)\//i;
+
+type Library = { movies: string; shows: string; templates: Templates };
+
+export type Episodes = { season: number; episodes: number[] };
+
+// Resolve which episode a file inside a show release is, using the file name
+// first and the release name (season packs) as context.
+const episodeOf = (file: string, release: ReturnType<typeof parseRelease>): Episodes | undefined => {
+  const p = parseRelease(basename(file));
+  if (p.type === "episode" && p.season !== undefined) return { season: p.season, episodes: p.episodes };
+  if (p.type === "episode" && release.season !== undefined) return { season: release.season, episodes: p.episodes };
+  // A bare number is only trusted when the name carries no season tag at all;
+  // "Show S06 - Gag Reel.mkv" must not become E06.
+  const bare = /s\d{1,2}\b/i.test(basename(file)) ? undefined : standaloneEpisode(basename(file));
+  return release.season !== undefined && bare !== undefined ? { season: release.season, episodes: [bare] } : undefined;
+};
+
+// Subtitles need an explicit S00E00 in their own name or their parent folder
+// ("Subs/<episode folder>/2_English.srt"); the bare number is a language
+// index, not an episode.
+const taggedEpisode = (name: string, release: ReturnType<typeof parseRelease>): Episodes | undefined => {
+  const p = parseRelease(name);
+  if (p.type !== "episode") return undefined;
+  const season = p.season ?? release.season;
+  return season === undefined ? undefined : { season, episodes: p.episodes };
+};
+
+const subtitleEpisode = (sub: string, release: ReturnType<typeof parseRelease>) =>
+  taggedEpisode(basename(sub), release) ?? taggedEpisode(basename(dirname(sub)), release);
+
+// Already at the target, possibly with a collision counter ("….2.srt").
+const inPlace = (src: string, dst: string) => src === dst || src.replace(/\.\d+(\.[^.]+)$/, "$1") === dst;
+
+const unique = (dst: string, taken: Set<string>) => {
+  const pick = (n: number): string => {
+    const candidate = n === 1 ? dst : dst.replace(/(\.[^.]+)$/, `.${n}$1`);
+    return taken.has(candidate) ? pick(n + 1) : candidate;
+  };
+  return pick(1);
+};
+
+const withExt = (path: string, extension: string) => path.replace(/\.[^.]+$/, `.${extension}`);
+
+export type PlanInput = { files: string[]; sizeOf?: (f: string) => number | undefined };
+
+export const planImport = (
+  lib: Library,
+  item: MediaItem,
+  releaseName: string,
+  files: string[],
+  sizeOf: PlanInput["sizeOf"] = () => undefined,
+): Plan => {
+  const release = parseRelease(releaseName);
+  const media = files.filter((f) => !isSample(f));
+  const extras = media.filter((f) => isVideo(f) && EXTRAS_DIR.test(f));
+  const videos = media.filter((f) => isVideo(f) && !EXTRAS_DIR.test(f));
+  const subs = media.filter(isSubtitle);
+
+  const target = (ep: Episodes | undefined, extension: string): R<string> => {
+    if (item.kind === "movie") return ok(join(lib.movies, movieRelPath(lib.templates, { item, ext: extension })));
+    return ep
+      ? ok(
+          join(
+            lib.shows,
+            episodeRelPath(lib.templates, { item, ext: extension, season: ep.season, episodes: ep.episodes }),
+          ),
+        )
+      : err(fail("import", "cannot tell which episode this is"));
+  };
+
+  // The title's folder is whatever the template puts above the file; probe it
+  // with a placeholder so extras can be placed even when no video is present.
+  const root = item.kind === "movie" ? lib.movies : lib.shows;
+  const probe = target({ season: 1, episodes: [1] }, "mkv").unwrapOr(root);
+  const itemRoot = join(root, relativeFirstSegment(root, probe));
+  const hasFolder = itemRoot !== probe;
+
+  // Movies: the largest video is the film (by size when known, else the
+  // shortest name — extras tend to be "Title - Featurette.mkv").
+  const bySize = (a: string, b: string) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length);
+  const mainVideos = item.kind === "movie" ? videos.toSorted(bySize).slice(0, 1) : videos;
+  const movieExtras = item.kind === "movie" ? videos.filter((v) => !mainVideos.includes(v)) : [];
+
+  const taken = new Set<string>();
+  const claim = (dst: string) => {
+    const u = unique(dst, taken);
+    taken.add(u);
+    return u;
+  };
+  const skip = (plan: Plan, file: string, reason: string): Plan => ({
+    ...plan,
+    skipped: [...plan.skipped, { file, reason: `${reason} (${basename(file)})` }],
+  });
+  const move = (plan: Plan, src: string, dst: string): Plan => ({
+    ...plan,
+    moves: [...plan.moves, { src, dst: claim(dst) }],
+  });
+
+  const videoPlan = mainVideos.reduce<Plan>(
+    (plan, video) =>
+      target(item.kind === "movie" ? undefined : episodeOf(video, release), ext(video)).match(
+        (dst) => move(plan, video, dst),
+        (f) => skip(plan, video, f.message),
+      ),
+    { moves: [], skipped: [] },
+  );
+
+  // Subtitles resolve their own destination, so a folder holding only
+  // subtitles (videos moved earlier) still gets organized.
+  const subEpisode = (sub: string) =>
+    subtitleEpisode(sub, release) ?? (videos.length === 1 && videos[0] ? episodeOf(videos[0], release) : undefined);
+  const subTarget = (sub: string): R<string> => {
+    const ep = item.kind === "movie" ? undefined : subEpisode(sub);
+    if (item.kind !== "movie" && !ep) return err(fail("import", "cannot tell which episode this subtitle is"));
+    return target(ep, ext(sub)).map((dst) =>
+      withExt(dst, `${subtitleSuffix(sub).slice(1)}${subtitleSuffix(sub) && "."}${ext(sub)}`),
+    );
+  };
+  const wanted = subs.map((sub) => ({ sub, dst: subTarget(sub) }));
+  // Language-less subtitles share a target and get numbered; those already
+  // sitting at a numbered slot keep it so a re-run is a no-op.
+  const settled = wanted.filter(({ sub, dst }) => dst.isOk() && inPlace(sub, dst.value));
+  const subPlan = [...settled, ...wanted.filter((w) => !settled.includes(w))].reduce<Plan>(
+    (plan, { sub, dst }) =>
+      dst.match(
+        (d) => move(plan, sub, settled.some((s) => s.sub === sub) ? sub : d),
+        (f) => skip(plan, sub, f.message),
+      ),
+    videoPlan,
+  );
+
+  return [...extras, ...movieExtras].reduce<Plan>(
+    (plan, extra) =>
+      hasFolder
+        ? move(plan, extra, join(itemRoot, "featurettes", basename(extra)))
+        : skip(plan, extra, "no title folder for extras"),
+    subPlan,
+  );
+};
+
+const relativeFirstSegment = (root: string, path: string) => path.slice(root.length + 1).split("/")[0] ?? "";
+
+const SCOPE = "import";
+const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
+
+const exists = (p: string) =>
+  fs(Bun.file(p).stat()).match(
+    () => true,
+    () => false,
+  );
+
+const errno = (f: Failure) =>
+  f.cause instanceof Error && "code" in f.cause && typeof f.cause.code === "string" ? f.cause.code : undefined;
+
+const copy = (m: Move): RA<Strategy> => fs(Bun.write(m.dst, Bun.file(m.src))).map((): Strategy => "copy");
+const copyThenUnlink = (m: Move): RA<Strategy> => copy(m).andThen((s) => fs(Bun.file(m.src).delete()).map(() => s));
+
+// Only a filesystem boundary justifies copying under `move`; a permission
+// problem must surface, not turn into a silent multi-GB copy.
+const crossDevice = (fallback: () => RA<Strategy>) => (f: Failure) => (errno(f) === "EXDEV" ? fallback() : errAsync(f));
+
+const place = (strategy: Strategy, m: Move): RA<Strategy> =>
+  fs(mkdir(dirname(m.dst), { recursive: true })).andThen(() => {
+    if (strategy === "move")
+      return fs(rename(m.src, m.dst))
+        .map((): Strategy => "move")
+        .orElse(crossDevice(() => copyThenUnlink(m)));
+    if (strategy === "hardlink")
+      return fs(link(m.src, m.dst))
+        .map((): Strategy => "hardlink")
+        .orElse(crossDevice(() => copy(m)));
+    return copy(m);
+  });
+
+const chunk = (path: string, start: number, end: number) =>
+  fs(Bun.file(path).slice(start, end).arrayBuffer()).map((buf) => Buffer.from(buf));
+
+const WINDOW = 65536;
+
+// Same size and identical last 64 KB: a finished copy from an interrupted run.
+// Smaller and byte-identical over the destination's last 64 KB: a truncated
+// copy of this very source. Anything else is a different file.
+export type Relation = "same" | "truncated" | "different";
+
+export const relation = (src: string, dst: string): RA<Relation> =>
+  fs(Promise.all([Bun.file(src).stat(), Bun.file(dst).stat()])).andThen(([ss, sd]) => {
+    if (sd.size > ss.size || sd.size === 0) return okAsync<Relation>("different");
+    const start = Math.max(0, sd.size - WINDOW);
+    return chunk(src, start, sd.size)
+      .andThen((a) => chunk(dst, start, sd.size).map((b) => a.equals(b)))
+      .map((same): Relation => (!same ? "different" : sd.size === ss.size ? "same" : "truncated"));
+  });
+
+export type Applied = Move & { strategy: Strategy | "dedupe" | "repaired" | "exists" | "dropped" | "replaced" };
+
+// Re-runnable: whatever state a previous, possibly killed, run left behind
+// converges to "source gone, destination complete".
+const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
+  fromSafe(exists(m.dst)).andThen((there) => {
+    if (!there) return place(strategy, m).map((s): Applied => ({ ...m, strategy: s }));
+    return relation(m.src, m.dst).andThen((rel): RA<Applied> => {
+      if (rel === "same")
+        return (strategy === "move" ? fs(Bun.file(m.src).delete()) : okAsync(undefined)).map(() => ({
+          ...m,
+          strategy: "dedupe",
+        }));
+      if (rel === "truncated")
+        return fs(Bun.file(m.dst).delete())
+          .andThen(() => place(strategy, m))
+          .map(() => ({ ...m, strategy: "repaired" }));
+      return okAsync({ ...m, strategy: "exists" });
+    });
+  });
+
+// Never overwrite: a different file at the destination is the user's.
+// Sequential on purpose: these are multi-GB files on one disk.
+export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[]): RA<Applied[]> => {
+  const inside = plan.moves.every((m) => roots.some((r) => m.dst.startsWith(`${r}/`)));
+  if (!inside) return errAsync(fail(SCOPE, "refusing to write outside library roots"));
+  return traverse(plan.moves, (m) => applyOne(strategy, m));
+};
+
+export const kindDir = (lib: Library, kind: Kind) => (kind === "movie" ? lib.movies : lib.shows);

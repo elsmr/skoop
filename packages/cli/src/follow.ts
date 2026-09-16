@@ -1,0 +1,295 @@
+import {
+  dayOf,
+  deleteFollow,
+  emit,
+  type Episode,
+  err,
+  errAsync,
+  fail,
+  type Follow,
+  type FollowState,
+  getFollow,
+  getItem,
+  isImdbId,
+  isKind,
+  isStale,
+  lift,
+  listFollows,
+  type MediaItem,
+  ok,
+  okAsync,
+  parseScope,
+  type Pipeline,
+  type R,
+  type RA,
+  Result,
+  ResultAsync,
+  type Scope,
+  scopeLabel,
+  splitQuery,
+  updateFollow,
+} from "@skoop/core";
+import { reportFollows, resolveItem, startFollow } from "./get";
+import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import { confirm, isTty, pick } from "./prompt";
+import { ago } from "./status";
+import { c, imdb, mark } from "./style";
+
+const ACTIONS = new Set(["ls", "rm", "pause", "resume", "check"]);
+
+const inTime = (ts: Temporal.Instant, now = Temporal.Now.instant()) => {
+  const d = ts.since(now, { largestUnit: "hours" }).round({ smallestUnit: "minutes", roundingMode: "ceil" });
+  if (d.sign <= 0) return "now";
+  if (d.hours === 0) return `in ${d.minutes}m`;
+  if (d.hours < 24) return `in ${d.hours}h`;
+  return `on ${dayOf(ts)}`;
+};
+
+const describe = (
+  f: Follow,
+  item: MediaItem | undefined,
+  cfg: { stale_days: Temporal.Duration },
+  now = Temporal.Now.instant(),
+) => {
+  const scope = parseScope(f.scope).map(scopeLabel).unwrapOr(f.scope);
+  const title = item ? `${item.title}${item.year ? ` (${item.year})` : ""}` : f.imdbId;
+  const tail =
+    f.state === "done"
+      ? c.green("done")
+      : f.state === "paused"
+        ? c.yellow("paused")
+        : f.releasableAt !== null && Temporal.PlainDate.compare(f.releasableAt, dayOf(now)) > 0
+          ? `waits for release ${f.releasableAt}`
+          : isStale(f, cfg.stale_days, now)
+            ? c.yellow(
+                `stale: wanting since ${f.wantingSince ? dayOf(f.wantingSince) : "?"}${f.lastError ? ` (${f.lastError})` : ""}`,
+              )
+            : [
+                f.lastFoundAt ? `last grab ${ago(f.lastFoundAt, now)}` : undefined,
+                f.lastError ? c.dim(f.lastError) : undefined,
+                `next check ${inTime(f.nextAt, now)}`,
+              ]
+                .filter((s) => s !== undefined)
+                .join(" · ");
+  return `${c.dim(`#${f.id}`)}  ${title} · ${scope}${f.profile ? ` · ${f.profile}` : ""} · ${tail}  ${c.dim(imdb(f.imdbId))}`;
+};
+
+export const followLine = (ctx: Ctx, f: Follow): string =>
+  describe(f, getItem(ctx.db, f.imdbId).unwrapOr(undefined), ctx.config.follow);
+
+const ls = (ctx: Ctx): RA<number> =>
+  lift(listFollows(ctx.db)).map((all) => {
+    const shown = ctx.flags.all === true ? all : all.filter((f) => f.state !== "done");
+    print(ctx.json, shown, () =>
+      shown.length
+        ? shown.map((f) => followLine(ctx, f)).join("\n")
+        : `nothing followed${all.length ? ` (${all.length} done: --all)` : ""}; try: skoop follow '<title>'`,
+    );
+    return EXIT.ok;
+  });
+
+const target = (ctx: Ctx, raw: string | undefined): R<Follow> => {
+  const id = Number(raw);
+  if (!Number.isInteger(id)) return err(usage(`follow id expected, got '${raw ?? ""}' (see: skoop follow ls)`));
+  return getFollow(ctx.db, id).andThen((f) => (f ? ok(f) : err(fail("follow", `no follow #${id}`))));
+};
+
+const setState = (ctx: Ctx, raw: string | undefined, state: FollowState): RA<number> =>
+  lift(
+    target(ctx, raw)
+      .andThen((f) =>
+        updateFollow(ctx.db, f.id, { state, ...(state === "active" ? { nextAt: Temporal.Now.instant() } : {}) }),
+      )
+      .andThen((f) => emit(ctx.db, `follow.${state}`, { follow: f.id, scope: f.scope }).map(() => f)),
+  ).map((f) => {
+    console.log(followLine(ctx, f));
+    return EXIT.ok;
+  });
+
+const rm = (ctx: Ctx, raws: string[]): RA<number> => {
+  const targets =
+    ctx.flags.all === true
+      ? listFollows(ctx.db)
+      : raws.length
+        ? Result.combine(raws.map((raw) => target(ctx, raw)))
+        : err(usage("give follow ids, or --all"));
+  return lift(
+    targets.andThen((fs) =>
+      Result.combine(
+        fs.map((f) =>
+          deleteFollow(ctx.db, f.id)
+            .andThen(() => emit(ctx.db, "follow.removed", { follow: f.id, scope: f.scope }))
+            .map(() => f),
+        ),
+      ),
+    ),
+  ).map((fs) => {
+    for (const f of fs) console.log(`${mark.ok} removed ${followLine(ctx, f)}`);
+    if (fs.length === 0) console.log("nothing to remove");
+    return EXIT.ok;
+  });
+};
+
+const check = (ctx: Ctx, raw: string | undefined): RA<number> => {
+  const pl = pipelineOf(ctx);
+  const rows = raw === undefined ? listFollows(ctx.db, { state: "active" }) : target(ctx, raw).map((f) => [f]);
+  return lift(rows)
+    .andThen((fs) => pl.runFollows(fs))
+    .map((results) => {
+      for (const r of results) console.log(followLine(ctx, r.follow));
+      reportFollows(results);
+      return EXIT.ok;
+    });
+};
+
+const seasonsOf = (eps: Episode[]) => [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
+
+// Flags first; a terminal asks; a script gets "new episodes only".
+const resolveScope = (ctx: Ctx, item: MediaItem, eps: Episode[]): RA<Scope> => {
+  if (item.kind === "movie") return okAsync({ kind: "movie" });
+  const season = Number(flag(ctx, "season"));
+  const episode = Number(flag(ctx, "episode"));
+  const from = Number(flag(ctx, "from"));
+  if (flag(ctx, "season") !== undefined && !(Number.isInteger(season) && season > 0))
+    return errAsync(usage("--season expects one number"));
+  if (flag(ctx, "episode") !== undefined && !(Number.isInteger(episode) && episode > 0 && season))
+    return errAsync(usage("--episode expects a number and needs --season"));
+  if (flag(ctx, "from") !== undefined && !(Number.isInteger(from) && from > 0))
+    return errAsync(usage("--from expects a season number"));
+  if (season && episode) return okAsync({ kind: "episode", season, episode });
+  if (season) return okAsync({ kind: "season", season });
+  if (from) return okAsync({ kind: "from", season: from });
+  if (ctx.flags.all === true) return okAsync({ kind: "all" });
+  if (ctx.flags.new === true || ctx.flags.yes === true || !isTty()) return okAsync({ kind: "new" });
+  const seasons = seasonsOf(eps);
+  const latest = seasons.at(-1);
+  return pick<"new" | "from" | "all">("What to follow?", [
+    { value: "new", label: "New episodes only", hint: "airing from today" },
+    ...(latest === undefined ? [] : [{ value: "from" as const, label: "From a season", hint: `S01–S${latest}` }]),
+    { value: "all", label: "Everything missing", hint: `${eps.length} episodes known` },
+  ]).andThen((choice) =>
+    choice === "from"
+      ? pick(
+          "From which season?",
+          seasons.map((s) => ({
+            value: s,
+            label: `Season ${s}`,
+            hint: `${eps.filter((e) => e.season === s).length} episodes`,
+          })),
+        ).map((s): Scope => ({ kind: "from", season: s }))
+      : okAsync<Scope>({ kind: choice }),
+  );
+};
+
+const add = (ctx: Ctx): RA<number> => {
+  const query = ctx.positionals.join(" ").trim();
+  const id = flag(ctx, "imdb");
+  const kind = flag(ctx, "kind");
+  if (!query && !id) return errAsync(usage("give a title or --imdb"));
+  if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
+  if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or show, got ${kind}`));
+  const pl = pipelineOf(ctx);
+  const q = splitQuery(query);
+  const item = id
+    ? pl.meta.fresh(id).andThen((i) => (i ? okAsync(i) : errAsync(fail("follow", `${id} not found`))))
+    : resolveItem(pl, ctx, q.title, q.year, kind);
+  return item
+    .andThen((i) =>
+      ResultAsync.combine([okAsync(i), i.kind === "movie" ? okAsync<Episode[]>([]) : pl.meta.episodes(i.imdbId)]),
+    )
+    .andThen(([i, eps]) => resolveScope(ctx, i, eps).map((scope) => ({ i, scope })))
+    .andThen(({ i, scope }) =>
+      i.kind === "show" && i.status === "ended" && scope.kind !== "season" && scope.kind !== "episode" && !ctx.flags.yes
+        ? (isTty() ? confirm(`${i.title} has ended; follow anyway?`, false) : okAsync(false)).andThen((go) =>
+            go ? okAsync({ i, scope }) : errAsync(fail("follow", `${i.title} has ended; use get for the backlog`)),
+          )
+        : okAsync({ i, scope }),
+    )
+    .andThen(({ i, scope }) => (ctx.flags["dry-run"] === true ? dryRun(pl, ctx, i, scope) : start(pl, ctx, i, scope)));
+};
+
+const start = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
+  startFollow(pl, ctx, item, scope).map((f) => {
+    print(ctx.json, f, () => followLine(ctx, f));
+    return EXIT.ok;
+  });
+
+const wantText = (w: { season?: number; episode?: number }) =>
+  w.season === undefined
+    ? "movie"
+    : `S${String(w.season).padStart(2, "0")}${w.episode === undefined ? " (pack)" : `E${String(w.episode).padStart(2, "0")}`}`;
+
+const dryRun = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
+  pl.previewFollow(item, scope, flag(ctx, "profile")).map((p) => {
+    print(ctx.json, { item, scope, ...p }, () =>
+      [
+        `would follow ${item.title} · ${scopeLabel(scope)}${flag(ctx, "profile") ? ` · ${flag(ctx, "profile")}` : ""}`,
+        ...p.plan.notes.map((n) => `  ${n}`),
+        ...p.picks.map(({ want, best, total }) =>
+          best
+            ? `  ${wantText(want)}: would add ${best.release.title}  ${c.dim(`score ${best.score}`)}`
+            : `  ${wantText(want)}: ${total ? `${total} releases, none acceptable` : "no releases"} — would keep waiting`,
+        ),
+        ...(p.plan.wants.length === 0 && p.plan.notes.length === 0 ? ["  nothing wanted right now"] : []),
+      ].join("\n"),
+    );
+    return EXIT.ok;
+  });
+
+export const follow: Command = {
+  name: "follow",
+  summary: "keep wanting a show or movie: new episodes as they air, a movie once it is out",
+  args: "<title> | ls | rm <id>... | pause <id> | resume <id> | check [id]",
+  description:
+    "A follow is `get` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Shows default to new episodes only; --from, --all or --season widen that. A show that has ended is a `get`, not a follow.",
+  options: {
+    season: { type: "string", description: "follow one season (shows)" },
+    episode: { type: "string", description: "one episode; needs --season" },
+    from: { type: "string", description: "everything from this season on" },
+    all: {
+      type: "boolean",
+      default: false,
+      description: "every missing episode, past and future; with ls: include done; with rm: everything",
+    },
+    new: { type: "boolean", default: false, description: "new episodes only (the default when not asked)" },
+    imdb: { type: "string", description: "skip the search: follow exactly this IMDb id" },
+    kind: { type: "string", description: "movie | show" },
+    yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
+    profile: { type: "string", description: "pin a quality profile to this follow" },
+    client: { type: "string", description: "pin a torrent client to this follow" },
+    "dry-run": {
+      type: "boolean",
+      short: "n",
+      default: false,
+      description: "show what would be followed and grabbed right now; write nothing",
+    },
+  },
+  examples: [
+    "skoop follow 'quiet signal'",
+    "skoop follow 'quiet signal' --from 3",
+    "skoop follow 'quiet signal' --all --dry-run",
+    "skoop follow 'harbor lights 2027'",
+    "skoop follow ls",
+    "skoop follow check",
+    "skoop follow rm 3",
+    "skoop follow rm --all",
+  ],
+  run: (ctx) => {
+    const [first, second, ...more] = ctx.positionals;
+    if (flag(ctx, "imdb")) return add(ctx);
+    if (first === undefined) return ls(ctx);
+    if (!ACTIONS.has(first)) return add(ctx);
+    switch (first) {
+      case "ls":
+        return ls(ctx);
+      case "rm":
+        return rm(ctx, second === undefined ? [] : [second, ...more]);
+      case "pause":
+        return setState(ctx, second, "paused");
+      case "resume":
+        return setState(ctx, second, "active");
+      default:
+        return check(ctx, second);
+    }
+  },
+};

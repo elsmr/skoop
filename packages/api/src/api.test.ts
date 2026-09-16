@@ -1,0 +1,274 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { boot, cliSecret, ffprobe, openDb, parseConfig, signingKey, trickplayPaths, upsertItem } from "@skoop/core";
+import { unwrap } from "@skoop/core/test";
+import { api } from "./api";
+import { ownerToken } from "./fixtures/login";
+
+// A real pipeline over an empty in-memory db and empty library roots, no
+// clients configured: enough to exercise routing, validation and joins.
+const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
+const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") } }));
+const db = unwrap(openDb(":memory:"));
+const { pipeline: pl } = boot(config, db);
+const webDir = join(root, "web");
+mkdirSync(join(webDir, "assets"), { recursive: true });
+writeFileSync(join(webDir, "index.html"), "<html>app</html>");
+writeFileSync(join(webDir, "assets", "app.js"), "js");
+const auth = {
+  key: unwrap(await signingKey(join(root, "k.pem"))),
+  cliSecret: unwrap(await cliSecret(join(root, "cli"))),
+};
+const a = api({ pl, db, config, webDir, imagesDir: join(root, "images"), log: () => {}, auth });
+const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
+const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
+const bearer = await ownerToken(`http://127.0.0.1:${server.port}`, a.setupToken() ?? "");
+// Every API call below is made as the owner; the token is in the header
+// where fetch can put it and in the query where a media element would.
+const fetch = (input: string, init: RequestInit = {}) =>
+  globalThis.fetch(input, { ...init, headers: { authorization: `Bearer ${bearer}`, ...init.headers } });
+afterAll(() => {
+  a.close();
+  server.stop(true);
+});
+
+test("status joins daemon health, follows and jobs", async () => {
+  a.health({ watching: ["/dl"] });
+  const res = await fetch(url("/api/status"));
+  expect(res.status).toBe(200);
+  const health = await (await fetch(url("/health"))).json();
+  expect(health).toMatchObject({ pid: process.pid, hooks: 0, watching: ["/dl"] });
+  expect(await res.json()).toEqual({
+    daemon: health,
+    follows: [],
+    jobs: [],
+    players: [],
+    languages: ["en"],
+    indexing: [],
+  });
+});
+
+test("hooks: malformed is 400, unknown client is 500, neither counts", async () => {
+  expect((await fetch(url("/hooks/transmission/1/exploded"), { method: "POST" })).status).toBe(400);
+  expect((await fetch(url("/hooks/transmission/1/downloaded"), { method: "POST" })).status).toBe(500);
+  const health: { hooks: number } = await (await fetch(url("/health"))).json();
+  expect(health.hooks).toBe(0);
+});
+
+test("web: extensionless paths get the page, files are served, escapes and misses are 404", async () => {
+  for (const p of ["/", "/movies", "/title/tt1"]) {
+    const res = await fetch(url(p));
+    expect(await res.text()).toBe("<html>app</html>");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+  }
+  const asset = await fetch(url("/assets/app.js"));
+  expect(await asset.text()).toBe("js");
+  expect(asset.headers.get("cache-control")).toContain("immutable");
+  expect((await fetch(url("/assets/nope.js"))).status).toBe(404);
+  expect((await fetch(url("/movies"), { method: "POST" })).status).toBe(404);
+  // fetch() normalises `..` away; only a raw request reaches the guard.
+  const raw = await new Promise<string>((resolve) => {
+    let out = "";
+    void Bun.connect({
+      hostname: "127.0.0.1",
+      port: server.port ?? 0,
+      socket: {
+        open: (s) => {
+          s.write("GET /assets/../../m/x.txt HTTP/1.0\r\n\r\n");
+        },
+        data: (_, d) => {
+          out += d.toString();
+        },
+        close: () => resolve(out),
+      },
+    });
+  });
+  expect(raw).toStartWith("HTTP/1.1 404");
+});
+
+test("validation failures are 400 with the field named", async () => {
+  const res = await fetch(url("/api/search"));
+  expect(res.status).toBe(400);
+  const body: { error: { scope: string; message: string } } = await res.json();
+  expect(body.error.scope).toBe("api");
+  expect(body.error.message).toContain("q");
+  const post = await fetch(url("/api/jobs"), { method: "POST", body: JSON.stringify({ imdbId: "nope" }) });
+  expect(post.status).toBe(400);
+});
+
+test("unknown ids are 404", async () => {
+  expect((await fetch(url("/api/jobs/42"))).status).toBe(404);
+  expect((await fetch(url("/api/follows/42"), { method: "DELETE" })).status).toBe(404);
+  expect((await fetch(url("/api/jobs/abc"))).status).toBe(400);
+});
+
+test("library lists nothing for empty roots", async () => {
+  expect(await (await fetch(url("/api/library"))).json()).toEqual([]);
+});
+
+test("trickplay: geometry on the file, sheets served, gaps are 404", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Clip", year: 2020, ids: {} }));
+  const folder = join(root, "m", "Clip (2020) [imdbid-tt0000001]");
+  const video = join(folder, "Clip (2020).mkv");
+  const tp = trickplayPaths(video);
+  mkdirSync(tp.dir, { recursive: true });
+  writeFileSync(video, "");
+  writeFileSync(tp.info, JSON.stringify({ interval: 15, cols: 10, rows: 10 }));
+  writeFileSync(tp.sheet(0), "jpg");
+
+  const files: { trickplay?: unknown }[] = await (await fetch(url("/api/items/tt0000001/files"))).json();
+  expect(files.map((f) => f.trickplay)).toEqual([{ interval: 15, cols: 10, rows: 10 }]);
+  const sheet = await fetch(url("/media/tt0000001/movie/trickplay/0"));
+  expect(sheet.status).toBe(200);
+  expect(await sheet.text()).toBe("jpg");
+  expect((await fetch(url("/media/tt0000001/movie/trickplay/1"))).status).toBe(404);
+  expect((await fetch(url("/media/tt0000001/movie/trickplay/x"))).status).toBe(404);
+});
+
+const ffmpeg = Bun.which("ffmpeg") ?? "";
+test.skipIf(!ffmpeg || !ffprobe().available)(
+  "hls: unindexed is 404; indexed serves playlist, init and segments",
+  async () => {
+    unwrap(upsertItem(db, { imdbId: "tt0000002", kind: "movie", title: "Film", year: 2021, ids: {} }));
+    const folder = join(root, "m", "Film (2021) [imdbid-tt0000002]");
+    const video = join(folder, "Film (2021).mkv");
+    mkdirSync(folder, { recursive: true });
+    // 14 s at 5 fps, keyframes every 2 s, B-frames: segments [0,6) [6,12) [12,14).
+    const gen = Bun.spawn(
+      [
+        ffmpeg,
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=32x18:rate=5",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=r=48000",
+        "-t",
+        "14",
+        "-g",
+        "10",
+        "-bf",
+        "2",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "40",
+        "-c:a",
+        "ac3",
+        "-b:a",
+        "64k",
+        video,
+      ],
+      { stderr: "pipe" },
+    );
+    expect(await gen.exited).toBe(0);
+
+    const before: { indexed: boolean }[] = await (await fetch(url("/api/items/tt0000002/files"))).json();
+    expect(before.map((f) => f.indexed)).toEqual([false]);
+    expect((await fetch(url("/media/tt0000002/movie/hls/index.m3u8?s=a"))).status).toBe(404);
+
+    // On demand: the player asks, the daemon indexes ahead of any backlog.
+    const queued = await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" });
+    expect(await queued.json()).toEqual({ queued: 1 });
+    const snap: { indexing: unknown[] } = await (await fetch(url("/api/status"))).json();
+    expect(snap.indexing.length).toBeLessThanOrEqual(1);
+    const indexed = async () => {
+      for (let i = 0; i < 50; i++) {
+        const fs: { indexed: boolean }[] = await (await fetch(url("/api/items/tt0000002/files"))).json();
+        if (fs[0]?.indexed) return true;
+        await Bun.sleep(100);
+      }
+      return false;
+    };
+    expect(await indexed()).toBe(true);
+    expect((await (await fetch(url("/api/status"))).json()).indexing).toEqual([]);
+    expect(await (await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" })).json()).toEqual({
+      queued: 0,
+    });
+
+    const playlist = await fetch(url("/media/tt0000002/movie/hls/index.m3u8?s=a"));
+    expect(playlist.headers.get("content-type")).toBe("application/vnd.apple.mpegurl");
+    expect(playlist.headers.get("access-control-allow-origin")).toBe("*");
+    // The tail closes at the probed duration, which includes the audio's last frame.
+    const lines = (await playlist.text()).split("\n");
+    expect(lines[10]).toMatch(/^#EXTINF:2\.0\d\d,$/);
+    expect(lines.toSpliced(10, 1)).toEqual([
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      "#EXT-X-TARGETDURATION:6",
+      "#EXT-X-PLAYLIST-TYPE:VOD",
+      "#EXT-X-INDEPENDENT-SEGMENTS",
+      '#EXT-X-MAP:URI="init.mp4?s=a"',
+      "#EXTINF:6.000,",
+      "0.m4s?s=a",
+      "#EXTINF:6.000,",
+      "1.m4s?s=a",
+      "2.m4s?s=a",
+      "#EXT-X-ENDLIST",
+      "",
+    ]);
+    const init = await fetch(url("/media/tt0000002/movie/hls/init.mp4?s=a"));
+    expect(init.headers.get("content-type")).toBe("video/mp4");
+    expect(new TextDecoder("latin1").decode(await init.bytes()).slice(4, 8)).toBe("ftyp");
+    const seg = await fetch(url("/media/tt0000002/movie/hls/2.m4s?s=a&aac"));
+    expect(seg.status).toBe(200);
+    expect(new TextDecoder("latin1").decode(await seg.bytes()).slice(4, 8)).toBe("moof");
+    expect((await fetch(url("/media/tt0000002/movie/hls/3.m4s?s=a"))).status).toBe(404);
+    expect((await fetch(url("/media/tt0000002/movie/hls/evil.txt?s=a"))).status).toBe(400);
+
+    // Subtitle renditions: a sidecar becomes a track in the master and a VTT
+    // segment per video segment, times lifted by the remux offset.
+    writeFileSync(
+      join(folder, "Film (2021).en.srt"),
+      "1\n00:00:07,000 --> 00:00:08,000\nHi\n\n2\n00:00:13,500 --> 00:00:13,900\nBye\n",
+    );
+    const master = await (await fetch(url("/media/tt0000002/movie/hls/master.m3u8?s=a&sub=s0"))).text();
+    expect(master).toContain(
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="en",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="subs/s0/index.m3u8?s=a&sub=s0"',
+    );
+    expect(master).toMatch(/#EXT-X-STREAM-INF:BANDWIDTH=\d+,SUBTITLES="subs"\nindex\.m3u8\?s=a&sub=s0\n$/);
+    const subs = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/index.m3u8?s=a"))).text();
+    expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual(["0.vtt?s=a", "1.vtt?s=a", "2.vtt?s=a"]);
+    const vtt1 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/1.vtt?s=a"))).text();
+    expect(vtt1).toMatch(
+      /^WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:00:00:00.000\n\n00:00:07.000 --> 00:00:08.000\nHi\n$/,
+    );
+    const vtt2 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/2.vtt?s=a"))).text();
+    expect(vtt2).toContain("Bye");
+    expect(vtt2).not.toContain("Hi");
+  },
+);
+
+test("events is an SSE stream that receives published snapshots", async () => {
+  const res = await fetch(url("/events"));
+  expect(res.headers.get("content-type")).toBe("text/event-stream");
+  const reader = res.body?.getReader();
+  if (!reader) return expect.unreachable("no body");
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  expect(await read()).toContain(": connected");
+  a.publish();
+  const chunk = await read();
+  expect(chunk).toContain("event: status");
+  expect(chunk).toContain('"jobs":[]');
+  await reader.cancel();
+});
+
+test("without a token the api is closed, the page and health are not", async () => {
+  const anon = globalThis.fetch;
+  expect((await anon(url("/health"))).status).toBe(200);
+  expect((await anon(url("/"))).status).toBe(200);
+  const res = await anon(url("/api/status"));
+  expect(res.status).toBe(401);
+  expect(res.headers.get("www-authenticate")).toStartWith("Bearer ");
+  expect((await anon(url(`/api/status?access_token=${bearer}`))).status).toBe(401);
+  expect((await anon(url(`/media/tt0000001/movie/trickplay/0?access_token=${bearer}`))).status).toBe(200);
+  expect((await anon(url("/api/client/torrents"))).status).toBe(401);
+  // The owner has no `torrents` scope; that is the cli client's alone.
+  expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
+});

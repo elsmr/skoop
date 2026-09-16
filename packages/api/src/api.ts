@@ -1,0 +1,756 @@
+import type { BunRequest } from "bun";
+import { existsSync } from "node:fs";
+import { basename, extname, join, resolve, sep } from "node:path";
+import {
+  attemptAsync,
+  ClientAdd,
+  type Config,
+  type Db,
+  deleteFollow,
+  enqueue,
+  episodeKey,
+  errAsync,
+  fail,
+  type NewEnrichment,
+  type Failure,
+  ffprobe,
+  FollowState,
+  getFollow,
+  getItem,
+  getJob,
+  ImdbId,
+  isHookEvent,
+  type Job,
+  Kind,
+  libraryEntries,
+  libraryIds,
+  lift,
+  listEnrichments,
+  listEvents,
+  listFollows,
+  listJobs,
+  type MediaItem,
+  okAsync,
+  parse,
+  parseScope,
+  type Pipeline,
+  planWants,
+  type R,
+  type RA,
+  ResultAsync,
+  splitQuery,
+  traverse,
+  updateFollow,
+  type Want,
+} from "@skoop/core";
+import * as v from "valibot";
+import { images, localize, ROUTE as IMAGES } from "./images";
+import { media } from "./media";
+import { oauth, type OAuthDeps } from "./oauth";
+import { probeCache, scanner } from "./scan";
+import { channel } from "./sse";
+import type * as T from "./types";
+
+export type ApiDeps = {
+  pl: Pipeline;
+  db: Db;
+  config: Config;
+  // Where ffprobe results persist between runs; memory only when absent.
+  probeCache?: string;
+  // The web asset pack; served at / when its index.html exists.
+  webDir?: string;
+  // Posters and stills, fetched once from the providers and served from here.
+  imagesDir: string;
+  log: (f: Failure) => void;
+  // Fires after a hook advanced a job; the daemon echoes the new events.
+  afterHook?: () => void;
+  auth: Pick<OAuthDeps, "key" | "cliSecret">;
+};
+
+const bad = (message: string) => fail("api", message);
+const missing = (message: string) => fail("not-found", message);
+const status = (f: Failure) => (f.scope === "api" ? 400 : f.scope === "not-found" ? 404 : 500);
+const failure = (f: Failure) => Response.json({ error: { scope: f.scope, message: f.message } }, { status: status(f) });
+const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
+// Media is fetched cross-origin by cast receivers, hence the open CORS.
+const passthrough = (ra: RA<Response>) =>
+  ra.match((r) => {
+    r.headers.set("Access-Control-Allow-Origin", "*");
+    return r;
+  }, failure);
+
+const Key = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
+const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
+const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
+const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
+// `s` tells two players on one file apart; the page picks it at random.
+const HlsQuery = v.object({
+  s: v.optional(v.pipe(v.string(), v.maxLength(32)), ""),
+  audio: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(0))),
+  aac: v.optional(v.string()),
+  access_token: v.optional(v.string()),
+  sub: v.optional(SubId),
+});
+const HlsName = v.union([
+  v.literal("master.m3u8"),
+  v.literal("index.m3u8"),
+  v.literal("init.mp4"),
+  v.pipe(v.string(), v.regex(/^\d+\.m4s$/)),
+]);
+const SubName = v.union([v.literal("index.m3u8"), v.pipe(v.string(), v.regex(/^\d+\.vtt$/))]);
+
+// HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
+const urlOf = (req: Request) => new URL(req.url, "http://localhost");
+
+const body = <V>(req: Request, schema: v.GenericSchema<unknown, V>): RA<V> =>
+  attemptAsync("api", req.json()).andThen(parse("api", schema));
+const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V> =>
+  parse("api", schema)(Object.fromEntries(urlOf(req).searchParams));
+const idOf = (raw: string): R<number> => parse("api", v.pipe(v.string(), v.transform(Number), v.integer()))(raw);
+const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw);
+
+const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
+const positiveParam = v.pipe(v.string(), v.transform(Number), positive);
+const today = () => Temporal.Now.plainDateISO("UTC");
+
+const Add = v.object({
+  imdbId: ImdbId,
+  seasons: v.optional(v.array(positive)),
+  episode: v.optional(positive),
+  replace: v.optional(v.boolean()),
+  profile: v.optional(v.string()),
+  client: v.optional(v.string()),
+  release: v.optional(v.string()),
+});
+const NewFollow = v.object({
+  imdbId: ImdbId,
+  scope: v.string(),
+  profile: v.optional(v.string()),
+  client: v.optional(v.string()),
+});
+type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
+const wantLabel = (w: Want) =>
+  w.season === undefined
+    ? "movie"
+    : w.episode === undefined
+      ? `S${String(w.season).padStart(2, "0")}`
+      : episodeKey(w.season, w.episode);
+
+// Every route below names the scope it needs; unlisted ones (/health, hooks,
+// poster images, the page) are public. `/media` and `/events` are loaded by
+// <video>/<img>/EventSource, which cannot send a header, so those also take
+// `?access_token=` (RFC 6750 §2.3).
+
+export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, log, afterHook, auth }: ApiDeps) => {
+  const auth_ = oauth({ db, config, ...auth, log });
+  const raw = channel();
+  const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
+  const pictures = images(imagesDir, log);
+  const probes = probeCache(ffprobe(), cacheFile, log);
+  const state: { health: T.Health } = {
+    health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
+  };
+  const health = (patch: Partial<T.Health>) => {
+    state.health = { ...state.health, ...patch };
+  };
+
+  // Why a job failed lives in its events, not on the row.
+  const reasonOf = (j: Job): string | undefined => {
+    if (j.state !== "failed") return undefined;
+    const last = listEvents(db, j.id)
+      .unwrapOr([])
+      .toReversed()
+      .find((e) => /\.(failed|abandoned)$/.test(e.type));
+    if (!last) return undefined;
+    if (last.type === "job.abandoned") return "removed";
+    const r = last.payload.reason;
+    return typeof r === "string" ? r : last.type;
+  };
+
+  // Progress of essential enrichments running right now, by row id; the
+  // rows themselves live in the db.
+  const progress = new Map<number, number>();
+  const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
+  pl.watchEnrich({
+    onProgress: (e, ratio) => {
+      if (essential.has(e.enricher)) progress.set(e.id, ratio);
+    },
+    onRow: (e) => {
+      progress.delete(e.id);
+      if (essential.has(e.enricher)) publish();
+    },
+  });
+  const indexing = (): T.Indexing[] =>
+    listEnrichments(db)
+      .unwrapOr([])
+      .filter((e) => essential.has(e.enricher) && (e.state === "pending" || e.state === "failed"))
+      .map((e) => ({
+        imdbId: e.imdbId,
+        episodeKey: e.episodeKey,
+        name: basename(e.path),
+        state: e.state === "failed" ? "failed" : "pending",
+        ratio: progress.get(e.id),
+        error: e.lastError ?? undefined,
+      }));
+
+  const snapshot = (): RA<T.Snapshot> =>
+    lift(listJobs(db))
+      .andThen(pl.views)
+      .andThen((rows) =>
+        lift(listFollows(db)).map((follows) => ({
+          daemon: state.health,
+          players: pl.players,
+          languages: config.enrich.subtitles.languages,
+          follows,
+          jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
+          indexing: indexing(),
+        })),
+      );
+
+  const job = (id: number): RA<Job> =>
+    lift(getJob(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no job ${id}`))));
+
+  const jobDetail = (id: number): RA<T.JobDetail> =>
+    job(id)
+      .andThen((j) => pl.views([j]))
+      .andThen((rows) => {
+        const [row] = rows;
+        return row
+          ? lift(listEvents(db, row.job.id)).map((events) => ({ ...row.job, ...row, events }))
+          : errAsync(missing(`no job ${id}`));
+      });
+
+  const item = (imdbId: MediaItem["imdbId"]): RA<MediaItem> =>
+    pl.meta.get(imdbId).andThen((i) => (i ? okAsync(i) : errAsync(missing(`${imdbId} not found`))));
+
+  const files = media(pl, item, probes, log);
+  // Probing and episode counts run in the background; rows fill in over SSE.
+  const scan = scanner(pl, db, probes, log, () => void library().map((rows) => sse.publish("library", rows)));
+  const scanned = { started: false };
+  const target = (p: { imdb: string; key: string }) =>
+    ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);
+
+  // The facts `get` plans from, laid out for a season grid.
+  const itemDetail = (imdbId: MediaItem["imdbId"]): RA<T.ItemDetail> =>
+    item(imdbId).andThen((i) =>
+      ResultAsync.combine([
+        pl.facts(i),
+        lift(listJobs(db, undefined, i.imdbId)),
+        lift(listFollows(db, { imdbId: i.imdbId })),
+      ]).map(([{ episodes: eps, have, active }, jobs, follows]) => {
+        const isActive = (season: number, key: string) =>
+          active.includes(null) || active.includes(key) || active.includes(`S${String(season).padStart(2, "0")}`);
+        const seasons = [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
+        return {
+          item: i,
+          owned: have.size > 0,
+          profiles: pl.profiles({ item: i }),
+          seasons: seasons.map((season) => ({
+            season,
+            episodes: eps
+              .filter((e) => e.season === season)
+              .map((e) => {
+                const key = episodeKey(e.season, e.episode);
+                return { ...e, key, owned: have.has(key), active: isActive(season, key) };
+              }),
+          })),
+          jobs,
+          follows,
+        };
+      }),
+    );
+
+  const search = (q: string, kind?: MediaItem["kind"]): RA<T.SearchHit[]> => {
+    const { title } = splitQuery(q);
+    return ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).map(([items, held]) =>
+      items.map((i) => ({ ...i, inLibrary: held.has(i.imdbId) })),
+    );
+  };
+
+  const candidates = (
+    imdbId: MediaItem["imdbId"],
+    o: { season?: number; episode?: number; profile?: string },
+  ): RA<T.Candidates> =>
+    item(imdbId).andThen((i) => {
+      const want: Want = { item: i, season: o.season, episode: o.episode };
+      return lift(pl.profileFor(want, o.profile)).andThen(({ name }) =>
+        pl.candidates(want, o.profile).map((scored) => ({ profile: name, candidates: scored })),
+      );
+    });
+
+  const add = (r: v.InferOutput<typeof Add>): RA<T.AddResult> =>
+    item(r.imdbId).andThen((i) =>
+      pl
+        .facts(i)
+        .map((facts) =>
+          planWants({
+            item: i,
+            ...facts,
+            seasons: r.seasons,
+            episode: r.episode,
+            replace: r.replace === true,
+            today: today(),
+          }),
+        )
+        .andThen(({ wants, notes }) =>
+          traverse(wants, (w) =>
+            pl
+              .grab(w, {
+                profile: r.profile,
+                client: r.client,
+                replace: r.replace,
+                release: r.release,
+                by: { via: "web" },
+              })
+              .map((res): Grabbed =>
+                "job" in res ? { job: res.job } : { skipped: { want: wantLabel(w), reason: res.reason } },
+              ),
+          ).map((results) => ({
+            jobs: results.flatMap((x) => ("job" in x ? [x.job] : [])),
+            skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
+            notes,
+          })),
+        ),
+    );
+
+  // Titles imported outside skoop have no `items` row, and rows cached
+  // before posters existed have no poster: both are re-read from the
+  // providers once per daemon lifetime, in the background, and the new
+  // listing announced over SSE.
+  const refreshed = new Set<MediaItem["imdbId"]>();
+  const refresh = (rows: T.LibraryRow[]) => {
+    const omdb = config.metadata.omdb !== undefined;
+    const stale = (r: T.LibraryRow) =>
+      r.item === undefined ||
+      r.item.poster === undefined ||
+      r.item.ratings === undefined ||
+      r.item.genres === undefined ||
+      (omdb && r.item.ratings.rottenTomatoes === undefined);
+    const todo = rows.filter((r) => stale(r) && !refreshed.has(r.imdbId));
+    if (todo.length === 0) return;
+    for (const r of todo) refreshed.add(r.imdbId);
+    void traverse(todo, (r) => pl.meta.fresh(r.imdbId).orElse((f) => (log(f), okAsync(undefined)))).andThen(() =>
+      library().map((fresh) => sse.publish("library", fresh)),
+    );
+  };
+
+  // Enrichment rows carry the title they belong to, so their state joins by
+  // imdb id whether the file came through a job or a backfill.
+  const enrichByTitle = () => {
+    const subs = new Map<string, T.SubsSummary>();
+    const waiting = new Map<string, number>();
+    for (const e of listEnrichments(db).unwrapOr([])) {
+      if (essential.has(e.enricher)) {
+        if (e.state === "pending" || e.state === "failed") waiting.set(e.imdbId, (waiting.get(e.imdbId) ?? 0) + 1);
+        continue;
+      }
+      if (e.enricher !== "subtitles") continue;
+      const s = subs.get(e.imdbId) ?? { done: 0, pending: 0, failed: 0 };
+      if (e.state === "done" || e.state === "skipped") s.done += 1;
+      else if (e.state === "pending") s.pending += 1;
+      else s.failed += 1;
+      subs.set(e.imdbId, s);
+    }
+    return { subs, waiting };
+  };
+
+  const library = (): RA<T.LibraryRow[]> =>
+    libraryEntries(pl.lib).map((entries) => {
+      const { subs, waiting } = enrichByTitle();
+      return entries.map((e) => ({
+        ...e,
+        indexing: waiting.get(e.imdbId),
+        item: getItem(db, e.imdbId).unwrapOr(undefined),
+        subs: subs.get(e.imdbId),
+        ...scan.get(e.imdbId),
+      }));
+    });
+
+  const follow = (r: v.InferOutput<typeof NewFollow>) =>
+    lift(parseScope(r.scope)).andThen((scope) =>
+      item(r.imdbId).andThen((i) => pl.follow(i, scope, { profile: r.profile, client: r.client })),
+    );
+
+  const followById = (id: number) =>
+    lift(getFollow(db, id)).andThen((f) => (f ? okAsync(f) : errAsync(missing(`no follow ${id}`))));
+
+  const publish = () => void snapshot().match((s) => sse.publish("status", s), log);
+  // Rows an on-demand request started, until they settle.
+  const running = new Set<number>();
+
+  // Torrent and indexing progress are not events; while a tab is open and
+  // something is moving, push a fresh snapshot every few seconds.
+  const tick = setInterval(() => {
+    if (sse.size() === 0) return;
+    if (progress.size > 0) return publish();
+    listJobs(db, ["downloading"]).match((jobs) => jobs.length && publish(), log);
+  }, 3_000);
+
+  // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
+  // client hook script. Nothing in it is trusted; the pipeline re-reads the
+  // client over RPC.
+  const hook = (req: BunRequest<"/hooks/:client/:torrent/:event">, server: Bun.Server<unknown>) => {
+    const [client, torrent, event] = [req.params.client, req.params.torrent, req.params.event].map(decodeURIComponent);
+    const from = server.requestIP(req)?.address;
+    if (!client || !torrent || !event || !isHookEvent(event)) {
+      log(
+        fail("hook", `rejected ${urlOf(req).pathname} from ${from}: expected /hooks/<client>/<id>/<downloaded|seeded>`),
+      );
+      return new Response("bad hook", { status: 400 });
+    }
+    return pl.onHook(client, torrent, event).match(
+      (matched) => {
+        health({
+          hooks: state.health.hooks + 1,
+          lastHook: { at: Temporal.Now.instant().toString(), client, torrent, event, job: matched?.id },
+        });
+        // A matched hook shows up as its `hook.*` event; only the miss needs a line.
+        if (!matched) log(fail("hook", `ignored ${client} ${torrent} ${event} from ${from}: no job for this torrent`));
+        afterHook?.();
+        return Response.json({ job: matched ?? null });
+      },
+      (f) => {
+        log(f);
+        afterHook?.();
+        return new Response(`${f.scope}: ${f.message}`, { status: 500 });
+      },
+    );
+  };
+
+  // The web app routes client-side: a path with no extension gets the page,
+  // which must be revalidated on every load (it names hashed assets) or an
+  // update ships to nobody. Everything else is a file under webDir or a 404.
+  const web = webDir !== undefined && existsSync(join(webDir, "index.html")) ? webDir : undefined;
+  const page = (dir: string) =>
+    new Response(Bun.file(join(dir, "index.html")), {
+      headers: { "Cache-Control": "no-cache", "Content-Type": "text/html; charset=utf-8" },
+    });
+  const asset = async (dir: string, pathname: string): Promise<Response | undefined> => {
+    const file = resolve(dir, `.${pathname}`);
+    if (!file.startsWith(`${dir}${sep}`)) return undefined;
+    // Asset names carry a content hash, so they can be cached forever.
+    return (await Bun.file(file).exists())
+      ? new Response(Bun.file(file), { headers: { "Cache-Control": "public, max-age=31536000, immutable" } })
+      : undefined;
+  };
+  const fallback = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
+    const { pathname } = urlOf(req);
+    if (web !== undefined && req.method === "GET") {
+      if (extname(pathname) === "") return page(web);
+      const found = await asset(web, pathname);
+      if (found) return found;
+    }
+    log(fail("http", `404 ${req.method} ${pathname} from ${server.requestIP(req)?.address}`));
+    return new Response("not found", { status: 404 });
+  };
+
+  const routes = {
+    "/health": () => Response.json(state.health),
+    "/hooks/:client/:torrent/:event": { POST: hook },
+    "/api/status": { GET: auth_.guard("library:read", () => respond(snapshot())) },
+    "/api/jobs": {
+      POST: auth_.guard("jobs:write", (req: Request) => respond(body(req, Add).andThen(add).andTee(publish))),
+    },
+    "/api/jobs/:id": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/jobs/:id">) =>
+        respond(lift(idOf(req.params.id)).andThen(jobDetail)),
+      ),
+      DELETE: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(job)
+            .andThen((j) => pl.abandon(j, !urlOf(req).searchParams.has("keepFiles")))
+            .andTee(publish),
+        ),
+      ),
+    },
+    "/api/jobs/:id/enrich": {
+      POST: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id/enrich">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(job)
+            .andThen((j) => lift(listEnrichments(db, { jobId: j.id, state: "pending" })))
+            .andThen(pl.enrich)
+            .andTee(publish),
+        ),
+      ),
+    },
+    // The player asks for this when it meets a file without its essential
+    // enrichments; the rows run now, ahead of any backlog, and the snapshot
+    // carries their progress. Already running is not an error.
+    "/api/items/:imdb/index/:key": {
+      POST: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/index/:key">) =>
+        respond(
+          target(req.params)
+            .andThen(([id, key]) => ResultAsync.combine([item(id), files.path(id, key)]))
+            .andThen(([i, path]) => {
+              const rows: NewEnrichment[] = [...essential].map((enricher) => ({
+                jobId: null,
+                enricher,
+                path,
+                originalName: basename(path),
+                releaseName: basename(path, extname(path)),
+                imdbId: i.imdbId,
+                episodeKey: null,
+              }));
+              return lift(enqueue(db, rows)).map((rs) => rs.filter((r) => r.state === "pending"));
+            })
+            .map((pending) => {
+              const fresh = pending.filter((r) => !progress.has(r.id) && !running.has(r.id));
+              for (const r of fresh) running.add(r.id);
+              if (fresh.length)
+                void pl
+                  .enrich(fresh, { onRow: (r) => running.delete(r.id) })
+                  .orTee(() => fresh.forEach((r) => running.delete(r.id)));
+              publish();
+              return { queued: fresh.length };
+            }),
+        ),
+      ),
+    },
+    "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
+    [IMAGES]: {
+      GET: (req: Request) =>
+        passthrough(lift(query(req, v.object({ u: v.string() }))).andThen((p) => pictures.get(p.u))),
+    },
+    // The builtin torrent engine lives in this process; other processes'
+    // `builtin` adapter is a client of these three routes.
+    "/api/client/torrents": {
+      GET: auth_.guard("torrents", () => respond(pl.downloader("builtin").andThen((d) => d.list()))),
+      POST: auth_.guard("torrents", (req: Request) =>
+        respond(
+          body(req, ClientAdd).andThen((b) =>
+            pl.downloader("builtin").andThen((d) => d.add(b.release, b).map((clientId) => ({ clientId }))),
+          ),
+        ),
+      ),
+    },
+    "/api/client/torrents/:id": {
+      DELETE: auth_.guard("torrents", (req: BunRequest<"/api/client/torrents/:id">) =>
+        respond(
+          pl
+            .downloader("builtin")
+            .andThen((d) => d.remove(decodeURIComponent(req.params.id), !urlOf(req).searchParams.has("keepFiles")))
+            .map(() => ({ removed: true })),
+        ),
+      ),
+    },
+    "/api/search": {
+      GET: auth_.guard("library:read", (req: Request) =>
+        respond(
+          lift(query(req, v.object({ q: v.pipe(v.string(), v.minLength(1)), kind: v.optional(Kind) }))).andThen((p) =>
+            search(p.q, p.kind),
+          ),
+        ),
+      ),
+    },
+    "/api/items/:imdb": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb">) =>
+        respond(lift(imdbOf(req.params.imdb)).andThen(itemDetail)),
+      ),
+      DELETE: auth_.guard("library:write", (req: BunRequest<"/api/items/:imdb">) =>
+        respond(
+          lift(imdbOf(req.params.imdb))
+            .andThen(item)
+            .andThen(pl.deleteTitle)
+            .andTee(() => {
+              publish();
+              void library().map((rows) => sse.publish("library", rows));
+            }),
+        ),
+      ),
+    },
+    "/api/items/:imdb/files": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/files">) =>
+        respond(lift(imdbOf(req.params.imdb)).andThen(files.files)),
+      ),
+    },
+    "/media/:imdb/:key/file": {
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<"/media/:imdb/:key/file">) =>
+          passthrough(
+            target(req.params).andThen(([id, key]) => files.file(id, key, urlOf(req).searchParams.has("download"))),
+          ),
+        { query: true },
+      ),
+    },
+    "/media/:imdb/:key/trickplay/:n": {
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<"/media/:imdb/:key/trickplay/:n">) =>
+          passthrough(
+            target(req.params).andThen(([id, key]) =>
+              /^\d+$/.test(req.params.n)
+                ? files.sheet(id, key, Number(req.params.n))
+                : errAsync(fail("not-found", `sheet index expected, got ${req.params.n}`)),
+            ),
+          ),
+        { query: true },
+      ),
+    },
+    "/media/:imdb/:key/hls/:name": {
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<"/media/:imdb/:key/hls/:name">) =>
+          passthrough(
+            ResultAsync.combine([
+              target(req.params),
+              lift(parse("api", HlsName)(req.params.name)),
+              lift(query(req, HlsQuery)),
+            ]).andThen(([[id, key], name, q]) => {
+              const o = { viewer: q.s, audio: q.audio, aac: q.aac !== undefined, token: q.access_token, sub: q.sub };
+              if (name === "master.m3u8") return files.master(id, key, o);
+              if (name === "index.m3u8") return files.playlist(id, key, o);
+              if (name === "init.mp4") return files.init(id, key, o);
+              return files.segment(id, key, o, Number.parseInt(name, 10));
+            }),
+          ),
+        { query: true },
+      ),
+    },
+    "/media/:imdb/:key/hls/subs/:id/:name": {
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<"/media/:imdb/:key/hls/subs/:id/:name">) =>
+          passthrough(
+            ResultAsync.combine([
+              target(req.params),
+              lift(parse("api", SubId)(req.params.id)),
+              lift(parse("api", SubName)(req.params.name)),
+              lift(query(req, HlsQuery)),
+            ]).andThen(([[id, key], sub, name, q]) =>
+              name === "index.m3u8"
+                ? files.subtitlePlaylist(id, key, sub, {
+                    viewer: q.s,
+                    audio: q.audio,
+                    aac: q.aac !== undefined,
+                    token: q.access_token,
+                    sub: q.sub,
+                  })
+                : files.subtitleSegment(id, key, sub, Number.parseInt(name, 10), req.signal),
+            ),
+          ),
+        { query: true },
+      ),
+    },
+    "/media/:imdb/:key/subs/:id": {
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<"/media/:imdb/:key/subs/:id">) =>
+          passthrough(
+            target(req.params).andThen(([id, key]) =>
+              lift(query(req, Window)).andThen((w) => files.subtitle(id, key, req.params.id, w, req.signal)),
+            ),
+          ),
+        { query: true },
+      ),
+    },
+    "/api/items/:imdb/episodes/:key": {
+      DELETE: auth_.guard("library:write", (req: BunRequest<"/api/items/:imdb/episodes/:key">) =>
+        respond(
+          lift(imdbOf(req.params.imdb))
+            .andThen(item)
+            .andThen((i) =>
+              /^S\d+E\d+$/.test(req.params.key)
+                ? pl.deleteEpisode(i, req.params.key)
+                : errAsync(bad(`episode key like S01E02 expected, got ${req.params.key}`)),
+            )
+            .andTee(publish),
+        ),
+      ),
+    },
+    "/api/items/:imdb/play": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/play">) =>
+        respond(lift(imdbOf(req.params.imdb)).andThen(item).andThen(pl.locate)),
+      ),
+    },
+    "/api/items/:imdb/candidates": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/candidates">) =>
+        respond(
+          lift(imdbOf(req.params.imdb)).andThen((id) =>
+            lift(
+              query(
+                req,
+                v.object({
+                  season: v.optional(positiveParam),
+                  episode: v.optional(positiveParam),
+                  profile: v.optional(v.string()),
+                }),
+              ),
+            ).andThen((p) => candidates(id, p)),
+          ),
+        ),
+      ),
+    },
+    "/api/library": {
+      GET: auth_.guard("library:read", () =>
+        respond(
+          library().andTee((rows) => {
+            refresh(rows);
+            for (const r of rows) if (r.item?.poster) pictures.warm(r.item.poster);
+            if (!scanned.started) {
+              scanned.started = true;
+              void scan.run();
+            }
+          }),
+        ),
+      ),
+    },
+    "/api/follows": {
+      GET: auth_.guard("library:read", () => respond(lift(listFollows(db)))),
+      POST: auth_.guard("follows:write", (req: Request) =>
+        respond(body(req, NewFollow).andThen(follow).andTee(publish)),
+      ),
+    },
+    "/api/follows/:id": {
+      PATCH: auth_.guard("follows:write", (req: BunRequest<"/api/follows/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(followById)
+            .andThen((f) =>
+              body(req, v.object({ state: FollowState })).andThen((p) =>
+                lift(updateFollow(db, f.id, { state: p.state })),
+              ),
+            )
+            .andTee(publish),
+        ),
+      ),
+      DELETE: auth_.guard("follows:write", (req: BunRequest<"/api/follows/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(followById)
+            .andThen((f) => lift(deleteFollow(db, f.id)))
+            .andTee(publish)
+            .map((deleted) => ({ deleted })),
+        ),
+      ),
+    },
+    "/events": auth_.guard(
+      "library:read",
+      (req: Request, server: Bun.Server<unknown>) => {
+        server.timeout(req, 0);
+        return sse.handler(req);
+      },
+      { query: true },
+    ),
+  };
+
+  return {
+    routes: { ...routes, ...auth_.routes },
+    fallback,
+    health,
+    web: web !== undefined,
+    publish,
+    // Printed by the daemon while nobody owns this install yet.
+    setupToken: auth_.setupToken,
+    close: () => {
+      clearInterval(tick);
+      files.close();
+      probes.close();
+      sse.close();
+    },
+  };
+};
+
+export type Api = ReturnType<typeof api>;

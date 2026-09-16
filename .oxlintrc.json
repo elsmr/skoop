@@ -1,0 +1,207 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc"
+  ],
+  "jsPlugins": [
+    "./lint/no-throw.js"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "skoop/no-throw": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-explicit-any": "error",
+    "no-param-reassign": "error",
+    "prefer-const": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "no-control-regex": "off",
+    "no-underscore-dangle": "off",
+    "unicorn/consistent-function-scoping": "off"
+  },
+  "ignorePatterns": [
+    "dist",
+    "node_modules",
+    ".dev",
+    "packages/web/dist"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "packages/core/src/vocabulary/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/plan/**",
+                  "**/db",
+                  "**/db/**",
+                  "**/flow/**",
+                  "**/adapters",
+                  "**/adapters/**",
+                  "node:fs",
+                  "node:fs/**",
+                  "bun:sqlite"
+                ],
+                "message": "vocabulary is pure: only result, types and other vocabulary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/plan/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/db",
+                  "**/db/**",
+                  "**/flow/**",
+                  "**/adapters",
+                  "**/adapters/**"
+                ],
+                "message": "plan may use vocabulary and the filesystem, not db, flow or adapters"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/adapters/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/db",
+                  "**/db/**",
+                  "**/flow/**"
+                ],
+                "message": "adapters never see db or flow"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/db/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/vocabulary/**",
+                  "**/plan/**",
+                  "**/flow/**",
+                  "**/adapters",
+                  "**/adapters/**"
+                ],
+                "message": "db knows only result and types"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/flow/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/adapters/**"
+                ],
+                "message": "flow talks to adapters through ../adapters (index) and the ports in types"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/cli/src/**",
+        "packages/api/src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@skoop/core/**",
+                  "!@skoop/core/test",
+                  "**/packages/core/**"
+                ],
+                "message": "edges import only the @skoop/core barrel"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/web/src/components/ui/**",
+        "packages/web/src/api.ts"
+      ],
+      "rules": {
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-non-null-assertion": "off",
+        "typescript/no-explicit-any": "off",
+        "no-unused-vars": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/api/src/oauth.ts"
+      ],
+      "rules": {
+        "skoop/no-throw": "off"
+      }
+    }
+  ]
+}

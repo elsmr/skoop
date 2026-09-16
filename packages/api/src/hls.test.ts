@@ -1,0 +1,144 @@
+import { expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ffprobe, segments } from "@skoop/core";
+import "@skoop/core/test";
+import { hls, type Layout } from "./hls";
+import { boxes } from "./mp4";
+
+const ffmpeg = Bun.which("ffmpeg") ?? "";
+const probe = ffprobe();
+
+// 20 s at 5 fps, a keyframe every 2 s, two B-frames: keyframes 0,2,…,18,
+// offset 0.401 s. Target 6 s → segments [0,6) [6,12) [12,18) [18,20).
+const clip = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hls-"));
+  const path = join(dir, "clip.mkv");
+  const gen = Bun.spawn(
+    [
+      ffmpeg,
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=size=32x18:rate=5",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000",
+      "-t",
+      "20",
+      "-g",
+      "10",
+      "-bf",
+      "2",
+      "-c:v",
+      "libx264",
+      "-crf",
+      "40",
+      "-c:a",
+      "ac3",
+      "-b:a",
+      "64k",
+      path,
+    ],
+    { stderr: "pipe" },
+  );
+  expect(await gen.exited).toBe(0);
+  const kf = (await probe.keyframes(path))._unsafeUnwrap();
+  if (!kf) return undefined;
+  return { path, layout: { offset: kf.offset, times: kf.times, segments: segments(kf, 20) } };
+};
+
+const args = (path: string, offset: number, o: { ss?: number; aac: boolean }) => [
+  "-v",
+  "error",
+  "-nostdin",
+  "-noaccurate_seek",
+  ...(o.ss !== undefined ? ["-ss", String(o.ss)] : []),
+  "-i",
+  path,
+  "-map",
+  "0:v:0",
+  "-map",
+  "0:a:0",
+  "-c:v",
+  "copy",
+  ...(o.aac ? ["-c:a", "aac", "-ac", "2"] : ["-c:a", "copy"]),
+  "-copyts",
+  "-avoid_negative_ts",
+  "disabled",
+  ...(offset > 0 ? ["-output_ts_offset", String(offset)] : []),
+  "-movflags",
+  "frag_keyframe+delay_moov+default_base_moof+frag_discont",
+  "-use_editlist",
+  "0",
+  "-f",
+  "mp4",
+  "pipe:1",
+];
+
+// Fragment times of a segment, read through the same splitter behind its init.
+const times = async (init: Uint8Array<ArrayBuffer>, bytes: Uint8Array<ArrayBuffer>) => {
+  const out = await Array.fromAsync(boxes(new Blob([init, bytes]).stream()));
+  return out.flatMap((b) => (b.kind === "fragment" ? [b.pts] : []));
+};
+
+test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; a seek restarts it", async () => {
+  const c = await clip();
+  if (!c) return;
+  expect(c.layout.segments).toEqual([
+    { start: 0, end: 6 },
+    { start: 6, end: 12 },
+    { start: 12, end: 18 },
+    { start: 18, end: 20 },
+  ]);
+  const spawned: (number | undefined)[] = [];
+  const runs = hls((path: string, o) => {
+    spawned.push(o.ss);
+    return Bun.spawn([ffmpeg, ...args(path, c.layout.offset, o)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  });
+  const t = { key: c.path, file: c.path, aac: false, layout: c.layout };
+
+  // The init segment is prepended with ftyp+moov only; fragments follow in the segments.
+  const init = (await runs.init("a", t))._unsafeUnwrap();
+  expect(String.fromCharCode(...init.subarray(4, 8))).toBe("ftyp");
+  expect(await times(init, new Uint8Array())).toEqual([]);
+
+  const s0 = (await runs.segment("a", t, 0))._unsafeUnwrap();
+  const s1 = (await runs.segment("a", t, 1))._unsafeUnwrap();
+  expect(await times(init, s0)).toEqual([0.401, 2.401, 4.401]);
+  expect(await times(init, s1)).toEqual([6.401, 8.401, 10.401]);
+  expect(spawned).toEqual([undefined]);
+
+  // A jump: new run from the keyframe before segment 3, GOP-early fragment dropped.
+  const s3 = (await runs.segment("a", t, 3))._unsafeUnwrap();
+  expect(await times(init, s3)).toEqual([18.401]);
+  expect(spawned).toEqual([undefined, 16]);
+
+  // Another viewer on the same file gets its own run; the init is shared.
+  const s2 = (await runs.segment("b", t, 2))._unsafeUnwrap();
+  expect(await times(init, s2)).toEqual([12.401, 14.401, 16.401]);
+  expect(spawned).toEqual([undefined, 16, 10]);
+  expect((await runs.init("b", t))._unsafeUnwrap()).toBe(init);
+
+  expect(await runs.segment("a", t, 4)).toBeErr({ scope: "not-found", message: "no segment 4" });
+  runs.close();
+});
+
+test.skipIf(!ffmpeg || !probe.available)(
+  "hls: a stale index that puts a boundary off a keyframe is an error",
+  async () => {
+    const c = await clip();
+    if (!c) return;
+    const stale: Layout = { ...c.layout, segments: [{ start: 1, end: 1.5 }] };
+    const runs = hls((path: string, o) =>
+      Bun.spawn([ffmpeg, ...args(path, c.layout.offset, o)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" }),
+    );
+    const r = await runs.segment("a", { key: c.path, file: c.path, aac: false, layout: stale }, 0);
+    expect(r.isErr() && r.error.message).toMatch(/keyframe index is stale/);
+    runs.close();
+  },
+);

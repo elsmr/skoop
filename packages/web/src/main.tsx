@@ -1,0 +1,31 @@
+import { LazyMotion } from "motion/react";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import { LOGIN, login, ready } from "./auth";
+import { Login } from "./components/Login";
+
+const root = document.getElementById("root");
+
+// /login and /claim are the authorization server's pages and render with no
+// token. When they finish they either return to the /oauth/authorize URL that
+// sent the user here, or start a fresh authorization for the home page.
+const onAuthPage = location.pathname === LOGIN || location.pathname === "/claim";
+const afterLogin = () => {
+  const back = new URLSearchParams(location.search).get("return");
+  if (back?.startsWith("/oauth/authorize")) location.replace(back);
+  else void login("/");
+};
+
+const render = (node: React.ReactNode) => root && createRoot(root).render(<StrictMode>{node}</StrictMode>);
+
+if (onAuthPage) render(<Login onDone={afterLogin} />);
+else
+  void ready().then((path) => {
+    if (location.pathname + location.search !== path) history.replaceState(null, "", path);
+    render(
+      <LazyMotion strict features={() => import("./motion-features").then((f) => f.default)}>
+        <App />
+      </LazyMotion>,
+    );
+  });

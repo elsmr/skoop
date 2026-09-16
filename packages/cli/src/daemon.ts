@@ -1,0 +1,249 @@
+import { watch as fsWatch } from "node:fs";
+import { join } from "node:path";
+import { type Api, type ApiDeps, api } from "@skoop/api";
+import {
+  attempt,
+  boot,
+  buildAdapters,
+  builtinEngine,
+  cliSecret,
+  type Db,
+  type Engine,
+  type Event,
+  eventsSince,
+  type Failure,
+  type HookEvent,
+  fromSafe,
+  getItem,
+  getJob,
+  type Job,
+  lastEventId,
+  listJobs,
+  okAsync,
+  paths,
+  type RA,
+  ResultAsync,
+  settle,
+  signingKey,
+  subtitleProviders,
+} from "@skoop/core";
+import { version as VERSION } from "../package.json";
+import { type Fields, type Logger, logger } from "./log";
+import { type Command, type Ctx, EXIT, flag } from "./main";
+
+// One trailing run per burst: a completing torrent produces many events in
+// quick succession (rename, chmod, per-file moves).
+const debounce = (ms: number, fn: () => void) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(fn, ms);
+  };
+};
+
+const parseListen = (listen: string) => {
+  const [hostname, port] = listen.split(":");
+  return { hostname: hostname || "127.0.0.1", port: Number(port) || 7788 };
+};
+
+const WARN = /\.(failed|abandoned)$/;
+
+// The events table is the log of record; the daemon echoes anything new
+// after each pass or hook, so `get` from another shell shows up here too.
+const echoEvents = (db: Db, log: Logger, from: { id: number }) =>
+  eventsSince(db, from.id).match(
+    (events: Event[]) => {
+      for (const e of events) {
+        const job = e.jobId === null ? undefined : getJob(db, e.jobId).unwrapOr(undefined);
+        const item = job ? getItem(db, job.imdbId).unwrapOr(undefined) : undefined;
+        const title = item ? `${item.title}${job?.episodeKey ? ` ${job.episodeKey}` : ""}` : undefined;
+        const fields: Fields = { job: e.jobId ?? undefined, title, ...e.payload };
+        if (WARN.test(e.type)) log.warn(e.type, fields);
+        else log.info(e.type, fields);
+      }
+      const last = events.at(-1);
+      if (last) from.id = last.id;
+    },
+    (f: Failure) => log.error("events", { scope: f.scope, err: f.message }),
+  );
+
+export const daemon: Command = {
+  name: "daemon",
+  aliases: ["watch"],
+  summary: "run forever: receive client hooks, watch download dirs, reconcile on a timer",
+  description:
+    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory with inotify, and reconciles all active jobs at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal. Register it with `skoop service install`.",
+  options: {
+    interval: {
+      type: "string",
+      description: "reconcile interval in minutes (default from config: daemon.reconcile_min)",
+    },
+    once: { type: "boolean", default: false, description: "run one reconcile pass and exit (useful from cron)" },
+  },
+  examples: ["skoop daemon", "skoop daemon --interval 5", "skoop daemon --once"],
+  run: (ctx) => {
+    const log = logger({ verbose: ctx.verbose });
+    const onFail = (f: Failure) => log.warn(f.message, { scope: f.scope });
+    const builtin = ctx.config.clients.builtin;
+    const engine: RA<Engine | undefined> = builtin
+      ? builtinEngine(builtin, join(paths.dataDir, "dht.json"))
+      : okAsync(undefined);
+    return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret)]).andThen(
+      ([eng, key, secret]) => start(ctx, log, onFail, eng, { key, cliSecret: secret }),
+    );
+  },
+};
+
+// rqbit forgets its torrents between runs; the jobs table is what to re-add.
+// An imported job whose data was moved away has nothing left to seed.
+const restore = (ctx: Ctx, eng: Engine, onFail: (f: Failure) => void): RA<string[]> =>
+  listJobs(ctx.db, ["downloading", "imported"]).asyncAndThen((jobs) =>
+    settle(
+      jobs
+        .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
+        .map((j) => eng.add(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
+      onFail,
+    ),
+  );
+
+const start = (
+  ctx: Ctx,
+  log: Logger,
+  onFail: (f: Failure) => void,
+  eng: Engine | undefined,
+  auth: ApiDeps["auth"],
+): RA<number> => {
+  const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, onFail, log.debug, eng);
+  const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
+  log.info("starting", {
+    version: VERSION,
+    pid: process.pid,
+    log_level: ctx.verbose ? "debug" : "info",
+    config: paths.configFile,
+    clients: names(adapters.downloaders),
+    players: names(adapters.players),
+    enrichers: names(adapters.enrichers),
+    subtitle_providers: names(subtitleProviders(ctx.config)),
+  });
+  const interval = flag(ctx, "interval");
+  const reconcile = interval ? Temporal.Duration.from({ minutes: Number(interval) }) : ctx.config.daemon.reconcile_min;
+  const intervalMs = reconcile.total("milliseconds");
+  const cursor = { id: lastEventId(ctx.db).unwrapOr(0) };
+  const echo = () => {
+    echoEvents(ctx.db, log, cursor);
+    a.publish();
+  };
+  const a: Api = api({
+    pl,
+    db: ctx.db,
+    config: ctx.config,
+    probeCache: join(paths.dataDir, "probes.json"),
+    webDir: paths.web,
+    imagesDir: join(paths.dataDir, "images"),
+    log: onFail,
+    afterHook: echo,
+    auth,
+  });
+
+  const pass = (reason: string) =>
+    pl.processAll().match(
+      (jobs: Job[]) => {
+        const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
+        a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: jobs.length } });
+        log[changed.length ? "info" : "debug"]("reconcile", {
+          reason,
+          active: jobs.length,
+          advanced: changed.length,
+        });
+        echo();
+      },
+      (f) => log.error("reconcile failed", { reason, scope: f.scope, err: f.message }),
+    );
+
+  const restored = eng ? restore(ctx, eng, onFail) : okAsync([]);
+  if (ctx.flags.once === true)
+    return restored.andThen(() => fromSafe(pass("once").then(() => eng?.stop()))).map(() => EXIT.ok);
+
+  // The listen port doubles as the single-instance lock.
+  const server = attempt("daemon", () =>
+    Bun.serve({ ...parseListen(ctx.config.daemon.listen), routes: a.routes, fetch: a.fallback }),
+  ).mapErr((f) =>
+    /EADDRINUSE/.test(String(f.cause))
+      ? { ...f, message: `already running: ${ctx.config.daemon.listen} is taken (or change daemon.listen)` }
+      : f,
+  );
+
+  const dirs: RA<string[]> = settle(
+    buildAdapters(ctx.config).downloaders.map((d) => d.downloadDir()),
+    onFail,
+  );
+
+  const trigger = debounce(3_000, () => void pass("fs event"));
+  // A dir that cannot be watched (network mount, inotify limit) is a
+  // warning: hooks and the timer still cover it. Errors after setup
+  // (a client's temp file vanishing mid-scan, EACCES on a subdir) must not
+  // take the process down either.
+  const watchAll = (ds: string[]) =>
+    ds.flatMap((dir) =>
+      attempt("daemon", () => fsWatch(dir, { recursive: true }, trigger)).match(
+        (w) => {
+          w.on("error", (e) => log.warn("watch error", { dir, err: e.message }));
+          log.info("watching", { dir });
+          return [w];
+        },
+        (f) => {
+          log.warn("cannot watch", { dir, err: f.message });
+          return [];
+        },
+      ),
+    );
+
+  // In-process torrent edges are hooks without the curl round-trip.
+  const onEdge = (key: string, event: HookEvent) =>
+    void pl.onHook("builtin", key, event).match(
+      (job) => {
+        log.debug("engine event", { key, event, job: job?.id });
+        echo();
+      },
+      (f) => log.error("engine event failed", { key, event, scope: f.scope, err: f.message }),
+    );
+
+  return server.asyncAndThen((srv) =>
+    dirs.andThen((ds) => {
+      const watchers = watchAll(ds);
+      a.health({ watching: ds });
+      const timer = setInterval(() => void pass("timer"), intervalMs);
+      log.info("listening", {
+        url: `http://${srv.hostname}:${srv.port}`,
+        reconcile_min: reconcile.total("minutes"),
+        web: a.web,
+      });
+      const setup = a.setupToken();
+      if (setup)
+        log.warn("no owner yet: open the web app and claim it with this setup token", {
+          token: setup,
+          url: `http://${srv.hostname === "0.0.0.0" ? "localhost" : srv.hostname}:${srv.port}/claim`,
+        });
+      return restored.andThen((keys) => {
+        if (eng) log.info("engine", { restored: keys.length });
+        const unwatch = eng?.watch(onEdge);
+        void pass("startup");
+        return fromSafe(
+          new Promise<number>((resolve) => {
+            const stop = (signal: string) => {
+              log.info("stopping", { signal });
+              clearInterval(timer);
+              unwatch?.();
+              for (const w of watchers) w.close();
+              a.close();
+              srv.stop();
+              void (eng ? eng.stop() : Promise.resolve()).then(() => resolve(EXIT.ok));
+            };
+            process.once("SIGINT", () => stop("SIGINT"));
+            process.once("SIGTERM", () => stop("SIGTERM"));
+          }),
+        );
+      });
+    }),
+  );
+};

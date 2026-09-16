@@ -1,0 +1,41 @@
+# skoop as a dedicated service user. Install:
+#   sudo -S -p  useradd --system --no-create-home --shell /usr/sbin/nologin skoop
+#   sudo -S -p  usermod -aG MEDIA_GROUP skoop
+#   sudo -S -p  install -d -o skoop -g MEDIA_GROUP -m 2775 /var/lib/skoop
+#   sudo -S -p  cp skoop.service /etc/systemd/system/ && sudo -S -p  systemctl enable --now skoop
+# Then, as the service user, write the config:
+#   sudo -S -p  -u skoop SKOOP_HOME=/var/lib/skoop skoop init
+# Your own shell can share the same state: add yourself to MEDIA_GROUP and
+#   export SKOOP_HOME=/var/lib/skoop
+# Replace the paths below with your library and download directories.
+
+[Unit]
+Description=skoop — torrent to media library pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skoop
+Group=MEDIA_GROUP
+Environment=SKOOP_HOME=/var/lib/skoop
+ExecStart=/usr/local/bin/skoop daemon
+Restart=on-failure
+RestartSec=10
+
+# Hardening: the service only needs to read downloads, write the library and
+# its own state, and talk to local services over TCP.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/skoop LIBRARY_MOVIES LIBRARY_SHOWS
+ReadOnlyPaths=DOWNLOAD_DIR
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,264 @@
+import { basename, dirname, relative } from "node:path";
+import {
+  type Enrichment,
+  err,
+  errAsync,
+  fail,
+  fromSafe,
+  getJob,
+  isStale,
+  type Job,
+  type JobView,
+  lift,
+  listEvents,
+  listFollows,
+  listJobs,
+  ok,
+  parseRelease,
+  type R,
+  type RA,
+  subtitleProviders,
+} from "@skoop/core";
+import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import { describeHealth, health } from "./service";
+import { c, imdb, mark, section } from "./style";
+
+type Row = JobView;
+
+const gb = (bytes: number | undefined) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
+const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
+// Rows carry Instants; the daemon's /health carries their ISO strings.
+const here = (ts: Temporal.Instant | string) =>
+  (typeof ts === "string" ? Temporal.Instant.from(ts) : ts).toZonedDateTimeISO(Temporal.Now.timeZoneId());
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+// Local wall-clock for logs: "09-14 21:47".
+export const local = (ts: Temporal.Instant | string) => {
+  const z = here(ts);
+  return `${pad2(z.month)}-${pad2(z.day)} ${pad2(z.hour)}:${pad2(z.minute)}`;
+};
+
+// "just now", "12m ago", "5h ago", "3d ago", then a date: precise enough
+// to answer "when?" at a glance, short enough for a column.
+export const ago = (ts: Temporal.Instant | string, now = Temporal.Now.instant()) => {
+  const then = here(ts);
+  const nowHere = here(now);
+  const d = nowHere.since(then, { largestUnit: "days" });
+  if (d.sign < 0 || (d.days === 0 && d.hours === 0 && d.minutes === 0)) return "just now";
+  if (d.days === 0 && d.hours === 0) return `${d.minutes}m ago`;
+  if (d.days === 0) return `${d.hours}h ago`;
+  if (d.days < 7) return `${d.days}d ago`;
+  const month = then.toLocaleString("en", { month: "short" });
+  return `${month} ${then.day}${then.year === nowHere.year ? "" : ` ${then.year}`}`;
+};
+
+// "Quiet Signal S03E05", "Quiet Signal S04 (pack)", "Harbor Lights (2017)"
+const what = ({ job, item }: Row) => {
+  const title = item ? `${item.title}${item.kind === "movie" && item.year ? ` (${item.year})` : ""}` : job.imdbId;
+  const key = job.episodeKey ? ` ${job.episodeKey}${/E\d/.test(job.episodeKey) ? "" : " (pack)"}` : "";
+  return `${title}${key}`;
+};
+
+// The release's quality words, in the order a human would say them.
+const quality = (job: Job) => {
+  const p = parseRelease(job.release.title);
+  const tags = job.release.title.match(/\b(amzn|hmax|max|nf|atvp|dsnp|bluray|web-?dl|webrip|remux|hdtv)\b/i)?.[0];
+  return [
+    p.resolution,
+    tags?.toUpperCase(),
+    p.hdr !== "sdr" ? p.hdr.toUpperCase() : undefined,
+    p.codec,
+    p.audio.length ? p.audio.join("+") : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
+// One glyph and 18 plain characters: padding happens before colour so the
+// escape codes cannot skew the column.
+const cell = (glyph: string, text: string) => `${glyph} ${text.padEnd(18)}`;
+
+const progress = ({ job, torrent }: Row, seedRatio: number) => {
+  if (job.state === "downloading")
+    return torrent
+      ? cell(c.cyan("↓"), `${String(Math.round(torrent.progress * 100)).padStart(3)}%  ${mbs(torrent.rateDown)}`)
+      : cell(c.red("?"), "not in client");
+  if (job.state === "imported")
+    return cell(c.green("↑"), torrent ? `seeding ${torrent.ratio.toFixed(2)}/${seedRatio}` : "imported");
+  return cell(job.state === "done" ? mark.ok : mark.fail, `${job.state.padEnd(6)} ${ago(job.updatedAt)}`);
+};
+
+// One glyph per enricher across a job's files: all settled → ✓, anything
+// still pending → n/m, given up → ✗.
+export const subsSummary = (subs: Enrichment[]) => {
+  if (subs.length === 0) return "";
+  const settled = subs.filter((e) => e.state === "done" || e.state === "skipped").length;
+  if (settled === subs.length) return `subs ${mark.ok}`;
+  if (subs.some((e) => e.state === "pending")) return `subs ${settled}/${subs.length}${c.dim("…")}`;
+  return `subs ${mark.fail}`;
+};
+
+const header = (subs: boolean) =>
+  `${"id".padStart(4)}  ${"state".padEnd(20)}  ${"title".padEnd(36)} quality · size${subs ? " · subs" : ""}`;
+
+const line = (r: Row, seedRatio: number, root: string) => {
+  const size = gb(r.torrent?.sizeBytes ?? r.job.release.sizeBytes);
+  const tail = [quality(r.job), size, subsSummary(r.subs)].filter(Boolean).join(" · ");
+  const head = `${String(r.job.id).padStart(4)}  ${progress(r, seedRatio)}  ${c.bold(what(r).padEnd(36))} ${c.dim(tail)}`;
+  const path = r.job.paths[0];
+  return path && r.job.state !== "done"
+    ? `${head}\n      ${c.dim("→")} ${relative(dirname(root), dirname(path))}/`
+    : head;
+};
+
+const rows = (ctx: Ctx, jobs: Job[]): RA<Row[]> => pipelineOf(ctx).views(jobs);
+
+const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, root: string, empty?: string) =>
+  rs.length
+    ? section(title, [
+        c.dim(header(subtitleProviders(ctx.config).length > 0)),
+        ...rs.map((r) => line(r, seedRatio, root)),
+      ])
+    : empty
+      ? section(title, [c.dim(empty)])
+      : [];
+
+const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> => {
+  const states = all ? undefined : (["downloading", "imported", "done", "failed"] as const);
+  return lift(listJobs(ctx.db, states ? [...states] : undefined))
+    .andThen((jobs) => rows(ctx, jobs))
+    .andThen((rs) => health(ctx).map((h) => ({ rs, h })))
+    .map(({ rs, h }) => {
+      const active = rs.filter((r) => r.job.state === "downloading" || r.job.state === "imported");
+      // Newest first: what just happened is the question being asked.
+      const finished = rs
+        .filter((r) => r.job.state === "done" || r.job.state === "failed")
+        .toSorted((a, b) => Temporal.Instant.compare(b.job.updatedAt, a.job.updatedAt));
+      const recent = all ? finished : finished.slice(0, 5);
+      const seedRatio = ctx.config.handoff.seed_ratio;
+      const root = ctx.config.library.shows;
+      const follows = listFollows(ctx.db, { state: "active" }).unwrapOr([]);
+      const today = Temporal.Now.plainDateISO("UTC");
+      const waiting = follows.filter(
+        (f) => f.releasableAt !== null && Temporal.PlainDate.compare(f.releasableAt, today) > 0,
+      ).length;
+      const stale = follows.filter((f) => isStale(f, ctx.config.follow.stale_days, Temporal.Now.instant())).length;
+      const following = follows.length
+        ? `following ${follows.length}${waiting ? ` · ${waiting} waiting for release` : ""}${stale ? c.yellow(` · ${stale} stale`) : ""}  ${c.dim("skoop follow ls")}`
+        : undefined;
+      return {
+        value: { daemon: h ?? null, follows, jobs: rs.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })) },
+        text: [
+          describeHealth(h, ctx.config.daemon.listen).split("\n")[0] ?? "",
+          ...(following ? [following] : []),
+          "",
+          ...table(ctx, "active", active, seedRatio, root, "  nothing in flight"),
+          "",
+          ...table(ctx, all ? "history" : "recent", recent, seedRatio, root),
+          ...(all || finished.length <= 5 ? [] : [c.dim(`  … ${finished.length - 5} more: skoop status --all`)]),
+        ].join("\n"),
+      };
+    });
+};
+
+const show = (ctx: Ctx, all: boolean): RA<number> =>
+  overview(ctx, all).map(({ value, text }) => {
+    print(ctx.json, value, () => text);
+    return EXIT.ok;
+  });
+
+// Redraw in place every few seconds until Ctrl-C; the fetch is the same as a
+// one-shot, so a slow client just delays the next frame.
+const watch = (ctx: Ctx, all: boolean, everyMs: number): RA<number> =>
+  fromSafe(
+    new Promise<number>((resolve) => {
+      const frame = () =>
+        overview(ctx, all).match(
+          ({ text }) => process.stdout.write(`\x1b[2J\x1b[H${text}\n`),
+          (f) => process.stdout.write(`\x1b[2J\x1b[H${f.scope}: ${f.message}\n`),
+        );
+      void frame();
+      const timer = setInterval(() => void frame(), everyMs);
+      const stop = () => {
+        clearInterval(timer);
+        resolve(EXIT.ok);
+      };
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+    }),
+  );
+
+const one = (ctx: Ctx, id: number): RA<number> =>
+  lift(getJob(ctx.db, id).andThen((job): R<Job> => (job ? ok(job) : err(fail("status", `no job ${id}`)))))
+    .andThen((job) => rows(ctx, [job]).map((rs) => rs[0]))
+    .andThen((r) =>
+      r
+        ? lift(listEvents(ctx.db, r.job.id)).map((events) => ({ r, events }))
+        : errAsync(fail("status", `no job ${id}`)),
+    )
+    .map(({ r, events }) => {
+      const { job, item, torrent, subs } = r;
+      print(ctx.json, { ...job, item, torrent, subs, events }, () =>
+        [
+          `${c.bold(what(r))}  ${c.dim(`· ${imdb(job.imdbId)}`)}`,
+          `  state     ${job.state}  ${c.dim(ago(job.updatedAt))}${torrent ? `  ${Math.round(torrent.progress * 100)}% · ratio ${torrent.ratio.toFixed(2)}${torrent.rateDown ? ` · ${mbs(torrent.rateDown)}` : ""}` : ""}`,
+          `  release   ${job.release.title}`,
+          `  quality   ${quality(job) || c.dim("unparsed")}${job.release.sizeBytes ? ` · ${gb(job.release.sizeBytes)}` : ""}`,
+          `  client    ${job.client} ${c.dim(`#${job.clientId}`)}${torrent ? "" : c.dim("  (not in client)")}`,
+          ...(job.paths.length
+            ? [
+                `  library   ${job.paths.map((p) => basename(p)).join(", ")}`,
+                `            ${c.dim(dirname(job.paths[0] ?? ""))}`,
+              ]
+            : []),
+          ...(subs.length
+            ? [
+                "",
+                ...section(
+                  "enrichment",
+                  subs.map(
+                    (e) =>
+                      `  ${e.state.padEnd(8)} ${e.enricher.padEnd(10)} ${basename(e.path)}${e.lastError ? c.dim(`  ${e.lastError}`) : ""}${e.state === "pending" ? c.dim(`  next ${local(e.nextAt)}`) : ""}`,
+                  ),
+                ),
+              ]
+            : []),
+          "",
+          ...section(
+            "events",
+            events.map(
+              (e) =>
+                `  ${local(e.ts)}  ${e.type.padEnd(14)} ${c.dim(Object.keys(e.payload).length ? JSON.stringify(e.payload).slice(0, 100) : "")}`,
+            ),
+          ),
+        ].join("\n"),
+      );
+      return EXIT.ok;
+    });
+
+export const status: Command = {
+  name: "status",
+  aliases: ["ls"],
+  summary: "daemon health, jobs in flight with live progress, recent results",
+  args: "[job-id]",
+  options: {
+    all: { type: "boolean", short: "a", default: false, description: "full job history instead of the last five" },
+    watch: { type: "boolean", short: "w", default: false, description: "redraw in place until Ctrl-C" },
+    every: { type: "string", description: "seconds between redraws with --watch (default 5)" },
+  },
+  examples: ["skoop status", "skoop status -w --every 2", "skoop status 7", "skoop status --all --json"],
+  run: (ctx) => {
+    const [raw] = ctx.positionals;
+    const all = ctx.flags.all === true;
+    if (raw === undefined) {
+      if (ctx.flags.watch !== true) return show(ctx, all);
+      if (ctx.json) return errAsync(usage("--watch and --json do not mix"));
+      const secs = Number(flag(ctx, "every") ?? 5);
+      return Number.isFinite(secs) && secs > 0
+        ? watch(ctx, all, secs * 1000)
+        : errAsync(usage(`--every expects seconds, got '${flag(ctx, "every")}'`));
+    }
+    const id = Number(raw);
+    return Number.isInteger(id) ? one(ctx, id) : errAsync(usage(`job id expected, got '${raw}'`));
+  },
+};

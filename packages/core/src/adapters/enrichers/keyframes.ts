@@ -1,0 +1,46 @@
+import { mkdir, stat } from "node:fs/promises";
+import { dirname } from "node:path";
+import { keyframesPath, readKeyframes } from "../../plan/keyframes";
+import { attemptAsync, okAsync, type RA } from "../../result";
+import type { Check, Enricher, Keyframes, Outcome, Probe, Target } from "../../types";
+
+const SCOPE = "keyframes";
+
+const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
+
+const MISSING: Outcome = { status: "skipped", note: "ffprobe or ffmpeg not found" };
+
+// Without it the daemon cannot serve the file as HLS, so it is essential.
+// The file's own Cues make it cheap; the fallback reads the whole file and
+// is what the progress is for.
+export const keyframesEnricher = (probe: Probe & { available: boolean }): Enricher => {
+  const run = (t: Target, onProgress: (ratio: number) => void): RA<Outcome> => {
+    const out = keyframesPath(t.path);
+    return fs(stat(t.path)).andThen((s) =>
+      probe
+        .streams(t.path)
+        .andThen((info) => probe.keyframes(t.path, info?.duration, onProgress))
+        .andThen((index) => {
+          if (index === undefined) return okAsync(MISSING);
+          const full: Keyframes = { ...index, size: s.size, mtimeMs: s.mtimeMs };
+          return fs(mkdir(dirname(out), { recursive: true }).then(() => Bun.write(out, JSON.stringify(full)))).map(
+            (): Outcome => ({ status: "done", note: `${index.times.length} keyframes` }),
+          );
+        }),
+    );
+  };
+  return {
+    name: SCOPE,
+    essential: true,
+    apply: (t, onProgress = () => {}) =>
+      readKeyframes(t.path).andThen((have) =>
+        have ? okAsync({ status: "skipped" as const, note: "already indexed" }) : run(t, onProgress),
+      ),
+    test: () =>
+      Promise.resolve<Check>(
+        probe.available
+          ? { name: SCOPE, ok: true, detail: "from the file's cues, else one ffprobe read per file" }
+          : { name: SCOPE, ok: false, detail: "ffprobe not found" },
+      ),
+  };
+};

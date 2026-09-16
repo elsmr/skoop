@@ -1,0 +1,315 @@
+import { ChevronDown, Download, Loader2, MoreHorizontal, Play, Star, Trash2 } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
+import { useState } from "react";
+import { toast } from "sonner";
+import { api, type Candidates, type ItemDetail } from "@/api";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { gb, runtime } from "@/model";
+import type { Scored } from "@skoop/api";
+
+type Season = ItemDetail["seasons"][number];
+type Ep = Season["episodes"][number];
+
+export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+export const today = () => new Date().toISOString().slice(0, 10);
+const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
+const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+const shortDate = (iso: string) => fmt.format(new Date(`${iso}T00:00:00`));
+
+export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) => (
+  <ul className="divide-y rounded-lg border text-xs">
+    {c.candidates.slice(0, 15).map((s) => {
+      const key = releaseKey(s.release);
+      return (
+        <li key={key} className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-50")}>
+          <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-mono text-[11px]">{s.release.title}</div>
+            <div className="truncate text-muted-foreground">
+              {s.rejected ?? s.reasons.join(" · ")}
+              {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
+              {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={busy !== undefined}
+            onClick={() => onPick(key)}
+          >
+            {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
+          </Button>
+        </li>
+      );
+    })}
+  </ul>
+);
+
+type Props = {
+  imdbId: string;
+  seasons: Season[];
+  busy?: string;
+  // seasons/episode/replace/release as the api takes them
+  onAdd: (r: { seasons?: number[]; episode?: number; replace?: boolean; release?: string }, key: string) => void;
+  onChanged: () => void;
+  // Built-in playback for episodes whose file the daemon has listed.
+  onPlay?: (key: string) => void;
+  playable?: Set<string>;
+};
+
+const Still = ({ e, dim }: { e: Ep; dim: boolean }) => (
+  <span
+    aria-hidden
+    className={cn(
+      "relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-md bg-muted text-[10px] font-medium text-muted-foreground",
+      dim && "grayscale",
+    )}
+  >
+    E{String(e.episode).padStart(2, "0")}
+    {e.still && <img src={e.still} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+  </span>
+);
+
+// One episode: still, number, title, then the facts that matter most; the
+// visible action is Play or Download, the rest waits behind "…" on hover.
+const Row = ({
+  imdbId,
+  season,
+  e,
+  busy,
+  onAdd,
+  onChanged,
+  onPlay,
+  playable,
+}: { imdbId: string; season: number; e: Ep; busy?: string } & Pick<
+  Props,
+  "onAdd" | "onChanged" | "onPlay" | "playable"
+>) => {
+  const [cands, setCands] = useState<Candidates | "loading" | undefined>(undefined);
+  const key = `${e.key}`;
+  const choose = async () => {
+    if (cands) return setCands(undefined);
+    setCands("loading");
+    const r = await api.candidates(imdbId, { season, episode: e.episode });
+    if (r.ok) setCands(r.data);
+    else {
+      setCands(undefined);
+      toast.error(r.error.message);
+    }
+  };
+  const remove = async () => {
+    const r = await api.deleteEpisode(imdbId, e.key);
+    if (r.ok)
+      toast(`Deleted ${e.key}`, {
+        description: `${r.data.removed.length} file${r.data.removed.length === 1 ? "" : "s"}`,
+      });
+    else toast.error(r.error.message);
+    onChanged();
+  };
+  const isAired = aired(e);
+  const canPlay = onPlay !== undefined && playable?.has(e.key);
+  const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : "TBA"].filter(Boolean);
+  const state = e.owned ? "in library" : e.active ? "downloading" : isAired ? "missing" : "not aired yet";
+  return (
+    <li className={cn("group/ep py-2", !e.owned && "text-muted-foreground")}>
+      <div className="flex items-center gap-3">
+        {canPlay ? (
+          <button
+            type="button"
+            aria-label={`Play ${e.key}`}
+            onClick={() => onPlay(e.key)}
+            className="relative shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Still e={e} dim={false} />
+            <span
+              aria-hidden
+              className="absolute inset-0 grid place-items-center rounded-md bg-black/40 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
+            >
+              <Play className="size-5 fill-white text-white" />
+            </span>
+          </button>
+        ) : (
+          <Still e={e} dim={!e.owned} />
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2 text-sm">
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              E{String(e.episode).padStart(2, "0")}
+            </span>
+            <span className={cn("min-w-0 truncate", e.owned ? "font-medium text-foreground" : "")}>
+              {e.title ?? <span className="text-muted-foreground">Untitled</span>}
+            </span>
+            <span className="sr-only">, {state}</span>
+          </div>
+          <div className="mt-0.5 flex items-center gap-x-2 text-xs text-muted-foreground">
+            {e.rating !== undefined && (
+              <span className="flex items-center gap-0.5 tabular-nums">
+                <Star aria-hidden className="size-3 fill-current" />
+                {e.rating.toFixed(1)}
+              </span>
+            )}
+            {facts.map((f) => (
+              <span key={f}>{f}</span>
+            ))}
+          </div>
+        </div>
+        {e.active ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-info">
+            <Loader2 aria-hidden className="size-3.5 animate-spin" /> downloading
+          </span>
+        ) : !e.owned && isAired ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0 text-xs"
+            disabled={busy !== undefined}
+            aria-label={`Download ${e.key}`}
+            onClick={() => onAdd({ seasons: [season], episode: e.episode }, key)}
+          >
+            {busy === key ? <Loader2 className="size-3 animate-spin" /> : <Download className="size-3.5" />}
+            Download
+          </Button>
+        ) : null}
+        {(e.owned || isAired) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7 shrink-0 opacity-0 transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100 data-[state=open]:opacity-100"
+                aria-label={`More for ${e.key}`}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => void choose()}>
+                {e.owned ? "Replace with another release…" : "Choose the release yourself…"}
+              </DropdownMenuItem>
+              {e.owned && (
+                <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
+                  <Trash2 className="size-4" /> Delete episode
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {cands && (
+          <m.div
+            key="c"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ type: "spring", stiffness: 300, damping: 30 }}
+            className="mt-2 overflow-hidden pl-[6.75rem]"
+          >
+            {cands === "loading" ? (
+              <div className="shimmer h-16 rounded-lg" />
+            ) : (
+              <CandidateList
+                c={cands}
+                busy={busy}
+                onPick={(rk) => {
+                  setCands(undefined);
+                  onAdd({ seasons: [season], episode: e.episode, replace: true, release: rk }, key);
+                }}
+              />
+            )}
+          </m.div>
+        )}
+      </AnimatePresence>
+    </li>
+  );
+};
+
+// One section per season, open by default: a Download for what is missing
+// in the heading, the episodes underneath.
+export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playable }: Props) => {
+  const [closed, setClosed] = useState<Set<number>>(new Set());
+  const toggle = (n: number) =>
+    setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
+  return (
+    <div className="space-y-6">
+      {seasons.map((s) => {
+        const have = s.episodes.filter((e) => e.owned).length;
+        const missing = s.episodes.filter((e) => !e.owned && !e.active && aired(e)).length;
+        const isOpen = !closed.has(s.season);
+        return (
+          <section key={s.season} aria-label={`Season ${s.season}, ${have} of ${s.episodes.length} in library`}>
+            <div className="flex items-center gap-2 text-sm">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => toggle(s.season)}
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronDown
+                  className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !isOpen && "-rotate-90")}
+                />
+                <h3 className="font-medium">Season {s.season}</h3>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {have}/{s.episodes.length}
+                  {missing ? ` · ${missing} missing` : ""}
+                </span>
+              </button>
+              {missing > 1 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  disabled={busy !== undefined}
+                  aria-label={`Download ${missing} missing from season ${s.season}`}
+                  onClick={() => onAdd({ seasons: [s.season] }, `s${s.season}`)}
+                >
+                  {busy === `s${s.season}` ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <Download className="size-3.5" />
+                  )}
+                  Download {missing}
+                </Button>
+              )}
+            </div>
+            <AnimatePresence initial={false}>
+              {isOpen && (
+                <m.ul
+                  key="list"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                  className="mt-1 divide-y overflow-hidden pl-1"
+                >
+                  {s.episodes.map((e) => (
+                    <Row
+                      key={e.key}
+                      imdbId={imdbId}
+                      season={s.season}
+                      e={e}
+                      busy={busy}
+                      onAdd={onAdd}
+                      onChanged={onChanged}
+                      onPlay={onPlay}
+                      playable={playable}
+                    />
+                  ))}
+                </m.ul>
+              )}
+            </AnimatePresence>
+          </section>
+        );
+      })}
+    </div>
+  );
+};

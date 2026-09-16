@@ -1,0 +1,534 @@
+import { stat } from "node:fs/promises";
+import { basename, extname } from "node:path";
+import {
+  attemptAsync,
+  decodeSubtitle,
+  errAsync,
+  fail,
+  type Failure,
+  filesOf,
+  type Keyframes,
+  type MediaFile as CoreFile,
+  type MediaInfo,
+  type MediaItem,
+  okAsync,
+  type Pipeline,
+  PLAYABLE_CODECS,
+  ResultAsync,
+  type RA,
+  segments,
+  TEXT_CODECS,
+  traverse,
+  readKeyframes,
+  readTrickplay,
+  type TrickplayInfo,
+  trickplayPaths,
+} from "@skoop/core";
+import { hls, type Layout } from "./hls";
+import { parseVtt, vttSegment } from "./vtt";
+import type { ProbeCache } from "./scan";
+import type * as T from "./types";
+
+const SCOPE = "media";
+const TEXT_SIDECARS = new Set(["srt", "vtt", "ass", "ssa"]);
+// Embedded subtitle tracks are demuxed in windows this long; the web player asks in the same units.
+const WINDOW = 600;
+
+// `token`: the bearer the playlist was fetched with; segment URIs repeat it.
+// `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
+// takes the stream over starts with what the viewer had on.
+export type HlsOptions = { viewer: string; audio?: number; aac: boolean; token?: string; sub?: string };
+
+// Serving a library file to a browser. Paths never come from the client: a
+// title + key is resolved under the library roots on every request.
+export const media = (
+  pl: Pipeline,
+  item: (id: MediaItem["imdbId"]) => RA<MediaItem>,
+  probes: ProbeCache,
+  log: (f: Failure) => void,
+) => {
+  const ffmpeg = Bun.which("ffmpeg") ?? undefined;
+  const running = new Set<Bun.Subprocess>();
+
+  type Located = CoreFile & { size: number; info?: MediaInfo; trickplay?: TrickplayInfo; indexed: boolean };
+
+  // Written by the enrichers; absent until then.
+  const keyframesOf = (path: string): RA<Keyframes> =>
+    readKeyframes(path).andThen((k) =>
+      k ? okAsync(k) : errAsync(fail("not-found", `${basename(path)} has no keyframe index yet`)),
+    );
+
+  const locate = (f: CoreFile, withInfo: boolean): RA<Located> =>
+    attemptAsync(SCOPE, stat(f.path)).andThen((s) => {
+      const base = { ...f, size: s.size, indexed: false };
+      return withInfo
+        ? ResultAsync.combine([probes.info(f.path, s), readTrickplay(f.path), readKeyframes(f.path)]).map(
+            ([info, trickplay, kf]) => ({ ...base, info, trickplay, indexed: kf !== undefined }),
+          )
+        : okAsync(base);
+    });
+
+  const view = (f: Located): T.MediaFile => {
+    const streams = f.info?.streams ?? [];
+    const sidecars: T.SubtitleTrack[] = f.sidecars.flatMap((s, i) =>
+      TEXT_SIDECARS.has(extname(s.path).slice(1).toLowerCase())
+        ? [
+            {
+              id: `s${i}`,
+              source: "sidecar",
+              codec: extname(s.path).slice(1).toLowerCase(),
+              lang: s.lang,
+              forced: s.flag === "forced",
+              sdh: s.flag === "sdh",
+            },
+          ]
+        : [],
+    );
+    const embedded: T.SubtitleTrack[] = streams
+      .filter((s) => s.type === "subtitle" && PLAYABLE_CODECS.has(s.codec))
+      .map((s) => ({
+        id: `e${s.index}`,
+        source: "embedded",
+        codec: s.codec,
+        lang: s.lang,
+        title: s.title,
+        forced: s.forced,
+        sdh: /sdh|hearing/i.test(s.title ?? ""),
+      }));
+    return {
+      key: f.key,
+      name: basename(f.path),
+      container: extname(f.path).slice(1).toLowerCase(),
+      size: f.size,
+      duration: f.info?.duration,
+      probed: f.info !== undefined,
+      indexed: f.indexed,
+      video: streams.find((s) => s.type === "video"),
+      audio: streams.filter((s) => s.type === "audio"),
+      subtitles: [...sidecars, ...embedded],
+      trickplay: f.trickplay && { interval: f.trickplay.interval, cols: f.trickplay.cols, rows: f.trickplay.rows },
+    };
+  };
+
+  const files = (imdbId: MediaItem["imdbId"]): RA<T.MediaFile[]> =>
+    item(imdbId)
+      .andThen((i) => filesOf(pl.lib, i))
+      .andThen((fs) => traverse(fs, (f) => locate(f, true)))
+      .map((fs) => fs.map(view));
+
+  const one = (imdbId: MediaItem["imdbId"], key: string, withInfo: boolean): RA<Located> =>
+    item(imdbId)
+      .andThen((i) => filesOf(pl.lib, i))
+      .andThen((fs) => {
+        const f = fs.find((x) => x.key === key);
+        return f ? locate(f, withInfo) : errAsync(fail("not-found", `${imdbId} has no ${key}`));
+      });
+
+  // Range is handled by Bun for a Bun.file body.
+  const file = (imdbId: MediaItem["imdbId"], key: string, download: boolean): RA<Response> =>
+    one(imdbId, key, false).map(
+      (f) =>
+        new Response(Bun.file(f.path), {
+          headers: download
+            ? { "Content-Disposition": `attachment; filename="${encodeURIComponent(basename(f.path))}"` }
+            : {},
+        }),
+    );
+
+  const sheet = (imdbId: MediaItem["imdbId"], key: string, n: number): RA<Response> =>
+    one(imdbId, key, false).andThen((f) => {
+      const jpg = Bun.file(trickplayPaths(f.path).sheet(n));
+      return attemptAsync(SCOPE, jpg.exists()).andThen((ok) =>
+        ok
+          ? okAsync(new Response(jpg, { headers: { "Cache-Control": "max-age=86400" } }))
+          : errAsync(fail("not-found", `${key} has no trickplay sheet ${n}`)),
+      );
+    });
+
+  // Remux to fragmented MP4 on the fly, from the keyframe before `ss`: video
+  // copied, audio copied or encoded to stereo AAC when the browser cannot
+  // decode it. `-copyts` with the negative-timestamp fixups off and
+  // `frag_discont` keeps the file's own timeline in every fragment, so runs
+  // started anywhere agree; `-output_ts_offset` lifts it by the reorder delay
+  // so the first frame's decode time is zero, not below. `-noaccurate_seek`
+  // keeps ffmpeg from trimming audio to `-ss`, which would merge the first
+  // two GOPs into one fragment. `delay_moov` because E-AC-3 cannot be
+  // described in a moov written up front.
+  const remuxArgs = (f: Located, offset: number, o: { ss?: number; audio?: number; aac: boolean }) => {
+    const hevc = f.info?.streams.find((s) => s.type === "video")?.codec === "hevc";
+    return [
+      "-v",
+      "error",
+      "-nostdin",
+      "-noaccurate_seek",
+      ...(o.ss !== undefined ? ["-ss", String(o.ss)] : []),
+      "-i",
+      f.path,
+      "-map",
+      "0:v:0",
+      "-map",
+      o.audio === undefined ? "0:a:0?" : `0:${o.audio}`,
+      "-sn",
+      "-dn",
+      // Chapters would otherwise become a text track browsers choke on.
+      "-map_chapters",
+      "-1",
+      "-c:v",
+      "copy",
+      // Safari only recognises HEVC in MP4 under the hvc1 tag.
+      ...(hevc ? ["-tag:v", "hvc1"] : []),
+      ...(o.aac ? ["-c:a", "aac", "-ac", "2", "-b:a", "192k"] : ["-c:a", "copy"]),
+      "-copyts",
+      "-avoid_negative_ts",
+      "disabled",
+      ...(offset > 0 ? ["-output_ts_offset", String(offset)] : []),
+      "-movflags",
+      "frag_keyframe+delay_moov+default_base_moof+frag_discont",
+      "-use_editlist",
+      "0",
+      "-f",
+      "mp4",
+      "pipe:1",
+    ];
+  };
+
+  // Segment layout of a file: pure, from the index and the probed duration.
+  const layoutOf = (f: Located): RA<Layout> =>
+    keyframesOf(f.path).andThen((kf) => {
+      const duration = f.info?.duration;
+      if (duration === undefined) return errAsync(fail(SCOPE, `${basename(f.path)} has no duration`));
+      return okAsync({ offset: kf.offset, times: kf.times, segments: segments(kf, duration) });
+    });
+
+  const query = (o: HlsOptions) => {
+    const p = new URLSearchParams({ s: o.viewer });
+    if (o.audio !== undefined) p.set("audio", String(o.audio));
+    if (o.aac) p.set("aac", "");
+    if (o.sub) p.set("sub", o.sub);
+    if (o.token) p.set("access_token", o.token);
+    return p.toString();
+  };
+  const m3u8 = (lines: string[]) =>
+    new Response(`${lines.join("\n")}\n`, {
+      headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" },
+    });
+  const targetDuration = (l: Layout) => Math.ceil(Math.max(...l.segments.map((s) => s.end - s.start)));
+
+  // The master: one video rendition and the text tracks as subtitle
+  // renditions, which is how a TV taking the stream over gets them.
+  const master = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
+    one(imdbId, key, true).andThen((f) =>
+      layoutOf(f).map((l) => {
+        const q = query(o);
+        // Image tracks (PGS) have no HLS form; the page decodes those itself.
+        const tracks = view(f).subtitles.filter((t) => TEXT_CODECS.has(t.codec) || t.source === "sidecar");
+        const quote = (s: string) => `"${s.replace(/"/g, "")}"`;
+        const names = new Set<string>();
+        const renditions = tracks.map((t) => {
+          const base = [t.lang ?? t.title ?? t.id, t.sdh ? "SDH" : undefined, t.forced ? "forced" : undefined]
+            .filter(Boolean)
+            .join(" ");
+          const name = names.has(base) ? `${base} (${t.id})` : base;
+          names.add(name);
+          return [
+            "#EXT-X-MEDIA:TYPE=SUBTITLES",
+            'GROUP-ID="subs"',
+            `NAME=${quote(name)}`,
+            ...(t.lang ? [`LANGUAGE=${quote(t.lang)}`] : []),
+            `DEFAULT=${t.id === o.sub ? "YES" : "NO"}`,
+            "AUTOSELECT=YES",
+            `FORCED=${t.forced ? "YES" : "NO"}`,
+            ...(t.sdh ? ['CHARACTERISTICS="public.accessibility.describes-music-and-sound"'] : []),
+            `URI=${quote(`subs/${t.id}/index.m3u8?${q}`)}`,
+          ].join(",");
+        });
+        const bandwidth = Math.round((f.size * 8) / (f.info?.duration ?? l.segments.at(-1)?.end ?? 1));
+        return m3u8([
+          "#EXTM3U",
+          "#EXT-X-VERSION:7",
+          "#EXT-X-INDEPENDENT-SEGMENTS",
+          ...renditions,
+          `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${renditions.length ? ',SUBTITLES="subs"' : ""}`,
+          `index.m3u8?${q}`,
+        ]);
+      }),
+    );
+
+  // The media playlist: every segment declared up front from the index, so
+  // a player can seek anywhere before a byte of video has been remuxed.
+  const playlist = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
+    one(imdbId, key, true)
+      .andThen(layoutOf)
+      .map((l) => {
+        const q = query(o);
+        return m3u8([
+          "#EXTM3U",
+          "#EXT-X-VERSION:7",
+          `#EXT-X-TARGETDURATION:${targetDuration(l)}`,
+          "#EXT-X-PLAYLIST-TYPE:VOD",
+          "#EXT-X-INDEPENDENT-SEGMENTS",
+          `#EXT-X-MAP:URI="init.mp4?${q}"`,
+          ...l.segments.flatMap((s, n) => [`#EXTINF:${(s.end - s.start).toFixed(3)},`, `${n}.m4s?${q}`]),
+          "#EXT-X-ENDLIST",
+        ]);
+      });
+
+  // A subtitle rendition follows the video's segments one for one.
+  const subtitlePlaylist = (imdbId: MediaItem["imdbId"], key: string, id: string, o: HlsOptions): RA<Response> =>
+    one(imdbId, key, true).andThen((f) =>
+      layoutOf(f).map((l) => {
+        const q = query(o);
+        return m3u8([
+          "#EXTM3U",
+          "#EXT-X-VERSION:7",
+          `#EXT-X-TARGETDURATION:${targetDuration(l)}`,
+          "#EXT-X-PLAYLIST-TYPE:VOD",
+          ...l.segments.flatMap((s, n) => [`#EXTINF:${(s.end - s.start).toFixed(3)},`, `${n}.vtt?${q}`]),
+          "#EXT-X-ENDLIST",
+        ]);
+      }),
+    );
+
+  // Embedded tracks come out of the file in windows; a segment takes the
+  // window it starts in and, when it runs past it, the next.
+  const subtitleSegment = (
+    imdbId: MediaItem["imdbId"],
+    key: string,
+    id: string,
+    n: number,
+    signal: AbortSignal,
+  ): RA<Response> =>
+    one(imdbId, key, true).andThen((f) =>
+      layoutOf(f).andThen((l) => {
+        const seg = l.segments[n];
+        if (!seg) return errAsync(fail("not-found", `no segment ${n}`));
+        const windows = id.startsWith("e")
+          ? [...new Set([Math.floor(seg.start / WINDOW), Math.floor(seg.end / WINDOW)])].map((w) => ({
+              from: w * WINDOW,
+              to: (w + 1) * WINDOW,
+            }))
+          : [{ from: 0, to: Number.POSITIVE_INFINITY }];
+        return traverse(windows, (w) => subtitleText(f, key, id, w, signal)).map(
+          (texts) =>
+            new Response(vttSegment(texts.flatMap(parseVtt), seg, l.offset), {
+              headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "no-store" },
+            }),
+        );
+      }),
+    );
+
+  const runs = hls((t: { f: Located; layout: Layout }, o) =>
+    spawn(ffmpeg ?? "ffmpeg", remuxArgs(t.f, t.layout.offset, o)),
+  );
+
+  const mp4 = (bytes: Uint8Array<ArrayBuffer>) =>
+    new Response(bytes, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
+
+  // A file the HLS runs can remux, keyed for reuse across requests.
+  const target = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions) =>
+    ffmpeg === undefined
+      ? errAsync(fail(SCOPE, "ffmpeg not found"))
+      : one(imdbId, key, true).andThen((f) =>
+          layoutOf(f).map((layout) => ({
+            key: `${f.path}:${f.size}`,
+            file: { f, layout },
+            audio: o.audio,
+            aac: o.aac,
+            layout,
+          })),
+        );
+
+  const init = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
+    target(imdbId, key, o).andThen((t) => runs.init(o.viewer, t).map(mp4));
+
+  const segment = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions, n: number): RA<Response> =>
+    target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n).map(mp4));
+
+  // ffmpeg tied to a request (killed when the client goes away) or to an HLS
+  // run (killed by it); stderr logged when it dies on its own.
+  const spawn = (bin: string, args: string[], signal?: AbortSignal) => {
+    const proc = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    running.add(proc);
+    const stop = () => proc.kill();
+    signal?.addEventListener("abort", stop, { once: true });
+    void proc.exited.then((code) => {
+      running.delete(proc);
+      signal?.removeEventListener("abort", stop);
+      if (code !== 0 && !signal?.aborted && !proc.killed)
+        void new Response(proc.stderr)
+          .text()
+          .then((e) => log(fail(SCOPE, `${basename(bin)} exit ${code}: ${e.trim()}`)));
+    });
+    return proc;
+  };
+
+  // A sidecar is served whole. An embedded track is demuxed for a window of
+  // the file only — `-ss` seeks by index, so the read is the window's share
+  // of the file, not all of it — with absolute cue times (`-copyts`) so the
+  // client can lay cues on the file timeline as the viewer gets there. Text
+  // goes out as WebVTT, PGS as the raw SUP stream the client decodes.
+  // Windows are cached per file version.
+  const subtitle = (
+    imdbId: MediaItem["imdbId"],
+    key: string,
+    id: string,
+    w: { from: number; to: number },
+    signal: AbortSignal,
+  ): RA<Response> =>
+    one(imdbId, key, true)
+      .andThen((f) => subtitleBody(f, key, id, w, signal))
+      .map(
+        ({ body, text }) =>
+          new Response(body, {
+            headers: { "Content-Type": text ? "text/vtt; charset=utf-8" : "application/octet-stream" },
+          }),
+      );
+
+  // The text of a text track for a window, for the HLS renditions.
+  const subtitleText = (
+    f: Located,
+    key: string,
+    id: string,
+    w: { from: number; to: number },
+    signal: AbortSignal,
+  ): RA<string> =>
+    subtitleBody(f, key, id, w, signal).andThen(({ body, text }) =>
+      text ? okAsync(new TextDecoder().decode(body)) : errAsync(fail("not-found", `${key} ${id} is not a text track`)),
+    );
+
+  const subtitleBody = (
+    f: Located,
+    key: string,
+    id: string,
+    w: { from: number; to: number },
+    signal: AbortSignal,
+  ): RA<{ body: Uint8Array<ArrayBuffer>; text: boolean }> => {
+    const side = /^s(\d+)$/.exec(id);
+    if (side) {
+      const sidecar = f.sidecars[Number(side[1])];
+      if (!sidecar) return errAsync(fail("not-found", `${key} has no subtitle ${id}`));
+      return attemptAsync(SCOPE, Bun.file(sidecar.path).bytes()).map((bytes) => ({
+        body: new TextEncoder().encode(toVtt(decodeSubtitle(bytes), extname(sidecar.path).slice(1).toLowerCase())),
+        text: true,
+      }));
+    }
+    const embedded = /^e(\d+)$/.exec(id);
+    const track = f.info?.streams.find((t) => t.type === "subtitle" && String(t.index) === embedded?.[1]);
+    if (!embedded || !track || !PLAYABLE_CODECS.has(track.codec) || ffmpeg === undefined)
+      return errAsync(fail("not-found", `${key} has no playable subtitle ${id}`));
+    const text = TEXT_CODECS.has(track.codec);
+    const from = Math.max(0, Math.floor(w.from));
+    const to = Math.min(Math.floor(w.to), from + 2 * WINDOW);
+    const cacheKey = `${f.path}:${f.size}:${id}:${from}:${to}`;
+    const hit = extracted.get(cacheKey);
+    if (hit) return okAsync({ body: hit, text });
+    const proc = spawn(
+      ffmpeg,
+      [
+        "-v",
+        "error",
+        "-nostdin",
+        ...(from > 0 ? ["-ss", String(from)] : []),
+        "-copyts",
+        "-i",
+        f.path,
+        "-map",
+        `0:${embedded[1]}`,
+        "-to",
+        String(to),
+        ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
+        "pipe:1",
+      ],
+      signal,
+    );
+    return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((body) => {
+      extracted.set(cacheKey, body);
+      return { body, text };
+    });
+  };
+  const extracted = new Map<string, Uint8Array<ArrayBuffer>>();
+
+  const close = () => {
+    runs.close();
+    for (const p of running) p.kill();
+  };
+
+  // Where a title's file is on disk, for whoever needs to enqueue work on it.
+  const path = (imdbId: MediaItem["imdbId"], key: string): RA<string> => one(imdbId, key, false).map((f) => f.path);
+
+  return {
+    files,
+    file,
+    path,
+    sheet,
+    master,
+    playlist,
+    init,
+    segment,
+    subtitle,
+    subtitlePlaylist,
+    subtitleSegment,
+    close,
+  };
+};
+
+// SRT differs from WebVTT in the header, the decimal comma and the optional
+// cue numbers; ASS/SSA dialogue lines are flattened to text. Style tags the
+// two formats share (<i>, <b>) pass through.
+export const toVtt = (text: string, ext: string): string => {
+  const body = text.replace(/^\uFEFF/, "");
+  if (ext === "vtt") return body;
+  if (ext === "ass" || ext === "ssa") return assToVtt(body);
+  const cues = body
+    .split(/\n{2,}/)
+    .map((block) =>
+      block
+        .trim()
+        .replace(/^\d+\n(?=\d{2}:\d{2}:\d{2},)/, "")
+        .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2"),
+    )
+    .filter((block) => /-->/.test(block));
+  return `WEBVTT\n\n${cues.join("\n\n")}\n`;
+};
+
+const assTime = (t: string) => {
+  const [h = "0", m = "00", s = "00.00"] = t.split(":");
+  return `${h.padStart(2, "0")}:${m}:${s.padEnd(6, "0")}`;
+};
+
+// ASS alignment (numpad layout: 7 8 9 top, 4 5 6 middle, 1 2 3 bottom) as
+// WebVTT cue settings, which TVs honour; the page's overlay ignores them.
+const alignment = (raw: string): string => {
+  const an = /\\an([1-9])/.exec(raw)?.[1];
+  if (!an) return "";
+  const n = Number(an);
+  const vertical = n >= 7 ? "line:10%" : n >= 4 ? "line:50%" : "";
+  const horizontal = n % 3 === 1 ? "align:start" : n % 3 === 0 ? "align:end" : "";
+  return [vertical, horizontal].filter(Boolean).join(" ");
+};
+
+const assToVtt = (text: string): string => {
+  const events = text.split(/^\[Events\]\s*$/m)[1] ?? "";
+  const format =
+    /^Format:\s*(.+)$/m
+      .exec(events)?.[1]
+      ?.split(",")
+      .map((s) => s.trim()) ?? [];
+  const at = (cols: string[], name: string) => cols[format.indexOf(name)] ?? "";
+  const cues = events
+    .split("\n")
+    .filter((l) => l.startsWith("Dialogue:"))
+    .map((l) => {
+      const cols = l.slice("Dialogue:".length).split(",");
+      const rest = cols.slice(format.length - 1).join(",");
+      const fixed = [...cols.slice(0, format.length - 1), rest];
+      const raw = at(fixed, "Text").trim();
+      const line = raw
+        .replace(/\{[^}]*\}/g, "")
+        .replace(/\\N/g, "\n")
+        .replace(/\\h/g, " ");
+      const settings = alignment(raw);
+      return `${assTime(at(fixed, "Start"))} --> ${assTime(at(fixed, "End"))}${settings ? ` ${settings}` : ""}\n${line}`;
+    });
+  return `WEBVTT\n\n${cues.join("\n\n")}\n`;
+};

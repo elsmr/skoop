@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import { errAsync, fail, okAsync } from "../result";
+import type { ImdbId, MediaItem, Metadata } from "../types";
+import { openDb } from "../db";
+import { cached, merge, metadataService } from "./metadata";
+import "../test";
+
+const item = (id: ImdbId, extra: Partial<MediaItem> = {}): MediaItem => ({
+  imdbId: id,
+  kind: "movie",
+  title: "Harbor Lights",
+  ids: {},
+  ...extra,
+});
+
+const provider = (name: string, results: MediaItem[], failSearch = false): Metadata => ({
+  name,
+  kinds: ["movie", "show"],
+  search: () => (failSearch ? errAsync(fail(name, "down")) : okAsync(results)),
+  get: () => okAsync(results[0]),
+  episodes: () => okAsync([]),
+  test: () => Promise.resolve({ name, ok: true }),
+});
+
+test("merge fills gaps without overriding identity", () => {
+  const m = merge(
+    item("tt1", { title: "A", year: 2001, ids: { tmdb: 1 } }),
+    item("tt1", { title: "B", runtimeMin: 90, ids: { tvdb: 2, tmdb: 9 } }),
+  );
+  expect(m).toMatchObject({ title: "A", year: 2001, runtimeMin: 90, ids: { tmdb: 1, tvdb: 2 } });
+});
+
+test("search merges by imdb id and survives a failing provider", async () => {
+  const failures: string[] = [];
+  const svc = metadataService(
+    [
+      provider("p1", [item("tt1", { year: 2001 })], true),
+      provider("p2", [item("tt1", { runtimeMin: 90 }), item("tt2")]),
+    ],
+    (f) => failures.push(f.scope),
+  );
+  expect(await svc.search("x")).toBeOk([
+    expect.objectContaining({ imdbId: "tt1", runtimeMin: 90 }),
+    expect.objectContaining({ imdbId: "tt2" }),
+  ]);
+  expect(failures).toEqual(["p1"]);
+});
+
+const tt1: ImdbId = "tt1";
+
+test("cached: get hits providers once per id, refresh bypasses, search never caches", async () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const calls = { get: 0, search: 0 };
+  const svc = metadataService([
+    {
+      ...provider("p1", [item("tt1", { runtimeMin: 90 })]),
+      get: () => (calls.get++, okAsync(item("tt1", { runtimeMin: 90 }))),
+      search: () => (calls.search++, okAsync([item("tt1")])),
+    },
+  ]);
+
+  const c = cached(db, svc);
+  await c.search("x");
+  expect(await c.get(tt1)).toBeOk(expect.objectContaining({ runtimeMin: 90 }));
+  expect(await c.get(tt1)).toBeOk(expect.objectContaining({ runtimeMin: 90 }));
+  expect(calls).toEqual({ get: 1, search: 1 });
+
+  await c.fresh(tt1);
+  expect(calls.get).toBe(2);
+});

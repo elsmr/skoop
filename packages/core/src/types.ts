@@ -1,0 +1,258 @@
+import * as v from "valibot";
+import type { RA } from "./result";
+
+export const KINDS = ["movie", "show"] as const;
+export const Kind = v.picklist(KINDS);
+export type Kind = v.InferOutput<typeof Kind>;
+export const isKind = (s: string): s is Kind => KINDS.some((k) => k === s);
+
+export type ImdbId = `tt${string}`;
+export const isImdbId = (s: string): s is ImdbId => /^tt\d+$/.test(s);
+export const ImdbId = v.custom<ImdbId>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
+
+// A calendar day ("2026-09-14"): what release and air dates are. Bytes in,
+// Temporal.PlainDate out; PlainDate.toJSON() gives the same string back.
+export const PlainDate = v.pipe(
+  v.string(),
+  v.isoDate(),
+  v.transform((s) => Temporal.PlainDate.from(s)),
+);
+// For provider fields that may hold anything: undefined instead of a Failure.
+export const plainDate = (s: string | undefined): Temporal.PlainDate | undefined => {
+  if (s === undefined) return undefined;
+  const r = v.safeParse(PlainDate, s);
+  return r.success ? r.output : undefined;
+};
+
+export const MediaItem = v.object({
+  imdbId: ImdbId,
+  kind: Kind,
+  title: v.string(),
+  year: v.optional(v.number()),
+  runtimeMin: v.optional(v.number()),
+  ids: v.object({ tmdb: v.optional(v.number()), tvdb: v.optional(v.number()), tvmaze: v.optional(v.number()) }),
+  overview: v.optional(v.string()),
+  // Absolute URL to a portrait poster, when a provider has one.
+  poster: v.optional(v.string()),
+  // Provider genre names, normalised (vocabulary/parse.ts genres); original language, ISO 639-1.
+  genres: v.optional(v.array(v.string())),
+  language: v.optional(v.string()),
+  // 0–10 for imdb and tmdb, 0–100 for rottenTomatoes; each from the provider that has it.
+  ratings: v.optional(
+    v.object({ imdb: v.optional(v.number()), rottenTomatoes: v.optional(v.number()), tmdb: v.optional(v.number()) }),
+  ),
+  // Shows: whether more episodes can come. Movies: when a real copy can
+  // exist; anything before `digital ?? physical` is a cam.
+  status: v.optional(v.picklist(["continuing", "ended"])),
+  released: v.optional(
+    v.object({ theatrical: v.optional(PlainDate), digital: v.optional(PlainDate), physical: v.optional(PlainDate) }),
+  ),
+});
+export type MediaItem = v.InferOutput<typeof MediaItem>;
+
+// One thing to fetch: a film, a season, or a single episode of `item`.
+export type Want = { item: MediaItem; season?: number; episode?: number };
+
+export type Episode = {
+  season: number;
+  episode: number;
+  title?: string;
+  aired?: Temporal.PlainDate;
+  runtimeMin?: number;
+  // Provider's episode still, 0–10 score, and synopsis, when it has them.
+  still?: string;
+  rating?: number;
+  overview?: string;
+};
+
+export const Release = v.object({
+  indexer: v.string(),
+  title: v.string(),
+  sizeBytes: v.optional(v.number()),
+  seeders: v.optional(v.number()),
+  magnet: v.optional(v.string()),
+  url: v.optional(v.string()),
+  infoHash: v.optional(v.string()),
+});
+export type Release = v.InferOutput<typeof Release>;
+
+export const JOB_STATES = ["downloading", "imported", "done", "failed"] as const;
+export const JobState = v.picklist(JOB_STATES);
+export type JobState = v.InferOutput<typeof JobState>;
+
+export type Torrent = {
+  clientId: string;
+  name: string;
+  hash: string;
+  progress: number;
+  // bytes per second, when the client reports it
+  rateDown?: number;
+  sizeBytes?: number;
+  ratio: number;
+  downloaded: boolean;
+  seeded: boolean;
+  downloadDir: string;
+  files: string[];
+};
+
+export const HOOK_EVENTS = ["downloaded", "seeded"] as const;
+export type HookEvent = (typeof HOOK_EVENTS)[number];
+export const isHookEvent = (s: string): s is HookEvent => HOOK_EVENTS.some((e) => e === s);
+
+// `install` returns what it wrote or configured, for display. `status`
+// reports whether the client is pointed at us and, when a script is
+// involved, whether the client's user can actually run it.
+export type Hook = {
+  install(): RA<string[]>;
+  uninstall(): RA<void>;
+  status(): RA<{ installed: boolean; detail: string; problem?: string }>;
+};
+
+// "warn" is truthy on purpose: it never fails doctor/init, only colors differently.
+export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: string };
+
+// Merged view over all configured `Metadata` providers, cached in `items`.
+export type MetadataService = {
+  search(query: string, kind?: Kind): RA<MediaItem[]>;
+  get(imdbId: ImdbId): RA<MediaItem | undefined>;
+  // Bypasses the items cache: status and release dates move.
+  fresh(imdbId: ImdbId): RA<MediaItem | undefined>;
+  episodes(imdbId: ImdbId): RA<Episode[]>;
+};
+
+export type Metadata = {
+  name: string;
+  kinds: Kind[];
+  search(query: string, kind?: Kind): RA<MediaItem[]>;
+  get(imdbId: ImdbId): RA<MediaItem | undefined>;
+  episodes(imdbId: ImdbId): RA<Episode[]>;
+  test(): Promise<Check>;
+};
+
+export type Indexer = {
+  name: string;
+  search(query: string, kind: Kind): RA<Release[]>;
+  test(): Promise<Check>;
+};
+
+export type Downloader = {
+  name: string;
+  add(release: Release, opts: { seedRatio: number; downloadDir?: string }): RA<string>;
+  list(): RA<Torrent[]>;
+  remove(clientId: string, deleteData: boolean): RA<void>;
+  hook(hookUrl: string): Hook;
+  downloadDir(): RA<string>;
+  test(): Promise<Check>;
+};
+
+export type Player = {
+  name: string;
+  refresh(paths: string[]): RA<void>;
+  // A URL that opens this title in the player's web UI, when it knows the title.
+  locate(item: MediaItem): RA<string | undefined>;
+  test(): Promise<Check>;
+};
+
+// One library file to transform after import. `originalName` is the file's
+// name inside the torrent and `releaseName` the torrent's; both survive the
+// rename so providers can be matched against the actual release.
+export type Target = {
+  item: MediaItem;
+  season?: number;
+  episode?: number;
+  path: string;
+  originalName: string;
+  releaseName: string;
+};
+
+// Structured trace for whoever runs the daemon; no-op outside it.
+export type Debug = (msg: string, fields?: Record<string, unknown>) => void;
+
+// "retry": nothing to do yet (no subtitles published), try again later.
+export type Outcome = { status: "done" | "skipped" | "retry"; note?: string };
+
+// `essential`: the title cannot be played without it, so it runs ahead of
+// the rest and its absence is a state the UI shows. `onProgress` is a ratio,
+// reported only by enrichers that take long enough to need it.
+export type Enricher = {
+  name: string;
+  essential: boolean;
+  apply(t: Target, onProgress?: (ratio: number) => void): RA<Outcome>;
+  test(): Promise<Check>;
+};
+
+export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as const;
+export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
+export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
+
+export const FOLLOW_STATES = ["active", "paused", "done"] as const;
+export const FollowState = v.picklist(FOLLOW_STATES);
+export type FollowState = v.InferOutput<typeof FollowState>;
+
+export type SubtitleQuery = Target & { languages: string[]; hash?: string };
+
+// `language` is ISO 639-1 (optionally "-REGION"), lowercase; adapters map
+// from provider codes.
+export type SubtitleHit = {
+  provider: string;
+  id: string;
+  language: string;
+  release: string;
+  hearingImpaired: boolean;
+  forced: boolean;
+  hashMatch: boolean;
+  machineTranslated: boolean;
+};
+
+export type SubtitleProvider = {
+  name: string;
+  search(q: SubtitleQuery): RA<SubtitleHit[]>;
+  download(hit: SubtitleHit): RA<Uint8Array>;
+  test(): Promise<Check>;
+};
+
+// A schema, not just a type: probe results are cached on disk and read back.
+export const Stream = v.object({
+  index: v.number(),
+  type: v.picklist(["video", "audio", "subtitle"]),
+  codec: v.string(),
+  profile: v.optional(v.string()),
+  level: v.optional(v.number()),
+  pixFmt: v.optional(v.string()),
+  width: v.optional(v.number()),
+  height: v.optional(v.number()),
+  // Video: how it is mastered. PQ transfer is HDR10 (or DV on top of it).
+  hdr: v.optional(v.picklist(["hdr10", "hlg", "dv"])),
+  channels: v.optional(v.number()),
+  lang: v.optional(v.string()),
+  title: v.optional(v.string()),
+  default: v.boolean(),
+  forced: v.boolean(),
+});
+export type Stream = v.InferOutput<typeof Stream>;
+export const MediaInfo = v.object({ duration: v.optional(v.number()), streams: v.array(Stream) });
+export type MediaInfo = v.InferOutput<typeof MediaInfo>;
+// Presentation time of every keyframe, ascending, and the offset the remux
+// adds to every timestamp so the first frame's decode time is not negative. Written next to the file by the keyframes
+// enricher; the daemon lays HLS segments out from it.
+export const Keyframes = v.object({
+  offset: v.number(),
+  times: v.array(v.number()),
+  // The file this describes; a replaced file with the same name reads as unindexed.
+  size: v.number(),
+  mtimeMs: v.number(),
+});
+export type Keyframes = v.InferOutput<typeof Keyframes>;
+
+// What a video file contains; `undefined` when no prober (ffprobe) is
+// available, so only sidecars can be judged.
+export type Probe = {
+  streams(path: string): RA<MediaInfo | undefined>;
+  subtitleLanguages(path: string): RA<string[] | undefined>;
+  // `duration` scales the progress of the full-read fallback; the cheap path reports none.
+  keyframes(
+    path: string,
+    duration?: number,
+    onProgress?: (ratio: number) => void,
+  ): RA<Pick<Keyframes, "offset" | "times"> | undefined>;
+};

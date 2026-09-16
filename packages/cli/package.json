@@ -1,0 +1,19 @@
+{
+  "name": "skoop",
+  "version": "0.1.0",
+  "license": "MIT",
+  "bin": {
+    "skoop": "src/main.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "SKOOP_HOME=.dev bun --watch src/main.ts",
+    "build": "bun build --compile --minify src/main.ts --outfile dist/skoop"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.8.0",
+    "@skoop/api": "workspace:*",
+    "@skoop/core": "workspace:*",
+    "valibot": "^1.5.0"
+  }
+}

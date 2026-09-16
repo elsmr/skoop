@@ -1,0 +1,40 @@
+import { networkInterfaces } from "node:os";
+import index from "./index.html";
+
+// HMR for the UI; everything else goes to a running daemon
+// (SKOOP_HOME=.dev SKOOP_DAEMON__TRUST_PROXY=true bun run dev daemon, or the
+// service). The daemon derives the browser's origin (OAuth issuer, redirect
+// URI, cookies) from the forwarded headers, hence trust_proxy.
+const daemon = process.env.SKOOP_DAEMON ?? "http://127.0.0.1:7788";
+const proxy = (req: Request, server: Bun.Server<unknown>) => {
+  const url = new URL(req.url);
+  // The SSE stream must outlive Bun's 10s idle timeout.
+  if (url.pathname === "/events") server.timeout(req, 0);
+  const headers = new Headers(req.headers);
+  headers.set("x-forwarded-host", url.host);
+  headers.set("x-forwarded-proto", url.protocol.replace(":", ""));
+  const forwarded = new Request(daemon + url.pathname + url.search, req);
+  return fetch(new Request(forwarded, { headers, redirect: "manual" }));
+};
+
+const server = Bun.serve({
+  port: Number(process.env.PORT ?? 5173),
+  development: { hmr: true, console: true },
+  routes: {
+    "/api/*": proxy,
+    "/events": proxy,
+    "/health": proxy,
+    "/media/*": proxy,
+    "/oauth/*": proxy,
+    "/.well-known/*": proxy,
+    "/*": index,
+  },
+});
+// Bun's dev server rejects Host headers that are not localhost or an IP
+// (DNS-rebinding guard), so from another machine use the address, not the name.
+const lan = Object.values(networkInterfaces())
+  .flat()
+  .filter((i) => i?.family === "IPv4" && !i.internal)
+  .map((i) => `http://${i?.address}:${server.port}/`);
+console.log(`web dev: ${server.url}  → api at ${daemon}`);
+if (lan.length) console.log(`  from the LAN (by IP only): ${lan.join("  ")}`);

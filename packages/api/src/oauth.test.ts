@@ -1,0 +1,210 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliSecret, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
+import { unwrap } from "@skoop/core/test";
+import { oauth } from "./oauth";
+
+const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
+const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") } }));
+const db = unwrap(openDb(":memory:"));
+const key = unwrap(await signingKey(join(root, "oauth.pem")));
+const secret = unwrap(await cliSecret(join(root, "cli.secret")));
+const o = oauth({ db, config, key, cliSecret: secret, log: () => {} });
+const guarded = { "/api/thing": { GET: o.guard("jobs:write", () => Response.json({ ok: true })) } };
+const media = { "/media/x": { GET: o.guard("media:read", () => new Response("bytes"), { query: true }) } };
+const server = Bun.serve({ port: 0, routes: { ...o.routes, ...guarded, ...media } });
+const origin = `http://localhost:${server.port}`;
+afterAll(() => server.stop(true));
+
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", ...headers },
+    body: JSON.stringify(body),
+  });
+const form = (path: string, fields: Record<string, string>) =>
+  fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields),
+  });
+const verifier = "a".repeat(43);
+const challenge = new Bun.CryptoHasher("sha256").update(verifier).digest("base64url");
+const authorizeUrl = (scope: string) =>
+  `${origin}/oauth/authorize?${new URLSearchParams({
+    response_type: "code",
+    client_id: "skoop-web",
+    redirect_uri: `${origin}/callback`,
+    scope,
+    state: "xyz",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  })}`;
+type Tokens = { access_token: string; refresh_token: string; id_token?: string; scope: string };
+const state: { cookie?: string; tokens?: Tokens } = {};
+const cookie = () => ({ cookie: state.cookie ?? "" });
+const granted = () => state.tokens ?? { access_token: "", refresh_token: "", scope: "" };
+const locationOf = (res: Response) => new URL(res.headers.get("location") ?? "", origin);
+
+test("claim: wrong token 403, right token creates the owner and logs in", async () => {
+  const token = o.setupToken();
+  expect(token).toBeString();
+  expect((await post("/oauth/claim", { token: "nope", name: "elias", password: "correct horse" })).status).toBe(403);
+  expect((await post("/oauth/claim", { token, name: "elias", password: "short" })).status).toBe(400);
+  const res = await post("/oauth/claim", { token, name: "elias", password: "correct horse" });
+  expect(res.status).toBe(201);
+  expect(await res.json()).toEqual({ name: "elias", role: "owner" });
+  state.cookie = res.headers.get("set-cookie")?.split(";")[0];
+  expect(state.cookie).toStartWith("skoop_as=");
+  expect(o.setupToken()).toBeUndefined();
+  expect((await post("/oauth/claim", { token, name: "x", password: "correct horse" })).status).toBe(403);
+});
+
+test("login needs same-origin and the right password", async () => {
+  expect(
+    (await post("/oauth/login", { name: "elias", password: "correct horse" }, { "sec-fetch-site": "cross-site" }))
+      .status,
+  ).toBe(403);
+  expect((await post("/oauth/login", { name: "elias", password: "wrong" })).status).toBe(401);
+  expect((await post("/oauth/login", { name: "elias", password: "correct horse" })).status).toBe(200);
+});
+
+test("authorize without a session bounces to /login and back", async () => {
+  const res = await fetch(authorizeUrl("library:read"), { redirect: "manual" });
+  expect(res.status).toBe(302);
+  const to = locationOf(res);
+  expect(to.pathname).toBe("/login");
+  expect(to.searchParams.get("return")).toStartWith("/oauth/authorize?");
+});
+
+test("code + PKCE → tokens; scopes narrowed to the role; id_token on localhost", async () => {
+  const res = await fetch(authorizeUrl("openid profile library:read jobs:write torrents"), {
+    redirect: "manual",
+    headers: cookie(),
+  });
+  expect(res.status).toBe(302);
+  const back = locationOf(res);
+  expect(back.origin + back.pathname).toBe(`${origin}/callback`);
+  expect(back.searchParams.get("state")).toBe("xyz");
+  const code = back.searchParams.get("code") ?? "";
+  const bad = await form("/oauth/token", {
+    grant_type: "authorization_code",
+    client_id: "skoop-web",
+    code,
+    redirect_uri: `${origin}/callback`,
+    code_verifier: "b".repeat(43),
+  });
+  expect(bad.status).toBe(400);
+  const ok = await form("/oauth/token", {
+    grant_type: "authorization_code",
+    client_id: "skoop-web",
+    code,
+    redirect_uri: `${origin}/callback`,
+    code_verifier: verifier,
+  });
+  expect(ok.status).toBe(200);
+  const tokens: Tokens = await ok.json();
+  expect(tokens.scope.split(" ").toSorted()).toEqual(["jobs:write", "library:read", "openid", "profile"]);
+  expect(tokens.id_token).toBeString();
+  state.tokens = tokens;
+});
+
+test("guard: header bearer, scope check, query only where allowed", async () => {
+  const { access_token } = granted();
+  expect((await fetch(`${origin}/api/thing`)).status).toBe(401);
+  const ok = await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${access_token}` } });
+  expect(ok.status).toBe(200);
+  const q = await fetch(`${origin}/api/thing?access_token=${access_token}`);
+  expect(q.status).toBe(401);
+  expect((await fetch(`${origin}/media/x?access_token=${access_token}`)).status).toBe(403);
+  const forged = await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${access_token}x` } });
+  expect(forged.status).toBe(401);
+  expect(forged.headers.get("www-authenticate")).toStartWith('Bearer error="invalid_token"');
+});
+
+test("refresh rotates, replay revokes the family, demotion narrows scope", async () => {
+  const { refresh_token } = granted();
+  unwrap(updateUser(db, 1, { role: "viewer" }));
+  const first = await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token });
+  expect(first.status).toBe(200);
+  const next: Tokens = await first.json();
+  expect(next.refresh_token).not.toBe(refresh_token);
+  expect(next.scope.split(" ").toSorted()).toEqual(["library:read", "openid", "profile"]);
+  const forbidden = await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${next.access_token}` } });
+  expect(forbidden.status).toBe(403);
+  expect(forbidden.headers.get("www-authenticate")).toContain('scope="jobs:write"');
+  const replay = await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token });
+  expect(replay.status).toBe(400);
+  const burned = await form("/oauth/token", {
+    grant_type: "refresh_token",
+    client_id: "skoop-web",
+    refresh_token: next.refresh_token,
+  });
+  expect(burned.status).toBe(400);
+});
+
+test("client_credentials: the cli gets torrents and nothing else", async () => {
+  const basic = Buffer.from(`skoop-cli:${secret}`).toString("base64");
+  const res = await fetch(`${origin}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${basic}` },
+    body: new URLSearchParams({ grant_type: "client_credentials", scope: "torrents library:read" }),
+  });
+  expect(res.status).toBe(200);
+  const t: Tokens = await res.json();
+  expect(t.scope).toBe("torrents");
+  expect(t.refresh_token).toBeUndefined();
+  const wrong = await form("/oauth/token", {
+    grant_type: "client_credentials",
+    client_id: "skoop-cli",
+    client_secret: "nope",
+  });
+  expect(wrong.status).toBe(401);
+});
+
+test("discovery and jwks", async () => {
+  const oidc = await (await fetch(`${origin}/.well-known/openid-configuration`)).json();
+  expect(oidc).toMatchObject({ issuer: origin, token_endpoint: `${origin}/oauth/token` });
+  const jwks: { keys: { kty: string }[] } = await (await fetch(`${origin}/oauth/jwks`)).json();
+  expect(jwks.keys[0]?.kty).toBe("RSA");
+  const status = await (await fetch(`${origin}/oauth/status`, { headers: cookie() })).json();
+  expect(status).toEqual({ claimable: false, user: { name: "elias", role: "viewer" }, secure: true });
+});
+
+test("token exchange: a long media-only token for stream URLs", async () => {
+  const login = await post("/oauth/login", { name: "elias", password: "correct horse" });
+  const fresh = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const res = await fetch(authorizeUrl("library:read media:read"), { redirect: "manual", headers: { cookie: fresh } });
+  const code = locationOf(res).searchParams.get("code") ?? "";
+  const tokens: Tokens = await (
+    await form("/oauth/token", {
+      grant_type: "authorization_code",
+      client_id: "skoop-web",
+      code,
+      redirect_uri: `${origin}/callback`,
+      code_verifier: verifier,
+    })
+  ).json();
+  const swap = (scope: string, subject = tokens.access_token) =>
+    form("/oauth/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token: subject,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope,
+    });
+  expect((await swap("media:read jobs:write")).status).toBe(400);
+  expect((await swap("media:read", "garbage")).status).toBe(400);
+  const ok = await swap("media:read");
+  expect(ok.status).toBe(200);
+  const long: Tokens & { expires_in: number } = await ok.json();
+  expect(long.scope).toBe("media:read");
+  expect(long.refresh_token).toBeUndefined();
+  expect(long.expires_in).toBeGreaterThan(11 * 3600);
+  expect((await fetch(`${origin}/media/x?access_token=${long.access_token}`)).status).toBe(200);
+  expect(
+    (await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${long.access_token}` } })).status,
+  ).toBe(403);
+});

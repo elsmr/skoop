@@ -1,0 +1,279 @@
+import * as v from "valibot";
+import { cueTimes } from "../plan/matroska";
+import { attempt, attemptAsync, err, fail, okAsync, parse, type RA, traverse } from "../result";
+import type { Check, Keyframes, MediaInfo, Probe, Stream } from "../types";
+
+const SCOPE = "ffprobe";
+
+// Image-based tracks are not what a viewer without the language wants; only
+// text tracks count as "subtitled" when deciding what to fetch. PGS is the
+// one bitmap format the player draws.
+export const TEXT_CODECS = new Set(["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"]);
+export const BITMAP_CODECS = new Set(["hdmv_pgs_subtitle"]);
+export const PLAYABLE_CODECS = new Set([...TEXT_CODECS, ...BITMAP_CODECS]);
+
+const num = v.pipe(v.string(), v.transform(Number), v.number());
+const Output = v.object({
+  format: v.optional(v.object({ duration: v.optional(num) })),
+  streams: v.optional(
+    v.array(
+      v.object({
+        index: v.number(),
+        codec_type: v.string(),
+        codec_name: v.optional(v.string()),
+        profile: v.optional(v.string()),
+        level: v.optional(v.number()),
+        pix_fmt: v.optional(v.string()),
+        width: v.optional(v.number()),
+        height: v.optional(v.number()),
+        color_transfer: v.optional(v.string()),
+        side_data_list: v.optional(v.array(v.object({ side_data_type: v.optional(v.string()) }))),
+        channels: v.optional(v.number()),
+        disposition: v.optional(v.object({ default: v.optional(v.number()), forced: v.optional(v.number()) })),
+        tags: v.optional(v.object({ language: v.optional(v.string()), title: v.optional(v.string()) })),
+      }),
+    ),
+    [],
+  ),
+});
+
+const isStreamType = (t: string): t is Stream["type"] => t === "video" || t === "audio" || t === "subtitle";
+
+const run = (bin: string, path: string): RA<MediaInfo> =>
+  attemptAsync(
+    SCOPE,
+    (async () => {
+      const proc = Bun.spawn([bin, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [out, errText, code] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      return { out, errText, code };
+    })(),
+  )
+    .andThen(({ out, errText, code }) =>
+      code === 0
+        ? attempt(SCOPE, (): unknown => JSON.parse(out)).andThen(parse(SCOPE, Output))
+        : err(fail(SCOPE, errText.trim() || `exit ${code}`)),
+    )
+    .map((o) => ({
+      duration: o.format?.duration,
+      streams: o.streams.flatMap((s): Stream[] =>
+        isStreamType(s.codec_type) && s.codec_name
+          ? [
+              {
+                index: s.index,
+                type: s.codec_type,
+                codec: s.codec_name,
+                profile: s.profile,
+                level: s.level,
+                pixFmt: s.pix_fmt,
+                width: s.width,
+                height: s.height,
+                hdr: s.side_data_list?.some((d) => /dovi|dolby vision/i.test(d.side_data_type ?? ""))
+                  ? "dv"
+                  : s.color_transfer === "smpte2084"
+                    ? "hdr10"
+                    : s.color_transfer === "arib-std-b67"
+                      ? "hlg"
+                      : undefined,
+                channels: s.channels,
+                lang: s.tags?.language,
+                title: s.tags?.title,
+                default: s.disposition?.default === 1,
+                forced: s.disposition?.forced === 1,
+              },
+            ]
+          : [],
+      ),
+    }));
+
+// How far below zero the remux puts the first frame's decode time: B-frames
+// make the first dts negative by the reorder depth, and ffmpeg fills those
+// leading values from the frame duration at a precision no ffprobe field
+// reproduces. So it is measured, not derived: remux one frame with the flags
+// the daemon uses and read the muxer's own dts from its trace. A millisecond
+// of margin covers the three decimals it prints.
+const reorderOffset = (ffmpeg: string, path: string): RA<number> =>
+  attemptAsync(
+    SCOPE,
+    (async () => {
+      const proc = Bun.spawn(
+        [
+          ffmpeg,
+          "-v",
+          "debug",
+          "-nostdin",
+          "-debug_ts",
+          "-i",
+          path,
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-dn",
+          "-c:v",
+          "copy",
+          "-copyts",
+          "-avoid_negative_ts",
+          "disabled",
+          "-movflags",
+          "frag_keyframe+empty_moov+default_base_moof",
+          "-frames:v",
+          "1",
+          "-f",
+          "mp4",
+          "-",
+        ],
+        { stdin: "ignore", stdout: "ignore", stderr: "pipe" },
+      );
+      const [trace, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+      return { trace, code };
+    })(),
+  ).andThen(({ trace, code }) => {
+    const dts = /muxer <- .*?\bdts_time:(-?[\d.]+)/.exec(trace)?.[1];
+    if (code !== 0 || dts === undefined) return err(fail(SCOPE, `ffmpeg trace has no muxer dts for ${path}`));
+    return okAsync(Math.max(0, -Number(dts) + 0.001));
+  });
+
+// The keyframe the demuxer lands on seeking to `at`: its time, and whether
+// the packet is flagged as one.
+const keyframeAt = (bin: string, path: string, at: number): RA<{ pts: number; key: boolean } | undefined> =>
+  attemptAsync(
+    SCOPE,
+    (async () => {
+      const proc = Bun.spawn(
+        [
+          bin,
+          "-v",
+          "error",
+          "-read_intervals",
+          `${at}%+#1`,
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "packet=pts_time,flags",
+          "-of",
+          "csv=p=0",
+          path,
+        ],
+        { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+      );
+      const out = await new Response(proc.stdout).text();
+      await proc.exited;
+      return out.trim().split(",");
+    })(),
+  ).map(([pts, flags]) => {
+    const t = Number(pts);
+    return Number.isFinite(t) ? { pts: t, key: flags?.startsWith("K") ?? false } : undefined;
+  });
+
+// The file's own index, trusted only after two of its entries (the last and
+// the middle) prove to sit on keyframes: a muxer that wrote cues anywhere
+// else would otherwise leave an index that breaks every segment after the
+// first bad one.
+const fromCues = (bin: string, path: string): RA<number[]> =>
+  cueTimes(path).andThen((times) => {
+    const samples = [times[times.length - 1], times[Math.floor(times.length / 2)]].filter(
+      (t): t is number => t !== undefined && t > 0,
+    );
+    return traverse(samples, (t) => keyframeAt(bin, path, t)).andThen((hits) =>
+      hits.every((h, i) => h?.key && Math.abs(h.pts - (samples[i] ?? 0)) < 0.002)
+        ? okAsync(times)
+        : err(fail(SCOPE, `${path}: cues are not on keyframes`)),
+    );
+  });
+
+// Every keyframe, by demuxing the whole file: a full sequential read, so it
+// reports progress and, where the OS offers it, yields the disk to anything
+// else that wants it.
+const fromPackets = (
+  bin: string,
+  path: string,
+  duration: number | undefined,
+  onProgress: (ratio: number) => void,
+  ionice = Bun.which("ionice") ?? undefined,
+): RA<number[]> =>
+  attemptAsync(
+    SCOPE,
+    (async () => {
+      const proc = Bun.spawn(
+        [
+          ...(ionice ? [ionice, "-c", "3"] : []),
+          bin,
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "packet=pts_time,flags",
+          "-of",
+          "csv=p=0",
+          path,
+        ],
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+      );
+      const times: number[] = [];
+      let tail = "";
+      let last = -1;
+      for await (const chunk of proc.stdout.pipeThrough(new TextDecoderStream())) {
+        const lines = (tail + chunk).split("\n");
+        tail = lines.pop() ?? "";
+        for (const line of lines) {
+          const [pts, flags] = line.split(",");
+          const t = Number(pts);
+          if (!Number.isFinite(t)) continue;
+          if (flags?.startsWith("K")) times.push(t);
+          if (duration && t - last >= duration / 100) {
+            last = t;
+            onProgress(Math.min(1, t / duration));
+          }
+        }
+      }
+      const [errText, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+      return { times, errText, code };
+    })(),
+  ).andThen(({ times, errText, code }) => {
+    if (code !== 0) return err(fail(SCOPE, errText.trim() || `exit ${code}`));
+    return times.length ? okAsync(times.toSorted((a, b) => a - b)) : err(fail(SCOPE, `no keyframes in ${path}`));
+  });
+
+const keyframes = (
+  bin: string,
+  ffmpeg: string,
+  path: string,
+  duration: number | undefined,
+  onProgress: (ratio: number) => void,
+): RA<Pick<Keyframes, "offset" | "times">> =>
+  fromCues(bin, path)
+    .orElse(() => fromPackets(bin, path, duration, onProgress))
+    .andThen((times) => reorderOffset(ffmpeg, path).map((offset) => ({ offset, times })));
+
+// Absent ffprobe is not an error: the caller then judges sidecars only.
+export const ffprobe = (
+  bin = Bun.which("ffprobe") ?? undefined,
+  ffmpeg = Bun.which("ffmpeg") ?? undefined,
+): Probe & { available: boolean } => ({
+  available: bin !== undefined,
+  streams: (path) => (bin === undefined ? okAsync(undefined) : run(bin, path)),
+  subtitleLanguages: (path) =>
+    bin === undefined
+      ? okAsync(undefined)
+      : run(bin, path).map((info) =>
+          info.streams.filter((s) => s.type === "subtitle" && TEXT_CODECS.has(s.codec)).map((s) => s.lang ?? "und"),
+        ),
+  // The index needs both binaries: ffprobe for the keyframes, ffmpeg for the offset.
+  keyframes: (path, duration, onProgress = () => {}) =>
+    bin === undefined || ffmpeg === undefined ? okAsync(undefined) : keyframes(bin, ffmpeg, path, duration, onProgress),
+});
+
+export const ffprobeCheck = (): Check => {
+  const bin = Bun.which("ffprobe");
+  return bin
+    ? { name: SCOPE, ok: true, detail: bin }
+    : { name: SCOPE, ok: "warn", detail: "not found; embedded subtitles are invisible, only sidecar files count" };
+};

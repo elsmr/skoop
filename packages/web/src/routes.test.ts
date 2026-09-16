@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test";
+import { NO_FILTERS } from "./model";
+import { libraryPath, parseLibrary, playPath } from "./routes";
+
+test("library state round-trips through the URL", () => {
+  const s = {
+    tab: "movie" as const,
+    f: {
+      ...NO_FILTERS,
+      active: true,
+      noSubs: true,
+      years: { from: 1990, to: 1999 },
+      imdb: 7,
+      rt: 75,
+      runtime: ["long" as const],
+      genres: ["Drama", "Science Fiction"],
+      language: "en",
+      status: ["ended" as const],
+      missing: true,
+      resolution: ["2160p" as const],
+      hdr: true,
+      size: "large" as const,
+    },
+    sort: "imdb" as const,
+    q: "alien 3",
+  };
+  const url = libraryPath(s);
+  expect(url).toBe(
+    "/movies?sort=imdb&q=alien+3&active=1&nosubs=1&from=1990&to=1999&imdb=7&rt=75&runtime=long&genre=Drama&genre=Science+Fiction&lang=en&status=ended&missing=1&hdr=1&res=2160p&size=large",
+  );
+  const u = new URL(url, "http://x");
+  expect(parseLibrary(u.pathname, u.search.slice(1))).toEqual(s);
+});
+
+test("defaults produce a bare path and unknown values fall back", () => {
+  expect(libraryPath(parseLibrary("/", ""))).toBe("/");
+  expect(parseLibrary("/shows", "sort=bogus&from=1800&imdb=11&runtime=epic").sort).toBe("title");
+  expect(parseLibrary("/shows", "sort=bogus&from=1800&imdb=11&runtime=epic&res=8k&size=huge").f).toEqual({
+    ...NO_FILTERS,
+    language: undefined,
+    imdb: undefined,
+    rt: undefined,
+    size: undefined,
+  });
+  expect(parseLibrary("/nope", "").tab).toBe("all");
+});
+
+test("play path carries whole seconds only when worth resuming", () => {
+  expect(playPath("tt1", "S01E02")).toBe("/title/tt1/play/S01E02");
+  expect(playPath("tt1", "movie", 0.4)).toBe("/title/tt1/play/movie");
+  expect(playPath("tt1", "movie", 61.9)).toBe("/title/tt1/play/movie?t=61");
+});

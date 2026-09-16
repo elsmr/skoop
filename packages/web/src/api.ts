@@ -1,0 +1,185 @@
+import type {
+  AddRequest,
+  AddResult,
+  Candidates,
+  Follow,
+  FollowRequest,
+  Deleted,
+  Indexing,
+  ItemDetail,
+  Job,
+  JobDetail,
+  PlayLink,
+  LibraryRow,
+  MediaFile,
+  SearchHit,
+  Snapshot,
+} from "@skoop/api";
+import { useEffect, useRef, useState } from "react";
+import { authFetch, token, withToken } from "@/auth";
+
+export type {
+  AddRequest,
+  AddResult,
+  Candidates,
+  Deleted,
+  Indexing,
+  ItemDetail,
+  JobDetail,
+  LibraryRow,
+  MediaFile,
+  PlayLink,
+  SearchHit,
+  Snapshot,
+};
+export type ApiError = { scope: string; message: string };
+export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
+
+const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
+  try {
+    const res = await authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+    const body: unknown = await res.json().catch(() => undefined);
+    if (res.ok) return { ok: true, data: body as T };
+    const error =
+      typeof body === "object" && body !== null && "error" in body
+        ? (body.error as ApiError)
+        : { scope: "http", message: `${res.status} ${res.statusText}` };
+    return { ok: false, error };
+  } catch (e) {
+    return { ok: false, error: { scope: "network", message: e instanceof Error ? e.message : String(e) } };
+  }
+};
+
+const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+// The detail the sheet asks for on open, started while the pointer rests on
+// a card. Consumed once: a second `item` call after an action fetches fresh.
+let warm: { imdbId: string; res: Promise<Res<ItemDetail>> } | undefined;
+const item = (imdbId: string) => call<ItemDetail>(`/api/items/${imdbId}`);
+export const prefetchItem = (imdbId: string) => {
+  if (warm?.imdbId !== imdbId) warm = { imdbId, res: item(imdbId) };
+};
+
+export const api = {
+  status: () => call<Snapshot>("/api/status"),
+  library: () => call<LibraryRow[]>("/api/library"),
+  search: (q: string) => call<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`),
+  item: (imdbId: string) => {
+    if (warm?.imdbId !== imdbId) return item(imdbId);
+    const { res } = warm;
+    warm = undefined;
+    return res;
+  },
+  play: (imdbId: string) => call<PlayLink[]>(`/api/items/${imdbId}/play`),
+  files: (imdbId: string) => call<MediaFile[]>(`/api/items/${imdbId}/files`),
+  index: (imdbId: string, key: string) =>
+    call<{ queued: number }>(`/api/items/${imdbId}/index/${key}`, { method: "POST" }),
+  deleteTitle: (imdbId: string) => call<Deleted>(`/api/items/${imdbId}`, { method: "DELETE" }),
+  deleteEpisode: (imdbId: string, key: string) =>
+    call<{ removed: string[] }>(`/api/items/${imdbId}/episodes/${key}`, { method: "DELETE" }),
+  candidates: (imdbId: string, o: { season?: number; episode?: number }) => {
+    const p = new URLSearchParams();
+    if (o.season !== undefined) p.set("season", String(o.season));
+    if (o.episode !== undefined) p.set("episode", String(o.episode));
+    return call<Candidates>(`/api/items/${imdbId}/candidates?${p}`);
+  },
+  add: (r: AddRequest) => call<AddResult>("/api/jobs", json(r)),
+  job: (id: number) => call<JobDetail>(`/api/jobs/${id}`),
+  abandon: (id: number, keepFiles: boolean) =>
+    call<Job>(`/api/jobs/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
+  enrich: (id: number) => call<unknown>(`/api/jobs/${id}/enrich`, { method: "POST" }),
+  process: () => call<Job[]>("/api/process", { method: "POST" }),
+  follow: (r: FollowRequest) => call<Follow>("/api/follows", json(r)),
+  setFollow: (id: number, state: Follow["state"]) =>
+    call<Follow>(`/api/follows/${id}`, { method: "PATCH", body: JSON.stringify({ state }) }),
+  unfollow: (id: number) => call<{ deleted: boolean }>(`/api/follows/${id}`, { method: "DELETE" }),
+};
+
+// Where the daemon serves a library file: raw (Range, for download and
+// direct play), as an HLS playlist, or one of its subtitles. `viewer` keeps
+// two players on one file from sharing an ffmpeg. Media elements cannot send
+// headers, so every URL carries the media token.
+export const mediaUrl = {
+  file: (imdbId: string, key: string, download = false) =>
+    withToken(`/media/${imdbId}/${key}/file${download ? "?download" : ""}`),
+  // The master carries the subtitle renditions a TV needs (`sub` is the one
+  // marked default); the plain media playlist is for hls.js, which draws
+  // none and would only be confused by them.
+  hls: (
+    imdbId: string,
+    key: string,
+    o: { viewer: string; audio?: number; aac: boolean; sub?: string; master: boolean },
+  ) => {
+    const p = new URLSearchParams({ s: o.viewer });
+    if (o.audio !== undefined) p.set("audio", String(o.audio));
+    if (o.aac) p.set("aac", "");
+    if (o.sub && o.master) p.set("sub", o.sub);
+    return withToken(`/media/${imdbId}/${key}/hls/${o.master ? "master" : "index"}.m3u8?${p}`);
+  },
+  subs: (imdbId: string, key: string, id: string) => withToken(`/media/${imdbId}/${key}/subs/${id}`),
+  sheet: (imdbId: string, key: string, n: number) => withToken(`/media/${imdbId}/${key}/trickplay/${n}`),
+};
+
+export type Live = { snapshot?: Snapshot; library?: LibraryRow[]; connected: boolean; error?: ApiError };
+
+// One EventSource for the whole app. The daemon pushes a full snapshot on
+// every change (and every few seconds while downloading) and the library
+// listing when a background metadata refresh lands; the initial state is a
+// plain fetch so the page renders before the stream settles. When the
+// stream drops, poll until it is back.
+export const useLive = (): Live => {
+  const [live, setLive] = useState<Live>({ connected: false });
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+
+  useEffect(() => {
+    const load = () => {
+      void api
+        .status()
+        .then((r) => setLive((l) => (r.ok ? { ...l, snapshot: r.data, error: undefined } : { ...l, error: r.error })));
+      void api.library().then((r) => setLive((l) => (r.ok ? { ...l, library: r.data } : l)));
+    };
+    load();
+    // EventSource cannot send a header, so the access token rides in the
+    // URL; when it expires the browser gives up on the stream (a 401 ends
+    // reconnection), and a fresh one is opened with a fresh token.
+    const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined };
+    const es = { current: undefined as EventSource | undefined, closed: false, opened: false };
+    const connect = async () => {
+      const t = await token();
+      if (es.closed) return;
+      const next = new EventSource(`/events?access_token=${t}`);
+      es.current = next;
+      next.addEventListener("open", () => {
+        clearInterval(timer.current);
+        timer.current = undefined;
+        clearTimeout(lost.t);
+        setLive((l) => ({ ...l, connected: true }));
+        // A reconnect may have missed pushes; the first open has nothing to catch up on.
+        if (es.opened) load();
+        es.opened = true;
+      });
+      next.addEventListener("status", (e: MessageEvent<string>) =>
+        setLive((l) => ({ ...l, snapshot: JSON.parse(e.data) as Snapshot, error: undefined })),
+      );
+      next.addEventListener("library", (e: MessageEvent<string>) =>
+        setLive((l) => ({ ...l, library: JSON.parse(e.data) as LibraryRow[] })),
+      );
+      // Only a lasting outage is worth an icon.
+      next.addEventListener("error", () => {
+        clearTimeout(lost.t);
+        lost.t = setTimeout(() => setLive((l) => ({ ...l, connected: false })), 3_000);
+        if (timer.current === undefined) timer.current = setInterval(load, 5_000);
+        if (next.readyState === EventSource.CLOSED) setTimeout(() => void connect(), 3_000);
+      });
+    };
+    void connect();
+    return () => {
+      es.closed = true;
+      es.current?.close();
+      clearInterval(timer.current);
+      clearTimeout(lost.t);
+    };
+  }, []);
+
+  return live;
+};

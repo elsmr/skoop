@@ -1,0 +1,15 @@
+{
+  "name": "@skoop/api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@jmondi/oauth2-server": "^5.0.0",
+    "@skoop/core": "workspace:*",
+    "valibot": "^1.5.0"
+  }
+}

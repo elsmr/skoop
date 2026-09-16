@@ -1,0 +1,89 @@
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { custom, type CustomIndexer } from "./custom";
+import "../../test";
+
+const HASH = "0123456789abcdef0123456789abcdef01234567";
+const seen: string[] = [];
+
+const serve = (body: string) => {
+  const fake = (url: string | URL | Request) => {
+    seen.push(String(url));
+    return Promise.resolve(new Response(body, { status: 200 }));
+  };
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
+};
+afterEach(() => {
+  mock.restore();
+  seen.length = 0;
+});
+
+const base: CustomIndexer = {
+  url: "https://indexer.example/s?q={query}&c={cat}",
+  format: "json",
+  kinds: ["movie", "show"],
+  trackers: [],
+};
+
+test("json: paths, bare hash becomes a magnet, cat and query substituted", async () => {
+  serve(
+    JSON.stringify({
+      data: { torrents: [{ name: "Harbor.Lights.2017.1080p", h: HASH, sz: "1.5 GiB", s: 12 }, { name: "no hash" }] },
+    }),
+  );
+  const cfg: CustomIndexer = {
+    ...base,
+    cat: { movie: "201" },
+    trackers: ["udp://t.example/announce"],
+    items: "data.torrents",
+    title: "name",
+    hash: "h",
+    size: "sz",
+    seeders: "s",
+  };
+  const rs = (await custom("x", cfg).search("harbor lights", "movie"))._unsafeUnwrap();
+  expect(seen[0]).toBe("https://indexer.example/s?q=harbor%20lights&c=201");
+  expect(rs).toEqual([
+    {
+      indexer: "x",
+      title: "Harbor.Lights.2017.1080p",
+      infoHash: HASH,
+      magnet: `magnet:?xt=urn:btih:${HASH}&dn=Harbor.Lights.2017.1080p&tr=udp%3A%2F%2Ft.example%2Fannounce`,
+      url: undefined,
+      sizeBytes: Math.round(1.5 * 1024 ** 3),
+      seeders: 12,
+    },
+  ]);
+});
+
+test("json: top-level array with a magnet field", async () => {
+  serve(JSON.stringify([{ title: "A", magnet: "magnet:?xt=urn:btih:abc" }]));
+  const rs = (await custom("x", { ...base, magnet: "magnet" }).search("a", "show"))._unsafeUnwrap();
+  expect(rs.map((r) => r.magnet)).toEqual(["magnet:?xt=urn:btih:abc"]);
+});
+
+test("rss: standard elements by default, named elements when mapped", async () => {
+  serve(`<rss><channel>
+<item><title>Std</title><enclosure url="http://x/a.torrent" length="1234"/></item>
+<item><title>Named</title><x:infoHash>${HASH}</x:infoHash><x:size>700 MB</x:size><x:seeders>3</x:seeders></item>
+</channel></rss>`);
+  const plain = (await custom("x", { ...base, format: "rss" }).search("a", "movie"))._unsafeUnwrap();
+  expect(plain.map((r) => [r.title, r.url, r.sizeBytes])).toEqual([["Std", "http://x/a.torrent", 1234]]);
+
+  const mapped = (
+    await custom("x", { ...base, format: "rss", hash: "x:infoHash", size: "x:size", seeders: "x:seeders" }).search(
+      "a",
+      "movie",
+    )
+  )._unsafeUnwrap();
+  expect(mapped.map((r) => [r.title, r.infoHash, r.sizeBytes, r.seeders])).toEqual([
+    ["Std", undefined, undefined, undefined],
+    ["Named", HASH, 700e6, 3],
+  ]);
+});
+
+test("kinds outside the list are not searched", async () => {
+  serve("[]");
+  const rs = (await custom("x", { ...base, kinds: ["movie"] }).search("a", "show"))._unsafeUnwrap();
+  expect(rs).toEqual([]);
+  expect(seen).toEqual([]);
+});

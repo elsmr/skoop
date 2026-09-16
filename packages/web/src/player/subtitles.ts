@@ -1,0 +1,134 @@
+import { type MediaFile, mediaUrl } from "@/api";
+import { langCode, language } from "@/model";
+import { asText, type Label, uniq } from "@/player/labels";
+import { type Bitmap, type BitmapCue, parseSup, PGS } from "@/player/pgs";
+
+type Cue = { start: number; end: number; text: string };
+export type Active = { cue: VTTCue; bitmap?: Bitmap };
+const seconds = (t: string) => {
+  const parts = t.split(":").map(Number);
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+};
+export const parseVtt = (text: string): Cue[] =>
+  text
+    .replace(/\r/g, "")
+    .split(/\n\n+/)
+    .flatMap((block) => {
+      const lines = block.split("\n").filter((l) => l.trim() !== "");
+      const i = lines.findIndex((l) => l.includes("-->"));
+      if (i < 0) return [];
+      const [a = "", b = ""] = (lines[i] ?? "").split("-->").map((x) => x.trim().split(/\s+/)[0] ?? "");
+      return [{ start: seconds(a), end: seconds(b), text: lines.slice(i + 1).join("\n") }];
+    });
+
+// A sidecar is fetched once. An embedded track is fetched in windows as the
+// viewer approaches them: the daemon reads only that stretch of the file.
+const WINDOW = 600;
+// Tracks stay `hidden`: the browser times the cues, `onActive` gets the
+// active ones and we draw them, so size and style are ours on every browser.
+// A PGS cue is an empty VTTCue for timing, its bitmap looked up by id.
+export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onActive: (active: Active[]) => void) => {
+  const tracks = new Map<string, TextTrack>();
+  const loaded = new Map<string, Set<number>>();
+  const seen = new Set<string>();
+  const bitmaps = new Map<string, Bitmap>();
+  const add = (track: TextTrack, list: (Cue | BitmapCue)[]) => {
+    for (const c of list) {
+      // Neighbouring windows can both carry a PGS cue that straddles them,
+      // with different ends: the start alone names it.
+      const id = "bitmap" in c ? `${track.label}|${c.start}|pgs` : `${track.label}|${c.start}|${c.end}|${c.text}`;
+      if (seen.has(id) || c.end <= c.start) continue;
+      seen.add(id);
+      const cue = new VTTCue(c.start, c.end, "bitmap" in c ? "" : c.text);
+      if ("bitmap" in c) {
+        cue.id = id;
+        bitmaps.set(id, c.bitmap);
+      }
+      track.addCue(cue);
+    }
+  };
+  const fetchWindow = (id: string, track: TextTrack, n: number) => {
+    const windows = loaded.get(id) ?? new Set<number>();
+    loaded.set(id, windows);
+    if (windows.has(n)) return;
+    windows.add(n);
+    const url = mediaUrl.subs(imdbId, file.key, id);
+    const embedded = id.startsWith("e");
+    const bitmap = file.subtitles.find((s) => s.id === id)?.codec === PGS;
+    void fetch(embedded ? `${url}?from=${n * WINDOW}&to=${(n + 1) * WINDOW}` : url)
+      .then((r): Promise<(Cue | BitmapCue)[]> => {
+        if (!r.ok) return Promise.resolve([]);
+        return bitmap ? r.bytes().then(parseSup) : r.text().then(parseVtt);
+      })
+      .then((list) => add(track, list))
+      .catch(() => windows.delete(n));
+  };
+  return {
+    owns: (t: TextTrack) => [...tracks.values()].includes(t),
+    show: (id: string | undefined) => {
+      for (const [k, t] of tracks) t.mode = k === id ? "hidden" : "disabled";
+      if (id === undefined) return onActive([]);
+      const meta = file.subtitles.find((s) => s.id === id);
+      if (!tracks.has(id)) {
+        const t = v.addTextTrack("subtitles", asText(trackLabel(meta)), meta?.lang);
+        t.mode = "hidden";
+        t.addEventListener("cuechange", () => {
+          if (t.mode === "hidden")
+            onActive(
+              [...(t.activeCues ?? [])]
+                .filter((c): c is VTTCue => c instanceof VTTCue)
+                .map((cue) => ({ cue, bitmap: bitmaps.get(cue.id) })),
+            );
+        });
+        tracks.set(id, t);
+      }
+      const track = tracks.get(id);
+      if (!track) return;
+      if (!id.startsWith("e")) return fetchWindow(id, track, 0);
+      const n = Math.floor(v.currentTime / WINDOW);
+      fetchWindow(id, track, n);
+      if (v.currentTime % WINDOW > WINDOW * 0.75) fetchWindow(id, track, n + 1);
+    },
+  };
+};
+
+// The language (with SDH / forced) names a track. Release-group titles
+// ("Stripped SRT", "English [SDH]") repeat that or say nothing, so they are
+// only shown when there is no language to show.
+const FORMAT: Record<string, string> = {
+  subrip: "SRT",
+  srt: "SRT",
+  ass: "ASS",
+  ssa: "SSA",
+  mov_text: "MP4",
+  webvtt: "VTT",
+  vtt: "VTT",
+  text: "TXT",
+  [PGS]: "PGS",
+};
+const trackName = (t: MediaFile["subtitles"][number]) =>
+  uniq([language(t.lang) ?? t.title ?? "Subtitles", t.sdh ? "SDH" : undefined, t.forced ? "forced" : undefined]).join(
+    " · ",
+  );
+// The format (SRT, ASS) only when two rows would otherwise read the same.
+export const trackLabel = (
+  t: MediaFile["subtitles"][number] | undefined,
+  among: MediaFile["subtitles"] = [],
+): Label => {
+  if (!t) return { name: "Subtitles" };
+  const name = trackName(t);
+  const twins = among.filter((o) => trackName(o) === name);
+  return {
+    name,
+    detail:
+      twins.length > 1 ? `${FORMAT[t.codec] ?? t.codec.toUpperCase()}${t.title ? ` · ${t.title}` : ""}` : undefined,
+  };
+};
+
+// Tracks in the viewer's languages, best language first.
+export const preferred = (file: MediaFile, languages: string[]) =>
+  file.subtitles
+    .map((s) => ({ s, rank: languages.indexOf(langCode(s.lang) ?? "") }))
+    .filter((x) => x.rank >= 0)
+    .toSorted((a, b) => a.rank - b.rank)
+    .map((x) => x.s);

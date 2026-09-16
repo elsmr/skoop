@@ -1,0 +1,28 @@
+{
+  "name": "@skoop/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./test": "./src/test.ts"
+  },
+  "scripts": {
+    "schema": "bun scripts/schema.ts",
+    "db:generate": "rm -rf drizzle && drizzle-kit generate --name init"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.2",
+    "neverthrow": "^8.2.0",
+    "pupa": "^3.3.0",
+    "rqbit-napi": "1.0.2",
+    "unhomoglyph": "^1.0.6",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@valibot/to-json-schema": "^1.8.0",
+    "drizzle-kit": "^0.31.10",
+    "drizzle-valibot": "^0.4.2"
+  }
+}
