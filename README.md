@@ -1,9 +1,15 @@
-<p align="center"><img src="packages/web/src/logo.svg" width="96" alt=""></p>
+<p align="center"><img src="docs/banner.svg" width="720" alt="skoop"></p>
 
-# skoop
+<p align="center">A CLI for self-hosters that sits between a torrent client and Jellyfin/Plex.<br>
+Search → download → clean → rename → in your library → your media server knows.</p>
 
-Search → download → clean → rename → in your library → your media server knows.
-A CLI for self-hosters that sits between a torrent client and Jellyfin/Plex.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#web-ui">Web UI</a> ·
+  <a href="#development">Development</a>
+</p>
 
 ```
 skoop get "harbor lights 2017"
