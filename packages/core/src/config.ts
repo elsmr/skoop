@@ -385,6 +385,8 @@ export const paths = (() => {
     signingKey: join(data, "oauth.pem"),
     // client_secret of the `skoop-cli` OAuth client, shared with CLI processes on this machine.
     cliSecret: join(data, "cli.secret"),
+    // The daemon's current setup code while the install has no owner; gone once claimed.
+    setupCode: join(data, "setup.code"),
   };
 })();
 

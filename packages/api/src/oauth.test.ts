@@ -48,18 +48,29 @@ const cookie = () => ({ cookie: state.cookie ?? "" });
 const granted = () => state.tokens ?? { access_token: "", refresh_token: "", scope: "" };
 const locationOf = (res: Response) => new URL(res.headers.get("location") ?? "", origin);
 
-test("claim: wrong token 403, right token creates the owner and logs in", async () => {
-  const token = o.setupToken();
-  expect(token).toBeString();
-  expect((await post("/oauth/claim", { token: "nope", name: "elias", password: "correct horse" })).status).toBe(403);
-  expect((await post("/oauth/claim", { token, name: "elias", password: "short" })).status).toBe(400);
-  const res = await post("/oauth/claim", { token, name: "elias", password: "correct horse" });
+test("claim: 8-symbol code, five misses rotate it, typed loosely it still matches", async () => {
+  const first = o.setupToken() ?? "";
+  expect(first).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
+  const miss = () => post("/oauth/claim", { token: "nope", name: "elias", password: "correct horse" });
+  for (let i = 0; i < 3; i++) expect((await miss()).status).toBe(403);
+  expect((await post("/oauth/claim/check", { token: "nope" })).status).toBe(403);
+  expect(o.setupToken()).toBe(first);
+  expect((await miss()).status).toBe(403);
+  const token = o.setupToken() ?? "";
+  expect(token).not.toBe(first);
+  expect((await post("/oauth/claim/check", { token: token.toLowerCase() })).status).toBe(204);
+  expect(o.setupToken()).toBe(token);
+  const loose = `${token.slice(0, 4)}-${token.slice(4)}`.toLowerCase().replace(/0/g, "o").replace(/1/g, "l");
+  expect((await post("/oauth/claim", { token: loose, name: "elias", password: "short" })).status).toBe(400);
+  const res = await post("/oauth/claim", { token: loose, name: "elias", password: "correct horse" });
   expect(res.status).toBe(201);
   expect(await res.json()).toEqual({ name: "elias", role: "owner" });
   state.cookie = res.headers.get("set-cookie")?.split(";")[0];
   expect(state.cookie).toStartWith("skoop_as=");
   expect(o.setupToken()).toBeUndefined();
-  expect((await post("/oauth/claim", { token, name: "x", password: "correct horse" })).status).toBe(403);
+  expect((await post("/oauth/claim", { token, name: "x", password: "correct horse" })).status).toBe(409);
+  const status = await (await fetch(`${origin}/oauth/status`)).json();
+  expect(status).toMatchObject({ claimable: false });
 });
 
 test("login needs same-origin and the right password", async () => {
@@ -109,6 +120,25 @@ test("code + PKCE → tokens; scopes narrowed to the role; id_token on localhost
   expect(tokens.scope.split(" ").toSorted()).toEqual(["jobs:write", "library:read", "openid", "profile"]);
   expect(tokens.id_token).toBeString();
   state.tokens = tokens;
+});
+
+test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origin", async () => {
+  const plain = (at: string) =>
+    `${origin}/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: "skoop-web",
+      redirect_uri: `${at}/callback`,
+      scope: "library:read",
+      state: "p",
+      code_challenge: verifier,
+      code_challenge_method: "plain",
+    })}`;
+  const local = await fetch(plain(origin), { redirect: "manual", headers: cookie() });
+  expect(local.status).toBe(400);
+  const lan = "http://192.168.1.7:7788";
+  const res = await fetch(plain(lan), { redirect: "manual", headers: { ...cookie(), host: "192.168.1.7:7788" } });
+  expect(res.status).toBe(302);
+  expect(new URL(res.headers.get("location") ?? "", lan).searchParams.get("code")).toBeString();
 });
 
 test("guard: header bearer, scope check, query only where allowed", async () => {

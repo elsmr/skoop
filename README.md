@@ -50,6 +50,7 @@ skoop follow "quiet signal"      # keep grabbing new episodes as they air; a mov
 skoop status                     # daemon, jobs in flight, recent results (-w: live)
 skoop enrich /media/Movies       # subtitles, seek previews and keyframe indexes for what you already have
 skoop service install            # register the daemon (systemd user unit / launchd agent)
+skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim)
 skoop organize --dry-run         # what would change in your existing library
 skoop organize                   # apply confident moves, review the rest (-y: no questions)
 skoop doctor                     # every integration, live
@@ -182,8 +183,12 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 `skoop service install` writes a user-level unit (`~/.config/systemd/user` on Linux,
 `~/Library/LaunchAgents` on macOS) pointing at this binary and starts `skoop daemon`.
 Nothing outside your home is touched, no root needed; `service uninstall` reverses it,
-`service status` / `service logs` show what it is doing. On Linux run
+`service status` / `service logs` show what it is doing (`logs` also finds a container named
+`skoop`, and renders the stored logfmt in colour on a terminal). On Linux run
 `loginctl enable-linger` once so it survives logout. `init` offers this step.
+
+Logs are logfmt when piped or under a service manager, coloured on a terminal; `FORCE_COLOR=1`
+(or `docker run -t`) forces colour, `NO_COLOR=1` forbids it.
 
 `packaging/skoop.service` remains as a hardened system-level template for a dedicated
 `skoop` user sharing your media group; Docker uses `daemon` as the entrypoint.
@@ -215,8 +220,10 @@ The UI is an optional asset pack; the binary never bundles it. The JSON API it t
 always on the daemon listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
 `/api/jobs`, `/api/follows`, and `/events` (SSE).
 
-The daemon is its own OAuth 2.1 / OpenID Connect server. On first start it logs a setup token;
-the first visitor enters it at `/claim` and becomes the **owner**. Roles — **viewer** (browse,
+The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts:
+`skoop claim` creates the **owner** from the terminal (in Docker, `docker exec -it skoop skoop
+claim`), or the daemon's startup log and `skoop status` show a setup code that the first visitor
+enters at `/claim` to do the same from a browser. Roles — **viewer** (browse,
 play), **manager** (add and remove downloads, follows, titles), **owner** (users, settings) — are
 bundles of scopes (`library:read`, `jobs:write`, `users:write`, …); every route names the one it
 needs, and a token never carries more than its user's role allows. The web app is a public PKCE

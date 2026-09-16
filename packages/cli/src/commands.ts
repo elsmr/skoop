@@ -1,3 +1,4 @@
+import { claim } from "./claim";
 import { daemon } from "./daemon";
 import { doctor } from "./doctor";
 import { enrich } from "./enrich";
@@ -14,6 +15,7 @@ import { status } from "./status";
 
 export const commands: Command[] = [
   init,
+  claim,
   get,
   follow,
   status,

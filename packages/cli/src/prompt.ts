@@ -40,4 +40,5 @@ export const text = (
   }: { placeholder?: string; initialValue?: string; validate?: (v: string) => string | undefined } = {},
 ): RA<string> => answer(p.text({ message, ...opts, validate: validate ? (v) => validate(v ?? "") : undefined }));
 
-export const password = (message: string): RA<string> => answer(p.password({ message }));
+export const password = (message: string, validate?: (v: string) => string | undefined): RA<string> =>
+  answer(p.password({ message, validate: validate ? (v) => validate(v ?? "") : undefined }));

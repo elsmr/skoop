@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { attemptAsync, err, errAsync, fail, fromSafe, hookUrl, ok, okAsync, type R, type RA } from "@skoop/core";
 import type { Health } from "@skoop/api";
+import { claimHint } from "./claim";
+import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT, usage } from "./main";
 import { local } from "./status";
-import { c, mark } from "./style";
+import { c, color, mark } from "./style";
 
 const LABEL = "dev.elsmr.skoop";
 
@@ -200,22 +202,56 @@ const uninstall = (): RA<number> =>
 
 const status = (ctx: Ctx): RA<number> =>
   health(ctx).andThen((h) =>
-    lingerHint().map((linger) => {
-      console.log(
-        ctx.json
-          ? JSON.stringify({ health: h ?? null, linger }, null, 2)
-          : [describeHealth(h, ctx.config.daemon.listen), linger ? `  ${c.yellow("!")} ${linger}` : ""]
-              .filter(Boolean)
-              .join("\n"),
-      );
-      return h ? EXIT.ok : EXIT.failure;
-    }),
+    lingerHint().andThen((linger) =>
+      claimHint(ctx).map((claim) => {
+        console.log(
+          ctx.json
+            ? JSON.stringify({ health: h ?? null, linger }, null, 2)
+            : [
+                describeHealth(h, ctx.config.daemon.listen),
+                linger ? `  ${c.yellow("!")} ${linger}` : "",
+                claim ? `  ${claim}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+        );
+        return h ? EXIT.ok : EXIT.failure;
+      }),
+    ),
   );
 
-const logs = (): RA<number> =>
-  binary()
+// Where the daemon's output went: the registered unit, or a container named
+// skoop when there is none (the usual Docker setup on the same host).
+const logSource = (): RA<string[]> => {
+  const unit = binary()
     .andThen(unitFor)
-    .asyncAndThen((unit) => attemptAsync("service", Bun.$`${unit.logs}`.nothrow()).map((out) => out.exitCode));
+    .asyncAndThen((u) => fromSafe(Bun.file(u.file).exists()).map((exists) => (exists ? u.logs : undefined)));
+  const container = attemptAsync("service", Bun.$`docker container inspect skoop`.quiet().nothrow()).map((out) =>
+    out.exitCode === 0 ? ["docker", "logs", "-n", "100", "-f", "skoop"] : undefined,
+  );
+  return unit
+    .orElse(() => okAsync(undefined))
+    .andThen((cmd) => (cmd ? okAsync(cmd) : container.orElse(() => okAsync(undefined))))
+    .andThen((cmd) =>
+      cmd ? okAsync(cmd) : errAsync(fail("service", "no skoop service registered and no `skoop` container found")),
+    );
+};
+
+// The stored lines are logfmt; on a terminal they are rendered the way the
+// daemon itself would have on one. Piped, or not logfmt: passed through.
+const logs = (): RA<number> =>
+  logSource().andThen((cmd) =>
+    attemptAsync(
+      "service",
+      (async () => {
+        for await (const line of Bun.$`${cmd} 2>&1`.nothrow().lines()) {
+          const rec = color ? parseLogfmt(line) : undefined;
+          console.log(rec ? format.pretty(rec.level, rec.msg, rec.fields, rec.at) : line);
+        }
+        return EXIT.ok;
+      })(),
+    ),
+  );
 
 export const service: Command = {
   name: "service",

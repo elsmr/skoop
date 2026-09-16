@@ -49,12 +49,35 @@ export const CLIENTS = {
 } as const;
 export type ClientId = (typeof CLIENTS)[keyof typeof CLIENTS]["id"];
 
+// Account names: what fits in a URL, a shell and a login field without quoting.
+export const USER_NAME = /^[\w.-]+$/;
+export const USER_NAME_MAX = 64;
+export const PASSWORD_MIN = 8;
+
 export const hashPassword = (plain: string) => Bun.password.hash(plain, { algorithm: "argon2id" });
 export const verifyPassword = (plain: string, hash: string) => Bun.password.verify(plain, hash);
 
 // Opaque credentials: session ids, refresh ids, setup tokens, client secrets.
 export const secret = (bytes = 32) =>
   crypto.getRandomValues(new Uint8Array(bytes)).toBase64({ alphabet: "base64url", omitPadding: true });
+
+// The setup code a fresh install is claimed with: 8 symbols of Crockford
+// base32 (40 bits), read from a log and typed by hand, so no I/L/O/U and
+// case does not matter. The claim endpoint rotates it after a few misses.
+const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export const SETUP_CODE_LENGTH = 8;
+export const setupCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(SETUP_CODE_LENGTH)), (b) => CODE_ALPHABET[b & 31]).join("");
+export const formatSetupCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+// What a human typed or pasted, back to the alphabet: case, dashes, spaces
+// and the look-alikes Crockford folds (I/L → 1, O → 0).
+export const normalizeSetupCode = (raw: string) =>
+  raw
+    .toUpperCase()
+    .replace(/[IL]/g, "1")
+    .replace(/O/g, "0")
+    .replace(/[^0-9A-HJKMNP-TV-Z]/g, "")
+    .slice(0, SETUP_CODE_LENGTH);
 
 // Key material lives in the data dir, created on first use, readable by the
 // daemon's user only.

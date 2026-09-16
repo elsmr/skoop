@@ -64,7 +64,7 @@ export type ApiDeps = {
   log: (f: Failure) => void;
   // Fires after a hook advanced a job; the daemon echoes the new events.
   afterHook?: () => void;
-  auth: Pick<OAuthDeps, "key" | "cliSecret">;
+  auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
 };
 
 const bad = (message: string) => fail("api", message);

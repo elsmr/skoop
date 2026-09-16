@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import { chmodSync } from "node:fs";
+import { unlink } from "node:fs/promises";
 import {
   AccessTokenVerifier,
   type AccessTokenPayload,
@@ -47,6 +49,13 @@ import {
   type AuthScope,
   scopesOf,
   secret,
+  PASSWORD_MIN,
+  SETUP_CODE_LENGTH,
+  USER_NAME,
+  USER_NAME_MAX,
+  formatSetupCode,
+  normalizeSetupCode,
+  setupCode,
   setRefresh,
   type User,
   verifyPassword,
@@ -60,6 +69,8 @@ export type OAuthDeps = {
   key: string;
   // client_secret of the skoop-cli client; see core cliSecret().
   cliSecret: string;
+  // Where the current setup code is mirrored for `skoop claim`; see core paths.setupCode.
+  setupFile?: string;
   log: (f: Failure) => void;
 };
 
@@ -295,23 +306,60 @@ const sameOrigin = (req: Request, origin: string) => {
 };
 
 const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
+const Code = v.object({ token: v.string() });
 const Claim = v.object({
-  token: v.string(),
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(64), v.regex(/^[\w.-]+$/)),
-  password: v.pipe(v.string(), v.minLength(8)),
+  ...Code.entries,
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME)),
+  password: v.pipe(v.string(), v.minLength(PASSWORD_MIN)),
 });
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
 
-export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) => {
+export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: OAuthDeps) => {
   const take = unwrap(log);
   const jwt = new JwtService({ key });
   const servers = new Map<string, Server>();
   const trust = config.daemon.trust_proxy;
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
-  // Issued once per empty database; claiming consumes it.
-  const state = { setup: take(countUsers(db)) === 0 ? secret(16) : undefined };
+  // Issued once per empty database; claiming consumes it. Five misses rotate
+  // it, which caps guessing at 5 per code and keeps 8 symbols enough.
+  const state = { setup: take(countUsers(db)) === 0 ? setupCode() : undefined, misses: 0 };
+  const CLAIM_MISSES = 5;
+  // The file lets `skoop claim` show the code without reading this log. The
+  // CLI may also create the owner straight in the database, so the database,
+  // not `state.setup`, says whether the install is still claimable.
+  const unclaimed = () => take(countUsers(db)) === 0;
+  const setSetup = (code: string | undefined) => {
+    state.setup = code;
+    if (!setupFile) return;
+    const write = code
+      ? Bun.write(setupFile, `${code}\n`, { createPath: true }).then(() => chmodSync(setupFile, 0o600))
+      : unlink(setupFile).catch(() => {});
+    write.catch((e: unknown) => log(fail("oauth", `setup code file: ${String(e)}`)));
+  };
+  setSetup(state.setup);
+  // The 403 for a code that does not match, counting the miss; undefined when it does.
+  const wrongCode = (raw: string): Response | undefined => {
+    if (!unclaimed()) return json(409, { error: "already claimed" });
+    const expected = state.setup;
+    const given = normalizeSetupCode(raw);
+    if (expected && given.length === SETUP_CODE_LENGTH && timingSafeEqual(Buffer.from(given), Buffer.from(expected)))
+      return undefined;
+    if (expected && ++state.misses >= CLAIM_MISSES) {
+      const next = setupCode();
+      setSetup(next);
+      state.misses = 0;
+      log(
+        fail(
+          "oauth",
+          `setup code rotated after ${CLAIM_MISSES} wrong attempts; the new one is ${formatSetupCode(next)}`,
+        ),
+      );
+      return json(403, { error: "setup code does not match; too many attempts, a new code is in the daemon's log" });
+    }
+    return json(403, { error: "setup code does not match" });
+  };
 
   // One server per origin: the issuer is the origin, so tokens minted on
   // localhost do not verify on the LAN name and vice versa.
@@ -325,6 +373,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) =
       issuer,
       useOpaqueAuthorizationCodes: true,
       useOpaqueRefreshTokens: true,
+      // Browsers withhold crypto.subtle on plain-HTTP LAN origins, so the SPA
+      // cannot hash its verifier there; the transport is already in clear.
+      requiresS256: oidc,
       logger: { log: (...a: unknown[]) => log(fail("oauth", a.map(String).join(" "))) },
       ...(oidc && {
         oidc: {
@@ -462,7 +513,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) =
       GET: (req: Request) => {
         const user = sessionUser(req);
         return json(200, {
-          claimable: state.setup !== undefined,
+          claimable: unclaimed(),
           user: user ? { name: user.name, role: user.role } : null,
           secure: secureContext(originOf(req, trust)),
         });
@@ -487,23 +538,25 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) =
         return json(200, { ok: true }, { "Set-Cookie": cookieHeader("", originOf(req, trust), 0) });
       },
     },
-    // First user. The token is printed by the daemon at start while the
+    // First user. The code is printed by the daemon at start while the
     // database has no users; it is single use and dies with the process.
+    // /check lets the page verify the code before asking for an account.
+    "/oauth/claim/check": {
+      POST: async (req: Request) => {
+        if (!sameOrigin(req, originOf(req, trust))) return json(403, { error: "cross-origin claim refused" });
+        const body = v.safeParse(Code, await req.json().catch(() => undefined));
+        if (!body.success) return json(400, { error: "token expected" });
+        return wrongCode(body.output.token) ?? new Response(null, { status: 204 });
+      },
+    },
     "/oauth/claim": {
       POST: async (req: Request) => {
         const origin = originOf(req, trust);
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(Claim, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
-        const expected = state.setup;
-        const given = body.output.token.trim();
-        if (
-          !expected ||
-          given.length !== expected.length ||
-          !timingSafeEqual(Buffer.from(given), Buffer.from(expected))
-        )
-          return json(403, { error: "setup token does not match" });
-        if (take(countUsers(db)) !== 0) return json(409, { error: "already claimed" });
+        const wrong = wrongCode(body.output.token);
+        if (wrong) return wrong;
         const user = take(
           createUser(db, {
             name: body.output.name,
@@ -511,7 +564,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, log }: OAuthDeps) =
             passwordHash: await hashPassword(body.output.password),
           }),
         );
-        state.setup = undefined;
+        setSetup(undefined);
         return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },

@@ -1,4 +1,9 @@
-const enabled = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+// FORCE_COLOR wins either way (docker logs, CI); otherwise a terminal that has not opted out.
+export const color =
+  process.env.FORCE_COLOR !== undefined
+    ? process.env.FORCE_COLOR !== "0"
+    : Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+const enabled = color;
 
 const wrap =
   (open: number, close = 39) =>

@@ -1,0 +1,114 @@
+import { unlink } from "node:fs/promises";
+import { hostname } from "node:os";
+import * as p from "@clack/prompts";
+import {
+  attemptAsync,
+  countUsers,
+  createUser,
+  errAsync,
+  fail,
+  formatSetupCode,
+  hashPassword,
+  listUsers,
+  okAsync,
+  PASSWORD_MIN,
+  paths,
+  type RA,
+  USER_NAME,
+  USER_NAME_MAX,
+} from "@skoop/core";
+import { type Command, type Ctx, EXIT } from "./main";
+import { isTty, password, text } from "./prompt";
+import { c, mark } from "./style";
+
+// The address a browser on the LAN reaches: the listen host, or this
+// machine's name when the daemon binds everywhere.
+const origin = (listen: string) => {
+  const i = listen.lastIndexOf(":");
+  const host = listen.slice(0, i);
+  const reachable = host === "" || host === "0.0.0.0" || host === "[::]" ? hostname() : host;
+  return `http://${reachable}:${listen.slice(i + 1)}`;
+};
+export const claimUrl = (listen: string, code: string) => `${origin(listen)}/claim?token=${code}`;
+
+// The code the daemon mirrored to disk; undefined when it is not running or
+// the install already has an owner.
+const setupCode = (): RA<string | undefined> =>
+  attemptAsync("claim", Bun.file(paths.setupCode).text())
+    .map((s) => s.trim() || undefined)
+    .orElse(() => okAsync(undefined));
+
+// For status output: one line on how to claim an install nobody owns yet.
+export const claimHint = (ctx: Ctx): RA<string | undefined> =>
+  countUsers(ctx.db).unwrapOr(1) > 0
+    ? okAsync(undefined)
+    : setupCode().map((code) =>
+        [
+          `${mark.warn} no owner yet — run ${c.bold("skoop claim")}`,
+          code && `or open ${claimUrl(ctx.config.daemon.listen, code)} (code ${c.bold(formatSetupCode(code))})`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+
+const validName = (v: string) =>
+  v.length === 0
+    ? "a name is needed"
+    : v.length > USER_NAME_MAX
+      ? `${USER_NAME_MAX} characters at most`
+      : USER_NAME.test(v)
+        ? undefined
+        : "letters, digits, . _ - only";
+const validPassword = (v: string) => (v.length < PASSWORD_MIN ? `${PASSWORD_MIN} characters or more` : undefined);
+
+const create = (ctx: Ctx, name: string, plain: string): RA<number> =>
+  attemptAsync("claim", hashPassword(plain))
+    .andThen((passwordHash) => createUser(ctx.db, { name, role: "owner", passwordHash }))
+    .andThen((user) =>
+      // Best effort: the daemon, if running, also drops it on its next claim check.
+      attemptAsync(
+        "claim",
+        unlink(paths.setupCode).catch(() => {}),
+      ).map(() => user),
+    )
+    .map((user) => {
+      p.outro(`${mark.ok} ${user.name} owns this Skoop — sign in at ${origin(ctx.config.daemon.listen)}`);
+      return EXIT.ok;
+    });
+
+export const claim: Command = {
+  name: "claim",
+  summary: "take ownership of a fresh install: create the owner account, or show the setup code",
+  args: "[name]",
+  description:
+    "A new install has no accounts. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. In Docker: docker exec -it <container> skoop claim.",
+  examples: ["skoop claim", "skoop claim elias", "docker exec -it skoop skoop claim"],
+  run: (ctx) =>
+    listUsers(ctx.db).asyncAndThen((users) => {
+      const owner = users.find((u) => u.role === "owner") ?? users[0];
+      if (owner) return errAsync(fail("claim", `already claimed: ${owner.name} is the owner`));
+      return setupCode().andThen((code) => {
+        p.intro("skoop claim");
+        p.log.message(
+          code
+            ? `From a browser: open ${c.bold(claimUrl(ctx.config.daemon.listen, code))} and enter ${c.bold(formatSetupCode(code))}`
+            : c.dim("daemon not running; start it to claim from a browser"),
+        );
+        if (!isTty()) {
+          p.outro("run in a terminal to create the owner account here");
+          return okAsync(EXIT.ok);
+        }
+        const given = ctx.positionals[0];
+        const name = given
+          ? okAsync(given)
+          : text("Owner name", { initialValue: process.env.USER ?? "", validate: validName });
+        return name
+          .andThen((n) =>
+            password(`Password (${PASSWORD_MIN}+ characters)`, validPassword).andThen((pw) =>
+              password("Once more", (v) => (v === pw ? undefined : "does not match")).map(() => [n, pw] as const),
+            ),
+          )
+          .andThen(([n, pw]) => (validName(n) ? errAsync(fail("claim", `name: ${validName(n)}`)) : create(ctx, n, pw)));
+      });
+    }),
+};

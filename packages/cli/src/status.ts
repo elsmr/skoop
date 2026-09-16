@@ -19,6 +19,7 @@ import {
   type RA,
   subtitleProviders,
 } from "@skoop/core";
+import { claimHint } from "./claim";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { describeHealth, health } from "./service";
 import { c, imdb, mark, section } from "./style";
@@ -128,7 +129,8 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
   return lift(listJobs(ctx.db, states ? [...states] : undefined))
     .andThen((jobs) => rows(ctx, jobs))
     .andThen((rs) => health(ctx).map((h) => ({ rs, h })))
-    .map(({ rs, h }) => {
+    .andThen((x) => claimHint(ctx).map((claim) => ({ ...x, claim })))
+    .map(({ rs, h, claim }) => {
       const active = rs.filter((r) => r.job.state === "downloading" || r.job.state === "imported");
       // Newest first: what just happened is the question being asked.
       const finished = rs
@@ -150,6 +152,7 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
         value: { daemon: h ?? null, follows, jobs: rs.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })) },
         text: [
           describeHealth(h, ctx.config.daemon.listen).split("\n")[0] ?? "",
+          ...(claim ? [claim] : []),
           ...(following ? [following] : []),
           "",
           ...table(ctx, "active", active, seedRatio, root, "  nothing in flight"),

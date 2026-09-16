@@ -12,6 +12,7 @@ import {
   type Event,
   eventsSince,
   type Failure,
+  formatSetupCode,
   type HookEvent,
   fromSafe,
   getItem,
@@ -28,6 +29,8 @@ import {
   subtitleProviders,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
+import { claimUrl } from "./claim";
+import { c, color } from "./style";
 import { type Fields, type Logger, logger } from "./log";
 import { type Command, type Ctx, EXIT, flag } from "./main";
 
@@ -89,7 +92,7 @@ export const daemon: Command = {
       ? builtinEngine(builtin, join(paths.dataDir, "dht.json"))
       : okAsync(undefined);
     return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret)]).andThen(
-      ([eng, key, secret]) => start(ctx, log, onFail, eng, { key, cliSecret: secret }),
+      ([eng, key, secret]) => start(ctx, log, onFail, eng, { key, cliSecret: secret, setupFile: paths.setupCode }),
     );
   },
 };
@@ -219,11 +222,27 @@ const start = (
         web: a.web,
       });
       const setup = a.setupToken();
-      if (setup)
-        log.warn("no owner yet: open the web app and claim it with this setup token", {
-          token: setup,
-          url: `http://${srv.hostname === "0.0.0.0" ? "localhost" : srv.hostname}:${srv.port}/claim`,
-        });
+      if (setup) {
+        const url = claimUrl(`${srv.hostname}:${srv.port}`, setup);
+        // Logfmt keeps one line; on a terminal the code gets a block of its own
+        // (not console.error: Bun paints that red on a TTY).
+        if (color)
+          process.stderr.write(
+            [
+              "",
+              `  ${c.yellow("!")} ${c.bold("No owner yet.")} Claim this Skoop:`,
+              `      run   ${c.bold("skoop claim")}`,
+              `      or    open ${url} and enter ${c.bold(formatSetupCode(setup))}`,
+              "",
+              "",
+            ].join("\n"),
+          );
+        else
+          log.warn("no owner yet: run `skoop claim`, or open the url and enter the code", {
+            code: formatSetupCode(setup),
+            url,
+          });
+      }
       return restored.andThen((keys) => {
         if (eng) log.info("engine", { restored: keys.length });
         const unwatch = eng?.watch(onEdge);
