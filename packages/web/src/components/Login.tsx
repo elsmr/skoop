@@ -1,7 +1,8 @@
-import { ArrowLeft, Check, ChevronDown, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useState } from "react";
+import { Popover } from "radix-ui";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -104,6 +105,78 @@ const CodeInput = ({
   );
 };
 
+// Every place the setup code turns up. A popover rather than a tooltip so a
+// tap opens it too; hover is wired by hand because Radix popovers only click.
+const codeSources = [
+  ["Server", <code className="font-mono">skoop claim</code>],
+  ["Docker", <code className="font-mono">docker exec -it skoop skoop claim</code>],
+  [
+    "Logs",
+    <>
+      <code className="font-mono">skoop service logs</code> or <code className="font-mono">docker logs skoop</code>
+    </>,
+  ],
+  [
+    "Link",
+    <>
+      the logged <code className="font-mono">/claim?token=…</code> URL fills the code in
+    </>,
+  ],
+] as const;
+const CLOSE_MS = 150;
+
+const WhereElse = () => {
+  const [open, setOpen] = useState(false);
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Mouse only: on touch the tap would open here and the click would toggle it shut again.
+  const enter = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(closing.current);
+    setOpen(true);
+  };
+  // Grace period so the pointer can cross the gap into the content.
+  const leave = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    closing.current = setTimeout(() => setOpen(false), CLOSE_MS);
+  };
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label="Other ways to get the code"
+          onPointerEnter={enter}
+          onPointerLeave={leave}
+          className="-m-1 inline-flex rounded-full p-1 align-middle text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
+        >
+          <CircleHelp className="size-3.5" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          sideOffset={6}
+          collisionPadding={12}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onPointerEnter={enter}
+          onPointerLeave={leave}
+          className="z-50 origin-(--radix-popover-content-transform-origin) animate-in rounded-md border border-white/10 bg-neutral-900 px-3 py-2 text-xs text-neutral-50 fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+        >
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {codeSources.map(([where, how]) => (
+              <div key={where} className="contents">
+                <dt className="text-neutral-400">{where}</dt>
+                <dd>{how}</dd>
+              </div>
+            ))}
+          </dl>
+          <Popover.Arrow className="size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-neutral-900 fill-neutral-900" />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+};
+
 type Step = "code" | "account";
 const slide = {
   initial: (dir: number) => ({ x: dir * 48, opacity: 0 }),
@@ -129,7 +202,6 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const [dir, setDir] = useState(1);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(false);
   // Rows stagger on first paint only; a step change just slides.
   const [entered, setEntered] = useState(false);
   const row = (i: number) => (entered ? spring : { ...spring, delay: 0.3 + i * 0.07 });
@@ -232,45 +304,9 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         )}
         {verdict === "typing" && error && <span className="text-destructive">{error}</span>}
       </m.div>
-      <m.div variants={rise} transition={row(2)} className="space-y-2 text-center text-xs text-muted-foreground">
-        <p>
-          Get the code with <code className="font-mono">skoop claim</code> on the server.{" "}
-          <button
-            type="button"
-            aria-expanded={more}
-            onClick={() => setMore((v) => !v)}
-            className="inline-flex items-center gap-0.5 text-foreground/80 underline-offset-4 hover:underline"
-          >
-            Where else?
-            <ChevronDown className={cn("size-3 transition-transform", more && "rotate-180")} />
-          </button>
-        </p>
-        <AnimatePresence initial={false}>
-          {more && (
-            <m.dl
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={spring}
-              className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 overflow-hidden text-left"
-            >
-              <dt>Docker</dt>
-              <dd>
-                <code className="font-mono">docker exec -it skoop skoop claim</code>
-              </dd>
-              <dt>Logs</dt>
-              <dd>
-                <code className="font-mono">skoop service logs</code> or{" "}
-                <code className="font-mono">docker logs skoop</code>
-              </dd>
-              <dt>Link</dt>
-              <dd>
-                The logged <code className="font-mono">/claim?token=…</code> URL fills the code in for you.
-              </dd>
-            </m.dl>
-          )}
-        </AnimatePresence>
-      </m.div>
+      <m.p variants={rise} transition={row(2)} className="text-center text-xs text-muted-foreground">
+        Get the code with <code className="font-mono">skoop claim</code> on the server. <WhereElse />
+      </m.p>
     </>
   );
   const accountStep = (
