@@ -250,8 +250,10 @@ rendering. skoop's receiver (`packages/receiver`) draws subtitles the way the we
 — same presets, size, timing offset, HDR variant, PGS — and tells the daemon which codecs the TV
 decodes, so E-AC-3 or TrueHD stays as it is instead of being remuxed to AAC. To use it:
 
-1. Deploy `packages/receiver` to Cloudflare Pages (build `bun run --cwd packages/receiver build`,
-   output `packages/receiver/dist`) — or any HTTPS host.
+1. Deploy `packages/receiver` to Cloudflare Pages — or any HTTPS host. Pages does not recognise
+   Bun's text lockfile, so set `BUN_VERSION=1.4.2` and `SKIP_DEPENDENCY_INSTALL=true`, build with
+   `bun install --frozen-lockfile && bun run --cwd packages/receiver build`, output
+   `packages/receiver/dist`.
 2. In the [Cast Developer Console](https://cast.google.com/publish) ($5 once) add a *Custom
    Receiver* with that URL. Until you publish it, register the serial number of each TV under
    *Cast Receiver Devices*, wait fifteen minutes and reboot the TV.
