@@ -17,6 +17,7 @@ import { type SearchHit, useLive } from "@/api";
 import { logout } from "@/auth";
 import { ActivitySheet } from "@/components/Activity";
 import { FiltersMenu } from "@/components/Filters";
+import { Logo } from "@/components/Logo";
 import { Search } from "@/components/Search";
 import { Preferences } from "@/components/Preferences";
 import { Kbd, ShortcutsDialog, Tip } from "@/components/Shortcuts";
@@ -58,7 +59,6 @@ import {
 } from "@/model";
 import { DOWNLOADS, HOME, libraryPath, parseLibrary, playPath, SETTINGS, tabOf, titlePath } from "@/routes";
 import type { JobRow } from "@skoop/api";
-import logo from "./logo.svg";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.
@@ -292,7 +292,7 @@ export const App = () => {
         <header className="sticky top-0 z-30 border-b bg-background/95 glass">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
             <h1 className="flex items-center gap-2 font-[ui-rounded,ui-sans-serif,system-ui,sans-serif] text-2xl leading-none font-black tracking-[-0.04em] text-primary">
-              <img src={logo} alt="" className="size-8" />
+              <Logo aria-hidden className="size-8" />
               <span className="flex">
                 {[..."Skoop"].map((ch, i) => (
                   <span

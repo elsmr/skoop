@@ -1,12 +1,12 @@
-import { ArrowLeft, Check, CircleHelp, Loader2 } from "lucide-react";
+import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
+import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import logo from "../logo.svg";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -108,18 +108,12 @@ const CodeInput = ({
 // Every place the setup code turns up. A popover rather than a tooltip so a
 // tap opens it too; hover is wired by hand because Radix popovers only click.
 const codeSources = [
-  ["Server", <code className="font-mono">skoop claim</code>],
-  ["Docker", <code className="font-mono">docker exec -it skoop skoop claim</code>],
+  ["Server", <code>skoop claim</code>],
+  ["Docker", <code>docker exec -it skoop skoop claim</code>],
   [
     "Logs",
     <>
-      <code className="font-mono">skoop service logs</code> or <code className="font-mono">docker logs skoop</code>
-    </>,
-  ],
-  [
-    "Link",
-    <>
-      the logged <code className="font-mono">/claim?token=…</code> URL fills the code in
+      <code>skoop service logs</code> or <code>docker logs skoop</code>
     </>,
   ],
 ] as const;
@@ -144,12 +138,11 @@ const WhereElse = () => {
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Other ways to get the code"
           onPointerEnter={enter}
           onPointerLeave={leave}
-          className="-m-1 inline-flex rounded-full p-1 align-middle text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
+          className="inline-flex items-center gap-1.5 rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
         >
-          <CircleHelp className="size-3.5" />
+          <CircleHelp className="size-4" /> Where do I find this code?
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -158,10 +151,15 @@ const WhereElse = () => {
           sideOffset={6}
           collisionPadding={12}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          // Closing after a hover would otherwise yank focus from the code input to the trigger.
+          onCloseAutoFocus={(e) => e.preventDefault()}
           onPointerEnter={enter}
           onPointerLeave={leave}
           className="z-50 origin-(--radix-popover-content-transform-origin) animate-in rounded-md border border-white/10 bg-neutral-900 px-3 py-2 text-xs text-neutral-50 fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
+          <p className="mb-2 max-w-64 text-neutral-400">
+            Two ways to get it: run <code>skoop claim</code> on the server, or read it from the logs.
+          </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             {codeSources.map(([where, how]) => (
               <div key={where} className="contents">
@@ -302,11 +300,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
             <Check className="size-4" /> That’s the one
           </span>
         )}
-        {verdict === "typing" && error && <span className="text-destructive">{error}</span>}
+        {verdict === "typing" && (error ? <span className="text-destructive">{error}</span> : <WhereElse />)}
       </m.div>
-      <m.p variants={rise} transition={row(2)} className="text-center text-xs text-muted-foreground">
-        Get the code with <code className="font-mono">skoop claim</code> on the server. <WhereElse />
-      </m.p>
     </>
   );
   const accountStep = (
@@ -342,13 +337,6 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
           {claim ? "Create owner account" : "Sign in"}
         </Button>
       </m.div>
-      {claim && (
-        <m.div variants={rise} transition={row(3)}>
-          <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={back}>
-            <ArrowLeft className="size-4" /> Use a different code
-          </Button>
-        </m.div>
-      )}
     </>
   );
 
@@ -364,9 +352,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         className="w-full max-w-md space-y-7 rounded-3xl border bg-background/85 px-8 pt-10 pb-8 shadow-xl glass"
       >
         <div className="flex flex-col items-center gap-5 text-center">
-          <m.img
-            src={logo}
-            alt=""
+          <Logo
+            aria-hidden
             initial={{ opacity: 0, scale: 0.6, rotate: -20 }}
             animate={{ opacity: 1, scale: 1, rotate: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}

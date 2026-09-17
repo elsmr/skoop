@@ -128,6 +128,9 @@
   ::selection {
     background: oklch(0.52 0.2 22 / 35%);
   }
+  code {
+    @apply rounded-[0.35em] bg-current/10 px-[0.4em] py-[0.15em] font-mono text-[85%];
+  }
 }
 
 /* Login backdrop: two crimson glows drifting slowly behind a glass card. */
