@@ -25,7 +25,16 @@
       "version": "0.1.0",
       "dependencies": {
         "@jmondi/oauth2-server": "^5.0.0",
+        "@skoop/cast": "workspace:*",
         "@skoop/core": "workspace:*",
+        "valibot": "^1.5.0",
+      },
+    },
+    "packages/cast": {
+      "name": "@skoop/cast",
+      "version": "0.1.0",
+      "dependencies": {
+        "neverthrow": "^8.2.0",
         "valibot": "^1.5.0",
       },
     },
@@ -382,6 +391,8 @@
     "@rollup/rollup-linux-x64-gnu": ["@rollup/rollup-linux-x64-gnu@4.63.2", "", { "os": "linux", "cpu": "x64" }, "sha512-bcq2h2pkKmH2po4cZV8VWzO4lL40STyu/nLoFpYMQp9C2tCVNTdcVv86MwSsn3D5s1FBe2Ty1atqvVAUTMimNg=="],
 
     "@skoop/api": ["@skoop/api@workspace:packages/api"],
+
+    "@skoop/cast": ["@skoop/cast@workspace:packages/cast"],
 
     "@skoop/core": ["@skoop/core@workspace:packages/core"],
 

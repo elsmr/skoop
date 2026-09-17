@@ -239,13 +239,13 @@ index (`[enrich.keyframes]`; the player builds one on first play if it is missin
 title as *indexing* on its card and in Downloads until then). Subtitles ride along as HLS
 renditions: text tracks only, styled by the TV, not by skoop.
 
-The **Cast / AirPlay** button in the player uses the browser's own picker: Chromecast from
-Chrome (desktop and Android), AirPlay from Safari and every iOS browser. Firefox has neither.
-The TV fetches the stream itself from the same origin the page uses, so skoop must be reachable
-from it — the HTTPS reverse proxy you already need for OpenID Connect is the usual answer;
-Chromecast additionally requires a certificate it trusts (a public CA, not a home-grown one).
-HEVC and E-AC-3 play only on Chromecast Ultra / Google TV. Image subtitles (PGS, VobSub) are
-not served anywhere.
+**Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network,
+launches Google's default receiver and hands it the same HLS or MP4 URL the page would play, so
+the Cast button works from any browser and no Google script is loaded. The TV fetches the stream
+from the daemon at `daemon.url` (or its LAN address), which is plain HTTP on the LAN unless you
+put it behind a proxy; in Docker `--network host` is what lets it hear mDNS. **AirPlay** uses
+Safari's own picker, since Safari plays HLS natively. HEVC and E-AC-3 play only on Chromecast
+Ultra / Google TV. Image subtitles (PGS, VobSub) are not served anywhere.
 
 ## For scripts and agents
 

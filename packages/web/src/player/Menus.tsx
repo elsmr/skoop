@@ -1,6 +1,6 @@
-import { AudioLines, Captions, Check, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { AudioLines, Captions, Cast, Check, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { MediaFile } from "@/api";
+import type { CastDevice, MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import {
@@ -117,6 +117,53 @@ export const AudioMenu = ({
       {file.audio.map((a, i) => (
         <Choice key={a.index} label={audioLabel(a)} on={i === audioIdx} onSelect={() => onPick(i)} />
       ))}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
+export const CastMenu = ({
+  devices,
+  current,
+  onPick,
+  onStop,
+  className,
+}: {
+  devices: CastDevice[];
+  // The device this file is playing on, if any.
+  current?: string;
+  onPick: (id: string) => void;
+  onStop: () => void;
+  className?: string;
+}) => (
+  <DropdownMenu>
+    <Tip label={current ? "Playing on TV" : "Cast to a TV"}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className={cn(className, current && "text-info")}
+          aria-label="Cast to a TV"
+        >
+          <Cast className="size-5" />
+        </Button>
+      </DropdownMenuTrigger>
+    </Tip>
+    <DropdownMenuContent align="end">
+      <DropdownMenuLabel>Cast to</DropdownMenuLabel>
+      {devices.map((d) => (
+        <Choice
+          key={d.id}
+          label={{ name: d.name, detail: d.model }}
+          on={d.id === current}
+          onSelect={() => d.id !== current && onPick(d.id)}
+        />
+      ))}
+      {current && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={onStop}>Stop casting</DropdownMenuItem>
+        </>
+      )}
     </DropdownMenuContent>
   </DropdownMenu>
 );

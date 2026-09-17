@@ -1,6 +1,5 @@
 import {
   Airplay,
-  Cast,
   Download,
   FastForward,
   Loader2,
@@ -18,7 +17,7 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, type Indexing, type ItemDetail, type MediaFile, mediaUrl, type PlayLink } from "@/api";
+import { api, type CastState, type Indexing, type ItemDetail, type MediaFile, mediaUrl, type PlayLink } from "@/api";
 import type { MediaItem } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
@@ -36,8 +35,9 @@ import { gb, langCode } from "@/model";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
 import { PlayPause, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock } from "@/player/labels";
-import { AudioMenu, SubtitleMenu } from "@/player/Menus";
+import { AudioMenu, CastMenu, SubtitleMenu } from "@/player/Menus";
 import { feed, native } from "@/player/hls";
+import { useCast } from "@/player/useCast";
 import { useRemote } from "@/player/useRemote";
 import { Preview } from "@/player/Preview";
 import { useSubtitles } from "@/player/useSubtitles";
@@ -64,6 +64,8 @@ type Props = {
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
   indexing?: Indexing;
   onIndex?: () => void;
+  // Cast devices the daemon sees and what plays on them.
+  cast?: CastState;
 };
 
 // Skips keep their key across presses so the bubble stays put and the total climbs.
@@ -85,6 +87,7 @@ export const Player = ({
   onClose,
   indexing,
   onIndex,
+  cast: castState,
 }: Props) => {
   // Effects that need the element wait for it via state, not a ref, so they
   // run once it exists rather than once on mount.
@@ -119,6 +122,27 @@ export const Player = ({
   const remote = useRemote(el, source.mode);
   const [time, setTime] = useState(startAt);
   const [paused, setPaused] = useState(true);
+  // Chromecast through the daemon: the TV plays what this page would, and
+  // the controls below drive it instead of the <video>.
+  const cast = useCast({
+    state: castState,
+    imdbId,
+    key: file.key,
+    title: label ? `${title} · ${label}` : title,
+    path: () =>
+      source.mode === "direct"
+        ? mediaUrl.file(imdbId, file.key)
+        : mediaUrl.hls(imdbId, file.key, {
+            viewer: `tv-${viewer.current}`,
+            audio: file.audio[audioIdx]?.index,
+            aac: source.mode === "hls" && source.aac,
+            sub: subs.sub,
+            master: true,
+          }),
+    at: () => video.current?.currentTime ?? time,
+  });
+  const casting = cast.session !== undefined;
+  const onTv = casting || remote.state === "connected";
   // Why nothing is playing: the browser refused to start without a gesture (a
   // fresh load of this URL), or the source failed at runtime. One or the other.
   const [halt, setHalt] = useState<{ kind: "blocked" } | { kind: "failed"; reason: string } | undefined>(undefined);
@@ -161,7 +185,7 @@ export const Player = ({
   // audio track changes, resuming where playback was.
   useEffect(() => {
     const v = el;
-    if (!v || source.mode === "unplayable" || source.mode === "indexing") return;
+    if (!v || casting || source.mode === "unplayable" || source.mode === "indexing") return;
     const at = resumeAt.current;
     const wasPlaying = !v.paused || !attached.current;
     attached.current = true;
@@ -197,15 +221,35 @@ export const Player = ({
       engine.current?.destroy();
       engine.current = undefined;
     };
-  }, [el, source, audioIdx, imdbId, file, fallback]);
+  }, [el, source, audioIdx, imdbId, file, fallback, casting]);
+
+  // While the TV plays, the page mirrors it; when it stops, local playback
+  // picks up from where the TV was.
+  const castTime = useRef(0);
+  useEffect(() => {
+    if (!cast.session) return;
+    castTime.current = cast.time;
+    if (!scrubbing.current) setTime(cast.time);
+    setPaused(!cast.playing);
+    setWaiting(cast.session.state === "buffering" || cast.session.state === "connecting");
+  }, [cast.session?.state, cast.time, cast.playing]);
+  useEffect(() => {
+    if (!casting) return;
+    video.current?.pause();
+    return () => {
+      resumeAt.current = castTime.current;
+      attached.current = false;
+    };
+  }, [casting]);
 
   const seek = useCallback(
     (t: number) => {
       const target = Math.min(Math.max(0, t), duration || t);
       setTime(target);
+      if (casting) return cast.seek(target);
       if (video.current) video.current.currentTime = target;
     },
-    [duration],
+    [duration, casting, cast.seek],
   );
 
   const show = (icon: Flash["icon"], text?: string) => setFlash({ key: Date.now(), icon, text });
@@ -223,6 +267,10 @@ export const Player = ({
     });
   };
   const toggle = () => {
+    if (casting) {
+      show(cast.playing ? "pause" : "play");
+      return cast.playing ? cast.pause() : cast.play();
+    }
     const v = video.current;
     if (!v) return;
     if (v.paused) {
@@ -284,7 +332,8 @@ export const Player = ({
   // the caller writes this to the URL, which browsers rate-limit.
   const tick = Math.floor(time / 10);
   useEffect(() => {
-    if (attached.current) onProgress?.(video.current?.currentTime ?? time);
+    if (casting) onProgress?.(time);
+    else if (attached.current) onProgress?.(video.current?.currentTime ?? time);
   }, [tick, paused]);
 
   // YouTube's keys.
@@ -488,10 +537,7 @@ export const Player = ({
             ref={subs.canvas}
             aria-hidden
             data-hdr={subs.hdr ? "" : undefined}
-            className={cn(
-              "subtitles pointer-events-none absolute inset-0 h-full w-full",
-              remote.state === "connected" && "hidden",
-            )}
+            className={cn("subtitles pointer-events-none absolute inset-0 h-full w-full", onTv && "hidden")}
           />
         )}
         {!unplayable && !preparing && (
@@ -503,15 +549,23 @@ export const Player = ({
               "subtitles pointer-events-none absolute inset-x-[5%] text-center transition-[bottom] duration-300 ease-out",
               idle && !paused ? "bottom-[6%]" : "bottom-24",
               // The TV draws its own.
-              remote.state === "connected" && "hidden",
+              onTv && "hidden",
             )}
           />
         )}
 
-        {(remote.state === "connected" || remote.state === "connecting") && (
+        {(onTv || remote.state === "connecting") && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
             <Tv className="size-10" />
-            <p>{remote.state === "connected" ? "Playing on TV" : "Connecting…"}</p>
+            <p>
+              {cast.session?.state === "connecting"
+                ? `Connecting to ${cast.device?.name ?? "TV"}…`
+                : cast.session?.state === "idle"
+                  ? `Stopped on ${cast.device?.name ?? "TV"}${cast.session.reason ? ` (${cast.session.reason})` : ""}`
+                  : onTv
+                    ? `Playing on ${cast.device?.name ?? "TV"}`
+                    : "Connecting…"}
+            </p>
           </div>
         )}
 
@@ -609,21 +663,30 @@ export const Player = ({
                     }}
                   />
                 )}
-                {file.subtitles.length > 0 && remote.state !== "connected" && (
+                {file.subtitles.length > 0 && !onTv && (
                   <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={controls} />
                 )}
                 {remote.state !== "none" && (
-                  <Tip label={remote.state === "connected" ? "Playing on TV" : remote.airplay ? "AirPlay" : "Cast"}>
+                  <Tip label={remote.state === "connected" ? "Playing on TV" : "AirPlay"}>
                     <Button
                       size="icon-sm"
                       variant="ghost"
                       className={cn(controls, remote.state === "connected" && "text-info")}
                       onClick={remote.prompt}
-                      aria-label={remote.airplay ? "AirPlay" : "Cast to a TV"}
+                      aria-label="AirPlay"
                     >
-                      {remote.airplay ? <Airplay className="size-5" /> : <Cast className="size-5" />}
+                      <Airplay className="size-5" />
                     </Button>
                   </Tip>
+                )}
+                {(cast.devices.length > 0 || casting) && (source.mode === "direct" || source.mode === "hls") && (
+                  <CastMenu
+                    devices={cast.devices}
+                    current={cast.session?.device}
+                    onPick={cast.start}
+                    onStop={cast.stop}
+                    className={controls}
+                  />
                 )}
                 <Tip label="Download file">
                   <Button
@@ -706,6 +769,7 @@ export const PlayerPage = ({
   onProgress,
   onClose,
   indexing,
+  cast,
 }: {
   imdbId: string;
   fileKey: string;
@@ -718,6 +782,7 @@ export const PlayerPage = ({
   onClose: () => void;
   // The daemon's indexing rows, for the preparing screen's progress.
   indexing: Indexing[];
+  cast?: CastState;
 }) => {
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
@@ -779,6 +844,7 @@ export const PlayerPage = ({
       onClose={onClose}
       indexing={indexing.find((x) => x.imdbId === imdbId && x.name === file.name)}
       onIndex={onIndex}
+      cast={cast}
     />
   );
 };

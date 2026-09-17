@@ -258,6 +258,7 @@ export const App = () => {
             onPrefs={setPrefs}
             start={Number(new URLSearchParams(search).get("t")) || undefined}
             indexing={live.snapshot?.indexing ?? []}
+            cast={live.cast}
             onProgress={(t) =>
               navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
             }

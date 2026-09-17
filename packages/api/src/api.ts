@@ -39,6 +39,7 @@ import {
   parseScope,
   type Pipeline,
   planWants,
+  publicUrl,
   type R,
   type RA,
   ResultAsync,
@@ -50,6 +51,7 @@ import {
 import * as v from "valibot";
 import { images, ROUTE as IMAGES } from "./images";
 import { type HlsOptions, media } from "./media";
+import { caster } from "./cast";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache, scanner } from "./scan";
 import { channel } from "./sse";
@@ -108,6 +110,20 @@ const HlsName = v.union([
   v.literal("index.m3u8"),
   v.literal("init.mp4"),
   v.pipe(v.string(), v.regex(/^\d+\.m4s$/)),
+]);
+// What the page itself would play, token included, so the daemon repeats no URL logic.
+const CastPath = v.pipe(
+  v.string(),
+  v.regex(/^\/media\/tt\d+\/(movie|S\d{2}E\d{2})\/(hls\/master\.m3u8|file)\?[^#]*\baccess_token=/),
+);
+const CastLoad = v.object({
+  path: CastPath,
+  start: v.optional(v.pipe(v.number(), v.minValue(0))),
+  title: v.optional(v.pipe(v.string(), v.maxLength(200))),
+});
+const CastCommand = v.variant("type", [
+  v.object({ type: v.picklist(["play", "pause", "stop"]) }),
+  v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
 ]);
 const SubName = v.union([v.literal("index.m3u8"), v.pipe(v.string(), v.regex(/^\d+\.vtt$/))]);
 
@@ -503,6 +519,12 @@ export const api = ({
     lift(getFollow(db, id)).andThen((f) => (f ? okAsync(f) : errAsync(missing(`no follow ${id}`))));
 
   const publish = () => void snapshot().match((s) => sse.publish("status", s), log);
+  const cast = caster({
+    base: () => publicUrl(config),
+    publish: (s) => sse.publish("cast", s),
+    watched: () => sse.size() > 0,
+    log,
+  });
   // Rows an on-demand request started, until they settle.
   const running = new Set<number>();
 
@@ -869,6 +891,23 @@ export const api = ({
         ),
       ),
     },
+    // The TV fetches the stream itself, so the caller's media token rides in `path`.
+    "/api/cast": {
+      GET: auth_.guard("media:read", () => {
+        cast.ask();
+        return Response.json(cast.state());
+      }),
+    },
+    "/api/cast/:device/load": {
+      POST: auth_.guard("media:read", (req: BunRequest<"/api/cast/:device/load">) =>
+        respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o))),
+      ),
+    },
+    "/api/cast/:device": {
+      POST: auth_.guard("media:read", (req: BunRequest<"/api/cast/:device">) =>
+        respond(body(req, CastCommand).andThen((c) => cast.command(req.params.device, c))),
+      ),
+    },
     "/events": auth_.guard(
       "library:read",
       (req: Request, server: Bun.Server<unknown>) => {
@@ -889,6 +928,7 @@ export const api = ({
     setupToken: auth_.setupToken,
     close: () => {
       clearInterval(tick);
+      cast.close();
       files.close();
       probes.close();
       sse.close();

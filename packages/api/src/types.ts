@@ -167,5 +167,26 @@ export type OAuthStatus = { claimable: boolean; user: { name: string; role: Role
 // so this is the contract the web client checks against, not a type the server binds to.
 export type Grant = { access_token: string; expires_in: number; refresh_token?: string; scope: string };
 
-// SSE: `status` carries a Snapshot; `library` says the library listing changed.
-export type SseEvent = { event: "status"; data: Snapshot } | { event: "library"; data: LibraryRow[] };
+// A Cast device on the LAN that can show video, and what skoop has playing on it.
+export type CastDevice = { id: string; name: string; model: string };
+// `time` is the TV's position when it last reported (`at`); the page
+// extrapolates from there while `state` is playing.
+export type CastSession = {
+  device: string;
+  state: "connecting" | "idle" | "playing" | "paused" | "buffering";
+  path: string;
+  time: number;
+  at: string;
+  duration?: number;
+  // Why playback stopped, when the TV said (finished, an error, cancelled).
+  reason?: string;
+};
+export type CastState = { devices: CastDevice[]; sessions: CastSession[] };
+export type CastLoad = { path: string; start?: number; title?: string };
+
+// SSE: `status` carries a Snapshot; `library` says the library listing
+// changed; `cast` is the devices and sessions after any change to either.
+export type SseEvent =
+  | { event: "status"; data: Snapshot }
+  | { event: "library"; data: LibraryRow[] }
+  | { event: "cast"; data: CastState };

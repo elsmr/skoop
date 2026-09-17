@@ -3,6 +3,10 @@ import type {
   AddResult,
   ApiError as WireError,
   Candidates,
+  CastDevice,
+  CastLoad,
+  CastSession,
+  CastState,
   Follow,
   FollowRequest,
   Deleted,
@@ -23,6 +27,9 @@ export type {
   AddRequest,
   AddResult,
   Candidates,
+  CastDevice,
+  CastSession,
+  CastState,
   Deleted,
   Indexing,
   ItemDetail,
@@ -93,6 +100,12 @@ export const api = {
   setFollow: (id: number, state: Follow["state"]) =>
     call<Follow>(`/api/follows/${id}`, { method: "PATCH", body: JSON.stringify({ state }) }),
   unfollow: (id: number) => call<{ deleted: boolean }>(`/api/follows/${id}`, { method: "DELETE" }),
+  cast: {
+    state: () => call<CastState>("/api/cast"),
+    load: (device: string, o: CastLoad) => call<CastSession>(`/api/cast/${device}/load`, json(o)),
+    command: (device: string, c: { type: "play" | "pause" | "stop" } | { type: "seek"; seconds: number }) =>
+      call<CastState>(`/api/cast/${device}`, json(c)),
+  },
 };
 
 // Where the daemon serves a library file: raw (Range, for download and
@@ -121,7 +134,13 @@ export const mediaUrl = {
   sheet: (imdbId: string, key: string, n: number) => `/media/${imdbId}/${key}/trickplay/${n}`,
 };
 
-export type Live = { snapshot?: Snapshot; library?: LibraryRow[]; connected: boolean; error?: ApiError };
+export type Live = {
+  snapshot?: Snapshot;
+  library?: LibraryRow[];
+  cast?: CastState;
+  connected: boolean;
+  error?: ApiError;
+};
 
 // One EventSource for the whole app. The daemon pushes a full snapshot on
 // every change (and every few seconds while downloading) and the library
@@ -138,6 +157,7 @@ export const useLive = (): Live => {
         .status()
         .then((r) => setLive((l) => (r.ok ? { ...l, snapshot: r.data, error: undefined } : { ...l, error: r.error })));
       void api.library().then((r) => setLive((l) => (r.ok ? { ...l, library: r.data } : l)));
+      void api.cast.state().then((r) => setLive((l) => (r.ok ? { ...l, cast: r.data } : l)));
     };
     load();
     // The cookie authenticates the stream. A 401 (the cookie lapsed while
@@ -163,6 +183,9 @@ export const useLive = (): Live => {
       );
       next.addEventListener("library", (e: MessageEvent<string>) =>
         setLive((l) => ({ ...l, library: JSON.parse(e.data) as LibraryRow[] })),
+      );
+      next.addEventListener("cast", (e: MessageEvent<string>) =>
+        setLive((l) => ({ ...l, cast: JSON.parse(e.data) as CastState })),
       );
       // Only a lasting outage is worth an icon.
       next.addEventListener("error", () => {

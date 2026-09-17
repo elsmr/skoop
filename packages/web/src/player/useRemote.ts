@@ -2,20 +2,22 @@ import { useEffect, useState } from "react";
 import type { Source } from "@/player/codecs";
 
 export type Remote = {
-  // "none": nothing to cast to, or the source cannot be handed over (MSE).
+  // "none": not WebKit, nothing to send to, or a source that cannot be handed over.
   state: "none" | "available" | "connecting" | "connected";
-  // WebKit's picker is AirPlay; everyone else's is Google Cast.
-  airplay: boolean;
   prompt: () => void;
 };
 
-// The Remote Playback API over the one <video>. Availability is only
-// watchable once the element has a real URL, hence the re-run per source.
+// AirPlay through the Remote Playback API, WebKit only: Safari plays HLS
+// natively, so the <video> holds a URL the TV can take over, and keeps
+// proxying play, pause and seek. Chromecast goes through the daemon instead
+// (useCast); Chrome's own picker would only ever offer direct-play MP4s.
+// Availability is only watchable once the element has a real URL, hence the
+// re-run per source.
 export const useRemote = (el: HTMLVideoElement | null, mode: Source["mode"]): Remote => {
   const [state, setState] = useState<Remote["state"]>("none");
   useEffect(() => {
     const r = el?.remote;
-    if (!r || mode === "unplayable" || mode === "indexing") return;
+    if (!r || !("webkitShowPlaybackTargetPicker" in el) || mode === "unplayable" || mode === "indexing") return;
     const sync = () => setState(r.state === "disconnected" ? "available" : r.state);
     const onAvailable = (available: boolean) => {
       if (r.state === "disconnected") setState(available ? "available" : "none");
@@ -37,9 +39,5 @@ export const useRemote = (el: HTMLVideoElement | null, mode: Source["mode"]): Re
       setState("none");
     };
   }, [el, mode]);
-  return {
-    state,
-    airplay: el !== null && "webkitShowPlaybackTargetPicker" in el,
-    prompt: () => void el?.remote.prompt().catch(() => undefined),
-  };
+  return { state, prompt: () => void el?.remote.prompt().catch(() => undefined) };
 };

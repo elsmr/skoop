@@ -29,6 +29,10 @@ export type {
   MediaSummary,
   EpisodeStats,
   Resolution,
+  CastDevice,
+  CastSession,
+  CastState,
+  CastLoad,
 } from "./types";
 export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;
