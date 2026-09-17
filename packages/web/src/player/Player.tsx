@@ -140,9 +140,30 @@ export const Player = ({
             master: true,
           }),
     at: () => video.current?.currentTime ?? time,
+    subtitles: () => ({
+      subtitle: subs.sub ?? null,
+      offset: subs.offset,
+      style: prefs.subtitles ?? {},
+      styleHdr: prefs.subtitlesHdr ?? {},
+    }),
   });
   const casting = cast.session !== undefined;
   const onTv = casting || remote.state === "connected";
+  // The subtitle menu keeps working while the TV plays: what changes here is
+  // sent along, but not on the render that started the cast (the load had it).
+  const wasCasting = useRef(false);
+  useEffect(() => {
+    if (wasCasting.current) cast.subtitles({ subtitle: subs.sub ?? null });
+  }, [subs.sub]);
+  useEffect(() => {
+    if (wasCasting.current) cast.subtitles({ offset: subs.offset });
+  }, [subs.offset]);
+  useEffect(() => {
+    if (wasCasting.current) cast.subtitles({ style: prefs.subtitles ?? {}, styleHdr: prefs.subtitlesHdr ?? {} });
+  }, [prefs.subtitles, prefs.subtitlesHdr]);
+  useEffect(() => {
+    wasCasting.current = casting;
+  }, [casting]);
   // Why nothing is playing: the browser refused to start without a gesture (a
   // fresh load of this URL), or the source failed at runtime. One or the other.
   const [halt, setHalt] = useState<{ kind: "blocked" } | { kind: "failed"; reason: string } | undefined>(undefined);
@@ -663,7 +684,7 @@ export const Player = ({
                     }}
                   />
                 )}
-                {file.subtitles.length > 0 && !onTv && (
+                {file.subtitles.length > 0 && remote.state !== "connected" && (
                   <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={controls} />
                 )}
                 {remote.state !== "none" && (

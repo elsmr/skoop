@@ -121,6 +121,7 @@ const CastSubtitles = {
   subtitle: v.optional(v.nullable(SubId)),
   offset: v.optional(v.pipe(v.number(), v.minValue(-600), v.maxValue(600))),
   style: v.optional(v.record(v.string(), v.unknown())),
+  styleHdr: v.optional(v.record(v.string(), v.unknown())),
 };
 const CastLoad = v.object({
   path: CastPath,

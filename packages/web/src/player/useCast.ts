@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type CastDevice, type CastSession, type CastState } from "@/api";
+import { api, type CastDevice, type CastSession, type CastState, type CastSubtitles } from "@/api";
 
 export type Cast = {
   devices: CastDevice[];
@@ -15,6 +15,7 @@ export type Cast = {
   pause: () => void;
   seek: (seconds: number) => void;
   stop: () => void;
+  subtitles: (o: CastSubtitles) => void;
 };
 
 const position = (s: CastSession, now: number) =>
@@ -31,6 +32,8 @@ export const useCast = (o: {
   path: () => string;
   // Where playback is when casting starts.
   at: () => number;
+  // The track, offset and style in effect, sent along with the load.
+  subtitles: () => CastSubtitles;
 }): Cast => {
   const devices = o.state?.devices ?? [];
   const sessions = o.state?.sessions ?? [];
@@ -71,10 +74,12 @@ export const useCast = (o: {
     start: (deviceId) => {
       setChosen(deviceId);
       run(
-        api.cast.load(deviceId, { path: o.path(), start: Math.floor(o.at()), title: o.title }).then((r) => {
-          if (!r.ok) setChosen(undefined);
-          return r;
-        }),
+        api.cast
+          .load(deviceId, { path: o.path(), start: Math.floor(o.at()), title: o.title, ...o.subtitles() })
+          .then((r) => {
+            if (!r.ok) setChosen(undefined);
+            return r;
+          }),
       );
     },
     play: () => command({ type: "play" }),
@@ -84,5 +89,6 @@ export const useCast = (o: {
       command({ type: "seek", seconds });
     },
     stop: () => command({ type: "stop" }),
+    subtitles: (s) => command({ type: "subtitles", ...s }),
   };
 };

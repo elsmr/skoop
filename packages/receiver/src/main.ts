@@ -17,7 +17,14 @@ const NS = "urn:x-cast:skoop";
 
 // What the daemon puts in LOAD.customData and in `subtitles` messages.
 type Track = { url: string; codec?: string; embedded: boolean };
-type Subtitles = { track?: Track | null; offset?: number; style?: Partial<SubtitleStyle>; hdr?: boolean };
+type Subtitles = {
+  track?: Track | null;
+  offset?: number;
+  // The viewer's SDR and HDR preferences, over the matching defaults.
+  style?: Partial<SubtitleStyle>;
+  styleHdr?: Partial<SubtitleStyle>;
+  hdr?: boolean;
+};
 
 const context = cast.framework.CastReceiverContext.getInstance();
 const player = context.getPlayerManager();
@@ -63,13 +70,14 @@ const state: {
   windows: Set<number>;
   offset: number;
   style: Partial<SubtitleStyle>;
+  styleHdr: Partial<SubtitleStyle>;
   hdr: boolean;
   shown: string;
-} = { cues: [], windows: new Set(), offset: 0, style: {}, hdr: false, shown: "" };
+} = { cues: [], windows: new Set(), offset: 0, style: {}, styleHdr: {}, hdr: false, shown: "" };
 
 const restyle = () => {
   const hdr = state.hdr && hdrScreen.matches;
-  applySubtitles({ ...(hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES), ...state.style });
+  applySubtitles(hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style });
   for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
 };
 
@@ -130,6 +138,7 @@ const subtitles = (s: Subtitles) => {
   }
   if (s.offset !== undefined) state.offset = s.offset;
   if (s.style !== undefined) state.style = subtitleStyle(s.style);
+  if (s.styleHdr !== undefined) state.styleHdr = subtitleStyle(s.styleHdr);
   if (s.hdr !== undefined) state.hdr = s.hdr;
   restyle();
   tick();
@@ -153,6 +162,7 @@ const asSubtitles = (raw: unknown): Subtitles | undefined => {
     track,
     offset: typeof r.offset === "number" && Number.isFinite(r.offset) ? r.offset : undefined,
     style: r.style !== undefined ? subtitleStyle(r.style) : undefined,
+    styleHdr: r.styleHdr !== undefined ? subtitleStyle(r.styleHdr) : undefined,
     hdr: typeof r.hdr === "boolean" ? r.hdr : undefined,
   };
 };

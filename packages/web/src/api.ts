@@ -7,6 +7,7 @@ import type {
   CastLoad,
   CastSession,
   CastState,
+  CastSubtitles,
   Follow,
   FollowRequest,
   Deleted,
@@ -30,6 +31,7 @@ export type {
   CastDevice,
   CastSession,
   CastState,
+  CastSubtitles,
   Deleted,
   Indexing,
   ItemDetail,
@@ -103,8 +105,13 @@ export const api = {
   cast: {
     state: () => call<CastState>("/api/cast"),
     load: (device: string, o: CastLoad) => call<CastSession>(`/api/cast/${device}/load`, json(o)),
-    command: (device: string, c: { type: "play" | "pause" | "stop" } | { type: "seek"; seconds: number }) =>
-      call<CastState>(`/api/cast/${device}`, json(c)),
+    command: (
+      device: string,
+      c:
+        | { type: "play" | "pause" | "stop" }
+        | { type: "seek"; seconds: number }
+        | ({ type: "subtitles" } & CastSubtitles),
+    ) => call<CastState>(`/api/cast/${device}`, json(c)),
   },
 };
 

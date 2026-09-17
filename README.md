@@ -239,13 +239,25 @@ index (`[enrich.keyframes]`; the player builds one on first play if it is missin
 title as *indexing* on its card and in Downloads until then). Subtitles ride along as HLS
 renditions: text tracks only, styled by the TV, not by skoop.
 
-**Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network,
-launches Google's default receiver and hands it the same HLS or MP4 URL the page would play, so
-the Cast button works from any browser and no Google script is loaded. The TV fetches the stream
-from the daemon at `daemon.url` (or its LAN address), which is plain HTTP on the LAN unless you
-put it behind a proxy; in Docker `--network host` is what lets it hear mDNS. **AirPlay** uses
-Safari's own picker, since Safari plays HLS natively. HEVC and E-AC-3 play only on Chromecast
-Ultra / Google TV. Image subtitles (PGS, VobSub) are not served anywhere.
+**Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
+and hands the TV the same HLS or MP4 URL the page would play, so the Cast button works from any
+browser and no Google script is loaded. The TV fetches the stream from the daemon at `daemon.url`
+(or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
+hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
+
+Out of the box the TV runs Google's default receiver: it plays, with the TV's own subtitle
+rendering. skoop's receiver (`packages/receiver`) draws subtitles the way the web player does
+— same presets, size, timing offset, HDR variant, PGS — and tells the daemon which codecs the TV
+decodes, so E-AC-3 or TrueHD stays as it is instead of being remuxed to AAC. To use it:
+
+1. Deploy `packages/receiver` to Cloudflare Pages (build `bun run --cwd packages/receiver build`,
+   output `packages/receiver/dist`) — or any HTTPS host.
+2. In the [Cast Developer Console](https://cast.google.com/publish) ($5 once) add a *Custom
+   Receiver* with that URL. Until you publish it, register the serial number of each TV under
+   *Cast Receiver Devices*, wait fifteen minutes and reboot the TV.
+3. Put the application id in `config.toml`: `[cast] app_id = "XXXXXXXX"`.
+
+Without the receiver's report the daemon keeps the browser's choice of audio track and remux.
 
 ## For scripts and agents
 

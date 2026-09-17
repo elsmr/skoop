@@ -219,6 +219,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
                 track: trackOf(fitted, f, o.subtitle),
                 offset: o.offset ?? 0,
                 style: o.style ?? {},
+                styleHdr: o.styleHdr ?? {},
                 hdr: f.video?.hdr !== undefined,
               },
             });
@@ -241,6 +242,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
           ...(o.subtitle !== undefined ? { track: trackOf(t, f, o.subtitle) } : {}),
           ...(o.offset !== undefined ? { offset: o.offset } : {}),
           ...(o.style !== undefined ? { style: o.style } : {}),
+          ...(o.styleHdr !== undefined ? { styleHdr: o.styleHdr } : {}),
         });
         if (o.subtitle !== undefined) update(id, { subtitle: o.subtitle ?? undefined });
         return state();

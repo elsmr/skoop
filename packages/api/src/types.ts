@@ -187,7 +187,12 @@ export type CastSession = {
 };
 export type CastState = { devices: CastDevice[]; sessions: CastSession[] };
 // `subtitle` is a track id of the file; style keys are the web's SubtitleStyle.
-export type CastSubtitles = { subtitle?: string | null; offset?: number; style?: Record<string, unknown> };
+export type CastSubtitles = {
+  subtitle?: string | null;
+  offset?: number;
+  style?: Record<string, unknown>;
+  styleHdr?: Record<string, unknown>;
+};
 export type CastLoad = CastSubtitles & { path: string; start?: number; title?: string };
 
 // SSE: `status` carries a Snapshot; `library` says the library listing
