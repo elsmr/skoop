@@ -72,7 +72,8 @@ const forJob = (ctx: Ctx, id: number): R<Enrichment[]> =>
     job ? listEnrichments(ctx.db, { jobId: job.id }) : err(fail("enrich", `no job ${id}`)),
   );
 
-const row = (e: Enrichment) =>
+type Shown = Pick<Enrichment, "enricher" | "path" | "state" | "lastError">;
+const row = (e: Shown) =>
   `${e.state === "done" ? mark.ok : e.state === "failed" ? mark.fail : e.state === "skipped" ? mark.same : mark.ask} ${e.enricher.padEnd(10)} ${basename(e.path)}${e.lastError ? c.dim(`  ${e.lastError}`) : ""}`;
 
 const count = (rows: Enrichment[], state: Enrichment["state"]) => rows.filter((e) => e.state === state).length;
@@ -140,31 +141,45 @@ export const enrich: Command = {
     const wanted = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
     const [arg] = ctx.positionals;
     const force = ctx.flags.force === true;
+    const dry = ctx.flags["dry-run"] === true;
+    const pending = (rs: Enrichment[]) => rs.filter((r) => r.state === "pending");
+    // A dry run leaves the queue as it found it, so it lists what enqueue
+    // would leave pending rather than enqueueing.
+    const preview = (news: NewEnrichment[]): RA<Shown[]> =>
+      lift(listEnrichments(ctx.db)).map((have) =>
+        news.flatMap((n) => {
+          const h = have.find((x) => x.enricher === n.enricher && x.path === n.path);
+          return !h || h.state === "pending" || force ? [{ ...n, state: "pending" as const, lastError: null }] : [];
+        }),
+      );
+    const queue = (news: NewEnrichment[]): RA<Enrichment[]> => lift(enqueue(ctx.db, news, force)).map(pending);
 
-    const rows: RA<Enrichment[]> = (() => {
-      if (arg === undefined) return lift(listEnrichments(ctx.db, { state: "pending" })).map(wanted);
+    // `add` is what happens to rows that are new or being forced; `have`
+    // to rows already in the queue.
+    const rows = <T>(add: (news: NewEnrichment[]) => RA<T[]>, have: (rs: Enrichment[]) => T[]): RA<T[]> => {
+      if (arg === undefined)
+        return lift(listEnrichments(ctx.db, { state: "pending" }))
+          .map(wanted)
+          .map(have);
       if (/^\d+$/.test(arg))
         return lift(forJob(ctx, Number(arg)))
           .map(wanted)
-          .andThen((rs) =>
-            force ? lift(enqueue(ctx.db, rs, true)) : okAsync(rs.filter((r) => r.state === "pending")),
-          );
+          .andThen((rs) => (force ? add(rs) : okAsync(have(pending(rs)))));
       const dir = resolve(arg);
       if (!inLibrary(ctx, dir)) return errAsync(usage(`${dir} is not inside a library root`));
-      return backfill(ctx, dir, names)
-        .andThen((news) => lift(enqueue(ctx.db, news, force)))
-        .map((rs) => rs.filter((r) => r.state === "pending"));
-    })();
+      return backfill(ctx, dir, names).andThen(add);
+    };
 
-    return rows.andThen((rs) => {
-      if (ctx.flags["dry-run"] === true) {
+    if (dry)
+      return rows(preview, pending).map((rs) => {
         print(ctx.json, rs, () => (rs.length ? rs.map(row).join("\n") : "nothing to enrich"));
-        return okAsync(EXIT.ok);
-      }
-      return pl.enrich(rs, live(ctx)).map((after) => {
-        report(ctx, after);
         return EXIT.ok;
       });
-    });
+    return rows(queue, pending).andThen((rs) =>
+      pl.enrich(rs, live(ctx)).map((after) => {
+        report(ctx, after);
+        return EXIT.ok;
+      }),
+    );
   },
 };

@@ -13,6 +13,9 @@ export const TrickplayInfo = v.object({
   rows: v.number(),
   // The file the sheets were cut from; sheets for a replaced file are ignored.
   size: v.optional(v.number()),
+  // The settings they were cut with; the enricher redoes sheets whose settings changed.
+  width: v.optional(v.number()),
+  quality: v.optional(v.number()),
 });
 export type TrickplayInfo = v.InferOutput<typeof TrickplayInfo>;
 

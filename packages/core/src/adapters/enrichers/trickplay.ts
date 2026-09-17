@@ -37,10 +37,23 @@ export const trickplayEnricher = (
           : fs(Promise.all(names.map((n) => rename(join(tmp, n), out.sheet(Number(n.replace(".jpg", ""))))))),
       )
       .andThen(() => fs(stat(t.path)))
-      .map((s): TrickplayInfo => ({ interval: cfg.interval, cols: cfg.tile, rows: cfg.tile, size: s.size }))
+      .map((s): TrickplayInfo => ({
+        interval: cfg.interval,
+        cols: cfg.tile,
+        rows: cfg.tile,
+        size: s.size,
+        width: cfg.width,
+        quality: cfg.quality,
+      }))
       .andThen((info) => fs(Bun.write(out.info, JSON.stringify(info))).map(() => info))
       .andTee(() => fs(rm(tmp, { recursive: true, force: true })));
   };
+
+  const current = (have: TrickplayInfo) =>
+    have.interval === cfg.interval &&
+    have.cols === cfg.tile &&
+    have.width === cfg.width &&
+    have.quality === cfg.quality;
 
   return {
     name: SCOPE,
@@ -48,7 +61,7 @@ export const trickplayEnricher = (
     apply: (t) => {
       if (ffmpeg === undefined) return okAsync({ status: "skipped", note: "ffmpeg not found" });
       return readTrickplay(t.path).andThen((have) =>
-        have
+        have && current(have)
           ? okAsync({ status: "skipped" as const, note: "already generated" })
           : run(ffmpeg, t).map(() => ({ status: "done" as const, note: `${cfg.width}px/${cfg.interval}s` })),
       );
