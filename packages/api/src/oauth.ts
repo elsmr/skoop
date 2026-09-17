@@ -61,6 +61,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import * as v from "valibot";
+import type { OAuthStatus } from "./types";
 
 export type OAuthDeps = {
   db: Db;
@@ -533,7 +534,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         return json(200, {
           claimable: unclaimed(),
           user: user ? { name: user.name, role: user.role } : null,
-        });
+        } satisfies OAuthStatus);
       },
     },
     "/oauth/login": {

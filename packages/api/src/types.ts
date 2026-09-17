@@ -8,6 +8,7 @@ import type {
   Job,
   LibraryEntry,
   MediaItem,
+  Role,
   Scored,
   Stream,
   Torrent,
@@ -154,6 +155,12 @@ export type LibraryRow = LibraryEntry & {
 };
 
 export type ApiError = { error: { scope: string; message: string } };
+
+// GET /oauth/status: what the login page needs before it renders.
+export type OAuthStatus = { claimable: boolean; user: { name: string; role: Role } | null };
+// POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,
+// so this is the contract the web client checks against, not a type the server binds to.
+export type Grant = { access_token: string; expires_in: number; refresh_token?: string; scope: string };
 
 // SSE: `status` carries a Snapshot; `library` says the library listing changed.
 export type SseEvent = { event: "status"; data: Snapshot } | { event: "library"; data: LibraryRow[] };

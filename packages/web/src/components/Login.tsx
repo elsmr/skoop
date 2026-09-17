@@ -1,3 +1,4 @@
+import type { OAuthStatus } from "@skoop/api";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
@@ -14,8 +15,7 @@ import { cap } from "@/model";
 // from (or starts a fresh authorization). While the install has no owner,
 // the same page claims it: the setup code the daemon printed is checked
 // first, then the owner account is created.
-type Status = { claimable: boolean; user: { name: string; role: string } | null };
-const isStatus = (x: unknown): x is Status =>
+const isStatus = (x: unknown): x is OAuthStatus =>
   typeof x === "object" && x !== null && "claimable" in x && typeof x.claimable === "boolean" && "user" in x;
 
 const post = async (path: string, body: unknown) => {
@@ -190,7 +190,7 @@ const field = "h-11 text-base md:text-base";
 const CHECK_MS = 1000;
 
 export const Login = ({ onDone }: { onDone: () => void }) => {
-  const [status, setStatus] = useState<Status>();
+  const [status, setStatus] = useState<OAuthStatus>();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState(normalizeCode(new URLSearchParams(location.search).get("token") ?? ""));

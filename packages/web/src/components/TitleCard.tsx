@@ -40,11 +40,17 @@ const REVEAL =
 // (model.ts merge). `direct`: the built-in player is preferred, so the card
 // plays; otherwise it opens the title, where the player choice lives.
 export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean; eager?: boolean }) => {
-  // Warm the title page's detail once the pointer settles, not on every pass over the grid.
+  const key = direct ? playKey(t) : undefined;
+  // Warm what the click will need once the pointer settles, not on every pass
+  // over the grid. A direct-play card skips the title page, so the player chunk
+  // has to be fetched from here.
   const hover = useRef<ReturnType<typeof setTimeout>>(undefined);
   const warm = () => {
     clearTimeout(hover.current);
-    hover.current = setTimeout(() => prefetchItem(t.imdbId), 150);
+    hover.current = setTimeout(() => {
+      prefetchItem(t.imdbId);
+      if (key) void import("@/player/Player");
+    }, 150);
   };
   const cool = () => clearTimeout(hover.current);
   const p = progress(t);
@@ -53,7 +59,6 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
   const following = t.follows.find((f) => f.state === "active");
   const waiting = following?.releasableAt && following.releasableAt > today();
   const incoming = !t.onDisk && t.jobs.some(isActive);
-  const key = direct ? playKey(t) : undefined;
   const state = p
     ? p.kind === "download"
       ? `${p.count > 1 ? `${p.count} downloading` : "downloading"}, ${Math.round(p.ratio * 100)}%`

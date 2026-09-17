@@ -1,6 +1,7 @@
 import type {
   AddRequest,
   AddResult,
+  ApiError as WireError,
   Candidates,
   Follow,
   FollowRequest,
@@ -32,7 +33,7 @@ export type {
   SearchHit,
   Snapshot,
 };
-export type ApiError = { scope: string; message: string };
+export type ApiError = WireError["error"];
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {

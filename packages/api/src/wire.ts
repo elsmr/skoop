@@ -16,6 +16,8 @@ export type {
   AddRequest,
   FollowRequest,
   ApiError,
+  OAuthStatus,
+  Grant,
   SubsSummary,
   Indexing,
   PlayLink,

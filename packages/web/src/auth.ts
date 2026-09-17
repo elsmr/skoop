@@ -1,3 +1,5 @@
+import type { Grant } from "@skoop/api";
+
 // The OAuth client side of the app: authorization code + PKCE against the
 // daemon, a short access token in memory, a rotating refresh token in
 // localStorage, and a long media-only token (RFC 8693 exchange) for URLs that
@@ -23,7 +25,6 @@ const SCOPE = [
 export const CALLBACK = "/callback";
 export const LOGIN = "/login";
 
-type Grant = { access_token: string; expires_in: number; refresh_token?: string; scope: string };
 const isGrant = (x: unknown): x is Grant =>
   typeof x === "object" &&
   x !== null &&
