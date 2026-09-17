@@ -29,7 +29,13 @@ const Output = v.object({
         color_transfer: v.optional(v.string()),
         side_data_list: v.optional(v.array(v.object({ side_data_type: v.optional(v.string()) }))),
         channels: v.optional(v.number()),
-        disposition: v.optional(v.object({ default: v.optional(v.number()), forced: v.optional(v.number()) })),
+        disposition: v.optional(
+          v.object({
+            default: v.optional(v.number()),
+            forced: v.optional(v.number()),
+            attached_pic: v.optional(v.number()),
+          }),
+        ),
         tags: v.optional(v.object({ language: v.optional(v.string()), title: v.optional(v.string()) })),
       }),
     ),
@@ -62,8 +68,9 @@ const run = (bin: string, path: string): RA<MediaInfo> =>
     )
     .map((o) => ({
       duration: o.format?.duration,
+      // Cover art in an mp4 is a one-frame mjpeg "video" stream; nothing downstream wants it.
       streams: o.streams.flatMap((s): Stream[] =>
-        isStreamType(s.codec_type) && s.codec_name
+        isStreamType(s.codec_type) && s.codec_name && s.disposition?.attached_pic !== 1
           ? [
               {
                 index: s.index,

@@ -1,4 +1,4 @@
-import { ArrowUp, Clock, Loader2, Play, Rss, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { ArrowUp, Clock, Loader2, Play, Rss, TriangleAlert } from "lucide-react";
 import * as m from "motion/react-m";
 import { memo, useRef } from "react";
 import { Link } from "wouter";
@@ -38,7 +38,7 @@ const REVEAL =
 
 // `t` keeps its identity across snapshots unless something shown here changed
 // (model.ts merge). `direct`: the built-in player is preferred, so the card
-// plays; otherwise it opens the title, where the player choice lives.
+// offers Play; otherwise the player choice lives on the title page.
 export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean; eager?: boolean }) => {
   const key = direct ? playKey(t) : undefined;
   // Warm what the click will need once the pointer settles, not on every pass
@@ -78,7 +78,6 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
     t.kind === "show" ? "show" : "movie",
     state,
     failed.length ? `${failed.length} failed` : "",
-    key ? (key === "movie" ? "play" : `play ${key}`) : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -101,7 +100,7 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
       onBlur={cool}
     >
       <Link
-        href={key ? playPath(t.imdbId, key) : titlePath(t.imdbId)}
+        href={titlePath(t.imdbId)}
         state={seedOf(t)}
         data-card
         aria-label={label}
@@ -118,14 +117,6 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
             layoutId={posterId(t.imdbId)}
             eager={eager}
           />
-
-          {key && (
-            <span aria-hidden className={cn("absolute inset-0 grid place-items-center", REVEAL)}>
-              <span className="grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-lg glass">
-                <Play className="ml-0.5 size-5 fill-current" />
-              </span>
-            </span>
-          )}
 
           <div className="absolute inset-x-2 top-2 flex items-start justify-between gap-1">
             <div className="flex flex-wrap gap-1">
@@ -217,23 +208,21 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
         </div>
       </Link>
 
-      {key && !p && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Link
-              href={titlePath(t.imdbId)}
-              state={seedOf(t)}
-              aria-label={`Manage ${t.title}`}
-              className={cn(
-                "absolute right-2 bottom-[calc(2.75rem+0.5rem)] grid size-7 place-items-center rounded-full bg-black/55 text-white/90 glass outline-none hover:bg-black/75 hover:text-white focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring",
-                REVEAL,
-              )}
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </Link>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Manage</TooltipContent>
-        </Tooltip>
+      {/* A sibling of the card link (anchors do not nest), laid over the poster. */}
+      {key && (
+        <span className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[2/3] place-items-center">
+          <Link
+            href={playPath(t.imdbId, key)}
+            state={seedOf(t)}
+            aria-label={key === "movie" ? `Play ${t.title}` : `Play ${key} of ${t.title}`}
+            className={cn(
+              "pointer-events-auto grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-lg glass outline-none hover:bg-black/75 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring",
+              REVEAL,
+            )}
+          >
+            <Play className="ml-0.5 size-5 fill-current" />
+          </Link>
+        </span>
       )}
     </m.li>
   );

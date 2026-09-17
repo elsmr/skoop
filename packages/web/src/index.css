@@ -119,6 +119,8 @@
   }
   html {
     color-scheme: light;
+    /* Overlays hide the body scrollbar; without a fixed gutter the grid reflows under the poster mid-flight. */
+    scrollbar-gutter: stable;
   }
   html.dark {
     color-scheme: dark;

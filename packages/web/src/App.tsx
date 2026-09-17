@@ -80,7 +80,7 @@ const ActivityIcon = ({ active }: { active: boolean }) => (
 // A full page over the library. The library stays mounted underneath (its
 // scroll survives, and the card is there for the poster to return to) but
 // is inert; this is its own scroll root so the shared poster measures right.
-const Page = ({ children }: { children: ReactNode }) => {
+const Page = ({ children, covered }: { children: ReactNode; covered?: boolean }) => {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     el.current?.focus({ preventScroll: true });
@@ -96,8 +96,9 @@ const Page = ({ children }: { children: ReactNode }) => {
       tabIndex={-1}
       layoutRoot
       layoutScroll
+      inert={covered || undefined}
       exit={{ opacity: 0, transition: { duration: 0.15 } }}
-      className="fixed inset-0 z-40 overflow-y-auto bg-background outline-none"
+      className="fixed inset-0 z-40 overflow-y-auto bg-background outline-none [scrollbar-gutter:stable]"
     >
       {children}
     </m.div>
@@ -213,7 +214,14 @@ export const App = () => {
       kind: j.item?.kind ?? (j.episodeKey === null ? "movie" : "show"),
       poster: j.item?.poster,
     });
-  const known = titles.find((t) => t.imdbId === titleRoute?.imdbId);
+  // The player sits over whatever it was opened from, the title page or a
+  // card in the library, and closing it returns there.
+  const [playerOver, setPlayerOver] = useState<"title" | "library">("title");
+  useEffect(() => {
+    if (!playRoute) setPlayerOver(titleRoute ? "title" : "library");
+  }, [playRoute !== null, titleRoute !== null]);
+  const titleId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
+  const known = titles.find((t) => t.imdbId === titleId);
   const seed = known ? seedOf(known) : asSeed(window.history.state);
 
   useShortcuts(
@@ -249,32 +257,7 @@ export const App = () => {
   ]
     .filter(Boolean)
     .join(", ");
-  const page = titleRoute !== null || prefsOpen;
-
-  if (playRoute)
-    return (
-      <TooltipProvider>
-        <Suspense fallback={<main className="fixed inset-0 z-50 bg-black" aria-busy />}>
-          <PlayerPage
-            key={`${playRoute.imdbId}/${playRoute.key}`}
-            imdbId={playRoute.imdbId}
-            fileKey={playRoute.key}
-            languages={languages}
-            audioLanguages={prefs.audioLanguages ?? browserLanguages()}
-            prefs={prefs}
-            onPrefs={setPrefs}
-            start={Number(new URLSearchParams(search).get("t")) || undefined}
-            indexing={live.snapshot?.indexing ?? []}
-            cast={live.cast}
-            onProgress={(t) =>
-              navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
-            }
-            onClose={() => navigate(titlePath(playRoute.imdbId))}
-          />
-          <Toaster position="bottom-left" theme={resolved} />
-        </Suspense>
-      </TooltipProvider>
-    );
+  const page = titleId !== undefined || playRoute !== null || prefsOpen;
 
   return (
     <TooltipProvider>
@@ -503,15 +486,15 @@ export const App = () => {
       </div>
 
       <AnimatePresence initial={false}>
-        {titleRoute && (
-          <Page key={`title-${titleRoute.imdbId}`}>
+        {titleId && (
+          <Page key={`title-${titleId}`} covered={playRoute !== null}>
             <TitlePage
-              imdbId={titleRoute.imdbId}
+              imdbId={titleId}
               seed={seed}
               snap={live.snapshot}
               player={prefs.player}
               customPlayer={prefs.customPlayer}
-              onPlay={(file) => navigate(playPath(titleRoute.imdbId, file.key), { state: file })}
+              onPlay={(file) => navigate(playPath(titleId, file.key), { state: file })}
               onClose={() => navigate(libUrl)}
             />
           </Page>
@@ -528,6 +511,27 @@ export const App = () => {
           </Page>
         )}
       </AnimatePresence>
+
+      {playRoute && (
+        <Suspense fallback={<main className="fixed inset-0 z-50 bg-black" aria-busy />}>
+          <PlayerPage
+            key={`${playRoute.imdbId}/${playRoute.key}`}
+            imdbId={playRoute.imdbId}
+            fileKey={playRoute.key}
+            languages={languages}
+            audioLanguages={prefs.audioLanguages ?? browserLanguages()}
+            prefs={prefs}
+            onPrefs={setPrefs}
+            start={Number(new URLSearchParams(search).get("t")) || undefined}
+            indexing={live.snapshot?.indexing ?? []}
+            cast={live.cast}
+            onProgress={(t) =>
+              navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
+            }
+            onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
+          />
+        </Suspense>
+      )}
 
       <ActivitySheet
         open={activity}
