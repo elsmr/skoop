@@ -1,0 +1,197 @@
+import {
+  applySubtitles,
+  type Bitmap,
+  DEFAULT_SUBTITLES,
+  DEFAULT_SUBTITLES_HDR,
+  paint,
+  parseSup,
+  parseVtt,
+  PGS,
+  type SubtitleStyle,
+  subtitleStyle,
+} from "@skoop/subtitles";
+
+// skoop's own channel next to the media namespace: the receiver reports
+// what the TV can decode, the daemon steers subtitles.
+const NS = "urn:x-cast:skoop";
+
+// What the daemon puts in LOAD.customData and in `subtitles` messages.
+type Track = { url: string; codec?: string; embedded: boolean };
+type Subtitles = { track?: Track | null; offset?: number; style?: Partial<SubtitleStyle>; hdr?: boolean };
+
+const context = cast.framework.CastReceiverContext.getInstance();
+const player = context.getPlayerManager();
+
+// Codec names as ffmpeg (and skoop's probe) spell them → what canDisplayType asks.
+const CODECS: Record<string, [mime: string, codecs: string]> = {
+  h264: ["video/mp4", "avc1.640028"],
+  hevc: ["video/mp4", "hvc1.1.6.L153.B0"],
+  av1: ["video/mp4", "av01.0.08M.08"],
+  vp9: ["video/webm", "vp09.00.10.08"],
+  aac: ["audio/mp4", "mp4a.40.2"],
+  ac3: ["audio/mp4", "ac-3"],
+  eac3: ["audio/mp4", "ec-3"],
+  dts: ["audio/mp4", "dtsc"],
+  truehd: ["audio/mp4", "mlpa"],
+  opus: ["audio/mp4", "opus"],
+  flac: ["audio/mp4", "flac"],
+  mp3: ["audio/mpeg", ""],
+};
+const caps = () => ({
+  type: "caps",
+  codecs: Object.entries(CODECS)
+    .filter(([, [mime, codecs]]) => context.canDisplayType(mime, codecs || undefined))
+    .map(([name]) => name),
+  // 4K HDR10 as HEVC main10: the one profile a "supports HDR" claim rests on.
+  hdr: context.canDisplayType("video/mp4", "hvc1.2.4.L153.B0", 3840, 2160),
+});
+
+// ---- cues -----------------------------------------------------------------
+
+type Cue = { start: number; end: number; text?: string; bitmap?: Bitmap };
+// An embedded track is fetched in windows as playback approaches them: the
+// daemon reads only that stretch of the file.
+const WINDOW = 600;
+
+const overlay = document.getElementById("cues");
+const canvas = document.getElementById("bitmaps");
+const hdrScreen = matchMedia("(dynamic-range: high)");
+
+const state: {
+  track?: Track;
+  cues: Cue[];
+  windows: Set<number>;
+  offset: number;
+  style: Partial<SubtitleStyle>;
+  hdr: boolean;
+  shown: string;
+} = { cues: [], windows: new Set(), offset: 0, style: {}, hdr: false, shown: "" };
+
+const restyle = () => {
+  const hdr = state.hdr && hdrScreen.matches;
+  applySubtitles({ ...(hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES), ...state.style });
+  for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
+};
+
+const html = (text: string) => new VTTCue(0, 1, text).getCueAsHTML();
+
+const render = (active: Cue[]) => {
+  const key = active.map((c) => `${c.start}|${c.end}`).join(",");
+  if (key === state.shown) return;
+  state.shown = key;
+  overlay?.replaceChildren(
+    ...active
+      .filter((c) => c.text !== undefined)
+      .map((c) => {
+        const line = document.createElement("div");
+        line.append(html(c.text ?? ""));
+        return line;
+      }),
+  );
+  if (canvas instanceof HTMLCanvasElement) paint(canvas, active);
+};
+
+const tick = () => {
+  const t = player.getCurrentTimeSec() - state.offset;
+  if (state.track?.embedded) {
+    const n = Math.floor(Math.max(0, t) / WINDOW);
+    fetchWindow(n);
+    if (t % WINDOW > WINDOW * 0.75) fetchWindow(n + 1);
+  }
+  render(state.cues.filter((c) => c.start <= t && t < c.end));
+};
+
+const fetchWindow = (n: number) => {
+  const track = state.track;
+  if (!track || state.windows.has(n)) return;
+  state.windows.add(n);
+  const url = track.embedded ? `${track.url}&from=${n * WINDOW}&to=${(n + 1) * WINDOW}` : track.url;
+  void fetch(url)
+    .then((r): Promise<Cue[]> => {
+      if (!r.ok) return Promise.resolve([]);
+      return track.codec === PGS ? r.bytes().then(parseSup) : r.text().then(parseVtt);
+    })
+    .then((list) => {
+      // A later message may have switched tracks while this was in flight.
+      if (state.track !== track) return;
+      const seen = new Set(state.cues.map((c) => `${c.start}|${c.end}`));
+      state.cues = [...state.cues, ...list.filter((c) => c.end > c.start && !seen.has(`${c.start}|${c.end}`))];
+    })
+    .catch(() => state.windows.delete(n));
+};
+
+const subtitles = (s: Subtitles) => {
+  if (s.track !== undefined && s.track?.url !== state.track?.url) {
+    state.track = s.track ?? undefined;
+    state.cues = [];
+    state.windows = new Set();
+    state.shown = "";
+    if (state.track && !state.track.embedded) fetchWindow(0);
+  }
+  if (s.offset !== undefined) state.offset = s.offset;
+  if (s.style !== undefined) state.style = subtitleStyle(s.style);
+  if (s.hdr !== undefined) state.hdr = s.hdr;
+  restyle();
+  tick();
+};
+
+const asSubtitles = (raw: unknown): Subtitles | undefined => {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const r: Record<string, unknown> = { ...raw };
+  const t: unknown = r.track;
+  const track =
+    t === null
+      ? null
+      : typeof t === "object" && t !== null && "url" in t && typeof t.url === "string"
+        ? {
+            url: t.url,
+            codec: "codec" in t && typeof t.codec === "string" ? t.codec : undefined,
+            embedded: "embedded" in t && t.embedded === true,
+          }
+        : undefined;
+  return {
+    track,
+    offset: typeof r.offset === "number" && Number.isFinite(r.offset) ? r.offset : undefined,
+    style: r.style !== undefined ? subtitleStyle(r.style) : undefined,
+    hdr: typeof r.hdr === "boolean" ? r.hdr : undefined,
+  };
+};
+
+// ---- wiring -----------------------------------------------------------------
+
+player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, (request) => {
+  const s = asSubtitles(request.customData);
+  subtitles(s ?? { track: null });
+  // The master playlist carries WebVTT renditions for players that draw
+  // their own; here the page does, so none of them is switched on.
+  return { ...request, activeTrackIds: [] };
+});
+player.addEventListener(cast.framework.events.EventType.TIME_UPDATE, tick);
+player.addEventListener(cast.framework.events.EventType.SEEKED, tick);
+player.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, () => render([]));
+// Fine-grained enough for cue edges; TIME_UPDATE alone lands every 250 ms or so.
+setInterval(tick, 100);
+new ResizeObserver(() => {
+  state.shown = "";
+  tick();
+}).observe(document.body);
+hdrScreen.addEventListener("change", restyle);
+
+context.addCustomMessageListener(NS, (event) => {
+  const data: unknown = event.data;
+  const s = asSubtitles(data);
+  if (s && typeof data === "object" && data !== null && "type" in data && data.type === "subtitles") subtitles(s);
+});
+context.addEventListener(cast.framework.system.EventType.SENDER_CONNECTED, (event) => {
+  if ("senderId" in event && typeof event.senderId === "string") context.sendCustomMessage(NS, event.senderId, caps());
+});
+
+// The sender pauses → Google's controls rise from the bottom; cues follow.
+player.addEventListener(cast.framework.events.EventType.PAUSE, () => overlay?.toggleAttribute("data-lifted", true));
+player.addEventListener(cast.framework.events.EventType.PLAY, () => overlay?.toggleAttribute("data-lifted", false));
+
+context.start({
+  customNamespaces: { [NS]: cast.framework.system.MessageType.JSON },
+  // Nothing loaded for this long and the TV goes back to its ambient screen.
+  disableIdleTimeout: false,
+});

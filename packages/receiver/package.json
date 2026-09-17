@@ -1,0 +1,16 @@
+{
+  "name": "@skoop/receiver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "bunx tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@skoop/subtitles": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chromecast-caf-receiver": "^6.0.0"
+  }
+}

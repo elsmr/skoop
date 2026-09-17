@@ -6,6 +6,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/api/package.json packages/api/
 COPY packages/cast/package.json packages/cast/
 COPY packages/subtitles/package.json packages/subtitles/
+COPY packages/receiver/package.json packages/receiver/
 COPY packages/web/package.json packages/web/
 RUN bun install --frozen-lockfile
 COPY packages packages
