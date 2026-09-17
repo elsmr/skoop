@@ -11,6 +11,5 @@ docker run --rm -v "$PWD":/repo:ro -w /src "$IMAGE" bash -euo pipefail -c '
   npm install -g bun >/dev/null 2>&1
   bun install --frozen-lockfile
   bun run build
-  bun run --cwd packages/web pack
   bun test --timeout 60000 "${@:-e2e}"
 ' -- "$@"

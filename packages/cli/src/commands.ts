@@ -2,7 +2,6 @@ import { claim } from "./claim";
 import { daemon } from "./daemon";
 import { doctor } from "./doctor";
 import { enrich } from "./enrich";
-import { extension } from "./extension";
 import { follow } from "./follow";
 import { get } from "./get";
 import { init } from "./init";
@@ -23,7 +22,6 @@ export const commands: Command[] = [
   process_,
   daemon,
   service,
-  extension,
   rm,
   organize,
   enrich,

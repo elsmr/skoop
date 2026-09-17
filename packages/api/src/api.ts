@@ -1,7 +1,7 @@
 import type { BunRequest } from "bun";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, extname } from "node:path";
 import {
   attemptAsync,
   ClientAdd,
@@ -60,8 +60,8 @@ export type ApiDeps = {
   config: Config;
   // Where ffprobe results persist between runs; memory only when absent.
   probeCache?: string;
-  // The web asset pack; served at / when its index.html exists.
-  webDir?: string;
+  // The web app's files by name (web/dist/embed.js), served at /; API only when absent.
+  web?: Record<string, string>;
   // Posters and stills, fetched once from the providers and served from here.
   imagesDir: string;
   log: (f: Failure) => void;
@@ -250,7 +250,17 @@ const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 // <video>/<img>/EventSource, which cannot send a header, so those also take
 // `?access_token=` (RFC 6750 §2.3).
 
-export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, log, afterHook, auth }: ApiDeps) => {
+export const api = ({
+  pl,
+  db,
+  config,
+  probeCache: cacheFile,
+  web: webFiles,
+  imagesDir,
+  log,
+  afterHook,
+  auth,
+}: ApiDeps) => {
   const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
   const pictures = images(imagesDir, log);
@@ -522,32 +532,43 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
     );
   };
 
-  // The web app routes client-side: a path with no extension gets the page,
-  // which must be revalidated on every load (it names hashed assets) or an
-  // update ships to nobody. Everything else is a file under webDir or a 404.
-  const web = webDir !== undefined && existsSync(join(webDir, "index.html")) ? webDir : undefined;
-  const headersOfPage = web ? pageHeaders(readFileSync(join(web, "index.html"), "utf8")) : {};
-  const page = (req: Request, dir: string) => fileResponse(req, join(dir, "index.html"), headersOfPage);
-  const asset = async (req: Request, dir: string, pathname: string): Promise<Response | undefined> => {
-    const file = resolve(dir, `.${pathname}`);
-    if (!file.startsWith(`${dir}${sep}`)) return undefined;
+  // The web app is a handful of files, held in memory (they are inside the
+  // binary; readFileSync reaches there, stat does not). It routes
+  // client-side: a path with no extension gets the page, which must be
+  // revalidated on every load (it names hashed assets) or an update ships to
+  // nobody. Everything else is one of its files or a 404.
+  const web =
+    webFiles && "index.html" in webFiles
+      ? Object.fromEntries(
+          Object.entries(webFiles).map(([name, path]) => {
+            const bytes = readFileSync(path);
+            const etag = `W/"${createHash("sha256").update(bytes).digest("base64url").slice(0, 16)}"`;
+            return [name, { bytes, etag, type: Bun.file(path).type }];
+          }),
+        )
+      : undefined;
+  const headersOfPage = pageHeaders(web?.["index.html"]?.bytes.toString() ?? "");
+  const serve = (req: Request, name: string, headers: Record<string, string>) => {
+    const file = web?.[name];
+    if (!file) return undefined;
+    const h = { "Content-Type": file.type, ...headers, ETag: file.etag };
+    const fresh = (req.headers.get("if-none-match") ?? "").split(",").some((t) => t.trim() === file.etag);
+    return fresh ? new Response(null, { status: 304, headers: h }) : new Response(file.bytes, { headers: h });
+  };
+  const asset = (req: Request, name: string): Response | undefined => {
+    const type = web?.[name]?.type;
+    if (!type) return undefined;
     // Asset names carry a content hash, so they can be cached forever.
     const headers = { "Cache-Control": IMMUTABLE, Vary: "Accept-Encoding" };
-    for (const [enc, ext] of ENCODINGS) {
-      if (!acceptsEncoding(req, enc)) continue;
-      const found = await fileResponse(req, file + ext, {
-        ...headers,
-        "Content-Encoding": enc,
-        "Content-Type": Bun.file(file).type,
-      });
-      if (found) return found;
-    }
-    return fileResponse(req, file, headers);
+    const encoded = ENCODINGS.filter(([enc]) => acceptsEncoding(req, enc))
+      .map(([enc, ext]) => serve(req, name + ext, { ...headers, "Content-Encoding": enc, "Content-Type": type }))
+      .find((r) => r);
+    return encoded ?? serve(req, name, headers);
   };
   const fallback = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
     const { pathname } = urlOf(req);
     if (web !== undefined && req.method === "GET") {
-      const found = extname(pathname) === "" ? await page(req, web) : await asset(req, web, pathname);
+      const found = extname(pathname) === "" ? serve(req, "index.html", headersOfPage) : asset(req, pathname.slice(1));
       if (found) return found;
     }
     log(fail("http", `404 ${req.method} ${pathname} from ${server.requestIP(req)?.address}`));

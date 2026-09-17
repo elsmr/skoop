@@ -33,7 +33,7 @@ From source (Bun ≥ 1.2):
 
 ```sh
 bun install
-bun run build            # → packages/cli/dist/skoop, a single binary
+bun run build            # → packages/cli/dist/skoop, a single binary, web UI included
 sudo install packages/cli/dist/skoop /usr/local/bin/
 skoop init
 ```
@@ -202,10 +202,7 @@ daemon still imports via inotify on the download directory and reconciles every
 
 ## Web UI
 
-```sh
-skoop extension install      # the web build for this version, from the GitHub release
-skoop service install        # restart the daemon; it now serves http://127.0.0.1:7788/
-```
+The daemon serves it at http://127.0.0.1:7788/ — it is inside the binary, nothing to install.
 
 One screen: your library as a poster wall with year, runtime and IMDb/Rotten Tomatoes scores.
 Downloads in flight sit in it as dimmed cards with a progress ring and become the real card
@@ -216,8 +213,7 @@ downloading / missing / not aired, and the title's downloads are listed with why
 failed. The Downloads panel (top right) is `status` for the web. ⌘K searches your library and
 the metadata providers in one box; `?` lists every shortcut.
 
-The UI is an optional asset pack; the binary never bundles it. The JSON API it talks to is
-always on the daemon listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
+The JSON API it talks to is on the same listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
 `/api/jobs`, `/api/follows`, and `/events` (SSE).
 
 The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts:
@@ -273,8 +269,8 @@ bun install
 bun run dev <command>     # bun --watch, state in packages/cli/.dev
 bun run check             # every package: oxlint + oxfmt + tsc + tests
 bun run dev:web           # UI with HMR on :5173 (open by IP, not hostname), /api and /events proxied to SKOOP_DAEMON
-bun run --cwd packages/web pack   # dist/ + skoop-web-<version>.tar.gz for `extension install <file>`
-bun run e2e               # black-box: the built binary and the web pack against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
+bun run build:web         # packages/web/dist; `bun run dev daemon` serves it once it exists, API only before
+bun run e2e               # black-box: the built binary against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
 bun run e2e:docker        # the same inside the Playwright image, for hosts that lack any of those
 ```
 
@@ -285,7 +281,7 @@ on every push to main and every PR.
 
 A Bun workspace. `packages/core` is the library; `packages/cli` is the binary and the only thing
 that talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion), built
-with Bun's bundler into a static pack that `skoop extension install` drops next to the db. Inside core, directories are layers, and oxlint (`overrides` in
+with Bun's bundler into static files the cli binary embeds and `@skoop/api` serves from memory. Inside core, directories are layers, and oxlint (`overrides` in
 `.oxlintrc.json`) refuses imports that point the wrong way:
 
 ```
@@ -298,7 +294,7 @@ flow/                     metadata, enrich, follow, pipeline — where db, plan 
 index.ts                  the public surface cli and api import
 ```
 
-The daemon's whole HTTP surface — `/health`, `/hooks`, `/api`, `/events`, the web pack — is `@skoop/api`;
+The daemon's whole HTTP surface — `/health`, `/hooks`, `/api`, `/events`, the web app — is `@skoop/api`;
 `skoop daemon` only boots the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
 Errors are values (`neverthrow`); `throw` only exists inside `result.ts`. Anything that arrives as

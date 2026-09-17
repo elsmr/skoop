@@ -5,9 +5,10 @@ COPY packages/cli/package.json packages/cli/
 COPY packages/core/package.json packages/core/
 COPY packages/api/package.json packages/api/
 COPY packages/web/package.json packages/web/
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile
 COPY packages packages
-RUN cd packages/cli && bun build --compile --minify src/main.ts --outfile /skoop
+RUN bun run --cwd packages/web build \
+  && cd packages/cli && bun build --compile --minify src/main.ts --outfile /skoop
 
 FROM debian:trixie-slim
 # ffmpeg drives streaming, trickplay, embedded subtitles and poster encoding;

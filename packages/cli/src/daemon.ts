@@ -35,6 +35,16 @@ import { color } from "./style";
 import { type Fields, type Logger, logger } from "./log";
 import { type Command, type Ctx, EXIT, flag } from "./main";
 
+// The web build, when there is one: always in the compiled binary; in a
+// source checkout only after `bun run build:web`, otherwise the daemon is
+// API only.
+const webFiles: RA<ApiDeps["web"]> = fromSafe(
+  import("@skoop/web/dist/embed").then(
+    (m) => m.default,
+    () => undefined,
+  ),
+);
+
 // One trailing run per burst: a completing torrent produces many events in
 // quick succession (rename, chmod, per-file moves).
 const debounce = (ms: number, fn: () => void) => {
@@ -92,8 +102,9 @@ export const daemon: Command = {
     const engine: RA<Engine | undefined> = builtin
       ? builtinEngine(builtin, join(paths.dataDir, "dht.json"))
       : okAsync(undefined);
-    return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret)]).andThen(
-      ([eng, key, secret]) => start(ctx, log, onFail, eng, { key, cliSecret: secret, setupFile: paths.setupCode }),
+    return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret), webFiles]).andThen(
+      ([eng, key, secret, files]) =>
+        start(ctx, log, onFail, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files),
     );
   },
 };
@@ -116,6 +127,7 @@ const start = (
   onFail: (f: Failure) => void,
   eng: Engine | undefined,
   auth: ApiDeps["auth"],
+  web: ApiDeps["web"],
 ): RA<number> => {
   const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, onFail, log.debug, eng);
   const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
@@ -142,7 +154,7 @@ const start = (
     db: ctx.db,
     config: ctx.config,
     probeCache: join(paths.dataDir, "probes.json"),
-    webDir: paths.web,
+    web,
     imagesDir: join(paths.dataDir, "images"),
     log: onFail,
     afterHook: echo,

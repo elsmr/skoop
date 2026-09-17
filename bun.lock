@@ -33,12 +33,13 @@
       "name": "skoop",
       "version": "0.1.0",
       "bin": {
-        "skoop": "src/cli/main.ts",
+        "skoop": "src/main.ts",
       },
       "dependencies": {
         "@clack/prompts": "^1.8.0",
         "@skoop/api": "workspace:*",
         "@skoop/core": "workspace:*",
+        "@skoop/web": "workspace:*",
         "valibot": "^1.5.0",
       },
     },

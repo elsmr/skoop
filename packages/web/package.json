@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "bun --hot dev.ts",
     "build": "bun build.ts",
-    "typecheck": "bunx tsc --noEmit -p .",
-    "pack": "bun build.ts --pack"
+    "typecheck": "bunx tsc --noEmit -p ."
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

@@ -1,11 +1,11 @@
-import { rm, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import tailwind from "bun-plugin-tailwind";
-import { version } from "./package.json";
 
-// Static asset pack for `skoop extension install`: index.html plus
-// hashed js/css. A script because the tailwind plugin is not reachable from
-// the bun build CLI. `--pack` also writes the release tarball.
+// index.html plus hashed js/css, and dist/embed.js, which imports every one
+// of them as a file so the cli binary carries them (api.ts serves them from
+// memory; cli/src/web.d.ts is its type). A script because the tailwind
+// plugin is not reachable from the bun build CLI.
 await rm("dist", { recursive: true, force: true });
 const out = await Bun.build({
   entrypoints: ["./index.html"],
@@ -33,10 +33,15 @@ await Promise.all(
     await writeFile(`${o.path}.gz`, gzipSync(bytes, { level: 9 }));
   }),
 );
+const names = (await readdir("dist")).toSorted();
+await writeFile(
+  "dist/embed.js",
+  [
+    ...names.map((n, i) => `import f${i} from "./${n}" with { type: "file" };`),
+    "export default {",
+    ...names.map((n, i) => `  ${JSON.stringify(n)}: f${i},`),
+    "};",
+    "",
+  ].join("\n"),
+);
 console.log(out.outputs.map((o) => `${o.path.split("/dist/")[1]}  ${(o.size / 1024).toFixed(1)} kB`).join("\n"));
-
-if (process.argv.includes("--pack")) {
-  const tarball = `skoop-web-${version}.tar.gz`;
-  await Bun.$`tar -czf ${tarball} -C dist .`;
-  console.log(tarball);
-}

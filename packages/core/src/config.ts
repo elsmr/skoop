@@ -404,13 +404,10 @@ export const paths = (() => {
   const home = process.env.SKOOP_HOME;
   const config = home ?? join(xdg("XDG_CONFIG_HOME", ".config"), "skoop");
   const data = home ?? join(xdg("XDG_DATA_HOME", ".local/share"), "skoop");
-  // `web` is the asset pack `skoop extension install` drops and the daemon serves.
   return {
     configFile: join(config, "config.toml"),
     dataDir: data,
     db: join(data, "skoop.db"),
-    extensions: join(data, "extensions"),
-    web: join(data, "extensions", "web"),
     // RSA key the daemon signs tokens with; created on first start.
     signingKey: join(data, "oauth.pem"),
     // client_secret of the `skoop-cli` OAuth client, shared with CLI processes on this machine.

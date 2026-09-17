@@ -1,14 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { daemon, fakes, home, MOVIE, ROOT, seeder, skoop, TWINS, until } from "./harness";
+import { daemon, fakes, home, MOVIE, seeder, skoop, TWINS, until } from "./harness";
 
 const fake = fakes();
 const seed = await seeder();
 const h = await home(fake.url);
-// The daemon reads the asset pack at startup: install first, then boot.
-const pack = join(ROOT, "packages/web/skoop-web-0.1.0.tar.gz");
-const installed = await skoop(h, "extension", "install", pack);
 const d = await daemon(h);
 const browser: Browser = await chromium.launch();
 const page: Page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -23,7 +19,6 @@ page.on("console", (m) => {
 const skoopCookies = async () => (await page.context().cookies()).filter((c) => c.name.startsWith("skoop_"));
 
 beforeAll(() => {
-  expect(installed.code).toBe(0);
   expect(d.up).toBe(true);
   expect(d.setupCode).toHaveLength(8);
 });

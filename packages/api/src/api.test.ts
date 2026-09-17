@@ -15,14 +15,17 @@ const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: j
 const db = unwrap(openDb(":memory:"));
 const { pipeline: pl } = boot(config, db);
 const webDir = join(root, "web");
-mkdirSync(join(webDir, "assets"), { recursive: true });
+mkdirSync(webDir, { recursive: true });
 writeFileSync(join(webDir, "index.html"), "<html>app</html>");
-writeFileSync(join(webDir, "assets", "app.js"), "js");
+writeFileSync(join(webDir, "app.js"), "js");
+writeFileSync(join(webDir, "app.js.gz"), Bun.gzipSync("js"));
+writeFileSync(join(webDir, "app.js.br"), brotliCompressSync("js"));
+const web = Object.fromEntries(["index.html", "app.js", "app.js.gz", "app.js.br"].map((n) => [n, join(webDir, n)]));
 const auth = {
   key: unwrap(await signingKey(join(root, "k.pem"))),
   cliSecret: unwrap(await cliSecret(join(root, "cli"))),
 };
-const a = api({ pl, db, config, webDir, imagesDir: join(root, "images"), log: () => {}, auth });
+const a = api({ pl, db, config, web, imagesDir: join(root, "images"), log: () => {}, auth });
 const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(`http://127.0.0.1:${server.port}`, a.setupToken() ?? "");
@@ -71,10 +74,10 @@ test("web: extensionless paths get the page, files are served, escapes and misse
     expect(await res.text()).toBe("<html>app</html>");
     expect(res.headers.get("cache-control")).toBe("no-cache");
   }
-  const asset = await fetch(url("/assets/app.js"));
+  const asset = await fetch(url("/app.js"));
   expect(await asset.text()).toBe("js");
   expect(asset.headers.get("cache-control")).toContain("immutable");
-  expect((await fetch(url("/assets/nope.js"))).status).toBe(404);
+  expect((await fetch(url("/nope.js"))).status).toBe(404);
   expect((await fetch(url("/movies"), { method: "POST" })).status).toBe(404);
   // fetch() normalises `..` away; only a raw request reaches the guard.
   const raw = await new Promise<string>((resolve) => {
@@ -100,28 +103,23 @@ test("files carry validators; a matching one is a 304 with the cache headers", a
   const first = await fetch(url("/"));
   const etag = first.headers.get("etag") ?? "";
   expect(etag).toStartWith('W/"');
-  expect(first.headers.get("last-modified")).toBeString();
   expect(first.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   expect(first.headers.get("referrer-policy")).toBe("same-origin");
   const again = await fetch(url("/"), { headers: { "if-none-match": etag } });
   expect(again.status).toBe(304);
   expect(again.headers.get("cache-control")).toBe("no-cache");
   expect(again.headers.get("etag")).toBe(etag);
-  const dated = await fetch(url("/"), { headers: { "if-modified-since": first.headers.get("last-modified") ?? "" } });
-  expect(dated.status).toBe(304);
 });
 
 test("assets: a precompressed sibling is served when accepted, typed as the original", async () => {
-  writeFileSync(join(webDir, "assets", "app.js.gz"), Bun.gzipSync("js"));
-  writeFileSync(join(webDir, "assets", "app.js.br"), brotliCompressSync("js"));
-  const plain = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "identity" } });
+  const plain = await fetch(url("/app.js"), { headers: { "accept-encoding": "identity" } });
   expect(plain.headers.get("content-encoding")).toBeNull();
   expect(plain.headers.get("vary")).toBe("Accept-Encoding");
-  const gz = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "gzip, deflate" } });
+  const gz = await fetch(url("/app.js"), { headers: { "accept-encoding": "gzip, deflate" } });
   expect(gz.headers.get("content-encoding")).toBe("gzip");
   expect(gz.headers.get("content-type")).toStartWith("text/javascript");
   expect(await gz.text()).toBe("js");
-  const br = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "gzip, br" } });
+  const br = await fetch(url("/app.js"), { headers: { "accept-encoding": "gzip, br" } });
   expect(br.headers.get("content-encoding")).toBe("br");
   expect(await br.text()).toBe("js");
 });
