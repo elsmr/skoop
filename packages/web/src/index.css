@@ -307,21 +307,22 @@
   transition: transform 150ms;
 }
 
-/* The Downloads icon's arrow nudges down while something is downloading. */
-@keyframes drop {
-  0%,
-  100% {
-    transform: translateY(0);
+/* The Activity icon's pulse line redraws itself while the daemon is busy. */
+@keyframes trace {
+  0% {
+    stroke-dashoffset: 48;
   }
-  50% {
-    transform: translateY(2px);
+  100% {
+    stroke-dashoffset: 0;
   }
 }
-.animate-drop {
-  animation: drop 1.4s ease-in-out infinite;
+.animate-trace {
+  stroke-dasharray: 48;
+  animation: trace 1.6s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .animate-drop {
+  .animate-trace {
     animation: none;
+    stroke-dasharray: none;
   }
 }

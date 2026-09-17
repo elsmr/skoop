@@ -24,7 +24,7 @@ export const Kbd = ({
   </kbd>
 );
 
-// A tooltip that ends in the shortcut's keys: "Downloads  [D]". `keys` are
+// A tooltip that ends in the shortcut's keys: "Activity  [D]". `keys` are
 // chords as in keys.ts, or already-rendered labels such as "Space".
 export const Tip = ({
   label,

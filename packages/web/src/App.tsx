@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowUpDown,
   Github,
   Keyboard,
@@ -57,7 +58,7 @@ import {
   useDismissed,
   view,
 } from "@/model";
-import { DOWNLOADS, HOME, libraryPath, parseLibrary, playPath, SETTINGS, tabOf, titlePath } from "@/routes";
+import { ACTIVITY, HOME, libraryPath, parseLibrary, playPath, SETTINGS, tabOf, titlePath } from "@/routes";
 import type { JobRow } from "@skoop/api";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
@@ -72,23 +73,8 @@ const TABS: { id: Tab; label: string }[] = [
 const KIND_LABEL: Record<Title["kind"], string> = { movie: "Movies", show: "Shows" };
 
 // The tray stays put; only the arrow moves while something is downloading.
-const DownloadIcon = ({ active }: { active: boolean }) => (
-  <svg
-    aria-hidden
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className="size-4"
-  >
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-    <g className={cn(active && "animate-drop")}>
-      <polyline points="7 10 12 15 17 10" />
-      <line x1="12" x2="12" y1="15" y2="3" />
-    </g>
-  </svg>
+const ActivityIcon = ({ active }: { active: boolean }) => (
+  <Activity aria-hidden className={cn("size-4", active && "animate-trace")} />
 );
 
 // A full page over the library. The library stays mounted underneath (its
@@ -171,7 +157,7 @@ export const App = () => {
 
   const [searching, setSearching] = useState<false | "all" | "add">(false);
   const [help, setHelp] = useState(false);
-  const activity = path === DOWNLOADS;
+  const activity = path === ACTIVITY;
   const prefsOpen = path === SETTINGS;
   const { prefs, set: setPrefs, resolved } = usePrefs();
   const languages = subtitleLanguages(prefs.languages, live.snapshot?.languages);
@@ -202,8 +188,8 @@ export const App = () => {
   const unseen = unseenFailures(jobs, seen, dismissed).length;
   const dl = jobs.filter((j) => j.state === "downloading");
 
-  const openActivity = () => navigate(DOWNLOADS);
-  // Acknowledge failures on opening Downloads, not on every snapshot while it is open.
+  const openActivity = () => navigate(ACTIVITY);
+  // Acknowledge failures on opening Activity, not on every snapshot while it is open.
   useEffect(() => {
     if (activity) setSeen(markFailuresSeen(live.snapshot?.jobs ?? []));
   }, [activity, live.snapshot?.jobs]);
@@ -245,11 +231,14 @@ export const App = () => {
     ),
   );
 
+  // The badge: failures first, else what is actually running; a queued backfill is not a number to shout.
+  const alerts = unseen + n.indexingFailed;
   const activityLabel = [
     dl.length ? `${dl.length} downloading` : "",
     n.indexing ? `${n.indexing} indexing` : "",
     n.seeding ? `${n.seeding} seeding` : "",
     unseen ? `${unseen} failed` : "",
+    n.indexingFailed ? `${n.indexingFailed} indexing failed` : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -346,25 +335,25 @@ export const App = () => {
                 <span className="hidden sm:inline">Search</span>
                 <Kbd className="hidden sm:inline-flex">{hint("search")}</Kbd>
               </Button>
-              <Tip label="Downloads" keys={["d"]} side="bottom">
+              <Tip label="Activity" keys={["d"]} side="bottom">
                 <Button
                   size="icon"
                   variant="ghost"
                   className="relative size-8"
                   onClick={openActivity}
-                  aria-label={`Downloads${activityLabel ? `: ${activityLabel}` : ""}`}
+                  aria-label={`Activity${activityLabel ? `: ${activityLabel}` : ""}`}
                   aria-keyshortcuts="D"
                 >
-                  <DownloadIcon active={dl.length > 0 || n.indexing > 0} />
-                  {unseen > 0 || dl.length > 0 || n.indexing > 0 ? (
+                  <ActivityIcon active={dl.length > 0 || n.indexing > 0} />
+                  {alerts > 0 || dl.length + n.running > 0 ? (
                     <span
                       aria-hidden
                       className={cn(
                         "absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-medium tabular-nums",
-                        unseen > 0 ? "bg-destructive text-foreground" : "bg-info text-background",
+                        alerts > 0 ? "bg-destructive text-foreground" : "bg-info text-background",
                       )}
                     >
-                      {unseen || dl.length + n.indexing}
+                      {alerts || dl.length + n.running}
                     </span>
                   ) : (
                     n.seeding > 0 && (

@@ -13,7 +13,7 @@ import {
 // The URL is the source of truth for where the user is. Library state lives
 // there too so a filtered, sorted view survives a reload and can be shared:
 //   /movies?sort=imdb&q=alien&active=1&from=1990&to=1999&imdb=7&runtime=long
-// Overlays (title, player, downloads, settings) are paths of their own.
+// Overlays (title, player, activity, settings) are paths of their own.
 
 export type LibraryState = { tab: Tab; f: Filters; sort: Sort; q: string };
 
@@ -105,5 +105,5 @@ export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "
 export const titlePath = (imdbId: string) => `/title/${imdbId}`;
 export const playPath = (imdbId: string, key: string, at?: number) =>
   `${titlePath(imdbId)}/play/${key}${at !== undefined && at >= 1 ? `?t=${Math.floor(at)}` : ""}`;
-export const DOWNLOADS = "/downloads";
+export const ACTIVITY = "/activity";
 export const SETTINGS = "/settings";

@@ -20,6 +20,7 @@ export type {
   Grant,
   SubsSummary,
   Indexing,
+  Tally,
   PlayLink,
   Deleted,
   MediaFile,

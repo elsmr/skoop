@@ -51,6 +51,7 @@ test("status joins daemon health, follows and jobs", async () => {
     players: [],
     languages: ["en"],
     indexing: [],
+    enrichment: [{ enricher: "keyframes", essential: true, done: 0, pending: 0, failed: 0 }],
   });
 });
 
@@ -223,7 +224,9 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
       return false;
     };
     expect(await indexed()).toBe(true);
-    expect((await (await fetch(url("/api/status"))).json()).indexing).toEqual([]);
+    const after = await (await fetch(url("/api/status"))).json();
+    expect(after.indexing).toEqual([]);
+    expect(after.enrichment).toEqual([{ enricher: "keyframes", essential: true, done: 1, pending: 0, failed: 0 }]);
     expect(await (await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" })).json()).toEqual({
       queued: 0,
     });

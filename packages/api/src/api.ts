@@ -14,6 +14,7 @@ import {
   wantKey,
   errAsync,
   fail,
+  type Enrichment,
   type NewEnrichment,
   type Failure,
   ffprobe,
@@ -301,9 +302,8 @@ export const api = ({
       if (essential.has(e.enricher)) publish();
     },
   });
-  const indexing = (): T.Indexing[] =>
-    listEnrichments(db)
-      .unwrapOr([])
+  const indexing = (rows: Enrichment[]): T.Indexing[] =>
+    rows
       .filter((e) => essential.has(e.enricher) && (e.state === "pending" || e.state === "failed"))
       .map((e) => ({
         imdbId: e.imdbId,
@@ -313,18 +313,31 @@ export const api = ({
         ratio: progress.get(e.id),
         error: e.lastError ?? undefined,
       }));
+  const enrichment = (rows: Enrichment[]): T.Tally[] =>
+    pl.enrichers.map((en) => {
+      const mine = rows.filter((r) => r.enricher === en.name);
+      const n = (...states: Enrichment["state"][]) => mine.filter((r) => states.includes(r.state)).length;
+      return {
+        enricher: en.name,
+        essential: en.essential,
+        done: n("done", "skipped"),
+        pending: n("pending"),
+        failed: n("failed"),
+      };
+    });
 
   const snapshot = (): RA<T.Snapshot> =>
     lift(listJobs(db))
       .andThen(pl.views)
       .andThen((rows) =>
-        lift(listFollows(db)).map((follows) => ({
+        ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).map(([follows, enrichments]) => ({
           daemon: state.health,
           players: pl.players,
           languages: config.enrich.subtitles.languages,
           follows,
           jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
-          indexing: indexing(),
+          indexing: indexing(enrichments),
+          enrichment: enrichment(enrichments),
         })),
       );
 

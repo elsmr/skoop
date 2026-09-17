@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, Loader2, MoreHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CircleDashed, Loader2, MoreHorizontal, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
@@ -15,7 +15,7 @@ import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { ago, dismiss, eta, gb, isActive, mbs, useDismissed } from "@/model";
-import type { Indexing, JobRow } from "@skoop/api";
+import type { Indexing, JobRow, Tally } from "@skoop/api";
 
 const label = (j: JobRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
@@ -109,6 +109,71 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
   </m.li>
 );
 
+const PROCESSING_NAMES: Record<string, string> = {
+  keyframes: "Indexing",
+  trickplay: "Seek previews",
+  subtitles: "Subtitles",
+};
+
+// What is happening to the library's files. Running rows and failures are
+// worth a line each; the queue is a number until asked, and what is not
+// essential is only ever a tally.
+const Processing = ({
+  indexing,
+  tallies,
+  titles,
+}: {
+  indexing: Indexing[];
+  tallies: Tally[];
+  titles: Map<string, string>;
+}) => {
+  const [showQueued, setShowQueued] = useState(false);
+  const running = indexing.filter((x) => x.state === "pending" && x.ratio !== undefined);
+  const failed = indexing.filter((x) => x.state === "failed");
+  const queued = indexing.filter((x) => x.state === "pending" && x.ratio === undefined);
+  const background = tallies.filter((t) => !t.essential && t.pending > 0);
+  if (indexing.length === 0 && background.length === 0) return null;
+  const listed = [...running, ...failed, ...(showQueued ? queued : [])];
+  return (
+    <section>
+      <div className="mb-1 flex items-baseline justify-between">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Processing</h3>
+        {queued.length > 0 && (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {running.length} running · {queued.length} queued
+          </span>
+        )}
+      </div>
+      <ul className="divide-y">
+        <AnimatePresence initial={false}>
+          {listed.map((x) => (
+            <IndexingRow key={`${x.imdbId}/${x.name}`} x={x} title={titles.get(x.imdbId) ?? x.imdbId} />
+          ))}
+          {background.map((t) => (
+            <m.li key={t.enricher} layout className="flex items-center gap-3 py-2.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              <span className="flex-1">{PROCESSING_NAMES[t.enricher] ?? t.enricher} in the background</span>
+              <span className="tabular-nums">
+                {t.done} / {t.done + t.pending + t.failed}
+              </span>
+            </m.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+      {queued.length > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 h-7 text-xs text-muted-foreground"
+          onClick={() => setShowQueued((v) => !v)}
+        >
+          {showQueued ? "Hide queued" : `Show ${queued.length} queued`}
+        </Button>
+      )}
+    </section>
+  );
+};
+
 const IndexingRow = ({ x, title }: { x: Indexing; title: string }) => (
   <m.li
     layout
@@ -118,9 +183,15 @@ const IndexingRow = ({ x, title }: { x: Indexing; title: string }) => (
     transition={{ type: "spring", stiffness: 400, damping: 34 }}
     className="flex items-start gap-3 py-2.5"
   >
-    <span role="img" aria-label={x.state === "failed" ? "failed" : "indexing"} className="mt-1">
+    <span
+      role="img"
+      aria-label={x.state === "failed" ? "failed" : x.ratio === undefined ? "queued" : "indexing"}
+      className="mt-1"
+    >
       {x.state === "failed" ? (
         <X className="size-3.5 text-destructive" />
+      ) : x.ratio === undefined ? (
+        <CircleDashed className="size-3.5 text-muted-foreground" />
       ) : (
         <Loader2 className="size-3.5 animate-spin text-info" />
       )}
@@ -134,7 +205,7 @@ const IndexingRow = ({ x, title }: { x: Indexing; title: string }) => (
         {x.state === "failed"
           ? `indexing failed${x.error ? ` · ${x.error}` : ""}`
           : x.ratio === undefined
-            ? `indexing for playback · ${x.name}`
+            ? `queued for indexing · ${x.name}`
             : `indexing ${Math.round(x.ratio * 100)}% · ${x.name}`}
       </div>
       {x.ratio !== undefined && <Progress value={x.ratio * 100} className="mt-1.5 h-1" />}
@@ -155,7 +226,6 @@ export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: Shee
   const [all, setAll] = useState(false);
   const dismissed = useDismissed();
   const jobs = snap?.jobs ?? [];
-  const indexing = snap?.indexing ?? [];
   const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
   const recent = jobs
     .filter((j) => !isActive(j) && !dismissed.has(j.id))
@@ -165,7 +235,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: Shee
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
-          <SheetTitle>Downloads</SheetTitle>
+          <SheetTitle>Activity</SheetTitle>
         </SheetHeader>
         <div className="space-y-6 px-4 pb-6">
           <section>
@@ -182,18 +252,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: Shee
               </ul>
             )}
           </section>
-          {indexing.length > 0 && (
-            <section>
-              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Indexing</h3>
-              <ul className="divide-y">
-                <AnimatePresence initial={false}>
-                  {indexing.map((x) => (
-                    <IndexingRow key={`${x.imdbId}/${x.name}`} x={x} title={titles.get(x.imdbId) ?? x.imdbId} />
-                  ))}
-                </AnimatePresence>
-              </ul>
-            </section>
-          )}
+          <Processing indexing={snap?.indexing ?? []} tallies={snap?.enrichment ?? []} titles={titles} />
           <section>
             <div className="mb-1 flex items-center justify-between">
               <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent</h3>

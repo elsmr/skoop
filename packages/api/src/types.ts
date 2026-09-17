@@ -52,6 +52,10 @@ export type Indexing = {
   ratio?: number;
   error?: string;
 };
+// Where one enricher stands over the whole library; `done` counts skipped
+// rows too (the file already had it). What is not essential never appears
+// row by row, only here.
+export type Tally = { enricher: string; essential: boolean; done: number; pending: number; failed: number };
 // `languages`: subtitle languages the daemon fetches (config), ISO 639-1.
 export type Snapshot = {
   daemon: Health;
@@ -60,6 +64,7 @@ export type Snapshot = {
   players: string[];
   languages: string[];
   indexing: Indexing[];
+  enrichment: Tally[];
 };
 
 export type SearchHit = MediaItem & { inLibrary: boolean };

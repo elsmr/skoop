@@ -406,6 +406,9 @@ export const counts = (titles: Title[]) => ({
   downloading: titles.flatMap((t) => t.jobs).filter((j) => j.state === "downloading").length,
   seeding: titles.flatMap((t) => t.jobs).filter((j) => j.state === "imported").length,
   indexing: titles.flatMap((t) => t.indexing).filter((x) => x.state === "pending").length,
+  // Only a row the enricher is reporting on counts as running; the rest of the queue is background.
+  running: titles.flatMap((t) => t.indexing).filter((x) => x.state === "pending" && x.ratio !== undefined).length,
+  indexingFailed: titles.flatMap((t) => t.indexing).filter((x) => x.state === "failed").length,
 });
 
 // "1h 48m", "48m". Temporal does the carry; browsers without it get the arithmetic.

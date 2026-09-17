@@ -19,7 +19,7 @@ export type Shortcut = { id: ShortcutId; keys: string[]; label: string; group: "
 export const SHORTCUTS: Shortcut[] = [
   { id: "search", keys: ["Meta+k", "Control+k", "/"], label: "Search your library or something to add", group: "Find" },
   { id: "add", keys: ["a"], label: "Add a movie or show", group: "Find" },
-  { id: "activity", keys: ["d"], label: "Downloads", group: "Go" },
+  { id: "activity", keys: ["d"], label: "Activity", group: "Go" },
   { id: "tab.all", keys: ["1"], label: "All", group: "Go" },
   { id: "tab.movie", keys: ["2"], label: "Movies", group: "Go" },
   { id: "tab.show", keys: ["3"], label: "Shows", group: "Go" },
