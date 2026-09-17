@@ -2,11 +2,24 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { images, localize } from "./images";
+import { images } from "./images";
 
 afterEach(() => mock.restore());
 
 const URL_ = "https://image.tmdb.org/t/p/w342/x.jpg";
+const SECRET = "test-secret";
+// The signed proxy URL `localize` hands out, and its `u`/`s` pair for `get`.
+const proxied = (store: ReturnType<typeof images>, url: string) => {
+  const out: unknown = store.localize({ poster: url });
+  const href =
+    typeof out === "object" && out !== null && "poster" in out && typeof out.poster === "string" ? out.poster : "";
+  const q = new URL(href, "http://x").searchParams;
+  return { href, u: q.get("u") ?? "", s: q.get("s") ?? "" };
+};
+const get = (store: ReturnType<typeof images>, url: string) => {
+  const { u, s } = proxied(store, url);
+  return store.get(u, s);
+};
 // 1×1 PNG.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -24,20 +37,21 @@ const serveUpstream = () => {
 };
 
 test("localize rewrites poster and still on known hosts only, at any depth", () => {
+  const store = images("/nonexistent", SECRET, () => {}, null);
   const still = "https://static.tvmaze.com/a.jpg";
   expect(
-    localize({
+    store.localize({
       poster: URL_,
       rows: [{ item: { poster: "https://evil.example/x.png", still, plain: "http://image.tmdb.org/x.jpg" } }],
       title: "https://image.tmdb.org/not-a-poster-key",
     }),
   ).toEqual({
-    poster: `/api/images?u=${encodeURIComponent(URL_)}`,
+    poster: proxied(store, URL_).href,
     rows: [
       {
         item: {
           poster: "https://evil.example/x.png",
-          still: `/api/images?u=${encodeURIComponent(still)}`,
+          still: proxied(store, still).href,
           plain: "http://image.tmdb.org/x.jpg",
         },
       },
@@ -47,6 +61,7 @@ test("localize rewrites poster and still on known hosts only, at any depth", () 
 });
 
 test("localize leaves Temporal values intact", () => {
+  const { localize } = images("/nonexistent", SECRET, () => {}, null);
   const at = Temporal.Instant.fromEpochMilliseconds(0);
   expect(JSON.stringify(localize({ job: { updatedAt: at } }))).toBe(JSON.stringify({ job: { updatedAt: at } }));
 });
@@ -54,9 +69,9 @@ test("localize leaves Temporal values intact", () => {
 test("without an encoder: miss fetches and stores upstream bytes, hit serves from disk", async () => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-img-"));
   const calls = serveUpstream();
-  const store = images(dir, () => {}, null);
+  const store = images(dir, SECRET, () => {}, null);
 
-  const first = await store.get(URL_);
+  const first = await get(store, URL_);
   expect(first.isOk()).toBe(true);
   const res = first._unsafeUnwrap();
   expect(res.headers.get("cache-control")).toContain("immutable");
@@ -64,7 +79,7 @@ test("without an encoder: miss fetches and stores upstream bytes, hit serves fro
   expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
   expect(calls).toHaveLength(1);
 
-  const second = await store.get(URL_);
+  const second = await get(store, URL_);
   expect(second.isOk()).toBe(true);
   expect(calls).toHaveLength(1);
   expect((await readdir(dir)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
@@ -73,8 +88,8 @@ test("without an encoder: miss fetches and stores upstream bytes, hit serves fro
 test("concurrent misses share one fetch", async () => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-img-"));
   const calls = serveUpstream();
-  const store = images(dir, () => {}, null);
-  const both = await Promise.all([store.get(URL_), store.get(URL_)]);
+  const store = images(dir, SECRET, () => {}, null);
+  const both = await Promise.all([get(store, URL_), get(store, URL_)]);
   expect(both.every((r) => r.isOk())).toBe(true);
   expect(calls).toHaveLength(1);
 });
@@ -82,16 +97,21 @@ test("concurrent misses share one fetch", async () => {
 test("unknown host is refused before any fetch", async () => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-img-"));
   const calls = serveUpstream();
-  const r = await images(dir, () => {}, null).get("https://evil.example/x.png");
-  expect(r.isErr()).toBe(true);
-  expect(r._unsafeUnwrapErr().scope).toBe("api");
+  const store = images(dir, SECRET, () => {}, null);
+  const forged = await store.get(URL_, "not-the-signature");
+  expect(forged._unsafeUnwrapErr().scope).toBe("not-found");
+  // localize never signs a foreign host, so no valid signature can exist for one.
+  expect(proxied(store, "https://evil.example/x.png").s).toBe("");
   expect(calls).toHaveLength(0);
 });
 
 test.if(Bun.which("ffmpeg") !== null)("with ffmpeg: stored as avif", async () => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-img-"));
   serveUpstream();
-  const r = await images(dir, () => {}).get(URL_);
+  const r = await get(
+    images(dir, SECRET, () => {}),
+    URL_,
+  );
   expect(r.isOk()).toBe(true);
   const res = r._unsafeUnwrap();
   expect(res.headers.get("content-type")).toBe("image/avif");

@@ -46,7 +46,7 @@ import {
   type Want,
 } from "@skoop/core";
 import * as v from "valibot";
-import { images, localize, ROUTE as IMAGES } from "./images";
+import { images, ROUTE as IMAGES } from "./images";
 import { type HlsOptions, media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache, scanner } from "./scan";
@@ -73,7 +73,6 @@ const bad = (message: string) => fail("api", message);
 const missing = (message: string) => fail("not-found", message);
 const status = (f: Failure) => (f.scope === "api" ? 400 : f.scope === "not-found" ? 404 : 500);
 const failure = (f: Failure) => Response.json({ error: { scope: f.scope, message: f.message } }, { status: status(f) });
-const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
 // Media is fetched cross-origin by cast receivers, hence the open CORS.
 const passthrough = (ra: RA<Response>) =>
   ra.match((r) => {
@@ -143,15 +142,17 @@ type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
 const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
-// the page) are public. `/media` and `/events` are loaded by
+// poster images, the page) are public. `/media` and `/events` are loaded by
 // <video>/<img>/EventSource, which cannot send a header, so those also take
 // `?access_token=` (RFC 6750 §2.3).
 
 export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, log, afterHook, auth }: ApiDeps) => {
   const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
+  const pictures = images(imagesDir, auth.cliSecret, log);
+  const { localize } = pictures;
+  const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
-  const pictures = images(imagesDir, log);
   const probes = probeCache(ffprobe(), cacheFile, log);
   const state: { health: T.Health } = {
     health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
@@ -509,12 +510,12 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
       ),
     },
     "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
+    // Public: the URL's signature is the credential (see images.ts).
     [IMAGES]: {
-      GET: auth_.guard(
-        "media:read",
-        (req: Request) => passthrough(lift(query(req, v.object({ u: v.string() }))).andThen((p) => pictures.get(p.u))),
-        { query: true },
-      ),
+      GET: (req: Request) =>
+        passthrough(
+          lift(query(req, v.object({ u: v.string(), s: v.string() }))).andThen((p) => pictures.get(p.u, p.s)),
+        ),
     },
     // The builtin torrent engine lives in this process; other processes'
     // `builtin` adapter is a client of these three routes.

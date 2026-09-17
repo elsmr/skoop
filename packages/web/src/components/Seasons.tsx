@@ -4,7 +4,6 @@ import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, type Candidates, type ItemDetail } from "@/api";
-import { withToken } from "@/auth";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -75,9 +74,7 @@ const Still = ({ e, dim }: { e: Ep; dim: boolean }) => (
     )}
   >
     E{String(e.episode).padStart(2, "0")}
-    {e.still && (
-      <img src={withToken(e.still)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-    )}
+    {e.still && <img src={e.still} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
   </span>
 );
 
