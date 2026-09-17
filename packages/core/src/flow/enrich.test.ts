@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Db, dueEnrichments, insertJob, listEnrichments, listEvents, openDb, upsertItem } from "../db";
-import { errAsync, fail, okAsync } from "../result";
+import { errAsync, fail, okAsync, ResultAsync } from "../result";
 import type { Enricher, Outcome } from "../types";
 import type { Enrichment } from "../db/schema";
 import { enqueue, enrichmentsFor, expired, nextAttempt, runAll, targetOf } from "./enrich";
@@ -41,10 +41,15 @@ const applied = [
   { src: "/dl/pack/Extras/gag.mkv", dst: "/lib/Shows/Q/featurettes/gag.mkv", strategy: "hardlink" as const },
 ];
 
-const fake = (outcome: Outcome | "fail"): Enricher => ({
+const fake = (outcome: Outcome | "fail" | "throw"): Enricher => ({
   name: "subtitles",
   essential: false,
-  apply: () => (outcome === "fail" ? errAsync(fail("p", "boom")) : okAsync(outcome)),
+  apply: () =>
+    outcome === "throw"
+      ? new ResultAsync(Promise.reject(new RangeError("Maximum call stack size exceeded")))
+      : outcome === "fail"
+        ? errAsync(fail("p", "boom"))
+        : okAsync(outcome),
   test: () => Promise.resolve({ name: "subtitles", ok: true }),
 });
 
@@ -103,7 +108,7 @@ test("enqueue is idempotent; force re-queues", () => {
   expect(dueEnrichments(db)).toBeOk([expect.objectContaining({ id: first[0]?.id, state: "pending" })]);
 });
 
-test("run: done and skipped settle; retry schedules; failure is a retry; events recorded", async () => {
+test("run: done and skipped settle; retry schedules; failure or a throw is a retry; events recorded", async () => {
   const { db, job } = setup();
   unwrap(enqueue(db, enrichmentsFor(job, ["subtitles"], applied)));
 
@@ -111,6 +116,11 @@ test("run: done and skipped settle; retry schedules; failure is a retry; events 
     expect.objectContaining({ state: "pending", attempts: 1, lastError: "p: boom" }),
   ]);
   expect(dueEnrichments(db)).toBeOk([]);
+
+  unwrap(enqueue(db, enrichmentsFor(job, ["subtitles"], applied), true));
+  expect(await runDue(db, [fake("throw")], 14)).toBeOk([
+    expect.objectContaining({ state: "pending", attempts: 1, lastError: expect.stringContaining("call stack") }),
+  ]);
 
   unwrap(enqueue(db, enrichmentsFor(job, ["subtitles"], applied), true));
   expect(await runDue(db, [fake({ status: "retry", note: "en:none" })], 14)).toBeOk([
@@ -124,6 +134,7 @@ test("run: done and skipped settle; retry schedules; failure is a retry; events 
   expect(await runDue(db, [fake({ status: "done" })], 14)).toBeOk([]);
 
   expect(listEvents(db, job.id)).toBeOk([
+    expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.done" }),

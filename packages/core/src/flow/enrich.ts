@@ -1,6 +1,6 @@
 import { basename, extname } from "node:path";
 import { type Db, emit, getItem, type NewEnrichment, settleEnrichment, upsertEnrichment } from "../db";
-import { describe, lift, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
+import { attemptAsync, describe, lift, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
 import type { Enricher, MediaItem, Outcome, Target } from "../types";
 import type { Enrichment, Job } from "../db/schema";
 import type { Applied } from "../plan/import";
@@ -93,8 +93,13 @@ export const runEnrichment = (
   if (!enricher) return record({ status: "skipped", note: "enricher not configured" }, { state: "skipped" });
   return lift(getItem(db, e.imdbId)).andThen((item) => {
     if (!item) return record({ status: "skipped", note: `item ${e.imdbId} missing` }, { state: "failed" });
-    return enricher
-      .apply(targetOf(e, item), (ratio) => hooks.onProgress?.(e, ratio))
+    // A media file is untrusted input: an enricher that throws on one is a
+    // retry for that row, not the end of the daemon.
+    return attemptAsync(
+      e.enricher,
+      (async () => enricher.apply(targetOf(e, item), (ratio) => hooks.onProgress?.(e, ratio)))(),
+    )
+      .andThen((r) => r)
       .orElse((f) => okAsync<Outcome>({ status: "retry", note: describe(f) }))
       .andThen((o) => record(o, settlement(e, o, deadline)));
   });

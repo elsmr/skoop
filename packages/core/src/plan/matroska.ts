@@ -55,16 +55,12 @@ const element = (b: Uint8Array, o: number): Element | undefined => {
 const uint = (b: Uint8Array, e: Element) =>
   b.subarray(e.body, e.body + (e.size ?? 0)).reduce((acc, x) => acc * 256 + x, 0);
 
-// Children of a master element held in memory, in order.
+// Children of a master element held in memory, in order. A loop, not a
+// recursion: Cues can hold a CuePoint per keyframe, tens of thousands deep.
 const children = (b: Uint8Array, from: number, to: number): Element[] => {
   const out: Element[] = [];
-  const walk = (o: number) => {
-    const e = element(b, o);
-    if (!e || e.size === undefined || e.body + e.size > to) return;
+  for (let e = element(b, from); e && e.size !== undefined && e.body + e.size <= to; e = element(b, e.body + e.size))
     out.push(e);
-    walk(e.body + e.size);
-  };
-  walk(from);
   return out;
 };
 const child = (b: Uint8Array, e: Element, id: number) =>
