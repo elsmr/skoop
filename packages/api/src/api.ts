@@ -20,6 +20,8 @@ import {
   indexerFrom,
   IndexerSpec,
   listUsers,
+  listWatch,
+  nextUp,
   PASSWORD_MIN,
   paths,
   putIndexer,
@@ -42,6 +44,7 @@ import {
   type NewEnrichment,
   type Failure,
   ffprobe,
+  filesOf,
   FollowState,
   getFollow,
   getItem,
@@ -64,9 +67,11 @@ import {
   type Pipeline,
   planWants,
   publicUrl,
+  putProgress,
   type R,
   type RA,
   ResultAsync,
+  setWatched,
   splitQuery,
   traverse,
   updateFollow,
@@ -76,7 +81,7 @@ import * as v from "valibot";
 import { images, ROUTE as IMAGES } from "./images";
 import { type HlsOptions, media } from "./media";
 import { caster } from "./cast";
-import { oauth, type OAuthDeps } from "./oauth";
+import { type Caller, oauth, type OAuthDeps } from "./oauth";
 import { probeCache, scanner } from "./scan";
 import { channel } from "./sse";
 import type * as T from "./types";
@@ -101,7 +106,8 @@ export type ApiDeps = {
 
 const bad = (message: string) => fail("api", message);
 const missing = (message: string) => fail("not-found", message);
-const status = (f: Failure) => (f.scope === "api" ? 400 : f.scope === "not-found" ? 404 : 500);
+const status = (f: Failure) =>
+  f.scope === "api" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
 const failure = (f: Failure) => Response.json({ error: { scope: f.scope, message: f.message } }, { status: status(f) });
 // Media is fetched cross-origin by cast receivers, hence the open CORS.
 const passthrough = (ra: RA<Response>) =>
@@ -304,6 +310,11 @@ const TrackersBody = v.object({ trackers: Trackers });
 const UserName = v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME));
 const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
 const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
+const WatchReport = v.union([
+  v.object({ position: v.pipe(v.number(), v.minValue(0)), duration: v.optional(v.pipe(v.number(), v.minValue(0))) }),
+  v.object({ watched: v.boolean() }),
+]);
+const WatchMark = v.object({ watched: v.boolean(), season: v.optional(positive) });
 const UserPatch = v.object({
   name: v.optional(UserName),
   role: v.optional(v.picklist(ROLES)),
@@ -460,6 +471,37 @@ export const api = ({
         };
       }),
     );
+
+  // Watch state belongs to a person; a token without one (the CLI's) has none.
+  const me = (c: Caller): RA<number> =>
+    c.userId === undefined ? errAsync(fail("auth", "watch state needs a signed-in user")) : okAsync(c.userId);
+  const keysOnDisk = (imdbId: MediaItem["imdbId"], season?: number): RA<string[]> =>
+    item(imdbId)
+      .andThen((i) => filesOf(pl.lib, i))
+      .map((fs) => fs.map((f) => f.key).filter((k) => season === undefined || k.startsWith(seasonKey(season))));
+  const watchState = (userId: number): RA<T.WatchState> =>
+    lift(listWatch(db, userId)).andThen((rows) => {
+      const shows = [...new Set(rows.filter((r) => r.key !== "movie").map((r) => r.imdbId))];
+      return ResultAsync.combine(
+        shows.map((id) =>
+          keysOnDisk(id)
+            .orElse(() => okAsync([]))
+            .map(
+              (owned) =>
+                [
+                  id,
+                  nextUp(
+                    owned,
+                    rows.filter((r) => r.imdbId === id),
+                  ),
+                ] as const,
+            ),
+        ),
+      ).map((pairs) => ({
+        rows: rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toString() })),
+        next: Object.fromEntries(pairs.flatMap(([id, k]) => (k === undefined ? [] : [[id, k]]))),
+      }));
+    });
 
   const search = (q: string, kind?: MediaItem["kind"]): RA<T.SearchHit[]> => {
     const { title } = splitQuery(q);
@@ -1029,6 +1071,33 @@ export const api = ({
             .andThen((f) => lift(deleteFollow(db, f.id)))
             .andTee(publish)
             .map((deleted) => ({ deleted })),
+        ),
+      ),
+    },
+    "/api/watch": {
+      GET: auth_.guard("watch", (_req, _srv, caller) => respond(me(caller).andThen(watchState))),
+    },
+    "/api/watch/:imdb": {
+      PUT: auth_.guard("watch", (req: BunRequest<"/api/watch/:imdb">, _srv, caller) =>
+        respond(
+          ResultAsync.combine([me(caller), lift(imdbOf(req.params.imdb)), body(req, WatchMark)])
+            .andThen(([userId, id, m]) =>
+              keysOnDisk(id, m.season).andThen((keys) => lift(setWatched(db, userId, id, keys, m.watched))),
+            )
+            .map(() => ({})),
+        ),
+      ),
+    },
+    "/api/watch/:imdb/:key": {
+      PUT: auth_.guard("watch", (req: BunRequest<"/api/watch/:imdb/:key">, _srv, caller) =>
+        respond(
+          ResultAsync.combine([me(caller), target(req.params), body(req, WatchReport)])
+            .andThen(([userId, [id, key], r]) =>
+              "watched" in r
+                ? lift(setWatched(db, userId, id, [key], r.watched))
+                : lift(putProgress(db, userId, id, key, r.position, r.duration)),
+            )
+            .map(() => ({})),
         ),
       ),
     },

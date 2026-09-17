@@ -17,6 +17,8 @@ const guarded = {
     GET: o.guard("jobs:write", () => Response.json({ ok: true })),
     POST: o.guard("library:read", () => Response.json({ ok: true })),
   },
+  "/api/who": { GET: o.guard("library:read", (_req, _srv, caller) => Response.json(caller)) },
+  "/api/who-cli": { GET: o.guard("torrents", (_req, _srv, caller) => Response.json(caller)) },
 };
 const media = { "/media/x": { GET: o.guard("media:read", () => new Response("bytes"), { query: true }) } };
 const server = Bun.serve({ port: 0, routes: { ...o.routes, ...guarded, ...media } });
@@ -169,6 +171,11 @@ test("guard: header bearer, scope check, query only where allowed", async () => 
   expect((await fetch(`${origin}/api/thing`)).status).toBe(401);
   const ok = await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${access_token}` } });
   expect(ok.status).toBe(200);
+  expect(
+    await (await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${access_token}` } })).json(),
+  ).toEqual({
+    userId: 1,
+  });
   const q = await fetch(`${origin}/api/thing?access_token=${access_token}`);
   expect(q.status).toBe(401);
   expect((await fetch(`${origin}/media/x?access_token=${access_token}`)).status).toBe(403);
@@ -209,6 +216,9 @@ test("client_credentials: the cli gets torrents and nothing else", async () => {
   const t: Tokens = await res.json();
   expect(t.scope).toBe("torrents");
   expect(t.refresh_token).toBeUndefined();
+  expect(
+    await (await fetch(`${origin}/api/who-cli`, { headers: { authorization: `Bearer ${t.access_token}` } })).json(),
+  ).toEqual({});
   const wrong = await form("/oauth/token", {
     grant_type: "client_credentials",
     client_id: "skoop-cli",

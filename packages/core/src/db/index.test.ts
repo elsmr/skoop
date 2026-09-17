@@ -49,14 +49,13 @@ test("corrupt json column is a failure, not a crash", () => {
 test("migrations are idempotent on reopen", () => {
   const db = unwrap(openDb(":memory:"));
   const version = parse("test", v.object({ user_version: v.number() }))(db.$client.query("PRAGMA user_version").get());
-  expect(version).toBeOk({ user_version: 1 });
+  expect(version).toBeOk({ user_version: migrations.length });
 });
 
 test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
   const tidy = (s: string) => s.replaceAll("--> statement-breakpoint", "").replaceAll(/\s+/g, " ").trim();
-  const committed = await Bun.file(new URL("../../drizzle/0000_init.sql", import.meta.url)).text();
   const fromSchema = await Bun.$`bunx drizzle-kit export --sql`.cwd(new URL("../..", import.meta.url).pathname).text();
-  expect(tidy(fromSchema)).toBe(tidy(committed));
+  expect(tidy(fromSchema)).toBe(tidy(migrations.join("\n")));
 });
 
 test("every generated migration is imported", async () => {

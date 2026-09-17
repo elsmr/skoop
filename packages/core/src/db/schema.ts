@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { customType, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import * as v from "valibot";
 import { ROLES } from "../auth";
 import { CustomIndexerSchema, TorznabIndexerSchema } from "../config";
@@ -204,7 +204,27 @@ export const oauthTokens = sqliteTable(
   (t) => [index("oauth_tokens_family").on(t.codeId)],
 );
 
+// Where each user stands in each file. `key` is "movie" or "S01E02". A
+// row is either partway (`position` set, `watched` false) or done (`watched`
+// true, `position` 0); db/watch.ts decides which from a playback report.
+export const watch = sqliteTable(
+  "watch",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    imdbId: imdbId().notNull(),
+    key: text().notNull(),
+    position: integer().notNull().default(0),
+    duration: integer(),
+    watched: integer({ mode: "boolean" }).notNull().default(false),
+    updatedAt: instant("updated_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.imdbId, t.key] })],
+);
+
 export type User = typeof users.$inferSelect;
+export type WatchRow = typeof watch.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type OAuthToken = typeof oauthTokens.$inferSelect;

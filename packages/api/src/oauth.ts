@@ -65,6 +65,8 @@ import {
 import * as v from "valibot";
 import type { OAuthStatus } from "./types";
 
+export type Caller = { userId?: number };
+
 export type OAuthDeps = {
   db: Db;
   config: Config;
@@ -669,10 +671,12 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
     }
   };
+  // The handler also gets who is calling; the CLI's client-credentials token
+  // has no subject, so per-user routes must refuse `undefined`.
   const guard =
     <Req extends Request, S extends Bun.Server<unknown>>(
       scope: AuthScope,
-      handler: (req: Req, server: S) => Response | Promise<Response>,
+      handler: (req: Req, server: S, caller: Caller) => Response | Promise<Response>,
       o: { query?: boolean } = {},
     ) =>
     async (req: Req, srv: S): Promise<Response> => {
@@ -680,7 +684,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       if (payload instanceof Response) return payload;
       if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
-      return handler(req, srv);
+      const sub = Number(payload.sub);
+      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined });
     };
 
   return { routes, guard, setupToken: () => state.setup };

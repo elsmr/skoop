@@ -189,6 +189,25 @@ export type LibraryRow = LibraryEntry & {
   extras?: number;
 };
 
+// Where the caller stands in each file they have touched: partway
+// (`position` seconds in) or `watched`. Per user, so it is not part of the
+// shared library listing. `next` is, per show, the episode to offer next
+// (core nextUp): only for shows with something watched.
+export type WatchView = {
+  imdbId: string;
+  key: string;
+  position: number;
+  duration: number | null;
+  watched: boolean;
+  updatedAt: string;
+};
+export type WatchState = { rows: WatchView[]; next: Record<string, string> };
+// PUT /api/watch/:imdb/:key — a playback report (the daemon decides what it
+// means; a glance changes nothing) or a manual mark.
+export type WatchReport = { position: number; duration?: number } | { watched: boolean };
+// PUT /api/watch/:imdb — mark every file on disk, or one season's.
+export type WatchMark = { watched: boolean; season?: number };
+
 export type ApiError = { error: { scope: string; message: string } };
 
 // GET /oauth/status: what the login page needs before it renders.

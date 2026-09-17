@@ -1,0 +1,97 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { attempt, type R } from "../result";
+import type { ImdbId } from "../types";
+import type { Db } from "./index";
+import { type WatchRow, watch } from "./schema";
+
+const SCOPE = "db.watch";
+const now = () => Temporal.Now.instant();
+
+// Jellyfin's resume rules, roughly: a glance is not a watch, and stopping in
+// the credits is finishing.
+const MIN_SECONDS = 120;
+const MIN_RATIO = 0.05;
+const DONE_RATIO = 0.9;
+const CREDITS_SECONDS = 180;
+
+export type Verdict = { watched: true } | { position: number } | undefined;
+
+// What a playback report means for the row; `undefined` is "leave it alone".
+export const judge = (position: number, duration?: number): Verdict => {
+  if (!Number.isFinite(position) || position < MIN_SECONDS) return undefined;
+  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return { position: Math.floor(position) };
+  if (position < duration * MIN_RATIO) return undefined;
+  if (position >= duration * DONE_RATIO || duration - position <= CREDITS_SECONDS) return { watched: true };
+  return { position: Math.floor(position) };
+};
+
+// The episode to offer next: the one left partway most recently, else the
+// first on disk after the last one finished. Nothing watched means nothing
+// to offer, so callers fall back to whatever they did before. Keys are
+// "S01E02", which sort in airing order.
+export const nextUp = (
+  owned: readonly string[],
+  rows: readonly Pick<WatchRow, "key" | "position" | "watched" | "updatedAt">[],
+): string | undefined => {
+  const have = new Set(owned);
+  const partway = rows
+    .filter((r) => !r.watched && r.position > 0 && have.has(r.key))
+    .toSorted((a, b) => b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds)[0];
+  if (partway) return partway.key;
+  const last = rows
+    .filter((r) => r.watched)
+    .map((r) => r.key)
+    .toSorted()
+    .at(-1);
+  return last === undefined ? undefined : owned.toSorted().find((k) => k > last);
+};
+
+export const listWatch = (db: Db, userId: number): R<WatchRow[]> =>
+  attempt(SCOPE, () => db.select().from(watch).where(eq(watch.userId, userId)).all());
+
+// The row after a playback report, or `undefined` when the report changed nothing.
+export const putProgress = (
+  db: Db,
+  userId: number,
+  imdbId: ImdbId,
+  key: string,
+  position: number,
+  duration?: number,
+): R<WatchRow | undefined> =>
+  attempt(SCOPE, () => {
+    const verdict = judge(position, duration);
+    if (verdict === undefined) return undefined;
+    const set =
+      "watched" in verdict
+        ? { watched: true, position: 0, duration: duration ?? null, updatedAt: now() }
+        : { watched: false, position: verdict.position, duration: duration ?? null, updatedAt: now() };
+    return db
+      .insert(watch)
+      .values({ userId, imdbId, key, ...set })
+      .onConflictDoUpdate({ target: [watch.userId, watch.imdbId, watch.key], set })
+      .returning()
+      .get();
+  });
+
+// A manual mark. Unwatched is the absence of a row.
+export const setWatched = (
+  db: Db,
+  userId: number,
+  imdbId: ImdbId,
+  keys: readonly string[],
+  watched_: boolean,
+): R<void> =>
+  attempt(SCOPE, () => {
+    if (keys.length === 0) return;
+    if (!watched_) {
+      db.delete(watch)
+        .where(and(eq(watch.userId, userId), eq(watch.imdbId, imdbId), inArray(watch.key, [...keys])))
+        .run();
+      return;
+    }
+    const set = { watched: true, position: 0, updatedAt: now() };
+    db.insert(watch)
+      .values(keys.map((key) => ({ userId, imdbId, key, ...set })))
+      .onConflictDoUpdate({ target: [watch.userId, watch.imdbId, watch.key], set })
+      .run();
+  });

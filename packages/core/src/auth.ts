@@ -8,6 +8,7 @@ export const SCOPES = [
   "library:read",
   "media:read",
   "account",
+  "watch",
   "jobs:write",
   "follows:write",
   "library:write",
@@ -24,7 +25,7 @@ export type AuthScope = (typeof SCOPES)[number];
 export const ROLES = ["viewer", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
 
-const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account"];
+const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "watch"];
 const MANAGER: readonly AuthScope[] = [...VIEWER, "jobs:write", "follows:write", "library:write"];
 const OWNER: readonly AuthScope[] = [...MANAGER, "users:read", "users:write", "settings:read", "settings:write"];
 const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: MANAGER, owner: OWNER };

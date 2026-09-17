@@ -31,7 +31,7 @@ const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
   `http://127.0.0.1:${server.port}`,
   a.setupToken() ?? "",
-  "library:read media:read jobs:write follows:write library:write settings:read settings:write users:read users:write",
+  "library:read media:read watch jobs:write follows:write library:write settings:read settings:write users:read users:write",
 );
 // Every API call below is made as the owner; the token is in the header
 // where fetch can put it and in the query where a media element would.
@@ -392,6 +392,37 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
   expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
+});
+
+test("watch: reports become progress or done, marks cover a season, next follows what is on disk", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000009", kind: "show", title: "Serial", year: 2019, ids: {} }));
+  const season = join(root, "s", "Serial (2019) [imdbid-tt0000009]", "Season 01");
+  mkdirSync(season, { recursive: true });
+  for (const n of [1, 2, 3]) writeFileSync(join(season, `Serial S01E0${n}.mkv`), "");
+  const state = async (): Promise<{ rows: { key: string; position: number; watched: boolean }[]; next: unknown }> =>
+    (await fetch(url("/api/watch"))).json();
+  expect(await state()).toEqual({ rows: [], next: {} });
+
+  const put = (path: string, body: unknown) => fetch(url(path), json("PUT", body));
+  expect((await put("/api/watch/tt0000009/S01E01", { position: 30, duration: 2400 })).status).toBe(200);
+  expect((await state()).rows).toEqual([]);
+  await put("/api/watch/tt0000009/S01E01", { position: 600, duration: 2400 });
+  expect(await state()).toMatchObject({ rows: [{ key: "S01E01", position: 600, watched: false }], next: {} });
+  await put("/api/watch/tt0000009/S01E01", { position: 2300, duration: 2400 });
+  expect(await state()).toMatchObject({
+    rows: [{ key: "S01E01", position: 0, watched: true }],
+    next: { tt0000009: "S01E02" },
+  });
+  await put("/api/watch/tt0000009/S01E02", { watched: true });
+  expect((await state()).next).toEqual({ tt0000009: "S01E03" });
+  await put("/api/watch/tt0000009", { watched: true, season: 1 });
+  expect(await state()).toMatchObject({ rows: [{ key: "S01E01" }, { key: "S01E02" }, { key: "S01E03" }], next: {} });
+  await put("/api/watch/tt0000009", { watched: false });
+  expect(await state()).toEqual({ rows: [], next: {} });
+
+  expect((await put("/api/watch/tt0000009/S1E1", { watched: true })).status).toBe(400);
+  expect((await put("/api/watch/tt0000009/S01E01", { position: -1 })).status).toBe(400);
+  expect((await put("/api/watch/tt0000009", { watched: true, season: 0 })).status).toBe(400);
 });
 
 test("json is gzipped once it is worth it, never for a client that does not ask", async () => {

@@ -10,7 +10,7 @@
   },
   "scripts": {
     "schema": "bun scripts/schema.ts",
-    "db:generate": "rm -rf drizzle && drizzle-kit generate --name init"
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",

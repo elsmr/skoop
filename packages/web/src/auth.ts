@@ -16,6 +16,7 @@ const SCOPE = [
   "library:read",
   "media:read",
   "account",
+  "watch",
   "jobs:write",
   "follows:write",
   "library:write",

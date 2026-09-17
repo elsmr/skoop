@@ -20,6 +20,7 @@ export {
   type Config,
 } from "./config";
 export * from "./db/settings";
+export * from "./db/watch";
 export { IndexerSpec, type IndexerRow } from "./db/schema";
 export { collectChecks, type DoctorInput } from "./flow/doctor";
 export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
@@ -45,7 +46,7 @@ export {
 export { enqueue, type EnrichHooks } from "./flow/enrich";
 export { type FollowResult } from "./flow/follow";
 export { cached, confident, metadataService, plausible } from "./flow/metadata";
-export type { Enrichment, Event, Follow, Job, OAuthCode, OAuthToken, Session, User } from "./db/schema";
+export type { Enrichment, Event, Follow, Job, OAuthCode, OAuthToken, Session, User, WatchRow } from "./db/schema";
 export { boot } from "./flow/boot";
 export { type Facts, type GrabOptions, type JobView, type Pipeline } from "./flow/pipeline";
 export { freeBytes, gb, sameFilesystem } from "./plan/disk";
