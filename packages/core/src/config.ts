@@ -387,8 +387,9 @@ export const ConfigSchema = v.object({
         app_id: v.optional(
           doc(
             v.pipe(v.string(), v.regex(/^[0-9A-F]{8}$/)),
-            "Cast receiver application id from the Cast Developer Console. Unset: Google's default media receiver, which plays but cannot draw skoop's subtitles or report what the TV decodes.",
+            "Cast receiver application id. The default is skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch skoop's.",
           ),
+          "41EBC311",
         ),
       }),
       "Chromecast. The daemon finds devices over mDNS on its own network and is the sender, so any browser can cast.",

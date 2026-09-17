@@ -1089,7 +1089,8 @@
         "app_id": {
           "type": "string",
           "pattern": "^[0-9A-F]{8}$",
-          "description": "Cast receiver application id from the Cast Developer Console. Unset: Google's default media receiver, which plays but cannot draw skoop's subtitles or report what the TV decodes."
+          "description": "Cast receiver application id. The default is skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch skoop's.",
+          "default": "41EBC311"
         }
       },
       "required": [],

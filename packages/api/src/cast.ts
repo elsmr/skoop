@@ -5,8 +5,8 @@ import type * as T from "./types";
 export type CastDeps = {
   // Where the TV fetches media from: the daemon as the LAN (or the reverse proxy) sees it.
   base: () => string;
-  // The receiver app to launch; Google's when unset.
-  appId: () => string | undefined;
+  // The receiver app to launch: skoop's, Google's (DEFAULT_MEDIA_RECEIVER) or the user's own.
+  appId: () => string;
   file: (imdbId: string, key: string) => RA<T.MediaFile>;
   // The provider's poster URL, public; the TV fetches it directly.
   poster: (imdbId: string) => string | undefined;
@@ -159,7 +159,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
     announce();
     const app = appId();
     return connect(d.host, d.port)
-      .andThen((dev) => dev.launch(app ?? DEFAULT_MEDIA_RECEIVER).orTee(() => dev.close()))
+      .andThen((dev) => dev.launch(app).orTee(() => dev.close()))
       .andThen((s) => {
         const cur = live.get(d.id);
         if (cur) live.set(d.id, { ...cur, session: s });
@@ -170,7 +170,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
           const known = devices.get(d.id);
           if (caps && known) devices.set(d.id, { ...known, caps });
         });
-        return (app ? fromSafe(awaitCaps(s)) : okAsync(undefined)).map((caps) => {
+        return (app === DEFAULT_MEDIA_RECEIVER ? okAsync(undefined) : fromSafe(awaitCaps(s))).map((caps) => {
           const known = devices.get(d.id);
           if (caps && known) devices.set(d.id, { ...known, caps });
           announce();

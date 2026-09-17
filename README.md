@@ -245,21 +245,12 @@ browser and no Google script is loaded. The TV fetches the stream from the daemo
 (or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
 hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
-Out of the box the TV runs Google's default receiver: it plays, with the TV's own subtitle
-rendering. skoop's receiver (`packages/receiver`) draws subtitles the way the web player does
-— same presets, size, timing offset, HDR variant, PGS — and tells the daemon which codecs the TV
-decodes, so E-AC-3 or TrueHD stays as it is instead of being remuxed to AAC. To use it:
-
-1. Deploy `packages/receiver` to Cloudflare Pages — or any HTTPS host. Pages does not recognise
-   Bun's text lockfile, so set `BUN_VERSION=1.4.2` and `SKIP_DEPENDENCY_INSTALL=true`, build with
-   `bun install --frozen-lockfile && bun run --cwd packages/receiver build`, output
-   `packages/receiver/dist`.
-2. In the [Cast Developer Console](https://cast.google.com/publish) ($5 once) add a *Custom
-   Receiver* with that URL. Until you publish it, register the serial number of each TV under
-   *Cast Receiver Devices*, wait fifteen minutes and reboot the TV.
-3. Put the application id in `config.toml`: `[cast] app_id = "XXXXXXXX"`.
-
-Without the receiver's report the daemon keeps the browser's choice of audio track and remux.
+The TV runs skoop's own receiver (`packages/receiver`, hosted by the project): it draws
+subtitles the way the web player does — same presets, size, timing offset, HDR variant, PGS —
+and tells the daemon which codecs the TV decodes, so E-AC-3 or TrueHD stays as it is instead of
+being remuxed to AAC. Nothing to set up. Should a TV refuse to launch it, `[cast] app_id =
+"CC1AD845"` in `config.toml` falls back to Google's default receiver, which plays with the TV's
+own subtitle rendering and the browser's choice of audio.
 
 ## For scripts and agents
 
