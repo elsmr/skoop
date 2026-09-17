@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import tailwind from "bun-plugin-tailwind";
 import { version } from "./package.json";
 
@@ -22,6 +23,16 @@ if (!out.success) {
   for (const log of out.logs) console.error(log);
   process.exit(1);
 }
+// Precompressed siblings; the daemon serves whichever the browser accepts
+// (api.ts asset). Brotli at its best setting is slow but runs once, here.
+const text = out.outputs.filter((o) => /\.(js|css)$/.test(o.path));
+await Promise.all(
+  text.map(async (o) => {
+    const bytes = new Uint8Array(await o.arrayBuffer());
+    await writeFile(`${o.path}.br`, brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
+    await writeFile(`${o.path}.gz`, gzipSync(bytes, { level: 9 }));
+  }),
+);
 console.log(out.outputs.map((o) => `${o.path.split("/dist/")[1]}  ${(o.size / 1024).toFixed(1)} kB`).join("\n"));
 
 if (process.argv.includes("--pack")) {

@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
 import { boot, cliSecret, ffprobe, openDb, parseConfig, signingKey, trickplayPaths, upsertItem } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
@@ -57,10 +58,11 @@ test("hooks: malformed is 400, unknown client is 500, neither counts", async () 
   expect(health.hooks).toBe(0);
 });
 
-test("images: only URLs the daemon signed are proxied", async () => {
+test("images: behind auth, only known hosts, never fetched for a foreign one", async () => {
   const u = encodeURIComponent("https://image.tmdb.org/t/p/w342/x.jpg");
-  expect((await globalThis.fetch(url(`/api/images?u=${u}`))).status).toBe(400);
-  expect((await globalThis.fetch(url(`/api/images?u=${u}&s=forged`))).status).toBe(404);
+  expect((await globalThis.fetch(url(`/api/images?u=${u}`))).status).toBe(401);
+  expect((await fetch(url("/api/images"))).status).toBe(400);
+  expect((await fetch(url(`/api/images?u=${encodeURIComponent("https://evil.example/x.png")}`))).status).toBe(404);
 });
 
 test("web: extensionless paths get the page, files are served, escapes and misses are 404", async () => {
@@ -92,6 +94,36 @@ test("web: extensionless paths get the page, files are served, escapes and misse
     });
   });
   expect(raw).toStartWith("HTTP/1.1 404");
+});
+
+test("files carry validators; a matching one is a 304 with the cache headers", async () => {
+  const first = await fetch(url("/"));
+  const etag = first.headers.get("etag") ?? "";
+  expect(etag).toStartWith('W/"');
+  expect(first.headers.get("last-modified")).toBeString();
+  expect(first.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect(first.headers.get("referrer-policy")).toBe("same-origin");
+  const again = await fetch(url("/"), { headers: { "if-none-match": etag } });
+  expect(again.status).toBe(304);
+  expect(again.headers.get("cache-control")).toBe("no-cache");
+  expect(again.headers.get("etag")).toBe(etag);
+  const dated = await fetch(url("/"), { headers: { "if-modified-since": first.headers.get("last-modified") ?? "" } });
+  expect(dated.status).toBe(304);
+});
+
+test("assets: a precompressed sibling is served when accepted, typed as the original", async () => {
+  writeFileSync(join(webDir, "assets", "app.js.gz"), Bun.gzipSync("js"));
+  writeFileSync(join(webDir, "assets", "app.js.br"), brotliCompressSync("js"));
+  const plain = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "identity" } });
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+  const gz = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "gzip, deflate" } });
+  expect(gz.headers.get("content-encoding")).toBe("gzip");
+  expect(gz.headers.get("content-type")).toStartWith("text/javascript");
+  expect(await gz.text()).toBe("js");
+  const br = await fetch(url("/assets/app.js"), { headers: { "accept-encoding": "gzip, br" } });
+  expect(br.headers.get("content-encoding")).toBe("br");
+  expect(await br.text()).toBe("js");
 });
 
 test("validation failures are 400 with the field named", async () => {
@@ -277,4 +309,18 @@ test("without a token the api is closed, the page and health are not", async () 
   expect((await anon(url("/api/client/torrents"))).status).toBe(401);
   // The owner has no `torrents` scope; that is the cli client's alone.
   expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
+});
+
+test("json is gzipped once it is worth it, never for a client that does not ask", async () => {
+  a.health({ watching: Array.from({ length: 100 }, (_, i) => `/downloads/folder-${i}`) });
+  const res = await fetch(url("/api/status"), { headers: { "accept-encoding": "gzip" } });
+  expect(res.headers.get("content-encoding")).toBe("gzip");
+  expect(res.headers.get("vary")).toBe("Accept-Encoding");
+  const body: { daemon: { watching: string[] } } = await res.json();
+  expect(body.daemon.watching).toHaveLength(100);
+  const plain = await fetch(url("/api/status"), { headers: { "accept-encoding": "identity" } });
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  a.health({ watching: [] });
+  const small = await fetch(url("/api/status"), { headers: { "accept-encoding": "gzip" } });
+  expect(small.headers.get("content-encoding")).toBeNull();
 });

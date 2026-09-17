@@ -1,5 +1,6 @@
 import type { BunRequest } from "bun";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
   attemptAsync,
@@ -112,6 +113,109 @@ const SubName = v.union([v.literal("index.m3u8"), v.pipe(v.string(), v.regex(/^\
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 
+// A file with validators, like Express's sendFile: a matching If-None-Match
+// or If-Modified-Since is a 304 that still carries the cache headers, so the
+// freshness window restarts. Undefined when there is no such file.
+const fileResponse = async (
+  req: Request,
+  path: string,
+  headers: Record<string, string>,
+): Promise<Response | undefined> => {
+  const file = Bun.file(path);
+  const s = await file.stat().catch(() => undefined);
+  if (!s?.isFile()) return undefined;
+  const mtime = Math.floor(s.mtimeMs / 1000) * 1000;
+  const etag = `W/"${s.size.toString(16)}-${mtime.toString(16)}"`;
+  const h = { ...headers, ETag: etag, "Last-Modified": new Date(mtime).toUTCString() };
+  const inm = req.headers.get("if-none-match");
+  const ims = Date.parse(req.headers.get("if-modified-since") ?? "");
+  const fresh = inm ? inm.split(",").some((t) => t.trim() === etag) : Number.isFinite(ims) && mtime <= ims;
+  return fresh ? new Response(null, { status: 304, headers: h }) : new Response(file, { headers: h });
+};
+const IMMUTABLE = "public, max-age=31536000, immutable";
+// An image URL names a file written once, so it is immutable too; private,
+// since it is served to a signed-in user. A trickplay sheet is regenerated
+// when the file behind its key is replaced, so it revalidates daily (a 304).
+const IMAGE_CACHE = "private, max-age=31536000, immutable, no-transform";
+const SHEET_CACHE = "private, max-age=86400, no-transform";
+// Precompressed siblings written by web/build.ts; brotli is only offered by
+// browsers on https, so gzip covers plain-http LAN use.
+const ENCODINGS: [string, string][] = [
+  ["br", ".br"],
+  ["gzip", ".gz"],
+];
+
+// JSON over the wire is compressed on the fly, unless it is small enough that
+// the header would eat the gain; streams and files are left alone.
+const GZIP_MIN = 1400;
+const gzipped = async (req: Request, res: Response): Promise<Response> => {
+  if (
+    res.status !== 200 ||
+    res.headers.has("content-encoding") ||
+    !res.headers.get("content-type")?.startsWith("application/json") ||
+    !acceptsEncoding(req, "gzip")
+  )
+    return res;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength < GZIP_MIN) return new Response(bytes, res);
+  const headers = new Headers(res.headers);
+  headers.set("Content-Encoding", "gzip");
+  headers.set("Vary", "Accept-Encoding");
+  headers.delete("content-length");
+  return new Response(Bun.gzipSync(bytes), { status: res.status, headers });
+};
+const acceptsEncoding = (req: Request, enc: string) =>
+  (req.headers.get("accept-encoding") ?? "").split(",").some((e) => e.split(";")[0]?.trim() === enc);
+// Method shorthand keeps the request parameter bivariant, so a handler typed
+// for one route's params fits without an assertion.
+type Handler = { fn(req: Request, server: Bun.Server<unknown>): Response | Promise<Response> }["fn"];
+type Routes = Record<string, Handler | Partial<Record<string, Handler>>>;
+const compressed = (routes: Routes): Routes => {
+  const wrap =
+    (h: Handler): Handler =>
+    async (req, server) =>
+      gzipped(req, await h(req, server));
+  const one = (value: Routes[string]) =>
+    typeof value === "function"
+      ? wrap(value)
+      : Object.fromEntries(Object.entries(value).map(([m, h]) => [m, h && wrap(h)]));
+  return Object.fromEntries(Object.entries(routes).map(([path, value]) => [path, one(value)]));
+};
+// A file the client is entitled to, or not-found when it is not on disk.
+const served = (req: Request, path: string, cache: string, what: string): RA<Response> =>
+  attemptAsync("api", fileResponse(req, path, { "Cache-Control": cache })).andThen((r) =>
+    r ? okAsync(r) : errAsync(missing(`no such ${what}`)),
+  );
+
+// Headers on the page. The policy names what the app is known to do: the
+// theme snippet inline in index.html (by hash), hls.js's worker and
+// MediaSource behind blob: URLs, subtitle bitmaps drawn to blob: and data:,
+// and sonner's injected <style>. Everything else is this origin only.
+const pageHeaders = (indexHtml: string): Record<string, string> => {
+  const inline = indexHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const hash = inline ? ` 'sha256-${createHash("sha256").update(inline).digest("base64")}'` : "";
+  return {
+    "Cache-Control": "no-cache",
+    "Content-Type": "text/html; charset=utf-8",
+    "Referrer-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": [
+      "default-src 'self'",
+      `script-src 'self'${hash}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' blob: data:",
+      "media-src 'self' blob:",
+      "worker-src blob:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+      "form-action 'self'",
+    ].join("; "),
+  };
+};
+
 const body = <V>(req: Request, schema: v.GenericSchema<unknown, V>): RA<V> =>
   attemptAsync("api", req.json()).andThen(parse("api", schema));
 const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V> =>
@@ -149,7 +253,7 @@ const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, log, afterHook, auth }: ApiDeps) => {
   const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
-  const pictures = images(imagesDir, auth.cliSecret, log);
+  const pictures = images(imagesDir, log);
   const { localize } = pictures;
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
@@ -422,23 +526,28 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
   // which must be revalidated on every load (it names hashed assets) or an
   // update ships to nobody. Everything else is a file under webDir or a 404.
   const web = webDir !== undefined && existsSync(join(webDir, "index.html")) ? webDir : undefined;
-  const page = (dir: string) =>
-    new Response(Bun.file(join(dir, "index.html")), {
-      headers: { "Cache-Control": "no-cache", "Content-Type": "text/html; charset=utf-8" },
-    });
-  const asset = async (dir: string, pathname: string): Promise<Response | undefined> => {
+  const headersOfPage = web ? pageHeaders(readFileSync(join(web, "index.html"), "utf8")) : {};
+  const page = (req: Request, dir: string) => fileResponse(req, join(dir, "index.html"), headersOfPage);
+  const asset = async (req: Request, dir: string, pathname: string): Promise<Response | undefined> => {
     const file = resolve(dir, `.${pathname}`);
     if (!file.startsWith(`${dir}${sep}`)) return undefined;
     // Asset names carry a content hash, so they can be cached forever.
-    return (await Bun.file(file).exists())
-      ? new Response(Bun.file(file), { headers: { "Cache-Control": "public, max-age=31536000, immutable" } })
-      : undefined;
+    const headers = { "Cache-Control": IMMUTABLE, Vary: "Accept-Encoding" };
+    for (const [enc, ext] of ENCODINGS) {
+      if (!acceptsEncoding(req, enc)) continue;
+      const found = await fileResponse(req, file + ext, {
+        ...headers,
+        "Content-Encoding": enc,
+        "Content-Type": Bun.file(file).type,
+      });
+      if (found) return found;
+    }
+    return fileResponse(req, file, headers);
   };
   const fallback = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
     const { pathname } = urlOf(req);
     if (web !== undefined && req.method === "GET") {
-      if (extname(pathname) === "") return page(web);
-      const found = await asset(web, pathname);
+      const found = extname(pathname) === "" ? await page(req, web) : await asset(req, web, pathname);
       if (found) return found;
     }
     log(fail("http", `404 ${req.method} ${pathname} from ${server.requestIP(req)?.address}`));
@@ -510,12 +619,13 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
       ),
     },
     "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
-    // Public: the URL's signature is the credential (see images.ts).
     [IMAGES]: {
-      GET: (req: Request) =>
-        passthrough(
-          lift(query(req, v.object({ u: v.string(), s: v.string() }))).andThen((p) => pictures.get(p.u, p.s)),
-        ),
+      GET: auth_.guard("library:read", (req: Request) =>
+        lift(query(req, v.object({ u: v.string() })))
+          .andThen((p) => pictures.get(p.u))
+          .andThen((path) => served(req, path, IMAGE_CACHE, "image"))
+          .match((r) => r, failure),
+      ),
     },
     // The builtin torrent engine lives in this process; other processes'
     // `builtin` adapter is a client of these three routes.
@@ -584,11 +694,13 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
         "media:read",
         (req: BunRequest<"/media/:imdb/:key/trickplay/:n">) =>
           passthrough(
-            target(req.params).andThen(([id, key]) =>
-              /^\d+$/.test(req.params.n)
-                ? files.sheet(id, key, Number(req.params.n))
-                : errAsync(fail("not-found", `sheet index expected, got ${req.params.n}`)),
-            ),
+            target(req.params)
+              .andThen(([id, key]) =>
+                /^\d+$/.test(req.params.n)
+                  ? files.sheet(id, key, Number(req.params.n))
+                  : errAsync(fail("not-found", `sheet index expected, got ${req.params.n}`)),
+              )
+              .andThen((path) => served(req, path, SHEET_CACHE, "sheet")),
           ),
         { query: true },
       ),
@@ -734,7 +846,7 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
   };
 
   return {
-    routes: { ...routes, ...auth_.routes },
+    routes: { ...compressed(routes), ...auth_.routes },
     fallback,
     health,
     web: web !== undefined,

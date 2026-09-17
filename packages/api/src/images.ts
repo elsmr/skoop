@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { attemptAsync, errAsync, fail, type Failure, okAsync, type RA } from "@skoop/core";
@@ -15,11 +15,9 @@ const allowed = (url: string): boolean => {
 
 export const ROUTE = "/api/images";
 
-// The route is public so <img> URLs stay stable (and cached) across token
-// rotation; instead each URL carries an HMAC only the daemon can produce, so
-// a peer can only ask for images the daemon has already handed out.
-const signer = (secret: string) => (url: string) =>
-  createHmac("sha256", secret).update(`images:${url}`).digest("base64url").slice(0, 22);
+// Guarded like the rest of the API: the browser's cookie rides along with
+// <img> loads, so the URL carries no credential and stays stable (and
+// cached) across token rotation.
 
 const EXT: Record<string, string> = {
   "image/avif": "avif",
@@ -49,9 +47,8 @@ const detectEncoder = async (ffmpeg: string): Promise<string[] | undefined> => {
 };
 
 export type Images = {
-  // The proxied image, from disk or fetched (and encoded) on first sight;
-  // `sig` must be the one `localize` put on the URL.
-  get(url: string, sig: string): RA<Response>;
+  // Where the proxied image is on disk, fetched (and encoded) on first sight.
+  get(url: string): RA<string>;
   // Fetch ahead of the browser, one at a time; failures are logged, not raised.
   warm(url: string): void;
   // Rewrites every `poster` / `still` a payload carries to the proxy, so the
@@ -60,14 +57,7 @@ export type Images = {
 };
 
 // `ffmpeg: null` means store what the provider sends, unencoded.
-export const images = (
-  dir: string,
-  secret: string,
-  log: (f: Failure) => void,
-  ffmpeg = Bun.which("ffmpeg"),
-): Images => {
-  const sign = signer(secret);
-  const signed = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export const images = (dir: string, log: (f: Failure) => void, ffmpeg = Bun.which("ffmpeg")): Images => {
   const localize = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(localize);
     if (value === null || typeof value !== "object") return value;
@@ -78,7 +68,7 @@ export const images = (
     return Object.fromEntries(
       Object.entries(value).map(([k, x]) =>
         (k === "poster" || k === "still") && typeof x === "string" && allowed(x)
-          ? [k, `${ROUTE}?u=${encodeURIComponent(x)}&s=${sign(x)}`]
+          ? [k, `${ROUTE}?u=${encodeURIComponent(x)}`]
           : [k, localize(x)],
       ),
     );
@@ -86,8 +76,6 @@ export const images = (
   const encoder: Promise<string[] | undefined> = ffmpeg ? detectEncoder(ffmpeg) : Promise.resolve(undefined);
   const key = (url: string) => createHash("sha256").update(url).digest("hex");
   const path = (k: string, ext: string) => join(dir, `${k}.${ext}`);
-  const serve = (file: string) =>
-    new Response(Bun.file(file), { headers: { "Cache-Control": "public, max-age=31536000, immutable" } });
 
   const onDisk = async (k: string): Promise<string | undefined> => {
     for (const ext of Object.values(EXT)) if (await Bun.file(path(k, ext)).exists()) return path(k, ext);
@@ -141,7 +129,7 @@ export const images = (
   // Concurrent misses on one url share a single fetch+encode.
   const inflight = new Map<string, RA<string>>();
   const locate = (url: string): RA<string> => {
-    if (!allowed(url)) return errAsync(fail("api", `not an image host: ${url}`));
+    if (!allowed(url)) return errAsync(fail("not-found", `not an image host: ${url}`));
     const k = key(url);
     return attemptAsync(SCOPE, onDisk(k)).andThen((hit) => {
       if (hit) return okAsync(hit);
@@ -157,7 +145,7 @@ export const images = (
 
   const queue = { tail: Promise.resolve() };
   return {
-    get: (url, sig) => (signed(sig, sign(url)) ? locate(url).map(serve) : errAsync(fail("not-found", "no such image"))),
+    get: locate,
     localize,
     warm: (url) => {
       queue.tail = queue.tail.then(() => locate(url).match(() => undefined, log));

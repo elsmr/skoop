@@ -14,6 +14,8 @@ import {
   type OAuthClient,
   type OAuthClientRepository,
   OAuthException,
+  OAuthRequest,
+  OAuthResponse,
   type OAuthScope,
   type OAuthScopeRepository,
   type OAuthToken,
@@ -78,6 +80,11 @@ export type OAuthDeps = {
 const OIDC_SCOPES = ["openid", "profile"];
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const COOKIE = "skoop_as";
+// The browser app's tokens travel as cookies it cannot read; see /oauth/token.
+const ACCESS_COOKIE = "skoop_at";
+const REFRESH_COOKIE = "skoop_rt";
+const TOKEN_PATH = "/oauth/token";
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
 // The library's repository contract is exception-based (OAuthException maps
@@ -289,15 +296,21 @@ const tokenRepo = (
 
 type Server = { as: AuthorizationServer; verifier: AccessTokenVerifier; oidc: boolean };
 
-const cookieHeader = (value: string, origin: string, maxAge: number) =>
-  new Bun.Cookie(COOKIE, value, {
-    path: "/oauth",
+const cookieHeader = (name: string, path: string, value: string, origin: string, maxAge: number) =>
+  new Bun.Cookie(name, value, {
+    path,
     httpOnly: true,
     sameSite: "lax",
     maxAge,
     secure: origin.startsWith("https:"),
   }).serialize();
-const cookieOf = (req: Request) => new Bun.CookieMap(req.headers.get("cookie") ?? "").get(COOKIE) ?? undefined;
+const cookieOf = (req: Request, name = COOKIE) =>
+  new Bun.CookieMap(req.headers.get("cookie") ?? "").get(name) ?? undefined;
+const CLEAR_ALL: [string, string][] = [
+  [COOKIE, "/oauth"],
+  [ACCESS_COOKIE, "/"],
+  [REFRESH_COOKIE, TOKEN_PATH],
+];
 
 // A browser can only cause a state change here from this origin; the cookie
 // alone does not suffice.
@@ -462,7 +475,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
   const login = (user: User, origin: string, headers: Headers = new Headers()) => {
     const ttl = config.auth.session_days;
     const raw = take(createSession(db, user.id, ttl));
-    headers.append("Set-Cookie", cookieHeader(raw, origin, ttl.total("seconds")));
+    headers.append("Set-Cookie", cookieHeader(COOKIE, "/oauth", raw, origin, ttl.total("seconds")));
     return headers;
   };
 
@@ -490,10 +503,43 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         return responseToVanilla(await as.completeAuthorizationRequest(auth));
       }),
     },
+    // From its own page the web app gets no tokens in the body: the access
+    // and refresh tokens are set as httpOnly cookies (the refresh one scoped
+    // to this path) and read back from the jar on the refresh and exchange
+    // grants. So the page cannot leak what it never held, and <img>, <video>
+    // and EventSource authenticate like any fetch. Every other caller gets
+    // the RFC 6749 body.
     "/oauth/token": {
-      POST: via(async (as, req) =>
-        responseToVanilla(await as.respondToAccessTokenRequest(await requestFromVanilla(req))),
-      ),
+      POST: via(async (as, req, origin) => {
+        const raw = await requestFromVanilla(req);
+        const grant: unknown = raw.body.grant_type;
+        const fromPage = raw.body.client_id === CLIENTS.web.id && sameOrigin(req, origin);
+        const jar = (field: string, cookie: string) =>
+          fromPage && raw.body[field] === undefined ? { [field]: cookieOf(req, cookie) } : {};
+        const oreq = new OAuthRequest({
+          ...raw,
+          body: {
+            ...raw.body,
+            ...(grant === "refresh_token" ? jar("refresh_token", REFRESH_COOKIE) : {}),
+            ...(grant === EXCHANGE ? jar("subject_token", ACCESS_COOKIE) : {}),
+          },
+        });
+        const res = await as.respondToAccessTokenRequest(oreq);
+        const session = grant === "authorization_code" || grant === "refresh_token";
+        if (!fromPage || !session || res.status !== 200) return responseToVanilla(res);
+        const { access_token, refresh_token, ...body } = res.body;
+        const out = responseToVanilla(new OAuthResponse({ ...res, body }));
+        out.headers.append(
+          "Set-Cookie",
+          cookieHeader(ACCESS_COOKIE, "/", String(access_token), origin, Number(body.expires_in)),
+        );
+        if (typeof refresh_token === "string")
+          out.headers.append(
+            "Set-Cookie",
+            cookieHeader(REFRESH_COOKIE, TOKEN_PATH, refresh_token, origin, config.auth.refresh_days.total("seconds")),
+          );
+        return out;
+      }),
     },
     "/oauth/revoke": {
       POST: via(async (as, req) => responseToVanilla(await as.revoke(await requestFromVanilla(req)))),
@@ -552,9 +598,15 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     },
     "/oauth/logout": {
       POST: (req: Request) => {
+        const origin = originOf(req, trust);
         const raw = cookieOf(req);
         if (raw) take(deleteSession(db, raw));
-        return json(200, { ok: true }, { "Set-Cookie": cookieHeader("", originOf(req, trust), 0) });
+        const rt = cookieOf(req, REFRESH_COOKIE);
+        const token = rt ? take(getTokenByRefresh(db, rt)) : undefined;
+        if (token) take(revokeToken(db, token.id));
+        const headers = new Headers({ "content-type": "application/json" });
+        for (const [name, path] of CLEAR_ALL) headers.append("Set-Cookie", cookieHeader(name, path, "", origin, 0));
+        return new Response(JSON.stringify({ ok: true }), { headers });
       },
     },
     // First user. The code is printed by the daemon at start while the
@@ -589,22 +641,29 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     },
   };
 
-  // Resource-server side. Media elements cannot send headers, so `/media`
-  // routes also accept RFC 6750 §2.3's query parameter.
-  const bearer = (req: Request, allowQuery: boolean): string | undefined => {
+  // Resource-server side. The header is for clients that can set one, the
+  // cookie is the web app's, and `/media` routes also accept RFC 6750 §2.3's
+  // query parameter for players and cast receivers that can do neither.
+  const credential = (req: Request, allowQuery: boolean): { raw: string; cookie: boolean } | undefined => {
     const h = req.headers.get("authorization");
-    if (h?.startsWith("Bearer ")) return h.slice(7);
-    return allowQuery
-      ? (new URL(req.url, "http://localhost").searchParams.get("access_token") ?? undefined)
-      : undefined;
+    if (h?.startsWith("Bearer ")) return { raw: h.slice(7), cookie: false };
+    const c = cookieOf(req, ACCESS_COOKIE);
+    if (c) return { raw: c, cookie: true };
+    const q = allowQuery ? new URL(req.url, "http://localhost").searchParams.get("access_token") : null;
+    return q ? { raw: q, cookie: false } : undefined;
   };
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
   const verify = async (req: Request, allowQuery: boolean): Promise<AccessTokenPayload | Response> => {
-    const raw = bearer(req, allowQuery);
-    if (!raw)
+    const cred = credential(req, allowQuery);
+    if (!cred)
       return json(401, { error: "sign in" }, challenge("invalid_token", ', error_description="no access token"'));
+    // The browser attaches the cookie for any page on this site; only the
+    // app's own page may change things with it. Lax already withholds it
+    // cross-site; this covers same-site origins and older browsers.
+    if (cred.cookie && !SAFE_METHODS.has(req.method) && !sameOrigin(req, originOf(req, trust)))
+      return json(403, { error: "cross-origin request refused" });
     try {
-      return await server(originOf(req, trust)).verifier.verify(raw);
+      return await server(originOf(req, trust)).verifier.verify(cred.raw);
     } catch (e) {
       const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
       return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));

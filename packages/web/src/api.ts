@@ -17,7 +17,7 @@ import type {
   Snapshot,
 } from "@skoop/api";
 import { useEffect, useRef, useState } from "react";
-import { authFetch, token, withToken } from "@/auth";
+import { authFetch, login, session, withToken } from "@/auth";
 
 export type {
   AddRequest,
@@ -97,8 +97,9 @@ export const api = {
 
 // Where the daemon serves a library file: raw (Range, for download and
 // direct play), as an HLS playlist, or one of its subtitles. `viewer` keeps
-// two players on one file from sharing an ffmpeg. Media elements cannot send
-// headers, so every URL carries the media token.
+// two players on one file from sharing an ffmpeg. The cookie authenticates
+// requests from this page; the stream URLs also carry the media token, since
+// they are handed to AirPlay, Cast and external players, which have no cookie.
 export const mediaUrl = {
   file: (imdbId: string, key: string, download = false) =>
     withToken(`/media/${imdbId}/${key}/file${download ? "?download" : ""}`),
@@ -116,8 +117,8 @@ export const mediaUrl = {
     if (o.sub && o.master) p.set("sub", o.sub);
     return withToken(`/media/${imdbId}/${key}/hls/${o.master ? "master" : "index"}.m3u8?${p}`);
   },
-  subs: (imdbId: string, key: string, id: string) => withToken(`/media/${imdbId}/${key}/subs/${id}`),
-  sheet: (imdbId: string, key: string, n: number) => withToken(`/media/${imdbId}/${key}/trickplay/${n}`),
+  subs: (imdbId: string, key: string, id: string) => `/media/${imdbId}/${key}/subs/${id}`,
+  sheet: (imdbId: string, key: string, n: number) => `/media/${imdbId}/${key}/trickplay/${n}`,
 };
 
 export type Live = { snapshot?: Snapshot; library?: LibraryRow[]; connected: boolean; error?: ApiError };
@@ -139,15 +140,14 @@ export const useLive = (): Live => {
       void api.library().then((r) => setLive((l) => (r.ok ? { ...l, library: r.data } : l)));
     };
     load();
-    // EventSource cannot send a header, so the access token rides in the
-    // URL; when it expires the browser gives up on the stream (a 401 ends
-    // reconnection), and a fresh one is opened with a fresh token.
+    // The cookie authenticates the stream. A 401 (the cookie lapsed while
+    // the tab slept) ends the browser's own reconnection, so the stream is
+    // reopened once the session is renewed.
     const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined };
     const es = { current: undefined as EventSource | undefined, closed: false, opened: false };
-    const connect = async () => {
-      const t = await token();
+    const connect = () => {
       if (es.closed) return;
-      const next = new EventSource(`/events?access_token=${t}`);
+      const next = new EventSource("/events");
       es.current = next;
       next.addEventListener("open", () => {
         clearInterval(timer.current);
@@ -169,10 +169,11 @@ export const useLive = (): Live => {
         clearTimeout(lost.t);
         lost.t = setTimeout(() => setLive((l) => ({ ...l, connected: false })), 3_000);
         if (timer.current === undefined) timer.current = setInterval(load, 5_000);
-        if (next.readyState === EventSource.CLOSED) setTimeout(() => void connect(), 3_000);
+        if (next.readyState === EventSource.CLOSED)
+          setTimeout(() => void session().then((ok) => (ok ? connect() : login())), 3_000);
       });
     };
-    void connect();
+    connect();
     return () => {
       es.closed = true;
       es.current?.close();

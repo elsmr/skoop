@@ -1,12 +1,14 @@
 import type { Grant } from "@skoop/api";
 
 // The OAuth client side of the app: authorization code + PKCE against the
-// daemon, a short access token in memory, a rotating refresh token in
-// localStorage, and a long media-only token (RFC 8693 exchange) for URLs that
-// media elements load without headers.
+// daemon. From this page the token endpoint answers with httpOnly cookies
+// rather than tokens (api/oauth.ts), so the access token is never in reach
+// of script and rides along with every fetch, <img>, <video> and
+// EventSource on its own. The page only tracks when to refresh. The one
+// token it does hold is the media-only one for URLs that leave the browser
+// (AirPlay, Cast, an external player).
 
 const CLIENT = "skoop-web";
-const REFRESH_KEY = "skoop.refresh";
 const PKCE_KEY = "skoop.pkce";
 const SCOPE = [
   "openid",
@@ -25,11 +27,12 @@ const SCOPE = [
 export const CALLBACK = "/callback";
 export const LOGIN = "/login";
 
-const isGrant = (x: unknown): x is Grant =>
+// What the token endpoint tells this page: lifetime and scope, the tokens
+// themselves only for the exchange grant.
+type Issued = Pick<Grant, "expires_in" | "scope"> & Partial<Pick<Grant, "access_token">>;
+const isIssued = (x: unknown): x is Issued =>
   typeof x === "object" &&
   x !== null &&
-  "access_token" in x &&
-  typeof x.access_token === "string" &&
   "expires_in" in x &&
   typeof x.expires_in === "number" &&
   "scope" in x &&
@@ -44,26 +47,21 @@ const isPkce = (x: unknown): x is Pkce =>
   typeof x.returnTo === "string" &&
   "nonce" in x &&
   typeof x.nonce === "string";
-type Token = { value: string; scope: string; until: number };
+type Token = { value: string; until: number };
 
-const state: { access?: Token; media?: Token; refreshing?: Promise<Token | undefined> } = {};
+const state: { media?: Token; refreshing?: Promise<boolean>; timer?: ReturnType<typeof setTimeout> } = {};
 
 const b64url = (bytes: Uint8Array) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
-const fresh = (t: Token | undefined, slackMs = 30_000) => (t && Date.now() + slackMs < t.until ? t : undefined);
-const asToken = (g: Grant): Token => ({
-  value: g.access_token,
-  scope: g.scope,
-  until: Date.now() + g.expires_in * 1000,
-});
+const fresh = (t: Token | undefined, slackMs: number) => (t && Date.now() + slackMs < t.until ? t : undefined);
 
-const tokenRequest = async (fields: Record<string, string>): Promise<Grant | undefined> => {
+const tokenRequest = async (fields: Record<string, string>): Promise<Issued | undefined> => {
   const res = await fetch("/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT, ...fields }),
   }).catch(() => undefined);
   const body: unknown = res?.ok ? await res.json().catch(() => undefined) : undefined;
-  return isGrant(body) ? body : undefined;
+  return isIssued(body) ? body : undefined;
 };
 
 // Sends the browser to the daemon's authorize endpoint; the login page takes
@@ -92,6 +90,14 @@ export const login = async (returnTo = location.pathname + location.search): Pro
   return new Promise<never>(() => {});
 };
 
+// The access cookie expires with the token, so a refresh is scheduled just
+// ahead of that: a stream or a paused tab then never sees a 401. A refresh
+// that fails leaves the next request to find out and go to login.
+const schedule = (expiresIn: number) => {
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => void session(), Math.max(expiresIn - 60, 5) * 1000);
+};
+
 // The redirect_uri landing: exchanges the code, then restores the path the
 // user was on. Returns false if this is not a callback or it failed.
 const callback = async (): Promise<string | undefined> => {
@@ -104,100 +110,69 @@ const callback = async (): Promise<string | undefined> => {
   const pkce: unknown = JSON.parse(saved);
   if (!isPkce(pkce) || q.get("state") !== pkce.nonce) return undefined;
   const { verifier, returnTo } = pkce;
-  const grant = await tokenRequest({
+  const issued = await tokenRequest({
     grant_type: "authorization_code",
     code,
     redirect_uri: location.origin + CALLBACK,
     code_verifier: verifier,
   });
-  if (!grant) return undefined;
-  store(grant);
+  if (!issued) return undefined;
+  schedule(issued.expires_in);
   return returnTo.startsWith("/") && returnTo !== CALLBACK ? returnTo : "/";
 };
 
-const store = (g: Grant) => {
-  state.access = asToken(g);
-  if (g.refresh_token) localStorage.setItem(REFRESH_KEY, g.refresh_token);
-};
-
-// Every use rotates the refresh token; a failure means it was revoked or
-// replayed, and the only way forward is the authorize page.
-const refresh = (): Promise<Token | undefined> => {
+// The refresh token is a cookie the daemon reads itself. Every use rotates
+// it; a failure means it was revoked, replayed or never there.
+export const session = (): Promise<boolean> => {
   if (state.refreshing) return state.refreshing;
-  const rt = localStorage.getItem(REFRESH_KEY);
   state.refreshing = (async () => {
-    if (!rt) return undefined;
-    const grant = await tokenRequest({ grant_type: "refresh_token", refresh_token: rt });
-    if (!grant) {
-      localStorage.removeItem(REFRESH_KEY);
-      state.access = undefined;
-      return undefined;
-    }
-    store(grant);
-    return state.access;
+    const issued = await tokenRequest({ grant_type: "refresh_token" });
+    if (issued) schedule(issued.expires_in);
+    return issued !== undefined;
   })().finally(() => {
     state.refreshing = undefined;
   });
   return state.refreshing;
 };
 
-// A valid access token, refreshing if needed; redirects to login when there
-// is none to be had.
-export const token = async (): Promise<string> => {
-  const t = fresh(state.access) ?? (await refresh());
-  return t ? t.value : login();
-};
-
-// Long-lived, media:read only; rides in <video>, <img> and HLS segment URLs.
+// Long-lived, media:read only, for URLs another device or program will
+// fetch; the daemon takes the subject token from the cookie.
 export const mediaToken = async (): Promise<string> => {
   const m = fresh(state.media, 60_000);
   if (m) return m.value;
-  const grant = await tokenRequest({
+  const issued = await tokenRequest({
     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-    subject_token: await token(),
     subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
     scope: "media:read",
   });
-  if (!grant) return login();
-  state.media = asToken(grant);
-  return grant.access_token;
+  if (!issued?.access_token) return login();
+  state.media = { value: issued.access_token, until: Date.now() + issued.expires_in * 1000 };
+  return issued.access_token;
 };
 // The synchronous form URL builders use; `ready()` primes it before the app renders.
 export const mediaTokenNow = () => fresh(state.media, 60_000)?.value ?? "";
 export const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"}access_token=${mediaTokenNow()}`;
 
-// fetch with the bearer attached; one refresh-and-retry on 401.
+// fetch with the cookie attached by the browser; one refresh-and-retry on 401.
 export const authFetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
-  const go = (t: string) => fetch(input, { ...init, headers: { ...init.headers, authorization: `Bearer ${t}` } });
-  const res = await go(await token());
+  const res = await fetch(input, init);
   if (res.status !== 401) return res;
-  const t = await refresh();
-  return t ? go(t.value) : login();
+  return (await session()) ? fetch(input, init) : login();
 };
 
-// Run once before the app renders: finish a callback, or make sure a token
-// exists, then prime the media token. Resolves to the path to show.
+// Run once before the app renders: finish a callback, or make sure the
+// cookies are live, then prime the media token. Resolves to the path to show.
 export const ready = async (): Promise<string> => {
   const back = await callback();
-  await token();
+  if (back === undefined && !(await session())) return login();
   await mediaToken();
   return back ?? location.pathname + location.search;
 };
 
 export const logout = async () => {
-  const rt = localStorage.getItem(REFRESH_KEY);
-  localStorage.removeItem(REFRESH_KEY);
-  state.access = undefined;
+  clearTimeout(state.timer);
   state.media = undefined;
-  await Promise.all([
-    rt
-      ? fetch("/oauth/revoke", {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ client_id: CLIENT, token: rt, token_type_hint: "refresh_token" }),
-        }).catch(() => undefined)
-      : undefined,
-    fetch("/oauth/logout", { method: "POST" }).catch(() => undefined),
-  ]);
+  // Revokes the refresh token and clears every cookie, including the login session.
+  await fetch("/oauth/logout", { method: "POST" }).catch(() => undefined);
   location.assign(LOGIN);
 };

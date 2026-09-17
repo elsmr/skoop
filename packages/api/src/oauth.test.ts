@@ -12,7 +12,12 @@ const db = unwrap(openDb(":memory:"));
 const key = unwrap(await signingKey(join(root, "oauth.pem")));
 const secret = unwrap(await cliSecret(join(root, "cli.secret")));
 const o = oauth({ db, config, key, cliSecret: secret, log: () => {} });
-const guarded = { "/api/thing": { GET: o.guard("jobs:write", () => Response.json({ ok: true })) } };
+const guarded = {
+  "/api/thing": {
+    GET: o.guard("jobs:write", () => Response.json({ ok: true })),
+    POST: o.guard("library:read", () => Response.json({ ok: true })),
+  },
+};
 const media = { "/media/x": { GET: o.guard("media:read", () => new Response("bytes"), { query: true }) } };
 const server = Bun.serve({ port: 0, routes: { ...o.routes, ...guarded, ...media } });
 const origin = `http://localhost:${server.port}`;
@@ -256,4 +261,74 @@ test("token exchange: a long media-only token for stream URLs", async () => {
     (await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${long.access_token}` } })).status,
   ).toBe(403);
   expect((await swap("media:read", long.access_token)).status).toBe(400);
+});
+
+test("from its own page the web app gets cookies, not tokens", async () => {
+  const login = await post("/oauth/login", { name: "elias", password: "correct horse" });
+  const session = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const res = await fetch(authorizeUrl("library:read media:read"), {
+    redirect: "manual",
+    headers: { cookie: session },
+  });
+  const code = locationOf(res).searchParams.get("code") ?? "";
+  const page = (fields: Record<string, string>, jarred = "") =>
+    fetch(`${origin}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin", cookie: jarred },
+      body: new URLSearchParams({ client_id: "skoop-web", ...fields }),
+    });
+  const jar = (r: Response) =>
+    r.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0] ?? "")
+      .join("; ");
+  const flags = (r: Response, name: string) => r.headers.getSetCookie().find((c) => c.startsWith(`${name}=`)) ?? "";
+
+  const issued = await page({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: `${origin}/callback`,
+    code_verifier: verifier,
+  });
+  expect(issued.status).toBe(200);
+  const body: Record<string, unknown> = await issued.json();
+  expect(body.access_token).toBeUndefined();
+  expect(body.refresh_token).toBeUndefined();
+  expect(body.expires_in).toBeNumber();
+  expect(flags(issued, "skoop_at")).toContain("Path=/;");
+  expect(flags(issued, "skoop_at")).toContain("HttpOnly");
+  expect(flags(issued, "skoop_rt")).toContain("Path=/oauth/token;");
+  const cookies = jar(issued);
+
+  // The cookie reads; it writes only from the page itself.
+  expect((await fetch(`${origin}/media/x`, { headers: { cookie: cookies } })).status).toBe(200);
+  expect((await fetch(`${origin}/api/thing`, { method: "POST", headers: { cookie: cookies } })).status).toBe(403);
+  const same = { cookie: cookies, "sec-fetch-site": "same-origin" };
+  expect((await fetch(`${origin}/api/thing`, { method: "POST", headers: same })).status).toBe(200);
+
+  // Refresh and exchange take their tokens from the jar.
+  const rotated = await page({ grant_type: "refresh_token" }, cookies);
+  expect(rotated.status).toBe(200);
+  expect(flags(rotated, "skoop_rt")).not.toBe(flags(issued, "skoop_rt"));
+  const swapped = await page(
+    {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope: "media:read",
+    },
+    jar(rotated),
+  );
+  expect(swapped.status).toBe(200);
+  const long: Tokens = await swapped.json();
+  expect(long.access_token).toBeString();
+  expect(swapped.headers.getSetCookie()).toEqual([]);
+
+  const out = await fetch(`${origin}/oauth/logout`, { method: "POST", headers: { cookie: jar(rotated) } });
+  expect(
+    out.headers
+      .getSetCookie()
+      .map((c) => c.split("=")[0])
+      .toSorted(),
+  ).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
+  expect((await page({ grant_type: "refresh_token" }, jar(rotated))).status).toBe(400);
 });

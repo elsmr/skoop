@@ -135,13 +135,12 @@ export const media = (
         }),
     );
 
-  const sheet = (imdbId: MediaItem["imdbId"], key: string, n: number): RA<Response> =>
+  // The path of one trickplay sheet, if it has been generated.
+  const sheet = (imdbId: MediaItem["imdbId"], key: string, n: number): RA<string> =>
     one(imdbId, key, false).andThen((f) => {
-      const jpg = Bun.file(trickplayPaths(f.path).sheet(n));
-      return attemptAsync(SCOPE, jpg.exists()).andThen((ok) =>
-        ok
-          ? okAsync(new Response(jpg, { headers: { "Cache-Control": "max-age=86400" } }))
-          : errAsync(fail("not-found", `${key} has no trickplay sheet ${n}`)),
+      const jpg = trickplayPaths(f.path).sheet(n);
+      return attemptAsync(SCOPE, Bun.file(jpg).exists()).andThen((ok) =>
+        ok ? okAsync(jpg) : errAsync(fail("not-found", `${key} has no trickplay sheet ${n}`)),
       );
     });
 
