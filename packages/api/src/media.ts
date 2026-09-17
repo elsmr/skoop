@@ -417,8 +417,9 @@ export const media = (
     if (!embedded || !track || !PLAYABLE_CODECS.has(track.codec) || ffmpeg === undefined)
       return errAsync(fail("not-found", `${key} has no playable subtitle ${id}`));
     const text = TEXT_CODECS.has(track.codec);
-    const from = Math.max(0, Math.floor(w.from));
-    const to = Math.min(Math.floor(w.to), from + 2 * WINDOW);
+    // Snapped to WINDOW so the cache holds one entry per window, not per query.
+    const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
+    const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW);
     const cacheKey = `${f.path}:${f.size}:${id}:${from}:${to}`;
     const hit = extracted.get(cacheKey);
     if (hit) return okAsync({ body: hit, text });

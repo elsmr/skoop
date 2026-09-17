@@ -1,5 +1,6 @@
 import * as m from "motion/react-m";
 import { useState } from "react";
+import { withToken } from "@/auth";
 import { cn } from "@/lib/utils";
 import { hues } from "@/model";
 
@@ -48,7 +49,7 @@ export const Poster = ({ imdbId, title, src, pending, dim, className, layoutId, 
       )}
       {src && (
         <m.img
-          src={src}
+          src={withToken(src)}
           alt=""
           loading={eager ? "eager" : "lazy"}
           fetchPriority={eager ? "high" : "auto"}

@@ -143,7 +143,7 @@ type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
 const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
-// poster images, the page) are public. `/media` and `/events` are loaded by
+// the page) are public. `/media` and `/events` are loaded by
 // <video>/<img>/EventSource, which cannot send a header, so those also take
 // `?access_token=` (RFC 6750 §2.3).
 
@@ -510,8 +510,11 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
     },
     "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
     [IMAGES]: {
-      GET: (req: Request) =>
-        passthrough(lift(query(req, v.object({ u: v.string() }))).andThen((p) => pictures.get(p.u))),
+      GET: auth_.guard(
+        "media:read",
+        (req: Request) => passthrough(lift(query(req, v.object({ u: v.string() }))).andThen((p) => pictures.get(p.u))),
+        { query: true },
+      ),
     },
     // The builtin torrent engine lives in this process; other processes'
     // `builtin` adapter is a client of these three routes.

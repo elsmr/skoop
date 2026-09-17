@@ -4,6 +4,8 @@ import { type Box, boxes } from "./mp4";
 const SCOPE = "hls";
 // A viewer who stops asking for segments (paused, gone) keeps ffmpeg this long.
 const IDLE_MS = 60_000;
+// Live ffmpeg pipes at once; past this the least recently served viewer loses its run.
+const MAX_SLOTS = 8;
 // Keyframe times in the index and fragment times out of the remux come from
 // the same millisecond timestamps; this only absorbs float noise.
 const EPS = 0.005;
@@ -51,7 +53,11 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     const s = slots.get(key) ?? { chain: Promise.resolve() };
     clearTimeout(s.timer);
     s.timer = setTimeout(() => forget(key), IDLE_MS);
+    // Re-insert so Map order is least recently used first.
+    slots.delete(key);
     slots.set(key, s);
+    const oldest = slots.keys().next().value;
+    if (slots.size > MAX_SLOTS && oldest !== undefined) forget(oldest);
     return s;
   };
 

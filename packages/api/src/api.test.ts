@@ -57,6 +57,13 @@ test("hooks: malformed is 400, unknown client is 500, neither counts", async () 
   expect(health.hooks).toBe(0);
 });
 
+test("images: the proxy needs a media token, in the query like an <img> sends it", async () => {
+  const u = encodeURIComponent("https://image.tmdb.org/t/p/w342/x.jpg");
+  expect((await globalThis.fetch(url(`/api/images?u=${u}`))).status).toBe(401);
+  const withToken = await globalThis.fetch(url(`/api/images?u=${u}&access_token=${bearer}`));
+  expect(withToken.status).not.toBe(401);
+});
+
 test("web: extensionless paths get the page, files are served, escapes and misses are 404", async () => {
   for (const p of ["/", "/movies", "/title/tt1"]) {
     const res = await fetch(url(p));

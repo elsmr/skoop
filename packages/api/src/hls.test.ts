@@ -125,6 +125,14 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect((await runs.init("b", t))._unsafeUnwrap()).toBe(init);
 
   expect(await runs.segment("a", t, 4)).toBeErr({ scope: "not-found", message: "no segment 4" });
+
+  // Eight viewers fit; the ninth evicts the least recently served ("b"), so
+  // its next in-order segment, free a moment ago, costs a spawn.
+  for (const v of ["c", "d", "e", "f", "g", "h"]) (await runs.segment(v, t, 0))._unsafeUnwrap();
+  const before = spawned.length;
+  (await runs.segment("i", t, 0))._unsafeUnwrap();
+  (await runs.segment("b", t, 3))._unsafeUnwrap();
+  expect(spawned.length).toBe(before + 2);
   runs.close();
 });
 

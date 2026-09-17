@@ -73,7 +73,7 @@ export const images = (dir: string, log: (f: Failure) => void, ffmpeg = Bun.whic
   const key = (url: string) => createHash("sha256").update(url).digest("hex");
   const path = (k: string, ext: string) => join(dir, `${k}.${ext}`);
   const serve = (file: string) =>
-    new Response(Bun.file(file), { headers: { "Cache-Control": "public, max-age=31536000, immutable" } });
+    new Response(Bun.file(file), { headers: { "Cache-Control": "private, max-age=31536000, immutable" } });
 
   const onDisk = async (k: string): Promise<string | undefined> => {
     for (const ext of Object.values(EXT)) if (await Bun.file(path(k, ext)).exists()) return path(k, ext);
