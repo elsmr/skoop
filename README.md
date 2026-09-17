@@ -245,12 +245,9 @@ browser and no Google script is loaded. The TV fetches the stream from the daemo
 (or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
 hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
-The TV runs skoop's own receiver (`packages/receiver`, hosted by the project): it draws
-subtitles the way the web player does — same presets, size, timing offset, HDR variant, PGS —
-and tells the daemon which codecs the TV decodes, so E-AC-3 or TrueHD stays as it is instead of
-being remuxed to AAC. Nothing to set up. Should a TV refuse to launch it, `[cast] app_id =
-"CC1AD845"` in `config.toml` falls back to Google's default receiver, which plays with the TV's
-own subtitle rendering and the browser's choice of audio.
+On the TV skoop runs its own receiver (`packages/receiver`): subtitles drawn the way the web
+player draws them — same presets, size, timing offset, HDR variant, PGS — and the daemon learns
+which codecs the TV decodes, so E-AC-3 or TrueHD stays as it is instead of being remuxed to AAC.
 
 ## For scripts and agents
 
