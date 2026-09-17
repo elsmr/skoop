@@ -8,6 +8,7 @@ import {
   type AuthorizationServerOptions,
   DateInterval,
   DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
+  type JwtInterface,
   JwtService,
   type OAuthAuthCode,
   type OAuthAuthCodeRepository,
@@ -319,6 +320,16 @@ const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
 export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: OAuthDeps) => {
   const take = unwrap(log);
   const jwt = new JwtService({ key });
+  // The library stamps access tokens `typ: at+jwt` only with `oidc` on, yet
+  // its verifier accepts nothing else; `oidc` needs an https issuer, so on a
+  // plain-HTTP LAN origin the header is added here. Nothing else is signed
+  // there: codes and refresh tokens are opaque, id_tokens need `oidc`.
+  const atJwt: JwtInterface = {
+    verify: (t, o) => jwt.verify(t, o),
+    decode: (t) => jwt.decode(t),
+    getKeySet: () => jwt.getKeySet(),
+    sign: (payload, o) => jwt.sign(payload, { ...o, header: { typ: "at+jwt", alg: "RS256", ...o?.header } }),
+  };
   const servers = new Map<string, Server>();
   const trust = config.daemon.trust_proxy;
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
@@ -411,7 +422,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       clientsOf,
       tokenRepo(db, take, clientsOf, config.auth.refresh_days),
       scopeRepo(db, take),
-      jwt,
+      oidc ? jwt : atJwt,
       options,
     );
     as.enableGrantTypes(

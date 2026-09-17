@@ -128,7 +128,7 @@ test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origi
       response_type: "code",
       client_id: "skoop-web",
       redirect_uri: `${at}/callback`,
-      scope: "library:read",
+      scope: "jobs:write",
       state: "p",
       code_challenge: verifier,
       code_challenge_method: "plain",
@@ -138,7 +138,25 @@ test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origi
   const lan = "http://192.168.1.7:7788";
   const res = await fetch(plain(lan), { redirect: "manual", headers: { ...cookie(), host: "192.168.1.7:7788" } });
   expect(res.status).toBe(302);
-  expect(new URL(res.headers.get("location") ?? "", lan).searchParams.get("code")).toBeString();
+  const code = new URL(res.headers.get("location") ?? "", lan).searchParams.get("code") ?? "";
+  expect(code).toBeString();
+  const grant = await fetch(`${origin}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", host: "192.168.1.7:7788" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: "skoop-web",
+      code,
+      redirect_uri: `${lan}/callback`,
+      code_verifier: verifier,
+    }),
+  });
+  expect(grant.status).toBe(200);
+  const { access_token }: Tokens = await grant.json();
+  const api = await fetch(`${origin}/api/thing`, {
+    headers: { host: "192.168.1.7:7788", authorization: `Bearer ${access_token}` },
+  });
+  expect(api.status).toBe(200);
 });
 
 test("guard: header bearer, scope check, query only where allowed", async () => {
