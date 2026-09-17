@@ -10,4 +10,4 @@ export {
   type SubtitleStyle,
   subtitleStyle,
 } from "./style";
-export { type Cue, parseVtt, unclock } from "./vtt";
+export { clock, type Cue, parseVtt, unclock } from "./vtt";

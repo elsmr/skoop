@@ -1,5 +1,14 @@
 export type Cue = { start: number; end: number; text: string };
 
+// Seconds as "1:23:45", "23:45" or "0:07".
+export const clock = (s: number) => {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600);
+  const min = Math.floor((t % 3600) / 60);
+  const sec = t % 60;
+  return `${h ? `${h}:` : ""}${String(min).padStart(h ? 2 : 1, "0")}:${String(sec).padStart(2, "0")}`;
+};
+
 // "1:23:45", "23:45" or "90" back to seconds; undefined when it is not a time.
 export const unclock = (s: string) => {
   const parts = s.trim().split(":");

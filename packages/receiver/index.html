@@ -7,9 +7,67 @@
     <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
   </head>
   <body>
-    <cast-media-player></cast-media-player>
+    <video id="video"></video>
+    <div id="backdrop"></div>
+
     <canvas id="bitmaps" class="subtitles" aria-hidden></canvas>
     <div id="cues" class="subtitles" aria-live="off"></div>
+
+    <div id="flash" hidden>
+      <svg class="icon" viewBox="0 0 24 24"><use href="#i-play" /></svg>
+      <span></span>
+    </div>
+    <svg id="spinner" class="icon" viewBox="0 0 24 24" hidden><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
+
+    <header id="top">
+      <div class="text">
+        <div id="title"></div>
+        <div id="label"></div>
+      </div>
+    </header>
+    <footer id="bottom">
+      <div class="slider"><div class="fill"></div></div>
+      <div class="time">
+        <span id="time"></span> <span class="dim">/ <span id="duration"></span></span>
+      </div>
+    </footer>
+
+    <main id="idle" class="glow">
+      <svg class="logo" viewBox="0 0 64 64" fill="#ba0329" stroke="#ba0329" stroke-width="10" stroke-linejoin="round">
+        <mask id="m">
+          <path fill="#fff" stroke="#fff" d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z" />
+          <path
+            d="M20.5 30a3.5 3.5 0 0 1 7 0M32.5 30a3.5 3.5 0 0 1 7 0"
+            fill="none"
+            stroke="#000"
+            stroke-width="2.4"
+            stroke-linecap="round"
+          />
+        </mask>
+        <g transform="rotate(-12 32 32)">
+          <path class="trail" opacity=".35" d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z" />
+          <rect class="body" width="64" height="64" stroke="none" mask="url(#m)" />
+        </g>
+      </svg>
+      <h1>skoop</h1>
+      <p>Ready to cast</p>
+    </main>
+
+    <svg hidden>
+      <symbol id="i-play"><polygon points="6 3 20 12 6 21 6 3" /></symbol>
+      <symbol id="i-pause">
+        <rect x="14" y="4" width="4" height="16" rx="1" />
+        <rect x="6" y="4" width="4" height="16" rx="1" />
+      </symbol>
+      <symbol id="i-fwd">
+        <polygon points="13 19 22 12 13 5 13 19" />
+        <polygon points="2 19 11 12 2 5 2 19" />
+      </symbol>
+      <symbol id="i-back">
+        <polygon points="11 19 2 12 11 5 11 19" />
+        <polygon points="22 19 13 12 22 5 22 19" />
+      </symbol>
+    </svg>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

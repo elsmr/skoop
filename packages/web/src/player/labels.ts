@@ -1,13 +1,9 @@
 import { language } from "@/model";
 import type { Stream } from "@skoop/api";
+import { clock } from "@skoop/subtitles";
 
-export const clock = (s: number) => {
-  const t = Math.max(0, Math.floor(s));
-  const h = Math.floor(t / 3600);
-  const min = Math.floor((t % 3600) / 60);
-  const sec = t % 60;
-  return `${h ? `${h}:` : ""}${String(min).padStart(h ? 2 : 1, "0")}:${String(sec).padStart(2, "0")}`;
-};
+export { clock };
+
 export const uniq = (xs: (string | undefined)[]) => xs.filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
 
 // What a menu row says: a name and a muted detail (format, codec, channels).

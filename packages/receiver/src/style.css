@@ -1,43 +1,370 @@
+/* The web player's chrome, redrawn for the TV's browser (Chrome 92 on a
+   Google TV Streamer, older on older Chromecasts): no oklch, color-mix,
+   cascade layers or individual transform properties, so every value that
+   comes from packages/web is written out here in the syntax it accepts.
+   Sources are named where a value is borrowed. */
 @import "../../subtitles/subtitles.css";
 
+:root {
+  /* web/index.css --primary, in sRGB */
+  --primary: #ba0329;
+  /* web/prefs.ts and index.css: shadows and text on video */
+  --on-video: rgba(255, 255, 255, 0.7);
+  --on-video-dim: rgba(255, 255, 255, 0.5);
+}
+
+html {
+  /* A TV is watched from across the room: the web's 16px scaled by the screen. */
+  font-size: calc(1.6vmin + 10px);
+}
 html,
 body {
   margin: 0;
   height: 100%;
   background: #000;
+  color: #fff;
   overflow: hidden;
-  font-family: ui-rounded, ui-sans-serif, system-ui, sans-serif;
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Google's player, in skoop's clothes: crimson progress, the scoop as the
-   idle logo, a dark splash instead of the stock grey. */
-cast-media-player {
-  --background-color: #000;
-  --splash-image: url("./logo.svg");
-  --splash-size: 12vmin;
-  --logo-image: url("./logo.svg");
-  --logo-size: 12vmin;
-  --progress-color: #ba0329;
-  --font-family: ui-rounded, ui-sans-serif, system-ui, sans-serif;
+#video,
+#backdrop,
+#bitmaps,
+#idle {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+#video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+/* The poster, blurred, behind the title while a stream is fetched and after
+   it ends: the same treatment as the web's title page hero. */
+#backdrop {
+  background: #000 center / cover no-repeat;
+  filter: blur(40px) brightness(0.45) saturate(1.2);
+  transform: scale(1.1);
+  opacity: 0;
+  transition: opacity 600ms ease-out;
+}
+#backdrop[data-on] {
+  opacity: 1;
 }
 
-/* Cues are ours, drawn over the player like the web app does; the shared
-   stylesheet sizes and colours them. */
+/* ---- chrome (Player.tsx top and bottom bars) -------------------------------- */
+
+#top,
+#bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  transition:
+    opacity 300ms ease-out,
+    transform 300ms ease-out;
+}
+#top {
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem 3rem;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent);
+}
+#bottom {
+  bottom: 0;
+  padding: 3rem 1.25rem 0.75rem;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
+}
+body[data-idle] #top {
+  opacity: 0;
+  transform: translateY(-0.5rem);
+}
+body[data-idle] #bottom {
+  opacity: 0;
+  transform: translateY(0.5rem);
+}
+#top .text {
+  min-width: 0;
+  flex: 1;
+}
+#title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#label {
+  font-size: 0.875rem;
+  color: var(--on-video);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#label:empty {
+  display: none;
+}
+
+/* web/index.css .slider: 4px track, white fill on 30% white. */
+.slider {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.3);
+  overflow: hidden;
+}
+.slider .fill {
+  height: 100%;
+  width: var(--p, 0%);
+  border-radius: 9999px;
+  background: #fff;
+  transition: width 250ms linear;
+}
+.time {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-video);
+}
+.time .dim {
+  color: var(--on-video-dim);
+}
+
+/* ---- cues, lifted while the bars show (Player.tsx bottom-24 / bottom-[6%]) - */
+
 #bitmaps {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
 #cues {
-  position: absolute;
-  inset-inline: 5%;
+  position: fixed;
+  left: 5%;
+  right: 5%;
   bottom: 6%;
   text-align: center;
   pointer-events: none;
+  transition: bottom 300ms ease-out;
 }
-/* Google's controls overlay rises when a sender pauses; the cues move up with it. */
-#cues[data-lifted] {
-  bottom: 18%;
+body:not([data-idle]) #cues {
+  bottom: 6rem;
+}
+
+/* ---- flash bubble (Player.tsx Flash) and spinner (Loader2) ------------------ */
+
+.icon {
+  width: 2rem;
+  height: 2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#flash {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 5rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -2.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  border-radius: 9999px;
+  pointer-events: none;
+  /* web/index.css @utility glass with the player's bg-black/55 tint */
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  animation: pop 700ms ease-out forwards;
+}
+#flash[hidden] {
+  display: none;
+}
+#flash .icon {
+  fill: currentColor;
+}
+#flash span {
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#flash span:empty {
+  display: none;
+}
+/* Skips sit to the side and stay while presses accumulate. */
+#flash[data-side="back"],
+#flash[data-side="fwd"] {
+  left: 12%;
+  margin-left: 0;
+  animation: fade-in 150ms ease-out forwards;
+}
+#flash[data-side="fwd"] {
+  left: auto;
+  right: 12%;
+}
+@keyframes pop {
+  from {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#spinner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -1.25rem 0 0 -1.25rem;
+  color: var(--on-video);
+  pointer-events: none;
+  animation: spin 1s linear infinite;
+}
+#spinner[hidden] {
+  display: none;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- idle screen (Login.tsx: drifting glows, the scoop, the wordmark) ------- */
+
+#idle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: #000;
+  overflow: hidden;
+  transition: opacity 400ms ease-out;
+}
+#idle[hidden] {
+  display: none;
+}
+/* web/index.css .glow (dark theme colours) */
+.glow::before,
+.glow::after {
+  content: "";
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(186, 3, 41, 0.36), rgba(186, 3, 41, 0.09) 55%, transparent);
+  animation: drift 40s ease-in-out infinite alternate;
+}
+.glow::before {
+  top: -55vmax;
+  left: -50vmax;
+}
+.glow::after {
+  right: -55vmax;
+  bottom: -60vmax;
+  background: radial-gradient(closest-side, rgba(204, 44, 30, 0.28), rgba(204, 44, 30, 0.07) 55%, transparent);
+  animation-duration: 52s;
+  animation-direction: alternate-reverse;
+}
+@keyframes drift {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    transform: translate(6vmax, 5vmax) scale(1.08);
+  }
+}
+#idle .logo {
+  width: 16vmin;
+  height: 16vmin;
+  position: relative;
+  animation: arrive 700ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+/* Logo.tsx's hover: the body edges ahead and the trail catches up; here it breathes. */
+#idle .logo .body {
+  animation: nudge 4s ease-in-out infinite alternate;
+}
+#idle .logo .trail {
+  animation: lag 4s ease-in-out infinite alternate;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-20deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes nudge {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(3px);
+  }
+}
+@keyframes lag {
+  from {
+    transform: translateX(-8px);
+  }
+  to {
+    transform: translateX(-5px);
+  }
+}
+/* App.tsx header wordmark */
+#idle h1 {
+  position: relative;
+  margin: 0;
+  font-family: ui-rounded, "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-size: 2.6rem;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--primary);
+}
+#idle p {
+  position: relative;
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--on-video-dim);
+}
+#idle[data-ended] .logo,
+#idle[data-ended] h1 {
+  display: none;
+}
+#idle[data-ended] p {
+  font-size: 1rem;
+  color: var(--on-video);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow::before,
+  .glow::after,
+  #idle .logo .body,
+  #idle .logo .trail {
+    animation: none;
+  }
 }

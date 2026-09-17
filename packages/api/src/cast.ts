@@ -213,6 +213,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
               url: `${base()}${path}`,
               contentType: fitted.hls ? "application/x-mpegURL" : "video/mp4",
               title: o.title,
+              subtitle: o.label,
               image: poster(t.imdbId),
               start: o.start,
               customData: {

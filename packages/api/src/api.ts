@@ -127,6 +127,7 @@ const CastLoad = v.object({
   path: CastPath,
   start: v.optional(v.pipe(v.number(), v.minValue(0))),
   title: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  label: v.optional(v.pipe(v.string(), v.maxLength(200))),
   ...CastSubtitles,
 });
 const CastCommand = v.variant("type", [

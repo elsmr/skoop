@@ -193,7 +193,7 @@ export type CastSubtitles = {
   style?: Record<string, unknown>;
   styleHdr?: Record<string, unknown>;
 };
-export type CastLoad = CastSubtitles & { path: string; start?: number; title?: string };
+export type CastLoad = CastSubtitles & { path: string; start?: number; title?: string; label?: string };
 
 // SSE: `status` carries a Snapshot; `library` says the library listing
 // changed; `cast` is the devices and sessions after any change to either.

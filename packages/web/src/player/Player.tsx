@@ -128,7 +128,8 @@ export const Player = ({
     state: castState,
     imdbId,
     key: file.key,
-    title: label ? `${title} · ${label}` : title,
+    title,
+    label,
     path: () =>
       source.mode === "direct"
         ? mediaUrl.file(imdbId, file.key)

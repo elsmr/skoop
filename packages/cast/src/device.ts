@@ -39,6 +39,7 @@ export type Media = {
   url: string;
   contentType: string;
   title?: string;
+  subtitle?: string;
   image?: string;
   start?: number;
   // Passed through to a custom receiver as LOAD.customData.
@@ -128,7 +129,12 @@ const session = (ch: Channel, app: Application): Session => {
             contentId: m.url,
             contentType: m.contentType,
             streamType: "BUFFERED",
-            metadata: { metadataType: 0, title: m.title, images: m.image ? [{ url: m.image }] : [] },
+            metadata: {
+              metadataType: 0,
+              title: m.title,
+              subtitle: m.subtitle,
+              images: m.image ? [{ url: m.image }] : [],
+            },
           },
         })
         .andThen(first),

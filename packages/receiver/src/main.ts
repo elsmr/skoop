@@ -10,6 +10,8 @@ import {
   type SubtitleStyle,
   subtitleStyle,
 } from "@skoop/subtitles";
+import type { PlayerData } from "chromecast-caf-receiver/cast.framework.ui";
+import { ui } from "./ui";
 
 // skoop's own channel next to the media namespace: the receiver reports
 // what the TV can decode, the daemon steers subtitles.
@@ -49,8 +51,7 @@ const caps = () => ({
   codecs: Object.entries(CODECS)
     .filter(([, [mime, codecs]]) => context.canDisplayType(mime, codecs || undefined))
     .map(([name]) => name),
-  // 4K HDR10 as HEVC main10: the one profile a "supports HDR" claim rests on.
-  hdr: context.canDisplayType("video/mp4", "hvc1.2.4.L153.B0", 3840, 2160),
+  hdr: hdrScreen,
 });
 
 // ---- cues -----------------------------------------------------------------
@@ -62,7 +63,9 @@ const WINDOW = 600;
 
 const overlay = document.getElementById("cues");
 const canvas = document.getElementById("bitmaps");
-const hdrScreen = matchMedia("(dynamic-range: high)");
+// The `dynamic-range` media query is Chrome 98; the TV's browser is older,
+// so "shows HDR" is whether it decodes 4K HDR10, the same answer the caps carry.
+const hdrScreen = context.canDisplayType("video/mp4", "hvc1.2.4.L153.B0", 3840, 2160);
 
 const state: {
   track?: Track;
@@ -76,7 +79,7 @@ const state: {
 } = { cues: [], windows: new Set(), offset: 0, style: {}, styleHdr: {}, hdr: false, shown: "" };
 
 const restyle = () => {
-  const hdr = state.hdr && hdrScreen.matches;
+  const hdr = state.hdr && hdrScreen;
   applySubtitles(hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style });
   for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
 };
@@ -117,7 +120,10 @@ const fetchWindow = (n: number) => {
   void fetch(url)
     .then((r): Promise<Cue[]> => {
       if (!r.ok) return Promise.resolve([]);
-      return track.codec === PGS ? r.bytes().then(parseSup) : r.text().then(parseVtt);
+      // Response.bytes() is Chrome 122; the TV has arrayBuffer().
+      return track.codec === PGS
+        ? r.arrayBuffer().then((b) => parseSup(new Uint8Array(b)))
+        : r.text().then(parseVtt);
     })
     .then((list) => {
       // A later message may have switched tracks while this was in flight.
@@ -185,7 +191,6 @@ new ResizeObserver(() => {
   state.shown = "";
   tick();
 }).observe(document.body);
-hdrScreen.addEventListener("change", restyle);
 
 context.addCustomMessageListener(NS, (event) => {
   const data: unknown = event.data;
@@ -196,12 +201,14 @@ context.addEventListener(cast.framework.system.EventType.SENDER_CONNECTED, (even
   if ("senderId" in event && typeof event.senderId === "string") context.sendCustomMessage(NS, event.senderId, caps());
 });
 
-// The sender pauses → Google's controls rise from the bottom; cues follow.
-player.addEventListener(cast.framework.events.EventType.PAUSE, () => overlay?.toggleAttribute("data-lifted", true));
-player.addEventListener(cast.framework.events.EventType.PLAY, () => overlay?.toggleAttribute("data-lifted", false));
+const data: Partial<PlayerData> = {};
+ui(new cast.framework.ui.PlayerDataBinder(data), data);
 
+const video = document.getElementById("video");
 context.start({
   customNamespaces: { [NS]: cast.framework.system.MessageType.JSON },
-  // Nothing loaded for this long and the TV goes back to its ambient screen.
+  // Our own <video> under our own chrome, instead of <cast-media-player>.
+  mediaElement: video instanceof HTMLVideoElement ? video : undefined,
+  // Nothing loaded for five minutes and the TV goes back to its ambient screen.
   disableIdleTimeout: false,
 });

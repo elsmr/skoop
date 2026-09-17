@@ -29,6 +29,7 @@ export const useCast = (o: {
   imdbId: string;
   key: string;
   title: string;
+  label?: string;
   path: () => string;
   // Where playback is when casting starts.
   at: () => number;
@@ -75,7 +76,13 @@ export const useCast = (o: {
       setChosen(deviceId);
       run(
         api.cast
-          .load(deviceId, { path: o.path(), start: Math.floor(o.at()), title: o.title, ...o.subtitles() })
+          .load(deviceId, {
+            path: o.path(),
+            start: Math.floor(o.at()),
+            title: o.title,
+            label: o.label,
+            ...o.subtitles(),
+          })
           .then((r) => {
             if (!r.ok) setChosen(undefined);
             return r;

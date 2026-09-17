@@ -1,0 +1,141 @@
+import { clock } from "@skoop/subtitles";
+import type { PlayerData, PlayerDataBinder } from "chromecast-caf-receiver/cast.framework.ui";
+
+// The web player's chrome (Player.tsx), driven by CAF's player data instead
+// of a <video>: bars that show on any change and slide away after 2.5 s of
+// playing, a glass bubble that pops on play, pause and skips, a spinner
+// while buffering, and skoop's idle screen when nothing is loaded.
+const IDLE_MS = 2_500;
+// Skips within this of each other add up in one bubble (Player.tsx Flash.skipped).
+const FLASH_MS = 700;
+
+const el = (id: string) => document.getElementById(id);
+const on = (node: Element | null, attr: string, state: boolean) => node?.toggleAttribute(attr, state);
+
+export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
+  const { State, PlayerDataEventType: E } = cast.framework.ui;
+  const body = document.body;
+  const idle = el("idle");
+  const backdrop = el("backdrop");
+  const spinner = el("spinner");
+  const flash = el("flash");
+  const fill = document.querySelector<HTMLElement>("#bottom .fill");
+  const state: {
+    idleTimer?: ReturnType<typeof setTimeout>;
+    flashTimer?: ReturnType<typeof setTimeout>;
+    skipped: number;
+    side?: "back" | "fwd";
+    seekFrom?: number;
+    played: boolean;
+    last?: string;
+  } = { skipped: 0, played: false };
+
+  const wake = () => {
+    on(body, "data-idle", false);
+    clearTimeout(state.idleTimer);
+    state.idleTimer = setTimeout(() => {
+      if (data.state === State.PLAYING) on(body, "data-idle", true);
+    }, IDLE_MS);
+  };
+
+  const show = (icon: "play" | "pause" | "fwd" | "back", text = "") => {
+    if (!flash) return;
+    const use = flash.querySelector("use");
+    use?.setAttribute("href", `#i-${icon}`);
+    const span = flash.querySelector("span");
+    if (span) span.textContent = text;
+    const side = icon === "fwd" || icon === "back" ? icon : undefined;
+    if (side) flash.setAttribute("data-side", side);
+    else flash.removeAttribute("data-side");
+    // Restart the animation even when the same icon is still up.
+    flash.hidden = true;
+    void flash.offsetWidth;
+    flash.hidden = false;
+    clearTimeout(state.flashTimer);
+    state.flashTimer = setTimeout(() => {
+      flash.hidden = true;
+      state.skipped = 0;
+      state.side = undefined;
+    }, FLASH_MS);
+  };
+
+  const skip = (by: number) => {
+    const side = by > 0 ? "fwd" : "back";
+    const total = (state.side === side ? state.skipped : 0) + by;
+    state.skipped = total;
+    state.side = side;
+    show(side, `${total > 0 ? "+" : "−"}${Math.round(Math.abs(total))}s`);
+  };
+
+  const time = () => {
+    const t = data.currentTime ?? 0;
+    const d = data.duration ?? 0;
+    const at = el("time");
+    const dur = el("duration");
+    if (at) at.textContent = clock(t);
+    if (dur) dur.textContent = clock(d);
+    fill?.style.setProperty("--p", `${d > 0 ? Math.min(100, (t / d) * 100) : 0}%`);
+  };
+
+  const meta = () => {
+    const title = el("title");
+    const label = el("label");
+    if (title) title.textContent = data.title ?? "";
+    // The typings know only the next item's subtitle; the current one is on the metadata.
+    const m: unknown = data.metadata;
+    const sub =
+      typeof m === "object" && m !== null && "subtitle" in m && typeof m.subtitle === "string" ? m.subtitle : "";
+    if (label) label.textContent = sub;
+    if (backdrop) backdrop.style.backgroundImage = data.thumbnailUrl ? `url("${data.thumbnailUrl}")` : "";
+  };
+
+  const render = () => {
+    const s = data.state ?? State.LAUNCHING;
+    const nothing = s === State.LAUNCHING || s === State.IDLE;
+    if (idle) {
+      idle.hidden = !nothing;
+      on(idle, "data-ended", nothing && state.played);
+      const p = idle.querySelector("p");
+      if (p) p.textContent = nothing && state.played ? `Finished · ${data.title ?? ""}` : "Ready to cast";
+    }
+    on(backdrop, "data-on", s === State.LOADING || (nothing && state.played));
+    if (spinner) spinner.hidden = s !== State.LOADING && s !== State.BUFFERING;
+    const bars = [el("top"), el("bottom")];
+    for (const b of bars) if (b) b.hidden = nothing;
+
+    // Play and pause bubbles only for transitions a viewer caused, not the
+    // first frame or a stall.
+    const prev = state.last;
+    if (s === State.PLAYING) state.played = true;
+    if (prev === State.PLAYING && s === State.PAUSED) show("pause");
+    if (prev === State.PAUSED && s === State.PLAYING) show("play");
+    state.last = s;
+    wake();
+  };
+
+  binder.addEventListener(E.STATE_CHANGED, render);
+  binder.addEventListener(E.CURRENT_TIME_CHANGED, time);
+  binder.addEventListener(E.DURATION_CHANGED, time);
+  binder.addEventListener(E.TITLE_CHANGED, meta);
+  binder.addEventListener(E.METADATA_CHANGED, meta);
+  binder.addEventListener(E.THUMBNAIL_URL_CHANGED, meta);
+  binder.addEventListener(E.IS_SEEKING_CHANGED, () => {
+    if (data.isSeeking) {
+      state.seekFrom = data.currentTime;
+      return;
+    }
+    const by = (data.currentTime ?? 0) - (state.seekFrom ?? data.currentTime ?? 0);
+    if (Math.abs(by) >= 1) skip(by);
+    wake();
+  });
+  // A loaded title starts with its picture behind the name while the first bytes come in.
+  binder.addEventListener(E.MEDIA_CHANGED, () => {
+    state.played = false;
+    meta();
+    render();
+  });
+
+  render();
+  meta();
+  time();
+};
