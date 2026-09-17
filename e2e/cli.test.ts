@@ -13,7 +13,10 @@ const seed = await seeder();
 const h = await home(fake.url);
 const d = await daemon(h);
 
-beforeAll(() => expect(d.up).toBe(true));
+beforeAll(async () => {
+  expect(d.up).toBe(true);
+  await d.asCli();
+});
 afterAll(async () => {
   await d.stop();
   await seed.stop();
@@ -72,7 +75,8 @@ const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
 const season = join(h.shows, `Quiet Signal (2021) [imdbid-${SHOW.imdb_id}]`, "Season 01");
 const seasonFiles = (n: number) =>
   until(async () => {
-    const names = existsSync(season) ? await readdir(season) : [];
+    // The .skoop sidecar (keyframes, trickplay) is not an episode.
+    const names = existsSync(season) ? (await readdir(season)).filter((f) => !f.startsWith(".")) : [];
     return names.length === n ? names.toSorted() : undefined;
   });
 

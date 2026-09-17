@@ -15,17 +15,17 @@ const page: Page = await browser.newPage({ viewport: { width: 1280, height: 800 
 // The library expect() has no Playwright matchers; locators auto-wait, so
 // visible-or-timeout is the assertion.
 const visible = (l: Locator) => l.waitFor({ state: "visible", timeout: 10_000 });
+// The page's own policy (api.ts pageHeaders) must never trip on what the app does.
+const cspViolations: string[] = [];
+page.on("console", (m) => {
+  if (/Content[- ]Security[- ]Policy/i.test(m.text())) cspViolations.push(m.text());
+});
+const skoopCookies = async () => (await page.context().cookies()).filter((c) => c.name.startsWith("skoop_"));
 
-beforeAll(async () => {
+beforeAll(() => {
   expect(installed.code).toBe(0);
   expect(d.up).toBe(true);
-  fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
-  expect((await skoop(h, "get", "--imdb", MOVIE.imdb_id, "--yes")).code).toBe(0);
-  const done = await until(async () => {
-    const s = await d.api<{ jobs: { state: string }[] }>("/api/status");
-    return s.jobs.some((j) => j.state === "done") || undefined;
-  });
-  expect(done).toBe(true);
+  expect(d.setupCode).toHaveLength(8);
 });
 afterAll(async () => {
   await browser.close();
@@ -34,7 +34,40 @@ afterAll(async () => {
   fake.stop();
 });
 
+test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
+  await page.goto(`${d.url}/claim?token=${d.setupCode}`);
+  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Password").fill("correct horse");
+  await page.getByRole("button", { name: "Create owner account" }).click();
+  await page.waitForURL(`${d.url}/`);
+  await visible(page.getByRole("button", { name: "Search" }));
+  const cookies = await skoopCookies();
+  expect(cookies.map((c) => c.name).toSorted()).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
+  expect(cookies.every((c) => c.httpOnly && c.sameSite === "Lax")).toBe(true);
+  expect(cookies.find((c) => c.name === "skoop_rt")?.path).toBe("/oauth/token");
+  await d.asUser("owner", "correct horse");
+});
+
+test("sign out clears the cookies; the login page signs back in", async () => {
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.waitForURL(/\/login$/);
+  expect(await skoopCookies()).toEqual([]);
+  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Password").fill("correct horse");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(`${d.url}/`);
+  await visible(page.getByRole("button", { name: "Search" }));
+});
+
 test("library wall shows the imported title", async () => {
+  fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
+  expect((await skoop(h, "get", "--imdb", MOVIE.imdb_id, "--yes")).code).toBe(0);
+  const done = await until(async () => {
+    const s = await d.api<{ jobs: { state: string }[] }>("/api/status");
+    return s.jobs.some((j) => j.state === "done") || undefined;
+  });
+  expect(done).toBe(true);
   await page.goto(d.url);
   await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, movie, in library/ }));
 });
@@ -42,6 +75,7 @@ test("library wall shows the imported title", async () => {
 test("search → title → Download adds a job; the card shows it downloading", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);
+  await visible(page.getByRole("button", { name: "Search" }));
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder(/Search your library/).fill("northern");
   await page.getByRole("option", { name: /Northern Lights \(2010\)/ }).click();
@@ -56,9 +90,13 @@ test("search → title → Download adds a job; the card shows it downloading", 
   await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
 });
 
-test("player mounts and streams the file", async () => {
+test("player mounts and streams the file; nothing trips the page's CSP", async () => {
   const media = page.waitForResponse((r) => r.url().includes(`/media/${MOVIE.imdb_id}/movie/`) && r.ok());
   await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
   await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
   expect((await media).ok()).toBe(true);
+  await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, undefined, {
+    timeout: 15_000,
+  });
+  expect(cspViolations).toEqual([]);
 });

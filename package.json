@@ -10,7 +10,7 @@
     "build": "bun run --cwd packages/cli build",
     "schema": "bun run --cwd packages/core schema",
     "test": "bun test packages",
-    "e2e": "bun test e2e",
+    "e2e": "bun test --timeout 60000 e2e",
     "e2e:docker": "e2e/run.sh",
     "typecheck": "bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bunx tsc --noEmit -p packages/web",
     "lint": "oxlint",

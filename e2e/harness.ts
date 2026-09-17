@@ -267,10 +267,74 @@ export const daemon = async (h: Home) => {
     20_000,
   );
   if (!up) console.error(out.text);
+  // The daemon mirrors its setup code to SKOOP_HOME while it has no owner.
+  const setupCode = await Bun.file(join(h.dir, "setup.code"))
+    .text()
+    .then((s) => s.trim())
+    .catch(() => "");
+  const auth = { bearer: "" };
+  const tokenOf = async (fields: Record<string, string>, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${url}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+      body: new URLSearchParams(fields),
+    });
+    const body: { access_token?: string } = await res.json();
+    if (!body.access_token) return Promise.reject(new Error(`token: ${res.status} ${JSON.stringify(body)}`));
+    auth.bearer = body.access_token;
+  };
   return {
     url,
     up,
-    api: <T>(path: string, init?: RequestInit): Promise<T> => fetch(url + path, init).then((r) => r.json()),
+    setupCode,
+    api: <T>(path: string, init: RequestInit = {}): Promise<T> =>
+      fetch(url + path, { ...init, headers: { authorization: `Bearer ${auth.bearer}`, ...init.headers } }).then((r) =>
+        r.json(),
+      ),
+    // d.api as the CLI client (client_credentials with the home's secret): the `torrents` scope.
+    asCli: async () => {
+      const secret = (await Bun.file(join(h.dir, "cli.secret")).text()).trim();
+      const basic = Buffer.from(`skoop-cli:${secret}`).toString("base64");
+      await tokenOf({ grant_type: "client_credentials", scope: "torrents" }, { authorization: `Basic ${basic}` });
+    },
+    // Creates the owner over HTTP, as the login page would.
+    claim: async (name: string, password: string) => {
+      const res = await fetch(`${url}/oauth/claim`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ token: setupCode, name, password }),
+      });
+      if (res.status !== 201) return Promise.reject(new Error(`claim: ${res.status} ${await res.text()}`));
+    },
+    // d.api as a signed-in user: password login, then the code + PKCE flow the web app runs.
+    asUser: async (name: string, password: string) => {
+      const login = await fetch(`${url}/oauth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ name, password }),
+      });
+      if (!login.ok) return Promise.reject(new Error(`login: ${login.status} ${await login.text()}`));
+      const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+      const verifier = "v".repeat(43);
+      const q = new URLSearchParams({
+        response_type: "code",
+        client_id: "skoop-web",
+        redirect_uri: `${url}/callback`,
+        scope: "library:read media:read jobs:write follows:write library:write",
+        state: "s",
+        code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
+      });
+      const authorize = await fetch(`${url}/oauth/authorize?${q}`, { redirect: "manual", headers: { cookie } });
+      const code = new URL(authorize.headers.get("location") ?? "", url).searchParams.get("code") ?? "";
+      await tokenOf({
+        grant_type: "authorization_code",
+        client_id: "skoop-web",
+        code,
+        redirect_uri: `${url}/callback`,
+        code_verifier: verifier,
+      });
+    },
     logs: () => out.text,
     stop: () => {
       p.kill("SIGTERM");
