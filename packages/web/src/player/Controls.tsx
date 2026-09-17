@@ -9,7 +9,8 @@ import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runtime } from "@/model";
-import { clock, unclock } from "@/player/labels";
+import { unclock } from "@skoop/subtitles";
+import { clock } from "@/player/labels";
 
 // Play is a triangle drawn as two quads so it morphs into the two bars of pause.
 const PLAY = ["M6 4 L13 8.125 L13 15.875 L6 20 Z", "M13 8.125 L20 12 L20 12 L13 15.875 Z"];

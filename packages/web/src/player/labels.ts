@@ -8,12 +8,6 @@ export const clock = (s: number) => {
   const sec = t % 60;
   return `${h ? `${h}:` : ""}${String(min).padStart(h ? 2 : 1, "0")}:${String(sec).padStart(2, "0")}`;
 };
-// "1:23:45", "23:45" or "90" back to seconds; undefined when it is not a time.
-export const unclock = (s: string) => {
-  const parts = s.trim().split(":");
-  if (parts.length > 3 || !parts.every((p) => /^\d+(\.\d+)?$/.test(p))) return undefined;
-  return parts.reduce((acc, n) => acc * 60 + Number(n), 0);
-};
 export const uniq = (xs: (string | undefined)[]) => xs.filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
 
 // What a menu row says: a name and a muted detail (format, codec, channels).

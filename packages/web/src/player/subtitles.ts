@@ -1,21 +1,9 @@
 import { type MediaFile, mediaUrl } from "@/api";
 import { langCode, language } from "@/model";
-import { asText, type Label, unclock, uniq } from "@/player/labels";
-import { type Bitmap, type BitmapCue, parseSup, PGS } from "@/player/pgs";
+import { asText, type Label, uniq } from "@/player/labels";
+import { type Bitmap, type BitmapCue, type Cue, parseSup, parseVtt, PGS } from "@skoop/subtitles";
 
-type Cue = { start: number; end: number; text: string };
 export type Active = { cue: VTTCue; bitmap?: Bitmap };
-export const parseVtt = (text: string): Cue[] =>
-  text
-    .replace(/\r/g, "")
-    .split(/\n\n+/)
-    .flatMap((block) => {
-      const lines = block.split("\n").filter((l) => l.trim() !== "");
-      const i = lines.findIndex((l) => l.includes("-->"));
-      if (i < 0) return [];
-      const [a = "", b = ""] = (lines[i] ?? "").split("-->").map((x) => x.trim().split(/\s+/)[0] ?? "");
-      return [{ start: unclock(a) ?? 0, end: unclock(b) ?? 0, text: lines.slice(i + 1).join("\n") }];
-    });
 
 // A sidecar is fetched once. An embedded track is fetched in windows as the
 // viewer approaches them: the daemon reads only that stretch of the file.

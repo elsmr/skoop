@@ -12,7 +12,7 @@
     "test": "bun test packages",
     "e2e": "bun test --timeout 60000 e2e",
     "e2e:docker": "e2e/run.sh",
-    "typecheck": "bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bunx tsc --noEmit -p packages/web",
+    "typecheck": "bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bunx tsc --noEmit -p packages/web",
     "lint": "oxlint",
     "fmt": "oxfmt packages lint e2e",
     "check": "oxlint && oxfmt --check packages lint e2e && bun run typecheck && bun run test",
