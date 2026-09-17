@@ -92,6 +92,13 @@ const run = (bin: string, path: string): RA<MediaInfo> =>
       ),
     }));
 
+// The first packet's dts as the muxer saw it. ffmpeg 7 labels it dts_time,
+// 6.1 (Ubuntu 24.04, Debian 12) pkt_dts_time.
+export const muxerDts = (trace: string): number | undefined => {
+  const dts = /muxer <- .*?\b(?:pkt_)?dts_time:(-?[\d.]+)/.exec(trace)?.[1];
+  return dts === undefined ? undefined : Number(dts);
+};
+
 // How far below zero the remux puts the first frame's decode time: B-frames
 // make the first dts negative by the reorder depth, and ffmpeg fills those
 // leading values from the frame duration at a precision no ffprobe field
@@ -135,9 +142,9 @@ const reorderOffset = (ffmpeg: string, path: string): RA<number> =>
       return { trace, code };
     })(),
   ).andThen(({ trace, code }) => {
-    const dts = /muxer <- .*?\bdts_time:(-?[\d.]+)/.exec(trace)?.[1];
+    const dts = muxerDts(trace);
     if (code !== 0 || dts === undefined) return err(fail(SCOPE, `ffmpeg trace has no muxer dts for ${path}`));
-    return okAsync(Math.max(0, -Number(dts) + 0.001));
+    return okAsync(Math.max(0, -dts + 0.001));
   });
 
 // The keyframe the demuxer lands on seeking to `at`: its time, and whether
