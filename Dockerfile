@@ -13,8 +13,10 @@ RUN bun run --cwd packages/web build \
 FROM debian:trixie-slim
 # ffmpeg drives streaming, trickplay, embedded subtitles and poster encoding;
 # the grep fails the build if Debian's package ever loses its AV1 encoders.
+# The Intel VAAPI driver is for trickplay on the GPU (enrich.trickplay.hwaccel_device,
+# run with --device /dev/dri); idle otherwise.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg \
+  && apt-get install -y --no-install-recommends ffmpeg intel-media-va-driver \
   && rm -rf /var/lib/apt/lists/* \
   && ffmpeg -hide_banner -encoders | grep -qE 'libaom-av1|libsvtav1'
 COPY --from=build /skoop /usr/local/bin/skoop

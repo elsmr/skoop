@@ -1,14 +1,10 @@
 import { type MediaFile, mediaUrl } from "@/api";
 import { langCode, language } from "@/model";
-import { asText, type Label, uniq } from "@/player/labels";
+import { asText, type Label, unclock, uniq } from "@/player/labels";
 import { type Bitmap, type BitmapCue, parseSup, PGS } from "@/player/pgs";
 
 type Cue = { start: number; end: number; text: string };
 export type Active = { cue: VTTCue; bitmap?: Bitmap };
-const seconds = (t: string) => {
-  const parts = t.split(":").map(Number);
-  return parts.reduce((acc, n) => acc * 60 + n, 0);
-};
 export const parseVtt = (text: string): Cue[] =>
   text
     .replace(/\r/g, "")
@@ -18,7 +14,7 @@ export const parseVtt = (text: string): Cue[] =>
       const i = lines.findIndex((l) => l.includes("-->"));
       if (i < 0) return [];
       const [a = "", b = ""] = (lines[i] ?? "").split("-->").map((x) => x.trim().split(/\s+/)[0] ?? "");
-      return [{ start: seconds(a), end: seconds(b), text: lines.slice(i + 1).join("\n") }];
+      return [{ start: unclock(a) ?? 0, end: unclock(b) ?? 0, text: lines.slice(i + 1).join("\n") }];
     });
 
 // A sidecar is fetched once. An embedded track is fetched in windows as the
@@ -32,14 +28,18 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
   const loaded = new Map<string, Set<number>>();
   const seen = new Set<string>();
   const bitmaps = new Map<string, Bitmap>();
-  const add = (track: TextTrack, list: (Cue | BitmapCue)[]) => {
+  // Seconds added to a track's cue times; cues already on the track are
+  // shifted in place, later windows arrive shifted.
+  const offsets = new Map<string, number>();
+  const add = (trackId: string, track: TextTrack, list: (Cue | BitmapCue)[]) => {
+    const shift = offsets.get(trackId) ?? 0;
     for (const c of list) {
       // Neighbouring windows can both carry a PGS cue that straddles them,
       // with different ends: the start alone names it.
       const id = "bitmap" in c ? `${track.label}|${c.start}|pgs` : `${track.label}|${c.start}|${c.end}|${c.text}`;
       if (seen.has(id) || c.end <= c.start) continue;
       seen.add(id);
-      const cue = new VTTCue(c.start, c.end, "bitmap" in c ? "" : c.text);
+      const cue = new VTTCue(Math.max(0, c.start + shift), Math.max(0, c.end + shift), "bitmap" in c ? "" : c.text);
       if ("bitmap" in c) {
         cue.id = id;
         bitmaps.set(id, c.bitmap);
@@ -60,11 +60,20 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
         if (!r.ok) return Promise.resolve([]);
         return bitmap ? r.bytes().then(parseSup) : r.text().then(parseVtt);
       })
-      .then((list) => add(track, list))
+      .then((list) => add(id, track, list))
       .catch(() => windows.delete(n));
   };
   return {
     owns: (t: TextTrack) => [...tracks.values()].includes(t),
+    offset: (id: string, by: number) => {
+      const delta = by - (offsets.get(id) ?? 0);
+      offsets.set(id, by);
+      if (delta === 0) return;
+      for (const c of tracks.get(id)?.cues ?? []) {
+        c.startTime = Math.max(0, c.startTime + delta);
+        c.endTime = Math.max(0, c.endTime + delta);
+      }
+    },
     show: (id: string | undefined) => {
       for (const [k, t] of tracks) t.mode = k === id ? "hidden" : "disabled";
       if (id === undefined) return onActive([]);

@@ -53,6 +53,20 @@ const paint = (canvas: HTMLCanvasElement, active: Active[]) => {
   }
 };
 
+// Timing offsets, keyed by file and track: a drifting track is fixed once.
+const OFFSETS = "skoop.subOffsets";
+const readOffsets = (): Record<string, number> => {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(OFFSETS) ?? "{}");
+    if (typeof raw !== "object" || raw === null) return {};
+    return Object.fromEntries(
+      Object.entries(raw).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])),
+    );
+  } catch {
+    return {};
+  }
+};
+
 // Which track is on, which are offered, and the boxes the cues are drawn in:
 // text into `overlay`, PGS onto `canvas`.
 // The first non-forced track in the viewer's languages is the default; the
@@ -68,6 +82,17 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
   const active = useRef<Active[]>([]);
   // Subtitles get their HDR style only when the picture is HDR and so is the screen.
   const hdr = useHdrScreen() && file.video?.hdr !== undefined;
+  const [offsets, setOffsets] = useState(readOffsets);
+  const offsetKey = sub === undefined ? undefined : `${imdbId}/${file.key}/${sub}`;
+  const offset = offsetKey === undefined ? 0 : (offsets[offsetKey] ?? 0);
+  const setOffset = (seconds: number) => {
+    if (offsetKey === undefined) return;
+    const { [offsetKey]: _, ...rest } = offsets;
+    const rounded = Math.round(seconds * 1000) / 1000;
+    const next = rounded === 0 ? rest : { ...rest, [offsetKey]: rounded };
+    localStorage.setItem(OFFSETS, JSON.stringify(next));
+    setOffsets(next);
+  };
 
   useEffect(() => {
     if (!el) return;
@@ -85,7 +110,8 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
       if (canvas.current) paint(canvas.current, list);
     });
     engine.current.show(sub);
-  }, [el, sub, imdbId, file]);
+    if (sub !== undefined) engine.current.offset(sub, offset);
+  }, [el, sub, offset, imdbId, file]);
   // Safari lists the HLS master's subtitle renditions as tracks and would
   // draw them itself; they exist for a TV, the page draws its own.
   useEffect(() => {
@@ -120,5 +146,18 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
     if (sub?.startsWith("e")) engine.current?.show(sub);
   };
 
-  return { sub, setSub, offered, all, showAll: () => setAll(true), cycle, tick, overlay, canvas, hdr };
+  return {
+    sub,
+    setSub,
+    offered,
+    all,
+    showAll: () => setAll(true),
+    cycle,
+    tick,
+    overlay,
+    canvas,
+    hdr,
+    offset,
+    setOffset,
+  };
 };

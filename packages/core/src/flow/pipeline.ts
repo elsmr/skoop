@@ -18,6 +18,7 @@ import {
 } from "../db";
 import {
   attemptAsync,
+  coalesce,
   err,
   errAsync,
   type Failure,
@@ -429,7 +430,7 @@ export const pipeline = (
     );
   };
 
-  const processAll = (): RA<Job[]> =>
+  const reconcile = (): RA<Job[]> =>
     settle(
       adapters.downloaders.map((d) =>
         d.list().andThen((ts) =>
@@ -455,6 +456,10 @@ export const pipeline = (
           .map(() => jobs),
       )
       .andThen((jobs) => followDue().map((grabbed) => [...jobs, ...grabbed.flatMap((r) => r.jobs)]));
+
+  // Timer, inotify, hooks and the API all ask for a pass; two at once would
+  // run the same due enrichments twice (racing ffmpeg on one file).
+  const processAll = coalesce(reconcile);
 
   const abandon = (job: Job, deleteData: boolean): RA<Job> =>
     downloader(job.client).andThen((d) =>

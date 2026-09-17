@@ -75,6 +75,28 @@ export const pool = <T, U>(xs: T[], n: number, f: (x: T, i: number) => RA<U>): R
   return ResultAsync.combine(Array.from({ length: Math.min(n, xs.length) }, worker)).map(() => results);
 };
 
+// `run` never overlaps itself: a call during a run joins one follow-up run
+// (shared by everyone who asks before it starts), so nothing a caller saw is
+// lost and nothing is done twice at once.
+export const coalesce = <T>(run: () => RA<T>): (() => RA<T>) => {
+  const state: { running?: Promise<R<T>>; next?: Promise<R<T>> } = {};
+  const start = (): Promise<R<T>> => {
+    const p = Promise.resolve(run());
+    state.running = p.finally(() => {
+      state.running = undefined;
+    });
+    return p;
+  };
+  const followUp = () => {
+    state.next = undefined;
+    return start();
+  };
+  return () => {
+    const p = state.next ?? (state.running ? (state.next = state.running.then(followUp, followUp)) : start());
+    return fromSafe(p).andThen((r) => r);
+  };
+};
+
 export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(value));
 
 export const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);

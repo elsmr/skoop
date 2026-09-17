@@ -250,6 +250,12 @@ export const ConfigSchema = v.object({
             width: v.optional(doc(v.number(), "Thumbnail width in pixels."), 240),
             tile: v.optional(doc(v.number(), "Thumbnails per sheet row and column."), 10),
             quality: v.optional(doc(v.number(), "ffmpeg JPEG qscale, 2 (best) to 31."), 6),
+            hwaccel_device: v.optional(
+              doc(
+                v.string(),
+                "VAAPI render node (e.g. /dev/dri/renderD128) to decode and scale on the GPU; falls back to software when it fails.",
+              ),
+            ),
           }),
           "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/.",
         ),

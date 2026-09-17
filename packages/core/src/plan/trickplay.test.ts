@@ -12,7 +12,28 @@ test("paths: dot-folder beside the video, stem shared with the sheets", () => {
 
 test("ffmpeg: keyframes only, one filter chain, numbered from zero", () => {
   const args = ffmpegArgs(cfg, "in.mkv", "out/%d.jpg");
-  expect(args.slice(args.indexOf("-skip_frame"), args.indexOf("-i"))).toEqual(["-skip_frame", "nokey"]);
+  expect(args.slice(args.indexOf("-discard"), args.indexOf("-i"))).toEqual([
+    "-discard",
+    "nokey",
+    "-skip_frame",
+    "nokey",
+  ]);
+  expect(args).not.toContain("-hwaccel");
   expect(args[args.indexOf("-vf") + 1]).toBe("fps=1/15,scale=240:-2,tile=10x10");
   expect(args.slice(-3)).toEqual(["-start_number", "0", "out/%d.jpg"]);
+});
+
+test("ffmpeg: a vaapi device decodes and scales on the GPU, downloads only the thumbnails", () => {
+  const args = ffmpegArgs(cfg, "in.mkv", "out/%d.jpg", "/dev/dri/renderD128");
+  expect(args.slice(args.indexOf("-hwaccel"), args.indexOf("-discard"))).toEqual([
+    "-hwaccel",
+    "vaapi",
+    "-hwaccel_device",
+    "/dev/dri/renderD128",
+    "-hwaccel_output_format",
+    "vaapi",
+  ]);
+  expect(args[args.indexOf("-vf") + 1]).toBe(
+    "fps=1/15,scale_vaapi=w=240:h=-2:format=nv12,hwdownload,format=nv12,tile=10x10",
+  );
 });

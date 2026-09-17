@@ -1,4 +1,4 @@
-import { AudioLines, Captions, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { AudioLines, Captions, Check, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
@@ -124,10 +124,11 @@ export const AudioMenu = ({
 // Pages of the subtitle menu: the track list, the style summary, and one
 // list per style attribute. Panels replace each other in one popover, the
 // way a player's settings gear does, rather than fanning out as flyouts.
-type Page = "tracks" | "style" | "preset" | keyof SubtitleStyle;
+type Page = "tracks" | "style" | "offset" | "preset" | keyof SubtitleStyle;
 const DEPTH: Record<Page, number> = {
   tracks: 0,
   style: 1,
+  offset: 1,
   preset: 2,
   size: 2,
   color: 2,
@@ -135,7 +136,7 @@ const DEPTH: Record<Page, number> = {
   edge: 2,
   background: 2,
 };
-const TITLE: Record<Exclude<Page, "tracks">, string> = {
+const TITLE: Record<Exclude<Page, "tracks" | "offset">, string> = {
   style: "Style",
   preset: "Preset",
   size: "Size",
@@ -146,6 +147,9 @@ const TITLE: Record<Exclude<Page, "tracks">, string> = {
 };
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
+// Seconds the cues are moved by; positive shows them later.
+const OFFSET_STEP = 0.1;
+const signed = (s: number) => `${s > 0 ? "+" : s < 0 ? "\u2212" : ""}${Math.abs(s).toFixed(1)} s`;
 const labelOf = <V,>(options: Option<V>[], value: V, fallback: string) =>
   options.find((o) => o.value === value)?.label ?? fallback;
 
@@ -235,6 +239,28 @@ export const SubtitleMenu = ({
               )}
               <DropdownMenuSeparator />
               <Row label="Style" value={presetName} onSelect={() => go("style")} />
+              {subs.sub !== undefined && (
+                <Row label="Timing" value={signed(subs.offset)} onSelect={() => go("offset")} />
+              )}
+            </>
+          )}
+          {page === "offset" && (
+            <>
+              <Back label={`Timing · ${signed(subs.offset)}`} onSelect={() => go("tracks")} />
+              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setOffset(subs.offset - OFFSET_STEP))}>
+                <Minus />
+                Show earlier
+                <span className="ml-auto pl-4 text-xs text-muted-foreground">−{Math.round(OFFSET_STEP * 1000)} ms</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setOffset(subs.offset + OFFSET_STEP))}>
+                <Plus />
+                Show later
+                <span className="ml-auto pl-4 text-xs text-muted-foreground">+{Math.round(OFFSET_STEP * 1000)} ms</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={subs.offset === 0} onSelect={() => subs.setOffset(0)}>
+                Reset
+              </DropdownMenuItem>
             </>
           )}
           {page === "style" && (
@@ -266,7 +292,7 @@ export const SubtitleMenu = ({
               <Row label="Brightness" value={pct(style.opacity)} onSelect={() => go("opacity")} />
             </>
           )}
-          {page !== "tracks" && page !== "style" && (
+          {page !== "tracks" && page !== "style" && page !== "offset" && (
             <>
               <Back label={TITLE[page]} onSelect={() => go("style")} />
               {page === "preset" &&

@@ -148,7 +148,7 @@ const LanguageTags = ({
           <ul
             id={`${id}-list`}
             role="listbox"
-            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/95 p-1 text-sm shadow-md glass"
+            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/65 p-1 text-sm shadow-md glass"
           >
             {matches.map((c, i) => (
               <li
@@ -284,7 +284,7 @@ export const Preferences = ({ onClose, prefs, onChange, players }: Props) => {
   }, [onClose]);
   return (
     <>
-      <div className="sticky top-0 z-30 border-b bg-background/95 glass">
+      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
         <div className="mx-auto flex h-12 max-w-5xl items-center px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
             <ArrowLeft aria-hidden className="size-4" /> Library

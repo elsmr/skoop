@@ -349,7 +349,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         transition={{ ...spring, delay: 0.1 }}
         onAnimationComplete={() => setEntered(true)}
         onSubmit={(e) => void submit(e)}
-        className="w-full max-w-md space-y-7 rounded-3xl border bg-background/85 px-8 pt-10 pb-8 shadow-xl glass"
+        className="w-full max-w-md space-y-7 rounded-3xl border bg-background/60 px-8 pt-10 pb-8 shadow-xl glass"
       >
         <div className="flex flex-col items-center gap-5 text-center">
           <Logo

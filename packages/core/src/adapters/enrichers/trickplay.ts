@@ -13,10 +13,11 @@ export const trickplayEnricher = (
   ffmpeg: string | undefined,
   nice = Bun.which("nice") ?? undefined,
 ): Enricher => {
-  const run = (bin: string, t: Target): RA<TrickplayInfo> => {
-    const out = trickplayPaths(t.path);
-    const tmp = out.tmp;
-    const cmd = [...(nice ? [nice, "-n", "10"] : []), bin, ...ffmpegArgs(cfg, t.path, join(tmp, "%d.jpg"))];
+  // One ffmpeg pass into a fresh tmp dir. The GPU pass is tried first when
+  // configured; whatever it fails on (no device, unsupported codec) the
+  // software pass still has to prove, so its error is the one reported.
+  const cut = (bin: string, t: Target, tmp: string, device?: string): RA<void> => {
+    const cmd = [...(nice ? [nice, "-n", "10"] : []), bin, ...ffmpegArgs(cfg, t.path, join(tmp, "%d.jpg"), device)];
     return fs(rm(tmp, { recursive: true, force: true }).then(() => mkdir(tmp, { recursive: true })))
       .andThen(() =>
         fs(
@@ -29,7 +30,14 @@ export const trickplayEnricher = (
       )
       .andThen(({ errText, code }) =>
         code === 0 ? okAsync(undefined) : err(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
-      )
+      );
+  };
+
+  const run = (bin: string, t: Target): RA<TrickplayInfo> => {
+    const out = trickplayPaths(t.path);
+    const tmp = out.tmp;
+    const sw = () => cut(bin, t, tmp);
+    return (cfg.hwaccel_device ? cut(bin, t, tmp, cfg.hwaccel_device).orElse(sw) : sw())
       .andThen(() => fs(Array.fromAsync(new Bun.Glob("*.jpg").scan(tmp))))
       .andThen((names) =>
         names.length === 0

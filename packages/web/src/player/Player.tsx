@@ -19,12 +19,22 @@ import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type Indexing, type ItemDetail, type MediaFile, mediaUrl, type PlayLink } from "@/api";
+import type { MediaItem } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { langCode } from "@/model";
+import { gb, langCode } from "@/model";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
-import { PlayPause, Volume } from "@/player/Controls";
+import { PlayPause, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock } from "@/player/labels";
 import { AudioMenu, SubtitleMenu } from "@/player/Menus";
 import { feed, native } from "@/player/hls";
@@ -37,6 +47,8 @@ type Props = {
   imdbId: string;
   title: string;
   label?: string;
+  // Behind the title, once the detail has loaded.
+  item?: MediaItem;
   file: MediaFile;
   links?: PlayLink[];
   // Subtitle and audio languages to prefer, ISO 639-1, in order of preference.
@@ -61,6 +73,7 @@ export const Player = ({
   imdbId,
   title,
   label,
+  item,
   file,
   links,
   languages,
@@ -118,6 +131,7 @@ export const Player = ({
   const [idle, setIdle] = useState(false);
   const [flash, setFlash] = useState<Flash>();
   const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
+  const [confirmDownload, setConfirmDownload] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const resumeAt = useRef(startAt);
   const attached = useRef(false);
@@ -277,7 +291,11 @@ export const Player = ({
   const onKey = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // Menus own their keys (arrows, Escape, typeahead).
-    if (e.target instanceof HTMLElement && (e.target.tagName === "INPUT" || e.target.closest("[role=menu]"))) return;
+    if (
+      e.target instanceof HTMLElement &&
+      (e.target.tagName === "INPUT" || e.target.closest("[role=menu],[role=dialog]"))
+    )
+      return;
     const v = video.current;
     const handlers: Record<string, () => void> = {
       Escape: () => (document.fullscreenElement ? void document.exitFullscreen() : onClose()),
@@ -338,7 +356,7 @@ export const Player = ({
       aria-label={`${title}${label ? ` ${label}` : ""}`}
       tabIndex={-1}
       ref={page}
-      className="fixed inset-0 z-50 h-dvh w-screen bg-black text-white outline-none"
+      className="fixed inset-0 z-50 h-dvh w-screen animate-in fade-in-0 bg-black text-white outline-none duration-300"
       onKeyDown={onKey}
     >
       <div
@@ -482,7 +500,7 @@ export const Player = ({
             aria-live="off"
             data-hdr={subs.hdr ? "" : undefined}
             className={cn(
-              "subtitles pointer-events-none absolute inset-x-[5%] text-center transition-[bottom] duration-200",
+              "subtitles pointer-events-none absolute inset-x-[5%] text-center transition-[bottom] duration-300 ease-out",
               idle && !paused ? "bottom-[6%]" : "bottom-24",
               // The TV draws its own.
               remote.state === "connected" && "hidden",
@@ -503,15 +521,11 @@ export const Player = ({
 
         <div
           className={cn(
-            "absolute inset-x-3 top-3 flex items-start gap-3 rounded-xl p-3 transition-opacity",
-            glass,
-            idle && !paused && "opacity-0",
+            "absolute inset-x-0 top-0 flex items-start gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12 transition-[opacity,translate] duration-300 ease-out",
+            idle && !paused && "-translate-y-2 opacity-0",
           )}
         >
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{title}</div>
-            {label && <div className="truncate text-sm text-white/70">{label}</div>}
-          </div>
+          <TitleInfo item={item} title={title} label={label} onWake={wake} />
           <Tip label="Close" keys={["Esc"]} side="bottom">
             <Button size="icon-sm" variant="ghost" className={controls} onClick={onClose} aria-label="Close player">
               <X className="size-5" />
@@ -522,9 +536,8 @@ export const Player = ({
         {!unplayable && !preparing && (
           <div
             className={cn(
-              "absolute inset-x-3 bottom-3 space-y-1 rounded-xl px-3 pt-1 pb-2 transition-opacity",
-              glass,
-              idle && !paused && "opacity-0",
+              "absolute inset-x-0 bottom-0 space-y-1 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3 transition-[opacity,translate] duration-300 ease-out",
+              idle && !paused && "translate-y-2 opacity-0",
             )}
           >
             <div className="relative">
@@ -578,8 +591,9 @@ export const Player = ({
                 </Button>
               </Tip>
               <Volume volume={volume} muted={muted} onVolume={setVol} onMute={mute} className={controls} />
-              <span className="ml-1 text-xs tabular-nums text-white/70">
-                {clock(time)} <span className="text-white/50">/ {clock(duration)}</span>
+              <span className="ml-1 flex items-center gap-1 text-xs tabular-nums text-white/70">
+                <TimeField time={time} onSeek={seek} />
+                <span className="text-white/50">/ {clock(duration)}</span>
               </span>
               {rate !== 1 && <span className="ml-2 text-xs text-white/60">{rate}×</span>}
               <div className="ml-auto flex items-center gap-1">
@@ -612,12 +626,36 @@ export const Player = ({
                   </Tip>
                 )}
                 <Tip label="Download file">
-                  <Button size="icon-sm" variant="ghost" className={controls} asChild>
-                    <a href={mediaUrl.file(imdbId, file.key, true)} aria-label="Download file">
-                      <Download className="size-5" />
-                    </a>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className={controls}
+                    onClick={() => setConfirmDownload(true)}
+                    aria-label="Download file"
+                  >
+                    <Download className="size-5" />
                   </Button>
                 </Tip>
+                <Dialog open={confirmDownload} onOpenChange={setConfirmDownload}>
+                  <DialogContent className="dark text-foreground">
+                    <DialogHeader>
+                      <DialogTitle>Download this file?</DialogTitle>
+                      <DialogDescription className="break-all">
+                        {file.name} · {gb(file.size)}
+                      </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                      <DialogClose asChild>
+                        <Button variant="outline">Cancel</Button>
+                      </DialogClose>
+                      <Button asChild>
+                        <a href={mediaUrl.file(imdbId, file.key, true)} onClick={() => setConfirmDownload(false)}>
+                          <Download /> Download {gb(file.size)}
+                        </a>
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
                 <Tip label={full ? "Exit full screen" : "Full screen"} keys={["f"]}>
                   <Button
                     size="icon-sm"
@@ -729,6 +767,7 @@ export const PlayerPage = ({
       imdbId={imdbId}
       title={detail?.item.title ?? imdbId}
       label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
+      item={detail?.item}
       file={file}
       links={links}
       languages={languages}

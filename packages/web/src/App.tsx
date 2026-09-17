@@ -278,7 +278,7 @@ export const App = () => {
       </a>
 
       <div inert={page || undefined}>
-        <header className="sticky top-0 z-30 border-b bg-background/95 glass">
+        <header className="sticky top-0 z-30 border-b bg-background/55 glass">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
             <h1 className="flex items-center gap-2 font-[ui-rounded,ui-sans-serif,system-ui,sans-serif] text-2xl leading-none font-black tracking-[-0.04em] text-primary">
               <Logo aria-hidden className="size-8" />

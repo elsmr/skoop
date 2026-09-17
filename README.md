@@ -38,7 +38,8 @@ sudo install packages/cli/dist/skoop /usr/local/bin/
 skoop init
 ```
 
-Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`.
+Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`
+(add `--device /dev/dri` for `enrich.trickplay.hwaccel_device`).
 
 ## Quickstart
 
@@ -172,6 +173,7 @@ languages = ["en"]                     # default; sidecar files and embedded tra
 enabled = true                         # off by default; ~1 MB and a minute or two of one core per 4K feature
 # interval = 15                        # seconds between thumbnails
 # width = 240                          # thumbnail width; sheets are 10×10 (tile = 10), JPEG qscale 6 (quality)
+# hwaccel_device = "/dev/dri/renderD128"   # Intel/AMD VAAPI: ~10× faster on 4K HEVC; software fallback when it fails
 
 [enrich.keyframes]                     # keyframe index the web player streams MKVs from (HLS); read from the file's own
 # enabled = true                       # cues, else one ffprobe pass. On by default; the player asks for it on demand and

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { errAsync, fail, fromSafe, okAsync, pool } from "./result";
+import { coalesce, errAsync, fail, fromSafe, okAsync, pool } from "./result";
 import "./test";
 
 test("pool keeps order, caps concurrency, stops on failure", async () => {
@@ -25,4 +25,20 @@ test("pool keeps order, caps concurrency, stops on failure", async () => {
   expect(await pool([1, 2, 3], 2, (x) => (x === 2 ? errAsync(fail("t", "boom")) : okAsync(x)))).toBeErr(
     expect.objectContaining({ message: "boom" }),
   );
+});
+
+test("coalesce: overlapping calls share one run and one follow-up", async () => {
+  const gates: (() => void)[] = [];
+  const run = coalesce(() => fromSafe(new Promise<number>((resolve) => gates.push(() => resolve(gates.length)))));
+  const [a, b, c] = [run(), run(), run()];
+  expect(gates).toHaveLength(1);
+  gates[0]?.();
+  expect(await a).toBeOk(1);
+  await Bun.sleep(0);
+  expect(gates).toHaveLength(2);
+  gates[1]?.();
+  expect(await b).toBeOk(2);
+  expect(await c).toBeOk(2);
+  await Bun.sleep(0);
+  expect(gates).toHaveLength(2);
 });

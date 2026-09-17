@@ -962,6 +962,10 @@
               "type": "number",
               "description": "ffmpeg JPEG qscale, 2 (best) to 31.",
               "default": 6
+            },
+            "hwaccel_device": {
+              "type": "string",
+              "description": "VAAPI render node (e.g. /dev/dri/renderD128) to decode and scale on the GPU; falls back to software when it fails."
             }
           },
           "required": [],
