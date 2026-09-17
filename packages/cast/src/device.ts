@@ -41,6 +41,8 @@ export type Media = {
   title?: string;
   image?: string;
   start?: number;
+  // Passed through to a custom receiver as LOAD.customData.
+  customData?: Record<string, unknown>;
 };
 
 export type Session = {
@@ -55,6 +57,9 @@ export type Session = {
   // Undefined while nothing is loaded.
   status: () => RA<MediaStatus | undefined>;
   onStatus: (fn: (s: MediaStatus) => void) => () => void;
+  // The app's own namespaces (urn:x-cast:...), JSON both ways.
+  send: (namespace: string, body: Record<string, unknown>) => void;
+  onMessage: (namespace: string, fn: (data: Record<string, unknown>) => void) => () => void;
   // The app went away: stopped from the TV, replaced by another sender, or the channel dropped.
   onEnd: (fn: (reason: string) => void) => void;
 };
@@ -81,7 +86,9 @@ const session = (ch: Channel, app: Application): Session => {
     for (const fn of listeners) fn(s);
     return s;
   };
+  const custom = new Map<string, Set<(data: Record<string, unknown>) => void>>();
   const off = ch.onMessage(({ message, data }) => {
+    if (message.source === dest) for (const fn of custom.get(message.namespace) ?? []) fn(data);
     if (message.namespace === NS.media && message.source === dest && data.requestId === 0) {
       const r = v.safeParse(MediaStatusReply, data);
       if (r.success) r.output.status.forEach(track);
@@ -116,6 +123,7 @@ const session = (ch: Channel, app: Application): Session => {
           type: "LOAD",
           autoplay: true,
           currentTime: m.start ?? 0,
+          customData: m.customData,
           media: {
             contentId: m.url,
             contentType: m.contentType,
@@ -143,6 +151,12 @@ const session = (ch: Channel, app: Application): Session => {
     onStatus: (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    send: (namespace, body) => ch.send(dest, namespace, body),
+    onMessage: (namespace, fn) => {
+      const set = custom.get(namespace) ?? new Set();
+      custom.set(namespace, set.add(fn));
+      return () => set.delete(fn);
     },
     onEnd: (fn) => enders.add(fn),
   };

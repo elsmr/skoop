@@ -373,6 +373,20 @@ export const ConfigSchema = v.object({
     ),
     {},
   ),
+  cast: v.optional(
+    doc(
+      v.object({
+        app_id: v.optional(
+          doc(
+            v.pipe(v.string(), v.regex(/^[0-9A-F]{8}$/)),
+            "Cast receiver application id from the Cast Developer Console. Unset: Google's default media receiver, which plays but cannot draw skoop's subtitles or report what the TV decodes.",
+          ),
+        ),
+      }),
+      "Chromecast. The daemon finds devices over mDNS on its own network and is the sender, so any browser can cast.",
+    ),
+    {},
+  ),
 });
 
 export const hookUrl = (c: Config) => c.daemon.hook_url ?? `http://${c.daemon.listen}`;

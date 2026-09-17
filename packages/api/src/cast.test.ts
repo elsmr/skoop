@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import "@skoop/core/test";
+import { fit, pathOf, target } from "./cast";
+import type { MediaFile, Stream } from "./types";
+
+const stream = (index: number, codec: string, type: Stream["type"]): Stream => ({
+  index,
+  type,
+  codec,
+  default: index === 1,
+  forced: false,
+});
+const file: MediaFile = {
+  key: "movie",
+  name: "x.mkv",
+  container: "matroska",
+  size: 1,
+  probed: true,
+  indexed: true,
+  video: stream(0, "hevc", "video"),
+  audio: [stream(1, "eac3", "audio"), stream(2, "aac", "audio")],
+  subtitles: [],
+};
+const path = "/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&aac=&access_token=tok";
+
+test("target reads the page's path back", () => {
+  const t = target(path);
+  expect(t?.imdbId).toBe("tt0000001");
+  expect(t?.hls).toBe(true);
+  expect(t?.query.get("access_token")).toBe("tok");
+  expect(target("/media/tt1/movie/hls/index.m3u8?x")).toBeUndefined();
+  expect(target("/etc/passwd")).toBeUndefined();
+});
+
+test("fit keeps original audio the TV decodes and refuses video it does not", async () => {
+  const t = target(path);
+  expect(t).toBeDefined();
+  if (!t) return;
+  const tv = (codecs: string[]) => ({ codecs, hdr: false });
+  const kept = await fit(t, file, "TV", tv(["hevc", "eac3"]));
+  expect(kept.map(pathOf)).toBeOk("/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&access_token=tok");
+  const remuxed = await fit(t, file, "TV", tv(["hevc", "aac"]));
+  expect(remuxed.map((x) => x.query.has("aac"))).toBeOk(true);
+  expect(await fit(t, file, "TV", tv(["h264"]))).toBeErr();
+  expect((await fit(t, file, "TV", undefined)).map(pathOf)).toBeOk(path);
+});

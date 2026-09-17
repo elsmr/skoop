@@ -116,14 +116,22 @@ const CastPath = v.pipe(
   v.string(),
   v.regex(/^\/media\/tt\d+\/(movie|S\d{2}E\d{2})\/(hls\/master\.m3u8|file)\?[^#]*\baccess_token=/),
 );
+// The receiver validates style keys itself; here it only has to be an object.
+const CastSubtitles = {
+  subtitle: v.optional(v.nullable(SubId)),
+  offset: v.optional(v.pipe(v.number(), v.minValue(-600), v.maxValue(600))),
+  style: v.optional(v.record(v.string(), v.unknown())),
+};
 const CastLoad = v.object({
   path: CastPath,
   start: v.optional(v.pipe(v.number(), v.minValue(0))),
   title: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  ...CastSubtitles,
 });
 const CastCommand = v.variant("type", [
   v.object({ type: v.picklist(["play", "pause", "stop"]) }),
   v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
+  v.object({ type: v.literal("subtitles"), ...CastSubtitles }),
 ]);
 const SubName = v.union([v.literal("index.m3u8"), v.pipe(v.string(), v.regex(/^\d+\.vtt$/))]);
 
@@ -521,6 +529,18 @@ export const api = ({
   const publish = () => void snapshot().match((s) => sse.publish("status", s), log);
   const cast = caster({
     base: () => publicUrl(config),
+    appId: () => config.cast.app_id,
+    file: (imdbId, key) =>
+      lift(imdbOf(imdbId))
+        .andThen(files.files)
+        .andThen((fs) => {
+          const f = fs.find((x) => x.key === key);
+          return f ? okAsync(f) : errAsync(missing(`no ${key} for ${imdbId}`));
+        }),
+    poster: (imdbId) =>
+      imdbOf(imdbId)
+        .andThen((id) => getItem(db, id))
+        .unwrapOr(undefined)?.poster,
     publish: (s) => sse.publish("cast", s),
     watched: () => sse.size() > 0,
     log,
@@ -905,7 +925,11 @@ export const api = ({
     },
     "/api/cast/:device": {
       POST: auth_.guard("media:read", (req: BunRequest<"/api/cast/:device">) =>
-        respond(body(req, CastCommand).andThen((c) => cast.command(req.params.device, c))),
+        respond(
+          body(req, CastCommand).andThen((c) =>
+            c.type === "subtitles" ? cast.subtitles(req.params.device, c) : cast.command(req.params.device, c),
+          ),
+        ),
       ),
     },
     "/events": auth_.guard(

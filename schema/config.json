@@ -1074,6 +1074,19 @@
       "required": [],
       "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
       "default": {}
+    },
+    "cast": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "pattern": "^[0-9A-F]{8}$",
+          "description": "Cast receiver application id from the Cast Developer Console. Unset: Google's default media receiver, which plays but cannot draw skoop's subtitles or report what the TV decodes."
+        }
+      },
+      "required": [],
+      "description": "Chromecast. The daemon finds devices over mDNS on its own network and is the sender, so any browser can cast.",
+      "default": {}
     }
   },
   "required": [

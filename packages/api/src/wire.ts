@@ -33,6 +33,8 @@ export type {
   CastSession,
   CastState,
   CastLoad,
+  CastCaps,
+  CastSubtitles,
 } from "./types";
 export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;
