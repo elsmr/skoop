@@ -8,8 +8,9 @@ const SCOPE = "images";
 // Where the metadata providers host posters and stills; nothing else is proxied.
 const HOSTS = ["tmdb.org", "metahub.space", "media-amazon.com", "tvmaze.com"];
 const allowed = (url: string): boolean => {
-  const host = URL.canParse(url) ? new URL(url).hostname : "";
-  return HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 };
 
 export const ROUTE = "/api/images";
@@ -85,7 +86,8 @@ export const images = (dir: string, log: (f: Failure) => void, ffmpeg = Bun.whic
       fetch(url, {
         headers: { Accept: "image/webp,image/*" },
         signal: AbortSignal.timeout(20_000),
-        redirect: "follow",
+        // A redirect could leave the allow-listed hosts.
+        redirect: "error",
       }),
     ).andThen((res) => {
       const ext = EXT[res.headers.get("content-type")?.split(";")[0]?.trim() ?? ""];

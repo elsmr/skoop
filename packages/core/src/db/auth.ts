@@ -83,7 +83,9 @@ export const deleteSession = (db: Db, raw: string): R<void> =>
 
 export const insertCode = (db: Db, c: Omit<OAuthCode, "revokedAt">): R<void> =>
   attempt(SCOPE, () => {
-    db.insert(oauthCodes).values(c).run();
+    db.insert(oauthCodes)
+      .values({ ...c, code: digest(c.code) })
+      .run();
   });
 
 export const getCode = (db: Db, code: string): R<(OAuthCode & { user: User }) | undefined> =>
@@ -92,14 +94,17 @@ export const getCode = (db: Db, code: string): R<(OAuthCode & { user: User }) | 
       .select()
       .from(oauthCodes)
       .innerJoin(users, eq(oauthCodes.userId, users.id))
-      .where(eq(oauthCodes.code, code))
+      .where(eq(oauthCodes.code, digest(code)))
       .get();
     return row ? { ...row.oauth_codes, user: row.users } : undefined;
   });
 
 export const revokeCode = (db: Db, code: string): R<void> =>
   attempt(SCOPE, () => {
-    db.update(oauthCodes).set({ revokedAt: now() }).where(eq(oauthCodes.code, code)).run();
+    db.update(oauthCodes)
+      .set({ revokedAt: now() })
+      .where(eq(oauthCodes.code, digest(code)))
+      .run();
   });
 
 // ---- access / refresh tokens -----------------------------------------------
@@ -111,7 +116,10 @@ export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt
 
 export const setRefresh = (db: Db, id: string, refreshId: string, refreshExpiresAt: Temporal.Instant): R<void> =>
   attempt(SCOPE, () => {
-    db.update(oauthTokens).set({ refreshId, refreshExpiresAt }).where(eq(oauthTokens.id, id)).run();
+    db.update(oauthTokens)
+      .set({ refreshId: digest(refreshId), refreshExpiresAt })
+      .where(eq(oauthTokens.id, id))
+      .run();
   });
 
 export const getTokenByRefresh = (db: Db, refreshId: string): R<(OAuthToken & { user: User | null }) | undefined> =>
@@ -120,7 +128,7 @@ export const getTokenByRefresh = (db: Db, refreshId: string): R<(OAuthToken & { 
       .select()
       .from(oauthTokens)
       .leftJoin(users, eq(oauthTokens.userId, users.id))
-      .where(eq(oauthTokens.refreshId, refreshId))
+      .where(eq(oauthTokens.refreshId, digest(refreshId)))
       .get();
     return row ? { ...row.oauth_tokens, user: row.users } : undefined;
   });

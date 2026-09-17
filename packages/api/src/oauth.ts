@@ -1,6 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { chmodSync } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { unlink, writeFile } from "node:fs/promises";
 import {
   AccessTokenVerifier,
   type AccessTokenPayload,
@@ -208,8 +207,9 @@ const codeRepo = (
   getByIdentifier: async (code) => {
     const row = take(getCode(db, code));
     if (!row) throw OAuthException.invalidGrant("unknown authorization code");
+    // The row holds the hash; the library looks the code up again by what we return.
     const out: OAuthAuthCode = {
-      code: row.code,
+      code,
       client: await clients.getByIdentifier(row.clientId),
       user: asUser(row.user),
       scopes: scopeEntities(row.scope.split(" ").filter(Boolean)),
@@ -275,7 +275,7 @@ const tokenRepo = (
     const out: OAuthToken = {
       accessToken: row.id,
       accessTokenExpiresAt: date(row.accessExpiresAt),
-      refreshToken: row.refreshId,
+      refreshToken: refreshId,
       refreshTokenExpiresAt: row.refreshExpiresAt ? date(row.refreshExpiresAt) : null,
       client: await clients.getByIdentifier(row.clientId),
       user: row.user ? asUser(row.user) : null,
@@ -344,9 +344,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
   const setSetup = (code: string | undefined) => {
     state.setup = code;
     if (!setupFile) return;
-    const write = code
-      ? Bun.write(setupFile, `${code}\n`, { createPath: true }).then(() => chmodSync(setupFile, 0o600))
-      : unlink(setupFile).catch(() => {});
+    const write = code ? writeFile(setupFile, `${code}\n`, { mode: 0o600 }) : unlink(setupFile).catch(() => {});
     write.catch((e: unknown) => log(fail("oauth", `setup code file: ${String(e)}`)));
   };
   setSetup(state.setup);
@@ -411,7 +409,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     // put in stream URLs (<video> and HLS segment lists cannot send headers).
     const exchange = async ({ subjectToken, scopes: asked }: { subjectToken: string; scopes: OAuthScope[] }) => {
       const payload = await verifier.verify(subjectToken).catch(() => undefined);
-      if (!payload || typeof payload.scope !== "string" || !hasScope(payload.scope, "media:read") || !payload.sub)
+      // A media-only token must not renew itself: the subject has to be a real session token.
+      if (
+        !payload ||
+        typeof payload.scope !== "string" ||
+        !hasScope(payload.scope, "media:read") ||
+        !hasScope(payload.scope, "library:read") ||
+        !payload.sub
+      )
         throw OAuthException.invalidGrant("subject token cannot read media");
       if (asked.some((s) => s.name !== "media:read"))
         throw OAuthException.invalidScope("only media:read can be exchanged");
@@ -443,6 +448,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       ],
     );
     const built = { as, verifier, oidc };
+    // Origin comes from the Host header; a cold cache just rebuilds.
+    if (servers.size >= 16) servers.clear();
     servers.set(origin, built);
     return built;
   };
@@ -538,7 +545,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         if (!body.success) return json(400, { error: "name and password expected" });
         const user = take(getUserByName(db, body.output.name));
         const ok = user?.passwordHash ? await verifyPassword(body.output.password, user.passwordHash) : false;
-        if (!user || !ok) return json(401, { error: "wrong name or password" });
+        // Unknown names skip argon2; the sleep hides that and throttles guessing.
+        if (!user || !ok) return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },

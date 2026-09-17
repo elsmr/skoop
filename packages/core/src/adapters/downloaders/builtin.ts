@@ -20,7 +20,7 @@ export const keyOf = (r: Release): string | undefined =>
 
 // rqbit ignores a magnet's x.pe peer hints; pass them along explicitly.
 const peersOf = (magnet: string | undefined) =>
-  magnet === undefined ? undefined : new URL(magnet).searchParams.getAll("x.pe");
+  magnet !== undefined && URL.canParse(magnet) ? new URL(magnet).searchParams.getAll("x.pe") : undefined;
 
 const hook: Hook = {
   install: () => okAsync([]),
@@ -35,7 +35,7 @@ const filesUnder = (root: string, name: string): Promise<string[]> =>
   );
 
 export type Engine = {
-  add(release: Release, opts: { seedRatio: number; downloadDir?: string }): RA<string>;
+  add(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   remove(key: string, deleteData: boolean): RA<void>;
   test(): Promise<string>;
@@ -108,7 +108,6 @@ export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
           return attemptAsync(
             SCOPE,
             session.addTorrent(source, {
-              outputFolder: opts.downloadDir,
               overwrite: true,
               initialPeers: peersOf(release.magnet),
             }),
@@ -175,7 +174,7 @@ const TorrentWire = v.object({
   downloadDir: v.string(),
   files: v.array(v.string()),
 });
-export const ClientAdd = v.object({ release: Release, seedRatio: v.number(), downloadDir: v.optional(v.string()) });
+export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
 

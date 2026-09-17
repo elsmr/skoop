@@ -255,4 +255,5 @@ test("token exchange: a long media-only token for stream URLs", async () => {
   expect(
     (await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${long.access_token}` } })).status,
   ).toBe(403);
+  expect((await swap("media:read", long.access_token)).status).toBe(400);
 });

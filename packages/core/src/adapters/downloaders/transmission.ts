@@ -191,7 +191,7 @@ export const transmission = (cfg: Cfg): Downloader => {
     add: (release: Release, opts) => {
       const filename = release.magnet ?? release.url;
       if (!filename) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-      return rpc("torrent-add", Added, { filename, ...(opts.downloadDir ? { "download-dir": opts.downloadDir } : {}) })
+      return rpc("torrent-add", Added, { filename })
         .andThen((res) => {
           const id = (res["torrent-added"] ?? res["torrent-duplicate"])?.id;
           return id === undefined ? err(fail(SCOPE, "add returned no id")) : ok(id);

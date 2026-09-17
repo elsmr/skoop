@@ -137,7 +137,7 @@ export type Indexer = {
 
 export type Downloader = {
   name: string;
-  add(release: Release, opts: { seedRatio: number; downloadDir?: string }): RA<string>;
+  add(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   remove(clientId: string, deleteData: boolean): RA<void>;
   hook(hookUrl: string): Hook;

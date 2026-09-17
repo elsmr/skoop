@@ -1,4 +1,4 @@
-import { chmodSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { attemptAsync, type RA } from "./result";
 
 // Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
@@ -88,8 +88,7 @@ const persisted = (path: string, make: () => Promise<string>): RA<string> =>
       const file = Bun.file(path);
       if (await file.exists()) return (await file.text()).trim();
       const value = await make();
-      await Bun.write(file, value, { createPath: true });
-      chmodSync(path, 0o600);
+      await writeFile(path, value, { mode: 0o600 });
       return value;
     })(),
   );

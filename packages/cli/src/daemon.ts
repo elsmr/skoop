@@ -22,6 +22,7 @@ import {
   listJobs,
   okAsync,
   paths,
+  pruneAuth,
   type RA,
   ResultAsync,
   settle,
@@ -148,8 +149,9 @@ const start = (
     auth,
   });
 
-  const pass = (reason: string) =>
-    pl.processAll().match(
+  const pass = (reason: string) => {
+    pruneAuth(ctx.db).mapErr(onFail);
+    return pl.processAll().match(
       (jobs: Job[]) => {
         const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
         a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: jobs.length } });
@@ -162,6 +164,7 @@ const start = (
       },
       (f) => log.error("reconcile failed", { reason, scope: f.scope, err: f.message }),
     );
+  };
 
   const restored = eng ? restore(ctx, eng, onFail) : okAsync([]);
   if (ctx.flags.once === true)

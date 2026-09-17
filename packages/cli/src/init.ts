@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as p from "@clack/prompts";
 import {
@@ -280,7 +280,7 @@ const write = (file: string, content: string): RA<void> =>
   attemptAsync(
     "init",
     mkdir(dirname(file), { recursive: true })
-      .then(() => Bun.write(file, content))
+      .then(() => writeFile(file, content, { mode: 0o600 }))
       .then(() => chmod(file, 0o600)),
   );
 

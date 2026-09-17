@@ -110,7 +110,6 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
       const form = new URLSearchParams({
         urls: url,
         ratioLimit: String(opts.seedRatio),
-        ...(opts.downloadDir ? { savepath: opts.downloadDir } : {}),
       });
       return api.text("torrents/add", form).map(() => infoHash.toLowerCase());
     },

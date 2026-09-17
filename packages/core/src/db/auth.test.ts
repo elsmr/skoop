@@ -8,6 +8,8 @@ import {
   insertToken,
   setRefresh,
   getTokenByRefresh,
+  insertCode,
+  getCode,
   revokeFamily,
   scopesOf,
   hasScope,
@@ -32,7 +34,25 @@ test("auth tables and queries round-trip", () => {
     refreshExpiresAt: null,
   })._unsafeUnwrap();
   setRefresh(db, "a1", "r1", t)._unsafeUnwrap();
-  expect(getTokenByRefresh(db, "r1")._unsafeUnwrap()?.user?.role).toBe("owner");
+  const byRefresh = getTokenByRefresh(db, "r1")._unsafeUnwrap();
+  expect(byRefresh?.user?.role).toBe("owner");
+  expect(byRefresh?.refreshId).not.toBe("r1");
+  insertCode(db, {
+    code: "c1",
+    clientId: "skoop-web",
+    userId: u.id,
+    scope: "library:read",
+    redirectUri: null,
+    codeChallenge: null,
+    codeChallengeMethod: null,
+    nonce: null,
+    authTime: null,
+    maxAge: null,
+    expiresAt: t,
+  })._unsafeUnwrap();
+  const byCode = getCode(db, "c1")._unsafeUnwrap();
+  expect(byCode?.user.name).toBe("elias");
+  expect(byCode?.code).not.toBe("c1");
   revokeFamily(db, "c1")._unsafeUnwrap();
   expect(getTokenByRefresh(db, "r1")._unsafeUnwrap()?.revokedAt).not.toBeNull();
   expect(hasScope(scopesOf("viewer").join(" "), "jobs:write")).toBe(false);

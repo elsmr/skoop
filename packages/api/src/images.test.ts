@@ -28,12 +28,20 @@ test("localize rewrites poster and still on known hosts only, at any depth", () 
   expect(
     localize({
       poster: URL_,
-      rows: [{ item: { poster: "https://evil.example/x.png", still } }],
+      rows: [{ item: { poster: "https://evil.example/x.png", still, plain: "http://image.tmdb.org/x.jpg" } }],
       title: "https://image.tmdb.org/not-a-poster-key",
     }),
   ).toEqual({
     poster: `/api/images?u=${encodeURIComponent(URL_)}`,
-    rows: [{ item: { poster: "https://evil.example/x.png", still: `/api/images?u=${encodeURIComponent(still)}` } }],
+    rows: [
+      {
+        item: {
+          poster: "https://evil.example/x.png",
+          still: `/api/images?u=${encodeURIComponent(still)}`,
+          plain: "http://image.tmdb.org/x.jpg",
+        },
+      },
+    ],
     title: "https://image.tmdb.org/not-a-poster-key",
   });
 });
