@@ -19,7 +19,7 @@ const Badge = ({ className, children, tip }: { className?: string; children: Rea
         role="img"
         aria-label={tip}
         className={cn(
-          "flex h-6 items-center gap-1 rounded-full bg-black/75 px-1.5 text-[11px] font-medium text-white/90 glass",
+          "flex h-6 items-center gap-1 rounded-full bg-black/55 px-1.5 text-[11px] font-medium text-white/90 glass",
           className,
         )}
       >
@@ -121,7 +121,7 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
 
           {key && (
             <span aria-hidden className={cn("absolute inset-0 grid place-items-center", REVEAL)}>
-              <span className="grid size-11 place-items-center rounded-full bg-black/70 text-white shadow-lg glass">
+              <span className="grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-lg glass">
                 <Play className="ml-0.5 size-5 fill-current" />
               </span>
             </span>
@@ -225,7 +225,7 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
               state={seedOf(t)}
               aria-label={`Manage ${t.title}`}
               className={cn(
-                "absolute right-2 bottom-[calc(2.75rem+0.5rem)] grid size-7 place-items-center rounded-full bg-black/70 text-white/90 glass outline-none hover:bg-black/90 hover:text-white focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring",
+                "absolute right-2 bottom-[calc(2.75rem+0.5rem)] grid size-7 place-items-center rounded-full bg-black/55 text-white/90 glass outline-none hover:bg-black/75 hover:text-white focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring",
                 REVEAL,
               )}
             >
