@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ago } from "./status";
+import { ago } from "./style";
 
 test("relative time rounds down and falls back to a date", () => {
   const now = Temporal.Instant.from("2026-09-14T21:00:00Z");

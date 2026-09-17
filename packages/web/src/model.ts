@@ -136,8 +136,12 @@ export const playKey = (t: Title) =>
   !t.onDisk || !playable(t.media) ? undefined : t.kind === "movie" ? "movie" : t.episodes?.latestOwned;
 export const freshEpisode = (t: Title, now = Date.now()) =>
   t.episodes?.latestAired !== undefined && now - new Date(t.episodes.latestAired).getTime() < 7 * DAY;
-export const unreleased = (t: Title, today = new Date().toISOString().slice(0, 10)) =>
-  !t.onDisk && t.follows.some((f) => f.releasableAt !== null && f.releasableAt !== undefined && f.releasableAt > today);
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// ISO date, UTC: what the API's releasableAt/aired compare against.
+export const today = () => new Date().toISOString().slice(0, 10);
+
+export const unreleased = (t: Title, day = today()) =>
+  !t.onDisk && t.follows.some((f) => f.releasableAt !== null && f.releasableAt !== undefined && f.releasableAt > day);
 export const RUNTIMES: { id: Runtime; label: string; test: (min: number) => boolean }[] = [
   { id: "short", label: "Under 90 min", test: (m) => m < 90 },
   { id: "medium", label: "90–150 min", test: (m) => m >= 90 && m <= 150 },

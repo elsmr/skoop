@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { okAsync, settle } from "../../result";
+import { okAsync, present, settle } from "../../result";
 import { type Episode, type ImdbId, isImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
 import { toCheck } from "../check";
 import { getJson, qs } from "../http";
@@ -142,7 +142,7 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
   const resolve = (hits: Hit[], fallback: Kind) =>
     settle(
       hits.slice(0, 5).map((h) => detail(kindOf(h, fallback), h.id).map((d) => toItem(kindOf(h, fallback), d))),
-    ).map((items) => items.filter((i): i is MediaItem => i !== undefined));
+    ).map(present);
 
   const locate = (id: ImdbId) =>
     get(`find/${id}`, Found, { external_source: "imdb_id" }).map((r): Located | undefined => {

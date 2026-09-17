@@ -1,5 +1,5 @@
 import type { Episode, MediaItem, Want } from "../types";
-import { key, MOVIE } from "./library";
+import { key, MOVIE, seasonKey } from "./library";
 import { FALLBACK_RUNTIME } from "../vocabulary/quality";
 
 export type WantPlan = { wants: Want[]; notes: string[] };
@@ -19,8 +19,6 @@ type Input = {
   packs?: boolean;
   today: Temporal.PlainDate;
 };
-
-const seasonKey = (s: number) => `S${String(s).padStart(2, "0")}`;
 
 // Minutes of content a want covers, for bitrate scoring. Episode runtimes
 // vary a lot within a season (60–73 min in one HotD season), so each

@@ -1,6 +1,6 @@
 import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { attemptAsync, fromSafe, okAsync, pool, type RA, traverse } from "../result";
+import { attemptAsync, fromSafe, okAsync, pool, present, type RA, traverse } from "../result";
 import type { Kind, MediaItem, MetadataService } from "../types";
 import { type Applied, applyPlan, type Move, planImport, relation, type Strategy } from "./import";
 import { imdbTag, walk } from "./library";
@@ -59,7 +59,7 @@ export const scan = (root: string, kind: Kind, skip: Set<string>): RA<Entry[]> =
         ),
       ),
     )
-    .map((all) => all.filter((e): e is Entry => e !== undefined));
+    .map(present);
 
 // Idempotency: an entry whose every file already sits at its target path is
 // already organized and produces no moves.

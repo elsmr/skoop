@@ -64,10 +64,10 @@ export const metadataService = (providers: Metadata[], onFail: (f: Failure) => v
 // once seen; `fresh` forces a provider round-trip. Search hits are not
 // cached: they can be partial (no runtime) and `get` must stay complete.
 // Episodes are the one thing that grows, so they are not cached either.
-export const cached = (db: Db, meta: MetadataService): MetadataService => {
+export const cached = (db: Db, meta: MetadataService, onFail: (f: Failure) => void = () => {}): MetadataService => {
   const fresh = (imdbId: ImdbId) =>
     meta.get(imdbId).andTee((item) => {
-      if (item) upsertItem(db, item);
+      if (item) upsertItem(db, item).mapErr(onFail);
     });
   return {
     ...meta,

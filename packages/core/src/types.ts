@@ -80,20 +80,21 @@ export const JOB_STATES = ["downloading", "imported", "done", "failed"] as const
 export const JobState = v.picklist(JOB_STATES);
 export type JobState = v.InferOutput<typeof JobState>;
 
-export type Torrent = {
-  clientId: string;
-  name: string;
-  hash: string;
-  progress: number;
+export const Torrent = v.object({
+  clientId: v.string(),
+  name: v.string(),
+  hash: v.string(),
+  progress: v.number(),
   // bytes per second, when the client reports it
-  rateDown?: number;
-  sizeBytes?: number;
-  ratio: number;
-  downloaded: boolean;
-  seeded: boolean;
-  downloadDir: string;
-  files: string[];
-};
+  rateDown: v.optional(v.number()),
+  sizeBytes: v.optional(v.number()),
+  ratio: v.number(),
+  downloaded: v.boolean(),
+  seeded: v.boolean(),
+  downloadDir: v.string(),
+  files: v.array(v.string()),
+});
+export type Torrent = v.InferOutput<typeof Torrent>;
 
 export const HOOK_EVENTS = ["downloaded", "seeded"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];

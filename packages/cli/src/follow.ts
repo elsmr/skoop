@@ -28,12 +28,13 @@ import {
   scopeLabel,
   splitQuery,
   updateFollow,
+  wantKey,
 } from "@skoop/core";
 import { reportFollows, resolveItem, startFollow } from "./get";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { confirm, isTty, pick } from "./prompt";
-import { ago } from "./status";
-import { c, imdb, mark } from "./style";
+import { ago } from "./style";
+import { c, imdb, mark, titled } from "./style";
 
 const ACTIONS = new Set(["ls", "rm", "pause", "resume", "check"]);
 
@@ -52,7 +53,7 @@ const describe = (
   now = Temporal.Now.instant(),
 ) => {
   const scope = parseScope(f.scope).map(scopeLabel).unwrapOr(f.scope);
-  const title = item ? `${item.title}${item.year ? ` (${item.year})` : ""}` : f.imdbId;
+  const title = item ? titled(item) : f.imdbId;
   const tail =
     f.state === "done"
       ? c.green("done")
@@ -215,9 +216,7 @@ const start = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number
   });
 
 const wantText = (w: { season?: number; episode?: number }) =>
-  w.season === undefined
-    ? "movie"
-    : `S${String(w.season).padStart(2, "0")}${w.episode === undefined ? " (pack)" : `E${String(w.episode).padStart(2, "0")}`}`;
+  w.season === undefined ? "movie" : `${wantKey(w)}${w.episode === undefined ? " (pack)" : ""}`;
 
 const dryRun = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
   pl.previewFollow(item, scope, flag(ctx, "profile")).map((p) => {

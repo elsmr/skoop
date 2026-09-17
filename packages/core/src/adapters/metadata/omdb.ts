@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { err, fail, ok, settle } from "../../result";
+import { err, fail, ok, present, settle } from "../../result";
 import { type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
 import { toCheck } from "../check";
 import { getJson, qs } from "../http";
@@ -83,8 +83,6 @@ const ratings = (d: ItemFields): MediaItem["ratings"] => {
   const out = { ...(imdb > 0 ? { imdb } : {}), ...(rt > 0 ? { rottenTomatoes: rt } : {}) };
   return Object.keys(out).length ? out : undefined;
 };
-
-const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
 
 export const omdb = (cfg: { api_key: string }): Metadata => {
   const get = <T extends v.InferOutput<typeof Body>>(

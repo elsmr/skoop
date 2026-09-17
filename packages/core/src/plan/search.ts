@@ -1,5 +1,6 @@
 import { type Failure, type RA, settle } from "../result";
 import type { Indexer, Release, Want } from "../types";
+import { seasonKey, wantKey } from "./library";
 import { norm } from "../vocabulary/match";
 import { parseRelease } from "../vocabulary/parse";
 import { type Profile, rank, type Scored } from "../vocabulary/quality";
@@ -7,9 +8,8 @@ import { type Profile, rank, type Scored } from "../vocabulary/quality";
 const queries = ({ item, season, episode }: Want): string[] => {
   const base = item.title;
   if (item.kind === "movie") return [item.year ? `${base} ${item.year}` : base];
-  if (season !== undefined && episode !== undefined)
-    return [`${base} S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`];
-  if (season !== undefined) return [`${base} S${String(season).padStart(2, "0")}`, `${base} season ${season}`];
+  if (season !== undefined && episode !== undefined) return [`${base} ${wantKey({ season, episode })}`];
+  if (season !== undefined) return [`${base} ${seasonKey(season)}`, `${base} season ${season}`];
   return [base];
 };
 

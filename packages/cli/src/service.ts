@@ -6,8 +6,7 @@ import type { Health } from "@skoop/api";
 import { CLAIM_MSG, claimBanner, claimHint } from "./claim";
 import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT, usage } from "./main";
-import { local } from "./status";
-import { c, color, mark } from "./style";
+import { ago, c, color, local, mark } from "./style";
 
 const LABEL = "dev.elsmr.skoop";
 
@@ -134,15 +133,6 @@ export const health = (ctx: Ctx): RA<Health | undefined> =>
         : okAsync(undefined),
     )
     .orElse(() => okAsync(undefined));
-
-const ago = (iso: string) => {
-  const d = Temporal.Now.instant().since(Temporal.Instant.from(iso), { largestUnit: "hours" });
-  return d.hours >= 1 || d.minutes >= 90
-    ? `${Math.round(d.total("hours"))} h ago`
-    : d.minutes >= 1 || d.seconds >= 90
-      ? `${Math.round(d.total("minutes"))} min ago`
-      : `${d.seconds}s ago`;
-};
 
 // systemd user services stop with the last session unless linger is on.
 // Read-only: we print the command, never run it.

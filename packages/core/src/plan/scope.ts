@@ -1,6 +1,6 @@
 import { err, fail, ok, type R } from "../result";
 import type { Episode, FollowState, MediaItem, Want } from "../types";
-import { key, MOVIE } from "./library";
+import { key, MOVIE, seasonKey } from "./library";
 import { planWants, type WantPlan } from "./wants";
 
 export type Scope =
@@ -19,9 +19,9 @@ export const scopeText = (s: Scope): string => {
     case "all":
       return s.kind;
     case "from":
-      return `from:S${String(s.season).padStart(2, "0")}`;
+      return `from:${seasonKey(s.season)}`;
     case "season":
-      return `S${String(s.season).padStart(2, "0")}`;
+      return seasonKey(s.season);
     case "episode":
       return key(s.season, s.episode);
   }
@@ -49,7 +49,7 @@ export const scopeLabel = (s: Scope): string => {
     case "all":
       return "everything";
     case "from":
-      return `from S${String(s.season).padStart(2, "0")}`;
+      return `from ${seasonKey(s.season)}`;
     case "season":
     case "episode":
       return scopeText(s);

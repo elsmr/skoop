@@ -6,6 +6,7 @@ import {
   apply,
   attempt,
   buildAdapters,
+  gb,
   cached,
   CONFLICT,
   emit,
@@ -31,12 +32,12 @@ import {
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage, verboseLog } from "./main";
 import { isTty, pick, text } from "./prompt";
-import { c, imdb, mark, section } from "./style";
+import { c, imdb, mark, section, titled } from "./style";
 
 // Filesystem and NAS artifacts, not media. Dotfiles are skipped in scan().
 const SKIP = new Set(["lost+found", "#recycle", "@eaDir", "$RECYCLE.BIN", "System Volume Information"]);
 
-const label = (i: MediaItem) => `${i.title}${i.year ? ` (${i.year})` : ""} ${c.dim(`· ${imdb(i.imdbId)}`)}`;
+const label = (i: MediaItem) => `${titled(i)} ${c.dim(`· ${imdb(i.imdbId)}`)}`;
 
 // Compact: matched proposals are grouped per title, then per destination
 // folder — a season pack is 10+ files with the same shape. --verbose lists
@@ -81,11 +82,11 @@ const reviewLine = (p: Proposal) => {
   return `${mark.ask} ${name}\n    ${[...parsed, guess].join(c.dim("  ·  "))}${p.skipped.length ? `\n${skippedLines([p]).join("\n")}` : ""}`;
 };
 
-const gb = (path: string) =>
-  `${(attempt("organize", () => statSync(path, { throwIfNoEntry: false })?.size ?? 0).unwrapOr(0) / 2 ** 30).toFixed(2)} GB`;
+const sizeOf = (path: string) =>
+  gb(attempt("organize", () => statSync(path, { throwIfNoEntry: false })?.size ?? 0).unwrapOr(0));
 
 const conflictLine = (root: string, m: Move) =>
-  `  ${mark.skip} ${relative(root, m.src)} ${c.dim(gb(m.src))}\n    ${c.dim("library has")} ${relative(dirname(root), m.dst)} ${c.dim(gb(m.dst))}`;
+  `  ${mark.skip} ${relative(root, m.src)} ${c.dim(sizeOf(m.src))}\n    ${c.dim("library has")} ${relative(dirname(root), m.dst)} ${c.dim(sizeOf(m.dst))}`;
 
 const conflictLines = (ps: Proposal[]) => ps.flatMap((p) => p.conflicts.map((m) => conflictLine(p.entry.root, m)));
 

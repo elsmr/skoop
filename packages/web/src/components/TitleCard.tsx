@@ -9,7 +9,7 @@ import { Ring } from "@/components/Ring";
 import { scopeWords, seedOf } from "@/components/TitlePage";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { indexingFailed, isActive, isFailure, mbs, playKey, progress, runtime, type Title } from "@/model";
+import { indexingFailed, isActive, isFailure, mbs, playKey, progress, runtime, type Title, today } from "@/model";
 import { playPath, titlePath } from "@/routes";
 
 const Badge = ({ className, children, tip }: { className?: string; children: React.ReactNode; tip: string }) => (
@@ -51,7 +51,7 @@ export const TitleCard = memo(({ t, direct, eager }: { t: Title; direct: boolean
   const seeding = t.jobs.filter((j) => j.state === "imported").length;
   const failed = t.jobs.filter(isFailure);
   const following = t.follows.find((f) => f.state === "active");
-  const waiting = following?.releasableAt && following.releasableAt > new Date().toISOString().slice(0, 10);
+  const waiting = following?.releasableAt && following.releasableAt > today();
   const incoming = !t.onDisk && t.jobs.some(isActive);
   const key = direct ? playKey(t) : undefined;
   const state = p

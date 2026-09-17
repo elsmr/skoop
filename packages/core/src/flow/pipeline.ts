@@ -44,7 +44,7 @@ import type {
 } from "../types";
 import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
-import { filesOf, folderOf, owned } from "../plan/library";
+import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { derivedOf } from "../plan/trickplay";
 import { type EnrichHooks, enqueue, enrichmentsFor, runAll } from "./enrich";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
@@ -72,11 +72,6 @@ export type JobView = { job: Job; item?: MediaItem; torrent?: Torrent; subs: Enr
 
 const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
-export const episodeKey = (w: Want) =>
-  w.season === undefined
-    ? null
-    : `S${String(w.season).padStart(2, "0")}${w.episode === undefined ? "" : `E${String(w.episode).padStart(2, "0")}`}`;
-
 const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
   d.list().andThen((ts) => {
     const t = ts.find((x) => x.clientId === job.clientId);
@@ -90,7 +85,7 @@ export const pipeline = (
   log: (f: Failure) => void = () => {},
   debug: Debug = () => {},
 ) => {
-  const uncached = cached(db, metadataService(adapters.metadata, log));
+  const uncached = cached(db, metadataService(adapters.metadata, log), log);
   // Not persisted (episode lists grow), but within one process `get` asks for
   // the same list once to plan seasons and once more per season to score.
   const episodeLists = new Map<ImdbId, RA<Episode[]>>();
@@ -138,7 +133,7 @@ export const pipeline = (
       ? okAsync(wantMinutes(w, []))
       : meta.episodes(w.item.imdbId).map((eps) => wantMinutes(w, eps));
 
-  const sameWant = (w: Want) => (j: Job) => j.imdbId === w.item.imdbId && j.episodeKey === episodeKey(w);
+  const sameWant = (w: Want) => (j: Job) => j.imdbId === w.item.imdbId && j.episodeKey === wantKey(w);
 
   // Releases behind failed or abandoned jobs for the same item are not tried
   // again; the next candidate gets its turn.
@@ -201,7 +196,7 @@ export const pipeline = (
           .andThen(() =>
             insertJob(db, {
               imdbId: w.item.imdbId,
-              episodeKey: episodeKey(w),
+              episodeKey: wantKey(w),
               release: chosen.release,
               client: d.name,
               clientId,
@@ -273,7 +268,7 @@ export const pipeline = (
   // `by` is recorded on the job.requested event.
   const grab = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
     existing(w).asyncAndThen((dup) => {
-      const what = episodeKey(w) ?? "movie";
+      const what = wantKey(w) ?? "movie";
       if (dup && !o.replace) return okAsync({ reason: `${what} already ${dup.state} (job ${dup.id})` });
       return candidates(w, o.profile).andThen((scored) => {
         const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);

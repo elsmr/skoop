@@ -38,6 +38,8 @@ export {
   filesOf,
   imdbTag,
   key as episodeKey,
+  seasonKey,
+  wantKey,
   libraryEntries,
   libraryIds,
   MOVIE,

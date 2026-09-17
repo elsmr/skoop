@@ -4,6 +4,7 @@ import {
   err,
   errAsync,
   fail,
+  gb,
   fromSafe,
   getJob,
   isStale,
@@ -22,40 +23,14 @@ import {
 import { claimHint } from "./claim";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { describeHealth, health } from "./service";
-import { c, imdb, mark, section } from "./style";
+import { ago, c, imdb, local, mark, section, titled } from "./style";
 
 type Row = JobView;
 
-const gb = (bytes: number | undefined) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
 const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
-// Rows carry Instants; the daemon's /health carries their ISO strings.
-const here = (ts: Temporal.Instant | string) =>
-  (typeof ts === "string" ? Temporal.Instant.from(ts) : ts).toZonedDateTimeISO(Temporal.Now.timeZoneId());
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-// Local wall-clock for logs: "09-14 21:47".
-export const local = (ts: Temporal.Instant | string) => {
-  const z = here(ts);
-  return `${pad2(z.month)}-${pad2(z.day)} ${pad2(z.hour)}:${pad2(z.minute)}`;
-};
-
-// "just now", "12m ago", "5h ago", "3d ago", then a date: precise enough
-// to answer "when?" at a glance, short enough for a column.
-export const ago = (ts: Temporal.Instant | string, now = Temporal.Now.instant()) => {
-  const then = here(ts);
-  const nowHere = here(now);
-  const d = nowHere.since(then, { largestUnit: "days" });
-  if (d.sign < 0 || (d.days === 0 && d.hours === 0 && d.minutes === 0)) return "just now";
-  if (d.days === 0 && d.hours === 0) return `${d.minutes}m ago`;
-  if (d.days === 0) return `${d.hours}h ago`;
-  if (d.days < 7) return `${d.days}d ago`;
-  const month = then.toLocaleString("en", { month: "short" });
-  return `${month} ${then.day}${then.year === nowHere.year ? "" : ` ${then.year}`}`;
-};
-
 // "Quiet Signal S03E05", "Quiet Signal S04 (pack)", "Harbor Lights (2017)"
 const what = ({ job, item }: Row) => {
-  const title = item ? `${item.title}${item.kind === "movie" && item.year ? ` (${item.year})` : ""}` : job.imdbId;
+  const title = item ? (item.kind === "movie" ? titled(item) : item.title) : job.imdbId;
   const key = job.episodeKey ? ` ${job.episodeKey}${/E\d/.test(job.episodeKey) ? "" : " (pack)"}` : "";
   return `${title}${key}`;
 };
@@ -103,7 +78,8 @@ const header = (subs: boolean) =>
   `${"id".padStart(4)}  ${"state".padEnd(20)}  ${"title".padEnd(36)} quality · size${subs ? " · subs" : ""}`;
 
 const line = (r: Row, seedRatio: number, root: string) => {
-  const size = gb(r.torrent?.sizeBytes ?? r.job.release.sizeBytes);
+  const bytes = r.torrent?.sizeBytes ?? r.job.release.sizeBytes;
+  const size = bytes ? gb(bytes) : "";
   const tail = [quality(r.job), size, subsSummary(r.subs)].filter(Boolean).join(" · ");
   const head = `${String(r.job.id).padStart(4)}  ${progress(r, seedRatio)}  ${c.bold(what(r).padEnd(36))} ${c.dim(tail)}`;
   const path = r.job.paths[0];

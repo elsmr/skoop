@@ -29,8 +29,11 @@ export const walk = (dir: string): RA<string[]> =>
 
 export const MOVIE = "movie";
 
-export const key = (season: number, episode: number) =>
-  `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
+export const seasonKey = (season: number) => `S${String(season).padStart(2, "0")}`;
+export const key = (season: number, episode: number) => `${seasonKey(season)}E${String(episode).padStart(2, "0")}`;
+// A job's episodeKey: null for a movie, "S01" for a season pack, "S01E02" for one episode.
+export const wantKey = (w: { season?: number; episode?: number }) =>
+  w.season === undefined ? null : w.episode === undefined ? seasonKey(w.season) : key(w.season, w.episode);
 
 const ext = (f: string) => extname(f).slice(1).toLowerCase();
 const isVideo = (f: string) => VIDEO_EXT.has(ext(f));

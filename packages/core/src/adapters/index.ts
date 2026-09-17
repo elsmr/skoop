@@ -2,7 +2,7 @@ import type { Config } from "../config";
 import { keyframesEnricher } from "./enrichers/keyframes";
 import { subtitlesEnricher } from "./enrichers/subtitles";
 import { trickplayEnricher } from "./enrichers/trickplay";
-import type { Failure } from "../result";
+import { type Failure, present } from "../result";
 import type { Debug, Downloader, Enricher, Indexer, Metadata, Player } from "../types";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
 import { qbittorrent } from "./downloaders/qbittorrent";
@@ -27,8 +27,6 @@ export type Adapters = {
   players: Player[];
   enrichers: Enricher[];
 };
-
-const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
 
 const metadataFor = (c: Config): Metadata[] => {
   const all = new Map<string, Metadata | undefined>([

@@ -9,6 +9,8 @@ import {
   deleteFollow,
   enqueue,
   episodeKey,
+  seasonKey,
+  wantKey,
   errAsync,
   fail,
   type NewEnrichment,
@@ -45,7 +47,7 @@ import {
 } from "@skoop/core";
 import * as v from "valibot";
 import { images, localize, ROUTE as IMAGES } from "./images";
-import { media } from "./media";
+import { type HlsOptions, media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache, scanner } from "./scan";
 import { channel } from "./sse";
@@ -84,13 +86,22 @@ const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0
 const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
 const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
 // `s` tells two players on one file apart; the page picks it at random.
-const HlsQuery = v.object({
-  s: v.optional(v.pipe(v.string(), v.maxLength(32)), ""),
-  audio: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(0))),
-  aac: v.optional(v.string()),
-  access_token: v.optional(v.string()),
-  sub: v.optional(SubId),
-});
+const HlsQuery = v.pipe(
+  v.object({
+    s: v.optional(v.pipe(v.string(), v.maxLength(32)), ""),
+    audio: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(0))),
+    aac: v.optional(v.string()),
+    access_token: v.optional(v.string()),
+    sub: v.optional(SubId),
+  }),
+  v.transform((q): HlsOptions => ({
+    viewer: q.s,
+    audio: q.audio,
+    aac: q.aac !== undefined,
+    token: q.access_token,
+    sub: q.sub,
+  })),
+);
 const HlsName = v.union([
   v.literal("master.m3u8"),
   v.literal("index.m3u8"),
@@ -129,12 +140,7 @@ const NewFollow = v.object({
   client: v.optional(v.string()),
 });
 type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
-const wantLabel = (w: Want) =>
-  w.season === undefined
-    ? "movie"
-    : w.episode === undefined
-      ? `S${String(w.season).padStart(2, "0")}`
-      : episodeKey(w.season, w.episode);
+const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
 // poster images, the page) are public. `/media` and `/events` are loaded by
@@ -235,7 +241,7 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
     item(imdbId).andThen((i) =>
       pl.facts(i).map(({ episodes: eps, have, active }) => {
         const isActive = (season: number, key: string) =>
-          active.includes(null) || active.includes(key) || active.includes(`S${String(season).padStart(2, "0")}`);
+          active.includes(null) || active.includes(key) || active.includes(seasonKey(season));
         const seasons = [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
         return {
           item: i,
@@ -592,8 +598,7 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
               target(req.params),
               lift(parse("api", HlsName)(req.params.name)),
               lift(query(req, HlsQuery)),
-            ]).andThen(([[id, key], name, q]) => {
-              const o = { viewer: q.s, audio: q.audio, aac: q.aac !== undefined, token: q.access_token, sub: q.sub };
+            ]).andThen(([[id, key], name, o]) => {
               if (name === "master.m3u8") return files.master(id, key, o);
               if (name === "index.m3u8") return files.playlist(id, key, o);
               if (name === "init.mp4") return files.init(id, key, o);
@@ -613,15 +618,9 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
               lift(parse("api", SubId)(req.params.id)),
               lift(parse("api", SubName)(req.params.name)),
               lift(query(req, HlsQuery)),
-            ]).andThen(([[id, key], sub, name, q]) =>
+            ]).andThen(([[id, key], sub, name, o]) =>
               name === "index.m3u8"
-                ? files.subtitlePlaylist(id, key, sub, {
-                    viewer: q.s,
-                    audio: q.audio,
-                    aac: q.aac !== undefined,
-                    token: q.access_token,
-                    sub: q.sub,
-                  })
+                ? files.subtitlePlaylist(id, key, sub, o)
                 : files.subtitleSegment(id, key, sub, Number.parseInt(name, 10), req.signal),
             ),
           ),

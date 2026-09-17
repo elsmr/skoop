@@ -30,13 +30,14 @@ import {
   type Scored,
   splitQuery,
   traverse,
+  wantKey,
   type Want,
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { choice, confirm, isTty, pick, pickMany } from "./prompt";
-import { c, imdb, mark } from "./style";
+import { c, imdb, mark, titled } from "./style";
 
-const label = (i: MediaItem) => `${i.title}${i.year ? ` (${i.year})` : ""} · ${i.kind} · ${imdb(i.imdbId)}`;
+const label = (i: MediaItem) => `${titled(i)} · ${i.kind} · ${imdb(i.imdbId)}`;
 
 const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
   if (!raw) return ok(undefined);
@@ -145,8 +146,7 @@ const scopeOf = (w: Want): Scope =>
         ? { kind: "season", season: w.season }
         : { kind: "episode", season: w.season, episode: w.episode };
 
-const wantLabel = (w: Want) =>
-  `${w.item.title}${w.season ? ` S${String(w.season).padStart(2, "0")}` : ""}${w.episode ? `E${String(w.episode).padStart(2, "0")}` : ""}`;
+const wantLabel = (w: Want) => [w.item.title, wantKey(w)].filter(Boolean).join(" ");
 
 const rankList = (scored: Scored[]) =>
   scored.slice(0, 15).map((s) => ({

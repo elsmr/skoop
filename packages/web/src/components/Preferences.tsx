@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { browserLanguages, ISO_639_1, language } from "@/model";
+import { browserLanguages, cap, ISO_639_1, language } from "@/model";
 import {
   DEFAULT_SUBTITLES,
   DEFAULT_SUBTITLES_HDR,
@@ -27,8 +27,6 @@ const THEMES: { id: Theme; label: string; Icon: typeof Sun }[] = [
   { id: "light", label: "Light", Icon: Sun },
   { id: "dark", label: "Dark", Icon: Moon },
 ];
-
-export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // A segmented control; one row of the subtitle style form.
 const Segmented = <V extends string | number>({

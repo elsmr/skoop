@@ -15,7 +15,7 @@ import {
 } from "@/api";
 import { Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
-import { CandidateList, Seasons, today } from "@/components/Seasons";
+import { CandidateList, Seasons } from "@/components/Seasons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,7 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { gb, isActive, runtime } from "@/model";
+import { cap, gb, isActive, runtime, today } from "@/model";
 import type { Follow, JobRow, MediaItem } from "@skoop/api";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
@@ -72,7 +72,6 @@ const reachable = (url: string) => {
   if (["127.0.0.1", "localhost", "0.0.0.0"].includes(u.hostname)) u.hostname = window.location.hostname;
   return u.toString();
 };
-const playerName = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
 
 // Every way this title can be played, the preferred one first: the built-in
 // player, each media server that has it, and the user's own app opened with
@@ -89,7 +88,7 @@ const playOptions = (o: {
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
   const all: PlayOption[] = [
     ...(o.file ? [{ id: "builtin", label: "Play", run: o.open }] : []),
-    ...o.links.map((l) => ({ id: l.player, label: `Play in ${playerName(l.player)}`, href: reachable(l.url) })),
+    ...o.links.map((l) => ({ id: l.player, label: `Play in ${cap(l.player)}`, href: reachable(l.url) })),
     ...(o.file && o.customPlayer?.includes("{url}")
       ? [
           {

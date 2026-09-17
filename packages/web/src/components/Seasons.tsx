@@ -12,14 +12,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { gb, runtime } from "@/model";
+import { gb, runtime, today } from "@/model";
 import type { Scored } from "@skoop/api";
 
 type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];
 
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
-export const today = () => new Date().toISOString().slice(0, 10);
 const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const shortDate = (iso: string) => fmt.format(new Date(`${iso}T00:00:00`));

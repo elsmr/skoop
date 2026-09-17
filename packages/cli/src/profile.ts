@@ -13,7 +13,7 @@ import {
 } from "@skoop/core";
 import { resolveItem } from "./get";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
-import { c } from "./style";
+import { c, titled } from "./style";
 
 const describe = (p: Profile) =>
   [
@@ -70,7 +70,7 @@ const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number>
   return attemptAsync("profile", Bun.file(paths.configFile).text())
     .andThen((toml) => attemptAsync("profile", Bun.write(paths.configFile, setTitle(toml, item.imdbId, profile))))
     .map(() => {
-      const label = `${item.title}${item.year ? ` (${item.year})` : ""} · ${item.imdbId}`;
+      const label = `${titled(item)} · ${item.imdbId}`;
       console.log(profile ? `${label} → profile ${c.bold(profile)}` : `${label} → default profile`);
       return EXIT.ok;
     });

@@ -4,8 +4,20 @@ import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../../auth";
 import { paths } from "../../config";
-import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, parse, type RA, settle } from "../../result";
-import { type Downloader, type Hook, type HookEvent, Release, type Torrent } from "../../types";
+import {
+  attemptAsync,
+  err,
+  errAsync,
+  fail,
+  fromSafe,
+  ok,
+  okAsync,
+  parse,
+  present,
+  type RA,
+  settle,
+} from "../../result";
+import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
 export type BuiltinCfg = { download_dir: string; listen_port?: number };
@@ -89,10 +101,7 @@ export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
             : okAsync(undefined),
         );
 
-      const list = (): RA<Torrent[]> =>
-        settle([...entries].map(([key, e]) => one(key, e))).map((ts) =>
-          ts.filter((t): t is Torrent => t !== undefined),
-        );
+      const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
 
       const stop = () => session.stop();
 
@@ -161,19 +170,6 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   test: () => toCheck(SCOPE, fromSafe(eng.test()), (d) => d),
 });
 
-const TorrentWire = v.object({
-  clientId: v.string(),
-  name: v.string(),
-  hash: v.string(),
-  progress: v.number(),
-  rateDown: v.optional(v.number()),
-  sizeBytes: v.optional(v.number()),
-  ratio: v.number(),
-  downloaded: v.boolean(),
-  seeded: v.boolean(),
-  downloadDir: v.string(),
-  files: v.array(v.string()),
-});
 export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
@@ -229,7 +225,7 @@ export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ release, ...opts }),
       }).map((r) => r.clientId),
-    list: () => call(base, v.array(TorrentWire)),
+    list: () => call(base, v.array(Torrent)),
     remove: (key, deleteData) =>
       call(`${base}/${encodeURIComponent(key)}${deleteData ? "" : "?keepFiles"}`, v.unknown(), {
         method: "DELETE",

@@ -7,6 +7,7 @@ import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { cap } from "@/model";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -28,7 +29,6 @@ const post = async (path: string, body: unknown) => {
 };
 
 // Server messages are lowercase sentences; the page speaks in sentence case.
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // The setup code: 8 Crockford base32 symbols, shown as ABCD-EFGH. Mirrors
 // core normalizeSetupCode so what the boxes show is what the daemon compares.
@@ -223,7 +223,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     if (err) {
       setVerdict("bad");
       setShakes((n) => n + 1);
-      setError(sentence(err.message));
+      setError(cap(err.message));
       setCode("");
       setTimeout(() => setVerdict("typing"), 500);
       return;
@@ -274,7 +274,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     if (!err) return onDone();
     // The code was accepted a moment ago; if it is refused now it rotated under us.
     if (claim && err.status === 403) back();
-    setError(sentence(err.message));
+    setError(cap(err.message));
   };
 
   const heading = claim ? (step === "code" ? "Claim this Skoop" : "Create the owner account") : "Welcome back";

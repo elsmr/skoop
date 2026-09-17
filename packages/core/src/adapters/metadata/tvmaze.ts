@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { errAsync, okAsync } from "../../result";
+import { errAsync, okAsync, present } from "../../result";
 import { type Episode, type ImdbId, isImdbId, type MediaItem, type Metadata, plainDate } from "../../types";
 import { toCheck } from "../check";
 import { getJson, qs, statusOf } from "../http";
@@ -58,8 +58,6 @@ const toItem = (s: Show): MediaItem | undefined => {
     ids: { tvmaze: s.id, tvdb: s.externals.thetvdb ?? undefined },
   };
 };
-
-const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
 
 const numbered = (e: Ep): e is Ep & { number: number } => e.number !== null && e.season > 0;
 

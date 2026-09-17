@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, parse, type RA } from "../../result";
+import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, parse, present, type RA } from "../../result";
 import type { Downloader, Hook, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
@@ -127,7 +127,7 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
             ),
           ),
         )
-        .map((ts) => ts.filter((t): t is Torrent => t !== undefined)),
+        .map(present),
     remove: (clientId, deleteData) =>
       api
         .text("torrents/delete", new URLSearchParams({ hashes: clientId, deleteFiles: String(deleteData) }))

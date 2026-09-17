@@ -76,3 +76,5 @@ export const pool = <T, U>(xs: T[], n: number, f: (x: T, i: number) => RA<U>): R
 };
 
 export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(value));
+
+export const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
