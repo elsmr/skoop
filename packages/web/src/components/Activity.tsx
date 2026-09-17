@@ -25,17 +25,6 @@ export const abandon = async (j: JobRow, keepFiles: boolean) => {
   else toast.error(`Could not remove job ${j.id}`, { description: r.error.message });
 };
 
-// "Sync": ask the torrent client what finished and import it — what the
-// daemon does on its own every few minutes and on every hook.
-export const sync = () =>
-  void api.process().then((r) =>
-    r.ok
-      ? toast("Synced with the torrent client", {
-          description: `${r.data.length} download${r.data.length === 1 ? "" : "s"} checked`,
-        })
-      : toast.error("Sync failed", { description: r.error.message }),
-  );
-
 const StateIcon = ({ j }: { j: JobRow }) => (
   <span role="img" aria-label={j.state === "imported" ? "seeding" : j.state}>
     {j.state === "downloading" ? (

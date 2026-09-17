@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import type { Adapters } from "../adapters";
 import type { Config } from "../config";
 import {
@@ -70,7 +70,7 @@ export type GrabOptions = {
 
 export type JobView = { job: Job; item?: MediaItem; torrent?: Torrent; subs: Enrichment[] };
 
-export const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
 export const episodeKey = (w: Want) =>
   w.season === undefined
@@ -403,17 +403,13 @@ export const pipeline = (
 
   const active = () => listJobs(db, ["downloading", "imported"]);
 
-  // Episode keys of in-flight jobs for one title; what disk cannot know yet.
-  const inFlight = (imdbId: MediaItem["imdbId"]): R<(string | null)[]> =>
-    listJobs(db, ["downloading", "imported"], imdbId).map((jobs) => jobs.map((j) => j.episodeKey));
-
   // The three facts a get, a follow or a season grid plans from: what aired,
   // what disk has, what is on its way.
   const facts = (item: MediaItem): RA<Facts> =>
     ResultAsync.combine([
       item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
       owned(lib, item),
-      lift(inFlight(item.imdbId)),
+      lift(followDeps.inFlight(item.imdbId)),
     ]).map(([episodes, have, inflight]) => ({ episodes, have, active: inflight }));
 
   const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Job | undefined> =>
@@ -558,7 +554,6 @@ export const pipeline = (
     diskGate,
     add,
     existing,
-    inFlight,
     facts,
     downloader,
     onHook,
@@ -572,14 +567,8 @@ export const pipeline = (
     dated,
     previewFollow: previewFollowNow,
     runFollows: runFollowRows,
-    followDue,
     abandon,
     profileFor,
     lib,
   };
-};
-
-export const fileLabel = (t: Torrent) => {
-  const [only, ...rest] = t.files;
-  return only !== undefined && rest.length === 0 ? basename(only) : `${t.files.length} files`;
 };

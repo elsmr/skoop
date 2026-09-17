@@ -147,9 +147,6 @@ export const token = async (): Promise<string> => {
   return t ? t.value : login();
 };
 
-export const scopes = (): string[] => state.access?.scope.split(" ") ?? [];
-export const can = (scope: string) => scopes().includes(scope);
-
 // Long-lived, media:read only; rides in <video>, <img> and HLS segment URLs.
 export const mediaToken = async (): Promise<string> => {
   const m = fresh(state.media, 60_000);

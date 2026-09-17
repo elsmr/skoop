@@ -376,7 +376,7 @@ export const hookUrl = (c: Config) => c.daemon.hook_url ?? `http://${c.daemon.li
 // home ranges are preferred in the order they are usually handed out.
 const VIRTUAL = /^(docker|br-|veth|virbr|vmnet|tailscale|wg|tun|utun|zt|lo)/;
 const rank = (ip: string) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : 2);
-export const lanAddress = (): string | undefined =>
+const lanAddress = (): string | undefined =>
   Object.entries(networkInterfaces())
     .filter(([name]) => !VIRTUAL.test(name))
     .flatMap(([, addrs]) => addrs ?? [])

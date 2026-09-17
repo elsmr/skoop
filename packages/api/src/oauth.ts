@@ -103,7 +103,7 @@ const asUser = (u: User): OAuthUser => ({ id: u.id, name: u.name, role: u.role }
 // The origin the browser sees. Behind a proxy that is the forwarded one; the
 // daemon's own Host header otherwise. Issuer, redirect URIs and cookie flags
 // all follow from it.
-export const originOf = (req: Request, trustProxy: boolean): string => {
+const originOf = (req: Request, trustProxy: boolean): string => {
   const url = new URL(req.url, "http://localhost");
   if (trustProxy) {
     const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
@@ -533,7 +533,6 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         return json(200, {
           claimable: unclaimed(),
           user: user ? { name: user.name, role: user.role } : null,
-          secure: secureContext(originOf(req, trust)),
         });
       },
     },
@@ -624,7 +623,5 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       return handler(req, srv);
     };
 
-  return { routes, guard, verify, setupToken: () => state.setup };
+  return { routes, guard, setupToken: () => state.setup };
 };
-
-export type OAuth = ReturnType<typeof oauth>;

@@ -3,7 +3,7 @@ import * as m from "motion/react-m";
 import { memo, useRef } from "react";
 import { Link } from "wouter";
 import { prefetchItem } from "@/api";
-import { ImdbSquare, RtMark } from "@/components/marks/Marks";
+import { ImdbSquare, RtMark } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { Ring } from "@/components/Ring";
 import { scopeWords, seedOf } from "@/components/TitlePage";

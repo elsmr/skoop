@@ -68,8 +68,6 @@ export type ItemDetail = {
   item: MediaItem;
   owned: boolean;
   seasons: { season: number; episodes: EpisodeView[] }[];
-  jobs: Job[];
-  follows: Follow[];
   // Quality profiles the user may pick, and the one this title gets by default.
   profiles: { options: { id: string; label: string }[]; default: string };
 };

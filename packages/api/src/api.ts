@@ -233,11 +233,7 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
   // The facts `get` plans from, laid out for a season grid.
   const itemDetail = (imdbId: MediaItem["imdbId"]): RA<T.ItemDetail> =>
     item(imdbId).andThen((i) =>
-      ResultAsync.combine([
-        pl.facts(i),
-        lift(listJobs(db, undefined, i.imdbId)),
-        lift(listFollows(db, { imdbId: i.imdbId })),
-      ]).map(([{ episodes: eps, have, active }, jobs, follows]) => {
+      pl.facts(i).map(({ episodes: eps, have, active }) => {
         const isActive = (season: number, key: string) =>
           active.includes(null) || active.includes(key) || active.includes(`S${String(season).padStart(2, "0")}`);
         const seasons = [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
@@ -254,8 +250,6 @@ export const api = ({ pl, db, config, probeCache: cacheFile, webDir, imagesDir, 
                 return { ...e, key, owned: have.has(key), active: isActive(season, key) };
               }),
           })),
-          jobs,
-          follows,
         };
       }),
     );

@@ -2,22 +2,12 @@ export { buildAdapters } from "./adapters";
 export * from "./auth";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
-export { BITMAP_CODECS, ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
+export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { subtitleProviders } from "./adapters/subtitles";
-export {
-  SCHEMA_URL,
-  hookUrl,
-  lanAddress,
-  loadConfig,
-  parseConfig,
-  parseToml,
-  paths,
-  publicUrl,
-  type Config,
-} from "./config";
+export { SCHEMA_URL, hookUrl, loadConfig, parseConfig, parseToml, paths, publicUrl, type Config } from "./config";
 export {
   deleteFollow,
   emit,
@@ -41,7 +31,7 @@ export { type FollowResult } from "./flow/follow";
 export { cached, confident, metadataService, plausible } from "./flow/metadata";
 export type { Enrichment, Event, Follow, Job, OAuthCode, OAuthToken, Session, User } from "./db/schema";
 export { boot } from "./flow/boot";
-export { releaseKey, type Facts, type GrabOptions, type JobView, type Pipeline } from "./flow/pipeline";
+export { type Facts, type GrabOptions, type JobView, type Pipeline } from "./flow/pipeline";
 export { freeBytes, gb, sameFilesystem } from "./plan/disk";
 export { isStrategy, type Applied, type Move } from "./plan/import";
 export {

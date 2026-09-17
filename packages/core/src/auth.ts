@@ -32,7 +32,6 @@ const CLI: readonly AuthScope[] = ["torrents"];
 
 export const scopesOf = (role: Role): readonly AuthScope[] => BY_ROLE[role];
 export const isScope = (s: string): s is AuthScope => SCOPES.some((x) => x === s);
-export const isRole = (s: string): s is Role => ROLES.some((x) => x === s);
 // `granted` is a space-delimited scope string as carried in a token.
 export const hasScope = (granted: string, scope: AuthScope) => granted.split(" ").includes(scope);
 
@@ -47,7 +46,6 @@ export const CLIENTS = {
   },
   cli: { id: "skoop-cli", grants: ["client_credentials"], scopes: CLI },
 } as const;
-export type ClientId = (typeof CLIENTS)[keyof typeof CLIENTS]["id"];
 
 // Account names: what fits in a URL, a shell and a login field without quoting.
 export const USER_NAME = /^[\w.-]+$/;

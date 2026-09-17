@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 // from (or starts a fresh authorization). While the install has no owner,
 // the same page claims it: the setup code the daemon printed is checked
 // first, then the owner account is created.
-type Status = { claimable: boolean; user: { name: string; role: string } | null; secure: boolean };
+type Status = { claimable: boolean; user: { name: string; role: string } | null };
 const isStatus = (x: unknown): x is Status =>
   typeof x === "object" && x !== null && "claimable" in x && typeof x.claimable === "boolean" && "user" in x;
 

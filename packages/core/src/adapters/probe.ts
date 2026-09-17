@@ -9,7 +9,7 @@ const SCOPE = "ffprobe";
 // text tracks count as "subtitled" when deciding what to fetch. PGS is the
 // one bitmap format the player draws.
 export const TEXT_CODECS = new Set(["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"]);
-export const BITMAP_CODECS = new Set(["hdmv_pgs_subtitle"]);
+const BITMAP_CODECS = new Set(["hdmv_pgs_subtitle"]);
 export const PLAYABLE_CODECS = new Set([...TEXT_CODECS, ...BITMAP_CODECS]);
 
 const num = v.pipe(v.string(), v.transform(Number), v.number());

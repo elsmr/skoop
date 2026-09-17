@@ -45,9 +45,6 @@ export const updateUser = (db: Db, id: number, p: Partial<Pick<User, "name" | "r
       .get(),
   ).andThen((row) => (row ? ok(row) : err(fail(SCOPE, `no user ${id}`))));
 
-export const deleteUser = (db: Db, id: number): R<boolean> =>
-  attempt(SCOPE, () => db.delete(users).where(eq(users.id, id)).returning({ id: users.id }).all().length > 0);
-
 // ---- login sessions (the authorization server's own cookie) ----------------
 
 // Returns the raw id for the cookie; only its hash is stored.
@@ -146,15 +143,6 @@ export const revokeFamily = (db: Db, codeId: string): R<void> =>
       .set({ revokedAt: now() })
       .where(and(eq(oauthTokens.codeId, codeId), isNull(oauthTokens.revokedAt)))
       .run();
-  });
-
-export const revokeUserTokens = (db: Db, userId: number): R<void> =>
-  attempt(SCOPE, () => {
-    db.update(oauthTokens)
-      .set({ revokedAt: now() })
-      .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
-      .run();
-    db.delete(sessions).where(eq(sessions.userId, userId)).run();
   });
 
 // Rows nothing can redeem any more: expired, or revoked long enough ago that

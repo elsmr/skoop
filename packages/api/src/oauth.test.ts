@@ -218,7 +218,7 @@ test("discovery and jwks", async () => {
   const jwks: { keys: { kty: string }[] } = await (await fetch(`${origin}/oauth/jwks`)).json();
   expect(jwks.keys[0]?.kty).toBe("RSA");
   const status = await (await fetch(`${origin}/oauth/status`, { headers: cookie() })).json();
-  expect(status).toEqual({ claimable: false, user: { name: "elias", role: "viewer" }, secure: true });
+  expect(status).toEqual({ claimable: false, user: { name: "elias", role: "viewer" } });
 });
 
 test("token exchange: a long media-only token for stream URLs", async () => {

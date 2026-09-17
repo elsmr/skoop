@@ -6,23 +6,6 @@ import type { MediaItem } from "@skoop/api";
 // and keeps the bundle free of third-party assets.
 type MarkProps = { className?: string };
 
-export const ImdbMark = ({ className }: MarkProps) => (
-  <svg viewBox="0 0 44 20" className={cn("h-4 w-auto", className)} aria-hidden>
-    <rect width="44" height="20" rx="3" fill="#F5C518" />
-    <text
-      x="22"
-      y="14.5"
-      textAnchor="middle"
-      fontFamily="Impact, 'Arial Black', sans-serif"
-      fontWeight="700"
-      fontSize="12"
-      fill="#000"
-    >
-      IMDb
-    </text>
-  </svg>
-);
-
 // The square badge IMDb uses as its app icon; reads at 12px where the wordmark does not.
 export const ImdbSquare = ({ className }: MarkProps) => (
   <svg viewBox="0 0 20 20" className={cn("h-4 w-auto", className)} aria-hidden>
@@ -102,17 +85,16 @@ export const MarkLink = ({ href, label, children, value, className }: LinkProps)
   </a>
 );
 
-type RatingsProps = { item: MediaItem; className?: string; compact?: boolean };
+type RatingsProps = { item: MediaItem; className?: string };
 
 // IMDb and TMDB link to the title; Rotten Tomatoes has no id in any
 // provider we use, so it links to their search.
-export const Ratings = ({ item, className, compact }: RatingsProps) => {
+export const Ratings = ({ item, className }: RatingsProps) => {
   const r = item.ratings;
-  const mark = compact ? "h-3" : "h-4";
   return (
     <span className={cn("flex flex-wrap items-center gap-3", className)}>
       <MarkLink href={`https://www.imdb.com/title/${item.imdbId}/`} label="IMDb" value={r?.imdb?.toFixed(1)}>
-        <ImdbSquare className={mark} />
+        <ImdbSquare />
       </MarkLink>
       {r?.rottenTomatoes !== undefined && (
         <MarkLink
@@ -120,16 +102,16 @@ export const Ratings = ({ item, className, compact }: RatingsProps) => {
           label="Rotten Tomatoes"
           value={`${r.rottenTomatoes}%`}
         >
-          <RtMark className={mark} score={r.rottenTomatoes} />
+          <RtMark score={r.rottenTomatoes} />
         </MarkLink>
       )}
       {item.ids.tmdb !== undefined && (
         <MarkLink
           href={`https://www.themoviedb.org/${item.kind === "show" ? "tv" : "movie"}/${item.ids.tmdb}`}
           label="TMDB"
-          value={compact ? undefined : r?.tmdb?.toFixed(1)}
+          value={r?.tmdb?.toFixed(1)}
         >
-          <TmdbMark className={mark} />
+          <TmdbMark />
         </MarkLink>
       )}
     </span>

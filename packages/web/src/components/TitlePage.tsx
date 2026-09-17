@@ -13,7 +13,7 @@ import {
   type PlayLink,
   type Snapshot,
 } from "@/api";
-import { Ratings } from "@/components/marks/Marks";
+import { Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { CandidateList, Seasons, today } from "@/components/Seasons";
 import { Button } from "@/components/ui/button";

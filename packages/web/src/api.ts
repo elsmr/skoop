@@ -88,7 +88,6 @@ export const api = {
   abandon: (id: number, keepFiles: boolean) =>
     call<Job>(`/api/jobs/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
   enrich: (id: number) => call<unknown>(`/api/jobs/${id}/enrich`, { method: "POST" }),
-  process: () => call<Job[]>("/api/process", { method: "POST" }),
   follow: (r: FollowRequest) => call<Follow>("/api/follows", json(r)),
   setFollow: (id: number, state: Follow["state"]) =>
     call<Follow>(`/api/follows/${id}`, { method: "PATCH", body: JSON.stringify({ state }) }),
