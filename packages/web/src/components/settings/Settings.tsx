@@ -1,0 +1,197 @@
+import {
+  Activity,
+  ArrowLeft,
+  Captions,
+  type LucideIcon,
+  Radio,
+  Search,
+  SlidersHorizontal,
+  Users as UsersIcon,
+} from "lucide-react";
+import { type ReactNode, useEffect } from "react";
+import { Link } from "wouter";
+import { can } from "@/auth";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import type { Prefs } from "@/prefs";
+import { GeneralTab, SubtitlesTab } from "./Browser";
+import { HealthTab } from "./Health";
+import { IndexersTab } from "./Indexers";
+import { TrackersTab } from "./Trackers";
+import { UsersTab } from "./Users";
+
+// /settings/<tab>. The first two are this browser's; the rest change the
+// daemon and show only to a session that may (the owner).
+export const SETTINGS_TABS = ["general", "subtitles", "indexers", "trackers", "health", "users"] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
+export const settingsPath = (tab: SettingsTab = "general") => (tab === "general" ? "/settings" : `/settings/${tab}`);
+
+type Entry = { id: SettingsTab; label: string; Icon: LucideIcon; scope?: string; hint: string };
+const NAV: { group: string; entries: Entry[] }[] = [
+  {
+    group: "This browser",
+    entries: [
+      { id: "general", label: "General", Icon: SlidersHorizontal, hint: "Theme, player, audio languages" },
+      { id: "subtitles", label: "Subtitles", Icon: Captions, hint: "Style and languages" },
+    ],
+  },
+  {
+    group: "Skoop",
+    entries: [
+      { id: "indexers", label: "Indexers", Icon: Search, scope: "settings:read", hint: "Where releases are searched" },
+      { id: "trackers", label: "Trackers", Icon: Radio, scope: "settings:read", hint: "Announce URLs for magnets" },
+      { id: "health", label: "Health", Icon: Activity, scope: "settings:read", hint: "Checks and instance info" },
+      { id: "users", label: "Users", Icon: UsersIcon, scope: "users:read", hint: "Who can log in, and as what" },
+    ],
+  },
+];
+export const canSee = (tab: SettingsTab) => {
+  const e = NAV.flatMap((g) => g.entries).find((x) => x.id === tab);
+  return e !== undefined && (e.scope === undefined || can(e.scope));
+};
+
+type Props = {
+  tab: SettingsTab;
+  onClose: () => void;
+  prefs: Prefs;
+  onChange: (patch: Partial<Prefs>) => void;
+  players: string[];
+};
+
+export const Settings = ({ tab, onClose, prefs, onChange, players }: Props) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const groups = NAV.map((g) => ({ ...g, entries: g.entries.filter((e) => canSee(e.id)) })).filter(
+    (g) => g.entries.length,
+  );
+  const current = NAV.flatMap((g) => g.entries).find((e) => e.id === tab);
+  return (
+    <>
+      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
+        <div className="mx-auto flex h-12 max-w-5xl items-center px-4 sm:px-6">
+          <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
+            <ArrowLeft aria-hidden className="size-4" /> Library
+          </Button>
+        </div>
+      </div>
+      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-8 sm:px-6" tabIndex={-1}>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <div className="mt-6 flex flex-col gap-8 sm:flex-row sm:gap-10">
+          <nav aria-label="Settings" className="sm:w-44 sm:shrink-0">
+            <div className="-mx-4 flex gap-4 overflow-x-auto px-4 sm:mx-0 sm:flex-col sm:gap-5 sm:px-0">
+              {groups.map((g) => (
+                <div key={g.group} className="flex shrink-0 gap-1 sm:flex-col">
+                  <div className="hidden px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:block">
+                    {g.group}
+                  </div>
+                  {g.entries.map((e) => (
+                    <Link
+                      key={e.id}
+                      href={settingsPath(e.id)}
+                      aria-current={e.id === tab ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-2 whitespace-nowrap rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
+                        e.id === tab && "bg-muted text-foreground",
+                      )}
+                    >
+                      <e.Icon aria-hidden className="size-4" /> {e.label}
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </nav>
+          <section className="min-w-0 flex-1 sm:max-w-2xl" aria-labelledby="settings-tab">
+            <h2 id="settings-tab" className="text-lg font-medium">
+              {current?.label}
+            </h2>
+            <p className="mb-6 mt-0.5 text-sm text-muted-foreground">{current?.hint}</p>
+            {tab === "general" && <GeneralTab prefs={prefs} onChange={onChange} players={players} />}
+            {tab === "subtitles" && <SubtitlesTab prefs={prefs} onChange={onChange} />}
+            {tab === "indexers" && <IndexersTab />}
+            {tab === "trackers" && <TrackersTab />}
+            {tab === "health" && <HealthTab />}
+            {tab === "users" && <UsersTab />}
+          </section>
+        </div>
+      </main>
+    </>
+  );
+};
+
+// ---- bits the daemon-side tabs share ----------------------------------------
+
+export const Field = ({
+  label,
+  hint,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  htmlFor?: string;
+  children: ReactNode;
+}) => (
+  <div>
+    <label htmlFor={htmlFor} className="mb-1.5 block text-sm">
+      {label}
+    </label>
+    {children}
+    {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+  </div>
+);
+
+export const Switch = ({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    disabled={disabled}
+    onClick={() => onChange(!checked)}
+    className={cn(
+      "relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40",
+      checked ? "bg-primary" : "bg-muted-foreground/30",
+    )}
+  >
+    <span
+      className={cn(
+        "absolute top-0.5 size-4 rounded-full bg-background shadow-sm transition-transform",
+        checked ? "translate-x-4" : "translate-x-0.5",
+      )}
+    />
+  </button>
+);
+
+export const selectClass = "h-9 w-full rounded-md border bg-input/30 px-2 text-sm text-foreground";
+
+// One row of a list: name, a line under it, actions on the right.
+export const Row = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) => (
+  <li className="flex items-center gap-3 px-3 py-2.5">
+    <div className="min-w-0 flex-1">
+      <div className="truncate text-sm">{title}</div>
+      {sub && <div className="truncate text-xs text-muted-foreground">{sub}</div>}
+    </div>
+    {children}
+  </li>
+);
+
+export const Empty = ({ children }: { children: ReactNode }) => (
+  <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{children}</div>
+);

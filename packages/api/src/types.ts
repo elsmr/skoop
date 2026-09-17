@@ -1,13 +1,16 @@
 // The wire: what the daemon's /api serves and the web package consumes.
 // Domain types come straight from core; these only add the joins.
 import type {
+  Check,
   Enrichment,
   Episode,
   Event,
   Follow,
+  IndexerEntry,
   Job,
   LibraryEntry,
   MediaItem,
+  Outcome,
   Role,
   Scored,
   Stream,
@@ -16,12 +19,17 @@ import type {
 } from "@skoop/core";
 
 export type {
+  Check,
   Enrichment,
   Episode,
   Event,
   Follow,
+  IndexerEntry,
+  IndexerSpec,
   Job,
   MediaItem,
+  Outcome,
+  Role,
   Scored,
   Stream,
   Torrent,
@@ -109,7 +117,29 @@ export type MediaFile = {
 };
 export type Deleted = { folder?: string; abandoned: number };
 
-export type Candidates = { profile: string; candidates: Scored[] };
+// `reason` is set when nothing is acceptable: why, in the pipeline's words
+// ("no indexers configured", "all 3 indexers failed: …").
+export type Candidates = { profile: string; candidates: Scored[]; outcomes: Outcome[]; reason?: string };
+
+// Settings › Indexers. `check` is the last live test of this daemon process.
+export type IndexerView = IndexerEntry & { check?: Check };
+// A test of an unsaved form, or of a saved one by name.
+export type IndexerTest = { name: string; spec: IndexerEntry["spec"] } | { name: string };
+
+export type Instance = {
+  version: string;
+  pid: number;
+  startedAt: string;
+  listen: string;
+  configFile: string;
+  dbFile: string;
+};
+export type HealthReport = { instance: Instance; checks: Check[]; at: string };
+
+// The announce list in force and where it comes from; \`config\` is [indexers].trackers.
+export type TrackersView = { trackers: string[]; source: "config" | "web"; config: string[] };
+
+export type UserView = { id: number; name: string; role: Role; createdAt: string };
 
 export type AddRequest = {
   imdbId: string;

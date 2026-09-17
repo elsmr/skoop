@@ -28,7 +28,11 @@ const auth = {
 const a = api({ pl, db, config, web, imagesDir: join(root, "images"), log: () => {}, auth });
 const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
-const bearer = await ownerToken(`http://127.0.0.1:${server.port}`, a.setupToken() ?? "");
+const bearer = await ownerToken(
+  `http://127.0.0.1:${server.port}`,
+  a.setupToken() ?? "",
+  "library:read media:read jobs:write follows:write library:write settings:read settings:write users:read users:write",
+);
 // Every API call below is made as the owner; the token is in the header
 // where fetch can put it and in the query where a media element would.
 const fetch = (input: string, init: RequestInit = {}) =>
@@ -310,6 +314,83 @@ test("without a token the api is closed, the page and health are not", async () 
   expect((await anon(url("/api/client/torrents"))).status).toBe(401);
   // The owner has no `torrents` scope; that is the cli client's alone.
   expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
+});
+
+const json = (method: string, body: unknown) => ({
+  method,
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify(body),
+});
+
+test("candidates with no indexers says so; a web-managed one takes part at once", async () => {
+  upsertItem(db, { imdbId: "tt0000009", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} })._unsafeUnwrap();
+  const before: { candidates: unknown[]; outcomes: unknown[]; reason?: string } = await (
+    await fetch(url("/api/items/tt0000009/candidates"))
+  ).json();
+  expect(before).toMatchObject({ candidates: [], outcomes: [], reason: "no indexers configured" });
+
+  const spec = { kind: "custom", url: `${url("/nowhere")}?q={query}`, format: "json" };
+  const bad = await fetch(url("/api/indexers"), json("POST", { name: "bad name!", spec }));
+  expect(bad.status).toBe(400);
+  const saved = await fetch(url("/api/indexers"), json("POST", { name: "local", spec }));
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toMatchObject({ name: "local", source: "web", enabled: true, check: { ok: false } });
+
+  const after: { outcomes: { indexer: string; error?: string }[]; reason?: string } = await (
+    await fetch(url("/api/items/tt0000009/candidates"))
+  ).json();
+  expect(after.outcomes.map((o) => o.indexer)).toEqual(["local"]);
+  expect(after.reason).toStartWith("all 1 indexers failed: local");
+
+  expect((await fetch(url("/api/indexers/local"), json("PATCH", { enabled: false }))).status).toBe(200);
+  const off: { reason?: string } = await (await fetch(url("/api/items/tt0000009/candidates"))).json();
+  expect(off.reason).toBe("no indexers configured");
+  expect(await (await fetch(url("/api/indexers/local"), { method: "DELETE" })).json()).toEqual({ deleted: true });
+  expect((await fetch(url("/api/indexers/local"), { method: "DELETE" })).status).toBe(404);
+});
+
+test("trackers: the saved list wins over config, an empty PUT falls back", async () => {
+  const initial: { source: string } = await (await fetch(url("/api/settings/trackers"))).json();
+  expect(initial.source).toBe("config");
+  expect((await fetch(url("/api/settings/trackers"), json("PUT", { trackers: ["ftp://nope"] }))).status).toBe(400);
+  const set = await (
+    await fetch(url("/api/settings/trackers"), json("PUT", { trackers: ["udp://t.example:6969/announce"] }))
+  ).json();
+  expect(set).toEqual({ trackers: ["udp://t.example:6969/announce"], source: "web", config: [] });
+  const reset: { source: string } = await (
+    await fetch(url("/api/settings/trackers"), json("PUT", { trackers: [] }))
+  ).json();
+  expect(reset.source).toBe("config");
+});
+
+test("health lists checks and the instance", async () => {
+  const h: { instance: { pid: number; version: string }; checks: { name: string; group?: string }[] } = await (
+    await fetch(url("/api/health"))
+  ).json();
+  expect(h.instance.pid).toBe(process.pid);
+  expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
+});
+
+test("users: create, change role, keep the last owner, delete", async () => {
+  const list: { id: number; name: string; role: string; createdAt: string }[] = await (
+    await fetch(url("/api/users"))
+  ).json();
+  expect(list).toEqual([{ id: expect.any(Number), name: "owner", role: "owner", createdAt: expect.any(String) }]);
+  const owner = list[0]?.id ?? 0;
+  expect(
+    (await fetch(url("/api/users"), json("POST", { name: "kid", role: "viewer", password: "short" }))).status,
+  ).toBe(400);
+  const kid: { id: number; role: string } = await (
+    await fetch(url("/api/users"), json("POST", { name: "kid", role: "viewer", password: "long enough" }))
+  ).json();
+  expect(kid.role).toBe("viewer");
+  const promoted: { role: string } = await (
+    await fetch(url(`/api/users/${kid.id}`), json("PATCH", { role: "manager" }))
+  ).json();
+  expect(promoted.role).toBe("manager");
+  expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
+  expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
+  expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
 });
 
 test("json is gzipped once it is worth it, never for a client that does not ask", async () => {

@@ -54,7 +54,8 @@ import { type Applied, applyPlan, planImport, type Strategy } from "../plan/impo
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
 import { BUILTIN, BUILTIN_LABELS, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
-import { findReleases } from "../plan/search";
+import { findReleases, type Found } from "../plan/search";
+import { activeIndexers } from "./indexers";
 import { wantMinutes } from "../plan/wants";
 
 export type Pipeline = ReturnType<typeof pipeline>;
@@ -143,17 +144,38 @@ export const pipeline = (
       (jobs) => new Set(jobs.filter(sameWant(w)).map((j) => releaseKey(j.release))),
     );
 
-  const candidates = (w: Want, profileFlag?: string): RA<Scored[]> =>
+  // Indexers come from config.toml and the web app's settings, read afresh
+  // each time so a change there applies to the next search.
+  const search = (w: Want, profileFlag?: string): RA<Found> =>
     lift(profileFor(w, profileFlag))
       .andThen(({ profile }) => minutes(w).map((mins) => ({ profile, mins })))
       .andThen(({ profile, mins }) =>
-        findReleases({ indexers: adapters.indexers, want: w, profile, minutes: mins, onFail: log }),
-      )
-      .andThen((scored) =>
-        burned(w).map((skip) =>
-          scored.map((s) => (skip.has(releaseKey(s.release)) ? { ...s, score: -1, rejected: "failed before" } : s)),
+        lift(activeIndexers(config, db)).andThen((indexers) =>
+          findReleases({ indexers, want: w, profile, minutes: mins, onFail: log }),
         ),
+      )
+      .andThen((found) =>
+        burned(w).map((skip) => ({
+          ...found,
+          scored: found.scored.map((s) =>
+            skip.has(releaseKey(s.release)) ? { ...s, score: -1, rejected: "failed before" } : s,
+          ),
+        })),
       );
+
+  const candidates = (w: Want, profileFlag?: string): RA<Scored[]> => search(w, profileFlag).map((f) => f.scored);
+
+  // Why a search came back empty, for the person reading it.
+  const emptyReason = ({ scored, outcomes }: Found): string => {
+    if (!outcomes.length) return "no indexers configured";
+    const failed = outcomes.filter((o) => o.error);
+    if (failed.length === outcomes.length)
+      return `all ${outcomes.length} indexers failed: ${failed.map((o) => `${o.indexer} (${o.error})`).join(", ")}`;
+    const seen = outcomes.reduce((n, o) => n + o.releases, 0);
+    if (!scored.length)
+      return seen ? `${seen} releases from ${outcomes.length} indexers, none for this title` : "no releases";
+    return `${scored.length} releases, none acceptable`;
+  };
 
   const inFlightBytes = (): R<number> =>
     listJobs(db, ["downloading"]).map((jobs) => jobs.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0));
@@ -271,13 +293,11 @@ export const pipeline = (
     existing(w).asyncAndThen((dup) => {
       const what = wantKey(w) ?? "movie";
       if (dup && !o.replace) return okAsync({ reason: `${what} already ${dup.state} (job ${dup.id})` });
-      return candidates(w, o.profile).andThen((scored) => {
+      return search(w, o.profile).andThen((found) => {
+        const { scored } = found;
         const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);
         if (o.release !== undefined && !picked) return okAsync({ reason: `${what}: release ${o.release} not offered` });
-        if (scored.every((s) => s.rejected))
-          return okAsync({
-            reason: `${what}: ${scored.length ? `${scored.length} releases, none acceptable` : "no releases"}`,
-          });
+        if (scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
           .andThen((chosen) => add(w, chosen, o.client))
@@ -545,6 +565,9 @@ export const pipeline = (
   return {
     meta,
     candidates,
+    search,
+    emptyReason,
+    indexers: () => activeIndexers(config, db),
     locate,
     deleteTitle,
     deleteEpisode,

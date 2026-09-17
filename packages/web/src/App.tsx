@@ -20,7 +20,7 @@ import { ActivitySheet } from "@/components/Activity";
 import { FiltersMenu } from "@/components/Filters";
 import { Logo } from "@/components/Logo";
 import { Search } from "@/components/Search";
-import { Preferences } from "@/components/Preferences";
+import { canSee, isSettingsTab, Settings, settingsPath, type SettingsTab } from "@/components/settings/Settings";
 import { Kbd, ShortcutsDialog, Tip } from "@/components/Shortcuts";
 import { TitleCard } from "@/components/TitleCard";
 import { asSeed, type Seed, seedOf, TitlePage } from "@/components/TitlePage";
@@ -127,6 +127,7 @@ export const App = () => {
   const search = useSearch();
   const [, titleRoute] = useRoute("/title/:imdbId");
   const [, playRoute] = useRoute("/title/:imdbId/play/:key");
+  const [onSettings, settingsRoute] = useRoute("/settings/:tab?");
   const onLibrary = tabOf(path) !== undefined;
   // Overlays keep the library they were opened from underneath, and closing
   // them goes back to it; a fresh load of an overlay URL sits over the default.
@@ -158,7 +159,13 @@ export const App = () => {
   const [searching, setSearching] = useState<false | "all" | "add">(false);
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
-  const prefsOpen = path === SETTINGS;
+  // An unknown or not-permitted tab lands on General.
+  const wantedTab = settingsRoute?.tab ?? "general";
+  const settingsTab: SettingsTab = isSettingsTab(wantedTab) ? wantedTab : "general";
+  const prefsOpen = onSettings;
+  useEffect(() => {
+    if (onSettings && (!isSettingsTab(wantedTab) || !canSee(settingsTab))) navigate(settingsPath(), { replace: true });
+  }, [onSettings, wantedTab, settingsTab]);
   const { prefs, set: setPrefs, resolved } = usePrefs();
   const languages = subtitleLanguages(prefs.languages, live.snapshot?.languages);
   const [seen, setSeen] = useState(seenFailures);
@@ -384,7 +391,7 @@ export const App = () => {
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href={SETTINGS}>
-                      <Settings2 aria-hidden className="size-4" /> Preferences…
+                      <Settings2 aria-hidden className="size-4" /> Settings…
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
@@ -510,8 +517,9 @@ export const App = () => {
           </Page>
         )}
         {prefsOpen && (
-          <Page key="prefs">
-            <Preferences
+          <Page key="settings">
+            <Settings
+              tab={canSee(settingsTab) ? settingsTab : "general"}
               onClose={() => navigate(libUrl)}
               prefs={prefs}
               onChange={setPrefs}

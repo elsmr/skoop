@@ -8,6 +8,7 @@ import {
   fail,
   type Follow,
   type FollowResult,
+  type Found,
   isImdbId,
   isKind,
   type Job,
@@ -157,9 +158,10 @@ const rankList = (scored: Scored[]) =>
 
 // Nothing passed the profile. --follow waits; a terminal asks; a script is
 // told which flag would have decided.
-const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, scored: Scored[]): RA<Scored | undefined> => {
+const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA<Scored | undefined> => {
   const what = wantLabel(want);
-  const summary = `${scored.length ? `${scored.length} releases, none acceptable` : "no releases"} for ${what}`;
+  const { scored } = found;
+  const summary = `${pl.emptyReason(found)} for ${what}`;
   if (ctx.flags.follow === true) return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
   if (!isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true)
     return errAsync(
@@ -192,10 +194,11 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, scored: Scored[])
 
 const choose = (pl: Pipeline, ctx: Ctx, want: Want): RA<Scored | undefined> =>
   lift(pl.profileFor(want, flag(ctx, "profile"))).andThen(({ name }) =>
-    pl.candidates(want, flag(ctx, "profile")).andThen((scored) => {
+    pl.search(want, flag(ctx, "profile")).andThen((found) => {
+      const { scored } = found;
       if (ctx.flags.explain === true || ctx.flags["dry-run"] === true) explain(scored, name, ctx.json);
       const viable = scored.filter((s) => !s.rejected);
-      if (viable.length === 0) return nothingAcceptable(pl, ctx, want, scored);
+      if (viable.length === 0) return nothingAcceptable(pl, ctx, want, found);
       if (ctx.flags.pick === true && isTty()) return pick("Which release?", rankList(viable));
       return pl.downloader(flag(ctx, "client")).andThen((d) => pl.diskGate(d, scored));
     }),

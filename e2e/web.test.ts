@@ -87,6 +87,42 @@ test("search → title → Download adds a job; the card shows it downloading", 
   await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
 });
 
+test("settings: the owner adds an indexer that searches at once, reads health, adds a user", async () => {
+  await page.goto(`${d.url}/settings/indexers`);
+  // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
+  await visible(page.getByText("fake", { exact: true }));
+  await visible(page.getByText("config.toml", { exact: true }));
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByLabel("Name").fill("second");
+  await page.getByLabel("Kind").selectOption("torznab");
+  await page.getByLabel("URL", { exact: true }).fill("http://torznab.fake/torznab");
+  await page.getByLabel("API key").fill("x");
+  await page.getByRole("button", { name: "Test" }).click();
+  await visible(page.getByText(/results for "test"/));
+  await page.getByRole("button", { name: "Save" }).click();
+  await visible(page.getByRole("switch", { name: "second enabled" }));
+  // No restart: the next search already asks both.
+  const cands = await d.api<{ outcomes: { indexer: string }[] }>(`/api/items/${MOVIE.imdb_id}/candidates`);
+  expect(cands.outcomes.map((o) => o.indexer).toSorted()).toEqual(["fake", "second"]);
+  await page.getByRole("switch", { name: "second enabled" }).click();
+  await until(async () => {
+    const c = await d.api<{ outcomes: { indexer: string }[] }>(`/api/items/${MOVIE.imdb_id}/candidates`);
+    return c.outcomes.length === 1 ? true : undefined;
+  }, 10_000);
+
+  await page.getByRole("link", { name: "Health" }).click();
+  await visible(page.getByRole("status").filter({ hasText: /checks pass|failed/ }));
+  await visible(page.getByText("fake", { exact: true }));
+
+  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByLabel("Name").fill("kid");
+  await page.getByLabel("Password").fill("long enough");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await visible(page.getByRole("combobox", { name: "Role of kid" }));
+  expect(cspViolations).toEqual([]);
+});
+
 test("player mounts and streams the file; nothing trips the page's CSP", async () => {
   const media = page.waitForResponse((r) => r.url().includes(`/media/${MOVIE.imdb_id}/movie/`) && r.ok());
   await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);

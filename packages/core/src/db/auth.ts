@@ -45,6 +45,10 @@ export const updateUser = (db: Db, id: number, p: Partial<Pick<User, "name" | "r
       .get(),
   ).andThen((row) => (row ? ok(row) : err(fail(SCOPE, `no user ${id}`))));
 
+// Sessions, codes and tokens go with it (ON DELETE cascade).
+export const deleteUser = (db: Db, id: number): R<boolean> =>
+  attempt(SCOPE, () => db.delete(users).where(eq(users.id, id)).returning().all().length > 0);
+
 // ---- login sessions (the authorization server's own cookie) ----------------
 
 // Returns the raw id for the cookie; only its hash is stored.

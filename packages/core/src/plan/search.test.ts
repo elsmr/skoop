@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import type { MediaItem, Release } from "../types";
-import { matches } from "./search";
+import { errAsync, fail, okAsync } from "../result";
+import type { Indexer, MediaItem, Release } from "../types";
+import { BUILTINS } from "../vocabulary/quality";
+import { findReleases, matches } from "./search";
 
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
 const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
@@ -24,4 +26,37 @@ test("show season wants packs or episodes of that season", () => {
 test("sequels and prefixed titles do not match", () => {
   expect(matches({ item: movie }, rel("Harbor.Lights.Reloaded.2017.1080p.WEB"))).toBe(false);
   expect(matches({ item: movie }, rel("Harbor.2017.1080p.WEB"))).toBe(false);
+});
+
+const indexer = (name: string, out: Release[] | string): Indexer => ({
+  name,
+  search: () => (typeof out === "string" ? errAsync(fail(name, out)) : okAsync(out)),
+  test: () => Promise.resolve({ name, ok: true }),
+});
+const profile = BUILTINS.uhd;
+
+test("findReleases reports each indexer: count, failure, or nothing for this title", async () => {
+  const found = await findReleases({
+    indexers: [
+      indexer("good", [rel("Harbor.Lights.2017.2160p.WEB"), rel("Harbor.Nights.2017.1080p.WEB")]),
+      indexer("down", "timeout"),
+      indexer("empty", []),
+    ],
+    want: { item: movie },
+    profile,
+    minutes: 100,
+  });
+  expect(found.isOk()).toBe(true);
+  const { scored, outcomes } = found._unsafeUnwrap();
+  expect(scored.map((s) => s.release.title)).toEqual(["Harbor.Lights.2017.2160p.WEB"]);
+  expect(outcomes).toEqual([
+    { indexer: "good", releases: 2, error: undefined },
+    { indexer: "down", releases: 0, error: "timeout" },
+    { indexer: "empty", releases: 0, error: undefined },
+  ]);
+});
+
+test("findReleases with no indexers is empty, not an error", async () => {
+  const found = await findReleases({ indexers: [], want: { item: movie }, profile, minutes: 100 });
+  expect(found._unsafeUnwrap()).toEqual({ scored: [], outcomes: [] });
 });

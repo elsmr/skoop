@@ -159,6 +159,7 @@ const start = (
     log: onFail,
     afterHook: echo,
     auth,
+    version: VERSION,
   });
 
   const pass = (reason: string) => {

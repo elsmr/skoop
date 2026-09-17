@@ -5,9 +5,33 @@ import { basename, extname } from "node:path";
 import {
   attemptAsync,
   ClientAdd,
+  collectChecks,
   type Config,
+  createUser,
   type Db,
+  defaultTrackers,
   deleteFollow,
+  deleteIndexer,
+  deleteSetting,
+  deleteUser,
+  getUser,
+  hashPassword,
+  indexerEntries,
+  indexerFrom,
+  IndexerSpec,
+  listUsers,
+  PASSWORD_MIN,
+  paths,
+  putIndexer,
+  putSetting,
+  ROLES,
+  setIndexerEnabled,
+  TRACKERS_KEY,
+  Trackers,
+  updateUser,
+  USER_NAME,
+  USER_NAME_MAX,
+  type User,
   enqueue,
   episodeKey,
   seasonKey,
@@ -71,6 +95,8 @@ export type ApiDeps = {
   // Fires after a hook advanced a job; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
+  // Shown in Settings › Health; the binary's package version.
+  version?: string;
 };
 
 const bad = (message: string) => fail("api", message);
@@ -269,6 +295,26 @@ const NewFollow = v.object({
   profile: v.optional(v.string()),
   client: v.optional(v.string()),
 });
+const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
+// The same shape config.toml takes, tagged with the kind; `enabled` only on save.
+const IndexerBody = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.optional(v.boolean(), true) });
+const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
+const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
+const TrackersBody = v.object({ trackers: Trackers });
+const UserName = v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME));
+const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
+const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
+const UserPatch = v.object({
+  name: v.optional(UserName),
+  role: v.optional(v.picklist(ROLES)),
+  password: v.optional(Password),
+});
+const userView = (u: User): T.UserView => ({
+  id: u.id,
+  name: u.name,
+  role: u.role,
+  createdAt: u.createdAt.toString(),
+});
 type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
 const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
@@ -287,6 +333,7 @@ export const api = ({
   log,
   afterHook,
   auth,
+  version = "dev",
 }: ApiDeps) => {
   const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
@@ -428,9 +475,81 @@ export const api = ({
     item(imdbId).andThen((i) => {
       const want: Want = { item: i, season: o.season, episode: o.episode };
       return lift(pl.profileFor(want, o.profile)).andThen(({ name }) =>
-        pl.candidates(want, o.profile).map((scored) => ({ profile: name, candidates: scored })),
+        pl.search(want, o.profile).map((found) => ({
+          profile: name,
+          candidates: found.scored,
+          outcomes: found.outcomes,
+          reason: found.scored.every((s) => s.rejected) ? pl.emptyReason(found) : undefined,
+        })),
       );
     });
+
+  // ---- settings: indexers, trackers, health, users (owner) -----------------
+
+  // Last live test per indexer in this process; a save or a Test refreshes it.
+  const checks = new Map<string, T.IndexerView["check"]>();
+  const testIndexer = (name: string, spec: T.IndexerSpec): RA<T.IndexerView["check"]> =>
+    lift(defaultTrackers(config, db)).andThen((trackers) =>
+      attemptAsync("api", indexerFrom(name, spec, trackers).test()).andTee((check) => checks.set(name, check)),
+    );
+  const indexerViews = (): RA<T.IndexerView[]> =>
+    lift(indexerEntries(config, db)).map((entries) => entries.map((e) => ({ ...e, check: checks.get(e.name) })));
+  const webIndexer = (name: string) =>
+    lift(indexerEntries(config, db)).andThen((entries) => {
+      const e = entries.find((x) => x.name === name);
+      return !e
+        ? errAsync(missing(`no indexer '${name}'`))
+        : e.source === "config"
+          ? errAsync(bad(`'${name}' comes from config.toml; edit it there`))
+          : okAsync(e);
+    });
+  const saveIndexer = (p: v.InferOutput<typeof IndexerBody>): RA<T.IndexerView> =>
+    lift(indexerEntries(config, db)).andThen((entries) =>
+      entries.some((e) => e.name === p.name && e.source === "config")
+        ? errAsync(bad(`'${p.name}' is defined in config.toml`))
+        : lift(putIndexer(db, p.name, p.spec, p.enabled)).andThen((row) =>
+            testIndexer(p.name, p.spec).map((check) => ({
+              name: row.name,
+              source: "web" as const,
+              enabled: row.enabled,
+              spec: row.spec,
+              check,
+            })),
+          ),
+    );
+
+  const healthReport = (): RA<T.HealthReport> =>
+    collectChecks({ config, db, daemonUp: true }).map((all) => ({
+      instance: {
+        version,
+        pid: process.pid,
+        startedAt: state.health.startedAt,
+        listen: config.daemon.listen,
+        configFile: paths.configFile,
+        dbFile: paths.db,
+      },
+      checks: all,
+      at: Temporal.Now.instant().toString(),
+    }));
+
+  const trackersView = (): RA<T.TrackersView> =>
+    lift(defaultTrackers(config, db)).map((trackers) => ({
+      trackers,
+      source: trackers === config.indexers.trackers ? "config" : "web",
+      config: config.indexers.trackers,
+    }));
+
+  const user = (id: number): RA<User> =>
+    lift(getUser(db, id)).andThen((u) => (u ? okAsync(u) : errAsync(missing(`no user ${id}`))));
+  // The install must keep someone who can manage it.
+  const keepsAnOwner = (id: number, nextRole?: T.UserView["role"]): RA<void> =>
+    lift(listUsers(db)).andThen((all) => {
+      const owners = all.filter((u) => u.role === "owner");
+      const losing = owners.some((u) => u.id === id) && nextRole !== "owner";
+      return losing && owners.length === 1 ? errAsync(bad("the last owner cannot be removed or demoted")) : okAsync();
+    });
+  const hashed = (password: string | undefined): RA<string | undefined> =>
+    password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
 
   const add = (r: v.InferOutput<typeof Add>): RA<T.AddResult> =>
     item(r.imdbId).andThen((i) =>
@@ -909,6 +1028,107 @@ export const api = ({
             .andThen(followById)
             .andThen((f) => lift(deleteFollow(db, f.id)))
             .andTee(publish)
+            .map((deleted) => ({ deleted })),
+        ),
+      ),
+    },
+    "/api/indexers": {
+      GET: auth_.guard("settings:read", () => respond(indexerViews())),
+      POST: auth_.guard("settings:write", (req: Request) => respond(body(req, IndexerBody).andThen(saveIndexer))),
+    },
+    // A form being filled in (spec given) or a saved one by name.
+    "/api/indexers/test": {
+      POST: auth_.guard("settings:write", (req: Request) =>
+        respond(
+          body(req, IndexerTestBody).andThen((p) =>
+            p.spec
+              ? testIndexer(p.name, p.spec)
+              : lift(indexerEntries(config, db)).andThen((entries) => {
+                  const e = entries.find((x) => x.name === p.name);
+                  return e ? testIndexer(e.name, e.spec) : errAsync(missing(`no indexer '${p.name}'`));
+                }),
+          ),
+        ),
+      ),
+    },
+    "/api/indexers/:name": {
+      PATCH: auth_.guard("settings:write", (req: BunRequest<"/api/indexers/:name">) =>
+        respond(
+          webIndexer(req.params.name).andThen((e) =>
+            body(req, IndexerPatch).andThen((p) =>
+              p.spec
+                ? saveIndexer({ name: e.name, spec: p.spec, enabled: p.enabled ?? e.enabled })
+                : lift(setIndexerEnabled(db, e.name, p.enabled ?? e.enabled)).map((row): T.IndexerView => ({
+                    ...e,
+                    enabled: row?.enabled ?? e.enabled,
+                    check: checks.get(e.name),
+                  })),
+            ),
+          ),
+        ),
+      ),
+      DELETE: auth_.guard("settings:write", (req: BunRequest<"/api/indexers/:name">) =>
+        respond(
+          webIndexer(req.params.name)
+            .andThen((e) => lift(deleteIndexer(db, e.name)))
+            .map((deleted) => ({ deleted })),
+        ),
+      ),
+    },
+    // `source` says where the list in force comes from; PUT [] falls back to config.
+    "/api/settings/trackers": {
+      GET: auth_.guard("settings:read", () => respond(trackersView())),
+      PUT: auth_.guard("settings:write", (req: Request) =>
+        respond(
+          body(req, TrackersBody)
+            .andThen((p) =>
+              lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY)),
+            )
+            .andThen(trackersView),
+        ),
+      ),
+    },
+    "/api/health": { GET: auth_.guard("settings:read", () => respond(healthReport())) },
+    "/api/users": {
+      GET: auth_.guard("users:read", () => respond(lift(listUsers(db)).map((all) => all.map(userView)))),
+      POST: auth_.guard("users:write", (req: Request) =>
+        respond(
+          body(req, NewUser).andThen((p) =>
+            attemptAsync("api", hashPassword(p.password))
+              .andThen((passwordHash) => lift(createUser(db, { name: p.name, role: p.role, passwordHash })))
+              .map(userView),
+          ),
+        ),
+      ),
+    },
+    "/api/users/:id": {
+      PATCH: auth_.guard("users:write", (req: BunRequest<"/api/users/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(user)
+            .andThen((u) =>
+              body(req, UserPatch).andThen((p) =>
+                keepsAnOwner(u.id, p.role ?? u.role)
+                  .andThen(() => hashed(p.password))
+                  .andThen((passwordHash) =>
+                    lift(
+                      updateUser(db, u.id, {
+                        ...(p.name !== undefined && { name: p.name }),
+                        ...(p.role !== undefined && { role: p.role }),
+                        ...(passwordHash !== undefined && { passwordHash }),
+                      }),
+                    ),
+                  ),
+              ),
+            )
+            .map(userView),
+        ),
+      ),
+      DELETE: auth_.guard("users:write", (req: BunRequest<"/api/users/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(user)
+            .andThen((u) => keepsAnOwner(u.id).andThen(() => lift(deleteUser(db, u.id))))
             .map((deleted) => ({ deleted })),
         ),
       ),

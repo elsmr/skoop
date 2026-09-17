@@ -3,6 +3,7 @@ import { AnimatePresence, useInView } from "motion/react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useLocation } from "wouter";
 import {
   type AddRequest,
   api,
@@ -13,9 +14,11 @@ import {
   type PlayLink,
   type Snapshot,
 } from "@/api";
+import { can } from "@/auth";
 import { Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { CandidateList, Seasons } from "@/components/Seasons";
+import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -316,6 +319,7 @@ const PlayItem = ({ o }: { o: PlayOption }) =>
 const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
 
 export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, onClose }: Props) => {
+  const [, navigate] = useLocation();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [cands, setCands] = useState<{ season?: number; data?: Candidates } | undefined>(undefined);
   const [busy, setBusy] = useState<string | undefined>(undefined);
@@ -397,7 +401,13 @@ export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, on
     for (const j of res.data.jobs)
       toast.success(`Downloading ${j.release.title}`, { description: `sent to ${j.client}` });
     for (const s of res.data.skipped)
-      toast(s.want === "movie" ? "Not added" : `${s.want} not added`, { description: s.reason });
+      toast(s.want === "movie" ? "Not added" : `${s.want} not added`, {
+        description: s.reason,
+        action:
+          /indexers/.test(s.reason) && can("settings:write")
+            ? { label: "Indexers", onClick: () => navigate(settingsPath("indexers")) }
+            : undefined,
+      });
     for (const n of res.data.notes) toast(n);
     setCands(undefined);
     load();

@@ -3,7 +3,10 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
+import { Link } from "wouter";
 import { api, type Candidates, type ItemDetail } from "@/api";
+import { can } from "@/auth";
+import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -23,35 +26,73 @@ const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const shortDate = (iso: string) => fmt.format(new Date(`${iso}T00:00:00`));
 
-export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) => (
-  <ul className="divide-y rounded-lg border text-xs">
-    {c.candidates.slice(0, 15).map((s) => {
-      const key = releaseKey(s.release);
-      return (
-        <li key={key} className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-50")}>
-          <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-mono text-[11px]">{s.release.title}</div>
-            <div className="truncate text-muted-foreground">
-              {s.rejected ?? s.reasons.join(" · ")}
-              {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
-              {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
+// Nothing to offer: say which of the three reasons, and where to fix it.
+const NoCandidates = ({ c }: { c: Candidates }) => {
+  const failed = c.outcomes.filter((o) => o.error);
+  const noIndexers = c.outcomes.length === 0;
+  const fix = can("settings:write") ? (
+    <Link href={settingsPath("indexers")} className="underline underline-offset-2">
+      Settings › Indexers
+    </Link>
+  ) : (
+    "ask the owner to add one in Settings › Indexers"
+  );
+  return (
+    <div role="status" className="space-y-1.5 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+      <div className="text-foreground">{c.reason ?? "Nothing found"}</div>
+      {noIndexers && <div>Skoop has nowhere to search yet: {fix}.</div>}
+      {!noIndexers && failed.length > 0 && (
+        <ul className="space-y-0.5">
+          {failed.map((o) => (
+            <li key={o.indexer} className="truncate">
+              <span className="font-medium text-foreground">{o.indexer}</span>: {o.error}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!noIndexers && failed.length === c.outcomes.length && <div>Check them in {fix}.</div>}
+      {!noIndexers && failed.length < c.outcomes.length && (
+        <div>
+          Searched {c.outcomes.length - failed.length} indexer{c.outcomes.length - failed.length === 1 ? "" : "s"}; try
+          another quality profile, or follow the title to wait for a release.
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) =>
+  c.candidates.length === 0 ? (
+    <NoCandidates c={c} />
+  ) : (
+    <ul className="divide-y rounded-lg border text-xs">
+      {c.candidates.slice(0, 15).map((s) => {
+        const key = releaseKey(s.release);
+        return (
+          <li key={key} className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-50")}>
+            <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-mono text-[11px]">{s.release.title}</div>
+              <div className="truncate text-muted-foreground">
+                {s.rejected ?? s.reasons.join(" · ")}
+                {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
+                {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
+              </div>
             </div>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 text-xs"
-            disabled={busy !== undefined}
-            onClick={() => onPick(key)}
-          >
-            {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
-          </Button>
-        </li>
-      );
-    })}
-  </ul>
-);
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={busy !== undefined}
+              onClick={() => onPick(key)}
+            >
+              {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
 type Props = {
   imdbId: string;

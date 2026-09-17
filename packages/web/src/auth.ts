@@ -49,7 +49,17 @@ const isPkce = (x: unknown): x is Pkce =>
   typeof x.nonce === "string";
 type Token = { value: string; until: number };
 
-const state: { media?: Token; refreshing?: Promise<boolean>; timer?: ReturnType<typeof setTimeout> } = {};
+const state: {
+  media?: Token;
+  refreshing?: Promise<boolean>;
+  timer?: ReturnType<typeof setTimeout>;
+  // What the daemon granted this session; less than SCOPE for a viewer or manager.
+  granted: string;
+} = { granted: "" };
+
+// Whether this session may call routes guarded by `scope`; owner-only parts
+// of the UI hide behind it.
+export const can = (scope: string) => state.granted.split(" ").includes(scope);
 
 const b64url = (bytes: Uint8Array) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
 const fresh = (t: Token | undefined, slackMs: number) => (t && Date.now() + slackMs < t.until ? t : undefined);
@@ -117,6 +127,7 @@ const callback = async (): Promise<string | undefined> => {
     code_verifier: verifier,
   });
   if (!issued) return undefined;
+  state.granted = issued.scope;
   schedule(issued.expires_in);
   return returnTo.startsWith("/") && returnTo !== CALLBACK ? returnTo : "/";
 };
@@ -127,7 +138,10 @@ export const session = (): Promise<boolean> => {
   if (state.refreshing) return state.refreshing;
   state.refreshing = (async () => {
     const issued = await tokenRequest({ grant_type: "refresh_token" });
-    if (issued) schedule(issued.expires_in);
+    if (issued) {
+      state.granted = issued.scope;
+      schedule(issued.expires_in);
+    }
     return issued !== undefined;
   })().finally(() => {
     state.refreshing = undefined;

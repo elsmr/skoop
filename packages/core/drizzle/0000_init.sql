@@ -49,6 +49,14 @@ CREATE TABLE `follows` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `follows_scope` ON `follows` (`imdb_id`,`scope`);--> statement-breakpoint
 CREATE INDEX `follows_due` ON `follows` (`state`,`next_at`);--> statement-breakpoint
+CREATE TABLE `indexers` (
+	`name` text PRIMARY KEY NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`spec` text NOT NULL,
+	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
+	`updated_at` integer DEFAULT (unixepoch()) NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE `items` (
 	`imdb_id` text PRIMARY KEY NOT NULL,
 	`data` text NOT NULL,
@@ -109,6 +117,12 @@ CREATE TABLE `sessions` (
 	`expires_at` integer NOT NULL,
 	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE TABLE `settings` (
+	`key` text PRIMARY KEY NOT NULL,
+	`value` text NOT NULL,
+	`updated_at` integer DEFAULT (unixepoch()) NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `users` (

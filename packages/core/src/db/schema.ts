@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { customType, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import * as v from "valibot";
 import { ROLES } from "../auth";
+import { CustomIndexerSchema, TorznabIndexerSchema } from "../config";
 import { ENRICHMENT_STATES, FOLLOW_STATES, type ImdbId, JOB_STATES, MediaItem, Release } from "../types";
 
 // Every entity the tool persists, once. `drizzle-kit generate` derives the
@@ -122,6 +123,29 @@ export const follows = sqliteTable(
 );
 
 // ---- auth ------------------------------------------------------------------
+// Indexers added from the web app, alongside those in config.toml. Same
+// shape as the config tables, tagged with which one.
+export const IndexerSpec = v.variant("kind", [
+  v.object({ kind: v.literal("custom"), ...CustomIndexerSchema.entries }),
+  v.object({ kind: v.literal("torznab"), ...TorznabIndexerSchema.entries }),
+]);
+export type IndexerSpec = v.InferOutput<typeof IndexerSpec>;
+
+export const indexers = sqliteTable("indexers", {
+  name: text().primaryKey(),
+  enabled: integer({ mode: "boolean" }).notNull().default(true),
+  spec: json(IndexerSpec)().notNull(),
+  ...stamps,
+});
+
+// Owner-editable knobs that are not per-browser and not worth a config key:
+// `trackers` (string[]) so far. Each key's reader validates its own value.
+export const settings = sqliteTable("settings", {
+  key: text().primaryKey(),
+  value: json(v.unknown())().notNull(),
+  updatedAt: instant("updated_at").notNull().default(now),
+});
+
 // The daemon is its own OAuth authorization server. Users log in once at
 // /oauth/authorize (a `sessions` row, cookie-bound) and clients hold JWT
 // access tokens whose `jti` is an `oauth_tokens` row; the refresh token is the
@@ -188,3 +212,4 @@ export type Job = typeof jobs.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type Enrichment = typeof enrichments.$inferSelect;
 export type Follow = typeof follows.$inferSelect;
+export type IndexerRow = typeof indexers.$inferSelect;

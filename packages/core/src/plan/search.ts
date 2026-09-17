@@ -1,4 +1,4 @@
-import { type Failure, type RA, settle } from "../result";
+import { type Failure, fromSafe, type RA } from "../result";
 import type { Indexer, Release, Want } from "../types";
 import { seasonKey, wantKey } from "./library";
 import { norm } from "../vocabulary/match";
@@ -47,18 +47,29 @@ export type SearchInput = {
   onFail?: (f: Failure) => void;
 };
 
-export const findReleases = ({ indexers, want, profile, minutes, onFail }: SearchInput): RA<Scored[]> =>
-  settle(
-    queries(want).flatMap((q) => indexers.map((i) => i.search(q, want.item.kind))),
-    onFail,
-  ).map((lists) =>
-    rank({
-      releases: dedupe(lists.flat()).filter((r) => matches(want, r)),
+// What each indexer contributed, so "nothing found" can say why: no indexers,
+// indexers down, or releases that were not this title.
+export type Outcome = { indexer: string; releases: number; error?: string };
+export type Found = { scored: Scored[]; outcomes: Outcome[] };
+
+const outcome = (i: Indexer, want: Want, onFail?: (f: Failure) => void): Promise<Outcome & { list: Release[] }> =>
+  Promise.all(queries(want).map((q) => i.search(q, want.item.kind))).then((rs) => {
+    const failed = rs.find((r) => r.isErr());
+    const list = rs.flatMap((r) => (r.isOk() ? r.value : []));
+    if (failed?.isErr()) onFail?.(failed.error);
+    return { indexer: i.name, releases: list.length, list, error: failed?.isErr() ? failed.error.message : undefined };
+  });
+
+export const findReleases = ({ indexers, want, profile, minutes, onFail }: SearchInput): RA<Found> =>
+  fromSafe(Promise.all(indexers.map((i) => outcome(i, want, onFail)))).map((outcomes) => ({
+    scored: rank({
+      releases: dedupe(outcomes.flatMap((o) => o.list)).filter((r) => matches(want, r)),
       profile,
       minutes,
       kind: want.item.kind === "movie" ? "movie" : "episode",
     }),
-  );
+    outcomes: outcomes.map((o) => ({ indexer: o.indexer, releases: o.releases, error: o.error })),
+  }));
 
 // "quiet signal s03e07", "… s03", "… season 3", "harbor lights 2049":
 // the episode tag and year come out of the query itself; flags override.

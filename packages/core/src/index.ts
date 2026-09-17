@@ -7,7 +7,23 @@ export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { subtitleProviders } from "./adapters/subtitles";
-export { SCHEMA_URL, hookUrl, loadConfig, parseConfig, parseToml, paths, publicUrl, type Config } from "./config";
+export {
+  CustomIndexerSchema,
+  SCHEMA_URL,
+  TorznabIndexerSchema,
+  hookUrl,
+  loadConfig,
+  parseConfig,
+  parseToml,
+  paths,
+  publicUrl,
+  type Config,
+} from "./config";
+export * from "./db/settings";
+export { IndexerSpec, type IndexerRow } from "./db/schema";
+export { collectChecks, type DoctorInput } from "./flow/doctor";
+export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
+export { indexerFrom } from "./adapters";
 export {
   deleteFollow,
   emit,
@@ -51,7 +67,7 @@ export {
 } from "./plan/library";
 export { CONFLICT, NO_MEDIA, apply, proposeAll, scan, type Proposal, type Resolution } from "./plan/organize";
 export { dayOf, isStale, parseScope, releasableAt, scopeLabel, type Scope } from "./plan/scope";
-export { splitQuery } from "./plan/search";
+export { splitQuery, type Found, type Outcome } from "./plan/search";
 export { planWants } from "./plan/wants";
 export {
   Result,

@@ -1,4 +1,4 @@
-import type { Config } from "../config";
+import type { Config, CustomIndexerConfig, TorznabIndexerConfig } from "../config";
 import { keyframesEnricher } from "./enrichers/keyframes";
 import { subtitlesEnricher } from "./enrichers/subtitles";
 import { trickplayEnricher } from "./enrichers/trickplay";
@@ -19,6 +19,8 @@ import { ffprobe } from "./probe";
 import { subtitleProviders } from "./subtitles";
 
 export type { Engine } from "./downloaders/builtin";
+export { ffprobeCheck } from "./probe";
+export { subtitleProviders } from "./subtitles";
 
 export type Adapters = {
   metadata: Metadata[];
@@ -45,6 +47,21 @@ const subtitles = (c: Config, log: (f: Failure) => void, debug?: Debug): Enriche
   return s.languages.length && providers.length ? subtitlesEnricher(s, providers, ffprobe(), log, debug) : undefined;
 };
 
+export type IndexerSpec = ({ kind: "custom" } & CustomIndexerConfig) | ({ kind: "torznab" } & TorznabIndexerConfig);
+
+// One adapter from one spec, wherever it came from (config.toml or the web).
+// `defaultTrackers` fills in for a custom indexer that lists none.
+export const indexerFrom = (name: string, spec: IndexerSpec, defaultTrackers: string[] = []): Indexer =>
+  spec.kind === "torznab"
+    ? torznab(name, spec)
+    : custom(name, { ...spec, trackers: spec.trackers.length ? spec.trackers : defaultTrackers });
+
+// The indexers config.toml declares, tagged for the same treatment as db rows.
+export const configIndexerSpecs = (c: Config): { name: string; spec: IndexerSpec }[] => [
+  ...Object.entries(c.indexers.custom).map(([name, cfg]) => ({ name, spec: { kind: "custom" as const, ...cfg } })),
+  ...Object.entries(c.indexers.torznab).map(([name, cfg]) => ({ name, spec: { kind: "torznab" as const, ...cfg } })),
+];
+
 // `engine` is the in-process torrent engine, present only in the daemon;
 // every other process reaches it through the daemon's API.
 export const buildAdapters = (
@@ -54,10 +71,7 @@ export const buildAdapters = (
   engine?: Engine,
 ): Adapters => ({
   metadata: metadataFor(c),
-  indexers: [
-    ...Object.entries(c.indexers.custom).map(([name, cfg]) => custom(name, cfg)),
-    ...Object.entries(c.indexers.torznab).map(([name, cfg]) => torznab(name, cfg)),
-  ],
+  indexers: configIndexerSpecs(c).map(({ name, spec }) => indexerFrom(name, spec, c.indexers.trackers)),
   downloaders: present([
     c.clients.transmission && transmission(c.clients.transmission),
     c.clients.qbittorrent && qbittorrent(c.clients.qbittorrent),

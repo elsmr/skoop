@@ -636,6 +636,14 @@
     "indexers": {
       "type": "object",
       "properties": {
+        "trackers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Announce URLs for custom indexers that set none of their own; DHT only when empty. The web app's Settings › Trackers list takes precedence.",
+          "default": []
+        },
         "custom": {
           "type": "object",
           "propertyNames": {
@@ -689,7 +697,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "Announce URLs added to magnets built from a bare hash; DHT only when empty.",
+                "description": "Announce URLs added to magnets built from a bare hash. Default: [indexers].trackers, or the list saved in the web app.",
                 "default": []
               },
               "items": {
@@ -727,7 +735,7 @@
             ]
           },
           "default": {},
-          "description": "Any site with a search API that returns JSON or RSS, one table per site. Nothing is configured by default."
+          "description": "Any site with a search API that returns JSON or RSS, one table per site. Nothing is configured by default; the web app can add more."
         },
         "torznab": {
           "type": "object",

@@ -8,18 +8,26 @@ import type {
   CastSession,
   CastState,
   CastSubtitles,
+  Check,
   Follow,
   FollowRequest,
   Deleted,
+  HealthReport,
+  IndexerSpec,
+  IndexerView,
   Indexing,
   ItemDetail,
   Job,
   JobDetail,
+  Outcome,
   PlayLink,
   LibraryRow,
   MediaFile,
+  Role,
   SearchHit,
   Snapshot,
+  TrackersView,
+  UserView,
 } from "@skoop/api";
 import { useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
@@ -32,15 +40,23 @@ export type {
   CastSession,
   CastState,
   CastSubtitles,
+  Check,
   Deleted,
+  HealthReport,
+  IndexerSpec,
+  IndexerView,
   Indexing,
   ItemDetail,
   JobDetail,
   LibraryRow,
   MediaFile,
+  Outcome,
   PlayLink,
+  Role,
   SearchHit,
   Snapshot,
+  TrackersView,
+  UserView,
 };
 export type ApiError = WireError["error"];
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
@@ -60,7 +76,7 @@ const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
   }
 };
 
-const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+const json = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
 
 // The detail the sheet asks for on open, started while the pointer rests on
 // a card. Consumed once: a second `item` call after an action fetches fresh.
@@ -102,6 +118,29 @@ export const api = {
   setFollow: (id: number, state: Follow["state"]) =>
     call<Follow>(`/api/follows/${id}`, { method: "PATCH", body: JSON.stringify({ state }) }),
   unfollow: (id: number) => call<{ deleted: boolean }>(`/api/follows/${id}`, { method: "DELETE" }),
+  // Settings: owner only (settings:*, users:*); `can()` in auth says whether to show them.
+  indexers: {
+    list: () => call<IndexerView[]>("/api/indexers"),
+    save: (name: string, spec: IndexerSpec, enabled = true) =>
+      call<IndexerView>("/api/indexers", json({ name, spec, enabled })),
+    update: (name: string, patch: { enabled?: boolean; spec?: IndexerSpec }) =>
+      call<IndexerView>(`/api/indexers/${encodeURIComponent(name)}`, json(patch, "PATCH")),
+    remove: (name: string) =>
+      call<{ deleted: boolean }>(`/api/indexers/${encodeURIComponent(name)}`, { method: "DELETE" }),
+    test: (name: string, spec?: IndexerSpec) => call<Check>("/api/indexers/test", json({ name, spec })),
+  },
+  trackers: {
+    get: () => call<TrackersView>("/api/settings/trackers"),
+    set: (trackers: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers }, "PUT")),
+  },
+  health: () => call<HealthReport>("/api/health"),
+  users: {
+    list: () => call<UserView[]>("/api/users"),
+    create: (u: { name: string; role: Role; password: string }) => call<UserView>("/api/users", json(u)),
+    update: (id: number, patch: { name?: string; role?: Role; password?: string }) =>
+      call<UserView>(`/api/users/${id}`, json(patch, "PATCH")),
+    remove: (id: number) => call<{ deleted: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
+  },
   cast: {
     state: () => call<CastState>("/api/cast"),
     load: (device: string, o: CastLoad) => call<CastSession>(`/api/cast/${device}/load`, json(o)),

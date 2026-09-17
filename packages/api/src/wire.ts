@@ -35,6 +35,16 @@ export type {
   CastLoad,
   CastCaps,
   CastSubtitles,
+  Check,
+  Outcome,
+  Role,
+  IndexerSpec,
+  IndexerView,
+  IndexerTest,
+  Instance,
+  HealthReport,
+  TrackersView,
+  UserView,
 } from "./types";
 export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;

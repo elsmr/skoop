@@ -1,6 +1,5 @@
-import { ArrowLeft, Monitor, Moon, Sun, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Monitor, Moon, Sun, X } from "lucide-react";
+import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { browserLanguages, cap, ISO_639_1, language } from "@/model";
@@ -16,7 +15,6 @@ import {
 } from "@/prefs";
 
 type Props = {
-  onClose: () => void;
   prefs: Prefs;
   onChange: (patch: Partial<Prefs>) => void;
   players: string[];
@@ -274,99 +272,83 @@ const SubtitleStyleForm = ({
   );
 };
 
-export const Preferences = ({ onClose, prefs, onChange, players }: Props) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <>
-      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
-        <div className="mx-auto flex h-12 max-w-5xl items-center px-4 sm:px-6">
-          <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> Library
-          </Button>
-        </div>
-      </div>
-      <main id="main" className="mx-auto max-w-md px-4 pb-16 pt-8 sm:px-6" tabIndex={-1}>
-        <h1 className="text-2xl font-semibold tracking-tight">Preferences</h1>
-        <p className="mt-1 text-sm text-muted-foreground">For this browser. What Skoop does is in config.toml.</p>
-        <div className="mt-8 space-y-6">
-          <fieldset>
-            <legend className="mb-2 text-sm">Theme</legend>
-            <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-              {THEMES.map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={prefs.theme === id}
-                  onClick={() => onChange({ theme: id })}
-                  className={cn(
-                    "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-                    prefs.theme === id && "bg-background text-foreground shadow-sm",
-                  )}
-                >
-                  <Icon aria-hidden className="size-3.5" /> {label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          <div>
-            <label htmlFor="pref-player" className="mb-2 block text-sm">
-              Play with
-            </label>
-            <select
-              id="pref-player"
-              value={prefs.player ?? "builtin"}
-              onChange={(e) => onChange({ player: e.target.value })}
-              className="h-9 w-full rounded-md border bg-input/30 px-2 text-sm text-foreground"
-            >
-              <option value="builtin">Built-in player</option>
-              {players.map((p) => (
-                <option key={p} value={p}>
-                  {cap(p)}
-                </option>
-              ))}
-              <option value="custom">Another app…</option>
-            </select>
-            {prefs.player === "custom" && (
-              <div className="mt-2">
-                <Input
-                  aria-label="URL template for the app"
-                  placeholder="vlc://{url}"
-                  value={prefs.customPlayer ?? ""}
-                  onChange={(e) => onChange({ customPlayer: e.target.value })}
-                />
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Opened with the file's address in place of <code>{"{url}"}</code>, e.g. <code>vlc://{"{url}"}</code>,{" "}
-                  <code>iina://weblink?url={"{url}"}</code>, <code>mpv://{"{url}"}</code>.
-                </p>
-              </div>
+// The browser-local half of Settings: nothing here reaches the daemon.
+export const GeneralTab = ({ prefs, onChange, players }: Props) => (
+  <div className="space-y-6">
+    <fieldset>
+      <legend className="mb-2 text-sm">Theme</legend>
+      <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+        {THEMES.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={prefs.theme === id}
+            onClick={() => onChange({ theme: id })}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+              prefs.theme === id && "bg-background text-foreground shadow-sm",
             )}
-          </div>
-          <SubtitleStyleForm
-            styles={{
-              sdr: { ...DEFAULT_SUBTITLES, ...prefs.subtitles },
-              hdr: { ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr },
-            }}
-            onChange={(range, s) => onChange(range === "hdr" ? { subtitlesHdr: s } : { subtitles: s })}
+          >
+            <Icon aria-hidden className="size-3.5" /> {label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+    <div>
+      <label htmlFor="pref-player" className="mb-2 block text-sm">
+        Play with
+      </label>
+      <select
+        id="pref-player"
+        value={prefs.player ?? "builtin"}
+        onChange={(e) => onChange({ player: e.target.value })}
+        className="h-9 w-full rounded-md border bg-input/30 px-2 text-sm text-foreground"
+      >
+        <option value="builtin">Built-in player</option>
+        {players.map((p) => (
+          <option key={p} value={p}>
+            {cap(p)}
+          </option>
+        ))}
+        <option value="custom">Another app…</option>
+      </select>
+      {prefs.player === "custom" && (
+        <div className="mt-2">
+          <Input
+            aria-label="URL template for the app"
+            placeholder="vlc://{url}"
+            value={prefs.customPlayer ?? ""}
+            onChange={(e) => onChange({ customPlayer: e.target.value })}
           />
-          <LanguageTags
-            label="Audio languages"
-            value={prefs.audioLanguages ?? browserLanguages()}
-            onChange={(v) => onChange({ audioLanguages: v })}
-          />
-          <LanguageTags
-            label="Subtitle languages"
-            value={prefs.languages ?? browserLanguages()}
-            onChange={(v) => onChange({ languages: v })}
-          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Opened with the file's address in place of <code>{"{url}"}</code>, e.g. <code>vlc://{"{url}"}</code>,{" "}
+            <code>iina://weblink?url={"{url}"}</code>, <code>mpv://{"{url}"}</code>.
+          </p>
         </div>
-      </main>
-    </>
-  );
-};
+      )}
+    </div>
+    <LanguageTags
+      label="Audio languages"
+      value={prefs.audioLanguages ?? browserLanguages()}
+      onChange={(v) => onChange({ audioLanguages: v })}
+    />
+  </div>
+);
+
+export const SubtitlesTab = ({ prefs, onChange }: Omit<Props, "players">) => (
+  <div className="space-y-6">
+    <SubtitleStyleForm
+      styles={{
+        sdr: { ...DEFAULT_SUBTITLES, ...prefs.subtitles },
+        hdr: { ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr },
+      }}
+      onChange={(range, s) => onChange(range === "hdr" ? { subtitlesHdr: s } : { subtitles: s })}
+    />
+    <LanguageTags
+      label="Subtitle languages"
+      value={prefs.languages ?? browserLanguages()}
+      onChange={(v) => onChange({ languages: v })}
+    />
+  </div>
+);
