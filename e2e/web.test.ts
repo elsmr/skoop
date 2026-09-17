@@ -63,11 +63,13 @@ test("sign out clears the cookies; the login page signs back in", async () => {
 test("library wall shows the imported title", async () => {
   fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
   expect((await skoop(h, "get", "--imdb", MOVIE.imdb_id, "--yes")).code).toBe(0);
-  const done = await until(async () => {
-    const s = await d.api<{ jobs: { state: string }[] }>("/api/status");
-    return s.jobs.some((j) => j.state === "done") || undefined;
-  });
-  expect(done).toBe(true);
+  // Downloaded and indexed for playback: until then the card says so instead
+  // of "in library", and the player shows progress rather than a <video>.
+  const indexed = await until(async () => {
+    const files = await d.api<{ indexed: boolean }[]>(`/api/items/${MOVIE.imdb_id}/files`);
+    return files.length > 0 && files.every((f) => f.indexed) ? true : undefined;
+  }, 60_000);
+  expect(indexed).toBe(true);
   await page.goto(d.url);
   await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, movie, in library/ }));
 });
