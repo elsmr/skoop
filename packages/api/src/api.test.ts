@@ -239,8 +239,9 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(playlist.headers.get("content-type")).toBe("application/vnd.apple.mpegurl");
     expect(playlist.headers.get("access-control-allow-origin")).toBe("*");
     // The tail closes at the probed duration, which includes the audio's last frame.
-    const lines = (await playlist.text()).split("\n");
-    expect(lines[10]).toMatch(/^#EXTINF:2\.0\d\d,$/);
+    // Older ffmpeg (4.x) puts keyframes 5 ms late, so 6 s runs read 6.005.
+    const lines = (await playlist.text()).split("\n").map((l) => l.replace(/^#EXTINF:6\.00\d,$/, "#EXTINF:6.000,"));
+    expect(lines[10]).toMatch(/^#EXTINF:(1\.9|2\.0)\d\d,$/);
     expect(lines.toSpliced(10, 1)).toEqual([
       "#EXTM3U",
       "#EXT-X-VERSION:7",

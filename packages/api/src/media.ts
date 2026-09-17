@@ -211,7 +211,9 @@ export const media = (
     new Response(`${lines.join("\n")}\n`, {
       headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" },
     });
-  const targetDuration = (l: Layout) => Math.ceil(Math.max(...l.segments.map((s) => s.end - s.start)));
+  // RFC 8216 §4.3.3.1: each duration rounded to the nearest integer must not
+  // exceed it, so round, not ceil: a 6.005 s run is a 6 s target.
+  const targetDuration = (l: Layout) => Math.round(Math.max(...l.segments.map((s) => s.end - s.start)));
 
   // The master: one video rendition and the text tracks as subtitle
   // renditions, which is how a TV taking the stream over gets them.

@@ -19,6 +19,11 @@ test("segments: long GOPs are never split, short tail is absorbed when duration 
   expect(segments({ times: [] }, 10)).toEqual([]);
 });
 
+test("segments: millisecond keyframe times exactly a target apart still close the run", () => {
+  const kf = [0, 2.005, 4.005, 6.005, 8.005, 10.005, 12.005, 14.005, 16.005, 18.005];
+  expect(segments({ times: kf }, 20).map((s) => s.start)).toEqual([0, 6.005, 12.005, 18.005]);
+});
+
 test("keyframesPath: sibling of trickplay under .skoop", () => {
   expect(keyframesPath("/lib/Movies/Coco (2017)/Coco (2017).mkv")).toBe(
     "/lib/Movies/Coco (2017)/.skoop/Coco (2017).keyframes.json",

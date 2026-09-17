@@ -23,12 +23,15 @@ export type Segment = { start: number; end: number };
 // layout is a pure function of the index: keyframes grouped into runs of at
 // least `target` seconds, the last closing at the file's end. A file with 1 s
 // GOPs gets 6 s segments, one with 10 s GOPs gets 10 s segments.
+// Keyframe times are millisecond ticks read back as floats, so a run that is
+// exactly \`target\` long can come out a hair short: allow half a tick.
+const TICK = 0.0005;
 export const segments = (keyframes: Pick<Keyframes, "times">, duration: number, target = 6): Segment[] => {
   const [first, ...rest] = keyframes.times;
   if (first === undefined) return [];
   const out: Segment[] = [];
   const last = rest.reduce((start, t) => {
-    if (t - start < target) return start;
+    if (t - start < target - TICK) return start;
     out.push({ start, end: t });
     return t;
   }, first);

@@ -121,9 +121,7 @@ const fetchWindow = (n: number) => {
     .then((r): Promise<Cue[]> => {
       if (!r.ok) return Promise.resolve([]);
       // Response.bytes() is Chrome 122; the TV has arrayBuffer().
-      return track.codec === PGS
-        ? r.arrayBuffer().then((b) => parseSup(new Uint8Array(b)))
-        : r.text().then(parseVtt);
+      return track.codec === PGS ? r.arrayBuffer().then((b) => parseSup(new Uint8Array(b))) : r.text().then(parseVtt);
     })
     .then((list) => {
       // A later message may have switched tracks while this was in flight.

@@ -42,7 +42,9 @@ test.skipIf(!ffmpeg)("cueTimes: one cue per video keyframe, from the file's own 
     { stderr: "pipe" },
   );
   expect(await gen.exited).toBe(0);
-  expect(await cueTimes(path)).toBeOk([0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
+  // Older ffmpeg (4.x) stamps every keyframe after the first 5 ms late.
+  const cues = (await cueTimes(path))._unsafeUnwrap().map((t) => Math.round(t));
+  expect(cues).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
 });
 
 test("cueTimes: not matroska is an error, not a guess", async () => {

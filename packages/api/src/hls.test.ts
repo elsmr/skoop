@@ -10,8 +10,9 @@ import { boxes } from "./mp4";
 const ffmpeg = Bun.which("ffmpeg") ?? "";
 const probe = ffprobe();
 
-// 20 s at 5 fps, a keyframe every 2 s, two B-frames: keyframes 0,2,…,18,
-// offset 0.401 s. Target 6 s → segments [0,6) [6,12) [12,18) [18,20).
+// 20 s at 5 fps, a keyframe every 2 s, two B-frames: ten keyframes 0,2,…,18
+// (older ffmpeg lands them 5 ms late), offset 0.401 s. Target 6 s → four
+// segments, three keyframes each. Expectations below are read off the probe.
 const clip = async () => {
   const dir = await mkdtemp(join(tmpdir(), "hls-"));
   const path = join(dir, "clip.mkv");
@@ -89,12 +90,16 @@ const times = async (init: Uint8Array<ArrayBuffer>, bytes: Uint8Array<ArrayBuffe
 test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; a seek restarts it", async () => {
   const c = await clip();
   if (!c) return;
+  const k = c.layout.times;
+  expect(k).toHaveLength(10);
   expect(c.layout.segments).toEqual([
-    { start: 0, end: 6 },
-    { start: 6, end: 12 },
-    { start: 12, end: 18 },
-    { start: 18, end: 20 },
+    { start: k[0] ?? -1, end: k[3] ?? -1 },
+    { start: k[3] ?? -1, end: k[6] ?? -1 },
+    { start: k[6] ?? -1, end: k[9] ?? -1 },
+    { start: k[9] ?? -1, end: 20 },
   ]);
+  // Fragment pts of keyframes i..j, as the muxer writes them: offset applied.
+  const pts = (...idx: number[]) => idx.map((i) => Math.round(((k[i] ?? 0) + c.layout.offset) * 1000) / 1000);
   const spawned: (number | undefined)[] = [];
   const runs = hls((path: string, o) => {
     spawned.push(o.ss);
@@ -109,19 +114,19 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
 
   const s0 = (await runs.segment("a", t, 0))._unsafeUnwrap();
   const s1 = (await runs.segment("a", t, 1))._unsafeUnwrap();
-  expect(await times(init, s0)).toEqual([0.401, 2.401, 4.401]);
-  expect(await times(init, s1)).toEqual([6.401, 8.401, 10.401]);
+  expect(await times(init, s0)).toEqual(pts(0, 1, 2));
+  expect(await times(init, s1)).toEqual(pts(3, 4, 5));
   expect(spawned).toEqual([undefined]);
 
   // A jump: new run from the keyframe before segment 3, GOP-early fragment dropped.
   const s3 = (await runs.segment("a", t, 3))._unsafeUnwrap();
-  expect(await times(init, s3)).toEqual([18.401]);
-  expect(spawned).toEqual([undefined, 16]);
+  expect(await times(init, s3)).toEqual(pts(9));
+  expect(spawned).toEqual([undefined, k[8]]);
 
   // Another viewer on the same file gets its own run; the init is shared.
   const s2 = (await runs.segment("b", t, 2))._unsafeUnwrap();
-  expect(await times(init, s2)).toEqual([12.401, 14.401, 16.401]);
-  expect(spawned).toEqual([undefined, 16, 10]);
+  expect(await times(init, s2)).toEqual(pts(6, 7, 8));
+  expect(spawned).toEqual([undefined, k[8], k[5]]);
   expect((await runs.init("b", t))._unsafeUnwrap()).toBe(init);
 
   expect(await runs.segment("a", t, 4)).toBeErr({ scope: "not-found", message: "no segment 4" });
