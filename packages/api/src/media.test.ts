@@ -1,5 +1,32 @@
 import { expect, test } from "bun:test";
-import { toVtt } from "./media";
+import type { Stream } from "@skoop/core";
+import { hlsCodecs, toVtt } from "./media";
+
+const s = (p: Partial<Stream> & Pick<Stream, "type" | "codec">): Stream => ({
+  index: 0,
+  default: true,
+  forced: false,
+  ...p,
+});
+
+test("hlsCodecs: RFC 6381 for what the remux emits", () => {
+  const hevc10 = s({ type: "video", codec: "hevc", profile: "Main 10", level: 150, pixFmt: "yuv420p10le" });
+  const eac3 = s({ type: "audio", codec: "eac3" });
+  expect(hlsCodecs(hevc10, eac3, false)).toBe("hvc1.2.4.L150.B0,ec-3");
+  expect(hlsCodecs(hevc10, eac3, true)).toBe("hvc1.2.4.L150.B0,mp4a.40.2");
+  expect(hlsCodecs(s({ type: "video", codec: "h264", profile: "High", level: 41 }), undefined, false)).toBe(
+    "avc1.640029",
+  );
+  expect(
+    hlsCodecs(
+      s({ type: "video", codec: "av1", level: 13, pixFmt: "yuv420p10le" }),
+      s({ type: "audio", codec: "opus" }),
+      false,
+    ),
+  ).toBe("av01.0.13M.10,opus");
+  expect(hlsCodecs(s({ type: "video", codec: "mpeg2video" }), eac3, false)).toBeUndefined();
+  expect(hlsCodecs(undefined, eac3, false)).toBeUndefined();
+});
 
 test("srt becomes vtt: header, dot millis, no cue numbers, tags kept", () => {
   const srt =

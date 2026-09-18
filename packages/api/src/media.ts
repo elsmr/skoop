@@ -10,6 +10,7 @@ import {
   type Keyframes,
   type MediaFile as CoreFile,
   type MediaInfo,
+  type Stream,
   type MediaItem,
   okAsync,
   type Pipeline,
@@ -31,6 +32,40 @@ import type * as T from "./types";
 
 const SCOPE = "media";
 const TEXT_SIDECARS = new Set(["srt", "vtt", "ass", "ssa"]);
+
+// RFC 6381 strings for the master's CODECS attribute. Without it a Cast
+// device opens its source buffers for H.264/AAC and rejects anything else.
+const AUDIO_CODECS: Record<string, string> = {
+  aac: "mp4a.40.2",
+  ac3: "ac-3",
+  eac3: "ec-3",
+  opus: "opus",
+  flac: "flac",
+  mp3: "mp4a.40.34",
+  truehd: "mlpa",
+  dts: "dtsc",
+};
+const H264_PROFILES: Record<string, string> = {
+  Baseline: "42",
+  "Constrained Baseline": "42",
+  Main: "4D",
+  High: "64",
+  "High 10": "6E",
+};
+const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, "0");
+const videoCodec = (s: Stream): string | undefined => {
+  const ten = s.pixFmt?.includes("10") ?? false;
+  if (s.codec === "h264") return `avc1.${H264_PROFILES[s.profile ?? ""] ?? "64"}00${hex2(s.level ?? 41)}`;
+  if (s.codec === "hevc") return `hvc1.${s.profile === "Main 10" ? "2.4" : "1.6"}.L${s.level ?? 153}.B0`;
+  if (s.codec === "av1") return `av01.0.${String(s.level ?? 8).padStart(2, "0")}M.${ten ? "10" : "08"}`;
+  if (s.codec === "vp9") return ten ? "vp09.02.10.10" : "vp09.00.10.08";
+  return undefined;
+};
+export const hlsCodecs = (video: Stream | undefined, audio: Stream | undefined, aac: boolean): string | undefined => {
+  const v = video && videoCodec(video);
+  const a = audio && (aac ? AUDIO_CODECS.aac : AUDIO_CODECS[audio.codec]);
+  return v ? [v, a].filter(Boolean).join(",") : undefined;
+};
 // Embedded subtitle tracks are demuxed in windows this long; the web player asks in the same units.
 const WINDOW = 600;
 
@@ -244,12 +279,22 @@ export const media = (
           ].join(",");
         });
         const bandwidth = Math.round((f.size * 8) / (f.info?.duration ?? l.segments.at(-1)?.end ?? 1));
+        const streams = f.info?.streams ?? [];
+        const video = streams.find((s) => s.type === "video");
+        const audio =
+          o.audio === undefined ? streams.find((s) => s.type === "audio") : streams.find((s) => s.index === o.audio);
+        const codecs = hlsCodecs(video, audio, o.aac);
         return m3u8([
           "#EXTM3U",
           "#EXT-X-VERSION:7",
           "#EXT-X-INDEPENDENT-SEGMENTS",
           ...renditions,
-          `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${renditions.length ? ',SUBTITLES="subs"' : ""}`,
+          [
+            `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}`,
+            ...(codecs ? [`CODECS="${codecs}"`] : []),
+            ...(video?.width && video.height ? [`RESOLUTION=${video.width}x${video.height}`] : []),
+            ...(renditions.length ? ['SUBTITLES="subs"'] : []),
+          ].join(","),
           `index.m3u8?${q}`,
         ]);
       }),
