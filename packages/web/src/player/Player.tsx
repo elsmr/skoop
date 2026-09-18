@@ -17,7 +17,16 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, type CastState, type Indexing, type ItemDetail, type MediaFile, mediaUrl, type PlayLink } from "@/api";
+import {
+  api,
+  type CastState,
+  type Indexing,
+  type ItemDetail,
+  type MediaFile,
+  mediaUrl,
+  type PlayLink,
+  type WatchState,
+} from "@/api";
 import type { MediaItem } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
@@ -40,6 +49,7 @@ import { feed, native } from "@/player/hls";
 import { useCast } from "@/player/useCast";
 import { useRemote } from "@/player/useRemote";
 import { Preview } from "@/player/Preview";
+import { creditsAt, introAt, NextUp, SkipIntro } from "@/player/Skips";
 import { useSubtitles } from "@/player/useSubtitles";
 import type { Prefs } from "@/prefs";
 
@@ -61,6 +71,8 @@ type Props = {
   // Called every few seconds of playback and on pause, so the position can outlive the page.
   onProgress?: (seconds: number) => void;
   onClose: () => void;
+  // The episode after this one, when there is one on disk; offered in the credits.
+  nextUp?: { key: string; title: string; play: () => void };
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
   indexing?: Indexing;
   onIndex?: () => void;
@@ -85,6 +97,7 @@ export const Player = ({
   start: startAt = 0,
   onProgress,
   onClose,
+  nextUp: next,
   indexing,
   onIndex,
   cast: castState,
@@ -275,6 +288,17 @@ export const Player = ({
   );
 
   const show = (icon: Flash["icon"], text?: string) => setFlash({ key: Date.now(), icon, text });
+
+  const intro = introAt(file.skips, time);
+  const credits = creditsAt(file.skips, time);
+  const [ended, setEnded] = useState(false);
+  // Cancel hides the offer until the next file; `time` alone decides when it shows.
+  const [declined, setDeclined] = useState(false);
+  const offer = next && !declined && (ended || credits !== undefined);
+  const playNext = () => {
+    void api.watch.report(imdbId, file.key, { watched: true });
+    next?.play();
+  };
   const skip = (by: number) => {
     seek(time + by);
     const icon = by > 0 ? "fwd" : "back";
@@ -352,11 +376,37 @@ export const Player = ({
 
   // Every ten seconds of playback and on each pause, not every timeupdate:
   // the caller writes this to the URL, which browsers rate-limit.
+  // Into the credits is watched, whatever the daemon's own rule would say of the position.
   const tick = Math.floor(time / 10);
+  const report = (t: number) => {
+    onProgress?.(t);
+    void api.watch.report(
+      imdbId,
+      file.key,
+      creditsAt(file.skips, t) ? { watched: true } : { position: t, duration: duration || undefined },
+    );
+  };
   useEffect(() => {
-    if (casting) onProgress?.(time);
-    else if (attached.current) onProgress?.(video.current?.currentTime ?? time);
+    if (casting) report(time);
+    else if (attached.current) report(video.current?.currentTime ?? time);
   }, [tick, paused]);
+  // Closing mid-episode is the position that matters most; the last tick
+  // may be nine seconds stale.
+  const latest = useRef({ time, casting, duration });
+  latest.current = { time, casting, duration };
+  useEffect(
+    () => () => {
+      const { time: t, casting: c, duration: d } = latest.current;
+      const at = c ? t : (video.current?.currentTime ?? t);
+      if (at > 0)
+        void api.watch.report(
+          imdbId,
+          file.key,
+          creditsAt(file.skips, at) ? { watched: true } : { position: at, duration: d || undefined },
+        );
+    },
+    [],
+  );
 
   // YouTube's keys.
   const onKey = (e: React.KeyboardEvent) => {
@@ -381,6 +431,8 @@ export const Player = ({
       m: mute,
       f: fullscreen,
       c: subs.cycle,
+      s: () => intro?.end !== undefined && seek(intro.end),
+      n: () => offer && playNext(),
       Home: () => seek(0),
       End: () => seek(duration - 1),
       ",": () => v?.paused && seek(time - 1 / 24),
@@ -487,7 +539,10 @@ export const Player = ({
             onWaiting={() => setWaiting(true)}
             onSeeking={() => setWaiting(true)}
             onSeeked={() => setWaiting(false)}
-            onPlaying={() => setWaiting(false)}
+            onPlaying={() => {
+              setWaiting(false);
+              setEnded(false);
+            }}
             onCanPlay={() => setWaiting(false)}
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
@@ -505,7 +560,10 @@ export const Player = ({
                 e.currentTarget.currentTime = resumeAt.current;
             }}
             onRateChange={(e) => setRate(e.currentTarget.playbackRate)}
-            onEnded={() => setPaused(true)}
+            onEnded={() => {
+              setPaused(true);
+              setEnded(true);
+            }}
           />
         )}
 
@@ -588,6 +646,22 @@ export const Player = ({
                     ? `Playing on ${cast.device?.name ?? "TV"}`
                     : "Connecting…"}
             </p>
+          </div>
+        )}
+
+        {(intro || offer) && !unplayable && !preparing && (
+          <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
+            {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
+            {offer && next && (
+              <NextUp
+                key={String(ended)}
+                title={next.title}
+                seconds={ended ? 5 : credits?.confirmed ? 10 : undefined}
+                paused={paused && !ended}
+                onPlay={playNext}
+                onCancel={() => setDeclined(true)}
+              />
+            )}
           </div>
         )}
 
@@ -790,16 +864,22 @@ export const PlayerPage = ({
   start,
   onProgress,
   onClose,
+  onPlay,
   indexing,
   cast,
+  watch,
 }: {
   imdbId: string;
   fileKey: string;
+  // Another file of the same title, from the credits of this one.
+  onPlay: (file: MediaFile) => void;
   languages: string[];
   audioLanguages: string[];
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
+  // From ?t=; without it the daemon's saved position, once `watch` has loaded.
   start?: number;
+  watch?: WatchState;
   onProgress: (seconds: number) => void;
   onClose: () => void;
   // The daemon's indexing rows, for the preparing screen's progress.
@@ -816,9 +896,15 @@ export const PlayerPage = ({
     void api.item(imdbId).then((r) => (r.ok ? setDetail(r.data) : toast.error(r.error.message)));
     void api.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
   }, [imdbId]);
-  // A fresh file object would re-attach the source and restart playback.
+  // A fresh file object would re-attach the source and restart playback, so
+  // the hinted file stays as it is; the full list is only for what comes next.
+  const [all, setAll] = useState<MediaFile[]>([]);
   useEffect(() => {
-    if (files === undefined) void api.files(imdbId).then((r) => setFiles(r.ok ? r.data : []));
+    void api.files(imdbId).then((r) => {
+      if (!r.ok) return setFiles((fs) => fs ?? []);
+      setAll(r.data);
+      setFiles((fs) => fs ?? r.data);
+    });
   }, [imdbId]);
   const file = files?.find((f) => f.key === fileKey);
   // While the daemon indexes, ask again until the file says it is done; the
@@ -847,7 +933,17 @@ export const PlayerPage = ({
         </div>
       </main>
     );
-  if (!file) return <main className="fixed inset-0 z-50 bg-black" aria-busy />;
+  if (!file || (start === undefined && watch === undefined))
+    return <main className="fixed inset-0 z-50 bg-black" aria-busy />;
+  const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
+  // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
+  const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+  const afterEp = after && detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === after.key);
+  const next = after && {
+    key: after.key,
+    title: `${after.key}${afterEp?.title ? ` · ${afterEp.title}` : ""}`,
+    play: () => onPlay(after),
+  };
   return (
     <Player
       key={String(file.indexed)}
@@ -861,9 +957,10 @@ export const PlayerPage = ({
       audioLanguages={audioLanguages}
       prefs={prefs}
       onPrefs={onPrefs}
-      start={start}
+      start={start ?? saved}
       onProgress={onProgress}
       onClose={onClose}
+      nextUp={next}
       indexing={indexing.find((x) => x.imdbId === imdbId && x.name === file.name)}
       onIndex={onIndex}
       cast={cast}

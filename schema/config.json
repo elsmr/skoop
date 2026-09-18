@@ -641,7 +641,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Announce URLs for custom indexers that set none of their own; DHT only when empty. The web app's Settings › Trackers list takes precedence.",
+          "description": "Announce URLs for custom indexers that set none of their own; DHT only when empty. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
           "default": []
         },
         "custom": {
@@ -990,6 +990,23 @@
           },
           "required": [],
           "description": "Keyframe index the web player needs to stream anything the browser cannot play as is; one ffprobe read of each file into <title>/.skoop/.",
+          "default": {}
+        },
+        "skips": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "crowd": {
+              "type": "boolean",
+              "description": "Ask skipdb.tv and theintrodb.org for times this file has no evidence of its own.",
+              "default": true
+            }
+          },
+          "required": [],
+          "description": "Where the intro and credits are, for the web player to skip and to count an episode watched: named chapters, audio an episode shares with its neighbours (a few minutes of each decoded once), crowd-sourced times checked against the picture.",
           "default": {}
         }
       },

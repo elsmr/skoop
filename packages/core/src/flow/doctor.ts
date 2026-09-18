@@ -9,7 +9,7 @@ import { attemptAsync, fromSafe, okAsync, type RA } from "../result";
 import type { Check } from "../types";
 import { activeIndexers } from "./indexers";
 
-// The live checks `skoop doctor` prints and Settings › Health shows: every
+// The live checks `skoop doctor` prints and Settings › System shows: every
 // configured integration is exercised once. What needs a terminal or a look
 // at the daemon from outside (service state, linger) stays in the cli.
 
@@ -75,20 +75,24 @@ const hookChecks = (config: Config, daemonUp: boolean): RA<Check[]> =>
     ),
   );
 
-export type DoctorInput = { config: Config; db: Db; daemonUp: boolean };
+// `remote: false` keeps to what this host can answer on its own — the web app
+// shows that on load and calls the services only when asked.
+export type DoctorInput = { config: Config; db: Db; daemonUp: boolean; remote: boolean };
 
-export const collectChecks = ({ config, db, daemonUp }: DoctorInput): RA<Check[]> => {
+export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: DoctorInput): RA<Check[]> => {
   const a = buildAdapters(config);
   const { library, disk } = config;
   const indexers = activeIndexers(config, db).unwrapOr([]);
-  const remote = Object.entries({
-    downloaders: a.downloaders,
-    players: a.players,
-    metadata: a.metadata,
-    indexers,
-    subtitles: subtitleProviders(config),
-    enrich: a.enrichers.filter((e) => e.name !== "subtitles"),
-  }).flatMap(([group, xs]) => xs.map((x) => x.test().then((check) => ({ ...check, group }))));
+  const remote = withRemote
+    ? Object.entries({
+        downloaders: a.downloaders,
+        players: a.players,
+        metadata: a.metadata,
+        indexers,
+        subtitles: subtitleProviders(config),
+        enrich: a.enrichers.filter((e) => e.name !== "subtitles"),
+      }).flatMap(([group, xs]) => xs.map((x) => x.test().then((check) => ({ ...check, group }))))
+    : [];
   // ffprobe only matters once subtitles are wanted; without it, embedded
   // tracks go unseen and the same language may be fetched again.
   const probe = subtitleProviders(config).length ? [{ ...ffprobeCheck(), group: "subtitles" }] : [];

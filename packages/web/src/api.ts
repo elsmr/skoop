@@ -25,11 +25,16 @@ import type {
   MediaFile,
   Role,
   SearchHit,
+  Skip,
   Snapshot,
   TrackersView,
   UserView,
+  WatchMark,
+  WatchReport,
+  WatchState,
+  WatchView,
 } from "@skoop/api";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
 
 export type {
@@ -54,9 +59,12 @@ export type {
   PlayLink,
   Role,
   SearchHit,
+  Skip,
   Snapshot,
   TrackersView,
   UserView,
+  WatchState,
+  WatchView,
 };
 export type ApiError = WireError["error"];
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
@@ -133,7 +141,13 @@ export const api = {
     get: () => call<TrackersView>("/api/settings/trackers"),
     set: (trackers: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers }, "PUT")),
   },
-  health: () => call<HealthReport>("/api/health"),
+  health: (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`),
+  watch: {
+    get: () => call<WatchState>("/api/watch"),
+    report: (imdbId: string, key: string, r: WatchReport) =>
+      call<unknown>(`/api/watch/${imdbId}/${key}`, json(r, "PUT")),
+    mark: (imdbId: string, m: WatchMark) => call<unknown>(`/api/watch/${imdbId}`, json(m, "PUT")),
+  },
   users: {
     list: () => call<UserView[]>("/api/users"),
     create: (u: { name: string; role: Role; password: string }) => call<UserView>("/api/users", json(u)),
@@ -178,6 +192,17 @@ export const mediaUrl = {
   },
   subs: (imdbId: string, key: string, id: string) => `/media/${imdbId}/${key}/subs/${id}`,
   sheet: (imdbId: string, key: string, n: number) => `/media/${imdbId}/${key}/trickplay/${n}`,
+};
+
+// The signed-in user's positions and marks, refreshed by the caller when
+// playback ends. A failed fetch reads as nothing watched so nothing waits on it.
+export const useWatch = (): [WatchState | undefined, () => void] => {
+  const [state, setState] = useState<WatchState | undefined>(undefined);
+  const refresh = useCallback(() => {
+    void api.watch.get().then((r) => setState(r.ok ? r.data : { rows: [], next: {} }));
+  }, []);
+  useEffect(refresh, [refresh]);
+  return [state, refresh];
 };
 
 export type Live = {

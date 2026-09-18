@@ -1,7 +1,8 @@
-import { CheckCircle2, CircleAlert, FlaskConical, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, CircleAlert, FlaskConical, Loader2, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type Check, type IndexerSpec, type IndexerView } from "@/api";
+import { Tip } from "@/components/Shortcuts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -317,9 +318,7 @@ export const IndexersTab = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          Searches run against every enabled indexer. Ones from <code>config.toml</code> are edited there.
-        </p>
+        <p className="text-sm text-muted-foreground">Searches run against every enabled indexer.</p>
         <Button size="sm" onClick={() => setEditing({ ...BLANK, isNew: true })}>
           <Plus className="size-4" /> Add
         </Button>
@@ -342,11 +341,6 @@ export const IndexersTab = () => {
                   <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
                     {x.spec.kind === "torznab" ? "torznab" : x.spec.format}
                   </Badge>
-                  {x.source === "config" && (
-                    <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
-                      config.toml
-                    </Badge>
-                  )}
                 </span>
               }
               sub={x.check ? <CheckMark check={x.check} /> : <span className="font-mono">{x.spec.url}</span>}
@@ -361,7 +355,13 @@ export const IndexersTab = () => {
               >
                 {busy === x.name ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />}
               </Button>
-              {x.source === "web" && (
+              {x.source === "config" ? (
+                <Tip label="Set in config.toml; edit it there">
+                  <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
+                    <Lock aria-label={`${x.name} is set in config.toml`} className="size-4" />
+                  </span>
+                </Tip>
+              ) : (
                 <>
                   <Button
                     size="icon"

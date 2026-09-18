@@ -1,10 +1,10 @@
-import { ChevronDown, Download, Loader2, MoreHorizontal, Play, Star, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Download, Loader2, MoreHorizontal, Play, Star, Trash2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
-import { api, type Candidates, type ItemDetail } from "@/api";
+import { api, type Candidates, type ItemDetail, type WatchView } from "@/api";
 import { can } from "@/auth";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
@@ -104,9 +104,12 @@ type Props = {
   // Built-in playback for episodes whose file the daemon has listed.
   onPlay?: (key: string) => void;
   playable?: Set<string>;
+  // This user's rows for the title; absent means nothing watched.
+  marks?: WatchView[];
+  onMark?: (key: string, watched: boolean) => void;
 };
 
-const Still = ({ e, dim }: { e: Ep; dim: boolean }) => (
+const Still = ({ e, dim, mark }: { e: Ep; dim: boolean; mark?: WatchView }) => (
   <span
     aria-hidden
     className={cn(
@@ -116,6 +119,16 @@ const Still = ({ e, dim }: { e: Ep; dim: boolean }) => (
   >
     E{String(e.episode).padStart(2, "0")}
     {e.still && <img src={e.still} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+    {mark?.watched && (
+      <span className="absolute top-1 right-1 grid size-4 place-items-center rounded-full bg-black/60 glass">
+        <Check className="size-3 text-white" strokeWidth={3} />
+      </span>
+    )}
+    {mark && !mark.watched && mark.duration && (
+      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-white/30">
+        <span className="block h-full bg-primary" style={{ width: `${(100 * mark.position) / mark.duration}%` }} />
+      </span>
+    )}
   </span>
 );
 
@@ -130,9 +143,11 @@ const Row = ({
   onChanged,
   onPlay,
   playable,
-}: { imdbId: string; season: number; e: Ep; busy?: string } & Pick<
+  mark,
+  onMark,
+}: { imdbId: string; season: number; e: Ep; busy?: string; mark?: WatchView } & Pick<
   Props,
-  "onAdd" | "onChanged" | "onPlay" | "playable"
+  "onAdd" | "onChanged" | "onPlay" | "playable" | "onMark"
 >) => {
   const [cands, setCands] = useState<Candidates | "loading" | undefined>(undefined);
   const key = `${e.key}`;
@@ -158,7 +173,15 @@ const Row = ({
   const isAired = aired(e);
   const canPlay = onPlay !== undefined && playable?.has(e.key);
   const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : "TBA"].filter(Boolean);
-  const state = e.owned ? "in library" : e.active ? "downloading" : isAired ? "missing" : "not aired yet";
+  const state = mark?.watched
+    ? "watched"
+    : e.owned
+      ? "in library"
+      : e.active
+        ? "downloading"
+        : isAired
+          ? "missing"
+          : "not aired yet";
   return (
     <li className={cn("group/ep py-2", !e.owned && "text-muted-foreground")}>
       <div className="flex items-center gap-3">
@@ -169,7 +192,7 @@ const Row = ({
             onClick={() => onPlay(e.key)}
             className="relative shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            <Still e={e} dim={false} />
+            <Still e={e} dim={false} mark={mark} />
             <span
               aria-hidden
               className="absolute inset-0 grid place-items-center rounded-md bg-black/55 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
@@ -178,7 +201,7 @@ const Row = ({
             </span>
           </button>
         ) : (
-          <Still e={e} dim={!e.owned} />
+          <Still e={e} dim={!e.owned} mark={mark} />
         )}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2 text-sm">
@@ -232,6 +255,11 @@ const Row = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {e.owned && onMark && (
+                <DropdownMenuItem onClick={() => onMark(e.key, !mark?.watched)}>
+                  {mark?.watched ? "Mark unwatched" : "Mark watched"}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => void choose()}>
                 {e.owned ? "Replace with another release…" : "Choose the release yourself…"}
               </DropdownMenuItem>
@@ -275,7 +303,7 @@ const Row = ({
 
 // One section per season, open by default: a Download for what is missing
 // in the heading, the episodes underneath.
-export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playable }: Props) => {
+export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playable, marks, onMark }: Props) => {
   const [closed, setClosed] = useState<Set<number>>(new Set());
   const toggle = (n: number) =>
     setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
@@ -342,6 +370,8 @@ export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playa
                       onChanged={onChanged}
                       onPlay={onPlay}
                       playable={playable}
+                      mark={marks?.find((r) => r.key === e.key)}
+                      onMark={onMark}
                     />
                   ))}
                 </m.ul>

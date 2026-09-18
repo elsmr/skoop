@@ -13,6 +13,7 @@ import {
   mediaUrl,
   type PlayLink,
   type Snapshot,
+  type WatchState,
 } from "@/api";
 import { can } from "@/auth";
 import { Ratings } from "@/components/Marks";
@@ -64,6 +65,8 @@ type Props = {
   snap?: Snapshot;
   player?: string;
   customPlayer?: string;
+  watch?: WatchState;
+  onWatch: () => void;
   onPlay: (file: MediaFile) => void;
   onClose: () => void;
 };
@@ -318,7 +321,7 @@ const PlayItem = ({ o }: { o: PlayOption }) =>
 
 const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
 
-export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, onClose }: Props) => {
+export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, watch, onWatch, onPlay, onClose }: Props) => {
   const [, navigate] = useLocation();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [cands, setCands] = useState<{ season?: number; data?: Candidates } | undefined>(undefined);
@@ -377,15 +380,25 @@ export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, on
     detail?.seasons
       .flatMap((s) => s.episodes)
       .filter((e) => !e.owned && !e.active && e.aired !== undefined && e.aired <= today()).length ?? 0;
-  // The movie, or the newest episode on disk: keys sort as S01E02 strings.
-  const target = (files ?? []).toSorted((a, b) => b.key.localeCompare(a.key))[0];
+  // Where this user left off; else the movie, or the newest episode on disk
+  // (keys sort as S01E02 strings).
+  const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
+  const target =
+    files?.find((f) => f.key === watch?.next[imdbId]) ??
+    (files ?? []).toSorted((a, b) => b.key.localeCompare(a.key))[0];
+  const partway = marks.some((r) => r.key === target?.key && !r.watched && r.position > 0);
   const play = playOptions({
     player,
     customPlayer,
     links: links ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
     open: () => target && onPlay(target),
-  });
+  }).map((o) => (o.id === "builtin" && partway ? { ...o, label: "Resume" } : o));
+  const mark = async (key: string, watched: boolean) => {
+    const r = await api.watch.report(imdbId, key, { watched });
+    if (!r.ok) toast.error(r.error.message);
+    onWatch();
+  };
   const first = play[0];
   const notOut =
     kind === "movie" &&
@@ -690,6 +703,8 @@ export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, onPlay, on
                 busy={busy}
                 onAdd={(r, key) => void add(r, key)}
                 onChanged={load}
+                marks={marks}
+                onMark={(key, watched) => void mark(key, watched)}
                 onPlay={
                   (player ?? "builtin") === "builtin"
                     ? (key) => {

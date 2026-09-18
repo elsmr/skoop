@@ -11,7 +11,10 @@ import { ownerToken } from "./fixtures/login";
 // A real pipeline over an empty in-memory db and empty library roots, no
 // clients configured: enough to exercise routing, validation and joins.
 const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
-const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") } }));
+// Only the essential enricher: these tests watch the keyframe index land.
+const config = unwrap(
+  parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") }, enrich: { skips: { enabled: false } } }),
+);
 const db = unwrap(openDb(":memory:"));
 const { pipeline: pl } = boot(config, db);
 const webDir = join(root, "web");
@@ -278,7 +281,9 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(master).toContain(
       '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="en",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI="subs/s0/index.m3u8?s=a&sub=s0"',
     );
-    expect(master).toMatch(/#EXT-X-STREAM-INF:BANDWIDTH=\d+,SUBTITLES="subs"\nindex\.m3u8\?s=a&sub=s0\n$/);
+    expect(master).toMatch(
+      /#EXT-X-STREAM-INF:BANDWIDTH=\d+,CODECS="avc1\.64000A,ac-3",RESOLUTION=32x18,SUBTITLES="subs"\nindex\.m3u8\?s=a&sub=s0\n$/,
+    );
     const subs = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/index.m3u8?s=a"))).text();
     expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual(["0.vtt?s=a", "1.vtt?s=a", "2.vtt?s=a"]);
     const vtt1 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/1.vtt?s=a"))).text();
@@ -352,26 +357,28 @@ test("candidates with no indexers says so; a web-managed one takes part at once"
   expect((await fetch(url("/api/indexers/local"), { method: "DELETE" })).status).toBe(404);
 });
 
-test("trackers: the saved list wins over config, an empty PUT falls back", async () => {
+test("trackers: with none in config the web list is in force; an empty PUT clears it", async () => {
   const initial: { source: string } = await (await fetch(url("/api/settings/trackers"))).json();
-  expect(initial.source).toBe("config");
+  expect(initial.source).toBe("web");
   expect((await fetch(url("/api/settings/trackers"), json("PUT", { trackers: ["ftp://nope"] }))).status).toBe(400);
   const set = await (
     await fetch(url("/api/settings/trackers"), json("PUT", { trackers: ["udp://t.example:6969/announce"] }))
   ).json();
-  expect(set).toEqual({ trackers: ["udp://t.example:6969/announce"], source: "web", config: [] });
-  const reset: { source: string } = await (
+  expect(set).toEqual({ trackers: ["udp://t.example:6969/announce"], source: "web" });
+  const reset: { trackers: string[] } = await (
     await fetch(url("/api/settings/trackers"), json("PUT", { trackers: [] }))
   ).json();
-  expect(reset.source).toBe("config");
+  expect(reset.trackers).toEqual([]);
 });
 
-test("health lists checks and the instance", async () => {
-  const h: { instance: { pid: number; version: string }; checks: { name: string; group?: string }[] } = await (
-    await fetch(url("/api/health"))
-  ).json();
+test("health lists the instance and local checks; ?remote adds the services", async () => {
+  type Report = { instance: { pid: number; version: string }; checks: { name: string; group?: string }[] };
+  const h: Report = await (await fetch(url("/api/health"))).json();
   expect(h.instance.pid).toBe(process.pid);
   expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
+  expect(h.checks.filter((c) => c.group === "metadata")).toEqual([]);
+  const r: Report = await (await fetch(url("/api/health?remote"))).json();
+  expect(r.checks.filter((c) => c.group === "metadata").length).toBeGreaterThan(0);
 });
 
 test("users: create, change role, keep the last owner, delete", async () => {

@@ -245,6 +245,25 @@ export const Keyframes = v.object({
 });
 export type Keyframes = v.InferOutput<typeof Keyframes>;
 
+// A stretch the viewer may want to jump over. `end` is open for credits that
+// run to the end of the file. `confirmed` is true when it was measured on
+// this file (its chapters, or audio it shares with a sibling episode); a
+// crowd-sourced time is only confirmed once a cut is found near it.
+export const Skip = v.object({
+  kind: v.picklist(["intro", "credits"]),
+  start: v.number(),
+  end: v.optional(v.number()),
+  source: v.picklist(["chapter", "fingerprint", "crowd"]),
+  confirmed: v.boolean(),
+});
+export type Skip = v.InferOutput<typeof Skip>;
+export const Skips = v.object({
+  skips: v.array(Skip),
+  size: v.number(),
+  mtimeMs: v.number(),
+});
+export type Skips = v.InferOutput<typeof Skips>;
+
 // What a video file contains; `undefined` when no prober (ffprobe) is
 // available, so only sidecars can be judged.
 export type Probe = {

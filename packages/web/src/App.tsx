@@ -14,7 +14,7 @@ import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
-import { type SearchHit, useLive } from "@/api";
+import { type SearchHit, useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
 import { ActivitySheet } from "@/components/Activity";
 import { FiltersMenu } from "@/components/Filters";
@@ -129,6 +129,12 @@ export const App = () => {
   const [, titleRoute] = useRoute("/title/:imdbId");
   const [, playRoute] = useRoute("/title/:imdbId/play/:key");
   const [onSettings, settingsRoute] = useRoute("/settings/:tab?");
+  const [watch, refreshWatch] = useWatch();
+  // The player reports as it goes; the title page underneath catches up when it closes.
+  const playing = playRoute !== null;
+  useEffect(() => {
+    if (!playing) refreshWatch();
+  }, [playing, refreshWatch]);
   const onLibrary = tabOf(path) !== undefined;
   // Overlays keep the library they were opened from underneath, and closing
   // them goes back to it; a fresh load of an overlay URL sits over the default.
@@ -494,6 +500,8 @@ export const App = () => {
               snap={live.snapshot}
               player={prefs.player}
               customPlayer={prefs.customPlayer}
+              watch={watch}
+              onWatch={refreshWatch}
               onPlay={(file) => navigate(playPath(titleId, file.key), { state: file })}
               onClose={() => navigate(libUrl)}
             />
@@ -525,10 +533,12 @@ export const App = () => {
             start={Number(new URLSearchParams(search).get("t")) || undefined}
             indexing={live.snapshot?.indexing ?? []}
             cast={live.cast}
+            watch={watch}
             onProgress={(t) =>
               navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
             }
             onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
+            onPlay={(file) => navigate(playPath(playRoute.imdbId, file.key), { replace: true, state: file })}
           />
         </Suspense>
       )}

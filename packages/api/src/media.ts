@@ -21,7 +21,9 @@ import {
   TEXT_CODECS,
   traverse,
   readKeyframes,
+  readSkips,
   readTrickplay,
+  type Skip,
   type TrickplayInfo,
   trickplayPaths,
 } from "@skoop/core";
@@ -85,7 +87,13 @@ export const media = (
   const ffmpeg = Bun.which("ffmpeg") ?? undefined;
   const running = new Set<Bun.Subprocess>();
 
-  type Located = CoreFile & { size: number; info?: MediaInfo; trickplay?: TrickplayInfo; indexed: boolean };
+  type Located = CoreFile & {
+    size: number;
+    info?: MediaInfo;
+    trickplay?: TrickplayInfo;
+    skips?: Skip[];
+    indexed: boolean;
+  };
 
   // Written by the enrichers; absent until then.
   const keyframesOf = (path: string): RA<Keyframes> =>
@@ -97,9 +105,18 @@ export const media = (
     attemptAsync(SCOPE, stat(f.path)).andThen((s) => {
       const base = { ...f, size: s.size, indexed: false };
       return withInfo
-        ? ResultAsync.combine([probes.info(f.path, s), readTrickplay(f.path), readKeyframes(f.path)]).map(
-            ([info, trickplay, kf]) => ({ ...base, info, trickplay, indexed: kf !== undefined }),
-          )
+        ? ResultAsync.combine([
+            probes.info(f.path, s),
+            readTrickplay(f.path),
+            readKeyframes(f.path),
+            readSkips(f.path),
+          ]).map(([info, trickplay, kf, sk]) => ({
+            ...base,
+            info,
+            trickplay,
+            skips: sk?.skips,
+            indexed: kf !== undefined,
+          }))
         : okAsync(base);
     });
 
@@ -142,6 +159,7 @@ export const media = (
       audio: streams.filter((s) => s.type === "audio"),
       subtitles: [...sidecars, ...embedded],
       trickplay: f.trickplay && { interval: f.trickplay.interval, cols: f.trickplay.cols, rows: f.trickplay.rows },
+      skips: f.skips ?? [],
     };
   };
 

@@ -27,7 +27,7 @@ export const collectChecks = (ctx: Ctx): RA<Check[]> =>
   health(ctx)
     .andThen((h) => lingerHint().map((linger) => ({ h, linger })))
     .andThen(({ h, linger }) =>
-      coreChecks({ config: ctx.config, db: ctx.db, daemonUp: h !== undefined }).map((checks) => {
+      coreChecks({ config: ctx.config, db: ctx.db, daemonUp: h !== undefined, remote: true }).map((checks) => {
         const at = checks.findIndex((check) => check.name === "hooks");
         const row = daemonRow(ctx, h, linger);
         return at === -1 ? [...checks, row] : [...checks.slice(0, at), row, ...checks.slice(at)];

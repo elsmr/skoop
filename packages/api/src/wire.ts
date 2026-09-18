@@ -25,6 +25,7 @@ export type {
   Deleted,
   MediaFile,
   SubtitleTrack,
+  Skip,
   Stream,
   MediaSummary,
   EpisodeStats,
@@ -45,6 +46,10 @@ export type {
   HealthReport,
   TrackersView,
   UserView,
+  WatchView,
+  WatchState,
+  WatchReport,
+  WatchMark,
 } from "./types";
 export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;

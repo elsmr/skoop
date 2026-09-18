@@ -13,6 +13,7 @@ import type {
   Outcome,
   Role,
   Scored,
+  Skip,
   Stream,
   Torrent,
   VideoResolution,
@@ -31,6 +32,7 @@ export type {
   Outcome,
   Role,
   Scored,
+  Skip,
   Stream,
   Torrent,
   VideoResolution as Resolution,
@@ -114,6 +116,8 @@ export type MediaFile = {
   audio: Stream[];
   subtitles: SubtitleTrack[];
   trickplay?: { interval: number; cols: number; rows: number };
+  // Intro and credits as the skips enricher found them; empty until it has run.
+  skips: Skip[];
 };
 export type Deleted = { folder?: string; abandoned: number };
 
@@ -136,8 +140,8 @@ export type Instance = {
 };
 export type HealthReport = { instance: Instance; checks: Check[]; at: string };
 
-// The announce list in force and where it comes from; \`config\` is [indexers].trackers.
-export type TrackersView = { trackers: string[]; source: "config" | "web"; config: string[] };
+// The announce list in force; from `config` ([indexers].trackers) it is read-only.
+export type TrackersView = { trackers: string[]; source: "config" | "web" };
 
 export type UserView = { id: number; name: string; role: Role; createdAt: string };
 

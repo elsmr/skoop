@@ -1,7 +1,8 @@
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type TrackersView } from "@/api";
+import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { Empty } from "./Settings";
 
@@ -29,25 +30,25 @@ export const TrackersTab = () => {
     if (!r.ok) return toast.error(r.error.message);
     setView(r.data);
     setText(r.data.trackers.join("\n"));
-    toast.success(r.data.source === "web" ? "Trackers saved" : "Using the list from config.toml");
+    toast.success("Trackers saved");
   };
   if (!view) return <div className="shimmer h-40 rounded-lg" />;
+  const locked = view.source === "config";
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Added to every magnet built from a bare info hash by an indexer that lists no trackers of its own. One per line.
-        Empty the list to fall back to <code>[indexers].trackers</code> in config.toml
-        {view.config.length ? ` (${view.config.length} there now)` : " (none there now)"}; with neither, peers come from
-        DHT alone.
+        Added to every magnet built from a bare info hash by an indexer that lists no trackers of its own. One per line;
+        with none, peers come from DHT alone.
       </p>
       <textarea
         aria-label="Tracker announce URLs"
         value={text}
+        readOnly={locked}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
         rows={Math.max(8, list.length + 2)}
         placeholder={"udp://tracker.example:1337/announce\nudp://tracker2.example:80/announce"}
-        className="w-full resize-y rounded-md border bg-input/30 px-3 py-2 font-mono text-xs leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full resize-y rounded-md border bg-input/30 px-3 py-2 font-mono text-xs leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-3">
         <div className="text-xs text-muted-foreground">
@@ -56,14 +57,22 @@ export const TrackersTab = () => {
               {bad.length} not an announce URL: {bad[0]}
             </span>
           ) : (
-            `${list.length} trackers · in force from ${view.source === "web" ? "here" : "config.toml"}`
+            `${list.length} trackers`
           )}
         </div>
-        <Button size="sm" disabled={!dirty || bad.length > 0 || busy} onClick={() => void save()}>
-          {busy && <Loader2 className="size-4 animate-spin" />} Save
-        </Button>
+        {locked ? (
+          <Tip label="Set in config.toml; edit it there">
+            <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
+              <Lock aria-label="Trackers are set in config.toml" className="size-4" />
+            </span>
+          </Tip>
+        ) : (
+          <Button size="sm" disabled={!dirty || bad.length > 0 || busy} onClick={() => void save()}>
+            {busy && <Loader2 className="size-4 animate-spin" />} Save
+          </Button>
+        )}
       </div>
-      {list.length === 0 && view.config.length === 0 && (
+      {list.length === 0 && !locked && (
         <Empty>
           A current list is kept at{" "}
           <a

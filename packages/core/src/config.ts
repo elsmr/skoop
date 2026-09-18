@@ -202,7 +202,7 @@ export const ConfigSchema = v.object({
         trackers: v.optional(
           doc(
             v.array(v.string()),
-            "Announce URLs for custom indexers that set none of their own; DHT only when empty. The web app's Settings › Trackers list takes precedence.",
+            "Announce URLs for custom indexers that set none of their own; DHT only when empty. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
           ),
           [],
         ),
@@ -273,6 +273,19 @@ export const ConfigSchema = v.object({
         doc(
           v.object({ enabled: v.optional(v.boolean(), true) }),
           "Keyframe index the web player needs to stream anything the browser cannot play as is; one ffprobe read of each file into <title>/.skoop/.",
+        ),
+        {},
+      ),
+      skips: v.optional(
+        doc(
+          v.object({
+            enabled: v.optional(v.boolean(), true),
+            crowd: v.optional(
+              doc(v.boolean(), "Ask skipdb.tv and theintrodb.org for times this file has no evidence of its own."),
+              true,
+            ),
+          }),
+          "Where the intro and credits are, for the web player to skip and to count an episode watched: named chapters, audio an episode shares with its neighbours (a few minutes of each decoded once), crowd-sourced times checked against the picture.",
         ),
         {},
       ),

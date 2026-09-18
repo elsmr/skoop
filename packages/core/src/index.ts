@@ -6,6 +6,7 @@ export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/
 export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
+export { readSkips, skipsPath } from "./plan/skips";
 export { subtitleProviders } from "./adapters/subtitles";
 export {
   CustomIndexerSchema,
@@ -98,6 +99,8 @@ export {
   Kind,
   MediaInfo,
   MediaItem,
+  Skip,
+  Skips,
   Stream,
   isHookEvent,
   isImdbId,

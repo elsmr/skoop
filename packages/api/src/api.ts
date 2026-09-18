@@ -100,7 +100,7 @@ export type ApiDeps = {
   // Fires after a hook advanced a job; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
-  // Shown in Settings › Health; the binary's package version.
+  // Shown in Settings › System; the binary's package version.
   version?: string;
 };
 
@@ -560,8 +560,8 @@ export const api = ({
           ),
     );
 
-  const healthReport = (): RA<T.HealthReport> =>
-    collectChecks({ config, db, daemonUp: true }).map((all) => ({
+  const healthReport = (remote: boolean): RA<T.HealthReport> =>
+    collectChecks({ config, db, daemonUp: true, remote }).map((all) => ({
       instance: {
         version,
         pid: process.pid,
@@ -577,8 +577,7 @@ export const api = ({
   const trackersView = (): RA<T.TrackersView> =>
     lift(defaultTrackers(config, db)).map((trackers) => ({
       trackers,
-      source: trackers === config.indexers.trackers ? "config" : "web",
-      config: config.indexers.trackers,
+      source: config.indexers.trackers.length ? "config" : "web",
     }));
 
   const user = (id: number): RA<User> =>
@@ -1137,20 +1136,25 @@ export const api = ({
         ),
       ),
     },
-    // `source` says where the list in force comes from; PUT [] falls back to config.
+    // `source` says where the list in force comes from; a list in config.toml is read-only here.
     "/api/settings/trackers": {
       GET: auth_.guard("settings:read", () => respond(trackersView())),
       PUT: auth_.guard("settings:write", (req: Request) =>
         respond(
           body(req, TrackersBody)
             .andThen((p) =>
-              lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY)),
+              config.indexers.trackers.length
+                ? errAsync(bad("trackers come from config.toml; edit them there"))
+                : lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY)),
             )
             .andThen(trackersView),
         ),
       ),
     },
-    "/api/health": { GET: auth_.guard("settings:read", () => respond(healthReport())) },
+    // Local checks only unless ?remote: those call every configured service.
+    "/api/health": {
+      GET: auth_.guard("settings:read", (req: Request) => respond(healthReport(urlOf(req).searchParams.has("remote")))),
+    },
     "/api/users": {
       GET: auth_.guard("users:read", () => respond(lift(listUsers(db)).map((all) => all.map(userView)))),
       POST: auth_.guard("users:write", (req: Request) =>

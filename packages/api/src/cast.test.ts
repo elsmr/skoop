@@ -20,6 +20,7 @@ const file: MediaFile = {
   video: stream(0, "hevc", "video"),
   audio: [stream(1, "eac3", "audio"), stream(2, "aac", "audio")],
   subtitles: [],
+  skips: [],
 };
 const path = "/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&aac=&access_token=tok";
 

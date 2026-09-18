@@ -1,10 +1,10 @@
 import {
-  Activity,
   ArrowLeft,
   Captions,
   type LucideIcon,
   Radio,
   Search,
+  Server,
   SlidersHorizontal,
   Users as UsersIcon,
 } from "lucide-react";
@@ -15,14 +15,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Prefs } from "@/prefs";
 import { GeneralTab, SubtitlesTab } from "./Browser";
-import { HealthTab } from "./Health";
 import { IndexersTab } from "./Indexers";
+import { SystemTab } from "./System";
 import { TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
 
 // /settings/<tab>. The first two are this browser's; the rest change the
 // daemon and show only to a session that may (the owner).
-export const SETTINGS_TABS = ["general", "subtitles", "indexers", "trackers", "health", "users"] as const;
+export const SETTINGS_TABS = ["general", "subtitles", "indexers", "trackers", "system", "users"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
 export const settingsPath = (tab: SettingsTab = "general") => (tab === "general" ? "/settings" : `/settings/${tab}`);
@@ -41,7 +41,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: "indexers", label: "Indexers", Icon: Search, scope: "settings:read", hint: "Where releases are searched" },
       { id: "trackers", label: "Trackers", Icon: Radio, scope: "settings:read", hint: "Announce URLs for magnets" },
-      { id: "health", label: "Health", Icon: Activity, scope: "settings:read", hint: "Checks and instance info" },
+      { id: "system", label: "System", Icon: Server, scope: "settings:read", hint: "This instance and its checks" },
       { id: "users", label: "Users", Icon: UsersIcon, scope: "users:read", hint: "Who can log in, and as what" },
     ],
   },
@@ -116,7 +116,7 @@ export const Settings = ({ tab, onClose, prefs, onChange, players }: Props) => {
             {tab === "subtitles" && <SubtitlesTab prefs={prefs} onChange={onChange} />}
             {tab === "indexers" && <IndexersTab />}
             {tab === "trackers" && <TrackersTab />}
-            {tab === "health" && <HealthTab />}
+            {tab === "system" && <SystemTab />}
             {tab === "users" && <UsersTab />}
           </section>
         </div>

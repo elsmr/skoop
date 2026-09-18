@@ -16,19 +16,21 @@ const Mark = ({ ok }: { ok: Check["ok"] }) =>
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export const HealthTab = () => {
-  const [report, setReport] = useState<HealthReport>();
+// Loads with what the daemon knows on its own; every configured service is
+// called only when asked, since that can take a while and hits third parties.
+export const SystemTab = () => {
+  const [report, setReport] = useState<{ data: HealthReport; remote: boolean }>();
   const [busy, setBusy] = useState(false);
-  const run = async () => {
+  const run = async (remote: boolean) => {
     setBusy(true);
-    const r = await api.health();
+    const r = await api.health(remote);
     setBusy(false);
-    if (r.ok) setReport(r.data);
+    if (r.ok) setReport({ data: r.data, remote });
     else toast.error(r.error.message);
   };
-  useEffect(() => void run(), []);
+  useEffect(() => void run(false), []);
   if (!report) return <div className="shimmer h-48 rounded-lg" />;
-  const { instance, checks } = report;
+  const { instance, checks, at } = report.data;
   const groups = [...Map.groupBy(checks, (c) => c.group ?? "other")];
   const failed = checks.filter((c) => c.ok === false).length;
   const warned = checks.filter((c) => c.ok === "warn").length;
@@ -53,11 +55,17 @@ export const HealthTab = () => {
       </dl>
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground" role="status">
-          {failed ? <span className="text-destructive">{failed} failed</span> : "All checks pass"}
-          {warned ? `, ${warned} warned` : ""} · ran {ago(report.at)}
+          {failed ? (
+            <span className="text-destructive">{failed} failed</span>
+          ) : report.remote ? (
+            "All checks pass"
+          ) : (
+            "Local checks pass"
+          )}
+          {warned ? `, ${warned} warned` : ""} · ran {ago(at)}
         </div>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Run again
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(true)}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Check services
         </Button>
       </div>
       {groups.map(([group, xs]) => (

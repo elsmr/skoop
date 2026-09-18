@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
+import { parseConfig } from "../config";
+import { defaultTrackers } from "../flow/indexers";
+import { unwrap } from "../test";
 import { openDb } from "./index";
 import {
   deleteIndexer,
@@ -10,6 +13,7 @@ import {
   putSetting,
   setIndexerEnabled,
   Trackers,
+  TRACKERS_KEY,
 } from "./settings";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();
@@ -41,4 +45,15 @@ test("settings: a value that fails its schema reads as unset", () => {
   expect(getSetting(db, "trackers", v.array(v.string()))._unsafeUnwrap()).toEqual(["not a url"]);
   deleteSetting(db, "trackers")._unsafeUnwrap();
   expect(getSetting(db, "trackers", v.unknown())._unsafeUnwrap()).toBeUndefined();
+});
+
+test("trackers: a list in config.toml locks out the saved one", () => {
+  const db = fresh();
+  const cfg = (trackers: string[]) =>
+    unwrap(parseConfig({ library: { movies: "/m", shows: "/s" }, indexers: { trackers } }));
+  putSetting(db, TRACKERS_KEY, ["udp://web.example/announce"])._unsafeUnwrap();
+  expect(defaultTrackers(cfg([]), db)._unsafeUnwrap()).toEqual(["udp://web.example/announce"]);
+  expect(defaultTrackers(cfg(["udp://cfg.example/announce"]), db)._unsafeUnwrap()).toEqual([
+    "udp://cfg.example/announce",
+  ]);
 });

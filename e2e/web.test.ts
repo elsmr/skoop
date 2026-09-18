@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { daemon, fakes, home, MOVIE, seeder, skoop, TWINS, until } from "./harness";
 
@@ -87,18 +89,17 @@ test("search → title → Download adds a job; the card shows it downloading", 
   await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
 });
 
-test("settings: the owner adds an indexer that searches at once, reads health, adds a user", async () => {
+test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
-  await visible(page.getByText("fake", { exact: true }));
-  await visible(page.getByText("config.toml", { exact: true }));
+  await visible(page.getByLabel("fake is set in config.toml"));
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByLabel("Name").fill("second");
   await page.getByLabel("Kind").selectOption("torznab");
   await page.getByLabel("URL", { exact: true }).fill("http://torznab.fake/torznab");
   await page.getByLabel("API key").fill("x");
   await page.getByRole("button", { name: "Test" }).click();
-  await visible(page.getByText(/results for "test"/));
+  await visible(page.getByText("caps ok"));
   await page.getByRole("button", { name: "Save" }).click();
   await visible(page.getByRole("switch", { name: "second enabled" }));
   // No restart: the next search already asks both.
@@ -110,14 +111,17 @@ test("settings: the owner adds an indexer that searches at once, reads health, a
     return c.outcomes.length === 1 ? true : undefined;
   }, 10_000);
 
-  await page.getByRole("link", { name: "Health" }).click();
-  await visible(page.getByRole("status").filter({ hasText: /checks pass|failed/ }));
+  await page.getByRole("link", { name: "System" }).click();
+  await visible(page.getByRole("status").filter({ hasText: /Local checks pass|failed/ }));
+  // Indexers are only asked for on demand.
+  expect(await page.getByText("fake", { exact: true }).count()).toBe(0);
+  await page.getByRole("button", { name: "Check services" }).click();
   await visible(page.getByText("fake", { exact: true }));
 
   await page.getByRole("link", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByLabel("Name").fill("kid");
-  await page.getByLabel("Password").fill("long enough");
+  await page.getByRole("textbox", { name: "Password" }).fill("long enough");
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await visible(page.getByRole("combobox", { name: "Role of kid" }));
   expect(cspViolations).toEqual([]);
@@ -132,4 +136,59 @@ test("player mounts and streams the file; nothing trips the page's CSP", async (
     timeout: 15_000,
   });
   expect(cspViolations).toEqual([]);
+});
+
+test("watch: the player reports its position; a saved position turns Play into Resume", async () => {
+  const reported = page.waitForRequest(
+    (r) => r.url().endsWith(`/api/watch/${MOVIE.imdb_id}/movie`) && r.method() === "PUT",
+    { timeout: 15_000 },
+  );
+  await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  // Every play/pause reports; headless autoplay may be refused, so toggle by hand.
+  await page.locator("video").click();
+  expect((await reported).postDataJSON()).toMatchObject({ position: expect.any(Number) });
+
+  // The clip is two seconds, under what the daemon counts as a watch; a
+  // position the daemon keeps is put directly, as a longer film's would be.
+  const put = await page.request.put(`${d.url}/api/watch/${MOVIE.imdb_id}/movie`, {
+    data: { position: 300, duration: 600 },
+    headers: { "sec-fetch-site": "same-origin" },
+  });
+  expect(put.ok()).toBe(true);
+  await page.goto(`${d.url}/title/${MOVIE.imdb_id}`);
+  await visible(page.getByRole("button", { name: /^Resume/ }));
+
+  await page.request.put(`${d.url}/api/watch/${MOVIE.imdb_id}/movie`, {
+    data: { watched: false },
+    headers: { "sec-fetch-site": "same-origin" },
+  });
+  await page.reload();
+  await visible(page.getByRole("button", { name: /^Play$/ }));
+});
+
+test("skips: an intro the daemon found gets a Skip intro button that jumps past it", async () => {
+  // The clip is two seconds and has no siblings, so the enricher has nothing
+  // to find; the sidecar it would write is put there by hand.
+  const dir = join(h.movies, `${MOVIE.name} (${MOVIE.year}) [imdbid-${MOVIE.imdb_id}]`);
+  const video = join(dir, `${MOVIE.name} (${MOVIE.year}).mkv`);
+  const s = await stat(video);
+  await mkdir(join(dir, ".skoop"), { recursive: true });
+  await writeFile(
+    join(dir, ".skoop", `${MOVIE.name} (${MOVIE.year}).skips.json`),
+    JSON.stringify({
+      skips: [{ kind: "intro", start: 0, end: 60, source: "fingerprint", confirmed: true }],
+      size: s.size,
+      mtimeMs: s.mtimeMs,
+    }),
+  );
+  const files = await d.api<{ skips: unknown[] }[]>(`/api/items/${MOVIE.imdb_id}/files`);
+  expect(files[0]?.skips).toEqual([{ kind: "intro", start: 0, end: 60, source: "fingerprint", confirmed: true }]);
+
+  await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("button", { name: "Skip intro" }).click();
+  await page.waitForFunction(() => (document.querySelector("video")?.currentTime ?? 0) >= 1.5, undefined, {
+    timeout: 10_000,
+  });
 });
