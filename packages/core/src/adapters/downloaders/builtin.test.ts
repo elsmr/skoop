@@ -2,76 +2,81 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RqbitSession } from "rqbit-napi";
 import type { HookEvent } from "../../types";
 import { torrentFor, unwrap } from "../../test";
 import { engine, keyOf } from "./builtin";
 
-const port = () => 40_000 + Math.floor(Math.random() * 20_000);
-const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
-const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
-const data = new Uint8Array(1_500_000);
-crypto.getRandomValues(data.subarray(0, 65_536));
-for (let i = 65_536; i < data.length; i += 65_536) data.set(data.subarray(0, Math.min(65_536, data.length - i)), i);
-await writeFile(join(seedDir, "blob.bin"), data);
-const { bytes, infoHash } = torrentFor("blob.bin", data);
+// The prebuilt binding wants a newer glibc than some hosts have; the engine is then unavailable, not broken.
+const rqbit = await import("rqbit-napi").then((m) => m.RqbitSession).catch(() => undefined);
 
-const seedPort = port();
-const seeder = await RqbitSession.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: seedPort });
-await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
-const server = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(bytes)) });
-// No tracker in the test: hand the seeder over as a magnet peer hint.
-const release = {
-  indexer: "test",
-  title: "blob",
-  magnet: `magnet:?xt=urn:btih:${infoHash}&x.pe=127.0.0.1:${seedPort}`,
-  url: `http://127.0.0.1:${server.port}/blob.torrent`,
-};
-const eng = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, join(leechDir, "dht.json")));
+if (!rqbit) test.skip("rqbit-napi binding does not load on this host", () => {});
+else {
+  const port = () => 40_000 + Math.floor(Math.random() * 20_000);
+  const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+  const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
+  const data = new Uint8Array(1_500_000);
+  crypto.getRandomValues(data.subarray(0, 65_536));
+  for (let i = 65_536; i < data.length; i += 65_536) data.set(data.subarray(0, Math.min(65_536, data.length - i)), i);
+  await writeFile(join(seedDir, "blob.bin"), data);
+  const { bytes, infoHash } = torrentFor("blob.bin", data);
 
-afterAll(async () => {
-  await Promise.all([eng.stop(), seeder.stop()]);
-  server.stop(true);
-});
-
-test("keyOf: infoHash, magnet, neither", () => {
-  expect(keyOf({ indexer: "x", title: "t", infoHash: "ABC" })).toBe("abc");
-  expect(
-    keyOf({ indexer: "x", title: "t", magnet: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" }),
-  ).toBe("0123456789abcdef0123456789abcdef01234567");
-  expect(keyOf({ indexer: "x", title: "t", url: "http://x" })).toBeUndefined();
-});
-
-test("downloads from a peer, reports files and ratio, fires downloaded then seeded", async () => {
-  const events: [string, HookEvent][] = [];
-  const unwatch = eng.watch((k, e) => events.push([k, e]), 200);
-  const key = unwrap(await eng.add(release, { seedRatio: 0 }));
-  expect(key).toBe(infoHash);
-  expect(await eng.add(release, { seedRatio: 0 })).toBeOk(infoHash);
-
-  const deadline = Date.now() + 30_000;
-  const done = async (): Promise<boolean> => {
-    const [t] = unwrap(await eng.list());
-    if (t?.downloaded) return true;
-    if (Date.now() > deadline) return false;
-    await Bun.sleep(200);
-    return done();
+  const seedPort = port();
+  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: seedPort });
+  await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
+  const server = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(bytes)) });
+  // No tracker in the test: hand the seeder over as a magnet peer hint.
+  const release = {
+    indexer: "test",
+    title: "blob",
+    magnet: `magnet:?xt=urn:btih:${infoHash}&x.pe=127.0.0.1:${seedPort}`,
+    url: `http://127.0.0.1:${server.port}/blob.torrent`,
   };
-  expect(await done()).toBe(true);
-  const [t] = unwrap(await eng.list());
-  expect(t).toMatchObject({ clientId: infoHash, name: "blob.bin", files: ["blob.bin"], downloadDir: leechDir });
-  expect(t?.progress).toBe(1);
-  expect(t?.seeded).toBe(true);
-  expect(Buffer.compare(await Bun.file(join(leechDir, "blob.bin")).bytes(), data)).toBe(0);
+  const eng = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, join(leechDir, "dht.json")));
 
-  await Bun.sleep(500);
-  unwatch();
-  expect(events).toEqual([
-    [infoHash, "downloaded"],
-    [infoHash, "seeded"],
-  ]);
+  afterAll(async () => {
+    await Promise.all([eng.stop(), seeder.stop()]);
+    server.stop(true);
+  });
 
-  expect(await eng.remove(key, true)).toBeOk();
-  expect(await eng.list()).toBeOk([]);
-  expect(await Bun.file(join(leechDir, "blob.bin")).exists()).toBe(false);
-}, 40_000);
+  test("keyOf: infoHash, magnet, neither", () => {
+    expect(keyOf({ indexer: "x", title: "t", infoHash: "ABC" })).toBe("abc");
+    expect(
+      keyOf({ indexer: "x", title: "t", magnet: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" }),
+    ).toBe("0123456789abcdef0123456789abcdef01234567");
+    expect(keyOf({ indexer: "x", title: "t", url: "http://x" })).toBeUndefined();
+  });
+
+  test("downloads from a peer, reports files and ratio, fires downloaded then seeded", async () => {
+    const events: [string, HookEvent][] = [];
+    const unwatch = eng.watch((k, e) => events.push([k, e]), 200);
+    const key = unwrap(await eng.add(release, { seedRatio: 0 }));
+    expect(key).toBe(infoHash);
+    expect(await eng.add(release, { seedRatio: 0 })).toBeOk(infoHash);
+
+    const deadline = Date.now() + 30_000;
+    const done = async (): Promise<boolean> => {
+      const [t] = unwrap(await eng.list());
+      if (t?.downloaded) return true;
+      if (Date.now() > deadline) return false;
+      await Bun.sleep(200);
+      return done();
+    };
+    expect(await done()).toBe(true);
+    const [t] = unwrap(await eng.list());
+    expect(t).toMatchObject({ clientId: infoHash, name: "blob.bin", files: ["blob.bin"], downloadDir: leechDir });
+    expect(t?.progress).toBe(1);
+    expect(t?.seeded).toBe(true);
+    expect(Buffer.compare(await Bun.file(join(leechDir, "blob.bin")).bytes(), data)).toBe(0);
+
+    await Bun.sleep(500);
+    unwatch();
+    expect(events).toEqual([
+      [infoHash, "downloaded"],
+      [infoHash, "seeded"],
+    ]);
+
+    expect(await eng.remove(key, true)).toBeOk();
+    expect(await eng.list()).toBeOk([]);
+    expect(await Bun.file(join(leechDir, "blob.bin")).exists()).toBe(false);
+  }, 40_000);
+}
