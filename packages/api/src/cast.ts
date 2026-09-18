@@ -18,8 +18,16 @@ export type CastDeps = {
 
 export type Command = { type: "play" | "pause" | "stop" } | { type: "seek"; seconds: number };
 
-// `tvError` is the receiver's own account of the last failure, kept until the next load.
-type Live = { session?: Session; view: T.CastSession; tvError?: string };
+// `tvError` is the receiver's own account of the last failure, kept until the
+// next load. `loading` is the load still short of its first frame: an error
+// before that is the TV disowning a codec it claimed, and goes out again
+// remuxed instead of being shown.
+type Live = {
+  session?: Session;
+  view: T.CastSession;
+  tvError?: string;
+  loading?: { o: T.CastLoad; fitted: Target; f: T.MediaFile };
+};
 
 // skoop's namespace on its own receiver: caps in, subtitles out.
 const NS = "urn:x-cast:skoop";
@@ -32,8 +40,6 @@ const POLL_MS = 10_000;
 const REFRESH_MS = 60_000;
 // The receiver reports its codecs right after the sender connects.
 const CAPS_MS = 3_000;
-// A TV that fails before its first frame with original audio kept gets the same load remuxed.
-const SETTLE_MS = 30_000;
 
 const stateOf = (s: MediaStatus): T.CastSession["state"] =>
   s.playerState === "PLAYING"
@@ -135,14 +141,31 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
     live.delete(id);
     announce();
   };
-  const report = (id: string, s: MediaStatus) =>
+  const report = (id: string, s: MediaStatus) => {
+    const l = live.get(id);
+    if (!l) return;
+    const known = devices.get(id);
+    const codec =
+      l.loading && s.playerState === "IDLE" && s.idleReason === "ERROR" && known?.caps
+        ? disowned(l.loading.fitted, l.loading.f, known.caps)
+        : undefined;
+    if (codec && known?.caps && l.loading) {
+      distrust.set(id, new Set([...(distrust.get(id) ?? []), codec]));
+      learn(id, known.caps);
+      log(fail("cast", `${known.name} claimed ${codec} and failed on it; retrying remuxed`));
+      void load(id, l.loading.o).mapErr(log);
+      return;
+    }
+    const playing = s.playerState === "PLAYING" || s.playerState === "PAUSED";
+    if (playing && l.loading) live.set(id, { ...l, loading: undefined });
     update(id, {
       state: stateOf(s),
       time: s.currentTime,
       at: new Date().toISOString(),
       duration: s.media?.duration ?? undefined,
-      reason: s.idleReason === "ERROR" ? (live.get(id)?.tvError ?? "error") : s.idleReason?.toLowerCase(),
+      reason: s.idleReason === "ERROR" ? (l.tvError ?? "error") : s.idleReason?.toLowerCase(),
     });
+  };
 
   const device = (id: string): RA<Found & { caps?: T.CastCaps }> => {
     const d = devices.get(id);
@@ -218,30 +241,6 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
     };
   };
 
-  // Until the first frame, an error is taken as the TV disowning a codec it
-  // claimed: the claim is withdrawn and the same load goes out remuxed.
-  const settle = (id: string, s: Session, o: T.CastLoad, fitted: Target, f: T.MediaFile) => {
-    const path = pathOf(fitted);
-    const done = () => {
-      clearTimeout(timer);
-      off();
-    };
-    const timer = setTimeout(done, SETTLE_MS);
-    const off = s.onStatus((st) => {
-      if (live.get(id)?.view.path !== path) return done();
-      if (st.playerState === "PLAYING" || st.playerState === "PAUSED") return done();
-      if (st.playerState !== "IDLE" || st.idleReason !== "ERROR") return;
-      done();
-      const known = devices.get(id);
-      const codec = known?.caps && disowned(fitted, f, known.caps);
-      if (!codec || !known?.caps) return;
-      distrust.set(id, new Set([...(distrust.get(id) ?? []), codec]));
-      learn(id, known.caps);
-      log(fail("cast", `${known.name} claimed ${codec} and failed on it; retrying remuxed`));
-      void load(id, o).mapErr(log);
-    });
-  };
-
   const load = (id: string, o: T.CastLoad): RA<T.CastSession> => {
     const t = target(o.path);
     if (!t) return errAsync(fail("api", "not a path this daemon serves"));
@@ -253,7 +252,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
           .andThen(([f, fitted]) => {
             const path = pathOf(fitted);
             const cur = live.get(id);
-            if (cur) live.set(id, { ...cur, tvError: undefined });
+            if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, fitted, f } });
             update(id, {
               path,
               time: o.start ?? 0,
@@ -261,7 +260,6 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
               reason: undefined,
               subtitle: o.subtitle ?? undefined,
             });
-            settle(id, s, o, fitted, f);
             return s.load({
               url: `${base()}${path}`,
               contentType: fitted.hls ? "application/x-mpegURL" : "video/mp4",
