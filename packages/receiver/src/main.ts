@@ -183,6 +183,10 @@ player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, (request)
 player.addEventListener(cast.framework.events.EventType.TIME_UPDATE, tick);
 player.addEventListener(cast.framework.events.EventType.SEEKED, tick);
 player.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, () => render([]));
+// The media channel only says IDLE/ERROR; the sender gets the code (cast.framework.events.DetailedErrorCode).
+player.addEventListener(cast.framework.events.EventType.ERROR, (e) =>
+  context.sendCustomMessage(NS, undefined, { type: "error", code: e.detailedErrorCode, reason: e.reason }),
+);
 // Fine-grained enough for cue edges; TIME_UPDATE alone lands every 250 ms or so.
 setInterval(tick, 100);
 new ResizeObserver(() => {

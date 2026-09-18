@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import "@skoop/core/test";
-import { fit, pathOf, target } from "./cast";
+import { disowned, fit, pathOf, target } from "./cast";
 import type { MediaFile, Stream } from "./types";
 
 const stream = (index: number, codec: string, type: Stream["type"]): Stream => ({
@@ -43,4 +43,15 @@ test("fit keeps original audio the TV decodes and refuses video it does not", as
   expect(remuxed.map((x) => x.query.has("aac"))).toBeOk(true);
   expect(await fit(t, file, "TV", tv(["h264"]))).toBeErr();
   expect((await fit(t, file, "TV", undefined)).map(pathOf)).toBeOk(path);
+});
+
+test("disowned names the codec a failed load trusted the TV with", async () => {
+  const t = target(path);
+  if (!t) return expect.unreachable();
+  const tv = { codecs: ["hevc", "eac3"], hdr: false };
+  const kept = await fit(t, file, "TV", tv);
+  expect(kept.map((x) => disowned(x, file, tv))).toBeOk("eac3");
+  expect(disowned(t, file, tv)).toBeUndefined();
+  expect(disowned(t, file, undefined)).toBeUndefined();
+  expect(kept.map((x) => disowned(x, file, { ...tv, codecs: ["hevc", "aac"] }))).toBeOk(undefined);
 });

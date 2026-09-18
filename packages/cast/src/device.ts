@@ -27,10 +27,33 @@ const MediaStatus = v.object({
 });
 export type MediaStatus = v.InferOutput<typeof MediaStatus>;
 const MediaStatusReply = v.object({ type: v.literal("MEDIA_STATUS"), status: v.array(MediaStatus) });
+// The receiver's refusals, on either namespace.
+const ErrorReply = v.object({
+  type: v.picklist([
+    "INVALID_REQUEST",
+    "LOAD_FAILED",
+    "LOAD_CANCELLED",
+    "ERROR",
+    "LAUNCH_ERROR",
+    "INVALID_PLAYER_STATE",
+  ]),
+  reason: v.optional(v.string()),
+});
 
 const parse =
   <T>(schema: v.GenericSchema<unknown, T>) =>
   (input: unknown): Result<T, Failure> => {
+    const e = v.safeParse(ErrorReply, input);
+    if (e.success) {
+      const { type, reason } = e.output;
+      return err(
+        fail(
+          reason === "INVALID_MEDIA_SESSION_ID"
+            ? "nothing is loaded"
+            : `the device replied ${type}${reason ? ` ${reason}` : ""}`,
+        ),
+      );
+    }
     const r = v.safeParse(schema, input);
     return r.success ? ok(r.output) : err(fail(`unexpected reply: ${JSON.stringify(input)}`, r.issues));
   };
@@ -71,7 +94,8 @@ export type Device = {
   close: () => void;
 };
 
-const session = (ch: Channel, app: Application): Session => {
+// Exported for tests; `connect` is the way in.
+export const session = (ch: Channel, app: Application): Session => {
   const dest = app.transportId;
   const listeners = new Set<(s: MediaStatus) => void>();
   const enders = new Set<(reason: string) => void>();
@@ -82,8 +106,9 @@ const session = (ch: Channel, app: Application): Session => {
     off();
     for (const fn of enders) fn(reason);
   };
+  // IDLE with a reason is a media session that ended; IDLE without one is a fresh LOAD.
   const track = (s: MediaStatus) => {
-    state.mediaSessionId = s.mediaSessionId;
+    state.mediaSessionId = s.playerState === "IDLE" && s.idleReason ? undefined : s.mediaSessionId;
     for (const fn of listeners) fn(s);
     return s;
   };
