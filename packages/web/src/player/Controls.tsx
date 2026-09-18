@@ -8,7 +8,7 @@ import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { runtime } from "@/model";
+import { language, runtime } from "@/model";
 import { unclock } from "@skoop/subtitles";
 import { clock } from "@/player/labels";
 
@@ -99,53 +99,75 @@ export const TitleInfo = ({
   label?: string;
   onWake: () => void;
 }) => {
-  const heading = (
+  const heading = <div className="truncate font-medium">{title}</div>;
+  const meta =
+    item &&
+    [
+      item.kind === "show" ? (item.status === "ended" ? "Ended" : "Series") : "Film",
+      item.year,
+      runtime(item.runtimeMin),
+      language(item.language),
+    ].filter(Boolean);
+  return (
     <div className="min-w-0 flex-1">
-      <div className="truncate font-medium">{title}</div>
+      {item ? (
+        <HoverCard.Root openDelay={300} closeDelay={150}>
+          <HoverCard.Trigger asChild>
+            <div
+              tabIndex={0}
+              className="max-w-full w-fit cursor-default rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+            >
+              {heading}
+            </div>
+          </HoverCard.Trigger>
+          <HoverCard.Portal>
+            <HoverCard.Content
+              side="bottom"
+              align="start"
+              sideOffset={10}
+              collisionPadding={12}
+              onMouseMove={onWake}
+              className="dark z-50 flex w-[26rem] origin-(--radix-hover-card-content-transform-origin) gap-5 overflow-hidden rounded-xl border border-white/10 bg-black/55 p-5 text-white shadow-2xl shadow-black/50 glass animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+            >
+              <div className="w-28 shrink-0">
+                <Poster
+                  imdbId={item.imdbId}
+                  title={item.title}
+                  src={item.poster}
+                  className="shadow-xl shadow-black/60 ring-1 ring-white/10"
+                />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {meta && meta.length > 0 && (
+                  <div className="text-[11px] font-medium tracking-[0.18em] text-white/50 uppercase">
+                    {meta.join(" · ")}
+                  </div>
+                )}
+                <div className="mt-1.5 text-xl leading-tight font-semibold tracking-tight text-balance">
+                  {item.title}
+                </div>
+                {item.genres && item.genres.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {item.genres.slice(0, 4).map((g) => (
+                      <span
+                        key={g}
+                        className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-white/70"
+                      >
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <Ratings item={item} className="mt-auto pt-4" />
+              </div>
+            </HoverCard.Content>
+          </HoverCard.Portal>
+        </HoverCard.Root>
+      ) : (
+        heading
+      )}
       {label && <div className="truncate text-sm text-white/70">{label}</div>}
     </div>
-  );
-  if (!item) return heading;
-  const facts = [
-    item.kind === "show" ? "Show" : "Movie",
-    runtime(item.runtimeMin),
-    item.genres?.slice(0, 3).join(", "),
-  ].filter(Boolean);
-  return (
-    <HoverCard.Root openDelay={300} closeDelay={150}>
-      <HoverCard.Trigger asChild>
-        <div
-          tabIndex={0}
-          className="min-w-0 flex-1 cursor-default rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/60"
-        >
-          {heading}
-        </div>
-      </HoverCard.Trigger>
-      <HoverCard.Portal>
-        <HoverCard.Content
-          side="bottom"
-          align="start"
-          sideOffset={8}
-          collisionPadding={12}
-          onMouseMove={onWake}
-          className="dark z-50 w-80 origin-(--radix-hover-card-content-transform-origin) rounded-lg border bg-popover/65 p-4 text-popover-foreground shadow-lg glass animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
-        >
-          <div className="flex gap-4">
-            <div className="w-24 shrink-0">
-              <Poster imdbId={item.imdbId} title={item.title} src={item.poster} className="shadow-lg shadow-black/40" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="leading-tight font-semibold">
-                {item.title} {item.year && <span className="font-normal text-muted-foreground">({item.year})</span>}
-              </div>
-              {facts.length > 0 && <div className="mt-1 text-xs text-muted-foreground">{facts.join(" · ")}</div>}
-              <Ratings item={item} className="mt-2.5" />
-            </div>
-          </div>
-          {item.overview && <p className="mt-3 line-clamp-5 text-sm text-muted-foreground">{item.overview}</p>}
-        </HoverCard.Content>
-      </HoverCard.Portal>
-    </HoverCard.Root>
   );
 };
 

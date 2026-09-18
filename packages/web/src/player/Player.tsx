@@ -402,6 +402,7 @@ export const Player = ({
   }, [source.mode]);
 
   const preparing = source.mode === "indexing" && halt?.kind !== "failed";
+  const blocked = halt?.kind === "blocked" && paused;
   const unplayable =
     halt?.kind === "failed"
       ? halt.reason
@@ -508,18 +509,17 @@ export const Player = ({
           />
         )}
 
-        {halt?.kind === "blocked" && paused && (
+        {blocked && (
           <button
             type="button"
             onClick={toggle}
             aria-label={time > 0 ? `Play from ${clock(time)}` : "Play"}
             className={cn(
-              "absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-full p-6 text-white outline-none hover:bg-black/60 focus-visible:ring-1 focus-visible:ring-white",
+              "absolute top-1/2 left-1/2 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-white outline-none hover:bg-black/60 focus-visible:ring-1 focus-visible:ring-white",
               glass,
             )}
           >
             <Play className="size-10 fill-current" />
-            {time > 0 && <span className="text-xs font-medium tabular-nums">{clock(time)}</span>}
           </button>
         )}
 
@@ -591,7 +591,7 @@ export const Player = ({
           </div>
         )}
 
-        {waiting && !unplayable && !preparing && !flash && (
+        {waiting && !unplayable && !preparing && !flash && !blocked && (
           <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />
         )}
 
