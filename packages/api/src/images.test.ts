@@ -16,9 +16,9 @@ const proxied = (store: ReturnType<typeof images>, url: string) => {
 };
 const get = (store: ReturnType<typeof images>, url: string) => store.get(proxied(store, url).u);
 const bytesOf = (path: string) => Bun.file(path).bytes().then(Buffer.from);
-// 1×1 PNG.
+// 4×4 PNG: SVT-AV1 refuses anything smaller.
 const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR42mP8y4AALAxEcQA0BwELkIUW/AAAAABJRU5ErkJggg==",
   "base64",
 );
 
