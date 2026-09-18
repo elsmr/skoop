@@ -260,18 +260,29 @@ export const pipeline = (
     watchers.push(hooks);
   };
 
+  // Rows stay `pending` in the db while they run, so an import, the reconcile
+  // timer and an on-demand request can all pick up the same row; a second
+  // run would race the first on one tmp dir (ffmpeg writing sheets into a
+  // folder the other run wipes). Rows already in flight are skipped.
+  const running = new Set<number>();
+
   // Enrichment never fails an import: a provider outage is logged and the
   // rows stay pending for the next reconcile pass.
-  const enrich = (rows: Enrichment[], hooks: EnrichHooks = {}): RA<Enrichment[]> =>
-    runAll(db, adapters.enrichers, config.enrich.deadline_days, rows, {
-      onRow: (e) => (hooks.onRow?.(e), fanout.onRow?.(e)),
+  const enrich = (all: Enrichment[], hooks: EnrichHooks = {}): RA<Enrichment[]> => {
+    const rows = all.filter((e) => !running.has(e.id));
+    for (const e of rows) running.add(e.id);
+    const release = () => rows.forEach((e) => running.delete(e.id));
+    return runAll(db, adapters.enrichers, config.enrich.deadline_days, rows, {
+      onRow: (e) => (running.delete(e.id), hooks.onRow?.(e), fanout.onRow?.(e)),
       onProgress: (e, r) => (hooks.onProgress?.(e, r), fanout.onProgress?.(e, r)),
     })
       .andThrough((done) => {
         const fresh = done.filter((e) => e.state === "done").map((e) => e.path);
         return fresh.length ? refreshPlayers(fresh) : okAsync(undefined);
       })
-      .orElse((f) => (log(f), okAsync([])));
+      .orElse((f) => (log(f), okAsync([])))
+      .andTee(release);
+  };
 
   const enrichNew = (job: Job, applied: Applied[]): RA<Enrichment[]> =>
     lift(
@@ -584,6 +595,7 @@ export const pipeline = (
     refreshPlayers,
     players: adapters.players.map((p) => p.name),
     enrich,
+    running: (id: number) => running.has(id),
     watchEnrich,
     enrichers: adapters.enrichers,
     follow,

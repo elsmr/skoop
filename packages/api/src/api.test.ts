@@ -217,6 +217,8 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     // On demand: the player asks, the daemon indexes ahead of any backlog.
     const queued = await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" });
     expect(await queued.json()).toEqual({ queued: 1 });
+    const again = await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" });
+    expect(await again.json()).toEqual({ queued: 0 });
     const snap: { indexing: unknown[] } = await (await fetch(url("/api/status"))).json();
     expect(snap.indexing.length).toBeLessThanOrEqual(1);
     const indexed = async () => {

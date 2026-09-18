@@ -708,9 +708,6 @@ export const api = ({
     watched: () => sse.size() > 0,
     log,
   });
-  // Rows an on-demand request started, until they settle.
-  const running = new Set<number>();
-
   // Torrent and indexing progress are not events; while a tab is open and
   // something is moving, push a fresh snapshot every few seconds.
   const tick = setInterval(() => {
@@ -845,12 +842,8 @@ export const api = ({
               return lift(enqueue(db, rows)).map((rs) => rs.filter((r) => r.state === "pending"));
             })
             .map((pending) => {
-              const fresh = pending.filter((r) => !progress.has(r.id) && !running.has(r.id));
-              for (const r of fresh) running.add(r.id);
-              if (fresh.length)
-                void pl
-                  .enrich(fresh, { onRow: (r) => running.delete(r.id) })
-                  .orTee(() => fresh.forEach((r) => running.delete(r.id)));
+              const fresh = pending.filter((r) => !pl.running(r.id));
+              if (fresh.length) void pl.enrich(fresh);
               publish();
               return { queued: fresh.length };
             }),
