@@ -22,7 +22,7 @@ import {
   traverse,
   readKeyframes,
   readSkips,
-  readSync,
+  readTiming,
   readTrickplay,
   type Skip,
   type TrickplayInfo,
@@ -93,7 +93,7 @@ export const media = (
     info?: MediaInfo;
     trickplay?: TrickplayInfo;
     skips?: Skip[];
-    sync?: Record<string, { offset: number }>;
+    timing?: Record<string, { offset: number }>;
     indexed: boolean;
   };
 
@@ -112,13 +112,13 @@ export const media = (
             readTrickplay(f.path),
             readKeyframes(f.path),
             readSkips(f.path),
-            readSync(f.path),
-          ]).map(([info, trickplay, kf, sk, sy]) => ({
+            readTiming(f.path),
+          ]).map(([info, trickplay, kf, sk, tm]) => ({
             ...base,
             info,
             trickplay,
             skips: sk?.skips,
-            sync: sy?.tracks,
+            timing: tm?.tracks,
             indexed: kf !== undefined,
           }))
         : okAsync(base);
@@ -136,7 +136,7 @@ export const media = (
               lang: s.lang,
               forced: s.flag === "forced",
               sdh: s.flag === "sdh",
-              sync: f.sync?.[basename(s.path)]?.offset || undefined,
+              timing: f.timing?.[basename(s.path)]?.offset || undefined,
             },
           ]
         : [],
@@ -377,13 +377,13 @@ export const media = (
               to: (w + 1) * WINDOW,
             }))
           : [{ from: 0, to: Number.POSITIVE_INFINITY }];
-        // A TV applies no offset of its own; a measured sync is baked in here.
-        const sync = view(f).subtitles.find((t) => t.id === id)?.sync ?? 0;
+        // A TV applies no offset of its own; a measured timing is baked in here.
+        const shift = view(f).subtitles.find((t) => t.id === id)?.timing ?? 0;
         return traverse(windows, (w) => subtitleText(f, key, id, w, signal)).map(
           (texts) =>
             new Response(
               vttSegment(
-                texts.flatMap(parseVtt).map((c) => ({ ...c, start: c.start + sync, end: c.end + sync })),
+                texts.flatMap(parseVtt).map((c) => ({ ...c, start: c.start + shift, end: c.end + shift })),
                 seg,
                 l.offset,
               ),

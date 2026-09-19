@@ -1038,7 +1038,7 @@
           "description": "Where the intro and credits are, for the web player to skip and to count an episode watched: named chapters, audio an episode shares with its neighbours (a few minutes of each decoded once), crowd-sourced times checked against the picture.",
           "default": {}
         },
-        "sync": {
+        "subtitle_timing": {
           "type": "object",
           "properties": {
             "enabled": {

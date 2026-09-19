@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { align, cuesOf, type Interval, speechFrom } from "./sync";
+import { align, cuesOf, type Interval, speechFrom } from "./timing";
 
 // Dialogue-shaped: lines of 1–4 s with gaps of 0.3–6 s, seeded.
 const dialogue = (duration: number, seed: number): Interval[] => {

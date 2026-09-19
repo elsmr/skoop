@@ -3,31 +3,31 @@ import type { RA } from "../result";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
 
-// Subtitle sync, the ffsubsync way: the audio and each sidecar become one
+// Subtitle timing, the ffsubsync way: the audio and each sidecar become one
 // speech/silence sample per 10 ms, and the shift that lands the most subtitle
 // time on speech is the offset. Scoring every shift is a cross-correlation,
 // which one FFT does in n log n.
 
-export const syncPath = (video: string) => derived(video, "sync.json");
+export const timingPath = (video: string) => derived(video, "timing.json");
 
 export const TEXT_SIDECARS = new Set(["srt", "vtt", "ass", "ssa"]);
 
 export type Interval = [number, number];
 
 // Positive offset: show the subtitles later, matching the player's convention.
-export const Sync = v.object({
+export const Timing = v.object({
   duration: v.number(),
   // Where the audio is not silent, cached so a sidecar that arrives later is
-  // synced without decoding the file again.
+  // timed without decoding the file again.
   speech: v.array(v.tuple([v.number(), v.number()])),
   // Keyed by the sidecar's file name.
   tracks: v.record(v.string(), v.object({ offset: v.number(), confidence: v.number() })),
   size: v.number(),
   mtimeMs: v.number(),
 });
-export type Sync = v.InferOutput<typeof Sync>;
+export type Timing = v.InferOutput<typeof Timing>;
 
-export const readSync = (video: string): RA<Sync | undefined> => fresh(video, Sync, syncPath(video));
+export const readTiming = (video: string): RA<Timing | undefined> => fresh(video, Timing, timingPath(video));
 
 // ffmpeg's silencedetect reports every silence as a start and, unless the
 // file ends in it, an end. What is left is speech (or music: an energy

@@ -15,7 +15,7 @@ const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
 const config = unwrap(
   parseConfig({
     library: { movies: join(root, "m"), shows: join(root, "s") },
-    enrich: { skips: { enabled: false }, sync: { enabled: false } },
+    enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
   }),
 );
 const db = unwrap(openDb(":memory:"));

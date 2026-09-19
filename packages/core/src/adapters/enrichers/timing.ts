@@ -1,14 +1,12 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { ResultAsync } from "neverthrow";
-import { align, cuesOf, readSync, speechFrom, type Sync, syncPath, TEXT_SIDECARS } from "../../plan/sync";
+import { align, cuesOf, readTiming, speechFrom, TEXT_SIDECARS, type Timing, timingPath } from "../../plan/timing";
 import { decodeSubtitle } from "../../plan/subtitles";
 import { attemptAsync, err, fail, okAsync, type RA } from "../../result";
 import type { Check, Enricher, Outcome, Target } from "../../types";
 
-const SCOPE = "sync";
-
-export type SyncConfig = { enabled: boolean };
+const SCOPE = "subtitle_timing";
 
 // Below this the best shift barely beats the runner-up; leaving the track
 // alone is safer than moving it.
@@ -57,7 +55,7 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
 
   // The whole first audio track, mono, decoded once and thrown away: only
   // the filter's log matters.
-  const listen = (path: string): RA<Pick<Sync, "duration" | "speech">> =>
+  const listen = (path: string): RA<Pick<Timing, "duration" | "speech">> =>
     duration(path).andThen((d) =>
       spawn(
         niced([ffmpeg, "-v", "info", "-nostdin", "-i", path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "8000"]).concat(
@@ -74,17 +72,17 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
       ),
     );
 
-  const measure = (video: string, name: string, ref: Pick<Sync, "duration" | "speech">) =>
+  const measure = (video: string, name: string, ref: Pick<Timing, "duration" | "speech">) =>
     fs(Bun.file(join(dirname(video), name)).bytes()).map((bytes) => {
       const a = align(ref.speech, cuesOf(decodeSubtitle(bytes)), ref.duration);
       return a.confidence >= MIN_CONFIDENCE ? a : { offset: 0, confidence: a.confidence };
     });
 
   const detect = (t: Target): RA<Outcome> =>
-    ResultAsync.combine([sidecarsOf(t.path), readSync(t.path)]).andThen(([names, have]) => {
+    ResultAsync.combine([sidecarsOf(t.path), readTiming(t.path)]).andThen(([names, have]) => {
       if (names.length === 0) return okAsync<Outcome>({ status: "retry", note: "no sidecar subtitles yet" });
       const pending = names.filter((n) => have?.tracks[n] === undefined);
-      if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already synced" });
+      if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already timed" });
       const ref = have ? okAsync(have) : listen(t.path);
       return ref
         .andThen((r) =>
@@ -95,14 +93,14 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
         )
         .andThen(({ r, found }) =>
           fs(stat(t.path)).andThen((s) => {
-            const next: Sync = {
+            const next: Timing = {
               duration: r.duration,
               speech: r.speech,
               tracks: { ...have?.tracks, ...Object.fromEntries(found) },
               size: s.size,
               mtimeMs: s.mtimeMs,
             };
-            return fs(Bun.write(syncPath(t.path), JSON.stringify(next))).map((): Outcome => ({
+            return fs(Bun.write(timingPath(t.path), JSON.stringify(next))).map((): Outcome => ({
               status: "done",
               note: found
                 .map(([n, a]) => `${n.slice(stem(t.path).length + 1)} ${signed(a.offset)} (${a.confidence.toFixed(2)})`)
@@ -115,7 +113,7 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
   return { detect };
 };
 
-export const syncEnricher = (
+export const timingEnricher = (
   ffmpeg: string | undefined,
   ffprobe: string | undefined,
   nice = Bun.which("nice") ?? undefined,

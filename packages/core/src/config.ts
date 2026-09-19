@@ -288,7 +288,7 @@ export const ConfigSchema = v.strictObject({
         ),
         {},
       ),
-      sync: v.optional(
+      subtitle_timing: v.optional(
         doc(
           v.strictObject({ enabled: v.optional(v.boolean(), true) }),
           "Timing offset of each sidecar subtitle against the audio, for the web player to apply by default: the first audio track decoded once per file, then one alignment per subtitle.",

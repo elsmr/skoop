@@ -185,7 +185,7 @@ enabled = true                         # off by default; ~1 MB and a minute or t
                                        # times, believed only where this file cuts to black near them. Movies get the
                                        # first and last only.
 
-[enrich.sync]                          # timing of each downloaded subtitle against the audio, applied by default in the
+[enrich.subtitle_timing]               # timing of each downloaded subtitle against the audio, applied by default in the
 # enabled = true                       # player (Timing shows it as auto; a manual nudge sits on top). One audio-only
                                        # decode per file, ~20 s of one core for a feature; fixes a constant offset, not
                                        # a framerate drift.

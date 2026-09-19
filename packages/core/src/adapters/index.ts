@@ -1,7 +1,7 @@
 import type { Config, CustomIndexerConfig, TorznabIndexerConfig } from "../config";
 import { keyframesEnricher } from "./enrichers/keyframes";
 import { skipsEnricher } from "./enrichers/skips";
-import { syncEnricher } from "./enrichers/sync";
+import { timingEnricher } from "./enrichers/timing";
 import { subtitlesEnricher } from "./enrichers/subtitles";
 import { trickplayEnricher } from "./enrichers/trickplay";
 import { type Failure, present } from "../result";
@@ -92,6 +92,6 @@ export const buildAdapters = (
     c.enrich.trickplay.enabled ? trickplayEnricher(c.enrich.trickplay, ffmpeg, accel, ffprobe(), log) : undefined,
     c.enrich.keyframes.enabled ? keyframesEnricher(ffprobe()) : undefined,
     c.enrich.skips.enabled ? skipsEnricher(c.enrich.skips, ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
-    c.enrich.sync.enabled ? syncEnricher(ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
+    c.enrich.subtitle_timing.enabled ? timingEnricher(ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
   ]),
 });

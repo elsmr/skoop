@@ -342,7 +342,18 @@ const PlayItem = ({ o }: { o: PlayOption }) =>
 
 const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
 
-export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, watch, onWatch, cast, onPlay, onClose }: Props) => {
+export const TitlePage = ({
+  imdbId,
+  seed,
+  snap,
+  player,
+  customPlayer,
+  watch,
+  onWatch,
+  cast,
+  onPlay,
+  onClose,
+}: Props) => {
   const [, navigate] = useLocation();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [cands, setCands] = useState<{ season?: number; data?: Candidates } | undefined>(undefined);
