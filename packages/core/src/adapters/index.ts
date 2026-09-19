@@ -6,6 +6,7 @@ import { trickplayEnricher } from "./enrichers/trickplay";
 import { type Failure, present } from "../result";
 import type { Debug, Downloader, Enricher, Indexer, Metadata, Player } from "../types";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
+import { type Accel, hwaccel } from "./hwaccel";
 import { qbittorrent } from "./downloaders/qbittorrent";
 import { transmission } from "./downloaders/transmission";
 import { custom } from "./indexers/custom";
@@ -20,6 +21,7 @@ import { ffprobe } from "./probe";
 import { subtitleProviders } from "./subtitles";
 
 export type { Engine } from "./downloaders/builtin";
+export { type Accel, type Detected, hwaccel } from "./hwaccel";
 export { ffprobeCheck } from "./probe";
 export { subtitleProviders } from "./subtitles";
 
@@ -29,6 +31,7 @@ export type Adapters = {
   downloaders: Downloader[];
   players: Player[];
   enrichers: Enricher[];
+  hwaccel: Accel;
 };
 
 const metadataFor = (c: Config): Metadata[] => {
@@ -70,7 +73,10 @@ export const buildAdapters = (
   log: (f: Failure) => void = () => {},
   debug?: Debug,
   engine?: Engine,
+  ffmpeg = Bun.which("ffmpeg") ?? undefined,
+  accel = hwaccel(c.hwaccel, ffmpeg),
 ): Adapters => ({
+  hwaccel: accel,
   metadata: metadataFor(c),
   indexers: configIndexerSpecs(c).map(({ name, spec }) => indexerFrom(name, spec, c.indexers.trackers)),
   downloaders: present([
@@ -82,10 +88,8 @@ export const buildAdapters = (
   players: present([c.players.jellyfin && jellyfin(c.players.jellyfin), c.players.plex && plex(c.players.plex)]),
   enrichers: present([
     subtitles(c, log, debug),
-    c.enrich.trickplay.enabled ? trickplayEnricher(c.enrich.trickplay, Bun.which("ffmpeg") ?? undefined) : undefined,
+    c.enrich.trickplay.enabled ? trickplayEnricher(c.enrich.trickplay, ffmpeg, accel, ffprobe(), log) : undefined,
     c.enrich.keyframes.enabled ? keyframesEnricher(ffprobe()) : undefined,
-    c.enrich.skips.enabled
-      ? skipsEnricher(c.enrich.skips, Bun.which("ffmpeg") ?? undefined, Bun.which("ffprobe") ?? undefined)
-      : undefined,
+    c.enrich.skips.enabled ? skipsEnricher(c.enrich.skips, ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
   ]),
 });

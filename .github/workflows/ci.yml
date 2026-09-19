@@ -17,7 +17,7 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      - run: bunx oxfmt --check packages lint e2e
+      - run: bunx oxfmt --check packages lint e2e bench
       - run: bun run typecheck
       - run: bun run test
       - name: schema/config.json is current
@@ -36,3 +36,32 @@ jobs:
       - run: bun run --cwd e2e playwright install --with-deps chromium
       - run: bun run build
       - run: bun run e2e
+
+  # Trend, not gate: p50 of each hot path against the last run on main,
+  # kept in the actions cache; a >1.5x slowdown comments on the commit.
+  bench:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: bun install --frozen-lockfile
+      - run: bun run bench --json bench.json
+      - uses: actions/cache@v4
+        with:
+          path: bench-cache
+          key: bench-${{ github.sha }}
+          restore-keys: bench-
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          tool: customSmallerIsBetter
+          output-file-path: bench.json
+          external-data-json-path: bench-cache/benchmark-data.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          alert-threshold: "150%"
+          comment-on-alert: true
+          fail-on-alert: false
+          summary-always: true

@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,11 +12,15 @@ import { ago, c, color, local, mark } from "./style";
 const LABEL = "dev.elsmr.skoop";
 
 // The compiled binary is what the service must point at; under `bun src/…`
-// there is nothing stable to register.
-const binary = (): R<string> =>
-  process.execPath.endsWith("/bun")
-    ? err(fail("service", "run from the compiled binary (dist/skoop), not `bun src/main.ts`"))
-    : ok(process.execPath);
+// there is nothing stable to register. A Homebrew install already has a unit
+// (the formula's `service` block); a second one here would fight it.
+const binary = (): R<string> => {
+  if (process.execPath.endsWith("/bun"))
+    return err(fail("service", "run from the compiled binary (dist/skoop), not `bun src/main.ts`"));
+  if (realpathSync(process.execPath).includes("/Cellar/skoop/"))
+    return err(fail("service", "installed by Homebrew: use `brew services start skoop` (and `stop`, `info`)"));
+  return ok(process.execPath);
+};
 
 // `running` exits 0 while the service manager has the daemon up.
 type Unit = {

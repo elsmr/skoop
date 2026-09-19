@@ -1,4 +1,4 @@
-import { LazyMotion } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -22,7 +22,7 @@ const render = (node: React.ReactNode) =>
   createRoot(root).render(
     <StrictMode>
       <LazyMotion strict features={() => import("./motion-features").then((f) => f.default)}>
-        {node}
+        <MotionConfig reducedMotion="user">{node}</MotionConfig>
       </LazyMotion>
     </StrictMode>,
   );

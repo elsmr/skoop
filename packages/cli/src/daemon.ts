@@ -141,6 +141,8 @@ const start = (
     enrichers: names(adapters.enrichers),
     subtitle_providers: names(subtitleProviders(ctx.config)),
   });
+  // Software always works; a GPU that does not open still deserves a line.
+  void adapters.hwaccel.test().then((h) => (h.ok === true ? log.info : log.warn)("hwaccel", { detail: h.detail }));
   const interval = flag(ctx, "interval");
   const reconcile = interval ? Temporal.Duration.from({ minutes: Number(interval) }) : ctx.config.daemon.reconcile_min;
   const intervalMs = reconcile.total("milliseconds");

@@ -18,6 +18,7 @@ import {
   type R,
   type RA,
 } from "@skoop/core";
+import { version as VERSION } from "../package.json";
 
 export type Flags = Record<string, string | boolean | (string | boolean)[] | undefined>;
 
@@ -178,6 +179,7 @@ export const run = (commands: Command[], argv: string[]): RA<number> => {
   const [name, ...rest] = argv;
   if (!name || name === "help" || name === "--help" || name === "-h")
     return errAsync(usage(rest.includes("--json") ? helpJson(commands) : overview(commands), EXIT.ok));
+  if (name === "--version" || name === "-V" || name === "version") return errAsync(usage(VERSION, EXIT.ok));
   const cmd = commands.find((c) => c.name === name || c.aliases?.includes(name));
   if (!cmd) return errAsync(usage(`unknown command '${name}'\n\n${overview(commands)}`));
   return parse(cmd, rest)

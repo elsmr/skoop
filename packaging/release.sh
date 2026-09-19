@@ -1,0 +1,35 @@
+#!/usr/bin/env sh
+# Every release artifact, from a source checkout, on any host Bun runs on:
+#   packaging/release.sh [version]  →  packages/cli/dist/release/{skoop-<os>-<arch>.tar.gz, SHA256SUMS, skoop.rb}
+# The workflow runs exactly this; a local run produces the same files.
+# SKOOP_BASE_URL is where the formula fetches from; the default is the GitHub
+# release for the version, `file://…/dist/release` tests it offline.
+# rqbit-napi ships every platform's binding in one package, so one host
+# cross-compiles all four targets (verified to load the engine under debian:trixie).
+set -eu
+cd "$(dirname "$0")/.."
+
+version="${1:-}"
+if [ -n "$version" ]; then
+  bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "$version"
+else
+  version=$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')
+fi
+
+bun run --cwd packages/web build
+out=packages/cli/dist/release
+rm -rf "$out" && mkdir -p "$out"
+for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+  (cd packages/cli && bun build --compile --minify --target="bun-$t" src/main.ts --outfile "dist/release/$t/skoop")
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$out/$t" -czf "$out/skoop-$t.tar.gz" skoop
+  rm -r "$out/$t"
+done
+(cd "$out" && shasum -a 256 skoop-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+sha() { awk -v f="skoop-$1.tar.gz" '$2 == f { print $1 }' "$out/SHA256SUMS"; }
+sed -e "s|@VERSION@|$version|" \
+  -e "s|@BASE_URL@|${SKOOP_BASE_URL:-https://github.com/elsmr/skoop/releases/download/v$version}|" \
+  -e "s|@SHA_darwin_arm64@|$(sha darwin-arm64)|" -e "s|@SHA_darwin_x64@|$(sha darwin-x64)|" \
+  -e "s|@SHA_linux_arm64@|$(sha linux-arm64)|" -e "s|@SHA_linux_x64@|$(sha linux-x64)|" \
+  packaging/skoop.rb.in > "$out/skoop.rb"
+echo "$out/skoop.rb"

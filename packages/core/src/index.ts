@@ -23,7 +23,7 @@ export {
 export * from "./db/settings";
 export * from "./db/watch";
 export { IndexerSpec, type IndexerRow } from "./db/schema";
-export { collectChecks, type DoctorInput } from "./flow/doctor";
+export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
 export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
 export { indexerFrom } from "./adapters";
 export {
@@ -105,8 +105,10 @@ export {
   isHookEvent,
   isImdbId,
   isKind,
+  GROUPS,
   type Check,
   type Episode,
+  type Group,
   type HookEvent,
   type Probe,
   type MetadataService,

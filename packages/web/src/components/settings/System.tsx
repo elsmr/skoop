@@ -16,6 +16,20 @@ const Mark = ({ ok }: { ok: Check["ok"] }) =>
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// "3 ok" when a section is clean, otherwise only what is wrong with it.
+const Tally = ({ checks }: { checks: Check[] }) => {
+  const failed = checks.filter((c) => c.ok === false).length;
+  const warned = checks.filter((c) => c.ok === "warn").length;
+  return (
+    <span className="ml-2 font-normal normal-case tracking-normal">
+      {failed ? <span className="text-destructive">{failed} failed</span> : null}
+      {failed && warned ? ", " : null}
+      {warned ? <span className="text-warning">{warned} warned</span> : null}
+      {!failed && !warned ? `${checks.length} ok` : null}
+    </span>
+  );
+};
+
 // Loads with what the daemon knows on its own; every configured service is
 // called only when asked, since that can take a while and hits third parties.
 export const SystemTab = () => {
@@ -70,7 +84,10 @@ export const SystemTab = () => {
       </div>
       {groups.map(([group, xs]) => (
         <section key={group} aria-label={group}>
-          <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{cap(group)}</h3>
+          <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            {cap(group)}
+            <Tally checks={xs} />
+          </h3>
           <ul className="divide-y rounded-lg border">
             {(xs ?? []).map((c, i) => (
               <li key={`${c.name}-${i}`} className="flex items-start gap-3 px-3 py-2 text-sm">

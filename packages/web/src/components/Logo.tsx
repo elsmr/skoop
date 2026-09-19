@@ -1,49 +1,48 @@
+import type { AnimationPlaybackControls, AnimationSequence } from "motion";
+import { useAnimate, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useId, useRef } from "react";
+import { closed, EYES, peek, settle } from "./logo-peek";
 
 const SCOOP = "M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z";
-const EYES = "M20.5 30a3.5 3.5 0 0 1 7 0M32.5 30a3.5 3.5 0 0 1 7 0";
 
-const snap = { type: "spring", stiffness: 500, damping: 22 } as const;
-// Trail follows on a looser spring so it visibly lags the body, then catches up.
-const drag = { type: "spring", stiffness: 180, damping: 16, delay: 0.05 } as const;
-
+// Hovering plays one peek (logo-peek.ts); leaving mid-way settles the eyes shut.
 export function Logo(props: ComponentProps<typeof m.svg>) {
   const id = useId();
+  const [scope, animate] = useAnimate();
+  const still = useReducedMotion();
+  const playing = useRef<AnimationPlaybackControls>(undefined);
+  const play = (sequence: AnimationSequence) => {
+    if (still) return;
+    playing.current?.stop();
+    playing.current = animate(sequence);
+  };
   return (
     <m.svg
+      ref={scope}
       viewBox="0 0 64 64"
       fill="#ba0329"
       stroke="#ba0329"
       strokeWidth={10}
       strokeLinejoin="round"
-      initial="rest"
-      whileHover="hover"
+      onHoverStart={() => play(peek())}
+      onHoverEnd={() => play(settle)}
       {...props}
     >
       <mask id={id}>
         <path fill="#fff" stroke="#fff" d={SCOOP} />
-        <m.path
-          d={EYES}
-          fill="none"
-          stroke="#000"
-          strokeWidth={2.4}
-          strokeLinecap="round"
-          style={{ originY: 1 }}
-          variants={{ rest: { scaleY: 1 }, hover: { scaleY: 0.55 } }}
-          transition={snap}
-        />
+        <g stroke="none" fill="#000">
+          <path className="eye-l" d={closed(EYES.l)} />
+          <path className="eye-r" d={closed(EYES.r)} />
+        </g>
       </mask>
       <g transform="rotate(-12 32 32)">
-        <m.path opacity={0.35} d={SCOOP} variants={{ rest: { x: -8 }, hover: { x: -5 } }} transition={drag} />
-        <m.rect
-          width={64}
-          height={64}
-          stroke="none"
-          mask={`url("#${id}")`}
-          variants={{ rest: { x: 0 }, hover: { x: 3 } }}
-          transition={snap}
-        />
+        <g className="face">
+          <g className="trail">
+            <path opacity={0.35} transform="translate(-8 0)" d={SCOOP} />
+          </g>
+          <rect width={64} height={64} stroke="none" mask={`url("#${id}")`} />
+        </g>
       </g>
     </m.svg>
   );

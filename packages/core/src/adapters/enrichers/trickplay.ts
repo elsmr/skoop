@@ -1,8 +1,10 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { type Hwaccel, keyframeOnly } from "../../plan/hwaccel";
 import { ffmpegArgs, readTrickplay, type TrickplayConfig, TrickplayInfo, trickplayPaths } from "../../plan/trickplay";
-import { attemptAsync, err, fail, okAsync, type RA } from "../../result";
-import type { Check, Enricher, Target } from "../../types";
+import { attemptAsync, err, fail, type Failure, okAsync, type RA } from "../../result";
+import type { Check, Enricher, Probe, Target } from "../../types";
+import type { Accel } from "../hwaccel";
 
 const SCOPE = "trickplay";
 
@@ -11,13 +13,18 @@ const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 export const trickplayEnricher = (
   cfg: TrickplayConfig,
   ffmpeg: string | undefined,
+  accel: Accel,
+  probe: Probe,
+  log: (f: Failure) => void = () => {},
   nice = Bun.which("nice") ?? undefined,
 ): Enricher => {
   // One ffmpeg pass into a fresh tmp dir. The GPU pass is tried first when
-  // configured; whatever it fails on (no device, unsupported codec) the
-  // software pass still has to prove, so its error is the one reported.
-  const cut = (bin: string, t: Target, tmp: string, device?: string): RA<void> => {
-    const cmd = [...(nice ? [nice, "-n", "10"] : []), bin, ...ffmpegArgs(cfg, t.path, join(tmp, "%d.jpg"), device)];
+  // there is one; a codec it rejects (or a mid-stream reinit its filter
+  // graph cannot follow) is logged and the software pass still has to
+  // prove, so its error is the one reported.
+  const cut = (bin: string, t: Target, tmp: string, hw?: Hwaccel, pixFmt?: string): RA<void> => {
+    const args = ffmpegArgs(cfg, t.path, join(tmp, "%d.jpg"), hw, pixFmt);
+    const cmd = [...(nice ? [nice, "-n", "10"] : []), bin, ...args];
     return fs(rm(tmp, { recursive: true, force: true }).then(() => mkdir(tmp, { recursive: true })))
       .andThen(() =>
         fs(
@@ -33,11 +40,31 @@ export const trickplayEnricher = (
       );
   };
 
+  // The GPU path needs the source bit depth; the software path does not look.
+  const pixFmtOf = (path: string) =>
+    probe.streams(path).map((info) => info?.streams.find((s) => s.type === "video")?.pixFmt);
+
   const run = (bin: string, t: Target): RA<TrickplayInfo> => {
     const out = trickplayPaths(t.path);
     const tmp = out.tmp;
     const sw = () => cut(bin, t, tmp);
-    return (cfg.hwaccel_device ? cut(bin, t, tmp, cfg.hwaccel_device).orElse(sw) : sw())
+    const usable = (d: { active?: Hwaccel }) => (d.active && keyframeOnly(d.active.kind) ? d.active : undefined);
+    return accel
+      .detect()
+      .map(usable)
+      .orElse(() => okAsync(undefined))
+      .andThen((hw) =>
+        hw
+          ? pixFmtOf(t.path)
+              .andThen((pixFmt) => cut(bin, t, tmp, hw, pixFmt))
+              .orElse((f) => {
+                // The first line names the cause; what follows is ffmpeg's filter-graph dump.
+                const why = f.message.split("\n")[0] ?? f.message;
+                log(fail(SCOPE, `${basename(t.path)}: ${hw.kind} decode failed, software instead: ${why}`));
+                return sw();
+              })
+          : sw(),
+      )
       .andThen(() => fs(Array.fromAsync(new Bun.Glob("*.jpg").scan(tmp))))
       .andThen((names) =>
         names.length === 0
@@ -75,10 +102,18 @@ export const trickplayEnricher = (
       );
     },
     test: () =>
-      Promise.resolve<Check>(
-        ffmpeg
-          ? { name: SCOPE, ok: true, detail: `${cfg.width}px every ${cfg.interval}s via ${ffmpeg}` }
-          : { name: SCOPE, ok: false, detail: "ffmpeg not found" },
-      ),
+      ffmpeg
+        ? accel
+            .detect()
+            .map((d) =>
+              !d.active
+                ? "software decode"
+                : keyframeOnly(d.active.kind)
+                  ? `${d.active.kind} decode`
+                  : `software decode (${d.active.kind} decodes every frame, slower than keyframes only)`,
+            )
+            .unwrapOr("software decode")
+            .then((how): Check => ({ name: SCOPE, ok: true, detail: `${cfg.width}px every ${cfg.interval}s, ${how}` }))
+        : Promise.resolve<Check>({ name: SCOPE, ok: false, detail: "ffmpeg not found" }),
   };
 };

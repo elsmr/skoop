@@ -6,7 +6,7 @@ import { listFollows } from "../db";
 import { freeBytes, gb, sameFilesystem } from "../plan/disk";
 import { isStale } from "../plan/scope";
 import { attemptAsync, fromSafe, okAsync, type RA } from "../result";
-import type { Check } from "../types";
+import { type Check, type Group, GROUPS } from "../types";
 import { activeIndexers } from "./indexers";
 
 // The live checks `skoop doctor` prints and Settings › System shows: every
@@ -83,19 +83,26 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
   const a = buildAdapters(config);
   const { library, disk } = config;
   const indexers = activeIndexers(config, db).unwrapOr([]);
+  const tested = (group: Group, xs: { test(): Promise<Check> }[]) =>
+    xs.map((x) => x.test().then((check): Check => ({ ...check, group })));
   const remote = withRemote
-    ? Object.entries({
-        downloaders: a.downloaders,
-        players: a.players,
-        metadata: a.metadata,
-        indexers,
-        subtitles: subtitleProviders(config),
-        enrich: a.enrichers.filter((e) => e.name !== "subtitles"),
-      }).flatMap(([group, xs]) => xs.map((x) => x.test().then((check) => ({ ...check, group }))))
+    ? [
+        ...tested("find", a.metadata),
+        ...tested("find", indexers),
+        ...tested("download", a.downloaders),
+        ...tested("library", a.players),
+        ...tested("media", subtitleProviders(config)),
+        ...tested(
+          "media",
+          a.enrichers.filter((e) => e.name !== "subtitles"),
+        ),
+      ]
     : [];
+  // The GPU is this host's business, so it is answered without `remote`.
+  const local = tested("media", [a.hwaccel]);
   // ffprobe only matters once subtitles are wanted; without it, embedded
   // tracks go unseen and the same language may be fetched again.
-  const probe = subtitleProviders(config).length ? [{ ...ffprobeCheck(), group: "subtitles" }] : [];
+  const probe: Check[] = subtitleProviders(config).length ? [{ ...ffprobeCheck(), group: "media" }] : [];
   const noIndexers: Check[] = indexers.length
     ? []
     : [
@@ -103,7 +110,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
           name: "indexers",
           ok: false,
           detail: "none configured: add one in the web app (Settings › Indexers) or [indexers.custom.*] in config.toml",
-          group: "indexers",
+          group: "find",
         },
       ];
   // A follow wanting something for weeks with nothing found is usually a
@@ -117,27 +124,39 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
               name: "follows",
               ok: "warn",
               detail: `${stale.length} stale: ${stale.map((f) => `#${f.id}`).join(" ")} — skoop follow ls`,
-              group: "local",
+              group: "find",
             },
           ]
         : [],
     )
     .unwrapOr([]);
+  const grouped = (group: Group, xs: Check[]): Check[] => xs.map((check) => ({ ...check, group }));
   return dirCheck("movies", library.movies, disk.min_free_gb)
     .andThen((movies) => dirCheck("shows", library.shows, disk.min_free_gb).map((shows) => [movies, shows]))
-    .andThen((dirs) => hardlinkCheck(config).map((hl) => [...dirs, ...hl]))
-    .andThen((local) => hookChecks(config, daemonUp).map((hooks) => [...local, ...hooks]))
-    .andThen((local) =>
-      fromSafe(Promise.all(remote)).map((checks) => [
-        ...[
-          { name: "config", ok: true, detail: paths.configFile },
-          { name: "db", ok: true, detail: paths.db },
-          ...local,
-        ].map((check) => ({ ...check, group: "local" })),
-        ...checks,
-        ...noIndexers,
-        ...probe,
-        ...follows,
-      ]),
+    .andThen((dirs) => hardlinkCheck(config).map((hl) => ({ dirs, hl })))
+    .andThen((x) => hookChecks(config, daemonUp).map((hooks) => ({ ...x, hooks })))
+    .andThen(({ dirs, hl, hooks }) =>
+      fromSafe(Promise.all([...local, ...remote])).map((checks) =>
+        byGroup([
+          ...grouped("setup", [
+            { name: "config", ok: true, detail: paths.configFile },
+            { name: "db", ok: true, detail: paths.db },
+            ...hooks,
+          ]),
+          ...grouped("download", hl),
+          ...grouped("library", dirs),
+          ...checks,
+          ...noIndexers,
+          ...probe,
+          ...follows,
+        ]),
+      ),
     );
+};
+
+// Stable within a group, groups in pipeline order; the cli and the web app
+// print in the order they receive.
+export const byGroup = (checks: Check[]): Check[] => {
+  const at = (c: Check) => (c.group ? GROUPS.indexOf(c.group) : GROUPS.length);
+  return checks.toSorted((a, b) => at(a) - at(b));
 };

@@ -39,7 +39,7 @@ skoop init
 ```
 
 Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`
-(add `--device /dev/dri` for `enrich.trickplay.hwaccel_device`).
+(add `--device /dev/dri` for an Intel/AMD GPU, `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility` for NVIDIA; see `[hwaccel]`).
 
 ## Quickstart
 
@@ -173,11 +173,16 @@ languages = ["en"]                     # default; sidecar files and embedded tra
 enabled = true                         # off by default; ~1 MB and a minute or two of one core per 4K feature
 # interval = 15                        # seconds between thumbnails
 # width = 240                          # thumbnail width; sheets are 10×10 (tile = 10), JPEG qscale 6 (quality)
-# hwaccel_device = "/dev/dri/renderD128"   # Intel/AMD VAAPI: ~10× faster on 4K HEVC; software fallback when it fails
 
 [enrich.keyframes]                     # keyframe index the web player streams MKVs from (HLS); read from the file's own
 # enabled = true                       # cues, else one ffprobe pass. On by default; the player asks for it on demand and
                                        # `skoop enrich <dir> --only keyframes` does the backlog
+
+[hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
+# mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;
+                                       # off | cuda | vaapi | qsv | videotoolbox to force one. Anything that fails runs in
+                                       # software and `doctor` says what to install, mount or chmod
+# device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv) or adapter index (cuda)
 ```
 
 ## Running as a service
@@ -276,12 +281,25 @@ bun run dev:web           # UI with HMR on :5173 (open by IP, not hostname), /ap
 bun run build:web         # packages/web/dist; `bun run dev daemon` serves it once it exists, API only before
 bun run e2e               # black-box: the built binary against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
 bun run e2e:docker        # the same inside the Playwright image, for hosts that lack any of those
+bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
 ```
 
 `e2e/` drives the real binary and a real daemon end to end: one `Bun.serve` stands in for Cinemeta
 and a Torznab indexer (`SKOOP_E2E_UPSTREAM` points `adapters/http.ts` at it), an in-process rqbit
 session seeds a two-second Matroska, and the builtin client downloads it. CI runs `check` and `e2e`
 on every push to main and every PR.
+
+Releases are built by `packaging/release.sh [version]` — four binaries (`linux`/`darwin` × `x64`/`arm64`)
+and `SHA256SUMS` in `packages/cli/dist/release`, cross-compiled on whatever host runs it. The
+`release` workflow runs the same script by hand (`workflow_dispatch`) and publishes nothing unless
+`publish` is ticked, and then only a draft release and a private ghcr.io image. To test each channel
+without publishing anything:
+
+```sh
+packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it
+docker run -d -p 5000:5000 registry:2                         # a throwaway registry, then the multi-arch image against it:
+docker buildx build --platform linux/amd64,linux/arm64 --push -t localhost:5000/skoop:dev .
+```
 
 A Bun workspace. `packages/core` is the library; `packages/cli` is the binary and the only thing
 that talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion), built

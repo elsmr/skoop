@@ -970,14 +970,10 @@
               "type": "number",
               "description": "ffmpeg JPEG qscale, 2 (best) to 31.",
               "default": 6
-            },
-            "hwaccel_device": {
-              "type": "string",
-              "description": "VAAPI render node (e.g. /dev/dri/renderD128) to decode and scale on the GPU; falls back to software when it fails."
             }
           },
           "required": [],
-          "description": "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/.",
+          "description": "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/. Decoded on the GPU when [hwaccel] finds one.",
           "default": {}
         },
         "keyframes": {
@@ -1098,6 +1094,31 @@
       },
       "required": [],
       "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+      "default": {}
+    },
+    "hwaccel": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "auto",
+            "off",
+            "cuda",
+            "vaapi",
+            "qsv",
+            "videotoolbox"
+          ],
+          "type": "string",
+          "description": "auto tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
+          "default": "auto"
+        },
+        "device": {
+          "type": "string",
+          "description": "With an explicit mode: the render node (vaapi, qsv: /dev/dri/renderD128) or adapter index (cuda: 0). auto tries every node it finds."
+        }
+      },
+      "required": [],
+      "description": "GPU video decoding for everything ffmpeg does on video frames (trickplay today). Detected once per process; whatever fails falls back to software and says why in doctor and the log.",
       "default": {}
     },
     "cast": {

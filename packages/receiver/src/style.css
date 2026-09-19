@@ -301,13 +301,6 @@ body:not([data-idle]) #cues {
   position: relative;
   animation: arrive 700ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
-/* Logo.tsx's hover: the body edges ahead and the trail catches up; here it breathes. */
-#idle .logo .body {
-  animation: nudge 4s ease-in-out infinite alternate;
-}
-#idle .logo .trail {
-  animation: lag 4s ease-in-out infinite alternate;
-}
 @keyframes arrive {
   from {
     opacity: 0;
@@ -316,22 +309,6 @@ body:not([data-idle]) #cues {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-@keyframes nudge {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(3px);
-  }
-}
-@keyframes lag {
-  from {
-    transform: translateX(-8px);
-  }
-  to {
-    transform: translateX(-5px);
   }
 }
 /* App.tsx header wordmark */
@@ -362,9 +339,7 @@ body:not([data-idle]) #cues {
 
 @media (prefers-reduced-motion: reduce) {
   .glow::before,
-  .glow::after,
-  #idle .logo .body,
-  #idle .logo .trail {
+  .glow::after {
     animation: none;
   }
 }

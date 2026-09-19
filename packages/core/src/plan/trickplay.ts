@@ -2,13 +2,13 @@ import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import * as v from "valibot";
 import { attemptAsync, okAsync, parseJson, type RA } from "../result";
+import { decodeArgs, type Hwaccel, scaleFilter } from "./hwaccel";
 
 export type TrickplayConfig = {
   interval: number;
   width: number;
   tile: number;
   quality: number;
-  hwaccel_device?: string;
 };
 
 // Geometry the player needs to map a time onto a sheet cell; thumb height
@@ -59,13 +59,13 @@ export const trickplayPaths = (video: string) => {
 
 // Keyframes only: the demuxer drops the other packets and the decoder never
 // sees them, which is what makes a 4K HEVC pass cost seconds per hour instead
-// of minutes. With a VAAPI device the keyframes are also scaled on the GPU
-// before download; 4K 10-bit decode is otherwise the whole cost.
-export const ffmpegArgs = (cfg: TrickplayConfig, input: string, pattern: string, device?: string) => [
+// of minutes. With a GPU the keyframes are also scaled there before
+// download; 4K 10-bit decode is otherwise the whole cost.
+export const ffmpegArgs = (cfg: TrickplayConfig, input: string, pattern: string, hw?: Hwaccel, pixFmt?: string) => [
   "-v",
   "error",
   "-nostdin",
-  ...(device ? ["-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"] : []),
+  ...(hw ? decodeArgs(hw) : []),
   "-discard",
   "nokey",
   "-skip_frame",
@@ -75,7 +75,7 @@ export const ffmpegArgs = (cfg: TrickplayConfig, input: string, pattern: string,
   "-vf",
   [
     `fps=1/${cfg.interval}`,
-    device ? `scale_vaapi=w=${cfg.width}:h=-2:format=nv12,hwdownload,format=nv12` : `scale=${cfg.width}:-2`,
+    hw ? scaleFilter(hw, cfg.width, pixFmt) : `scale=${cfg.width}:-2`,
     `tile=${cfg.tile}x${cfg.tile}`,
   ].join(","),
   "-q:v",

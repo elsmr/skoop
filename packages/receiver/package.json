@@ -8,7 +8,8 @@
     "typecheck": "bunx tsc --noEmit -p ."
   },
   "dependencies": {
-    "@skoop/subtitles": "workspace:*"
+    "@skoop/subtitles": "workspace:*",
+    "motion": "^12.0.0"
   },
   "devDependencies": {
     "@types/chromecast-caf-receiver": "^6.0.0"

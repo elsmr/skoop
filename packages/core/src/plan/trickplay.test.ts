@@ -23,15 +23,17 @@ test("ffmpeg: keyframes only, one filter chain, numbered from zero", () => {
   expect(args.slice(-3)).toEqual(["-start_number", "0", "out/%d.jpg"]);
 });
 
-test("ffmpeg: a vaapi device decodes and scales on the GPU, downloads only the thumbnails", () => {
-  const args = ffmpegArgs(cfg, "in.mkv", "out/%d.jpg", "/dev/dri/renderD128");
-  expect(args.slice(args.indexOf("-hwaccel"), args.indexOf("-discard"))).toEqual([
+test("ffmpeg: a GPU decodes and scales the keyframes, downloads only the thumbnails", () => {
+  const args = ffmpegArgs(cfg, "in.mkv", "out/%d.jpg", { kind: "vaapi", device: "/dev/dri/renderD128" });
+  expect(args.slice(args.indexOf("-init_hw_device"), args.indexOf("-discard"))).toEqual([
+    "-init_hw_device",
+    "vaapi=hw:/dev/dri/renderD128",
     "-hwaccel",
     "vaapi",
-    "-hwaccel_device",
-    "/dev/dri/renderD128",
     "-hwaccel_output_format",
     "vaapi",
+    "-filter_hw_device",
+    "hw",
   ]);
   expect(args[args.indexOf("-vf") + 1]).toBe(
     "fps=1/15,scale_vaapi=w=240:h=-2:format=nv12,hwdownload,format=nv12,tile=10x10",

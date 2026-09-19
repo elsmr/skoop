@@ -12,16 +12,18 @@
     "test": "bun test packages",
     "e2e": "bun test --timeout 60000 e2e",
     "e2e:docker": "e2e/run.sh",
+    "bench": "bun bench/index.ts",
     "typecheck": "bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bunx tsc --noEmit -p packages/web && bunx tsc --noEmit -p packages/receiver",
     "lint": "oxlint",
-    "fmt": "oxfmt packages lint e2e",
-    "check": "oxlint && oxfmt --check packages lint e2e && bun run typecheck && bun run test",
+    "fmt": "oxfmt packages lint e2e bench",
+    "check": "oxlint && oxfmt --check packages lint e2e bench && bun run typecheck && bun run test",
     "build:web": "bun run --cwd packages/web build",
     "dev:web": "bun run --cwd packages/web dev"
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",
     "bun-types": "^1.4.2",
+    "mitata": "^1.0.34",
     "oxfmt": "^0.67.0",
     "oxlint": "^1.82.0"
   }

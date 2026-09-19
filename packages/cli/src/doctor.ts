@@ -1,4 +1,4 @@
-import { type Check, collectChecks as coreChecks, type RA } from "@skoop/core";
+import { byGroup, type Check, collectChecks as coreChecks, type RA } from "@skoop/core";
 import { type Command, type Ctx, EXIT, print } from "./main";
 import type { Health } from "@skoop/api";
 import { health, lingerHint } from "./service";
@@ -12,17 +12,17 @@ const daemonRow = (ctx: Ctx, h: Health | undefined, linger: string | undefined):
         name: "daemon",
         ok: linger ? "warn" : true,
         detail: `pid ${h.pid} on ${ctx.config.daemon.listen}${h.lastPass ? `, last pass ${h.lastPass.reason} ${h.lastPass.at.slice(11, 19)}` : ""}${linger ? ` — ${linger}` : ""}`,
-        group: "local",
+        group: "setup",
       }
     : {
         name: "daemon",
         ok: "warn",
         detail: `not running — imports wait for \`skoop daemon\`; register it: skoop service install`,
-        group: "local",
+        group: "setup",
       };
 
 // Core's checks plus how the daemon looks from outside; the daemon row sits
-// after config/db/dirs, ahead of the hooks it receives.
+// ahead of the hooks it receives.
 export const collectChecks = (ctx: Ctx): RA<Check[]> =>
   health(ctx)
     .andThen((h) => lingerHint().map((linger) => ({ h, linger })))
@@ -30,19 +30,19 @@ export const collectChecks = (ctx: Ctx): RA<Check[]> =>
       coreChecks({ config: ctx.config, db: ctx.db, daemonUp: h !== undefined, remote: true }).map((checks) => {
         const at = checks.findIndex((check) => check.name === "hooks");
         const row = daemonRow(ctx, h, linger);
-        return at === -1 ? [...checks, row] : [...checks.slice(0, at), row, ...checks.slice(at)];
+        return byGroup(at === -1 ? [...checks, row] : [...checks.slice(0, at), row, ...checks.slice(at)]);
       }),
     );
 
 const row = (check: Check) =>
   `${check.ok === "warn" ? mark.warn : check.ok ? mark.ok : mark.fail} ${c.bold(check.name.padEnd(14))}${c.dim(check.detail ?? "")}`;
 
-const summary = (checks: Check[]) => {
+const summary = (checks: Check[], all = true) => {
   const n = (pred: (ok: Check["ok"]) => boolean) => checks.filter((check) => pred(check.ok)).length;
   const warned = n((ok) => ok === "warn");
   const failed = n((ok) => ok === false);
   return [
-    c.green(`${n((ok) => ok === true)} ok`),
+    all || (!warned && !failed) ? c.green(`${n((ok) => ok === true)} ok`) : "",
     warned ? c.yellow(`${warned} warned`) : "",
     failed ? c.red(`${failed} failed`) : "",
   ]
@@ -54,8 +54,8 @@ const summary = (checks: Check[]) => {
 export const reportChecks = (checks: Check[], json: boolean): number => {
   print(json, checks, () =>
     [
-      ...Object.entries(Object.groupBy(checks, (check) => check.group ?? "other")).map(([group, xs]) =>
-        section(group, (xs ?? []).map(row)).join("\n"),
+      ...Object.entries(Object.groupBy(checks, (check) => check.group ?? "other")).map(([group, xs = []]) =>
+        section(`${group} · ${summary(xs, false)}`, xs.map(row)).join("\n"),
       ),
       summary(checks),
     ].join("\n\n"),

@@ -376,9 +376,9 @@ test("health lists the instance and local checks; ?remote adds the services", as
   const h: Report = await (await fetch(url("/api/health"))).json();
   expect(h.instance.pid).toBe(process.pid);
   expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
-  expect(h.checks.filter((c) => c.group === "metadata")).toEqual([]);
+  expect(h.checks.map((c) => c.name)).not.toContain("cinemeta");
   const r: Report = await (await fetch(url("/api/health?remote"))).json();
-  expect(r.checks.filter((c) => c.group === "metadata").length).toBeGreaterThan(0);
+  expect(r.checks.map((c) => c.name)).toContain("cinemeta");
 });
 
 test("users: create, change role, keep the last owner, delete", async () => {

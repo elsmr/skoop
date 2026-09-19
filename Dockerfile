@@ -1,4 +1,7 @@
-FROM oven/bun:1.4-slim AS build
+# The build stage runs on the host's architecture and cross-compiles for the
+# target's, so an arm64 image is not a QEMU-emulated `bun install`.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY package.json bun.lock ./
 COPY packages/cli/package.json packages/cli/
@@ -11,7 +14,8 @@ COPY packages/web/package.json packages/web/
 RUN bun install --frozen-lockfile
 COPY packages packages
 RUN bun run --cwd packages/web build \
-  && cd packages/cli && bun build --compile --minify src/main.ts --outfile /skoop
+  && cd packages/cli \
+  && bun build --compile --minify --target="bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" src/main.ts --outfile /skoop
 
 FROM debian:trixie-slim
 # ffmpeg drives streaming, trickplay, embedded subtitles and poster encoding;

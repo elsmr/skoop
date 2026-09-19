@@ -2,6 +2,7 @@ import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
 import { attempt, attemptAsync, err, fail, ok, parse, type R, type RA } from "./result";
+import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
 import { Kind } from "./types";
 
 // Descriptions double as editor hover text: schema/config.json is generated
@@ -258,14 +259,8 @@ export const ConfigSchema = v.object({
             width: v.optional(doc(v.number(), "Thumbnail width in pixels."), 240),
             tile: v.optional(doc(v.number(), "Thumbnails per sheet row and column."), 10),
             quality: v.optional(doc(v.number(), "ffmpeg JPEG qscale, 2 (best) to 31."), 6),
-            hwaccel_device: v.optional(
-              doc(
-                v.string(),
-                "VAAPI render node (e.g. /dev/dri/renderD128) to decode and scale on the GPU; falls back to software when it fails.",
-              ),
-            ),
           }),
-          "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/.",
+          "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/. Decoded on the GPU when [hwaccel] finds one.",
         ),
         {},
       ),
@@ -391,6 +386,27 @@ export const ConfigSchema = v.object({
         ),
       }),
       "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+    ),
+    {},
+  ),
+  hwaccel: v.optional(
+    doc(
+      v.object({
+        mode: v.optional(
+          doc(
+            v.picklist(["auto", "off", ...HWACCEL_KINDS]),
+            "auto tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
+          ),
+          "auto",
+        ),
+        device: v.optional(
+          doc(
+            v.string(),
+            "With an explicit mode: the render node (vaapi, qsv: /dev/dri/renderD128) or adapter index (cuda: 0). auto tries every node it finds.",
+          ),
+        ),
+      }),
+      "GPU video decoding for everything ffmpeg does on video frames (trickplay today). Detected once per process; whatever fails falls back to software and says why in doctor and the log.",
     ),
     {},
   ),

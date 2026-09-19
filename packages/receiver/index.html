@@ -36,17 +36,29 @@
       <svg class="logo" viewBox="0 0 64 64" fill="#ba0329" stroke="#ba0329" stroke-width="10" stroke-linejoin="round">
         <mask id="m">
           <path fill="#fff" stroke="#fff" d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z" />
-          <path
-            d="M20.5 30a3.5 3.5 0 0 1 7 0M32.5 30a3.5 3.5 0 0 1 7 0"
-            fill="none"
-            stroke="#000"
-            stroke-width="2.4"
-            stroke-linecap="round"
-          />
+          <!-- The arches as filled outlines, so ui.ts can morph them: logo-peek.ts closed(24) and closed(36). -->
+          <g stroke="none" fill="#000">
+            <path
+              class="eye-l"
+              d="M19.3 30C19.3 27.404 21.404 25.3 24 25.3C26.596 25.3 28.7 27.404 28.7 30C28.7 31.6 26.3 31.6 26.3 30C26.3 28.73 25.27 27.7 24 27.7C22.73 27.7 21.7 28.73 21.7 30C21.7 31.6 19.3 31.6 19.3 30Z"
+            />
+            <path
+              class="eye-r"
+              d="M31.3 30C31.3 27.404 33.404 25.3 36 25.3C38.596 25.3 40.7 27.404 40.7 30C40.7 31.6 38.3 31.6 38.3 30C38.3 28.73 37.27 27.7 36 27.7C34.73 27.7 33.7 28.73 33.7 30C33.7 31.6 31.3 31.6 31.3 30Z"
+            />
+          </g>
         </mask>
         <g transform="rotate(-12 32 32)">
-          <path class="trail" opacity=".35" d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z" />
-          <rect class="body" width="64" height="64" stroke="none" mask="url(#m)" />
+          <g class="face">
+            <g class="trail">
+              <path
+                opacity=".35"
+                transform="translate(-8 0)"
+                d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z"
+              />
+            </g>
+            <rect width="64" height="64" stroke="none" mask="url(#m)" />
+          </g>
         </g>
       </svg>
       <h1>skoop</h1>

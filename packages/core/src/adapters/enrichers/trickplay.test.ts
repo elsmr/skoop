@@ -5,11 +5,15 @@ import { join } from "node:path";
 import { trickplayPaths } from "../../plan/trickplay";
 import type { Target } from "../../types";
 import { trickplayEnricher } from "./trickplay";
+import { hwaccel } from "../hwaccel";
+import { ffprobe } from "../probe";
 import "../../test";
 
 const cfg = { interval: 15, width: 240, tile: 10, quality: 6 };
 
 const ffmpeg = Bun.which("ffmpeg") ?? "";
+const off = hwaccel({ mode: "off" }, undefined);
+const probe = ffprobe();
 const item = { imdbId: "tt0000001" as const, kind: "movie" as const, title: "Clip", ids: {} };
 
 test.skipIf(!ffmpeg)(
@@ -25,7 +29,7 @@ test.skipIf(!ffmpeg)(
     expect(await gen.exited).toBe(0);
 
     const t: Target = { item, path: video, originalName: "x", releaseName: "x" };
-    const e = trickplayEnricher({ ...cfg, interval: 5, width: 64 }, ffmpeg);
+    const e = trickplayEnricher({ ...cfg, interval: 5, width: 64 }, ffmpeg, off, probe);
     const first = await e.apply(t);
     expect(first).toBeOk({ status: "done", note: "64px/5s" });
     const p = trickplayPaths(video);
@@ -36,14 +40,14 @@ test.skipIf(!ffmpeg)(
     const second = await e.apply(t);
     expect(second._unsafeUnwrap().status).toBe("skipped");
 
-    const wider = await trickplayEnricher({ ...cfg, interval: 5, width: 96 }, ffmpeg).apply(t);
+    const wider = await trickplayEnricher({ ...cfg, interval: 5, width: 96 }, ffmpeg, off, probe).apply(t);
     expect(wider).toBeOk({ status: "done", note: "96px/5s" });
     expect((await Bun.file(p.info).json()).width).toBe(96);
   },
 );
 
 test("enricher: no ffmpeg is a skip, not a retry", async () => {
-  const e = trickplayEnricher(cfg, undefined);
+  const e = trickplayEnricher(cfg, undefined, off, probe);
   const t: Target = { item, path: "/nope.mkv", originalName: "x", releaseName: "x" };
   expect(await e.apply(t)).toBeOk({ status: "skipped", note: "ffmpeg not found" });
 });

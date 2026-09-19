@@ -109,8 +109,13 @@ export type Hook = {
   status(): RA<{ installed: boolean; detail: string; problem?: string }>;
 };
 
+// Doctor's sections, in the order the pipeline runs: what must hold before
+// anything else, then finding, fetching, filing and finally serving media.
+export const GROUPS = ["setup", "find", "download", "library", "media"] as const;
+export type Group = (typeof GROUPS)[number];
+
 // "warn" is truthy on purpose: it never fails doctor/init, only colors differently.
-export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: string };
+export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: Group };
 
 // Merged view over all configured `Metadata` providers, cached in `items`.
 export type MetadataService = {

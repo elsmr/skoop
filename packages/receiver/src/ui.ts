@@ -1,5 +1,7 @@
 import { clock } from "@skoop/subtitles";
 import type { PlayerData, PlayerDataBinder } from "chromecast-caf-receiver/cast.framework.ui";
+import { animate } from "motion";
+import { peek, settle } from "../../web/src/components/logo-peek";
 
 // The web player's chrome (Player.tsx), driven by CAF's player data instead
 // of a <video>: bars that show on any change and slide away after 2.5 s of
@@ -23,6 +25,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
   const state: {
     idleTimer?: ReturnType<typeof setTimeout>;
     flashTimer?: ReturnType<typeof setTimeout>;
+    peek?: { stop(): void };
     skipped: number;
     side?: "back" | "fwd";
     seekFrom?: number;
@@ -36,6 +39,19 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     state.idleTimer = setTimeout(() => {
       if (data.state === State.PLAYING) on(body, "data-idle", true);
     }, IDLE_MS);
+  };
+
+  // While the logo is up: a freshly dealt peek, a pause of 5–9 s, again.
+  const peeking = () => {
+    const run = animate(peek());
+    state.peek = { stop: () => run.stop() };
+    void run.then(() => {
+      if (state.peek) state.peek = later(5_000 + Math.random() * 4_000);
+    });
+  };
+  const later = (ms: number) => {
+    const t = setTimeout(peeking, ms);
+    return { stop: () => clearTimeout(t) };
   };
 
   const show = (icon: "play" | "pause" | "fwd" | "back", text = "") => {
@@ -95,6 +111,15 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     if (idle) {
       idle.hidden = !nothing;
       on(idle, "data-ended", nothing && state.played);
+      // The logo peeks (web's Logo.tsx hover) every few seconds while it is up.
+      const logo = nothing && !state.played && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (logo && !state.peek) state.peek = later(1_500);
+      if (!logo && state.peek) {
+        state.peek.stop();
+        state.peek = undefined;
+        // Stopping mid-peek leaves the eyes wherever they were, so put them back.
+        animate(settle);
+      }
       const p = idle.querySelector("p");
       if (p) p.textContent = nothing && state.played ? `Finished · ${data.title ?? ""}` : "Ready to cast";
     }
