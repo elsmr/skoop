@@ -48,7 +48,8 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
   const hdr = useHdrScreen() && file.video?.hdr !== undefined;
   const [offsets, setOffsets] = useState(readOffsets);
   const offsetKey = sub === undefined ? undefined : `${imdbId}/${file.key}/${sub}`;
-  const auto = file.subtitles.find((s) => s.id === sub)?.timing ?? 0;
+  const timing = file.subtitles.find((s) => s.id === sub)?.timing;
+  const auto = timing?.offset ?? 0;
   const manual = offsetKey === undefined ? 0 : (offsets[offsetKey] ?? 0);
   const offset = Math.round((auto + manual) * 1000) / 1000;
   const setManual = (seconds: number) => {
@@ -125,6 +126,8 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
     hdr,
     offset,
     auto,
+    // The framerate ratio the daemon already applied to the track as served.
+    rate: timing?.rate ?? 1,
     manual,
     setManual,
   };

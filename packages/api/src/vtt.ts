@@ -37,6 +37,17 @@ const clock = (t: number) => {
   return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms % 1000, 3)}`;
 };
 
+// Cue times multiplied by `rate`, for a track timed against another
+// framerate's cut. Timestamps are rewritten in place; cue text, settings and
+// styles pass through untouched.
+export const scaleVtt = (text: string, rate: number): string =>
+  rate === 1
+    ? text
+    : text.replace(
+        /^((?:\d+:)?\d{2}:\d{2}\.\d{3}) --> ((?:\d+:)?\d{2}:\d{2}\.\d{3})/gm,
+        (_, a: string, b: string) => `${clock(seconds(a) * rate)} --> ${clock(seconds(b) * rate)}`,
+      );
+
 // The cues that show during `seg`, as one VTT segment. MPEGTS is 90 kHz.
 export const vttSegment = (cues: Cue[], seg: Segment, offset: number): string => {
   const inside = cues.filter((c) => c.start < seg.end && c.end > seg.start && c.end > c.start);

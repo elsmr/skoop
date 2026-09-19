@@ -185,10 +185,10 @@ enabled = true                         # off by default; ~1 MB and a minute or t
                                        # times, believed only where this file cuts to black near them. Movies get the
                                        # first and last only.
 
-[enrich.subtitle_timing]               # timing of each downloaded subtitle against the audio, applied by default in the
-# enabled = true                       # player (Timing shows it as auto; a manual nudge sits on top). One audio-only
-                                       # decode per file, ~20 s of one core for a feature; fixes a constant offset, not
-                                       # a framerate drift.
+[enrich.subtitle_timing]               # timing of each text subtitle against the dialogue, applied by default in the
+# enabled = true                       # player (Timing shows it as auto; a manual nudge sits on top). Sidecars and
+                                       # embedded text tracks; a constant offset and a framerate ratio (24 vs 23.976,
+                                       # PAL). One audio-only decode per file, ~30 s of one core for a feature.
 
 [hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
 # mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;

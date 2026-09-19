@@ -102,9 +102,10 @@ export type SubtitleTrack = {
   title?: string;
   forced: boolean;
   sdh: boolean;
-  // Seconds the daemon found this track runs early, from the audio; the
-  // player shows it that much later. Sidecars only, absent until measured.
-  timing?: number;
+  // Measured against the dialogue; absent until then. `rate` is already
+  // applied to the track as served; `offset` is seconds the player shows it
+  // later than its times say.
+  timing?: { offset: number; rate: number };
 };
 export type MediaFile = {
   key: string;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseVtt, vttSegment } from "./vtt";
+import { parseVtt, scaleVtt, vttSegment } from "./vtt";
 
 const vtt = [
   "WEBVTT",
@@ -41,4 +41,12 @@ test("vttSegment: absolute times, timestamp map from the remux offset, boundary 
   expect(vttSegment(cues, { start: 12, end: 18 }, 0.084)).toContain("Straddles");
   expect(vttSegment(cues, { start: 12, end: 18 }, 0.084)).not.toContain("Up here");
   expect(vttSegment(cues, { start: 30, end: 36 }, 0)).toBe("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n");
+});
+
+test("scaleVtt multiplies cue times and leaves the rest alone", () => {
+  const text = "WEBVTT\n\n00:10:00.000 --> 00:10:02.000 line:10%\nHi\n\n01:00:00.000 --> 01:00:01.000\n<i>Bye</i>\n";
+  expect(scaleVtt(text, 1)).toBe(text);
+  expect(scaleVtt(text, 0.999)).toBe(
+    "WEBVTT\n\n00:09:59.400 --> 00:10:01.398 line:10%\nHi\n\n00:59:56.400 --> 00:59:57.399\n<i>Bye</i>\n",
+  );
 });

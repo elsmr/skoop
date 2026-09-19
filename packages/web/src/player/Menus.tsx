@@ -215,8 +215,18 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 const OFFSET_STEP = 0.1;
 const signed = (s: number) => `${s > 0 ? "+" : s < 0 ? "\u2212" : ""}${Math.abs(s).toFixed(1)} s`;
 // What the daemon measured shows as such until the viewer nudges it.
-const timing = ({ offset, auto, manual }: { offset: number; auto: number; manual: number }) =>
-  auto !== 0 && manual === 0 ? `${signed(offset)} · auto` : signed(offset);
+const timing = ({ offset, auto, rate, manual }: { offset: number; auto: number; rate: number; manual: number }) =>
+  (auto !== 0 || rate !== 1) && manual === 0 ? `${signed(offset)} · auto` : signed(offset);
+// The ratios the daemon tries, named by the framerates behind them.
+const FPS: [number, string][] = [
+  [23.976 / 24, "24 → 23.976 fps"],
+  [24 / 23.976, "23.976 → 24 fps"],
+  [23.976 / 25, "25 → 23.976 fps"],
+  [25 / 23.976, "23.976 → 25 fps"],
+  [24 / 25, "25 → 24 fps"],
+  [25 / 24, "24 → 25 fps"],
+];
+const rateLabel = (rate: number) => FPS.find(([r]) => Math.abs(r - rate) < 1e-6)?.[1] ?? `×${rate.toFixed(4)}`;
 const labelOf = <V,>(options: Option<V>[], value: V, fallback: string) =>
   options.find((o) => o.value === value)?.label ?? fallback;
 
@@ -322,14 +332,19 @@ export const SubtitleMenu = ({
                 Show later
                 <span className="ml-auto pl-4 text-xs text-muted-foreground">+{Math.round(OFFSET_STEP * 1000)} ms</span>
               </DropdownMenuItem>
-              {subs.auto !== 0 && subs.manual !== 0 && (
+              {(subs.auto !== 0 || subs.rate !== 1) && (
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                  auto {signed(subs.auto)} · you {signed(subs.manual)}
+                  {[
+                    subs.rate !== 1 ? rateLabel(subs.rate) : undefined,
+                    subs.manual !== 0 ? `auto ${signed(subs.auto)} · you ${signed(subs.manual)}` : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </DropdownMenuLabel>
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={subs.manual === 0} onSelect={() => subs.setManual(0)}>
-                {subs.auto !== 0 ? "Reset to auto" : "Reset"}
+                {subs.auto !== 0 || subs.rate !== 1 ? "Reset to auto" : "Reset"}
               </DropdownMenuItem>
             </>
           )}

@@ -14,14 +14,23 @@ const dialogue = (duration: number, seed: number): Interval[] => {
   return out;
 };
 const shifted = (xs: Interval[], by: number): Interval[] => xs.map(([a, b]) => [a + by, b + by]);
+const scaled = (xs: Interval[], by: number): Interval[] => xs.map(([a, b]) => [a * by, b * by]);
 
 describe("align", () => {
   const speech = dialogue(5400, 1);
   test("recovers a positive and a negative offset to the sample", () => {
     for (const by of [12.34, -3.5]) {
-      const { offset, confidence } = align(speech, shifted(speech, -by), 5400);
+      const { offset, rate, confidence } = align(speech, shifted(speech, -by), 5400);
       expect(offset).toBeCloseTo(by, 2);
+      expect(rate).toBe(1);
       expect(confidence).toBeGreaterThan(0.3);
+    }
+  });
+  test("recovers a 24 fps track played at 23.976, and PAL speed-up", () => {
+    for (const r of [24 / 23.976, 25 / 24]) {
+      const { offset, rate } = align(speech, shifted(scaled(speech, r), -2), 5400);
+      expect(rate).toBeCloseTo(1 / r, 6);
+      expect(offset).toBeCloseTo(2 / r, 1);
     }
   });
   test("survives cues the audio lacks and speech the cues lack", () => {
@@ -42,19 +51,21 @@ describe("align", () => {
 });
 
 describe("speechFrom", () => {
-  test("is the complement of the silences, closing a trailing one at the end", () => {
-    const log = [
-      "[silencedetect @ 0x1] silence_start: 0",
-      "[silencedetect @ 0x1] silence_end: 1.5 | silence_duration: 1.5",
-      "[silencedetect @ 0x1] silence_start: 10.25",
-      "[silencedetect @ 0x1] silence_end: 12 | silence_duration: 1.75",
-      "[silencedetect @ 0x1] silence_start: 29",
-    ].join("\n");
-    expect(speechFrom(log, 30)).toEqual([
-      [1.5, 10.25],
-      [12, 29],
-    ]);
-    expect(speechFrom("", 30)).toEqual([[0, 30]]);
+  const line = (t: number, m: number) =>
+    `[Parsed_ebur128_0 @ 0x1] t: ${t.toFixed(1)}  TARGET:-23 LUFS    M:${m.toFixed(1)} S:-30.0     I: -25.0 LUFS       LRA:   5.0 LU`;
+  test("the loudest frames are speech; short gaps close, blips drop", () => {
+    const quiet = -45;
+    const loud = -20;
+    // 10 s: loud 1.0–5.5 with a 0.2 s dip, a lone loud blip at 8.0, quiet elsewhere.
+    const frames = Array.from({ length: 100 }, (_, i) => {
+      const t = Math.round(i + 1) / 10;
+      const m = (t > 1 && t <= 5.5 && !(t > 2.9 && t <= 3.1)) || t === 8 ? loud : quiet;
+      return line(t, m);
+    });
+    expect(speechFrom(frames.join("\n"))).toEqual([[1, 5.5]]);
+  });
+  test("silence-only logs give nothing", () => {
+    expect(speechFrom([line(0.1, -120.7), line(0.2, -120.7)].join("\n"))).toEqual([]);
   });
 });
 

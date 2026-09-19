@@ -3,25 +3,32 @@ import type { RA } from "../result";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
 
-// Subtitle timing, the ffsubsync way: the audio and each sidecar become one
-// speech/silence sample per 10 ms, and the shift that lands the most subtitle
-// time on speech is the offset. Scoring every shift is a cross-correlation,
-// which one FFT does in n log n.
+// Subtitle timing, the ffsubsync way: the audio and each subtitle track
+// become one speech/silence sample per 10 ms, and the shift that lands the
+// most subtitle time on speech is the offset. Scoring every shift is a
+// cross-correlation, which one FFT does in n log n; a handful of framerate
+// ratios are tried the same way.
 
 export const timingPath = (video: string) => derived(video, "timing.json");
 
 export const TEXT_SIDECARS = new Set(["srt", "vtt", "ass", "ssa"]);
+// ffprobe codec names of embedded text tracks worth timing.
+export const TEXT_STREAMS = new Set(["subrip", "srt", "ass", "ssa", "webvtt", "mov_text"]);
 
 export type Interval = [number, number];
 
-// Positive offset: show the subtitles later, matching the player's convention.
+// Positive offset: show the subtitles later, matching the player's
+// convention. `rate` multiplies the track's own times first: 23.976/24 when
+// the track was timed for a 24 fps cut of a 23.976 fps file.
+export const Track = v.object({ offset: v.number(), rate: v.number(), confidence: v.number() });
+export type Track = v.InferOutput<typeof Track>;
 export const Timing = v.object({
   duration: v.number(),
-  // Where the audio is not silent, cached so a sidecar that arrives later is
-  // timed without decoding the file again.
+  // Where the dialogue is, cached so a track that arrives later is timed
+  // without decoding the file again.
   speech: v.array(v.tuple([v.number(), v.number()])),
-  // Keyed by the sidecar's file name.
-  tracks: v.record(v.string(), v.object({ offset: v.number(), confidence: v.number() })),
+  // Keyed by the sidecar's file name or `e<stream index>` for embedded tracks.
+  tracks: v.record(v.string(), Track),
   size: v.number(),
   mtimeMs: v.number(),
 });
@@ -29,30 +36,32 @@ export type Timing = v.InferOutput<typeof Timing>;
 
 export const readTiming = (video: string): RA<Timing | undefined> => fresh(video, Timing, timingPath(video));
 
-// ffmpeg's silencedetect reports every silence as a start and, unless the
-// file ends in it, an end. What is left is speech (or music: an energy
-// detector cannot tell, and the alignment does not need it to).
-export const speechFrom = (log: string, duration: number): Interval[] => {
-  const marks = [...log.matchAll(/silence_(start|end): (-?[\d.]+)/g)].map((m): [string, number] => [
-    m[1] ?? "",
+// ebur128 logs momentary loudness every 100 ms. Film dialogue is louder
+// than the score under it but not by a fixed amount, so the line is drawn at
+// a percentile of this track rather than in dB: the loudest 40% of frames are
+// speech. Gaps shorter than a breath are closed, blips shorter than a word
+// dropped.
+const LOUD_FRACTION = 0.4;
+const FRAME = 0.1;
+const GAP = 0.3;
+const MIN_RUN = 0.4;
+
+export const speechFrom = (log: string): Interval[] => {
+  const frames = [...log.matchAll(/ t: *([\d.]+) .*? M: *(-?[\d.]+)/g)].map((m): [number, number] => [
+    Number(m[1]),
     Number(m[2]),
   ]);
-  const silences = marks.reduce<{ open?: number; out: Interval[] }>(
-    (acc, [kind, at]) =>
-      kind === "start"
-        ? { ...acc, open: at }
-        : acc.open === undefined
-          ? acc
-          : { out: [...acc.out, [acc.open, at]], open: undefined },
-    { out: [] },
-  );
-  const tail: Interval[] = silences.open === undefined ? [] : [[silences.open, duration]];
-  const closed = [...silences.out, ...tail];
-  const { at, out } = closed.reduce<{ at: number; out: Interval[] }>(
-    (acc, [s, e]) => ({ at: Math.max(acc.at, e), out: s > acc.at ? [...acc.out, [acc.at, s]] : acc.out }),
-    { at: 0, out: [] },
-  );
-  return at < duration ? [...out, [at, duration]] : out;
+  const heard = frames.map(([, m]) => m).filter((m) => m > -100);
+  if (heard.length === 0) return [];
+  const threshold = heard.toSorted((a, b) => a - b)[Math.floor(heard.length * (1 - LOUD_FRACTION))] ?? 0;
+  const runs: Interval[] = [];
+  for (const [t, m] of frames) {
+    if (m < threshold) continue;
+    const last = runs.at(-1);
+    if (last && t - FRAME - last[1] <= GAP) last[1] = t;
+    else runs.push([t - FRAME, t]);
+  }
+  return runs.filter(([s, e]) => e - s >= MIN_RUN);
 };
 
 const SRT_TIME = /(\d+):(\d{2}):(\d{2})[,.](\d{1,3})/;
@@ -139,13 +148,14 @@ const paint = (out: Float64Array, intervals: Interval[], value: number) => {
   }
 };
 
-export type Alignment = { offset: number; confidence: number };
+// Subtitles timed for one cut of a film and played against another drift by
+// the ratio of the framerates. PAL speed-up and 24 vs 23.976 cover what shows
+// up in practice.
+const RATES = [1, 23.976 / 24, 24 / 23.976, 23.976 / 25, 25 / 23.976, 24 / 25, 25 / 24];
 
-// The shift, in seconds, that puts the most subtitle time on speech and the
-// least on silence. `confidence` is how far the best shift beats the runner-up
-// (0: a tie; 1: nothing else comes close). Not a rate correction: subtitles
-// timed for another framerate drift, and this only fixes where they start.
-export const align = (speech: Interval[], cues: Interval[], duration: number): Alignment => {
+type Fit = { offset: number; score: number; confidence: number };
+
+const correlate = (speech: Interval[], cues: Interval[], duration: number): Fit => {
   const end = Math.max(duration, ...cues.map(([, e]) => e));
   const n = Math.ceil(end * RATE) + 1;
   const size = 2 ** Math.ceil(Math.log2(2 * n));
@@ -155,6 +165,9 @@ export const align = (speech: Interval[], cues: Interval[], duration: number): A
   const br = new Float64Array(size);
   const bi = new Float64Array(size);
   paint(br, cues, 1);
+  // Every cue sample on speech: the best any shift could score.
+  const mass = br.reduce((a, x) => a + x, 0);
+  if (mass === 0) return { offset: 0, score: 0, confidence: 0 };
   fft(ar, ai, false);
   fft(br, bi, false);
   // A · conj(B): c[k] = Σ speech[t + k] · cues[t], the score of shifting cues by k.
@@ -183,6 +196,27 @@ export const align = (speech: Interval[], cues: Interval[], duration: number): A
     (m, k) => (k < from - SAME * RATE || k > to + SAME * RATE ? Math.max(m, at(k)) : m),
     -Infinity,
   );
-  const confidence = peak <= 0 ? 0 : Math.max(0, (peak - rival) / peak);
-  return { offset: Math.round((from + to) / 2) / RATE, confidence };
+  // Scores run from -mass (all on silence) to mass (all on speech); the
+  // margin over the runner-up is what says the shift is not a coincidence.
+  return {
+    offset: Math.round((from + to) / 2) / RATE,
+    score: peak / mass,
+    confidence: Math.min(1, Math.max(0, (peak - rival) / mass)),
+  };
+};
+
+// The rate and shift that put the most subtitle time on speech and the least
+// on silence. `confidence` is how far the best shift beats the runner-up at
+// that rate (0: a tie; 1: nothing else comes close).
+export const align = (speech: Interval[], cues: Interval[], duration: number): Track => {
+  const fits = RATES.map((rate) => ({
+    rate,
+    ...correlate(
+      speech,
+      cues.map(([s, e]): Interval => [s * rate, e * rate]),
+      duration,
+    ),
+  }));
+  const { score: _, ...best } = fits.reduce((b, x) => (x.score > b.score ? x : b));
+  return best;
 };

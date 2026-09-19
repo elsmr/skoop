@@ -29,7 +29,7 @@ import {
   trickplayPaths,
 } from "@skoop/core";
 import { hls, type Layout } from "./hls";
-import { parseVtt, vttSegment } from "./vtt";
+import { parseVtt, scaleVtt, vttSegment } from "./vtt";
 import type { ProbeCache } from "./scan";
 import type * as T from "./types";
 
@@ -93,7 +93,7 @@ export const media = (
     info?: MediaInfo;
     trickplay?: TrickplayInfo;
     skips?: Skip[];
-    timing?: Record<string, { offset: number }>;
+    timing?: Record<string, { offset: number; rate: number }>;
     indexed: boolean;
   };
 
@@ -124,6 +124,11 @@ export const media = (
         : okAsync(base);
     });
 
+  const timingOf = (f: Located, key: string): T.SubtitleTrack["timing"] => {
+    const t = f.timing?.[key];
+    return t && (t.offset !== 0 || t.rate !== 1) ? { offset: t.offset, rate: t.rate } : undefined;
+  };
+
   const view = (f: Located): T.MediaFile => {
     const streams = f.info?.streams ?? [];
     const sidecars: T.SubtitleTrack[] = f.sidecars.flatMap((s, i) =>
@@ -136,7 +141,7 @@ export const media = (
               lang: s.lang,
               forced: s.flag === "forced",
               sdh: s.flag === "sdh",
-              timing: f.timing?.[basename(s.path)]?.offset || undefined,
+              timing: timingOf(f, basename(s.path)),
             },
           ]
         : [],
@@ -151,6 +156,7 @@ export const media = (
         title: s.title,
         forced: s.forced,
         sdh: /sdh|hearing/i.test(s.title ?? ""),
+        timing: timingOf(f, `e${s.index}`),
       }));
     return {
       key: f.key,
@@ -377,8 +383,8 @@ export const media = (
               to: (w + 1) * WINDOW,
             }))
           : [{ from: 0, to: Number.POSITIVE_INFINITY }];
-        // A TV applies no offset of its own; a measured timing is baked in here.
-        const shift = view(f).subtitles.find((t) => t.id === id)?.timing ?? 0;
+        // A TV applies no offset of its own; a measured offset is baked in here.
+        const shift = view(f).subtitles.find((t) => t.id === id)?.timing?.offset ?? 0;
         return traverse(windows, (w) => subtitleText(f, key, id, w, signal)).map(
           (texts) =>
             new Response(
@@ -484,12 +490,17 @@ export const media = (
     w: { from: number; to: number },
     signal: AbortSignal,
   ): RA<{ body: Uint8Array<ArrayBuffer>; text: boolean }> => {
+    // A measured rate is applied here, so every player sees a track that
+    // runs at the video's speed; the offset stays theirs to apply.
+    const rate = view(f).subtitles.find((t) => t.id === id)?.timing?.rate ?? 1;
     const side = /^s(\d+)$/.exec(id);
     if (side) {
       const sidecar = f.sidecars[Number(side[1])];
       if (!sidecar) return errAsync(fail("not-found", `${key} has no subtitle ${id}`));
       return attemptAsync(SCOPE, Bun.file(sidecar.path).bytes()).map((bytes) => ({
-        body: new TextEncoder().encode(toVtt(decodeSubtitle(bytes), extname(sidecar.path).slice(1).toLowerCase())),
+        body: new TextEncoder().encode(
+          scaleVtt(toVtt(decodeSubtitle(bytes), extname(sidecar.path).slice(1).toLowerCase()), rate),
+        ),
         text: true,
       }));
     }
@@ -498,10 +509,11 @@ export const media = (
     if (!embedded || !track || !PLAYABLE_CODECS.has(track.codec) || ffmpeg === undefined)
       return errAsync(fail("not-found", `${key} has no playable subtitle ${id}`));
     const text = TEXT_CODECS.has(track.codec);
-    // Snapped to WINDOW so the cache holds one entry per window, not per query.
+    // Snapped to WINDOW so the cache holds one entry per window, not per
+    // query. The window is video time; the track's own clock runs 1/rate.
     const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
     const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW);
-    const cacheKey = `${f.path}:${f.size}:${id}:${from}:${to}`;
+    const cacheKey = `${f.path}:${f.size}:${id}:${from}:${to}:${rate}`;
     const hit = extracted.get(cacheKey);
     if (hit) return okAsync({ body: hit, text });
     const proc = spawn(
@@ -510,20 +522,21 @@ export const media = (
         "-v",
         "error",
         "-nostdin",
-        ...(from > 0 ? ["-ss", String(from)] : []),
+        ...(from > 0 ? ["-ss", String(from / rate)] : []),
         "-copyts",
         "-i",
         f.path,
         "-map",
         `0:${embedded[1]}`,
         "-to",
-        String(to),
+        String(to / rate),
         ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
         "pipe:1",
       ],
       signal,
     );
-    return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((body) => {
+    return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((raw) => {
+      const body = text && rate !== 1 ? new TextEncoder().encode(scaleVtt(new TextDecoder().decode(raw), rate)) : raw;
       extracted.set(cacheKey, body);
       return { body, text };
     });
