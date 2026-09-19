@@ -250,7 +250,10 @@ export const Scrubber = ({
 }) => {
   const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
   return (
-    <div className="relative">
+    <div
+      className="group relative"
+      style={{ "--p": `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%` }}
+    >
       {hover && file.trickplay && duration > 0 && <Preview imdbId={imdbId} file={file} at={hover.at} x={hover.x} />}
       <input
         type="range"
@@ -282,8 +285,18 @@ export const Scrubber = ({
           scrubbing.current = false;
           if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) onSeek(Number(e.currentTarget.value));
         }}
-        className="slider w-full"
-        style={{ "--p": `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%` }}
+        className="slider bare w-full"
+      />
+      {hover && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-white/70"
+          style={{ left: hover.x - 1 }}
+        />
+      )}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-(--p) size-3.5 -translate-1/2 scale-0 rounded-full bg-white shadow-[0_0_4px_rgb(0_0_0/0.4)] transition-transform duration-150 group-hover:scale-100 group-focus-within:scale-100"
       />
     </div>
   );

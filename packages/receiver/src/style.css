@@ -328,14 +328,6 @@ body:not([data-idle]) #cues {
   font-size: 0.875rem;
   color: var(--on-video-dim);
 }
-#idle[data-ended] .logo,
-#idle[data-ended] h1 {
-  display: none;
-}
-#idle[data-ended] p {
-  font-size: 1rem;
-  color: var(--on-video);
-}
 
 @media (prefers-reduced-motion: reduce) {
   .glow::before,

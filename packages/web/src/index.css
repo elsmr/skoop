@@ -261,6 +261,16 @@
   transform: scale(var(--thumb));
   transition: transform 150ms;
 }
+/* The native thumb travels p·(width − thumb), so it cannot sit on a fill
+   stopped at p·width. A bare slider hides it and the owner draws its own,
+   which also makes a click land exactly at x/width. */
+.slider.bare::-webkit-slider-thumb,
+.slider.bare::-moz-range-thumb {
+  width: 0;
+  height: 0;
+  margin-top: 0;
+  box-shadow: none;
+}
 
 /* The Activity icon's pulse line redraws itself while the daemon is busy. */
 @keyframes trace {

@@ -29,9 +29,8 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     skipped: number;
     side?: "back" | "fwd";
     seekFrom?: number;
-    played: boolean;
     last?: string;
-  } = { skipped: 0, played: false };
+  } = { skipped: 0 };
 
   const wake = () => {
     on(body, "data-idle", false);
@@ -110,9 +109,8 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     const nothing = s === State.LAUNCHING || s === State.IDLE;
     if (idle) {
       idle.hidden = !nothing;
-      on(idle, "data-ended", nothing && state.played);
       // The logo peeks (web's Logo.tsx hover) every few seconds while it is up.
-      const logo = nothing && !state.played && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const logo = nothing && !matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (logo && !state.peek) state.peek = later(1_500);
       if (!logo && state.peek) {
         state.peek.stop();
@@ -120,10 +118,8 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
         // Stopping mid-peek leaves the eyes wherever they were, so put them back.
         animate(settle);
       }
-      const p = idle.querySelector("p");
-      if (p) p.textContent = nothing && state.played ? `Finished · ${data.title ?? ""}` : "Ready to cast";
     }
-    on(backdrop, "data-on", s === State.LOADING || (nothing && state.played));
+    on(backdrop, "data-on", s === State.LOADING);
     if (spinner) spinner.hidden = s !== State.LOADING && s !== State.BUFFERING;
     const bars = [el("top"), el("bottom")];
     for (const b of bars) if (b) b.hidden = nothing;
@@ -131,7 +127,6 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     // Play and pause bubbles only for transitions a viewer caused, not the
     // first frame or a stall.
     const prev = state.last;
-    if (s === State.PLAYING) state.played = true;
     if (prev === State.PLAYING && s === State.PAUSED) show("pause");
     if (prev === State.PAUSED && s === State.PLAYING) show("play");
     state.last = s;
@@ -158,7 +153,6 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
   });
   // A loaded title starts with its picture behind the name while the first bytes come in.
   binder.addEventListener(E.MEDIA_CHANGED, () => {
-    state.played = false;
     meta();
     render();
   });

@@ -214,9 +214,9 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 // Seconds the cues are moved by; positive shows them later.
 const OFFSET_STEP = 0.1;
 const signed = (s: number) => `${s > 0 ? "+" : s < 0 ? "\u2212" : ""}${Math.abs(s).toFixed(1)} s`;
-// What the daemon measured shows as such until the viewer nudges it.
-const timing = ({ offset, auto, rate, manual }: { offset: number; auto: number; rate: number; manual: number }) =>
-  (auto !== 0 || rate !== 1) && manual === 0 ? `${signed(offset)} · auto` : signed(offset);
+// Until the viewer nudges it, the track runs as the daemon timed it.
+const timing = ({ offset, manual }: { offset: number; manual: number }) =>
+  manual !== 0 ? signed(offset) : offset === 0 ? "auto" : `${signed(offset)} · auto`;
 // The ratios the daemon tries, named by the framerates behind them.
 const FPS: [number, string][] = [
   [23.976 / 24, "24 → 23.976 fps"],
