@@ -80,7 +80,11 @@ const state: {
 
 const restyle = () => {
   const hdr = state.hdr && hdrScreen;
-  applySubtitles(hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style }, "subtitle", false);
+  applySubtitles(
+    hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style },
+    "subtitle",
+    false,
+  );
   for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
 };
 
@@ -139,6 +143,7 @@ const subtitles = (s: Subtitles) => {
     state.windows = new Set();
     state.shown = "";
     if (state.track && !state.track.embedded) fetchWindow(0);
+    mark(idOf(state.track?.url));
   }
   if (s.offset !== undefined) state.offset = s.offset;
   if (s.style !== undefined) state.style = subtitleStyle(s.style);
@@ -173,12 +178,55 @@ const asSubtitles = (raw: unknown): Subtitles | undefined => {
 
 // ---- wiring -----------------------------------------------------------------
 
+// ---- the TV's own CC button ------------------------------------------------
+
+// On Google TV the remote drives a system overlay, not this page; its CC
+// button arrives as EDIT_TRACKS_INFO naming the SDK's text tracks, which are
+// the master playlist's WebVTT renditions. The rendition URI carries skoop's
+// track id, so a pick is passed to the daemon and comes back as a `subtitles`
+// message with the track it should draw. The SDK is kept believing the track
+// is active (that is what the overlay shows) while its own drawing is hidden.
+const tracks = () => player.getTextTracksManager();
+const textTracks = () =>
+  tracks()
+    .getTracks()
+    .filter((t) => t.type === cast.framework.messages.TrackType.TEXT);
+const idOf = (url: string | undefined) => url?.match(/\/subs\/([^/?]+)(?:[/?]|$)/)?.[1];
+const sdkIdOf = (id: string | undefined) => textTracks().find((t) => idOf(t.trackContentId) === id)?.trackId;
+const mark = (id: string | undefined) => {
+  // Before PLAYER_LOAD_COMPLETE there are no tracks to mark; the event syncs then.
+  try {
+    const sdk = sdkIdOf(id);
+    tracks().setActiveByIds(sdk === undefined ? [] : [sdk]);
+  } catch {}
+};
+player.setMessageInterceptor(cast.framework.messages.MessageType.EDIT_TRACKS_INFO, (request) => {
+  const ids =
+    request.activeTrackIds ??
+    (request.enableTextTracks === false
+      ? []
+      : request.enableTextTracks
+        ? [sdkIdOf(idOf(state.track?.url)) ?? textTracks()[0]?.trackId].filter((n): n is number => n !== undefined)
+        : undefined);
+  if (ids === undefined) return request;
+  const chosen = textTracks().find((t) => ids.includes(t.trackId));
+  context.sendCustomMessage(NS, undefined, { type: "subtitle", id: (chosen && idOf(chosen.trackContentId)) ?? null });
+  return { ...request, activeTrackIds: ids };
+});
+player.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => mark(idOf(state.track?.url)));
+
+player.setSupportedMediaCommands(
+  cast.framework.messages.Command.PAUSE |
+    cast.framework.messages.Command.SEEK |
+    cast.framework.messages.Command.STREAM_VOLUME |
+    cast.framework.messages.Command.STREAM_MUTE |
+    cast.framework.messages.Command.EDIT_TRACKS,
+);
+
 player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, (request) => {
   const s = asSubtitles(request.customData);
   subtitles(s ?? { track: null });
-  // The master playlist carries WebVTT renditions for players that draw
-  // their own; here the page does, so none of them is switched on.
-  return { ...request, activeTrackIds: [] };
+  return request;
 });
 player.addEventListener(cast.framework.events.EventType.TIME_UPDATE, tick);
 player.addEventListener(cast.framework.events.EventType.SEEKED, tick);
@@ -194,26 +242,6 @@ new ResizeObserver(() => {
   tick();
 }).observe(document.body);
 
-// What a TV remote does to a Web Receiver is undocumented: Google says only
-// media messages arrive, so the raw traffic is reported until it's known.
-const probe = (what: string, detail: unknown) =>
-  context.sendCustomMessage(NS, undefined, { type: "probe", what, detail });
-for (const t of [
-  cast.framework.messages.MessageType.EDIT_TRACKS_INFO,
-  cast.framework.messages.MessageType.SEEK,
-  cast.framework.messages.MessageType.PAUSE,
-  cast.framework.messages.MessageType.PLAY,
-  cast.framework.messages.MessageType.USER_ACTION,
-  cast.framework.messages.MessageType.QUEUE_UPDATE,
-  cast.framework.messages.MessageType.SET_PLAYBACK_RATE,
-]) {
-  player.setMessageInterceptor(t, (request) => {
-    probe(t, request);
-    return request;
-  });
-}
-document.addEventListener("keydown", (e) => probe("keydown", { key: e.key, code: e.code, keyCode: e.keyCode }));
-
 context.addCustomMessageListener(NS, (event) => {
   const data: unknown = event.data;
   const s = asSubtitles(data);
@@ -221,19 +249,20 @@ context.addCustomMessageListener(NS, (event) => {
 });
 context.addEventListener(cast.framework.system.EventType.SENDER_CONNECTED, (event) => {
   if ("senderId" in event && typeof event.senderId === "string") context.sendCustomMessage(NS, event.senderId, caps());
-  probe("device", {
-    capabilities: context.getDeviceCapabilities(),
-    // In the SDK reference, not yet in @types/chromecast-caf-receiver.
-    info: (context as unknown as { getDeviceInformation?: () => unknown }).getDeviceInformation?.(),
-    commands: player.getSupportedMediaCommands(),
-    ua: navigator.userAgent,
-  });
 });
 
 const data: Partial<PlayerData> = {};
 ui(new cast.framework.ui.PlayerDataBinder(data), data);
 
 const video = document.getElementById("video");
+// The SDK shows the active WebVTT track through the <video>; the page draws it.
+if (video instanceof HTMLVideoElement) {
+  const hide = () => {
+    for (const t of Array.from(video.textTracks)) if (t.mode === "showing") t.mode = "hidden";
+  };
+  video.textTracks.addEventListener("change", hide);
+  video.textTracks.addEventListener("addtrack", hide);
+}
 context.start({
   customNamespaces: { [NS]: cast.framework.system.MessageType.JSON },
   // Our own <video> under our own chrome, instead of <cast-media-player>.

@@ -229,8 +229,9 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
         s.onMessage(NS, (data) => {
           const caps = asCaps(data);
           if (caps) learn(d.id, caps);
-          if (data.type === "probe")
-            log(fail("cast", `${d.name} probe ${String(data.what)}: ${JSON.stringify(data.detail)}`));
+          // The TV's CC button: the pick goes back out as the track to draw, and to the page.
+          if (data.type === "subtitle" && (typeof data.id === "string" || data.id === null))
+            void subtitles(d.id, { subtitle: data.id }).mapErr(log);
           const tvError = asError(data);
           const now = live.get(d.id);
           if (tvError && now) {

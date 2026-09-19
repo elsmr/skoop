@@ -185,8 +185,14 @@ export const Player = ({
   // The subtitle menu keeps working while the TV plays: what changes here is
   // sent along, but not on the render that started the cast (the load had it).
   const wasCasting = useRef(false);
+  // The TV's own CC button picks too; the session says what it picked and the
+  // menu follows, without echoing the pick back.
+  const tvSub = cast.session && cast.session.state !== "connecting" ? cast.session.subtitle : undefined;
   useEffect(() => {
-    if (wasCasting.current) cast.subtitles({ subtitle: subs.sub ?? null });
+    if (cast.session && cast.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
+  }, [tvSub]);
+  useEffect(() => {
+    if (wasCasting.current && subs.sub !== cast.session?.subtitle) cast.subtitles({ subtitle: subs.sub ?? null });
   }, [subs.sub]);
   useEffect(() => {
     if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
