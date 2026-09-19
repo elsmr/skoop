@@ -194,6 +194,26 @@ new ResizeObserver(() => {
   tick();
 }).observe(document.body);
 
+// What a TV remote does to a Web Receiver is undocumented: Google says only
+// media messages arrive, so the raw traffic is reported until it's known.
+const probe = (what: string, detail: unknown) =>
+  context.sendCustomMessage(NS, undefined, { type: "probe", what, detail });
+for (const t of [
+  cast.framework.messages.MessageType.EDIT_TRACKS_INFO,
+  cast.framework.messages.MessageType.SEEK,
+  cast.framework.messages.MessageType.PAUSE,
+  cast.framework.messages.MessageType.PLAY,
+  cast.framework.messages.MessageType.USER_ACTION,
+  cast.framework.messages.MessageType.QUEUE_UPDATE,
+  cast.framework.messages.MessageType.SET_PLAYBACK_RATE,
+]) {
+  player.setMessageInterceptor(t, (request) => {
+    probe(t, request);
+    return request;
+  });
+}
+document.addEventListener("keydown", (e) => probe("keydown", { key: e.key, code: e.code, keyCode: e.keyCode }));
+
 context.addCustomMessageListener(NS, (event) => {
   const data: unknown = event.data;
   const s = asSubtitles(data);
@@ -201,6 +221,13 @@ context.addCustomMessageListener(NS, (event) => {
 });
 context.addEventListener(cast.framework.system.EventType.SENDER_CONNECTED, (event) => {
   if ("senderId" in event && typeof event.senderId === "string") context.sendCustomMessage(NS, event.senderId, caps());
+  probe("device", {
+    capabilities: context.getDeviceCapabilities(),
+    // In the SDK reference, not yet in @types/chromecast-caf-receiver.
+    info: (context as unknown as { getDeviceInformation?: () => unknown }).getDeviceInformation?.(),
+    commands: player.getSupportedMediaCommands(),
+    ua: navigator.userAgent,
+  });
 });
 
 const data: Partial<PlayerData> = {};

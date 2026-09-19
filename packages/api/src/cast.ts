@@ -213,6 +213,8 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
         s.onMessage(NS, (data) => {
           const caps = asCaps(data);
           if (caps) learn(d.id, caps);
+          if (data.type === "probe")
+            log(fail("cast", `${d.name} probe ${String(data.what)}: ${JSON.stringify(data.detail)}`));
           const tvError = asError(data);
           const now = live.get(d.id);
           if (tvError && now) {
