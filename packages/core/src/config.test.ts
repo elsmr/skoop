@@ -19,6 +19,7 @@ test("env overrides nest on double underscore and coerce", () => {
     SKOOP_CLIENTS__TRANSMISSION__URL: "http://x:9091",
     SKOOP_DISK__MIN_FREE_GB: "50",
     SKOOP_HOME: "/ignored",
+    SKOOP_E2E_UPSTREAM: "http://ignored",
   });
   const c = unwrap(parseConfig(raw));
   expect(c.clients.transmission).toEqual({ url: "http://x:9091", pass: "s3cret" });

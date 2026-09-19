@@ -203,11 +203,11 @@ export const App = () => {
   );
   const toggle = (k: "active" | "following") => setF({ ...f, [k]: !f[k] });
   const facet = useMemo(() => facets(titles), [titles]);
-  const titleNames = useMemo(() => new Map(titles.map((t) => [t.imdbId, t.title])), [titles]);
   const n = counts(titles);
   const jobs = live.snapshot?.jobs ?? [];
   const unseen = unseenFailures(jobs, seen, dismissed).length;
   const dl = jobs.filter((j) => j.state === "downloading");
+  const processing = (live.snapshot?.runs ?? []).filter((r) => r.pending > 0).length;
 
   const openActivity = () => navigate(ACTIVITY);
   // Acknowledge failures on opening Activity, not on every snapshot while it is open.
@@ -263,7 +263,7 @@ export const App = () => {
   const alerts = unseen + n.indexingFailed;
   const activityLabel = [
     dl.length ? `${dl.length} downloading` : "",
-    n.indexing ? `${n.indexing} indexing` : "",
+    processing ? `${processing} processing` : "",
     n.seeding ? `${n.seeding} seeding` : "",
     unseen ? `${unseen} failed` : "",
     n.indexingFailed ? `${n.indexingFailed} indexing failed` : "",
@@ -338,8 +338,8 @@ export const App = () => {
                   aria-label={`Activity${activityLabel ? `: ${activityLabel}` : ""}`}
                   aria-keyshortcuts="D"
                 >
-                  <ActivityIcon active={dl.length > 0 || n.indexing > 0} />
-                  {alerts > 0 || dl.length + n.running > 0 ? (
+                  <ActivityIcon active={dl.length > 0 || processing > 0} />
+                  {alerts > 0 || dl.length + processing > 0 ? (
                     <span
                       aria-hidden
                       className={cn(
@@ -347,7 +347,7 @@ export const App = () => {
                         alerts > 0 ? "bg-destructive text-foreground" : "bg-info text-background",
                       )}
                     >
-                      {alerts || dl.length + n.running}
+                      {alerts || dl.length + processing}
                     </span>
                   ) : (
                     n.seeding > 0 && (
@@ -574,7 +574,6 @@ export const App = () => {
         open={activity}
         onOpenChange={(o) => (o ? openActivity() : navigate(libUrl))}
         snap={live.snapshot}
-        titles={titleNames}
         onOpen={openJob}
       />
       <Search

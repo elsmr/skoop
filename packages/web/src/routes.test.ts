@@ -45,8 +45,9 @@ test("defaults produce a bare path and unknown values fall back", () => {
   expect(parseLibrary("/nope", "").tab).toBe("all");
 });
 
-test("play path carries whole seconds only when worth resuming", () => {
+test("play path: whole seconds, 0 meaning from the beginning, absent meaning resume", () => {
   expect(playPath("tt1", "S01E02")).toBe("/title/tt1/play/S01E02");
-  expect(playPath("tt1", "movie", 0.4)).toBe("/title/tt1/play/movie");
-  expect(playPath("tt1", "movie", 61.9)).toBe("/title/tt1/play/movie?t=61");
+  expect(playPath("tt1", "movie", { at: 0 })).toBe("/title/tt1/play/movie?t=0");
+  expect(playPath("tt1", "movie", { at: 61.9 })).toBe("/title/tt1/play/movie?t=61");
+  expect(playPath("tt1", "movie", { on: "tv 1" })).toBe("/title/tt1/play/movie?on=tv+1");
 });

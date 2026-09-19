@@ -196,7 +196,7 @@ const Row = ({
             <Still e={e} dim={false} mark={mark} />
             <span
               aria-hidden
-              className="absolute inset-0 grid place-items-center rounded-md bg-black/55 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
+              className="absolute inset-0 grid place-items-center rounded-md bg-black/40 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
             >
               <Play className="size-5 fill-white text-white" />
             </span>

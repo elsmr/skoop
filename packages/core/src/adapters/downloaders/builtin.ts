@@ -2,21 +2,9 @@ import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
-import { CLIENTS, readCliSecret } from "../../auth";
 import { paths } from "../../config";
-import {
-  attemptAsync,
-  err,
-  errAsync,
-  fail,
-  fromSafe,
-  ok,
-  okAsync,
-  parse,
-  present,
-  type RA,
-  settle,
-} from "../../result";
+import { daemonClient } from "../daemon";
+import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "../../result";
 import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
@@ -48,6 +36,10 @@ const filesUnder = (root: string, name: string): Promise<string[]> =>
 
 export type Engine = {
   add(release: Release, opts: { seedRatio: number }): RA<string>;
+  // `add` for a job the db already has: a failure keeps the torrent listed
+  // as queued (so reconcile does not take it for vanished) and the next
+  // `restore` tries again.
+  restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   remove(key: string, deleteData: boolean): RA<void>;
   test(): Promise<string>;
@@ -57,7 +49,7 @@ export type Engine = {
   stop(): Promise<void>;
 };
 
-type Entry = { id: number; seedRatio: number };
+type Entry = { id: number | undefined; seedRatio: number; release: Release };
 
 // Loaded here, not at the top: the native binding needs a recent glibc, and
 // every CLI command imports this module whether or not the engine is used.
@@ -94,44 +86,69 @@ export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
         };
       };
 
+      const queued = (key: string, e: Entry): Torrent => ({
+        clientId: key,
+        name: e.release.title,
+        hash: key,
+        progress: 0,
+        sizeBytes: e.release.sizeBytes,
+        ratio: 0,
+        downloaded: false,
+        seeded: false,
+        downloadDir: cfg.download_dir,
+        files: [],
+      });
+
       const one = (key: string, e: Entry): RA<Torrent | undefined> =>
-        attemptAsync(SCOPE, session.getTorrentStats(e.id)).andThen((s) =>
-          s
-            ? fromSafe(filesUnder(cfg.download_dir, s.name)).map((files) => toTorrent(key, e, s, files))
-            : okAsync(undefined),
-        );
+        e.id === undefined
+          ? okAsync(queued(key, e))
+          : attemptAsync(SCOPE, session.getTorrentStats(e.id)).andThen((s) =>
+              s
+                ? fromSafe(filesUnder(cfg.download_dir, s.name)).map((files) => toTorrent(key, e, s, files))
+                : okAsync(undefined),
+            );
 
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
 
       const stop = () => session.stop();
 
+      // overwrite is rqbit's "may reuse files already on disk", which a
+      // re-add after restart and a hardlinked import both rely on.
+      const add: Engine["add"] = (release, opts) => {
+        const key = keyOf(release);
+        const source = release.magnet ?? release.url;
+        if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
+        if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
+        if (entries.get(key)?.id !== undefined) return okAsync(key);
+        return attemptAsync(
+          SCOPE,
+          session.addTorrent(source, {
+            overwrite: true,
+            initialPeers: peersOf(release.magnet),
+          }),
+        ).map((id) => {
+          entries.set(key, { id, seedRatio: opts.seedRatio, release });
+          return key;
+        });
+      };
+
       return {
-        // overwrite is rqbit's "may reuse files already on disk", which a
-        // re-add after restart and a hardlinked import both rely on.
-        add: (release, opts) => {
-          const key = keyOf(release);
-          const source = release.magnet ?? release.url;
-          if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
-          if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-          if (entries.has(key)) return okAsync(key);
-          return attemptAsync(
-            SCOPE,
-            session.addTorrent(source, {
-              overwrite: true,
-              initialPeers: peersOf(release.magnet),
-            }),
-          ).map((id) => {
-            entries.set(key, { id, seedRatio: opts.seedRatio });
-            return key;
-          });
-        },
+        add,
+        restore: (release, opts) =>
+          add(release, opts).orTee(() => {
+            const key = keyOf(release);
+            if (key && !entries.has(key)) entries.set(key, { id: undefined, seedRatio: opts.seedRatio, release });
+          }),
         list,
         remove: (key, deleteData) => {
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
-          return attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(() => {
+          const gone = () => {
             entries.delete(key);
-          });
+          };
+          return e.id === undefined
+            ? okAsync(gone())
+            : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(gone);
         },
         test: () =>
           Promise.resolve(session.getSessionStats()).then(
@@ -172,51 +189,11 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
 
 export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
 
-const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
-
-// Every other process's half: the CLI reaches the engine through the daemon,
-// as the `skoop-cli` OAuth client (client_credentials, RFC 6749 §4.4); the
-// secret is the file the daemon wrote for exactly this.
+// Every other process's half: the CLI reaches the engine through the daemon.
 export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
-  const base = `http://${listen}/api/client/torrents`;
-  const unreachable = () =>
-    fail(
-      SCOPE,
-      `daemon at ${listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop service install)`,
-    );
-  const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init?: RequestInit): RA<T> =>
-    attemptAsync(SCOPE, fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }))
-      .mapErr(unreachable)
-      .andThen((res) =>
-        res.ok
-          ? attemptAsync<unknown>(SCOPE, res.json()).andThen(parse(SCOPE, schema))
-          : attemptAsync(SCOPE, res.text()).andThen((t) => err(fail(SCOPE, `daemon: HTTP ${res.status} ${t}`))),
-      );
-  const cache: { token?: string; until: number } = { until: 0 };
-  const token = (): RA<string> =>
-    cache.token && Date.now() < cache.until
-      ? okAsync(cache.token)
-      : readCliSecret(paths.cliSecret)
-          .mapErr(() => fail(SCOPE, `${paths.cliSecret} missing; the daemon writes it at start`))
-          .andThen((secret) =>
-            http(`http://${listen}/oauth/token`, TokenWire, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-                Authorization: `Basic ${btoa(`${CLIENTS.cli.id}:${secret}`)}`,
-              },
-              body: new URLSearchParams({ grant_type: "client_credentials", scope: CLIENTS.cli.scopes.join(" ") }),
-            }),
-          )
-          .map((t) => {
-            cache.token = t.access_token;
-            cache.until = Date.now() + (t.expires_in - 30) * 1000;
-            return t.access_token;
-          });
-  const call = <T>(url: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}): RA<T> =>
-    token().andThen((bearer) =>
-      http(url, schema, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}` } }),
-    );
+  const base = "/api/client/torrents";
+  const unreachable = `daemon at ${listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop service install)`;
+  const { call } = daemonClient(SCOPE, listen, paths.cliSecret, unreachable);
   return {
     name: SCOPE,
     add: (release, opts) =>
@@ -236,7 +213,7 @@ export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
       toCheck(
         SCOPE,
         attemptAsync(SCOPE, fetch(`http://${listen}/health`, { signal: AbortSignal.timeout(3_000) }))
-          .mapErr(unreachable)
+          .mapErr(() => fail(SCOPE, unreachable))
           .andThen((res) => (res.ok ? ok(undefined) : err(fail(SCOPE, `daemon: HTTP ${res.status}`)))),
         () => `via daemon at ${listen} · downloads to ${cfg.download_dir}`,
       ),

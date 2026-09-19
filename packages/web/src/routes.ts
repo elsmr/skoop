@@ -103,7 +103,14 @@ export const libraryPath = ({ tab, f, sort, q }: LibraryState) => {
 
 export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "" });
 export const titlePath = (imdbId: string) => `/title/${imdbId}`;
-export const playPath = (imdbId: string, key: string, at?: number) =>
-  `${titlePath(imdbId)}/play/${key}${at !== undefined && at >= 1 ? `?t=${Math.floor(at)}` : ""}`;
+// `at` is where to start; absent, the player resumes from the saved
+// position, so 0 is the explicit "from the beginning". `on` names a cast device.
+export const playPath = (imdbId: string, key: string, o: { at?: number; on?: string } = {}) => {
+  const p = new URLSearchParams();
+  if (o.at !== undefined) p.set("t", String(Math.floor(o.at)));
+  if (o.on !== undefined) p.set("on", o.on);
+  const s = p.toString();
+  return `${titlePath(imdbId)}/play/${key}${s ? `?${s}` : ""}`;
+};
 export const ACTIVITY = "/activity";
 export const SETTINGS = "/settings";

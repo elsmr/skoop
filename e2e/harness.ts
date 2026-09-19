@@ -189,8 +189,6 @@ export const home = async (fake: string): Promise<Home> => {
       "min_free_gb = 0",
       "[metadata]",
       'order = ["cinemeta"]',
-      "[indexers]",
-      "builtin = []",
       "[indexers.torznab.fake]",
       'url = "http://torznab.fake/torznab"',
       'api_key = "x"',
@@ -205,18 +203,17 @@ export const home = async (fake: string): Promise<Home> => {
 };
 
 const DIST = join(ROOT, "packages/cli/dist/skoop");
-const BIN = process.env.SKOOP_BIN
-  ? [process.env.SKOOP_BIN]
-  : existsSync(DIST)
-    ? [DIST]
-    : ["bun", join(ROOT, "packages/cli/src/main.ts")];
+// SKOOP_BIN picks the binary under test; it must not reach the daemon, which
+// reads every other SKOOP_* variable as config.
+const { SKOOP_BIN, ...inherited } = process.env;
+const BIN = SKOOP_BIN ? [SKOOP_BIN] : existsSync(DIST) ? [DIST] : ["bun", join(ROOT, "packages/cli/src/main.ts")];
 
 export type Run = { code: number; stdout: string; stderr: string; json: <T = unknown>() => T };
 
 // stdin is /dev/null: the CLI must never wait for a prompt.
 export const skoop = async (h: Home, ...args: string[]): Promise<Run> => {
   const p = Bun.spawn([...BIN, ...args], {
-    env: { ...process.env, ...h.env },
+    env: { ...inherited, ...h.env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -242,7 +239,7 @@ export const until = async <T>(fn: () => Promise<T | undefined>, ms = 30_000, ev
 
 export const daemon = async (h: Home) => {
   const p = Bun.spawn([...BIN, "daemon"], {
-    env: { ...process.env, ...h.env },
+    env: { ...inherited, ...h.env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

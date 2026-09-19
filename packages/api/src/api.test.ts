@@ -60,8 +60,9 @@ test("status joins daemon health, follows and jobs", async () => {
     jobs: [],
     players: [],
     languages: ["en"],
+    enrichers: ["keyframes"],
     indexing: [],
-    enrichment: [{ enricher: "keyframes", essential: true, done: 0, pending: 0, failed: 0 }],
+    runs: [],
   });
 });
 
@@ -228,8 +229,11 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(await queued.json()).toEqual({ queued: 1 });
     const again = await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" });
     expect(await again.json()).toEqual({ queued: 0 });
-    const snap: { indexing: unknown[] } = await (await fetch(url("/api/status"))).json();
+    const snap: { indexing: unknown[]; runs: { kind: string; label: string; total: number }[] } = await (
+      await fetch(url("/api/status"))
+    ).json();
     expect(snap.indexing.length).toBeLessThanOrEqual(1);
+    expect(snap.runs).toEqual([expect.objectContaining({ kind: "reindex", label: "Film", total: 1 })]);
     const indexed = async () => {
       for (let i = 0; i < 50; i++) {
         const fs: { indexed: boolean; offset?: number }[] = await (
@@ -244,10 +248,27 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect((await indexed())?.offset).toBeCloseTo(0.401, 3);
     const after = await (await fetch(url("/api/status"))).json();
     expect(after.indexing).toEqual([]);
-    expect(after.enrichment).toEqual([{ enricher: "keyframes", essential: true, done: 1, pending: 0, failed: 0 }]);
+    expect(after.runs).toEqual([
+      expect.objectContaining({ id: 1, kind: "reindex", done: 1, pending: 0, failed: 0, running: [] }),
+    ]);
     expect(await (await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" })).json()).toEqual({
       queued: 0,
     });
+
+    // `skoop enrich <dir>` through the daemon: a settled row is left alone
+    // (no run), forced it runs again under a manual run named for the folder.
+    const post = (body: unknown) =>
+      fetch(url("/api/enrich"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await post({ dir: "/etc" })).status).toBe(400);
+    expect((await post({ dir: folder, only: ["trickplay"] })).status).toBe(400);
+    expect(await (await post({ dir: folder })).json()).toEqual({ queued: 0, skipped: [] });
+    const forced = await (await post({ dir: folder, force: true })).json();
+    expect(forced).toMatchObject({ queued: 1, skipped: [], run: { kind: "manual", label: "m/Film (2021)", total: 1 } });
+    expect(await indexed()).toBeDefined();
 
     const playlist = await fetch(url("/media/tt0000002/movie/hls/index.m3u8?s=a"));
     expect(playlist.headers.get("content-type")).toBe("application/vnd.apple.mpegurl");
@@ -420,9 +441,12 @@ test("watch: reports become progress or done, marks cover a season, next follows
   const season = join(root, "s", "Serial (2019) [imdbid-tt0000009]", "Season 01");
   mkdirSync(season, { recursive: true });
   for (const n of [1, 2, 3]) writeFileSync(join(season, `Serial S01E0${n}.mkv`), "");
-  const state = async (): Promise<{ rows: { key: string; position: number; watched: boolean }[]; next: unknown }> =>
-    (await fetch(url("/api/watch"))).json();
-  expect(await state()).toEqual({ rows: [], next: {} });
+  const state = async (): Promise<{
+    rows: { key: string; position: number; watched: boolean }[];
+    next: unknown;
+    hidden: Record<string, string>;
+  }> => (await fetch(url("/api/watch"))).json();
+  expect(await state()).toEqual({ rows: [], next: {}, hidden: {} });
 
   const put = (path: string, body: unknown) => fetch(url(path), json("PUT", body));
   expect((await put("/api/watch/tt0000009/S01E01", { position: 30, duration: 2400 })).status).toBe(200);
@@ -439,7 +463,11 @@ test("watch: reports become progress or done, marks cover a season, next follows
   await put("/api/watch/tt0000009", { watched: true, season: 1 });
   expect(await state()).toMatchObject({ rows: [{ key: "S01E01" }, { key: "S01E02" }, { key: "S01E03" }], next: {} });
   await put("/api/watch/tt0000009", { watched: false });
-  expect(await state()).toEqual({ rows: [], next: {} });
+  expect(await state()).toEqual({ rows: [], next: {}, hidden: {} });
+
+  expect((await put("/api/watch/tt0000009", { hidden: true })).status).toBe(200);
+  expect((await state()).hidden.tt0000009).toMatch(/^\d{4}-/);
+  expect((await put("/api/watch/tt0000009", { hidden: false })).status).toBe(400);
 
   expect((await put("/api/watch/tt0000009/S1E1", { watched: true })).status).toBe(400);
   expect((await put("/api/watch/tt0000009/S01E01", { position: -1 })).status).toBe(400);

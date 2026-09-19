@@ -133,19 +133,18 @@ export const playable = (m: MediaSummary | undefined) =>
   m !== undefined &&
   m.video.length > 0 &&
   m.video.every((c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "");
-// The file the card's Play opens: the movie, or where this user left off in
+// The file the card stands for: the movie, or where this user left off in
 // the show, else the newest episode on disk.
-export const playKey = (t: Title, watch?: WatchState) =>
-  !t.onDisk || !playable(t.media)
-    ? undefined
-    : t.kind === "movie"
-      ? "movie"
-      : (watch?.next[t.imdbId] ?? t.episodes?.latestOwned);
+export const targetKey = (t: Title, watch?: WatchState) =>
+  !t.onDisk ? undefined : t.kind === "movie" ? "movie" : (watch?.next[t.imdbId] ?? t.episodes?.latestOwned);
+// The file the card's Play opens, when this browser can play it.
+export const playKey = (t: Title, watch?: WatchState) => (playable(t.media) ? targetKey(t, watch) : undefined);
 // This user's partway row for the file the card would play.
 export const partwayMark = (t: Title, watch: WatchState | undefined, key: string | undefined) =>
   watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === key && !r.watched && r.position > 0);
 // Titles with something to pick up: a movie left partway, or a show with an
-// episode to offer next. Most recently touched first.
+// episode to offer next. Most recently touched first. One the user took off
+// the row stays off until they touch it again.
 export const continueWatching = (titles: readonly Title[], watch: WatchState | undefined): Title[] => {
   if (!watch) return [];
   const touched = (t: Title): WatchView | undefined =>
@@ -154,11 +153,15 @@ export const continueWatching = (titles: readonly Title[], watch: WatchState | u
       : watch.next[t.imdbId] === undefined
         ? undefined
         : watch.rows.filter((r) => r.imdbId === t.imdbId).toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const hidden = (t: Title, at: string) => {
+    const h = watch.hidden[t.imdbId];
+    return h !== undefined && at <= h;
+  };
   return titles
     .filter((t) => t.onDisk)
     .flatMap((t) => {
       const m = touched(t);
-      return m ? [{ t, at: m.updatedAt }] : [];
+      return m && !hidden(t, m.updatedAt) ? [{ t, at: m.updatedAt }] : [];
     })
     .toSorted((a, b) => b.at.localeCompare(a.at))
     .map((x) => x.t);
@@ -403,40 +406,45 @@ export const markFailuresSeen = (jobs: JobRow[]) => {
 export const unseenFailures = (jobs: JobRow[], seen: number, dismissed: ReadonlySet<number>) =>
   jobs.filter((j) => isFailure(j) && j.id > seen && !dismissed.has(j.id));
 
-// Finished and failed downloads the user has cleared from Activity. A local
-// choice about what to look at, not a deletion: the title's own history and
-// the CLI still list them.
-const DISMISSED = "skoop.dismissed";
-const readDismissed = (): Set<number> => {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(DISMISSED) ?? "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
-  } catch {
-    return new Set();
-  }
+// Finished and failed downloads, and finished enrichment runs, the user has
+// cleared from Activity. A local choice about what to look at, not a
+// deletion: the title's own history and the CLI still list them.
+const dismissStore = (key: string) => {
+  const read = (): Set<number> => {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
+    } catch {
+      return new Set();
+    }
+  };
+  let dismissed: ReadonlySet<number> = read();
+  const watchers = new Set<() => void>();
+  const dismiss = (ids: number[]) => {
+    dismissed = new Set([...dismissed, ...ids]);
+    localStorage.setItem(key, JSON.stringify([...dismissed]));
+    for (const w of watchers) w();
+  };
+  const use = () =>
+    useSyncExternalStore(
+      (cb) => {
+        watchers.add(cb);
+        return () => watchers.delete(cb);
+      },
+      () => dismissed,
+    );
+  return { dismiss, use };
 };
-let dismissed: ReadonlySet<number> = readDismissed();
-const watchers = new Set<() => void>();
-export const dismiss = (ids: number[]) => {
-  dismissed = new Set([...dismissed, ...ids]);
-  localStorage.setItem(DISMISSED, JSON.stringify([...dismissed]));
-  for (const w of watchers) w();
-};
-export const useDismissed = () =>
-  useSyncExternalStore(
-    (cb) => {
-      watchers.add(cb);
-      return () => watchers.delete(cb);
-    },
-    () => dismissed,
-  );
+const jobsStore = dismissStore("skoop.dismissed");
+const runsStore = dismissStore("skoop.dismissedRuns");
+export const dismiss = jobsStore.dismiss;
+export const useDismissed = jobsStore.use;
+export const dismissRuns = runsStore.dismiss;
+export const useDismissedRuns = runsStore.use;
 
 export const counts = (titles: Title[]) => ({
   downloading: titles.flatMap((t) => t.jobs).filter((j) => j.state === "downloading").length,
   seeding: titles.flatMap((t) => t.jobs).filter((j) => j.state === "imported").length,
-  indexing: titles.flatMap((t) => t.indexing).filter((x) => x.state === "pending").length,
-  // Only a row the enricher is reporting on counts as running; the rest of the queue is background.
-  running: titles.flatMap((t) => t.indexing).filter((x) => x.state === "pending" && x.ratio !== undefined).length,
   indexingFailed: titles.flatMap((t) => t.indexing).filter((x) => x.state === "failed").length,
 });
 
@@ -452,11 +460,13 @@ export const runtime = (min: number | undefined) => {
 
 export const gb = (bytes: number | undefined) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
 export const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
+// "40s", "12m", "1.5h": a time left, coarse on purpose.
+export const left = (s: number) =>
+  s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${(s / 3600).toFixed(1)}h`;
 export const eta = (j: JobRow) => {
   const t = j.torrent;
   if (!t?.rateDown || !t.sizeBytes) return "";
-  const s = ((1 - t.progress) * t.sizeBytes) / t.rateDown;
-  return s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${(s / 3600).toFixed(1)}h`;
+  return left(((1 - t.progress) * t.sizeBytes) / t.rateDown);
 };
 export const ago = (ts: string, now = Date.now()) => {
   const s = Math.max(0, (now - utc(ts)) / 1000);

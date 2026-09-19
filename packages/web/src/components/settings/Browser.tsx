@@ -146,7 +146,7 @@ const LanguageTags = ({
           <ul
             id={`${id}-list`}
             role="listbox"
-            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/65 p-1 text-sm shadow-md glass"
+            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/80 p-1 text-sm shadow-md glass"
           >
             {matches.map((c, i) => (
               <li

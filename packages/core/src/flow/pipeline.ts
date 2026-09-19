@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { Adapters } from "../adapters";
 import type { Config } from "../config";
 import {
@@ -8,9 +8,12 @@ import {
   dueFollows,
   emit,
   getItem,
+  getJob,
   insertJob,
   listEnrichments,
   listJobs,
+  type NewEnrichment,
+  type NewRun,
   requireJob,
   transition,
   upsertFollow,
@@ -47,7 +50,17 @@ import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { derivedOf } from "../plan/trickplay";
-import { type EnrichHooks, enqueue, enrichmentsFor, runAll } from "./enrich";
+import {
+  backfillRows,
+  type EnrichHooks,
+  enqueue,
+  enrichmentsFor,
+  type Queued,
+  runAll,
+  runLabel,
+  type Skipped,
+} from "./enrich";
+import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { releasableAt, type Scope, scopeText } from "../plan/scope";
 import { type Applied, applyPlan, planImport, type Strategy } from "../plan/import";
@@ -60,7 +73,11 @@ import { wantMinutes } from "../plan/wants";
 
 export type Pipeline = ReturnType<typeof pipeline>;
 
-export type Facts = { episodes: Episode[]; have: Set<string>; active: (string | null)[] };
+export type Facts = {
+  episodes: Episode[];
+  have: Set<string>;
+  active: (string | null)[];
+};
 
 export type GrabOptions = {
   profile?: string;
@@ -70,7 +87,18 @@ export type GrabOptions = {
   by: Record<string, unknown>;
 };
 
-export type JobView = { job: Job; item?: MediaItem; torrent?: Torrent; subs: Enrichment[] };
+export type JobView = {
+  job: Job;
+  item?: MediaItem;
+  torrent?: Torrent;
+  subs: Enrichment[];
+};
+
+// What `skoop enrich` and POST /api/enrich ask for: a job's rows, every
+// tagged video under a library directory, or everything pending; `only`
+// narrows to some enrichers, `force` re-queues rows already settled.
+export type EnrichRequest = { dir?: string; jobId?: number; only?: string[]; force?: boolean };
+export type EnrichPlan = { run: NewRun; rows: (NewEnrichment | Enrichment)[]; skipped: Skipped[] };
 
 const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
@@ -101,7 +129,11 @@ export const pipeline = (
       return fetched;
     },
   };
-  const lib = { movies: config.library.movies, shows: config.library.shows, templates: templatesFrom(config.naming) };
+  const lib = {
+    movies: config.library.movies,
+    shows: config.library.shows,
+    templates: templatesFrom(config.naming),
+  };
   const roots = [lib.movies, lib.shows];
 
   // `flag` is --profile; a title pinned in [titles] wins over it.
@@ -151,7 +183,13 @@ export const pipeline = (
       .andThen(({ profile }) => minutes(w).map((mins) => ({ profile, mins })))
       .andThen(({ profile, mins }) =>
         lift(activeIndexers(config, db)).andThen((indexers) =>
-          findReleases({ indexers, want: w, profile, minutes: mins, onFail: log }),
+          findReleases({
+            indexers,
+            want: w,
+            profile,
+            minutes: mins,
+            onFail: log,
+          }),
         ),
       )
       .andThen((found) =>
@@ -229,7 +267,11 @@ export const pipeline = (
             emit(
               db,
               "job.added",
-              { title: chosen.release.title, score: chosen.score, reasons: chosen.reasons },
+              {
+                title: chosen.release.title,
+                score: chosen.score,
+                reasons: chosen.reasons,
+              },
               job.id,
             ).map(() => job),
           ),
@@ -253,6 +295,7 @@ export const pipeline = (
   // the ones imports start on their own.
   const watchers: EnrichHooks[] = [];
   const fanout: EnrichHooks = {
+    onStart: (e) => watchers.forEach((w) => w.onStart?.(e)),
     onRow: (e) => watchers.forEach((w) => w.onRow?.(e)),
     onProgress: (e, r) => watchers.forEach((w) => w.onProgress?.(e, r)),
   };
@@ -263,18 +306,21 @@ export const pipeline = (
   // Rows stay `pending` in the db while they run, so an import, the reconcile
   // timer and an on-demand request can all pick up the same row; a second
   // run would race the first on one tmp dir (ffmpeg writing sheets into a
-  // folder the other run wipes). Rows already in flight are skipped.
-  const running = new Set<number>();
+  // folder the other run wipes). Rows already claimed are skipped. `running`
+  // is the subset an enricher is on right now, with its last reported ratio.
+  const claimed = new Set<number>();
+  const running = new Map<number, number | undefined>();
 
   // Enrichment never fails an import: a provider outage is logged and the
   // rows stay pending for the next reconcile pass.
   const enrich = (all: Enrichment[], hooks: EnrichHooks = {}): RA<Enrichment[]> => {
-    const rows = all.filter((e) => !running.has(e.id));
-    for (const e of rows) running.add(e.id);
-    const release = () => rows.forEach((e) => running.delete(e.id));
+    const rows = all.filter((e) => !claimed.has(e.id));
+    for (const e of rows) claimed.add(e.id);
+    const release = () => rows.forEach((e) => (claimed.delete(e.id), running.delete(e.id)));
     return runAll(db, adapters.enrichers, config.enrich.deadline_days, rows, {
-      onRow: (e) => (running.delete(e.id), hooks.onRow?.(e), fanout.onRow?.(e)),
-      onProgress: (e, r) => (hooks.onProgress?.(e, r), fanout.onProgress?.(e, r)),
+      onStart: (e) => (running.set(e.id, undefined), hooks.onStart?.(e), fanout.onStart?.(e)),
+      onRow: (e) => (claimed.delete(e.id), running.delete(e.id), hooks.onRow?.(e), fanout.onRow?.(e)),
+      onProgress: (e, r) => (running.set(e.id, r), hooks.onProgress?.(e, r), fanout.onProgress?.(e, r)),
     })
       .andThrough((done) => {
         const fresh = done.filter((e) => e.state === "done").map((e) => e.path);
@@ -284,17 +330,72 @@ export const pipeline = (
       .andTee(release);
   };
 
-  const enrichNew = (job: Job, applied: Applied[]): RA<Enrichment[]> =>
-    lift(
-      enqueue(
-        db,
-        enrichmentsFor(
-          job,
-          adapters.enrichers.map((e) => e.name),
-          applied,
-        ),
-      ),
-    ).andThen(enrich);
+  const enricherNames = adapters.enrichers.map((e) => e.name);
+
+  const enqueueFor = (job: Job, item: MediaItem, applied: Applied[]): R<Enrichment[]> =>
+    enqueue(
+      db,
+      { kind: "import", label: runLabel(job, item), jobId: job.id },
+      enrichmentsFor(job, enricherNames, applied),
+    ).map((q) => q.rows);
+
+  // The library directory as a person names it: relative to the root's
+  // parent, without the tag.
+  const dirLabel = (dir: string) => {
+    const root = roots.find((r) => dir === r || dir.startsWith(`${r}/`)) ?? dir;
+    return relative(dirname(root), dir).replace(/\s*\[imdbid-tt\d+\]/g, "");
+  };
+
+  // Which rows a request means, and the run they would go under; nothing
+  // is written. Rows still pending move to this run whoever queued them
+  // first (see upsertEnrichment).
+  const planEnrich = (req: EnrichRequest): RA<EnrichPlan> => {
+    const names = req.only ?? enricherNames;
+    const unknown = names.filter((n) => !enricherNames.includes(n));
+    if (unknown.length)
+      return errAsync(
+        fail("enrich", `unknown enricher ${unknown.join(", ")}; configured: ${enricherNames.join(", ")}`),
+      );
+    const mine = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
+    const manual = (label: string, jobId: number | null): NewRun => ({ kind: "manual", label, jobId });
+    if (req.dir !== undefined) {
+      const dir = req.dir;
+      if (!roots.some((r) => dir === r || dir.startsWith(`${r}/`)))
+        return errAsync(fail("enrich", `${dir} is not inside a library root`));
+      return backfillRows(meta, dir, names).map(({ rows, skipped }) => ({
+        run: manual(dirLabel(dir), null),
+        rows,
+        skipped,
+      }));
+    }
+    if (req.jobId !== undefined) {
+      const id = req.jobId;
+      return lift(getJob(db, id)).andThen((job) => {
+        if (!job) return errAsync(fail("enrich", `no job ${id}`));
+        return lift(listEnrichments(db, { jobId: id })).map((rows) => ({
+          run: manual(runLabel(job, getItem(db, job.imdbId).unwrapOr(undefined)), id),
+          rows: mine(req.force ? rows : rows.filter((r) => r.state === "pending")),
+          skipped: [],
+        }));
+      });
+    }
+    return lift(listEnrichments(db, { state: "pending" })).map((rows) => ({
+      run: manual("everything pending", null),
+      rows: mine(rows),
+      skipped: [],
+    }));
+  };
+
+  // The plan, written: `rows` is what is pending afterwards, so what a
+  // caller should run.
+  const queueEnrich = (req: EnrichRequest): RA<Queued & { skipped: Skipped[] }> =>
+    planEnrich(req).andThen(({ run, rows, skipped }) =>
+      lift(enqueue(db, run, rows, req.force)).map((q) => ({
+        ...q,
+        rows: q.rows.filter((r) => r.state === "pending"),
+        skipped,
+      })),
+    );
 
   // Same path as `get`, minus the prompts: nothing acceptable is a reason to
   // keep waiting, not an error; disk and client trouble are. `release` picks
@@ -303,11 +404,17 @@ export const pipeline = (
   const grab = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
     existing(w).asyncAndThen((dup) => {
       const what = wantKey(w) ?? "movie";
-      if (dup && !o.replace) return okAsync({ reason: `${what} already ${dup.state} (job ${dup.id})` });
+      if (dup && !o.replace)
+        return okAsync({
+          reason: `${what} already ${dup.state} (job ${dup.id})`,
+        });
       return search(w, o.profile).andThen((found) => {
         const { scored } = found;
         const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);
-        if (o.release !== undefined && !picked) return okAsync({ reason: `${what}: release ${o.release} not offered` });
+        if (o.release !== undefined && !picked)
+          return okAsync({
+            reason: `${what}: release ${o.release} not offered`,
+          });
         if (scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
@@ -317,7 +424,11 @@ export const pipeline = (
     });
 
   const grabFor: FollowDeps["grab"] = (w, f) =>
-    grab(w, { profile: f.profile ?? undefined, client: f.client ?? undefined, by: { follow: f.id } });
+    grab(w, {
+      profile: f.profile ?? undefined,
+      client: f.client ?? undefined,
+      by: { follow: f.id },
+    });
 
   const followDeps: FollowDeps = {
     fresh: meta.fresh,
@@ -349,7 +460,13 @@ export const pipeline = (
               releasableAt: releasableAt(item, config.follow.movie_wait_days) ?? null,
             }),
           )
-          .andThen((f) => emit(db, "follow.added", { follow: f.id, scope: f.scope, title: item.title }).map(() => f)),
+          .andThen((f) =>
+            emit(db, "follow.added", {
+              follow: f.id,
+              scope: f.scope,
+              title: item.title,
+            }).map(() => f),
+          ),
       ),
     );
 
@@ -400,12 +517,20 @@ export const pipeline = (
           const paths = applied.map((a) => a.dst);
           const record = () =>
             emit(db, "job.imported", { paths, skipped: plan.skipped, strategy: applied[0]?.strategy }, job.id);
-          return lift(transition(db, job.id, "downloading", "imported", paths))
-            .andThen((won) =>
+          // Rows go in before the job flips: a crash in between leaves the job
+          // `downloading` and the rows queued, and the re-import upserts the
+          // same rows. The other order can leave an imported job nothing
+          // would ever enrich.
+          return lift(
+            enqueueFor(job, item, applied).andThen((rows) =>
+              transition(db, job.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
+            ),
+          )
+            .andThen(({ rows, won }) =>
               won
                 ? record()
                     .asyncAndThen(() => refreshPlayers(paths))
-                    .andThen(() => enrichNew(job, applied))
+                    .andThen(() => enrich(rows))
                 : okAsync(undefined),
             )
             .andThen(() => requireJob(db, job.id));
@@ -437,7 +562,11 @@ export const pipeline = (
       item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
       owned(lib, item),
       lift(followDeps.inFlight(item.imdbId)),
-    ]).map(([episodes, have, inflight]) => ({ episodes, have, active: inflight }));
+    ]).map(([episodes, have, inflight]) => ({
+      episodes,
+      have,
+      active: inflight,
+    }));
 
   const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Job | undefined> =>
     downloader(clientName).andThen((d) =>
@@ -565,8 +694,14 @@ export const pipeline = (
   // Profiles a user may pick from, with their labels, and the one a want gets by default.
   const profiles = (w: Want): { options: { id: string; label: string }[]; default: string } => ({
     options: [
-      ...Object.keys(BUILTIN).map((id) => ({ id, label: BUILTIN_LABELS[id] ?? id })),
-      ...Object.entries(config.profiles).map(([id, p]) => ({ id, label: p.label ?? id })),
+      ...Object.keys(BUILTIN).map((id) => ({
+        id,
+        label: BUILTIN_LABELS[id] ?? id,
+      })),
+      ...Object.entries(config.profiles).map(([id, p]) => ({
+        id,
+        label: p.label ?? id,
+      })),
     ],
     default: profileFor(w)
       .map((p) => p.name)
@@ -595,7 +730,10 @@ export const pipeline = (
     refreshPlayers,
     players: adapters.players.map((p) => p.name),
     enrich,
-    running: (id: number) => running.has(id),
+    planEnrich,
+    queueEnrich,
+    claimed: (id: number) => claimed.has(id),
+    inFlight: (): InFlight => running,
     watchEnrich,
     enrichers: adapters.enrichers,
     follow,

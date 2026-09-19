@@ -1,116 +1,193 @@
-import { basename, extname, relative, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import {
+  attemptAsync,
+  daemonClient,
   type EnrichHooks,
-  enqueue,
   type Enrichment,
-  err,
+  type EnrichRequest,
   errAsync,
   fail,
-  getJob,
-  type ImdbId,
-  imdbTag,
+  isDaemonError,
   lift,
   listEnrichments,
-  type NewEnrichment,
+  listRuns,
   okAsync,
-  type R,
+  parseJson,
+  paths,
   type RA,
-  traverse,
-  VIDEO_EXT,
-  walk,
+  RunView,
+  runViews,
+  Skipped,
 } from "@skoop/core";
+import * as v from "valibot";
 import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { c, mark } from "./style";
-
-const isVideo = (f: string) => VIDEO_EXT.has(extname(f).slice(1).toLowerCase());
-
-// The `[imdbid-tt…]` tag sits on the title folder; anything under it inherits.
-const tagIn = (path: string): ImdbId | undefined =>
-  path
-    .split("/")
-    .map(imdbTag)
-    .find((t): t is ImdbId => t !== undefined);
-
-const inLibrary = (ctx: Ctx, dir: string) =>
-  [ctx.config.library.movies, ctx.config.library.shows].some((r) => dir === r || dir.startsWith(`${r}/`));
-
-// Library files have no torrent behind them: the file is its own release
-// name, so matching leans on the hash and the IMDb id.
-const backfill = (ctx: Ctx, dir: string, enrichers: string[]): RA<NewEnrichment[]> => {
-  const pl = pipelineOf(ctx);
-  return walk(dir)
-    .map((files) => files.filter(isVideo).filter((f) => !/\/featurettes\//.test(f)))
-    .andThen((videos) =>
-      traverse(videos, (path) => {
-        const imdbId = tagIn(path);
-        if (!imdbId) {
-          console.error(`  ${mark.skip} no [imdbid-…] tag above ${relative(dir, path)}; run organize first`);
-          return okAsync([]);
-        }
-        return pl.meta.get(imdbId).map((item): NewEnrichment[] => {
-          if (!item) {
-            console.error(`  ${mark.skip} ${imdbId} unknown to metadata; skipping ${relative(dir, path)}`);
-            return [];
-          }
-          return enrichers.map((enricher) => ({
-            jobId: null,
-            enricher,
-            path,
-            originalName: basename(path),
-            releaseName: basename(path, extname(path)),
-            imdbId,
-            episodeKey: null,
-          }));
-        });
-      }),
-    )
-    .map((lists) => lists.flat());
-};
-
-const forJob = (ctx: Ctx, id: number): R<Enrichment[]> =>
-  getJob(ctx.db, id).andThen((job) =>
-    job ? listEnrichments(ctx.db, { jobId: job.id }) : err(fail("enrich", `no job ${id}`)),
-  );
 
 type Shown = Pick<Enrichment, "enricher" | "path" | "state" | "lastError">;
 const row = (e: Shown) =>
   `${e.state === "done" ? mark.ok : e.state === "failed" ? mark.fail : e.state === "skipped" ? mark.same : mark.ask} ${e.enricher.padEnd(10)} ${basename(e.path)}${e.lastError ? c.dim(`  ${e.lastError}`) : ""}`;
 
-const count = (rows: Enrichment[], state: Enrichment["state"]) => rows.filter((e) => e.state === state).length;
+const left = (s: number) =>
+  s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${(s / 3600).toFixed(1)}h`;
 
-// Rows were printed as they settled; the text summary is the tally.
-const report = (ctx: Ctx, after: Enrichment[]) =>
-  print(ctx.json, after, () =>
-    after.length
-      ? `${count(after, "done")} done · ${count(after, "skipped")} already there · ${count(after, "pending")} pending · ${count(after, "failed")} failed`
-      : "nothing to enrich",
+// "42/340 12% · ~1h · keyframes Tidewater.mkv 63%": the run, on one line.
+export const progressLine = (r: RunView) => {
+  const settled = r.done + r.failed;
+  const on = r.running.map(
+    (x) => `${x.enricher} ${x.name}${x.ratio === undefined ? "" : ` ${Math.round(x.ratio * 100)}%`}`,
   );
+  return [
+    `${settled}/${r.total} ${Math.round((settled / r.total) * 100)}%`,
+    r.etaMs === undefined ? "" : `~${left(r.etaMs / 1000)}`,
+    ...on,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+};
 
-// A backfill can run for hours: each row as it settles, and the running
-// row's progress in place on a terminal.
-const live = (ctx: Ctx): EnrichHooks => {
-  if (ctx.json) return {};
-  const tty = Boolean(process.stderr.isTTY);
-  const clear = () => tty && process.stderr.write("\r\x1b[K");
-  return {
-    onRow: (e) => {
-      clear();
-      console.log(row(e));
-    },
-    onProgress: (e, ratio) => {
-      if (tty)
-        process.stderr.write(
-          `\r\x1b[K  ${mark.ask} ${e.enricher.padEnd(10)} ${basename(e.path)}  ${Math.round(ratio * 100)}%`,
-        );
-    },
-  };
+// Rows were printed as they settled (or not, through the daemon); the
+// summary is the tally, and the failures by name.
+export const report = (r: RunView) =>
+  [
+    ...r.failures.map((f) => `${mark.fail} ${f.enricher.padEnd(10)} ${f.name}${f.error ? c.dim(`  ${f.error}`) : ""}`),
+    `${r.done} done · ${r.failed} failed${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.pending ? ` · ${r.pending} still queued` : ""}`,
+  ].join("\n");
+
+const tty = Boolean(process.stderr.isTTY);
+const status = (line: string) => tty && process.stderr.write(`\r\x1b[K  ${line}`);
+const clearStatus = () => tty && process.stderr.write("\r\x1b[K");
+
+// A dry run leaves the queue as it found it: it lists what enqueue would
+// leave pending rather than enqueueing.
+const preview = (ctx: Ctx, req: EnrichRequest): RA<number> =>
+  pipelineOf(ctx)
+    .planEnrich(req)
+    .andThen(({ rows, skipped }) =>
+      lift(listEnrichments(ctx.db)).map((have) => {
+        for (const s of skipped) console.error(`  ${mark.skip} ${s.path}: ${s.reason}`);
+        const shown: Shown[] = rows.flatMap((n) => {
+          const h = have.find((x) => x.enricher === n.enricher && x.path === n.path);
+          return !h || h.state === "pending" || req.force ? [{ ...n, state: "pending" as const, lastError: null }] : [];
+        });
+        print(ctx.json, shown, () => (shown.length ? shown.map(row).join("\n") : "nothing to enrich"));
+        return EXIT.ok;
+      }),
+    );
+
+const Enriched = v.object({ run: v.optional(RunView), queued: v.number(), skipped: v.array(Skipped) });
+const Runs = v.object({ runs: v.array(RunView) });
+
+// The daemon runs the rows; this process watches the run over its event
+// stream until nothing is left pending. Anything but the daemon answering
+// is a reason to do the work here instead.
+const viaDaemon = (ctx: Ctx, req: EnrichRequest): RA<number> => {
+  const listen = ctx.config.daemon.listen;
+  const { call, token } = daemonClient("enrich", listen, paths.cliSecret, `daemon at ${listen} not reachable`);
+  return call("/api/enrich", Enriched, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  }).andThen(({ run, skipped }) => {
+    for (const s of skipped) console.error(`  ${mark.skip} ${s.path}: ${s.reason}`);
+    if (!run) {
+      print(ctx.json, { run: null }, () => "nothing to enrich");
+      return okAsync(EXIT.ok);
+    }
+    if (ctx.verbose) console.error(`  run ${run.id} handed to the daemon`);
+    return token()
+      .andThen((bearer) => follow(`http://${listen}/events?access_token=${encodeURIComponent(bearer)}`, run))
+      .map((last) => {
+        clearStatus();
+        print(ctx.json, last, () => report(last));
+        return EXIT.ok;
+      });
+  });
+};
+
+// Snapshots arrive as `status` events; the run's line is redrawn on each
+// until the run has nothing pending.
+const follow = (url: string, first: RunView): RA<RunView> =>
+  attemptAsync("enrich", fetch(url)).andThen((res) => {
+    if (!res.ok || !res.body || !res.headers.get("content-type")?.startsWith("text/event-stream"))
+      return errAsync(fail("enrich", `daemon: HTTP ${res.status} at /events`));
+    status(progressLine(first));
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const read = async (): Promise<RunView> => {
+      const chunks: string[] = [];
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return first;
+        chunks.push(value);
+        const text = chunks.join("");
+        const events = text.split("\n\n");
+        chunks.splice(0, chunks.length, events.pop() ?? "");
+        for (const ev of events) {
+          if (!ev.includes("event: status")) continue;
+          const data = ev
+            .split("\n")
+            .filter((l) => l.startsWith("data: "))
+            .map((l) => l.slice(6))
+            .join("");
+          const r = parseJson("enrich", Runs, data)
+            .unwrapOr({ runs: [] })
+            .runs.find((x) => x.id === first.id);
+          if (!r) continue;
+          status(progressLine(r));
+          if (r.pending === 0) {
+            void reader.cancel();
+            return r;
+          }
+        }
+      }
+    };
+    return attemptAsync("enrich", read());
+  });
+
+// No daemon: the rows run here, each printed as it settles, the run's line
+// underneath.
+const inProcess = (ctx: Ctx, req: EnrichRequest): RA<number> => {
+  const pl = pipelineOf(ctx);
+  const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
+  const view = (id: number) =>
+    listRuns(ctx.db)
+      .andThen((runs) => listEnrichments(ctx.db).map((rows) => runViews(runs, rows, pl.inFlight(), essential)))
+      .map((views) => views.find((r) => r.id === id));
+  return pl.queueEnrich(req).andThen(({ run, rows, skipped }) => {
+    for (const s of skipped) console.error(`  ${mark.skip} ${s.path}: ${s.reason}`);
+    if (!run) {
+      print(ctx.json, { run: null }, () => "nothing to enrich");
+      return okAsync(EXIT.ok);
+    }
+    const redraw = () => {
+      if (ctx.json) return;
+      const r = view(run.id).unwrapOr(undefined);
+      if (r) status(progressLine(r));
+    };
+    const hooks: EnrichHooks = ctx.json
+      ? {}
+      : {
+          onRow: (e) => {
+            clearStatus();
+            console.log(row(e));
+            redraw();
+          },
+          onProgress: redraw,
+        };
+    return pl.enrich(rows, hooks).andThen(() =>
+      lift(view(run.id)).map((last) => {
+        clearStatus();
+        if (last) print(ctx.json, last, () => report(last));
+        return EXIT.ok;
+      }),
+    );
+  });
 };
 
 export const enrich: Command = {
   name: "enrich",
   summary: "fetch subtitles, seek previews and keyframe indexes for imported media, now",
   description:
-    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a job id, runs that job's rows; with a directory inside the library, queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on.",
+    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a job id, runs that job's rows; with a directory inside the library, queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on. When the daemon is up it does the work and this command follows along; otherwise the work happens here.",
   args: "[job-id | dir]",
   options: {
     force: { type: "boolean", default: false, description: "re-queue finished rows too" },
@@ -125,8 +202,7 @@ export const enrich: Command = {
     "skoop enrich /srv/media --only keyframes",
   ],
   run: (ctx) => {
-    const pl = pipelineOf(ctx);
-    const all = pl.enrichers.map((e) => e.name);
+    const all = pipelineOf(ctx).enrichers.map((e) => e.name);
     if (all.length === 0)
       return errAsync(
         usage(
@@ -137,49 +213,20 @@ export const enrich: Command = {
     const only = typeof ctx.flags.only === "string" ? ctx.flags.only : undefined;
     if (only !== undefined && !all.includes(only))
       return errAsync(usage(`--only ${only}: configured enrichers are ${all.join(", ")}`));
-    const names = only === undefined ? all : [only];
-    const wanted = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
     const [arg] = ctx.positionals;
-    const force = ctx.flags.force === true;
-    const dry = ctx.flags["dry-run"] === true;
-    const pending = (rs: Enrichment[]) => rs.filter((r) => r.state === "pending");
-    // A dry run leaves the queue as it found it, so it lists what enqueue
-    // would leave pending rather than enqueueing.
-    const preview = (news: NewEnrichment[]): RA<Shown[]> =>
-      lift(listEnrichments(ctx.db)).map((have) =>
-        news.flatMap((n) => {
-          const h = have.find((x) => x.enricher === n.enricher && x.path === n.path);
-          return !h || h.state === "pending" || force ? [{ ...n, state: "pending" as const, lastError: null }] : [];
-        }),
-      );
-    const queue = (news: NewEnrichment[]): RA<Enrichment[]> => lift(enqueue(ctx.db, news, force)).map(pending);
-
-    // `add` is what happens to rows that are new or being forced; `have`
-    // to rows already in the queue.
-    const rows = <T>(add: (news: NewEnrichment[]) => RA<T[]>, have: (rs: Enrichment[]) => T[]): RA<T[]> => {
-      if (arg === undefined)
-        return lift(listEnrichments(ctx.db, { state: "pending" }))
-          .map(wanted)
-          .map(have);
-      if (/^\d+$/.test(arg))
-        return lift(forJob(ctx, Number(arg)))
-          .map(wanted)
-          .andThen((rs) => (force ? add(rs) : okAsync(have(pending(rs)))));
-      const dir = resolve(arg);
-      if (!inLibrary(ctx, dir)) return errAsync(usage(`${dir} is not inside a library root`));
-      return backfill(ctx, dir, names).andThen(add);
+    const req: EnrichRequest = {
+      ...(arg !== undefined && (/^\d+$/.test(arg) ? { jobId: Number(arg) } : { dir: resolve(arg) })),
+      ...(only !== undefined && { only: [only] }),
+      force: ctx.flags.force === true,
     };
-
-    if (dry)
-      return rows(preview, pending).map((rs) => {
-        print(ctx.json, rs, () => (rs.length ? rs.map(row).join("\n") : "nothing to enrich"));
-        return EXIT.ok;
-      });
-    return rows(queue, pending).andThen((rs) =>
-      pl.enrich(rs, live(ctx)).map((after) => {
-        report(ctx, after);
-        return EXIT.ok;
-      }),
+    if (ctx.flags["dry-run"] === true) return preview(ctx, req).mapErr(asUsage);
+    return viaDaemon(ctx, req).orElse((f) =>
+      isDaemonError(f.message) ? errAsync(asUsage(f)) : inProcess(ctx, req).mapErr(asUsage),
     );
   },
 };
+
+// The pipeline's `enrich` failures are the caller's mistake (a path outside
+// the library, an unknown job); the daemon says the same with a 400.
+const asUsage = (f: { scope: string; message: string }) =>
+  f.scope === "enrich" || /HTTP 400/.test(f.message) ? usage(f.message.replace(/^daemon: HTTP 400 /, "")) : f;

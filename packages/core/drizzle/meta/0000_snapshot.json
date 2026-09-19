@@ -1,9 +1,65 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1278de42-a4f0-459b-8310-47604fdb64f6",
+  "id": "39ea2dae-1efd-413e-a72d-806d7ef99453",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
+    "enrichment_runs": {
+      "name": "enrichment_runs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch())"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "enrichment_runs_job_id_jobs_id_fk": {
+          "name": "enrichment_runs_job_id_jobs_id_fk",
+          "tableFrom": "enrichment_runs",
+          "tableTo": "jobs",
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "enrichments": {
       "name": "enrichments",
       "columns": {
@@ -19,6 +75,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
+          "autoincrement": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         },
         "enricher": {
@@ -94,6 +157,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -114,18 +184,17 @@
       "indexes": {
         "enrichments_target": {
           "name": "enrichments_target",
-          "columns": [
-            "enricher",
-            "path"
-          ],
+          "columns": ["enricher", "path"],
           "isUnique": true
         },
         "enrichments_due": {
           "name": "enrichments_due",
-          "columns": [
-            "state",
-            "next_at"
-          ],
+          "columns": ["state", "next_at"],
+          "isUnique": false
+        },
+        "enrichments_run": {
+          "name": "enrichments_run",
+          "columns": ["run_id"],
           "isUnique": false
         }
       },
@@ -134,12 +203,17 @@
           "name": "enrichments_job_id_jobs_id_fk",
           "tableFrom": "enrichments",
           "tableTo": "jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "enrichments_run_id_enrichment_runs_id_fk": {
+          "name": "enrichments_run_id_enrichment_runs_id_fk",
+          "tableFrom": "enrichments",
+          "tableTo": "enrichment_runs",
+          "columnsFrom": ["run_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -147,12 +221,8 @@
           "name": "enrichments_imdb_id_items_imdb_id_fk",
           "tableFrom": "enrichments",
           "tableTo": "items",
-          "columnsFrom": [
-            "imdb_id"
-          ],
-          "columnsTo": [
-            "imdb_id"
-          ],
+          "columnsFrom": ["imdb_id"],
+          "columnsTo": ["imdb_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -208,12 +278,8 @@
           "name": "events_job_id_jobs_id_fk",
           "tableFrom": "events",
           "tableTo": "jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -338,18 +404,12 @@
       "indexes": {
         "follows_scope": {
           "name": "follows_scope",
-          "columns": [
-            "imdb_id",
-            "scope"
-          ],
+          "columns": ["imdb_id", "scope"],
           "isUnique": true
         },
         "follows_due": {
           "name": "follows_due",
-          "columns": [
-            "state",
-            "next_at"
-          ],
+          "columns": ["state", "next_at"],
           "isUnique": false
         }
       },
@@ -358,12 +418,8 @@
           "name": "follows_imdb_id_items_imdb_id_fk",
           "tableFrom": "follows",
           "tableTo": "items",
-          "columnsFrom": [
-            "imdb_id"
-          ],
-          "columnsTo": [
-            "imdb_id"
-          ],
+          "columnsFrom": ["imdb_id"],
+          "columnsTo": ["imdb_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -532,17 +588,12 @@
       "indexes": {
         "jobs_state": {
           "name": "jobs_state",
-          "columns": [
-            "state"
-          ],
+          "columns": ["state"],
           "isUnique": false
         },
         "jobs_client": {
           "name": "jobs_client",
-          "columns": [
-            "client",
-            "client_id"
-          ],
+          "columns": ["client", "client_id"],
           "isUnique": true
         }
       },
@@ -551,12 +602,8 @@
           "name": "jobs_imdb_id_items_imdb_id_fk",
           "tableFrom": "jobs",
           "tableTo": "items",
-          "columnsFrom": [
-            "imdb_id"
-          ],
-          "columnsTo": [
-            "imdb_id"
-          ],
+          "columnsFrom": ["imdb_id"],
+          "columnsTo": ["imdb_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -659,12 +706,8 @@
           "name": "oauth_codes_user_id_users_id_fk",
           "tableFrom": "oauth_codes",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -751,16 +794,12 @@
       "indexes": {
         "oauth_tokens_refresh_id_unique": {
           "name": "oauth_tokens_refresh_id_unique",
-          "columns": [
-            "refresh_id"
-          ],
+          "columns": ["refresh_id"],
           "isUnique": true
         },
         "oauth_tokens_family": {
           "name": "oauth_tokens_family",
-          "columns": [
-            "code_id"
-          ],
+          "columns": ["code_id"],
           "isUnique": false
         }
       },
@@ -769,12 +808,8 @@
           "name": "oauth_tokens_user_id_users_id_fk",
           "tableFrom": "oauth_tokens",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -822,12 +857,8 @@
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -919,9 +950,7 @@
       "indexes": {
         "users_name_unique": {
           "name": "users_name_unique",
-          "columns": [
-            "name"
-          ],
+          "columns": ["name"],
           "isUnique": true
         }
       },
@@ -992,23 +1021,15 @@
           "name": "watch_user_id_users_id_fk",
           "tableFrom": "watch",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "watch_user_id_imdb_id_key_pk": {
-          "columns": [
-            "user_id",
-            "imdb_id",
-            "key"
-          ],
+          "columns": ["user_id", "imdb_id", "key"],
           "name": "watch_user_id_imdb_id_key_pk"
         }
       },
@@ -1047,22 +1068,15 @@
           "name": "watch_hidden_user_id_users_id_fk",
           "tableFrom": "watch_hidden",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "watch_hidden_user_id_imdb_id_pk": {
-          "columns": [
-            "user_id",
-            "imdb_id"
-          ],
+          "columns": ["user_id", "imdb_id"],
           "name": "watch_hidden_user_id_imdb_id_pk"
         }
       },

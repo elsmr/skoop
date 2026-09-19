@@ -205,16 +205,16 @@ test("refresh rotates, replay revokes the family, demotion narrows scope", async
   expect(burned.status).toBe(400);
 });
 
-test("client_credentials: the cli gets torrents and nothing else", async () => {
+test("client_credentials: the cli gets its own scopes and nothing else", async () => {
   const basic = Buffer.from(`skoop-cli:${secret}`).toString("base64");
   const res = await fetch(`${origin}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${basic}` },
-    body: new URLSearchParams({ grant_type: "client_credentials", scope: "torrents library:read" }),
+    body: new URLSearchParams({ grant_type: "client_credentials", scope: "torrents library:read users:write" }),
   });
   expect(res.status).toBe(200);
   const t: Tokens = await res.json();
-  expect(t.scope).toBe("torrents");
+  expect(t.scope).toBe("torrents library:read");
   expect(t.refresh_token).toBeUndefined();
   expect(
     await (await fetch(`${origin}/api/who-cli`, { headers: { authorization: `Bearer ${t.access_token}` } })).json(),

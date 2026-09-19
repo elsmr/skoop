@@ -2,6 +2,7 @@ export { buildAdapters } from "./adapters";
 export * from "./auth";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
+export { daemonClient, isDaemonError } from "./adapters/daemon";
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
@@ -41,18 +42,39 @@ export {
   listEvents,
   listFollows,
   listJobs,
+  listRuns,
   openDb,
   updateFollow,
   upsertItem,
   type Db,
   type NewEnrichment,
+  type NewRun,
 } from "./db";
-export { enqueue, type EnrichHooks } from "./flow/enrich";
+export { enqueue, runLabel, Skipped, type EnrichHooks, type Queued } from "./flow/enrich";
+export { RunView, runViews, type InFlight } from "./flow/runs";
 export { type FollowResult } from "./flow/follow";
 export { cached, confident, metadataService, plausible } from "./flow/metadata";
-export type { Enrichment, Event, Follow, Job, OAuthCode, OAuthToken, Session, User, WatchRow } from "./db/schema";
+export type {
+  Enrichment,
+  EnrichmentRun,
+  Event,
+  Follow,
+  Job,
+  OAuthCode,
+  OAuthToken,
+  Session,
+  User,
+  WatchRow,
+} from "./db/schema";
 export { boot } from "./flow/boot";
-export { type Facts, type GrabOptions, type JobView, type Pipeline } from "./flow/pipeline";
+export {
+  type EnrichPlan,
+  type EnrichRequest,
+  type Facts,
+  type GrabOptions,
+  type JobView,
+  type Pipeline,
+} from "./flow/pipeline";
 export { freeBytes, gb, sameFilesystem } from "./plan/disk";
 export { isStrategy, type Applied, type Move } from "./plan/import";
 export {
@@ -109,6 +131,8 @@ export {
   isImdbId,
   isKind,
   GROUPS,
+  RUN_KINDS,
+  type RunKind,
   type Check,
   type Episode,
   type Group,

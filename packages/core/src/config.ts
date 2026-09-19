@@ -469,8 +469,10 @@ const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): 
   };
 };
 
+// Process-level knobs that share the prefix but are not config.
+const NOT_CONFIG = new Set(["SKOOP_HOME", "SKOOP_E2E_UPSTREAM"]);
 const isSet = (e: [string, string | undefined]): e is [string, string] =>
-  e[0].startsWith(ENV_PREFIX) && e[0] !== "SKOOP_HOME" && e[1] !== undefined;
+  e[0].startsWith(ENV_PREFIX) && !NOT_CONFIG.has(e[0]) && e[1] !== undefined;
 
 // SKOOP_CLIENTS__TRANSMISSION__PASS=x → clients.transmission.pass; double
 // underscore nests so keys like min_free_gb stay intact.

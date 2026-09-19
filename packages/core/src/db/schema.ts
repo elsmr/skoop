@@ -3,7 +3,7 @@ import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex 
 import * as v from "valibot";
 import { ROLES } from "../auth";
 import { CustomIndexerSchema, TorznabIndexerSchema } from "../config";
-import { ENRICHMENT_STATES, FOLLOW_STATES, type ImdbId, JOB_STATES, MediaItem, Release } from "../types";
+import { ENRICHMENT_STATES, FOLLOW_STATES, type ImdbId, JOB_STATES, MediaItem, Release, RUN_KINDS } from "../types";
 
 // Every entity the tool persists, once. `drizzle-kit generate` derives the
 // migrations under ../drizzle from this file; `$inferSelect` derives the types
@@ -74,11 +74,27 @@ export const events = sqliteTable("events", {
     .default(sql`'{}'`),
 });
 
+// One request to enrich files, as it was made. Rows point at the run that
+// last asked for them; a run's progress is read off its rows, so it holds
+// no state of its own.
+export const enrichmentRuns = sqliteTable("enrichment_runs", {
+  id: integer().primaryKey(),
+  kind: text({ enum: RUN_KINDS }).notNull(),
+  label: text().notNull(),
+  jobId: integer("job_id").references(() => jobs.id),
+  createdAt: instant("created_at").notNull().default(now),
+});
+
+// `durationMs` is how long the attempt that settled the row took; the
+// median over an enricher's done rows is what an ETA is made of.
 export const enrichments = sqliteTable(
   "enrichments",
   {
     id: integer().primaryKey(),
     jobId: integer("job_id").references(() => jobs.id),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => enrichmentRuns.id),
     enricher: text().notNull(),
     path: text().notNull(),
     originalName: text("original_name").notNull(),
@@ -91,9 +107,14 @@ export const enrichments = sqliteTable(
     attempts: integer().notNull().default(0),
     nextAt: instant("next_at").notNull().default(now),
     lastError: text("last_error"),
+    durationMs: integer("duration_ms"),
     ...stamps,
   },
-  (t) => [uniqueIndex("enrichments_target").on(t.enricher, t.path), index("enrichments_due").on(t.state, t.nextAt)],
+  (t) => [
+    uniqueIndex("enrichments_target").on(t.enricher, t.path),
+    index("enrichments_due").on(t.state, t.nextAt),
+    index("enrichments_run").on(t.runId),
+  ],
 );
 
 // A standing want: `get`'s planning loop, persisted and re-run by reconcile
@@ -245,5 +266,6 @@ export type OAuthToken = typeof oauthTokens.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type Enrichment = typeof enrichments.$inferSelect;
+export type EnrichmentRun = typeof enrichmentRuns.$inferSelect;
 export type Follow = typeof follows.$inferSelect;
 export type IndexerRow = typeof indexers.$inferSelect;

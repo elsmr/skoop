@@ -20,7 +20,10 @@ export type {
   Grant,
   SubsSummary,
   Indexing,
-  Tally,
+  RunView,
+  RunKind,
+  Skipped,
+  EnrichRequest,
   PlayLink,
   Deleted,
   MediaFile,
@@ -62,6 +65,7 @@ export type Follow = Wire<S.Follow>;
 export type JobRow = Wire<S.JobRow>;
 export type JobDetail = Wire<S.JobDetail>;
 export type Snapshot = Wire<S.Snapshot>;
+export type Enriched = Wire<S.Enriched>;
 export type ItemDetail = Wire<S.ItemDetail>;
 export type AddResult = Wire<S.AddResult>;
 export type LibraryRow = Wire<S.LibraryRow>;

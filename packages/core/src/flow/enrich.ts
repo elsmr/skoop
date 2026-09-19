@@ -1,9 +1,22 @@
-import { basename, extname } from "node:path";
-import { type Db, emit, getItem, type NewEnrichment, settleEnrichment, upsertEnrichment } from "../db";
-import { attemptAsync, describe, lift, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
-import type { Enricher, MediaItem, Outcome, Target } from "../types";
-import type { Enrichment, Job } from "../db/schema";
+import { basename, extname, relative } from "node:path";
+import * as v from "valibot";
+import {
+  claimEnrichment,
+  type Db,
+  deleteEmptyRun,
+  emit,
+  getItem,
+  insertRun,
+  type NewEnrichment,
+  type NewRun,
+  settleEnrichment,
+  upsertEnrichment,
+} from "../db";
+import { attemptAsync, describe, lift, ok, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
+import type { Enricher, ImdbId, MediaItem, MetadataService, Outcome, Target } from "../types";
+import type { Enrichment, EnrichmentRun, Job } from "../db/schema";
 import type { Applied } from "../plan/import";
+import { imdbTag, walk } from "../plan/library";
 import { later } from "../plan/scope";
 import { parseRelease, VIDEO_EXT } from "../vocabulary/parse";
 
@@ -33,15 +46,85 @@ export const enrichmentsFor = (job: Job, enrichers: string[], applied: Applied[]
       })),
     );
 
-export const enqueue = (db: Db, news: NewEnrichment[], force = false): R<Enrichment[]> =>
-  Result.combine(news.map((n) => upsertEnrichment(db, n, force)));
+// A row already settled by someone else stays theirs; see upsertEnrichment.
+const wanted = (e: Enrichment): NewEnrichment => ({
+  jobId: e.jobId,
+  enricher: e.enricher,
+  path: e.path,
+  originalName: e.originalName,
+  releaseName: e.releaseName,
+  imdbId: e.imdbId,
+  episodeKey: e.episodeKey,
+});
+
+export const runLabel = (job: Pick<Job, "imdbId" | "episodeKey">, item?: MediaItem) =>
+  `${item?.title ?? job.imdbId}${job.episodeKey ? ` ${job.episodeKey}` : ""}`;
+
+export type Queued = { run?: EnrichmentRun; rows: Enrichment[] };
+
+// Rows land under a fresh run; when none did (all already settled and not
+// forced) the run goes again, so nothing shows an empty request.
+export const enqueue = (db: Db, run: NewRun, news: (NewEnrichment | Enrichment)[], force = false): R<Queued> =>
+  insertRun(db, run).andThen((r) =>
+    Result.combine(news.map((n) => upsertEnrichment(db, "id" in n ? wanted(n) : n, r.id, force))).andThen((rows) =>
+      rows.some((x) => x.runId === r.id) ? ok({ run: r, rows }) : deleteEmptyRun(db, r.id).map(() => ({ rows })),
+    ),
+  );
+
+export const Skipped = v.object({ path: v.string(), reason: v.string() });
+export type Skipped = v.InferOutput<typeof Skipped>;
+
+// The `[imdbid-tt…]` tag sits on the title folder; anything under it inherits.
+const tagIn = (path: string): ImdbId | undefined =>
+  path
+    .split("/")
+    .map(imdbTag)
+    .find((t): t is ImdbId => t !== undefined);
+
+// Library files have no torrent behind them: the file is its own release
+// name, so matching leans on the hash and the IMDb id. Files without a tag
+// above them, or whose title metadata does not know, are reported, not rows.
+export const backfillRows = (
+  meta: Pick<MetadataService, "get">,
+  dir: string,
+  enrichers: string[],
+): RA<{ rows: NewEnrichment[]; skipped: Skipped[] }> =>
+  walk(dir)
+    .map((files) => files.filter(isVideo).filter((f) => !/\/featurettes\//.test(f)))
+    .andThen((videos) =>
+      traverse(videos, (path): RA<{ rows: NewEnrichment[]; skipped: Skipped[] }> => {
+        const imdbId = tagIn(path);
+        const skip = (reason: string) => ({ rows: [], skipped: [{ path: relative(dir, path), reason }] });
+        if (!imdbId) return okAsync(skip("no [imdbid-…] tag above it; run organize first"));
+        return meta.get(imdbId).map((item) =>
+          item
+            ? {
+                rows: enrichers.map((enricher) => ({
+                  jobId: null,
+                  enricher,
+                  path,
+                  originalName: basename(path),
+                  releaseName: basename(path, extname(path)),
+                  imdbId,
+                  episodeKey: null,
+                })),
+                skipped: [],
+              }
+            : skip(`${imdbId} unknown to metadata`),
+        );
+      }),
+    )
+    .map((parts) => ({ rows: parts.flatMap((p) => p.rows), skipped: parts.flatMap((p) => p.skipped) }));
 
 // The file's own name knows its episode (season packs); the job's key is the
 // fallback for files named without one.
 export const targetOf = (e: Enrichment, item: MediaItem): Target => {
   const p = parseRelease(e.originalName);
   const key = e.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
-  const fromKey = { season: key?.[1] ? Number(key[1]) : undefined, episode: key?.[2] ? Number(key[2]) : undefined };
+  const fromKey = {
+    season: key?.[1] ? Number(key[1]) : undefined,
+    episode: key?.[2] ? Number(key[2]) : undefined,
+  };
   const fromFile = p.type === "episode" ? { season: p.season, episode: p.episodes[0] } : {};
   return {
     item,
@@ -53,34 +136,48 @@ export const targetOf = (e: Enrichment, item: MediaItem): Target => {
   };
 };
 
-type Settle = Parameters<typeof settleEnrichment>[2];
+type Settle = Omit<Parameters<typeof settleEnrichment>[2], "durationMs">;
 
 const settlement = (e: Enrichment, o: Outcome, deadline: Temporal.Duration): Settle => {
   if (o.status !== "retry") return { state: o.status };
   return expired(e, deadline)
     ? { state: "failed", error: `gave up: ${o.note ?? "nothing found"}` }
-    : { state: "pending", nextAt: nextAttempt(e.attempts), error: o.note };
+    : { state: "pending", error: o.note };
 };
 
-// What a caller can watch while rows run: each row as it settles, and the
-// running row's progress where the enricher reports one.
+// What a caller can watch while rows run: each row as its attempt starts
+// and as it settles, and the running row's progress where the enricher
+// reports one.
 export type EnrichHooks = {
+  onStart?: (e: Enrichment) => void;
   onRow?: (e: Enrichment) => void;
   onProgress?: (e: Enrichment, ratio: number) => void;
 };
 
-// One attempt. Provider and I/O failures are retries, not job failures; only
-// the deadline turns a retry into `failed`.
+// One attempt, claimed in the db before it runs. Provider and I/O failures
+// are retries, not job failures; only the deadline turns a retry into `failed`.
 export const runEnrichment = (
   db: Db,
   enrichers: Enricher[],
   deadline: Temporal.Duration,
   e: Enrichment,
   hooks: EnrichHooks = {},
+): RA<Enrichment> =>
+  lift(claimEnrichment(db, e.id, nextAttempt(e.attempts)))
+    .andTee((claimed) => hooks.onStart?.(claimed))
+    .andThen((claimed) => attemptClaimed(db, enrichers, deadline, claimed, hooks));
+
+const attemptClaimed = (
+  db: Db,
+  enrichers: Enricher[],
+  deadline: Temporal.Duration,
+  e: Enrichment,
+  hooks: EnrichHooks,
 ): RA<Enrichment> => {
+  const started = performance.now();
   const record = (o: Outcome, to: Settle) =>
     lift(
-      settleEnrichment(db, e.id, to).andThen((row) =>
+      settleEnrichment(db, e.id, { ...to, durationMs: Math.round(performance.now() - started) }).andThen((row) =>
         emit(
           db,
           `enrich.${e.enricher}.${row.state}`,

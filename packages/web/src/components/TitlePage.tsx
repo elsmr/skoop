@@ -119,14 +119,17 @@ const playOptions = (o: {
   links: PlayLink[];
   devices: CastState["devices"];
   file?: { imdbId: string; key: string };
+  // Our players pick up the saved position; servers and the user's app don't.
+  partway?: boolean;
   open: (castTo?: string) => void;
 }): PlayOption[] => {
   const fileUrl = (f: { imdbId: string; key: string }) =>
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
+  const verb = o.partway ? "Resume" : "Play";
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: "Play on Skoop", run: () => o.open() }] : []),
+    ...(o.file ? [{ id: "builtin", label: `${verb} on Skoop`, run: () => o.open() }] : []),
     ...(o.file
-      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `Play on ${d.name}`, run: () => o.open(d.id) }))
+      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `${verb} on ${d.name}`, run: () => o.open(d.id) }))
       : []),
     ...o.links.map((l) => ({ id: l.player, label: `Play in ${cap(l.player)}`, href: reachable(l.url) })),
     ...(o.file && o.customPlayer?.includes("{url}")
@@ -708,6 +711,7 @@ export const TitlePage = ({
     links: links ?? [],
     devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
+    partway: partway !== undefined,
     open: (castTo) => target && onPlay(target, { on: castTo }),
   });
   const mark = async (key: string, watched: boolean) => {
@@ -823,7 +827,7 @@ export const TitlePage = ({
           item,
           files,
           indexing: (snap?.indexing ?? []).filter((i) => i.imdbId === imdbId),
-          enrichers: new Set((snap?.enrichment ?? []).map((e) => e.enricher)),
+          enrichers: new Set(snap?.enrichers ?? []),
           wanted: snap?.languages ?? [],
           subs,
         })
@@ -1062,10 +1066,15 @@ export const TitlePage = ({
           className="mt-8 grid gap-8 md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_20rem]"
         >
           <div className="space-y-6">
-            {item?.overview ? (
-              <p className="max-w-prose text-[15px] leading-relaxed">{item.overview}</p>
+            {item ? (
+              (item.tagline || item.overview) && (
+                <div className="max-w-prose space-y-2">
+                  {item.tagline && <p className="text-base font-medium">{item.tagline}</p>}
+                  {item.overview && <p className="text-[15px] leading-relaxed text-foreground/85">{item.overview}</p>}
+                </div>
+              )
             ) : (
-              !item && <div className="shimmer h-20 rounded-lg" />
+              <div className="shimmer h-20 rounded-lg" />
             )}
             {kind === "movie" && (
               <AnimatePresence initial={false}>

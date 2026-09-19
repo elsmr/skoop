@@ -1,5 +1,6 @@
 import { basename, dirname, relative } from "node:path";
 import {
+  daemonClient,
   type Enrichment,
   err,
   errAsync,
@@ -12,14 +13,21 @@ import {
   type JobView,
   lift,
   listEvents,
+  listEnrichments,
   listFollows,
   listJobs,
+  listRuns,
   ok,
   parseRelease,
+  paths,
   type R,
   type RA,
+  RunView,
+  runViews,
   subtitleProviders,
 } from "@skoop/core";
+import * as v from "valibot";
+import { progressLine } from "./enrich";
 import { claimHint } from "./claim";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { describeHealth, health } from "./service";
@@ -100,13 +108,36 @@ const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, root: stri
       ? section(title, [c.dim(empty)])
       : [];
 
+// Enrichment runs with something still to do. The daemon knows which rows
+// it is on and how far; without it the rows alone say what is queued.
+const processing = (ctx: Ctx, up: boolean): RA<RunView[]> => {
+  const fromDb = () => {
+    const pl = pipelineOf(ctx);
+    const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
+    return lift(
+      listRuns(ctx.db).andThen((runs) =>
+        listEnrichments(ctx.db).map((all) => runViews(runs, all, pl.inFlight(), essential)),
+      ),
+    );
+  };
+  const listen = ctx.config.daemon.listen;
+  const remote = daemonClient("status", listen, paths.cliSecret, `daemon at ${listen} not reachable`)
+    .call("/api/status", v.object({ runs: v.array(RunView) }))
+    .map((s) => s.runs);
+  return (up ? remote.orElse(fromDb) : fromDb()).map((runs) => runs.filter((r) => r.pending > 0));
+};
+
+const runLine = (r: RunView) =>
+  `${mark.ask} ${r.label}  ${c.dim(`${r.kind} · ${progressLine(r)}${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.failed ? c.red(` · ${r.failed} failed`) : ""}`)}`;
+
 const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> => {
   const states = all ? undefined : (["downloading", "imported", "done", "failed"] as const);
   return lift(listJobs(ctx.db, states ? [...states] : undefined))
     .andThen((jobs) => rows(ctx, jobs))
     .andThen((rs) => health(ctx).map((h) => ({ rs, h })))
+    .andThen((x) => processing(ctx, x.h !== undefined).map((runs) => ({ ...x, runs })))
     .andThen((x) => claimHint(ctx).map((claim) => ({ ...x, claim })))
-    .map(({ rs, h, claim }) => {
+    .map(({ rs, h, runs, claim }) => {
       const active = rs.filter((r) => r.job.state === "downloading" || r.job.state === "imported");
       // Newest first: what just happened is the question being asked.
       const finished = rs
@@ -125,7 +156,12 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
         ? `following ${follows.length}${waiting ? ` · ${waiting} waiting for release` : ""}${stale ? c.yellow(` · ${stale} stale`) : ""}  ${c.dim("skoop follow ls")}`
         : undefined;
       return {
-        value: { daemon: h ?? null, follows, jobs: rs.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })) },
+        value: {
+          daemon: h ?? null,
+          follows,
+          jobs: rs.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })),
+          runs,
+        },
         text: [
           describeHealth(h, ctx.config.daemon.listen).split("\n")[0] ?? "",
           ...(claim ? [claim] : []),
@@ -133,6 +169,7 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
           "",
           ...table(ctx, "active", active, seedRatio, root, "  nothing in flight"),
           "",
+          ...(runs.length ? [...section("processing", runs.map(runLine)), ""] : []),
           ...table(ctx, all ? "history" : "recent", recent, seedRatio, root),
           ...(all || finished.length <= 5 ? [] : [c.dim(`  … ${finished.length - 5} more: skoop status --all`)]),
         ].join("\n"),

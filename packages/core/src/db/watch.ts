@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { attempt, type R } from "../result";
 import type { ImdbId } from "../types";
 import type { Db } from "./index";
-import { type WatchRow, watch } from "./schema";
+import { type WatchRow, watch, watchHidden } from "./schema";
 
 const SCOPE = "db.watch";
 const now = () => Temporal.Now.instant();
@@ -95,3 +95,22 @@ export const setWatched = (
       .onConflictDoUpdate({ target: [watch.userId, watch.imdbId, watch.key], set })
       .run();
   });
+
+// Take a title off Continue watching. Hiding again moves the stamp forward.
+export const hideWatch = (db: Db, userId: number, imdbId: ImdbId): R<void> =>
+  attempt(SCOPE, () => {
+    const set = { hiddenAt: now() };
+    db.insert(watchHidden)
+      .values({ userId, imdbId, ...set })
+      .onConflictDoUpdate({ target: [watchHidden.userId, watchHidden.imdbId], set })
+      .run();
+  });
+
+export const listHidden = (db: Db, userId: number): R<{ imdbId: ImdbId; hiddenAt: Temporal.Instant }[]> =>
+  attempt(SCOPE, () =>
+    db
+      .select({ imdbId: watchHidden.imdbId, hiddenAt: watchHidden.hiddenAt })
+      .from(watchHidden)
+      .where(eq(watchHidden.userId, userId))
+      .all(),
+  );

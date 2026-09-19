@@ -12,8 +12,10 @@ import type {
   MediaItem,
   Outcome,
   Role,
+  RunView,
   Scored,
   Skip,
+  Skipped,
   Stream,
   Torrent,
   VideoResolution,
@@ -22,6 +24,8 @@ import type {
 export type {
   Check,
   Enrichment,
+  EnrichmentRun,
+  EnrichRequest,
   Episode,
   Event,
   Follow,
@@ -31,8 +35,11 @@ export type {
   MediaItem,
   Outcome,
   Role,
+  RunKind,
+  RunView,
   Scored,
   Skip,
+  Skipped,
   Stream,
   Torrent,
   VideoResolution as Resolution,
@@ -62,20 +69,23 @@ export type Indexing = {
   ratio?: number;
   error?: string;
 };
-// Where one enricher stands over the whole library; `done` counts skipped
-// rows too (the file already had it). What is not essential never appears
-// row by row, only here.
-export type Tally = { enricher: string; essential: boolean; done: number; pending: number; failed: number };
 // `languages`: subtitle languages the daemon fetches (config), ISO 639-1.
+// `enrichers`: the ones configured, by name. `runs`: every enrichment
+// request still in progress, and those that finished in the last week.
 export type Snapshot = {
   daemon: Health;
   jobs: JobRow[];
   follows: Follow[];
   players: string[];
   languages: string[];
+  enrichers: string[];
   indexing: Indexing[];
-  enrichment: Tally[];
+  runs: RunView[];
 };
+
+// POST /api/enrich: the run the request made (absent when nothing was
+// left to do), and the files under `dir` that could not become rows.
+export type Enriched = { run?: RunView; queued: number; skipped: Skipped[] };
 
 export type SearchHit = MediaItem & { inLibrary: boolean };
 
@@ -203,7 +213,9 @@ export type LibraryRow = LibraryEntry & {
 // Where the caller stands in each file they have touched: partway
 // (`position` seconds in) or `watched`. Per user, so it is not part of the
 // shared library listing. `next` is, per show, the episode to offer next
-// (core nextUp): only for shows with something watched.
+// (core nextUp): only for shows with something watched. `hidden` is, per
+// title taken off Continue watching, when; it applies until a row of that
+// title is newer.
 export type WatchView = {
   imdbId: string;
   key: string;
@@ -212,12 +224,13 @@ export type WatchView = {
   watched: boolean;
   updatedAt: string;
 };
-export type WatchState = { rows: WatchView[]; next: Record<string, string> };
+export type WatchState = { rows: WatchView[]; next: Record<string, string>; hidden: Record<string, string> };
 // PUT /api/watch/:imdb/:key — a playback report (the daemon decides what it
 // means; a glance changes nothing) or a manual mark.
 export type WatchReport = { position: number; duration?: number } | { watched: boolean };
-// PUT /api/watch/:imdb — mark every file on disk, or one season's.
-export type WatchMark = { watched: boolean; season?: number };
+// PUT /api/watch/:imdb — mark every file on disk, or one season's; or take
+// the title off Continue watching.
+export type WatchMark = { watched: boolean; season?: number } | { hidden: true };
 
 export type ApiError = { error: { scope: string; message: string } };
 

@@ -24,6 +24,7 @@ type Hit = v.InferOutput<typeof Hit>;
 const Detail = v.object({
   ...Hit.entries,
   runtime: v.optional(v.number()),
+  tagline: v.nullish(v.string()),
   episode_run_time: v.optional(v.array(v.number())),
   external_ids: v.optional(v.object({ imdb_id: v.nullish(v.string()), tvdb_id: v.nullish(v.number()) })),
   imdb_id: v.nullish(v.string()),
@@ -107,6 +108,7 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
     year: date ? Number(date.slice(0, 4)) : undefined,
     runtimeMin: d.runtime ?? d.episode_run_time?.[0],
     overview: d.overview,
+    tagline: d.tagline || undefined,
     poster: d.poster_path ? `https://image.tmdb.org/t/p/w342${d.poster_path}` : undefined,
     ratings: d.vote_average ? { tmdb: Math.round(d.vote_average * 10) / 10 } : undefined,
     genres: genres((d.genres ?? []).map((g) => g.name)),

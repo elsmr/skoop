@@ -79,4 +79,17 @@ else {
     expect(await eng.list()).toBeOk([]);
     expect(await Bun.file(join(leechDir, "blob.bin")).exists()).toBe(false);
   }, 40_000);
+
+  test("restore: a failed add stays listed as queued until a later restore succeeds", async () => {
+    const dead = { ...release, magnet: undefined, infoHash, url: "http://127.0.0.1:9/blob.torrent" };
+    expect(await eng.restore(dead, { seedRatio: 0 })).toBeErr();
+    expect(await eng.list()).toBeOk([
+      expect.objectContaining({ clientId: infoHash, downloaded: false, progress: 0, files: [] }),
+    ]);
+    expect(await eng.restore(release, { seedRatio: 0 })).toBeOk(infoHash);
+    const [t] = unwrap(await eng.list());
+    expect(t?.name).toBe("blob.bin");
+    expect(await eng.remove(infoHash, true)).toBeOk();
+    expect(await eng.list()).toBeOk([]);
+  }, 40_000);
 }

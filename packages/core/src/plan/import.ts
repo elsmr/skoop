@@ -1,4 +1,6 @@
+import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import { basename, dirname, extname, join } from "node:path";
 import {
   attemptAsync,
@@ -191,6 +193,13 @@ const errno = (f: Failure) =>
 const copy = (m: Move): RA<Strategy> => fs(Bun.write(m.dst, Bun.file(m.src))).map((): Strategy => "copy");
 const copyThenUnlink = (m: Move): RA<Strategy> => copy(m).andThen((s) => fs(Bun.file(m.src).delete()).map(() => s));
 
+// A truncated destination is a verified prefix of the source (see `relation`);
+// only the rest is copied. Multi-GB copies across a mount are the ones that get killed.
+const finishCopy = (m: Move): RA<void> =>
+  fs(Bun.file(m.dst).stat()).andThen((sd) =>
+    fs(pipeline(createReadStream(m.src, { start: sd.size }), createWriteStream(m.dst, { flags: "a" }))),
+  );
+
 // Only a filesystem boundary justifies copying under `move`; a permission
 // problem must surface, not turn into a silent multi-GB copy.
 const crossDevice = (fallback: () => RA<Strategy>) => (f: Failure) => (errno(f) === "EXDEV" ? fallback() : errAsync(f));
@@ -241,8 +250,8 @@ const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
           strategy: "dedupe",
         }));
       if (rel === "truncated")
-        return fs(Bun.file(m.dst).delete())
-          .andThen(() => place(strategy, m))
+        return finishCopy(m)
+          .andThen(() => (strategy === "move" ? fs(Bun.file(m.src).delete()) : okAsync(undefined)))
           .map(() => ({ ...m, strategy: "repaired" }));
       return okAsync({ ...m, strategy: "exists" });
     });

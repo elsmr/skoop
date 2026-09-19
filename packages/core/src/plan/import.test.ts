@@ -108,3 +108,19 @@ test("applyPlan move: permission failure surfaces instead of copying", async () 
   await chmod(join(root, "locked"), 0o755);
   expect(r).toBeErr(expect.objectContaining({ message: expect.stringMatching(/EACCES|permission/i) }));
 });
+
+test("applyPlan: a truncated destination is finished from where it stopped, not recopied", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  const src = join(root, "old", "a.mkv");
+  const dst = join(root, "lib", "A (2000)", "A (2000).mkv");
+  const bytes = crypto.getRandomValues(new Uint8Array(300_000));
+  await Bun.write(src, bytes);
+  await Bun.write(dst, bytes.subarray(0, 200_000));
+  const before = (await Bun.file(dst).stat()).ino;
+  expect(await applyPlan("move", { moves: [{ src, dst }], skipped: [] }, [join(root, "lib")])).toBeOk([
+    expect.objectContaining({ strategy: "repaired" }),
+  ]);
+  expect((await Bun.file(dst).stat()).ino).toBe(before);
+  expect(Buffer.compare(await Bun.file(dst).bytes(), bytes)).toBe(0);
+  expect(await Bun.file(src).exists()).toBe(false);
+});

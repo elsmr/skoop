@@ -39,8 +39,13 @@ test("continue watching: partway movies and shows with a next episode, most rece
       { imdbId: "s1", key: "S01E01", position: 0, duration: null, watched: true, updatedAt: "2024-01-05" },
     ],
     next: { s1: "S01E02" },
+    hidden: {},
   };
   const titles = [t("m1", "movie"), t("m2", "movie"), t("s1", "show"), t("s2", "show")];
   expect(continueWatching(titles, watch).map((x) => x.imdbId)).toEqual(["s1", "m1"]);
   expect(continueWatching(titles, undefined)).toEqual([]);
+  // Hidden until touched after the hide.
+  const hid = (s1: string) => continueWatching(titles, { ...watch, hidden: { s1 } }).map((x) => x.imdbId);
+  expect(hid("2024-01-05")).toEqual(["m1"]);
+  expect(hid("2024-01-04")).toEqual(["s1", "m1"]);
 });

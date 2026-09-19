@@ -1,6 +1,16 @@
+CREATE TABLE `enrichment_runs` (
+	`id` integer PRIMARY KEY NOT NULL,
+	`kind` text NOT NULL,
+	`label` text NOT NULL,
+	`job_id` integer,
+	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
+	FOREIGN KEY (`job_id`) REFERENCES `jobs`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
 CREATE TABLE `enrichments` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`job_id` integer,
+	`run_id` integer NOT NULL,
 	`enricher` text NOT NULL,
 	`path` text NOT NULL,
 	`original_name` text NOT NULL,
@@ -11,14 +21,17 @@ CREATE TABLE `enrichments` (
 	`attempts` integer DEFAULT 0 NOT NULL,
 	`next_at` integer DEFAULT (unixepoch()) NOT NULL,
 	`last_error` text,
+	`duration_ms` integer,
 	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
 	`updated_at` integer DEFAULT (unixepoch()) NOT NULL,
 	FOREIGN KEY (`job_id`) REFERENCES `jobs`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`run_id`) REFERENCES `enrichment_runs`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`imdb_id`) REFERENCES `items`(`imdb_id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `enrichments_target` ON `enrichments` (`enricher`,`path`);--> statement-breakpoint
 CREATE INDEX `enrichments_due` ON `enrichments` (`state`,`next_at`);--> statement-breakpoint
+CREATE INDEX `enrichments_run` ON `enrichments` (`run_id`);--> statement-breakpoint
 CREATE TABLE `events` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`ts` integer DEFAULT (unixepoch()) NOT NULL,

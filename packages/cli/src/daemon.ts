@@ -110,13 +110,15 @@ export const daemon: Command = {
 };
 
 // rqbit forgets its torrents between runs; the jobs table is what to re-add.
+// Runs before every pass, not just at startup: an add that failed (metadata
+// timeout, .torrent URL down) is tried again rather than the job written off.
 // An imported job whose data was moved away has nothing left to seed.
 const restore = (ctx: Ctx, eng: Engine, onFail: (f: Failure) => void): RA<string[]> =>
   listJobs(ctx.db, ["downloading", "imported"]).asyncAndThen((jobs) =>
     settle(
       jobs
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
-        .map((j) => eng.add(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
+        .map((j) => eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
       onFail,
     ),
   );
@@ -166,24 +168,24 @@ const start = (
 
   const pass = (reason: string) => {
     pruneAuth(ctx.db).mapErr(onFail);
-    return pl.processAll().match(
-      (jobs: Job[]) => {
-        const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
-        a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: jobs.length } });
-        log[changed.length ? "info" : "debug"]("reconcile", {
-          reason,
-          active: jobs.length,
-          advanced: changed.length,
-        });
-        echo();
-      },
-      (f) => log.error("reconcile failed", { reason, scope: f.scope, err: f.message }),
-    );
+    return (eng ? restore(ctx, eng, onFail) : okAsync([]))
+      .andThen(() => pl.processAll())
+      .match(
+        (jobs: Job[]) => {
+          const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
+          a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: jobs.length } });
+          log[changed.length ? "info" : "debug"]("reconcile", {
+            reason,
+            active: jobs.length,
+            advanced: changed.length,
+          });
+          echo();
+        },
+        (f) => log.error("reconcile failed", { reason, scope: f.scope, err: f.message }),
+      );
   };
 
-  const restored = eng ? restore(ctx, eng, onFail) : okAsync([]);
-  if (ctx.flags.once === true)
-    return restored.andThen(() => fromSafe(pass("once").then(() => eng?.stop()))).map(() => EXIT.ok);
+  if (ctx.flags.once === true) return fromSafe(pass("once").then(() => eng?.stop())).map(() => EXIT.ok);
 
   // The listen port doubles as the single-instance lock.
   const server = attempt("daemon", () =>
@@ -247,26 +249,23 @@ const start = (
         if (color) process.stderr.write(claimBanner(formatSetupCode(setup), url));
         else log.warn(CLAIM_MSG, { code: formatSetupCode(setup), url });
       }
-      return restored.andThen((keys) => {
-        if (eng) log.info("engine", { restored: keys.length });
-        const unwatch = eng?.watch(onEdge);
-        void pass("startup");
-        return fromSafe(
-          new Promise<number>((resolve) => {
-            const stop = (signal: string) => {
-              log.info("stopping", { signal });
-              clearInterval(timer);
-              unwatch?.();
-              for (const w of watchers) w.close();
-              a.close();
-              srv.stop();
-              void (eng ? eng.stop() : Promise.resolve()).then(() => resolve(EXIT.ok));
-            };
-            process.once("SIGINT", () => stop("SIGINT"));
-            process.once("SIGTERM", () => stop("SIGTERM"));
-          }),
-        );
-      });
+      const unwatch = eng?.watch(onEdge);
+      void pass("startup");
+      return fromSafe(
+        new Promise<number>((resolve) => {
+          const stop = (signal: string) => {
+            log.info("stopping", { signal });
+            clearInterval(timer);
+            unwatch?.();
+            for (const w of watchers) w.close();
+            a.close();
+            srv.stop();
+            void (eng ? eng.stop() : Promise.resolve()).then(() => resolve(EXIT.ok));
+          };
+          process.once("SIGINT", () => stop("SIGINT"));
+          process.once("SIGTERM", () => stop("SIGTERM"));
+        }),
+      );
     }),
   );
 };

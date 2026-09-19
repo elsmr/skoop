@@ -1,14 +1,22 @@
-import { ArrowUp, Clock, Loader2, Play, Rss, TriangleAlert } from "lucide-react";
+import { ArrowUp, Check, Clock, EyeOff, Loader2, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
 import { memo, useRef } from "react";
+import { toast } from "sonner";
 import { Link } from "wouter";
-import { prefetchItem } from "@/api";
+import { api, prefetchItem, type Res } from "@/api";
 import { ImdbSquare, RtMark } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { Ring } from "@/components/Ring";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { scopeWords, seedOf } from "@/components/TitlePage";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { clock } from "@/player/labels";
 import {
   indexingFailed,
   isActive,
@@ -18,6 +26,7 @@ import {
   playKey,
   progress,
   runtime,
+  targetKey,
   type Title,
   today,
 } from "@/model";
@@ -57,17 +66,32 @@ export const TitleCard = memo(
     direct,
     eager,
     watch,
+    onWatch,
+    resume = false,
     shared = true,
   }: {
     t: Title;
     direct: boolean;
     eager?: boolean;
     watch?: WatchState;
+    // Called after a mark from the card's menu; without it there is no menu.
+    onWatch?: () => void;
+    // In the Continue watching row, which the menu can take the title off.
+    resume?: boolean;
     // The poster flies to the title page; a second card for the same title must not compete for it.
     shared?: boolean;
   }) => {
+    const target = targetKey(t, watch);
     const key = direct ? playKey(t, watch) : undefined;
     const mark = partwayMark(t, watch, key);
+    const row = watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === target);
+    const put = async (p: Promise<Res<unknown>>) => {
+      const r = await p;
+      if (!r.ok) toast.error(r.error.message);
+      onWatch?.();
+    };
+    const episode = target === "movie" ? "" : ` ${target}`;
+    const what = key === "movie" ? t.title : `${key} of ${t.title}`;
     // Warm what the click will need once the pointer settles, not on every pass
     // over the grid. A direct-play card skips the title page, so the player chunk
     // has to be fetched from here.
@@ -245,20 +269,55 @@ export const TitleCard = memo(
           </div>
         </Link>
 
-        {/* A sibling of the card link (anchors do not nest), laid over the poster. */}
+        {/* Siblings of the card link (anchors do not nest), laid over the poster. */}
+        {onWatch && target && !p && (
+          <span className="pointer-events-none absolute right-2 top-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`More for ${t.title}`}
+                  className={cn(
+                    "pointer-events-auto grid size-6 place-items-center rounded-full bg-black/40 text-white/80 glass outline-none hover:text-white focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:opacity-100",
+                    REVEAL,
+                  )}
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {!row?.watched && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: true }))}>
+                    <Check aria-hidden className="size-4" /> Mark{episode} watched
+                  </DropdownMenuItem>
+                )}
+                {row && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: false }))}>
+                    <Undo2 aria-hidden className="size-4" />{" "}
+                    {row.watched ? `Mark${episode} unwatched` : "Reset progress"}
+                  </DropdownMenuItem>
+                )}
+                {resume && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { hidden: true }))}>
+                    <EyeOff aria-hidden className="size-4" /> Remove from Continue watching
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        )}
         {key && (
           <span className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[2/3] place-items-center">
-            <Link
-              href={playPath(t.imdbId, key)}
-              state={seedOf(t)}
-              aria-label={key === "movie" ? `Play ${t.title}` : `Play ${key} of ${t.title}`}
-              className={cn(
-                "pointer-events-auto grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-lg glass outline-none hover:bg-black/75 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring",
-                REVEAL,
-              )}
-            >
-              <Play className="ml-0.5 size-5 fill-current" />
-            </Link>
+            <span className={cn("flex flex-col items-center gap-1.5", REVEAL)}>
+              <Link
+                href={playPath(t.imdbId, key)}
+                state={seedOf(t)}
+                aria-label={`${mark ? `Resume ${clock(mark.position)} into` : "Play"} ${what}`}
+                className="pointer-events-auto grid size-11 place-items-center rounded-full bg-black/40 text-white shadow-lg glass outline-none hover:bg-black/75 focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <Play className="ml-0.5 size-5 fill-current" />
+              </Link>
+            </span>
           </span>
         )}
       </m.li>

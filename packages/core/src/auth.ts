@@ -29,7 +29,9 @@ const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "
 const MANAGER: readonly AuthScope[] = [...VIEWER, "jobs:write", "follows:write", "library:write"];
 const OWNER: readonly AuthScope[] = [...MANAGER, "users:read", "users:write", "settings:read", "settings:write"];
 const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: MANAGER, owner: OWNER };
-const CLI: readonly AuthScope[] = ["torrents"];
+// What one skoop process asks of another: the builtin client's RPC, and
+// `skoop enrich` handing its run to the daemon and watching it.
+const CLI: readonly AuthScope[] = ["torrents", "jobs:write", "library:read"];
 
 export const scopesOf = (role: Role): readonly AuthScope[] => BY_ROLE[role];
 export const isScope = (s: string): s is AuthScope => SCOPES.some((x) => x === s);

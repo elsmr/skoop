@@ -32,6 +32,8 @@ export const MediaItem = v.object({
   runtimeMin: v.optional(v.number()),
   ids: v.object({ tmdb: v.optional(v.number()), tvdb: v.optional(v.number()), tvmaze: v.optional(v.number()) }),
   overview: v.optional(v.string()),
+  // The one-liner under the title; only some providers have it.
+  tagline: v.optional(v.string()),
   // Absolute URL to a portrait poster, when a provider has one.
   poster: v.optional(v.string()),
   // Provider genre names, normalised (vocabulary/parse.ts genres); original language, ISO 639-1.
@@ -194,6 +196,11 @@ export type Enricher = {
 export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as const;
 export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
 export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
+
+// What asked for a batch of enrichments: a job's import, `skoop enrich` (or
+// its API route), or the player meeting a file it cannot play yet.
+export const RUN_KINDS = ["import", "manual", "reindex"] as const;
+export type RunKind = (typeof RUN_KINDS)[number];
 
 export const FOLLOW_STATES = ["active", "paused", "done"] as const;
 export const FollowState = v.picklist(FOLLOW_STATES);

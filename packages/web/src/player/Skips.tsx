@@ -10,7 +10,7 @@ export const introAt = (skips: readonly Skip[], t: number) =>
 export const creditsAt = (skips: readonly Skip[], t: number) =>
   skips.find((s) => s.kind === "credits" && t >= s.start && (s.end === undefined || t < s.end));
 
-const glass = "border border-white/10 bg-black/55 glass";
+const glass = "border border-white/10 bg-black/40 glass";
 
 export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className?: string }) => (
   <Tip label="Skip intro" keys={["s"]} side="top">

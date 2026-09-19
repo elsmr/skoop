@@ -8,6 +8,8 @@ import init from "../../drizzle/0000_init.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import {
   type Enrichment,
+  type EnrichmentRun,
+  enrichmentRuns,
   enrichments,
   type Event,
   events,
@@ -20,7 +22,7 @@ import {
 import type { EnrichmentState, FollowState, ImdbId, JobState, MediaItem, Release } from "../types";
 
 export type Db = BunSQLiteDatabase & { $client: Database };
-export type { Enrichment, Event, Follow, Job } from "./schema";
+export type { Enrichment, EnrichmentRun, Event, Follow, Job } from "./schema";
 
 const SCOPE = "db";
 
@@ -54,7 +56,10 @@ export const upsertItem = (db: Db, item: MediaItem): R<void> =>
   attempt("db.items", () => {
     db.insert(items)
       .values({ imdbId: item.imdbId, data: item })
-      .onConflictDoUpdate({ target: items.imdbId, set: { data: item, fetchedAt: Temporal.Now.instant() } })
+      .onConflictDoUpdate({
+        target: items.imdbId,
+        set: { data: item, fetchedAt: Temporal.Now.instant() },
+      })
       .run();
   });
 
@@ -65,7 +70,13 @@ export const getItem = (db: Db, imdbId: ImdbId): R<MediaItem | undefined> =>
 
 export const insertJob = (
   db: Db,
-  j: { imdbId: ImdbId; episodeKey: string | null; release: Release; client: string; clientId: string },
+  j: {
+    imdbId: ImdbId;
+    episodeKey: string | null;
+    release: Release;
+    client: string;
+    clientId: string;
+  },
 ): R<Job> =>
   attempt("db.jobs", () =>
     db
@@ -100,7 +111,11 @@ export const transition = (db: Db, id: number, from: JobState, to: JobState, pat
     () =>
       db
         .update(jobs)
-        .set({ state: to, updatedAt: Temporal.Now.instant(), ...(paths && { paths }) })
+        .set({
+          state: to,
+          updatedAt: Temporal.Now.instant(),
+          ...(paths && { paths }),
+        })
         .where(and(eq(jobs.id, id), eq(jobs.state, from)))
         .returning({ id: jobs.id })
         .all().length === 1,
@@ -134,6 +149,29 @@ export const listEvents = (db: Db, jobId?: number): R<Event[]> =>
       : db.select().from(events).where(eq(events.jobId, jobId)).orderBy(asc(events.id)).all(),
   );
 
+// ---- enrichment runs -------------------------------------------------------
+
+export type NewRun = Pick<EnrichmentRun, "kind" | "label" | "jobId">;
+
+export const insertRun = (db: Db, run: NewRun): R<EnrichmentRun> =>
+  attempt("db.runs", () => db.insert(enrichmentRuns).values(run).returning().get());
+
+// Only a run no row points at goes; the rows are the run's record.
+export const deleteEmptyRun = (db: Db, id: number): R<void> =>
+  attempt("db.runs", () => {
+    db.delete(enrichmentRuns)
+      .where(
+        and(
+          eq(enrichmentRuns.id, id),
+          sql`NOT EXISTS (SELECT 1 FROM ${enrichments} WHERE ${enrichments.runId} = ${id})`,
+        ),
+      )
+      .run();
+  });
+
+export const listRuns = (db: Db): R<EnrichmentRun[]> =>
+  attempt("db.runs", () => db.select().from(enrichmentRuns).orderBy(desc(enrichmentRuns.id)).all());
+
 // ---- enrichments -----------------------------------------------------------
 
 export type NewEnrichment = Pick<
@@ -142,18 +180,27 @@ export type NewEnrichment = Pick<
 >;
 
 // (enricher, path) is the identity: a re-import of the same file is a no-op
-// unless `force` re-queues it.
-export const upsertEnrichment = (db: Db, e: NewEnrichment, force = false): R<Enrichment> =>
+// unless `force` re-queues it. A row still pending moves to the run asking
+// for it now; a settled row keeps the run that settled it.
+export const upsertEnrichment = (db: Db, e: NewEnrichment, runId: number, force = false): R<Enrichment> =>
   attempt("db.enrichments", () =>
     db
       .insert(enrichments)
-      .values(e)
+      .values({ ...e, runId })
       .onConflictDoUpdate({
         target: [enrichments.enricher, enrichments.path],
         set: {
           jobId: sql`COALESCE(excluded.job_id, ${enrichments.jobId})`,
+          runId: force
+            ? runId
+            : sql`CASE WHEN ${enrichments.state} = 'pending' THEN ${runId} ELSE ${enrichments.runId} END`,
           updatedAt: Temporal.Now.instant(),
-          ...(force && { state: "pending", attempts: 0, nextAt: Temporal.Now.instant(), lastError: null }),
+          ...(force && {
+            state: "pending",
+            attempts: 0,
+            nextAt: Temporal.Now.instant(),
+            lastError: null,
+          }),
         },
       })
       .returning()
@@ -191,26 +238,46 @@ export const listEnrichments = (
       .all(),
   );
 
-// One attempt happened; `nextAt` only matters while still pending.
+const enrichmentRow = (id: number) => (row: Enrichment | undefined) =>
+  row ? ok(row) : err(fail("db.enrichments", `enrichment ${id} vanished`));
+
+// Written before the attempt runs, so a run that takes the process down
+// (ffmpeg OOM) still counts and is already backed off when the daemon is next
+// up, instead of being first in line again.
+export const claimEnrichment = (db: Db, id: number, nextAt: Temporal.Instant): R<Enrichment> =>
+  attempt("db.enrichments", () =>
+    db
+      .update(enrichments)
+      .set({
+        attempts: sql`${enrichments.attempts} + 1`,
+        nextAt,
+        lastError: sql`'attempt ' || (${enrichments.attempts} + 1) || ' did not finish'`,
+        updatedAt: Temporal.Now.instant(),
+      })
+      .where(eq(enrichments.id, id))
+      .returning()
+      .get(),
+  ).andThen(enrichmentRow(id));
+
+// The claimed attempt's outcome; `nextAt` stays where the claim put it.
 export const settleEnrichment = (
   db: Db,
   id: number,
-  to: { state: EnrichmentState; nextAt?: Temporal.Instant; error?: string },
+  to: { state: EnrichmentState; error?: string; durationMs?: number },
 ): R<Enrichment> =>
   attempt("db.enrichments", () =>
     db
       .update(enrichments)
       .set({
         state: to.state,
-        attempts: sql`${enrichments.attempts} + 1`,
         lastError: to.error ?? null,
+        durationMs: to.durationMs ?? null,
         updatedAt: Temporal.Now.instant(),
-        ...(to.nextAt && { nextAt: to.nextAt }),
       })
       .where(eq(enrichments.id, id))
       .returning()
       .get(),
-  ).andThen((row) => (row ? ok(row) : err(fail("db.enrichments", `enrichment ${id} vanished`))));
+  ).andThen(enrichmentRow(id));
 
 // ---- follows ---------------------------------------------------------------
 

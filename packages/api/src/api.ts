@@ -16,9 +16,11 @@ import {
   deleteUser,
   getUser,
   hashPassword,
+  hideWatch,
   indexerEntries,
   indexerFrom,
   IndexerSpec,
+  listHidden,
   listUsers,
   listWatch,
   nextUp,
@@ -43,6 +45,9 @@ import {
   type Enrichment,
   type NewEnrichment,
   type Failure,
+  listRuns,
+  runLabel,
+  runViews,
   ffprobe,
   filesOf,
   FollowState,
@@ -266,6 +271,8 @@ const pageHeaders = (indexHtml: string): Record<string, string> => {
       `script-src 'self'${hash}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' blob: data:",
+      // The wordmark's font is inlined (web/src/wordmark.css).
+      "font-src 'self' data:",
       "media-src 'self' blob:",
       "worker-src blob:",
       "connect-src 'self'",
@@ -304,6 +311,12 @@ const NewFollow = v.object({
   client: v.optional(v.string()),
 });
 const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
+const EnrichBody = v.object({
+  dir: v.optional(v.pipe(v.string(), v.startsWith("/"))),
+  jobId: v.optional(positive),
+  only: v.optional(v.array(v.string())),
+  force: v.optional(v.boolean()),
+});
 // The same shape config.toml takes, tagged with the kind; `enabled` only on save.
 const IndexerBody = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.optional(v.boolean(), true) });
 const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
@@ -316,7 +329,10 @@ const WatchReport = v.union([
   v.object({ position: v.pipe(v.number(), v.minValue(0)), duration: v.optional(v.pipe(v.number(), v.minValue(0))) }),
   v.object({ watched: v.boolean() }),
 ]);
-const WatchMark = v.object({ watched: v.boolean(), season: v.optional(positive) });
+const WatchMark = v.union([
+  v.object({ watched: v.boolean(), season: v.optional(positive) }),
+  v.object({ hidden: v.literal(true) }),
+]);
 const UserPatch = v.object({
   name: v.optional(UserName),
   role: v.optional(v.picklist(ROLES)),
@@ -375,19 +391,11 @@ export const api = ({
     return typeof r === "string" ? r : last.type;
   };
 
-  // Progress of essential enrichments running right now, by row id; the
-  // rows themselves live in the db.
-  const progress = new Map<number, number>();
+  // A row starting or settling is the moment a run's numbers change; with
+  // nobody watching there is nothing to push.
   const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
-  pl.watchEnrich({
-    onProgress: (e, ratio) => {
-      if (essential.has(e.enricher)) progress.set(e.id, ratio);
-    },
-    onRow: (e) => {
-      progress.delete(e.id);
-      if (essential.has(e.enricher)) publish();
-    },
-  });
+  const ping = () => sse.size() > 0 && publish();
+  pl.watchEnrich({ onStart: ping, onRow: ping });
   const indexing = (rows: Enrichment[]): T.Indexing[] =>
     rows
       .filter((e) => essential.has(e.enricher) && (e.state === "pending" || e.state === "failed"))
@@ -396,36 +404,40 @@ export const api = ({
         episodeKey: e.episodeKey,
         name: basename(e.path),
         state: e.state === "failed" ? "failed" : "pending",
-        ratio: progress.get(e.id),
+        ratio: pl.inFlight().get(e.id),
         error: e.lastError ?? undefined,
       }));
-  const enrichment = (rows: Enrichment[]): T.Tally[] =>
-    pl.enrichers.map((en) => {
-      const mine = rows.filter((r) => r.enricher === en.name);
-      const n = (...states: Enrichment["state"][]) => mine.filter((r) => states.includes(r.state)).length;
-      return {
-        enricher: en.name,
-        essential: en.essential,
-        done: n("done", "skipped"),
-        pending: n("pending"),
-        failed: n("failed"),
-      };
+  // Runs still going, and those whose last row settled within the week.
+  const RECENT = Temporal.Duration.from({ hours: 24 * 7 });
+  const runs = (rows: Enrichment[]): R<T.RunView[]> =>
+    listRuns(db).map((all) => {
+      const since = Temporal.Now.instant().subtract(RECENT).toString();
+      return runViews(all, rows, pl.inFlight(), essential).filter(
+        (r) => r.pending + r.waiting > 0 || r.updatedAt >= since,
+      );
     });
 
   const snapshot = (): RA<T.Snapshot> =>
     lift(listJobs(db))
       .andThen(pl.views)
       .andThen((rows) =>
-        ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).map(([follows, enrichments]) => ({
-          daemon: state.health,
-          players: pl.players,
-          languages: config.enrich.subtitles.languages,
-          follows,
-          jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
-          indexing: indexing(enrichments),
-          enrichment: enrichment(enrichments),
-        })),
+        ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
+          lift(runs(enrichments)).map((views) => ({
+            daemon: state.health,
+            players: pl.players,
+            languages: config.enrich.subtitles.languages,
+            enrichers: pl.enrichers.map((e) => e.name),
+            follows,
+            jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
+            indexing: indexing(enrichments),
+            runs: views,
+          })),
+        ),
       );
+
+  // The run as the snapshot will show it, right after it was made.
+  const runView = (id: number): RA<T.RunView | undefined> =>
+    lift(listEnrichments(db)).andThen((rows) => lift(runs(rows)).map((rs) => rs.find((r) => r.id === id)));
 
   const job = (id: number): RA<Job> =>
     lift(getJob(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no job ${id}`))));
@@ -482,7 +494,7 @@ export const api = ({
       .andThen((i) => filesOf(pl.lib, i))
       .map((fs) => fs.map((f) => f.key).filter((k) => season === undefined || k.startsWith(seasonKey(season))));
   const watchState = (userId: number): RA<T.WatchState> =>
-    lift(listWatch(db, userId)).andThen((rows) => {
+    ResultAsync.combine([lift(listWatch(db, userId)), lift(listHidden(db, userId))]).andThen(([rows, hidden]) => {
       const shows = [...new Set(rows.filter((r) => r.key !== "movie").map((r) => r.imdbId))];
       return ResultAsync.combine(
         shows.map((id) =>
@@ -502,6 +514,7 @@ export const api = ({
       ).map((pairs) => ({
         rows: rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toString() })),
         next: Object.fromEntries(pairs.flatMap(([id, k]) => (k === undefined ? [] : [[id, k]]))),
+        hidden: Object.fromEntries(hidden.map((h) => [h.imdbId, h.hiddenAt.toString()])),
       }));
     });
 
@@ -711,11 +724,11 @@ export const api = ({
     watched: () => sse.size() > 0,
     log,
   });
-  // Torrent and indexing progress are not events; while a tab is open and
+  // Torrent and enrichment progress are not events; while a tab is open and
   // something is moving, push a fresh snapshot every few seconds.
   const tick = setInterval(() => {
     if (sse.size() === 0) return;
-    if (progress.size > 0) return publish();
+    if (pl.inFlight().size > 0) return publish();
     listJobs(db, ["downloading"]).match((jobs) => jobs.length && publish(), log);
   }, 3_000);
 
@@ -826,13 +839,20 @@ export const api = ({
     },
     // The player asks for this when it meets a file without its essential
     // enrichments; the rows run now, ahead of any backlog, and the snapshot
-    // carries their progress. Already running is not an error.
+    // carries their progress. Already running is not an error. A file whose
+    // rows are all queued keeps them where they are: the player asks every
+    // time it opens the file, and each ask must not be a new run.
     "/api/items/:imdb/index/:key": {
       POST: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/index/:key">) =>
         respond(
           target(req.params)
             .andThen(([id, key]) => ResultAsync.combine([item(id), files.path(id, key)]))
             .andThen(([i, path]) => {
+              const have = listEnrichments(db, { pathPrefix: path })
+                .unwrapOr([])
+                .filter((r) => r.path === path && essential.has(r.enricher));
+              const queued = have.filter((r) => r.state === "pending");
+              if (queued.length === essential.size) return okAsync(queued);
               const rows: NewEnrichment[] = [...essential].map((enricher) => ({
                 jobId: null,
                 enricher,
@@ -842,13 +862,41 @@ export const api = ({
                 imdbId: i.imdbId,
                 episodeKey: null,
               }));
-              return lift(enqueue(db, rows)).map((rs) => rs.filter((r) => r.state === "pending"));
+              const key = req.params.key === "movie" ? null : req.params.key;
+              return lift(
+                enqueue(
+                  db,
+                  { kind: "reindex", label: runLabel({ imdbId: i.imdbId, episodeKey: key }, i), jobId: null },
+                  rows,
+                ),
+              ).map((q) => q.rows.filter((r) => r.state === "pending"));
             })
             .map((pending) => {
-              const fresh = pending.filter((r) => !pl.running(r.id));
+              const fresh = pending.filter((r) => !pl.claimed(r.id));
               if (fresh.length) void pl.enrich(fresh);
               publish();
               return { queued: fresh.length };
+            }),
+        ),
+      ),
+    },
+    // `skoop enrich` when the daemon is up: the rows run here, so nothing
+    // races reconcile on one file. `dir` is checked against the library
+    // roots in the pipeline; the response is what the snapshot will show.
+    "/api/enrich": {
+      POST: auth_.guard("jobs:write", (req: Request) =>
+        respond(
+          body(req, EnrichBody)
+            .andThen((r) => pl.queueEnrich(r).mapErr((f) => (f.scope === "enrich" ? bad(f.message) : f)))
+            .andThen(({ run, rows, skipped }) => {
+              const fresh = rows.filter((r) => !pl.claimed(r.id));
+              if (fresh.length) void pl.enrich(fresh);
+              publish();
+              return (run ? runView(run.id) : okAsync(undefined)).map((view): T.Enriched => ({
+                run: view,
+                queued: fresh.length,
+                skipped,
+              }));
             }),
         ),
       ),
@@ -1078,7 +1126,9 @@ export const api = ({
         respond(
           ResultAsync.combine([me(caller), lift(imdbOf(req.params.imdb)), body(req, WatchMark)])
             .andThen(([userId, id, m]) =>
-              keysOnDisk(id, m.season).andThen((keys) => lift(setWatched(db, userId, id, keys, m.watched))),
+              "hidden" in m
+                ? lift(hideWatch(db, userId, id))
+                : keysOnDisk(id, m.season).andThen((keys) => lift(setWatched(db, userId, id, keys, m.watched))),
             )
             .map(() => ({})),
         ),

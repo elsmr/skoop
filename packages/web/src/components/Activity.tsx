@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, CircleDashed, Loader2, MoreHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Loader2, MoreHorizontal, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
@@ -14,8 +14,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { ago, dismiss, eta, gb, isActive, mbs, useDismissed } from "@/model";
-import type { Indexing, JobRow, Tally } from "@skoop/api";
+import { ago, dismiss, dismissRuns, eta, gb, isActive, left, mbs, useDismissed, useDismissedRuns } from "@/model";
+import type { JobRow, RunView } from "@skoop/api";
 
 const label = (j: JobRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
@@ -109,128 +109,131 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
   </m.li>
 );
 
-const PROCESSING_NAMES: Record<string, string> = {
-  keyframes: "Indexing",
-  trickplay: "Seek previews",
-  subtitles: "Subtitles",
+const KIND: Record<RunView["kind"], string> = {
+  import: "Import",
+  manual: "Enrich",
+  reindex: "Preparing for playback",
 };
+const ENRICHER: Record<string, string> = {
+  keyframes: "indexing",
+  trickplay: "seek previews",
+  subtitles: "subtitles",
+  skips: "skips",
+};
+const enricherName = (e: string) => ENRICHER[e] ?? e;
 
-// What is happening to the library's files. Running rows and failures are
-// worth a line each; the queue is a number until asked, and what is not
-// essential is only ever a tally.
-const Processing = ({
-  indexing,
-  tallies,
-  titles,
-}: {
-  indexing: Indexing[];
-  tallies: Tally[];
-  titles: Map<string, string>;
-}) => {
-  const [showQueued, setShowQueued] = useState(false);
-  const running = indexing.filter((x) => x.state === "pending" && x.ratio !== undefined);
-  const failed = indexing.filter((x) => x.state === "failed");
-  const queued = indexing.filter((x) => x.state === "pending" && x.ratio === undefined);
-  const background = tallies.filter((t) => !t.essential && t.pending > 0);
-  if (indexing.length === 0 && background.length === 0) return null;
-  const listed = [...running, ...failed, ...(showQueued ? queued : [])];
+// One enrichment request: how far along, how long to go, what it is on
+// right now. Failures are worth a line each; the queue is a number.
+const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void }) => {
+  const [showFailed, setShowFailed] = useState(false);
+  const active = r.pending > 0;
+  const settled = r.done + r.failed;
+  const tail = [
+    r.waiting ? `${r.waiting} retrying later` : "",
+    r.failed ? `${r.failed} failed` : "",
+    !active ? ago(r.updatedAt) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <section>
-      <div className="mb-1 flex items-baseline justify-between">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Processing</h3>
-        {queued.length > 0 && (
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {running.length} running · {queued.length} queued
-          </span>
+    <m.li
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ type: "spring", stiffness: 400, damping: 34 }}
+      className="flex items-start gap-3 py-2.5"
+    >
+      <span
+        role="img"
+        aria-label={active ? "running" : r.failed ? "finished with failures" : "finished"}
+        className="mt-1 grid size-5 shrink-0 place-items-center"
+      >
+        {active ? (
+          <Loader2 className="size-3.5 animate-spin text-info" />
+        ) : r.failed ? (
+          <X className="size-3.5 text-destructive" />
+        ) : (
+          <Check className="size-3.5 text-success" />
         )}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-sm">{r.label}</span>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {active
+              ? `${settled} / ${r.total}${r.etaMs !== undefined ? ` · ~${left(r.etaMs / 1000)}` : ""}`
+              : `${r.done} / ${r.total}`}
+          </span>
+        </div>
+        {active && <Progress value={(settled / r.total) * 100} className="mt-1.5 h-1" />}
+        <div className={cn("mt-0.5 truncate text-xs text-muted-foreground")}>
+          {[KIND[r.kind], tail].filter(Boolean).join(" · ")}
+        </div>
+        {r.running.map((x) => (
+          <div key={`${x.enricher}/${x.name}`} className="truncate text-xs text-muted-foreground">
+            {enricherName(x.enricher)} · {x.name}
+            {x.ratio !== undefined ? ` · ${Math.round(x.ratio * 100)}%` : ""}
+          </div>
+        ))}
+        {r.failures.length > 0 && (
+          <button
+            type="button"
+            className="mt-0.5 text-xs text-destructive/80 hover:underline"
+            onClick={() => setShowFailed((v) => !v)}
+          >
+            {showFailed ? "Hide failures" : `Show ${r.failures.length} failed`}
+          </button>
+        )}
+        {showFailed &&
+          r.failures.map((f) => (
+            <div key={`${f.enricher}/${f.name}`} className="truncate text-xs text-destructive/80">
+              {enricherName(f.enricher)} · {f.name}
+              {f.error ? ` · ${f.error}` : ""}
+            </div>
+          ))}
       </div>
-      <ul className="divide-y">
-        <AnimatePresence initial={false}>
-          {listed.map((x) => (
-            <IndexingRow key={`${x.imdbId}/${x.name}`} x={x} title={titles.get(x.imdbId) ?? x.imdbId} />
-          ))}
-          {background.map((t) => (
-            <m.li key={t.enricher} layout className="flex items-center gap-3 py-2.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              <span className="flex-1">{PROCESSING_NAMES[t.enricher] ?? t.enricher} in the background</span>
-              <span className="tabular-nums">
-                {t.done} / {t.done + t.pending + t.failed}
-              </span>
-            </m.li>
-          ))}
-        </AnimatePresence>
-      </ul>
-      {queued.length > 0 && (
+      {onDismiss && (
         <Button
           variant="ghost"
-          size="sm"
-          className="mt-2 h-7 text-xs text-muted-foreground"
-          onClick={() => setShowQueued((v) => !v)}
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground"
+          aria-label={`Dismiss ${r.label}`}
+          onClick={() => onDismiss(r)}
         >
-          {showQueued ? "Hide queued" : `Show ${queued.length} queued`}
+          <X aria-hidden className="size-3.5" />
         </Button>
       )}
-    </section>
+    </m.li>
   );
 };
-
-const IndexingRow = ({ x, title }: { x: Indexing; title: string }) => (
-  <m.li
-    layout
-    initial={{ opacity: 0, y: 6 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0 }}
-    transition={{ type: "spring", stiffness: 400, damping: 34 }}
-    className="flex items-start gap-3 py-2.5"
-  >
-    <span
-      role="img"
-      aria-label={x.state === "failed" ? "failed" : x.ratio === undefined ? "queued" : "indexing"}
-      className="mt-1"
-    >
-      {x.state === "failed" ? (
-        <X className="size-3.5 text-destructive" />
-      ) : x.ratio === undefined ? (
-        <CircleDashed className="size-3.5 text-muted-foreground" />
-      ) : (
-        <Loader2 className="size-3.5 animate-spin text-info" />
-      )}
-    </span>
-    <div className="min-w-0 flex-1">
-      <div className="truncate text-sm font-medium">
-        {title}
-        {x.episodeKey ? ` ${x.episodeKey}` : ""}
-      </div>
-      <div className="truncate text-xs text-muted-foreground">
-        {x.state === "failed"
-          ? `indexing failed${x.error ? ` · ${x.error}` : ""}`
-          : x.ratio === undefined
-            ? `queued for indexing · ${x.name}`
-            : `indexing ${Math.round(x.ratio * 100)}% · ${x.name}`}
-      </div>
-      {x.ratio !== undefined && <Progress value={x.ratio * 100} className="mt-1.5 h-1" />}
-    </div>
-  </m.li>
-);
 
 type SheetProps = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   snap?: Snapshot;
-  titles: Map<string, string>;
   onOpen: (j: JobRow) => void;
 };
 
 // Everything the daemon has done or is doing, newest first: the web `status`.
-export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: SheetProps) => {
+export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
   const [all, setAll] = useState(false);
   const dismissed = useDismissed();
+  const dismissedRuns = useDismissedRuns();
   const jobs = snap?.jobs ?? [];
+  const runs = snap?.runs ?? [];
   const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
-  const recent = jobs
-    .filter((j) => !isActive(j) && !dismissed.has(j.id))
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const processing = runs.filter((r) => r.pending > 0);
+  // Downloads and enrichment runs that are over, interleaved by when.
+  const recent = [
+    ...jobs.filter((j) => !isActive(j) && !dismissed.has(j.id)).map((j) => ({ at: j.updatedAt, job: j })),
+    ...runs.filter((r) => r.pending === 0 && !dismissedRuns.has(r.id)).map((r) => ({ at: r.updatedAt, run: r })),
+  ].toSorted((a, b) => b.at.localeCompare(a.at));
   const shown = all ? recent : recent.slice(0, 15);
+  const clear = () => {
+    dismiss(recent.flatMap((x) => ("job" in x ? [x.job.id] : [])));
+    dismissRuns(recent.flatMap((x) => ("run" in x ? [x.run.id] : [])));
+  };
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
@@ -252,17 +255,23 @@ export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: Shee
               </ul>
             )}
           </section>
-          <Processing indexing={snap?.indexing ?? []} tallies={snap?.enrichment ?? []} titles={titles} />
+          {processing.length > 0 && (
+            <section>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Processing</h3>
+              <ul className="divide-y">
+                <AnimatePresence initial={false}>
+                  {processing.map((r) => (
+                    <RunRow key={r.id} r={r} />
+                  ))}
+                </AnimatePresence>
+              </ul>
+            </section>
+          )}
           <section>
             <div className="mb-1 flex items-center justify-between">
               <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent</h3>
               {recent.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-xs text-muted-foreground"
-                  onClick={() => dismiss(recent.map((j) => j.id))}
-                >
+                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground" onClick={clear}>
                   Clear
                 </Button>
               )}
@@ -273,9 +282,13 @@ export const ActivitySheet = ({ open, onOpenChange, snap, titles, onOpen }: Shee
               <>
                 <ul className="divide-y">
                   <AnimatePresence initial={false}>
-                    {shown.map((j) => (
-                      <Row key={j.id} j={j} onOpen={onOpen} onDismiss={(x) => dismiss([x.id])} />
-                    ))}
+                    {shown.map((x) =>
+                      "job" in x ? (
+                        <Row key={`job-${x.job.id}`} j={x.job} onOpen={onOpen} onDismiss={(j) => dismiss([j.id])} />
+                      ) : (
+                        <RunRow key={`run-${x.run.id}`} r={x.run} onDismiss={(r) => dismissRuns([r.id])} />
+                      ),
+                    )}
                   </AnimatePresence>
                 </ul>
                 {recent.length > shown.length && (
