@@ -405,8 +405,13 @@ export const media = (
   const init = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
     target(imdbId, key, o).andThen((t) => runs.init(o.viewer, t).map(mp4));
 
-  const segment = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions, n: number): RA<Response> =>
-    target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n).map(mp4));
+  const segment = (
+    imdbId: MediaItem["imdbId"],
+    key: string,
+    o: HlsOptions,
+    n: number,
+    signal: AbortSignal,
+  ): RA<Response> => target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n, signal).map(mp4));
 
   // ffmpeg tied to a request (killed when the client goes away) or to an HLS
   // run (killed by it); stderr logged when it dies on its own.

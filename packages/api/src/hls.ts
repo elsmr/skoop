@@ -9,6 +9,11 @@ const MAX_SLOTS = 8;
 // Keyframe times in the index and fragment times out of the remux come from
 // the same millisecond timestamps; this only absorbs float noise.
 const EPS = 0.005;
+// fftools moves `-ss` this far back before seeking when the video has
+// B-frames and the demuxer is not AVFMT_SEEK_TO_PTS (Matroska is not, MP4
+// is), so `-ss` on a keyframe lands one GOP early. Asking for the keyframe
+// plus this lands on it either way, as long as the GOP is longer than it.
+const SEEK_SLACK = 3 / 23;
 
 export type Layout = { offset: number; times: number[]; segments: Segment[] };
 type Fragment = Extract<Box, { kind: "fragment" }>;
@@ -66,9 +71,11 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   const start = (t: Target, n: number): Run => {
     const at = t.layout.segments[n]?.start;
     const i = at === undefined ? -1 : t.layout.times.indexOf(at);
-    // The keyframe before the segment: `-ss` lands at or before what it is
-    // given, never after, so the segment's own keyframe is always in the pipe.
-    const ss = i > 0 ? t.layout.times[i - 1] : undefined;
+    const gap = (t.layout.times[i + 1] ?? Number.POSITIVE_INFINITY) - (at ?? 0);
+    // `-ss` lands at or before what it is given, never after. A GOP too
+    // short for the slack seeks to the keyframe before instead.
+    const ss =
+      at === undefined || i <= 0 ? undefined : gap > 2 * SEEK_SLACK ? at + SEEK_SLACK + EPS : t.layout.times[i - 1];
     const proc = spawn(t.file, { ss, audio: t.audio, aac: t.aac });
     return { cursor: n, gen: boxes(proc.stdout), proc };
   };
@@ -85,16 +92,13 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     }
   };
 
-  const read = async (t: Target, slot: Slot, n: number): Promise<R<Uint8Array<ArrayBuffer>>> => {
-    const seg = t.layout.segments[n];
-    if (!seg) return err(fail("not-found", `no segment ${n}`));
-    if (slot.run?.cursor !== n) {
-      stop(slot.run);
-      slot.run = start(t, n);
-    }
-    const run = slot.run;
+  // The segment is complete once the fragment of its last keyframe is in
+  // hand; the remux flushes that one the moment the next segment starts,
+  // whereas waiting for the next segment's fragment would cost a GOP more.
+  const collect = async (t: Target, run: Run, seg: Segment, n: number): Promise<R<Uint8Array<ArrayBuffer>>> => {
     const lo = seg.start + t.layout.offset - EPS;
     const hi = seg.end + t.layout.offset - EPS;
+    const last = (t.layout.times.findLast((k) => k < seg.end) ?? seg.start) + t.layout.offset - EPS;
     const parts: Uint8Array[] = [];
     for (let next = run.carry ? ok(run.carry) : await pull(t, run); ; next = await pull(t, run)) {
       if (next.isErr()) return err(next.error);
@@ -104,11 +108,40 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
         break;
       }
       if (frag.pts >= lo) parts.push(frag.bytes);
+      if (frag.pts >= last) {
+        run.carry = undefined;
+        break;
+      }
     }
     run.cursor = n + 1;
     return parts.length
       ? ok(concat(parts))
       : err(fail(SCOPE, `no fragments for segment ${n} (${seg.start}–${seg.end}s): keyframe index is stale`));
+  };
+
+  const read = async (t: Target, slot: Slot, n: number, signal?: AbortSignal): Promise<R<Uint8Array<ArrayBuffer>>> => {
+    const seg = t.layout.segments[n];
+    if (!seg) return err(fail("not-found", `no segment ${n}`));
+    if (signal?.aborted) return err(fail(SCOPE, `segment ${n} request aborted`));
+    if (slot.run?.cursor !== n) {
+      stop(slot.run);
+      slot.run = start(t, n);
+    }
+    const run = slot.run;
+    // A viewer that gives up on a segment has seeked away: kill its run so
+    // the request queued behind does not wait for this one to finish.
+    const abort = () => {
+      if (slot.run !== run) return;
+      stop(run);
+      slot.run = undefined;
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const r = await collect(t, run, seg, n);
+      return signal?.aborted ? err(fail(SCOPE, `segment ${n} request aborted`)) : r;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
   };
 
   // Requests on one slot run one at a time, in order.
@@ -121,8 +154,8 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
 
   return {
     // `viewer` separates two players on the same file.
-    segment: (viewer: string, t: Target, n: number): RA<Uint8Array<ArrayBuffer>> =>
-      queue(`${viewer}|${fileKey(t)}`, (slot) => read(t, slot, n)),
+    segment: (viewer: string, t: Target, n: number, signal?: AbortSignal): RA<Uint8Array<ArrayBuffer>> =>
+      queue(`${viewer}|${fileKey(t)}`, (slot) => read(t, slot, n, signal)),
     init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>
       queue(`${viewer}|${fileKey(t)}`, async (slot) => {
         const have = inits.get(fileKey(t));

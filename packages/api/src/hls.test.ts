@@ -100,6 +100,8 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   ]);
   // Fragment pts of keyframes i..j, as the muxer writes them: offset applied.
   const pts = (...idx: number[]) => idx.map((i) => Math.round(((k[i] ?? 0) + c.layout.offset) * 1000) / 1000);
+  // Where a jump to the segment starting at keyframe i seeks: just past it.
+  const ss = (i: number) => (k[i] ?? 0) + 3 / 23 + 0.005;
   const spawned: (number | undefined)[] = [];
   const runs = hls((path: string, o) => {
     spawned.push(o.ss);
@@ -118,15 +120,20 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(await times(init, s1)).toEqual(pts(3, 4, 5));
   expect(spawned).toEqual([undefined]);
 
-  // A jump: new run from the keyframe before segment 3, GOP-early fragment dropped.
+  // A jump: new run asked for just past segment 3's keyframe (fftools seeks
+  // ~130 ms early on Matroska with B-frames), landing on it, not the one before.
   const s3 = (await runs.segment("a", t, 3))._unsafeUnwrap();
   expect(await times(init, s3)).toEqual(pts(9));
-  expect(spawned).toEqual([undefined, k[8]]);
+  expect(spawned).toEqual([undefined, ss(9)]);
 
   // Another viewer on the same file gets its own run; the init is shared.
   const s2 = (await runs.segment("b", t, 2))._unsafeUnwrap();
   expect(await times(init, s2)).toEqual(pts(6, 7, 8));
-  expect(spawned).toEqual([undefined, k[8], k[5]]);
+  expect(spawned).toEqual([undefined, ss(9), ss(6)]);
+  // Its segment came back once its own last fragment had, not the next one's.
+  const seq = (await runs.segment("b", t, 3))._unsafeUnwrap();
+  expect(await times(init, seq)).toEqual(pts(9));
+  expect(spawned.length).toBe(3);
   expect((await runs.init("b", t))._unsafeUnwrap()).toBe(init);
 
   expect(await runs.segment("a", t, 4)).toBeErr({ scope: "not-found", message: "no segment 4" });
@@ -140,6 +147,41 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(spawned.length).toBe(before + 2);
   runs.close();
 });
+
+test.skipIf(!ffmpeg || !probe.available)(
+  "hls: an aborted request kills its run; the one queued behind starts",
+  async () => {
+    const c = await clip();
+    if (!c) return;
+    const procs: Bun.Subprocess<"ignore", "pipe", "pipe">[] = [];
+    const runs = hls((path: string, o) => {
+      const p = Bun.spawn([ffmpeg, ...args(path, c.layout.offset, o)], {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      procs.push(p);
+      return p;
+    });
+    const t = { key: c.path, file: c.path, aac: false, layout: c.layout };
+    const init = (await runs.init("a", t))._unsafeUnwrap();
+    const ac = new AbortController();
+    const first = runs.segment("a", t, 1, ac.signal);
+    const behind = runs.segment("a", t, 3);
+    while (procs.length < 2) await Bun.sleep(1);
+    ac.abort();
+    expect((await first).isErr()).toBe(true);
+    const last = Math.round(((c.layout.times[9] ?? 0) + c.layout.offset) * 1000) / 1000;
+    expect(await times(init, (await behind)._unsafeUnwrap())).toEqual([last]);
+    expect(procs.length).toBe(3);
+    expect(procs[1]?.killed).toBe(true);
+    // A request whose client is already gone does not spawn at all.
+    const dead = AbortSignal.abort();
+    expect((await runs.segment("a", t, 1, dead)).isErr()).toBe(true);
+    expect(procs.length).toBe(3);
+    runs.close();
+  },
+);
 
 test.skipIf(!ffmpeg || !probe.available)(
   "hls: a stale index that puts a boundary off a keyframe is an error",

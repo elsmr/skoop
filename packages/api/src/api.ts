@@ -949,7 +949,7 @@ export const api = ({
               if (name === "master.m3u8") return files.master(id, key, o);
               if (name === "index.m3u8") return files.playlist(id, key, o);
               if (name === "init.mp4") return files.init(id, key, o);
-              return files.segment(id, key, o, Number.parseInt(name, 10));
+              return files.segment(id, key, o, Number.parseInt(name, 10), req.signal);
             }),
           ),
         { query: true },
