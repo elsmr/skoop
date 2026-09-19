@@ -56,6 +56,7 @@ import {
   USER_NAME,
   USER_NAME_MAX,
   formatSetupCode,
+  isOwnOrigin,
   normalizeSetupCode,
   setupCode,
   setRefresh,
@@ -355,7 +356,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
   const origins = config.daemon.origins;
   const at = (req: Request): string | undefined => {
     const origin = originOf(req, origins !== undefined);
-    return origins === undefined || origins.includes(origin) ? origin : undefined;
+    return origins === undefined || origins.includes(origin) || isOwnOrigin(config, origin) ? origin : undefined;
   };
   const refused = () => json(400, { error: "unknown origin; list it under daemon.origins" });
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
@@ -704,5 +705,22 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined });
     };
 
-  return { routes, guard, setupToken: () => state.setup };
+  // A media-only token for another of the daemon's origins: what a TV gets
+  // when the page that asked for it lives on a different address. Same shape
+  // as the exchange grant's, so the verifier for that issuer takes it.
+  const mediaToken = (issuer: string, caller: Caller): Promise<string> => {
+    const now = Math.floor(Date.now() / 1000);
+    return atJwt.sign({
+      iss: issuer,
+      cid: CLIENTS.web.id,
+      scope: "media:read",
+      sub: caller.userId,
+      exp: now + Math.floor(config.auth.media_hours.total("seconds")),
+      nbf: now,
+      iat: now,
+      jti: secret(),
+    });
+  };
+
+  return { routes, guard, mediaToken, setupToken: () => state.setup };
 };

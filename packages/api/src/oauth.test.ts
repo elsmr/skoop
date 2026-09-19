@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliSecret, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
@@ -371,6 +371,36 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
     expect((await protoOnly.json()).issuer).toBe("https://skoop.example.com");
     const forged = { method: "POST", headers: { "x-forwarded-host": "evil.example" } };
     expect((await fetch(`${at}/oauth/login`, forged)).status).toBe(400);
+  } finally {
+    srv.stop(true);
+  }
+});
+
+test("a TV on the daemon's own address: the origin is welcome unlisted, with a token minted for it", async () => {
+  const ip = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === "IPv4")?.address;
+  if (!ip) return;
+  const listed = unwrap(
+    parseConfig({
+      library: { movies: join(root, "m"), shows: join(root, "s") },
+      daemon: { listen: "0.0.0.0:7788", origins: ["https://skoop.example.com"] },
+    }),
+  );
+  const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
+  const routes = { "/media/x": { GET: strict.guard("media:read", () => Response.json({}), { query: true }) } };
+  const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...routes } });
+  const at = `http://localhost:${srv.port}`;
+  const own = `http://${ip}:7788`;
+  const tv = { host: `${ip}:7788` };
+  try {
+    const minted = await strict.mediaToken(own, { userId: 1 });
+    expect((await fetch(`${at}/media/x?access_token=${minted}`, { headers: tv })).status).toBe(200);
+    const elsewhere = await fetch(`${at}/media/x?access_token=${minted}`, {
+      headers: { host: "skoop.example.com", "x-forwarded-proto": "https" },
+    });
+    expect(elsewhere.status).toBe(401);
+    expect((await fetch(`${at}/media/x`, { headers: { host: `${ip}:7789` } })).status).toBe(400);
   } finally {
     srv.stop(true);
   }

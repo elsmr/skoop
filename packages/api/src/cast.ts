@@ -3,8 +3,10 @@ import { errAsync, fail, type Failure, fromSafe, okAsync, type RA } from "@skoop
 import type * as T from "./types";
 
 export type CastDeps = {
-  // Where the TV fetches media from: the daemon as the LAN (or the reverse proxy) sees it.
-  base: () => string;
+  // Where the TV fetches media from: the daemon at the address that reached the TV.
+  base: (localAddress: string) => string;
+  // A media token the TV can use at that origin, for the person casting.
+  token: (origin: string, userId: number | undefined) => Promise<string>;
   // The receiver app to launch: skoop's, Google's (DEFAULT_MEDIA_RECEIVER) or the user's own.
   appId: () => string;
   file: (imdbId: string, key: string) => RA<T.MediaFile>;
@@ -24,9 +26,11 @@ export type Command = { type: "play" | "pause" | "stop" } | { type: "seek"; seco
 // remuxed instead of being shown.
 type Live = {
   session?: Session;
+  // The daemon as this TV reaches it; set once the channel is up.
+  via?: string;
   view: T.CastSession;
   tvError?: string;
-  loading?: { o: T.CastLoad; fitted: Target; f: T.MediaFile };
+  loading?: { o: T.CastLoad; userId: number | undefined; fitted: Target; f: T.MediaFile };
 };
 
 // skoop's namespace on its own receiver: caps in, subtitles out.
@@ -93,7 +97,7 @@ const asError = (data: Record<string, unknown>): string | undefined =>
     ? `tv error ${String(data.code ?? "?")}${data.reason ? ` ${String(data.reason)}` : ""}`
     : undefined;
 
-export const caster = ({ base, appId, file, poster, publish, watched, log }: CastDeps) => {
+export const caster = ({ base, token, appId, file, poster, publish, watched, log }: CastDeps) => {
   const devices = new Map<string, Found & { until: number; caps?: T.CastCaps }>();
   const live = new Map<string, Live>();
   // Codecs a TV claimed and then failed on; struck from every caps report until the daemon restarts.
@@ -153,7 +157,7 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
       distrust.set(id, new Set([...(distrust.get(id) ?? []), codec]));
       learn(id, known.caps);
       log(fail("cast", `${known.name} claimed ${codec} and failed on it; retrying remuxed`));
-      void load(id, l.loading.o).mapErr(log);
+      void load(id, l.loading.o, l.loading.userId).mapErr(log);
       return;
     }
     const playing = s.playerState === "PLAYING" || s.playerState === "PAUSED";
@@ -194,9 +198,9 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
 
   // A session already on the device is reused; otherwise the receiver app is
   // launched over a fresh channel, which stays open until the app ends.
-  const open = (d: Found): RA<Session> => {
+  const open = (d: Found): RA<{ s: Session; via: string }> => {
     const l = live.get(d.id);
-    if (l?.session) return okAsync(l.session);
+    if (l?.session && l.via) return okAsync({ s: l.session, via: l.via });
     if (l) return errAsync(fail("api", `still connecting to ${d.name}`));
     live.set(d.id, {
       view: { device: d.id, state: "connecting", path: "", time: 0, at: new Date().toISOString() },
@@ -204,10 +208,15 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
     announce();
     const app = appId();
     return connect(d.host, d.port)
-      .andThen((dev) => dev.launch(app).orTee(() => dev.close()))
-      .andThen((s) => {
+      .andThen((dev) =>
+        dev
+          .launch(app)
+          .orTee(() => dev.close())
+          .map((s) => ({ s, via: base(dev.localAddress) })),
+      )
+      .andThen(({ s, via }) => {
         const cur = live.get(d.id);
-        if (cur) live.set(d.id, { ...cur, session: s });
+        if (cur) live.set(d.id, { ...cur, session: s, via });
         s.onStatus((st) => report(d.id, st));
         s.onEnd(() => drop(d.id));
         s.onMessage(NS, (data) => {
@@ -225,36 +234,49 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
         return (app === DEFAULT_MEDIA_RECEIVER ? okAsync(undefined) : fromSafe(awaitCaps(s))).map((caps) => {
           if (caps) learn(d.id, caps);
           announce();
-          return s;
+          return { s, via };
         });
       })
       .orTee(() => drop(d.id));
   };
 
-  const trackOf = (t: Target, f: T.MediaFile, id: string | null | undefined) => {
+  const trackOf = (via: string, t: Target, f: T.MediaFile, id: string | null | undefined) => {
     if (!id) return null;
     const s = f.subtitles.find((x) => x.id === id);
     if (!s) return null;
-    const token = t.query.get("access_token") ?? "";
+    const bearer = t.query.get("access_token") ?? "";
     return {
-      url: `${base()}/media/${t.imdbId}/${t.key}/subs/${id}?access_token=${encodeURIComponent(token)}`,
+      url: `${via}/media/${t.imdbId}/${t.key}/subs/${id}?access_token=${encodeURIComponent(bearer)}`,
       codec: s.codec,
       embedded: s.source === "embedded",
     };
   };
 
-  const load = (id: string, o: T.CastLoad): RA<T.CastSession> => {
-    const t = target(o.path);
-    if (!t) return errAsync(fail("api", "not a path this daemon serves"));
+  // The page's token was minted for the page's origin; the TV fetches from
+  // the daemon's own address, so it gets one of its own.
+  const retoken = (t: Target, via: string, userId: number | undefined): RA<Target> =>
+    fromSafe(token(via, userId)).map((bearer) => {
+      const query = new URLSearchParams(t.query);
+      query.set("access_token", bearer);
+      return { ...t, query };
+    });
+
+  const load = (id: string, o: T.CastLoad, userId: number | undefined): RA<T.CastSession> => {
+    const asked = target(o.path);
+    if (!asked) return errAsync(fail("api", "not a path this daemon serves"));
     return device(id)
-      .andThen((d) => open(d).map((s) => [d, s] as const))
-      .andThen(([d, s]) =>
-        file(t.imdbId, t.key)
-          .andThen((f) => fit(t, f, d.name, devices.get(d.id)?.caps).map((fitted) => [f, fitted] as const))
+      .andThen((d) => open(d).map(({ s, via }) => [d, s, via] as const))
+      .andThen(([d, s, via]) =>
+        retoken(asked, via, userId)
+          .andThen((t) =>
+            file(t.imdbId, t.key).andThen((f) =>
+              fit(t, f, d.name, devices.get(d.id)?.caps).map((fitted) => [f, fitted] as const),
+            ),
+          )
           .andThen(([f, fitted]) => {
             const path = pathOf(fitted);
             const cur = live.get(id);
-            if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, fitted, f } });
+            if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, userId, fitted, f } });
             update(id, {
               path,
               time: o.start ?? 0,
@@ -263,14 +285,14 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
               subtitle: o.subtitle ?? undefined,
             });
             return s.load({
-              url: `${base()}${path}`,
+              url: `${via}${path}`,
               contentType: fitted.hls ? "application/x-mpegURL" : "video/mp4",
               title: o.title,
               subtitle: o.label,
-              image: poster(t.imdbId),
+              image: poster(asked.imdbId),
               start: o.start,
               customData: {
-                track: trackOf(fitted, f, o.subtitle),
+                track: trackOf(via, fitted, f, o.subtitle),
                 offset: o.offset ?? 0,
                 style: o.style ?? {},
                 styleHdr: o.styleHdr ?? {},
@@ -289,11 +311,12 @@ export const caster = ({ base, appId, file, poster, publish, watched, log }: Cas
     session(id).andThen((s) => {
       const l = live.get(id);
       const t = l && target(l.view.path);
-      if (!t) return errAsync(fail("api", "nothing is loaded"));
+      if (!t || !l.via) return errAsync(fail("api", "nothing is loaded"));
+      const via = l.via;
       return file(t.imdbId, t.key).map((f) => {
         s.send(NS, {
           type: "subtitles",
-          ...(o.subtitle !== undefined ? { track: trackOf(t, f, o.subtitle) } : {}),
+          ...(o.subtitle !== undefined ? { track: trackOf(via, t, f, o.subtitle) } : {}),
           ...(o.offset !== undefined ? { offset: o.offset } : {}),
           ...(o.style !== undefined ? { style: o.style } : {}),
           ...(o.styleHdr !== undefined ? { styleHdr: o.styleHdr } : {}),

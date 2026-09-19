@@ -121,6 +121,9 @@ const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
 export type Inbound = { message: Message; data: Record<string, unknown> };
 
 export type Channel = {
+  // This machine's address on the interface that reaches the device: what
+  // the device can fetch from.
+  localAddress: string;
   send: (destination: string, namespace: string, body: Record<string, unknown>) => void;
   // Stamps a requestId and resolves with the reply that carries it back.
   request: (destination: string, namespace: string, body: Record<string, unknown>) => RA<Record<string, unknown>>;
@@ -225,5 +228,12 @@ export const open = (host: string, port = 8009): RA<Channel> =>
     };
 
     send(RECEIVER, NS.connection, { type: "CONNECT" });
-    return { send, request, onMessage, onClose: (fn) => closers.add(fn), close: () => close("closed by skoop") };
+    return {
+      localAddress: socket.localAddress ?? "",
+      send,
+      request,
+      onMessage,
+      onClose: (fn) => closers.add(fn),
+      close: () => close("closed by skoop"),
+    };
   });

@@ -10,6 +10,7 @@ const fake = (reply: (body: Record<string, unknown>) => Record<string, unknown>)
   const listeners = new Set<(m: Inbound) => void>();
   const sent: Record<string, unknown>[] = [];
   const ch: Channel = {
+    localAddress: "192.168.1.7",
     send: () => {},
     request: (_d, _ns, body) => {
       sent.push(body);

@@ -1103,7 +1103,7 @@
             "type": "string",
             "format": "uri"
           },
-          "description": "Every address people open the web app on, e.g. [\"https://skoop.example.com\", \"http://192.168.1.7:7788\"]. Requests for any other host are refused, and a reverse proxy's X-Forwarded-Host/Proto are honoured. The first entry is what setup hints print and Cast devices stream from. Unset: whatever host the request names, forwarded headers ignored, LAN address printed."
+          "description": "Every address people open the web app on, e.g. [\"https://skoop.example.com\", \"http://192.168.1.7:7788\"]. Requests for any other host are refused, and a reverse proxy's X-Forwarded-Host/Proto are honoured. The daemon's own IP addresses on the listen port are always welcome (that is where Cast devices stream from). The first entry is what setup hints print. Unset: whatever host the request names, forwarded headers ignored, LAN address printed."
         }
       },
       "required": [],

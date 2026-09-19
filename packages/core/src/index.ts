@@ -19,6 +19,8 @@ export {
   parseToml,
   paths,
   publicUrl,
+  ownOrigin,
+  isOwnOrigin,
   type Config,
 } from "./config";
 export * from "./db/settings";

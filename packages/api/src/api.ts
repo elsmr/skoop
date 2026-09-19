@@ -66,7 +66,7 @@ import {
   parseScope,
   type Pipeline,
   planWants,
-  publicUrl,
+  ownOrigin,
   putProgress,
   type R,
   type RA,
@@ -690,7 +690,8 @@ export const api = ({
 
   const publish = () => void snapshot().match((s) => sse.publish("status", s), log);
   const cast = caster({
-    base: () => publicUrl(config),
+    base: (address) => ownOrigin(config, address),
+    token: (origin, userId) => auth_.mediaToken(origin, { userId }),
     appId: () => config.cast.app_id,
     file: (imdbId, key) =>
       lift(imdbOf(imdbId))
@@ -1207,8 +1208,8 @@ export const api = ({
       }),
     },
     "/api/cast/:device/load": {
-      POST: auth_.guard("media:read", (req: BunRequest<"/api/cast/:device/load">) =>
-        respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o))),
+      POST: auth_.guard("media:read", (req: BunRequest<"/api/cast/:device/load">, _srv, caller) =>
+        respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o, caller.userId))),
       ),
     },
     "/api/cast/:device": {

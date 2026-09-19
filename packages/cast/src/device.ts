@@ -89,6 +89,7 @@ export type Session = {
 };
 
 export type Device = {
+  localAddress: string;
   launch: (appId: string) => RA<Session>;
   onClose: (fn: (reason: string) => void) => void;
   close: () => void;
@@ -203,6 +204,7 @@ export const connect = (host: string, port?: number): RA<Device> =>
           const app = r.status.applications.find((a) => a.appId === appId);
           return app ? okAsync(session(ch, app)) : errAsync(fail(`the device did not start ${appId}`));
         }),
+    localAddress: ch.localAddress,
     onClose: ch.onClose,
     close: ch.close,
   }));

@@ -265,8 +265,9 @@ of them; a crowd-sourced guess gets the button without the clock).
 
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
 and hands the TV the same HLS or MP4 URL the page would play, so the Cast button works from any
-browser and no Google script is loaded. The TV fetches the stream from the daemon at the first
-`daemon.origins` entry (or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
+browser and no Google script is loaded. The TV fetches the stream from the daemon's own address
+on the interface that reached it, over plain HTTP, whatever address the browser is on — so the
+video never detours through a reverse proxy. In Docker `--network host` is what lets it
 hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
 On the TV skoop runs its own receiver (`packages/receiver`): subtitles drawn the way the web

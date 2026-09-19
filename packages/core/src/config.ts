@@ -358,7 +358,7 @@ export const ConfigSchema = v.strictObject({
                 v.transform((s) => new URL(s).origin),
               ),
             ),
-            'Every address people open the web app on, e.g. ["https://skoop.example.com", "http://192.168.1.7:7788"]. Requests for any other host are refused, and a reverse proxy\'s X-Forwarded-Host/Proto are honoured. The first entry is what setup hints print and Cast devices stream from. Unset: whatever host the request names, forwarded headers ignored, LAN address printed.',
+            'Every address people open the web app on, e.g. ["https://skoop.example.com", "http://192.168.1.7:7788"]. Requests for any other host are refused, and a reverse proxy\'s X-Forwarded-Host/Proto are honoured. The daemon\'s own IP addresses on the listen port are always welcome (that is where Cast devices stream from). The first entry is what setup hints print. Unset: whatever host the request names, forwarded headers ignored, LAN address printed.',
           ),
         ),
       }),
@@ -445,6 +445,30 @@ const lanAddress = (): string | undefined =>
     .filter((a) => a.family === "IPv4" && !a.internal)
     .map((a) => a.address)
     .toSorted((a, b) => rank(a) - rank(b))[0];
+
+const listenPort = (c: Config) => c.daemon.listen.slice(c.daemon.listen.lastIndexOf(":") + 1);
+
+// The daemon at one of its own addresses, e.g. for a TV on the interface
+// that reaches it. A dual-stack socket reports IPv4 as ::ffff:a.b.c.d;
+// real IPv6 needs its brackets.
+export const ownOrigin = (c: Config, address: string) => {
+  const ip = address.replace(/^::ffff:/i, "");
+  return `http://${ip.includes(":") ? `[${ip}]` : ip}:${listenPort(c)}`;
+};
+
+// Whether `origin` is this machine's IP on the listen port. An IP literal
+// cannot be a DNS-rebinding target, so these are always welcome; a dropped
+// header ("") is not an origin at all.
+export const isOwnOrigin = (c: Config, origin: string): boolean => {
+  if (!URL.canParse(origin)) return false;
+  const u = new URL(origin);
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  return (
+    u.protocol === "http:" &&
+    (u.port || "80") === listenPort(c) &&
+    Object.values(networkInterfaces()).some((addrs) => addrs?.some((a) => a.address === host))
+  );
+};
 
 // Where to tell a person to open the web app: the first listed origin, else
 // this machine on the listen port, by LAN address when it binds everywhere.
