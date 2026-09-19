@@ -13,7 +13,10 @@ import { ownerToken } from "./fixtures/login";
 const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
 // Only the essential enricher: these tests watch the keyframe index land.
 const config = unwrap(
-  parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") }, enrich: { skips: { enabled: false } } }),
+  parseConfig({
+    library: { movies: join(root, "m"), shows: join(root, "s") },
+    enrich: { skips: { enabled: false }, sync: { enabled: false } },
+  }),
 );
 const db = unwrap(openDb(":memory:"));
 const { pipeline: pl } = boot(config, db);

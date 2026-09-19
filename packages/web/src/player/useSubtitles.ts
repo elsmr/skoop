@@ -16,7 +16,8 @@ const useHdrScreen = () =>
     () => window.matchMedia(HDR_SCREEN).matches,
   );
 
-// Timing offsets, keyed by file and track: a drifting track is fixed once.
+// The viewer's own timing nudge, keyed by file and track, on top of whatever
+// the daemon measured: a drifting track is fixed once.
 const OFFSETS = "skoop.subOffsets";
 const readOffsets = (): Record<string, number> => {
   try {
@@ -47,8 +48,10 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
   const hdr = useHdrScreen() && file.video?.hdr !== undefined;
   const [offsets, setOffsets] = useState(readOffsets);
   const offsetKey = sub === undefined ? undefined : `${imdbId}/${file.key}/${sub}`;
-  const offset = offsetKey === undefined ? 0 : (offsets[offsetKey] ?? 0);
-  const setOffset = (seconds: number) => {
+  const auto = file.subtitles.find((s) => s.id === sub)?.sync ?? 0;
+  const manual = offsetKey === undefined ? 0 : (offsets[offsetKey] ?? 0);
+  const offset = Math.round((auto + manual) * 1000) / 1000;
+  const setManual = (seconds: number) => {
     if (offsetKey === undefined) return;
     const { [offsetKey]: _, ...rest } = offsets;
     const rounded = Math.round(seconds * 1000) / 1000;
@@ -121,6 +124,8 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
     canvas,
     hdr,
     offset,
-    setOffset,
+    auto,
+    manual,
+    setManual,
   };
 };

@@ -23,7 +23,7 @@ export const Chroma = v.object({
 });
 export type Chroma = v.InferOutput<typeof Chroma>;
 
-const fresh = <T extends { size: number; mtimeMs: number }>(
+export const fresh = <T extends { size: number; mtimeMs: number }>(
   video: string,
   schema: v.GenericSchema<unknown, T>,
   path: string,

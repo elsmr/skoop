@@ -214,6 +214,9 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 // Seconds the cues are moved by; positive shows them later.
 const OFFSET_STEP = 0.1;
 const signed = (s: number) => `${s > 0 ? "+" : s < 0 ? "\u2212" : ""}${Math.abs(s).toFixed(1)} s`;
+// What the daemon measured shows as such until the viewer nudges it.
+const timing = ({ offset, auto, manual }: { offset: number; auto: number; manual: number }) =>
+  auto !== 0 && manual === 0 ? `${signed(offset)} · auto` : signed(offset);
 const labelOf = <V,>(options: Option<V>[], value: V, fallback: string) =>
   options.find((o) => o.value === value)?.label ?? fallback;
 
@@ -303,27 +306,30 @@ export const SubtitleMenu = ({
               )}
               <DropdownMenuSeparator />
               <Row label="Style" value={presetName} onSelect={() => go("style")} />
-              {subs.sub !== undefined && (
-                <Row label="Timing" value={signed(subs.offset)} onSelect={() => go("offset")} />
-              )}
+              {subs.sub !== undefined && <Row label="Timing" value={timing(subs)} onSelect={() => go("offset")} />}
             </>
           )}
           {page === "offset" && (
             <>
-              <Back label={`Timing · ${signed(subs.offset)}`} onSelect={() => go("tracks")} />
-              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setOffset(subs.offset - OFFSET_STEP))}>
+              <Back label={`Timing · ${timing(subs)}`} onSelect={() => go("tracks")} />
+              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual - OFFSET_STEP))}>
                 <Minus />
                 Show earlier
                 <span className="ml-auto pl-4 text-xs text-muted-foreground">−{Math.round(OFFSET_STEP * 1000)} ms</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setOffset(subs.offset + OFFSET_STEP))}>
+              <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual + OFFSET_STEP))}>
                 <Plus />
                 Show later
                 <span className="ml-auto pl-4 text-xs text-muted-foreground">+{Math.round(OFFSET_STEP * 1000)} ms</span>
               </DropdownMenuItem>
+              {subs.auto !== 0 && subs.manual !== 0 && (
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                  auto {signed(subs.auto)} · you {signed(subs.manual)}
+                </DropdownMenuLabel>
+              )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={subs.offset === 0} onSelect={() => subs.setOffset(0)}>
-                Reset
+              <DropdownMenuItem disabled={subs.manual === 0} onSelect={() => subs.setManual(0)}>
+                {subs.auto !== 0 ? "Reset to auto" : "Reset"}
               </DropdownMenuItem>
             </>
           )}

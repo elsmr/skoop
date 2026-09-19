@@ -102,6 +102,9 @@ export type SubtitleTrack = {
   title?: string;
   forced: boolean;
   sdh: boolean;
+  // Seconds the daemon found this track runs early, from the audio; the
+  // player shows it that much later. Sidecars only, absent until measured.
+  sync?: number;
 };
 export type MediaFile = {
   key: string;

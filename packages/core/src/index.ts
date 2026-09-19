@@ -7,6 +7,7 @@ export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";
+export { readSync, syncPath } from "./plan/sync";
 export { subtitleProviders } from "./adapters/subtitles";
 export {
   CustomIndexerSchema,

@@ -185,6 +185,11 @@ enabled = true                         # off by default; ~1 MB and a minute or t
                                        # times, believed only where this file cuts to black near them. Movies get the
                                        # first and last only.
 
+[enrich.sync]                          # timing of each downloaded subtitle against the audio, applied by default in the
+# enabled = true                       # player (Timing shows it as auto; a manual nudge sits on top). One audio-only
+                                       # decode per file, ~20 s of one core for a feature; fixes a constant offset, not
+                                       # a framerate drift.
+
 [hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
 # mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;
                                        # off | cuda | vaapi | qsv | videotoolbox to force one. Anything that fails runs in

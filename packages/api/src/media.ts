@@ -22,6 +22,7 @@ import {
   traverse,
   readKeyframes,
   readSkips,
+  readSync,
   readTrickplay,
   type Skip,
   type TrickplayInfo,
@@ -92,6 +93,7 @@ export const media = (
     info?: MediaInfo;
     trickplay?: TrickplayInfo;
     skips?: Skip[];
+    sync?: Record<string, { offset: number }>;
     indexed: boolean;
   };
 
@@ -110,11 +112,13 @@ export const media = (
             readTrickplay(f.path),
             readKeyframes(f.path),
             readSkips(f.path),
-          ]).map(([info, trickplay, kf, sk]) => ({
+            readSync(f.path),
+          ]).map(([info, trickplay, kf, sk, sy]) => ({
             ...base,
             info,
             trickplay,
             skips: sk?.skips,
+            sync: sy?.tracks,
             indexed: kf !== undefined,
           }))
         : okAsync(base);
@@ -132,6 +136,7 @@ export const media = (
               lang: s.lang,
               forced: s.flag === "forced",
               sdh: s.flag === "sdh",
+              sync: f.sync?.[basename(s.path)]?.offset || undefined,
             },
           ]
         : [],
@@ -372,11 +377,18 @@ export const media = (
               to: (w + 1) * WINDOW,
             }))
           : [{ from: 0, to: Number.POSITIVE_INFINITY }];
+        // A TV applies no offset of its own; a measured sync is baked in here.
+        const sync = view(f).subtitles.find((t) => t.id === id)?.sync ?? 0;
         return traverse(windows, (w) => subtitleText(f, key, id, w, signal)).map(
           (texts) =>
-            new Response(vttSegment(texts.flatMap(parseVtt), seg, l.offset), {
-              headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "no-store" },
-            }),
+            new Response(
+              vttSegment(
+                texts.flatMap(parseVtt).map((c) => ({ ...c, start: c.start + sync, end: c.end + sync })),
+                seg,
+                l.offset,
+              ),
+              { headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "no-store" } },
+            ),
         );
       }),
     );
