@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { okAsync } from "../../result";
+import { okAsync, parse, type RA } from "../../result";
 import { type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
 import { toCheck } from "../check";
 import { getJson } from "../http";
@@ -49,7 +49,9 @@ type Meta = v.InferOutput<typeof Meta>;
 // Catalog entries without an IMDb id (or otherwise malformed) are dropped,
 // not fatal: one odd row must not empty the whole search.
 const Catalog = v.object({ metas: v.array(v.unknown()) });
-const MetaBody = v.object({ meta: v.nullish(Meta) });
+// Asked for a title under the wrong type, Cinemeta answers with a stub of it
+// (name and rating, no imdb_id) rather than null; here that is "not found".
+const MetaBody = v.object({ meta: v.nullish(v.looseObject({ imdb_id: v.optional(v.unknown()) })) });
 
 const year = (m: Meta) => {
   const y = (m.year ?? m.releaseInfo)?.match(/\d{4}/)?.[0];
@@ -84,7 +86,10 @@ const search = (query: string, kind: Kind) =>
     }),
   );
 
-const meta = (kind: Kind, id: ImdbId) => getJson("cinemeta", `${BASE}/meta/${TYPE[kind]}/${id}.json`, MetaBody);
+const meta = (kind: Kind, id: ImdbId): RA<Meta | undefined> =>
+  getJson("cinemeta", `${BASE}/meta/${TYPE[kind]}/${id}.json`, MetaBody).andThen((b) =>
+    b.meta?.imdb_id === undefined ? okAsync(undefined) : parse("cinemeta", Meta)(b.meta),
+  );
 
 export const cinemeta: Metadata = {
   name: "cinemeta",
@@ -95,11 +100,11 @@ export const cinemeta: Metadata = {
       : search(query, "movie").andThen((movies) => search(query, "show").map((shows) => [...movies, ...shows])),
   get: (id) =>
     meta("movie", id)
-      .andThen((b) => (b.meta ? okAsync(b) : meta("show", id)))
-      .map((b) => (b.meta ? toItem(b.meta) : undefined)),
+      .andThen((m) => (m ? okAsync(m) : meta("show", id)))
+      .map((m) => m && toItem(m)),
   episodes: (id) =>
-    meta("show", id).map((b) =>
-      (b.meta?.videos ?? [])
+    meta("show", id).map((m) =>
+      (m?.videos ?? [])
         .filter((vid) => vid.season > 0)
         .map((vid): Episode => ({
           season: vid.season,

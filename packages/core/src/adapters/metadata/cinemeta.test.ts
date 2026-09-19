@@ -34,3 +34,21 @@ test("null fields from cinemeta are treated as absent", async () => {
     { season: 1, episode: 1, title: undefined, aired: undefined, still: undefined, overview: undefined },
   ]);
 });
+
+test("a show asked for as a movie gets Cinemeta's stub of the other type; the lookup moves on to series", async () => {
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: string | URL | Request) =>
+        Promise.resolve(
+          Response.json(
+            String(url).includes("/meta/movie/")
+              ? { meta: { id: "tt0944947", type: "movie", name: "Game of Thrones", releaseInfo: "2011–2019" } }
+              : { meta: { imdb_id: "tt0944947", type: "series", name: "Game of Thrones", year: "2011" } },
+          ),
+        ),
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const item = (await cinemeta.get("tt0944947"))._unsafeUnwrap();
+  expect(item).toMatchObject({ imdbId: "tt0944947", kind: "show", title: "Game of Thrones", year: 2011 });
+});
