@@ -1,4 +1,17 @@
-import { ArrowLeft, Check, ChevronDown, Download, Loader2, Pause, Play, Repeat, Rss, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  Repeat,
+  Rss,
+  Trash2,
+  Tv,
+  X,
+} from "lucide-react";
 import { AnimatePresence, useInView } from "motion/react";
 import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,6 +21,7 @@ import {
   type AddRequest,
   api,
   type Candidates,
+  type CastState,
   type ItemDetail,
   type MediaFile,
   mediaUrl,
@@ -67,7 +81,9 @@ type Props = {
   customPlayer?: string;
   watch?: WatchState;
   onWatch: () => void;
-  onPlay: (file: MediaFile) => void;
+  // Cast devices the daemon sees; `onPlay` with one opens the player as its remote.
+  cast?: CastState;
+  onPlay: (file: MediaFile, castTo?: string) => void;
   onClose: () => void;
 };
 
@@ -80,20 +96,25 @@ const reachable = (url: string) => {
 };
 
 // Every way this title can be played, the preferred one first: the built-in
-// player, each media server that has it, and the user's own app opened with
-// the file's address. Servers open in a new tab, the rest are ours.
-type PlayOption = { id: string; label: string; href?: string; run?: () => void };
+// player, each TV the daemon can cast to, each media server that has it, and
+// the user's own app opened with the file's address. Servers open in a new
+// tab, the rest are ours.
+type PlayOption = { id: string; label: string; href?: string; run?: () => void; tv?: boolean };
 const playOptions = (o: {
   player?: string;
   customPlayer?: string;
   links: PlayLink[];
+  devices: CastState["devices"];
   file?: { imdbId: string; key: string };
-  open: () => void;
+  open: (castTo?: string) => void;
 }): PlayOption[] => {
   const fileUrl = (f: { imdbId: string; key: string }) =>
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: "Play", run: o.open }] : []),
+    ...(o.file ? [{ id: "builtin", label: "Play", run: () => o.open() }] : []),
+    ...(o.file
+      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `Play on ${d.name}`, run: () => o.open(d.id), tv: true }))
+      : []),
     ...o.links.map((l) => ({ id: l.player, label: `Play in ${cap(l.player)}`, href: reachable(l.url) })),
     ...(o.file && o.customPlayer?.includes("{url}")
       ? [
@@ -315,13 +336,13 @@ const PlayItem = ({ o }: { o: PlayOption }) =>
     </DropdownMenuItem>
   ) : (
     <DropdownMenuItem onClick={o.run}>
-      <Play className="size-4" /> {o.label}
+      {o.tv ? <Tv className="size-4" /> : <Play className="size-4" />} {o.label}
     </DropdownMenuItem>
   );
 
 const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
 
-export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, watch, onWatch, onPlay, onClose }: Props) => {
+export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, watch, onWatch, cast, onPlay, onClose }: Props) => {
   const [, navigate] = useLocation();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [cands, setCands] = useState<{ season?: number; data?: Candidates } | undefined>(undefined);
@@ -391,8 +412,9 @@ export const TitlePage = ({ imdbId, seed, snap, player, customPlayer, watch, onW
     player,
     customPlayer,
     links: links ?? [],
+    devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
-    open: () => target && onPlay(target),
+    open: (castTo) => target && onPlay(target, castTo),
   }).map((o) => (o.id === "builtin" && partway ? { ...o, label: "Resume" } : o));
   const mark = async (key: string, watched: boolean) => {
     const r = await api.watch.report(imdbId, key, { watched });

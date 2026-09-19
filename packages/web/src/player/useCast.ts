@@ -6,6 +6,10 @@ export type Cast = {
   devices: CastDevice[];
   // The session showing this file, on whichever device.
   session?: CastSession;
+  // The device just picked, until the daemon reports a session for it: the
+  // page is casting from the click, not from the SSE round-trip. Named once
+  // the device list has arrived.
+  starting?: Pick<CastDevice, "id" | "name">;
   device?: CastDevice;
   playing: boolean;
   // The TV's position now, extrapolated from its last report while it plays.
@@ -15,6 +19,8 @@ export type Cast = {
   pause: () => void;
   seek: (seconds: number) => void;
   stop: () => void;
+  // Forget an idle session without quitting the TV's app; the page plays locally.
+  dismiss: () => void;
   subtitles: (o: CastSubtitles) => void;
 };
 
@@ -35,17 +41,28 @@ export const useCast = (o: {
   at: () => number;
   // The track, offset and style in effect, sent along with the load.
   subtitles: () => CastSubtitles;
+  // Opened to play on this device: the load goes out on mount.
+  startOn?: string;
 }): Cast => {
   const devices = o.state?.devices ?? [];
   const sessions = o.state?.sessions ?? [];
-  // The device just picked, until the daemon's session for it shows up.
-  const [chosen, setChosen] = useState<string>();
   const mine = `/media/${o.imdbId}/${o.key}/`;
+  // The device picked here, kept while its session lasts so an idle end
+  // (finished, a TV error) stays on screen; `loading` while the load is in
+  // flight, before the daemon has anything to report.
+  const [chosen, setChosen] = useState(o.startOn);
+  const [loading, setLoading] = useState(o.startOn !== undefined);
+  // Stopped from here: the session lingers until the TV's app has quit.
+  const [stopping, setStopping] = useState<string>();
+  const ours = (s: CastSession) => s.path === "" || s.path.startsWith(mine);
   const session =
-    sessions.find((s) => s.device === chosen) ?? sessions.find((s) => s.path.startsWith(mine) && s.state !== "idle");
+    sessions.find((s) => s.device === chosen && ours(s)) ??
+    sessions.find((s) => s.device !== stopping && s.path.startsWith(mine) && s.state !== "idle");
   useEffect(() => {
-    if (chosen && o.state && !sessions.some((s) => s.device === chosen)) setChosen(undefined);
-  }, [chosen, o.state]);
+    if (!o.state) return;
+    if (chosen && !loading && !sessions.some((s) => s.device === chosen && ours(s))) setChosen(undefined);
+    if (stopping && !sessions.some((s) => s.device === stopping)) setStopping(undefined);
+  }, [chosen, loading, stopping, o.state]);
 
   // A seek shows at once and holds until the TV reports past it.
   const [override, setOverride] = useState<{ at: number; time: number }>();
@@ -66,36 +83,51 @@ export const useCast = (o: {
     if (session) run(api.cast.command(session.device, c));
   };
 
+  const start = (deviceId: string) => {
+    setChosen(deviceId);
+    setLoading(true);
+    setStopping(undefined);
+    setOverride(undefined);
+    run(
+      api.cast
+        .load(deviceId, {
+          path: o.path(),
+          start: Math.floor(o.at()),
+          title: o.title,
+          label: o.label,
+          ...o.subtitles(),
+        })
+        .then((r) => {
+          setLoading(false);
+          if (!r.ok) setChosen(undefined);
+          return r;
+        }),
+    );
+  };
+  useEffect(() => {
+    if (o.startOn) start(o.startOn);
+  }, []);
+
   return {
     devices,
     session,
+    starting: chosen && !session ? (devices.find((d) => d.id === chosen) ?? { id: chosen, name: "TV" }) : undefined,
     device: session && devices.find((d) => d.id === session.device),
     playing,
     time: override?.time ?? (session ? position(session, now) : 0),
-    start: (deviceId) => {
-      setChosen(deviceId);
-      run(
-        api.cast
-          .load(deviceId, {
-            path: o.path(),
-            start: Math.floor(o.at()),
-            title: o.title,
-            label: o.label,
-            ...o.subtitles(),
-          })
-          .then((r) => {
-            if (!r.ok) setChosen(undefined);
-            return r;
-          }),
-      );
-    },
+    start,
     play: () => command({ type: "play" }),
     pause: () => command({ type: "pause" }),
     seek: (seconds) => {
       setOverride({ at: Date.now(), time: seconds });
       command({ type: "seek", seconds });
     },
-    stop: () => command({ type: "stop" }),
+    stop: () => {
+      setStopping(session?.device);
+      setChosen(undefined);
+      command({ type: "stop" });
+    },
+    dismiss: () => setChosen(undefined),
     subtitles: (s) => command({ type: "subtitles", ...s }),
   };
 };

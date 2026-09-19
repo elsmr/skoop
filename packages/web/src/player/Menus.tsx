@@ -1,6 +1,18 @@
-import { AudioLines, Captions, Cast, Check, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import {
+  Airplay,
+  AudioLines,
+  Captions,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Monitor,
+  MonitorSpeaker,
+  Plus,
+  Tv,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { CastDevice, MediaFile } from "@/api";
+import type { MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +26,8 @@ import {
 import { cn } from "@/lib/utils";
 import { audioLabel, type Label } from "@/player/labels";
 import { trackLabel } from "@/player/subtitles";
+import type { Cast } from "@/player/useCast";
+import type { Remote } from "@/player/useRemote";
 import type { useSubtitles } from "@/player/useSubtitles";
 import {
   DEFAULT_SUBTITLES,
@@ -33,12 +47,14 @@ const Choice = ({
   on,
   stay,
   swatch,
+  icon,
   onSelect,
 }: {
   label: Label;
   on: boolean;
   stay?: boolean;
   swatch?: string;
+  icon?: React.ReactNode;
   onSelect: () => void;
 }) => (
   <DropdownMenuItem
@@ -52,6 +68,7 @@ const Choice = ({
   >
     {on && <Check className="absolute left-2 size-4" />}
     {swatch && <Swatch color={swatch} />}
+    {icon}
     <span className="truncate">{label.name}</span>
     {label.detail && <span className="ml-auto pl-4 text-xs text-muted-foreground">{label.detail}</span>}
   </DropdownMenuItem>
@@ -121,52 +138,52 @@ export const AudioMenu = ({
   </DropdownMenu>
 );
 
-export const CastMenu = ({
-  devices,
-  current,
-  onPick,
-  onStop,
-  className,
-}: {
-  devices: CastDevice[];
-  // The device this file is playing on, if any.
-  current?: string;
-  onPick: (id: string) => void;
-  onStop: () => void;
-  className?: string;
-}) => (
-  <DropdownMenu>
-    <Tip label={current ? "Playing on TV" : "Cast to a TV"}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className={cn(className, current && "text-info")}
-          aria-label="Cast to a TV"
-        >
-          <Cast className="size-5" />
-        </Button>
-      </DropdownMenuTrigger>
-    </Tip>
-    <DropdownMenuContent align="end">
-      <DropdownMenuLabel>Cast to</DropdownMenuLabel>
-      {devices.map((d) => (
+// Where playback goes, the way a music app lists its speakers: this browser,
+// each Cast device the daemon sees, and Safari's own AirPlay picker.
+export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Remote; className?: string }) => {
+  const tv = cast.device ?? cast.starting;
+  const onTv = tv !== undefined || remote.state === "connected";
+  return (
+    <DropdownMenu>
+      <Tip label={tv ? `Playing on ${tv.name}` : "Play on"}>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-sm" variant="ghost" className={cn(className, onTv && "text-info")} aria-label="Play on">
+            <MonitorSpeaker className="size-5" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tip>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuLabel>Play on</DropdownMenuLabel>
         <Choice
-          key={d.id}
-          label={{ name: d.name, detail: d.model }}
-          on={d.id === current}
-          onSelect={() => d.id !== current && onPick(d.id)}
+          label={{ name: "This computer" }}
+          icon={<Monitor />}
+          on={!onTv}
+          onSelect={() => tv && (cast.session?.state === "idle" ? cast.dismiss() : cast.stop())}
         />
-      ))}
-      {current && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onStop}>Stop casting</DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+        {cast.devices.map((d) => (
+          <Choice
+            key={d.id}
+            label={{ name: d.name, detail: d.model }}
+            icon={<Tv />}
+            on={d.id === tv?.id}
+            onSelect={() => d.id !== tv?.id && cast.start(d.id)}
+          />
+        ))}
+        {remote.state !== "none" && (
+          <>
+            <DropdownMenuSeparator />
+            <Choice
+              label={{ name: "AirPlay…" }}
+              icon={<Airplay />}
+              on={remote.state === "connected"}
+              onSelect={remote.prompt}
+            />
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 // Pages of the subtitle menu: the track list, the style summary, and one
 // list per style attribute. Panels replace each other in one popover, the

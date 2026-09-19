@@ -502,7 +502,10 @@ export const App = () => {
               customPlayer={prefs.customPlayer}
               watch={watch}
               onWatch={refreshWatch}
-              onPlay={(file) => navigate(playPath(titleId, file.key), { state: file })}
+              cast={live.cast}
+              onPlay={(file, on) =>
+                navigate(`${playPath(titleId, file.key)}${on ? `?on=${encodeURIComponent(on)}` : ""}`, { state: file })
+              }
               onClose={() => navigate(libUrl)}
             />
           </Page>
@@ -534,6 +537,7 @@ export const App = () => {
             indexing={live.snapshot?.indexing ?? []}
             cast={live.cast}
             watch={watch}
+            castTo={new URLSearchParams(search).get("on") ?? undefined}
             onProgress={(t) =>
               navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
             }

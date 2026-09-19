@@ -2,6 +2,7 @@ import { Volume1, Volume2, VolumeX } from "lucide-react";
 import * as m from "motion/react-m";
 import { HoverCard } from "radix-ui";
 import { useState } from "react";
+import type { MediaFile } from "@/api";
 import type { MediaItem } from "@skoop/api";
 import { Ratings } from "@/components/Marks";
 import { Poster } from "@/components/Poster";
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { language, runtime } from "@/model";
 import { unclock } from "@skoop/subtitles";
 import { clock } from "@/player/labels";
+import { Preview } from "@/player/Preview";
 
 // Play is a triangle drawn as two quads so it morphs into the two bars of pause.
 const PLAY = ["M6 4 L13 8.125 L13 15.875 L6 20 Z", "M13 8.125 L20 12 L20 12 L13 15.875 Z"];
@@ -221,6 +223,67 @@ export const Volume = ({
           "group-hover/vol:ml-1 group-hover/vol:w-20 group-hover/vol:opacity-100",
           "group-focus-within/vol:ml-1 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100",
         )}
+      />
+    </div>
+  );
+};
+
+// The position slider with the trickplay preview above it. `scrubbing` is
+// held while the thumb is, so timeupdate does not overwrite the value and
+// pointerup seeks to where the thumb was left.
+export const Scrubber = ({
+  imdbId,
+  file,
+  time,
+  duration,
+  scrubbing,
+  onChange,
+  onSeek,
+}: {
+  imdbId: string;
+  file: MediaFile;
+  time: number;
+  duration: number;
+  scrubbing: React.RefObject<boolean>;
+  onChange: (t: number) => void;
+  onSeek: (t: number) => void;
+}) => {
+  const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
+  return (
+    <div className="relative">
+      {hover && file.trickplay && duration > 0 && <Preview imdbId={imdbId} file={file} at={hover.at} x={hover.x} />}
+      <input
+        type="range"
+        min={0}
+        max={duration || 0}
+        step={1}
+        value={Math.min(time, duration || time)}
+        aria-label="Position"
+        aria-valuetext={`${clock(time)} of ${clock(duration)}`}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+          setHover({ at: (x / r.width) * duration, x });
+        }}
+        onPointerLeave={() => setHover(undefined)}
+        onPointerDown={() => {
+          scrubbing.current = true;
+        }}
+        onPointerUp={(e) => {
+          scrubbing.current = false;
+          onSeek(Number(e.currentTarget.value));
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          scrubbing.current = true;
+        }}
+        onKeyUp={(e) => {
+          scrubbing.current = false;
+          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) onSeek(Number(e.currentTarget.value));
+        }}
+        className="slider w-full"
+        style={{ "--p": `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%` }}
       />
     </div>
   );
