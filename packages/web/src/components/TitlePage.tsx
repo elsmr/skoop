@@ -3,12 +3,17 @@ import {
   Cast,
   Check,
   ChevronDown,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
   Download,
   Loader2,
   MoreHorizontal,
   Pause,
   Play,
   Repeat,
+  RotateCcw,
   Rss,
   Trash2,
   X,
@@ -58,8 +63,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { cap, gb, isActive, language, runtime, today } from "@/model";
-import { asText, audioLabel, channels, codecName, uniq } from "@/player/labels";
-import type { Follow, JobRow, MediaItem, Stream } from "@skoop/api";
+import { asText, audioLabel, channels, clock, codecName, uniq } from "@/player/labels";
+import type { Follow, Indexing, JobRow, MediaItem, Stream, SubsSummary } from "@skoop/api";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
 export type Seed = { title: string; year?: number; kind: MediaItem["kind"]; poster?: string };
@@ -83,13 +88,15 @@ type Props = {
   // The library card is already on screen, so the poster can fly from it.
   fromCard?: boolean;
   snap?: Snapshot;
+  // The library's subtitle tally for this title, when it is in the library.
+  subs?: SubsSummary;
   player?: string;
   customPlayer?: string;
   watch?: WatchState;
   onWatch: () => void;
   // Cast devices the daemon sees; `onPlay` with one opens the player as its remote.
   cast?: CastState;
-  onPlay: (file: MediaFile, castTo?: string) => void;
+  onPlay: (file: MediaFile, o?: { at?: number; on?: string }) => void;
   onClose: () => void;
 };
 
@@ -368,6 +375,162 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
     </div>
   ) : null;
 
+// Where the copy on disk stands, in the viewer's words: one line per thing
+// the daemon prepares. Only enrichers the daemon runs get a line, so a setup
+// without previews is not told it lacks them.
+type Status = "ready" | "busy" | "off" | "bad";
+type Line = { label: string; status: Status; detail: string; tip?: string };
+const health = (o: {
+  item?: MediaItem;
+  files: MediaFile[];
+  indexing: Indexing[];
+  enrichers: Set<string>;
+  wanted: string[];
+  subs?: SubsSummary;
+}): Line[] => {
+  const n = o.files.length;
+  const of = (k: number) => (n === 1 ? undefined : `${k} of ${n}`);
+  const indexed = o.files.filter((f) => f.indexed).length;
+  const failed = o.indexing.filter((i) => i.state === "failed");
+  const pending = o.indexing.filter((i) => i.state === "pending");
+  const ratio = pending.map((p) => p.ratio).find((r) => r !== undefined);
+  const previews = o.files.filter((f) => f.trickplay).length;
+  const skipped = o.files.filter((f) => f.skips.length > 0).length;
+  const kinds = uniq(o.files.flatMap((f) => f.skips.map((s) => s.kind)));
+  const tracks = o.files.flatMap((f) => f.subtitles);
+  const langs = uniq(tracks.map((t) => language(t.lang) ?? t.title));
+  const missing = o.wanted.map(language).filter((l): l is string => l !== undefined && !langs.includes(l));
+  const timed = tracks.filter((t) => t.timing).length;
+  const gaps = o.item
+    ? [!o.item.poster && "poster", !o.item.overview && "description", !o.item.cast?.length && "cast"].filter(
+        (x): x is string => typeof x === "string",
+      )
+    : [];
+  return [
+    {
+      label: "Play in the browser",
+      ...(failed.length
+        ? {
+            status: "bad" as const,
+            detail: `${failed.length === n ? "Couldn't be prepared" : `${failed.length} of ${n} couldn't be prepared`} · use another player`,
+            tip: uniq(failed.map((f) => f.error)).join("\n"),
+          }
+        : indexed === n
+          ? { status: "ready" as const, detail: "Ready" }
+          : {
+              status: "busy" as const,
+              detail: uniq(["Preparing", ratio !== undefined ? `${Math.round(ratio * 100)}%` : of(indexed)]).join(
+                " · ",
+              ),
+            }),
+    },
+    ...(o.enrichers.has("trickplay")
+      ? [
+          {
+            label: "Preview thumbnails",
+            ...(previews === n
+              ? { status: "ready" as const, detail: "Ready" }
+              : { status: "busy" as const, detail: uniq(["Preparing", of(previews)]).join(" · ") }),
+          },
+        ]
+      : []),
+    ...(o.enrichers.has("skips")
+      ? [
+          {
+            label: "Skip intro & credits",
+            ...(skipped === 0
+              ? { status: "off" as const, detail: "None found yet" }
+              : {
+                  status: "ready" as const,
+                  detail: uniq([
+                    kinds.includes("intro") && kinds.includes("credits") ? "Intro and credits" : cap(kinds[0] ?? ""),
+                    of(skipped),
+                  ]).join(" · "),
+                }),
+          },
+        ]
+      : []),
+    {
+      label: "Subtitles",
+      ...(langs.length === 0
+        ? o.subs?.pending
+          ? { status: "busy" as const, detail: "Looking" }
+          : { status: "off" as const, detail: o.wanted.length ? "None found" : "None" }
+        : {
+            status: o.subs?.pending ? ("busy" as const) : ("ready" as const),
+            detail: uniq([
+              langs.join(", "),
+              o.subs?.pending ? `looking for ${missing.join(", ") || "more"}` : undefined,
+              !o.subs?.pending && o.subs?.failed && missing.length ? `no ${missing.join(", ")} found` : undefined,
+            ]).join(" · "),
+          }),
+    },
+    ...(o.enrichers.has("subtitle_timing") && tracks.length
+      ? [
+          {
+            label: "Subtitle timing",
+            ...(timed === tracks.length
+              ? { status: "ready" as const, detail: "Checked against the dialogue" }
+              : timed
+                ? { status: "busy" as const, detail: `${timed} of ${tracks.length} checked` }
+                : { status: "busy" as const, detail: "Not checked yet" }),
+          },
+        ]
+      : []),
+    {
+      label: "Details",
+      ...(!o.item
+        ? { status: "busy" as const, detail: "Looking up" }
+        : gaps.length
+          ? { status: "off" as const, detail: `No ${gaps.join(", ")} yet` }
+          : { status: "ready" as const, detail: "Poster, description and cast" }),
+    },
+  ];
+};
+
+const StatusIcon = ({ s, className }: { s: Status; className?: string }) =>
+  s === "ready" ? (
+    <CircleCheck className={cn("size-4 shrink-0 text-success", className)} />
+  ) : s === "bad" ? (
+    <CircleAlert className={cn("size-4 shrink-0 text-destructive", className)} />
+  ) : s === "busy" ? (
+    <CircleDashed className={cn("size-4 shrink-0 text-muted-foreground", className)} />
+  ) : (
+    <Circle className={cn("size-4 shrink-0 text-muted-foreground/60", className)} />
+  );
+
+const Health = ({ lines }: { lines: Line[] }) => {
+  const bad = lines.filter((l) => l.status === "bad").length;
+  const busy = lines.filter((l) => l.status === "busy").length;
+  const overall: Status = bad ? "bad" : busy ? "busy" : "ready";
+  const summary = bad
+    ? `${bad} problem${bad === 1 ? "" : "s"}`
+    : busy
+      ? `Getting ready · ${busy} in progress`
+      : "Everything ready";
+  return (
+    <details className="group rounded-lg border">
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm select-none [&::-webkit-details-marker]:hidden">
+        <StatusIcon s={overall} />
+        <span className="font-medium">Playback features</span>
+        <span className="truncate text-muted-foreground">· {summary}</span>
+        <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <ul className="grid gap-x-8 gap-y-3 border-t px-4 py-3 sm:grid-cols-2">
+        {lines.map((l) => (
+          <li key={l.label} className="flex items-start gap-2.5 text-sm" title={l.tip}>
+            <StatusIcon s={l.status} className="mt-0.5" />
+            <span className="min-w-0">
+              <span className="block">{l.label}</span>
+              <span className="block text-xs text-muted-foreground">{l.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+};
+
 // A primary action with a menu of alternatives at its right edge.
 const Split = ({
   main,
@@ -462,6 +625,7 @@ export const TitlePage = ({
   seed,
   fromCard,
   snap,
+  subs,
   player,
   customPlayer,
   watch,
@@ -537,14 +701,14 @@ export const TitlePage = ({
   const target =
     files?.find((f) => f.key === watch?.next[imdbId]) ??
     (files ?? []).toSorted((a, b) => b.key.localeCompare(a.key))[0];
-  const partway = marks.some((r) => r.key === target?.key && !r.watched && r.position > 0);
+  const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
   const play = playOptions({
     player,
     customPlayer,
     links: links ?? [],
     devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
-    open: (castTo) => target && onPlay(target, castTo),
+    open: (castTo) => target && onPlay(target, { on: castTo }),
   });
   const mark = async (key: string, watched: boolean) => {
     const r = await api.watch.report(imdbId, key, { watched });
@@ -653,6 +817,17 @@ export const TitlePage = ({
   const audioLangs = target ? uniq(target.audio.map((a) => asText(audioLabel(a)))) : [];
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
   const released = item?.released;
+  const lines =
+    owned && files?.length
+      ? health({
+          item,
+          files,
+          indexing: (snap?.indexing ?? []).filter((i) => i.imdbId === imdbId),
+          enrichers: new Set((snap?.enrichment ?? []).map((e) => e.enricher)),
+          wanted: snap?.languages ?? [],
+          subs,
+        })
+      : undefined;
 
   return (
     <>
@@ -732,12 +907,20 @@ export const TitlePage = ({
                         <>
                           <Play className="size-4 fill-current" /> {firstLabel}
                           {target && target.key !== "movie" && <span className="opacity-70">{target.key}</span>}
+                          {partway && first.id === "builtin" && (
+                            <span className="text-xs font-normal opacity-70">from {clock(partway.position)}</span>
+                          )}
                         </>
                       )}
                     </Button>
                   }
                   menu={play.length > 1 ? play.map((o) => <PlayItem key={o.id} o={o} />) : undefined}
                 />
+              )}
+              {partway && first?.id === "builtin" && target && (
+                <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0 })}>
+                  <RotateCcw className="size-4" /> From the beginning
+                </Button>
               )}
 
               {grab && (
@@ -958,6 +1141,12 @@ export const TitlePage = ({
             )}
           </dl>
         </m.div>
+
+        {lines && (
+          <m.div {...enter} transition={{ duration: 0.3, delay: 0.22 }} className="mt-8">
+            <Health lines={lines} />
+          </m.div>
+        )}
 
         {kind === "show" && (
           <m.div {...enter} transition={{ duration: 0.3, delay: 0.24 }} className="mt-10">

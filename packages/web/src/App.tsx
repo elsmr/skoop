@@ -472,6 +472,8 @@ export const App = () => {
                           t={t}
                           direct={(prefs.player ?? "builtin") === "builtin"}
                           watch={watch}
+                          onWatch={refreshWatch}
+                          resume
                           shared={false}
                           eager
                         />
@@ -495,6 +497,7 @@ export const App = () => {
                             t={t}
                             direct={(prefs.player ?? "builtin") === "builtin"}
                             watch={watch}
+                            onWatch={refreshWatch}
                             eager={g === groups[0] && i < EAGER_POSTERS}
                           />
                         ))}
@@ -516,14 +519,13 @@ export const App = () => {
               seed={seed}
               fromCard={known !== undefined}
               snap={live.snapshot}
+              subs={known?.subs}
               player={prefs.player}
               customPlayer={prefs.customPlayer}
               watch={watch}
               onWatch={refreshWatch}
               cast={live.cast}
-              onPlay={(file, on) =>
-                navigate(`${playPath(titleId, file.key)}${on ? `?on=${encodeURIComponent(on)}` : ""}`, { state: file })
-              }
+              onPlay={(file, o) => navigate(playPath(titleId, file.key, o), { state: file })}
               onClose={() => navigate(libUrl)}
             />
           </Page>
@@ -551,13 +553,16 @@ export const App = () => {
             audioLanguages={prefs.audioLanguages ?? browserLanguages()}
             prefs={prefs}
             onPrefs={setPrefs}
-            start={Number(new URLSearchParams(search).get("t")) || undefined}
+            start={new URLSearchParams(search).has("t") ? Number(new URLSearchParams(search).get("t")) : undefined}
             indexing={live.snapshot?.indexing ?? []}
             cast={live.cast}
             watch={watch}
             castTo={new URLSearchParams(search).get("on") ?? undefined}
             onProgress={(t) =>
-              navigate(playPath(playRoute.imdbId, playRoute.key, t), { replace: true, state: window.history.state })
+              navigate(playPath(playRoute.imdbId, playRoute.key, { at: t }), {
+                replace: true,
+                state: window.history.state,
+              })
             }
             onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
             onPlay={(file) => navigate(playPath(playRoute.imdbId, file.key), { replace: true, state: file })}
