@@ -120,9 +120,10 @@ export type Check = { name: string; ok: boolean | "warn"; detail?: string; group
 // Merged view over all configured `Metadata` providers, cached in `items`.
 export type MetadataService = {
   search(query: string, kind?: Kind): RA<MediaItem[]>;
-  get(imdbId: ImdbId): RA<MediaItem | undefined>;
+  // `kind` when the caller knows it; otherwise the service works it out.
+  get(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
   // Bypasses the items cache: status and release dates move.
-  fresh(imdbId: ImdbId): RA<MediaItem | undefined>;
+  fresh(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
   episodes(imdbId: ImdbId): RA<Episode[]>;
 };
 
@@ -130,7 +131,8 @@ export type Metadata = {
   name: string;
   kinds: Kind[];
   search(query: string, kind?: Kind): RA<MediaItem[]>;
-  get(imdbId: ImdbId): RA<MediaItem | undefined>;
+  // An IMDb id alone does not say which; providers whose lookups are typed need it.
+  get(imdbId: ImdbId, kind: Kind): RA<MediaItem | undefined>;
   episodes(imdbId: ImdbId): RA<Episode[]>;
   test(): Promise<Check>;
 };

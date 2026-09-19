@@ -25,7 +25,7 @@ test("null fields from cinemeta are treated as absent", async () => {
       videos: [{ season: 1, episode: 1, name: null, released: null, thumbnail: null, overview: null }],
     },
   });
-  const item = (await cinemeta.get("tt0000001"))._unsafeUnwrap();
+  const item = (await cinemeta.get("tt0000001", "movie"))._unsafeUnwrap();
   expect(item).toMatchObject({ imdbId: "tt0000001", title: "Harbor Lights", year: 2017 });
   expect(item?.overview).toBeUndefined();
   expect(item?.poster).toBeUndefined();
@@ -35,20 +35,25 @@ test("null fields from cinemeta are treated as absent", async () => {
   ]);
 });
 
-test("a show asked for as a movie gets Cinemeta's stub of the other type; the lookup moves on to series", async () => {
+test("a show asked for as a movie is Cinemeta's stub: not found under that kind, found under series", async () => {
+  const calls: string[] = [];
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
-      (url: string | URL | Request) =>
-        Promise.resolve(
+      (url: string | URL | Request) => {
+        calls.push(new URL(String(url)).pathname);
+        return Promise.resolve(
           Response.json(
             String(url).includes("/meta/movie/")
               ? { meta: { id: "tt0944947", type: "movie", name: "Game of Thrones", releaseInfo: "2011–2019" } }
               : { meta: { imdb_id: "tt0944947", type: "series", name: "Game of Thrones", year: "2011" } },
           ),
-        ),
+        );
+      },
       { preconnect: fetch.preconnect },
     ),
   );
-  const item = (await cinemeta.get("tt0944947"))._unsafeUnwrap();
-  expect(item).toMatchObject({ imdbId: "tt0944947", kind: "show", title: "Game of Thrones", year: 2011 });
+  expect((await cinemeta.get("tt0944947", "movie"))._unsafeUnwrap()).toBeUndefined();
+  const show = (await cinemeta.get("tt0944947", "show"))._unsafeUnwrap();
+  expect(show).toMatchObject({ imdbId: "tt0944947", kind: "show", title: "Game of Thrones", year: 2011 });
+  expect(calls).toEqual(["/meta/movie/tt0944947.json", "/meta/series/tt0944947.json"]);
 });

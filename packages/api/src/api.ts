@@ -643,7 +643,7 @@ export const api = ({
     const todo = rows.filter((r) => stale(r) && !refreshed.has(r.imdbId));
     if (todo.length === 0) return;
     for (const r of todo) refreshed.add(r.imdbId);
-    void traverse(todo, (r) => pl.meta.fresh(r.imdbId).orElse((f) => (log(f), okAsync(undefined)))).andThen(() =>
+    void traverse(todo, (r) => pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log(f), okAsync(undefined)))).andThen(() =>
       library().map((fresh) => sse.publish("library", fresh)),
     );
   };

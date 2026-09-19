@@ -68,3 +68,24 @@ test("cached: get hits providers once per id, refresh bypasses, search never cac
   await c.fresh(tt1);
   expect(calls.get).toBe(2);
 });
+
+test("get without a kind: asked as a movie, then as what an untyped provider says it is", async () => {
+  const asked: string[] = [];
+  const typed: Metadata = {
+    ...provider("typed", []),
+    get: (id, kind) => {
+      asked.push(kind);
+      return okAsync(kind === "show" ? item(id, { kind: "show", poster: "p" }) : undefined);
+    },
+  };
+  const untyped: Metadata = {
+    ...provider("untyped", []),
+    get: (id) => okAsync(item(id, { kind: "show", year: 2011 })),
+  };
+  const svc = metadataService([typed, untyped]);
+  expect(await svc.get("tt1")).toBeOk(expect.objectContaining({ kind: "show", year: 2011, poster: "p" }));
+  expect(asked).toEqual(["movie", "show"]);
+  asked.length = 0;
+  expect(await svc.get("tt1", "show")).toBeOk(expect.objectContaining({ poster: "p" }));
+  expect(asked).toEqual(["show"]);
+});

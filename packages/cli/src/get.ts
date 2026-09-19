@@ -326,7 +326,7 @@ export const get: Command = {
     const pl = pipelineOf(ctx);
     const q = splitQuery(query);
     const item = id
-      ? pl.meta.get(id).andThen((i) => (i ? okAsync(i) : errAsync(fail("get", `${id} not found`))))
+      ? pl.meta.get(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("get", `${id} not found`))))
       : resolveItem(pl, ctx, q.title, q.year, kind);
     const seasonFlag = parseSeasons(flag(ctx, "season")).map(
       (s) => s ?? (q.season === undefined ? undefined : [q.season]),

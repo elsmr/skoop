@@ -192,7 +192,7 @@ const add = (ctx: Ctx): RA<number> => {
   const pl = pipelineOf(ctx);
   const q = splitQuery(query);
   const item = id
-    ? pl.meta.fresh(id).andThen((i) => (i ? okAsync(i) : errAsync(fail("follow", `${id} not found`))))
+    ? pl.meta.fresh(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("follow", `${id} not found`))))
     : resolveItem(pl, ctx, q.title, q.year, kind);
   return item
     .andThen((i) =>

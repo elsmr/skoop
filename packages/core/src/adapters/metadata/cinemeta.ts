@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { okAsync, parse, type RA } from "../../result";
+import type { RA } from "../../result";
 import { type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
 import { toCheck } from "../check";
 import { getJson } from "../http";
@@ -49,9 +49,11 @@ type Meta = v.InferOutput<typeof Meta>;
 // Catalog entries without an IMDb id (or otherwise malformed) are dropped,
 // not fatal: one odd row must not empty the whole search.
 const Catalog = v.object({ metas: v.array(v.unknown()) });
-// Asked for a title under the wrong type, Cinemeta answers with a stub of it
-// (name and rating, no imdb_id) rather than null; here that is "not found".
-const MetaBody = v.object({ meta: v.nullish(v.looseObject({ imdb_id: v.optional(v.unknown()) })) });
+// A title that exists under the other type comes back as this instead of
+// null: what the search index knows (name, rating), no imdb_id.
+const Stub = v.object({ id: ImdbId, type: v.string(), name: v.string() });
+const MetaBody = v.object({ meta: v.nullish(v.union([Meta, Stub])) });
+const isMeta = (m: Meta | v.InferOutput<typeof Stub>): m is Meta => "imdb_id" in m;
 
 const year = (m: Meta) => {
   const y = (m.year ?? m.releaseInfo)?.match(/\d{4}/)?.[0];
@@ -86,9 +88,11 @@ const search = (query: string, kind: Kind) =>
     }),
   );
 
+// One typed lookup: /meta/movie/<id> or /meta/series/<id>. A stub means the
+// id is real but not of this kind.
 const meta = (kind: Kind, id: ImdbId): RA<Meta | undefined> =>
-  getJson("cinemeta", `${BASE}/meta/${TYPE[kind]}/${id}.json`, MetaBody).andThen((b) =>
-    b.meta?.imdb_id === undefined ? okAsync(undefined) : parse("cinemeta", Meta)(b.meta),
+  getJson("cinemeta", `${BASE}/meta/${TYPE[kind]}/${id}.json`, MetaBody).map((b) =>
+    b.meta && isMeta(b.meta) ? b.meta : undefined,
   );
 
 export const cinemeta: Metadata = {
@@ -98,10 +102,7 @@ export const cinemeta: Metadata = {
     kind
       ? search(query, kind)
       : search(query, "movie").andThen((movies) => search(query, "show").map((shows) => [...movies, ...shows])),
-  get: (id) =>
-    meta("movie", id)
-      .andThen((m) => (m ? okAsync(m) : meta("show", id)))
-      .map((m) => m && toItem(m)),
+  get: (id, kind) => meta(kind, id).map((m) => m && toItem(m)),
   episodes: (id) =>
     meta("show", id).map((m) =>
       (m?.videos ?? [])

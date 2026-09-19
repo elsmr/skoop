@@ -103,7 +103,7 @@ export const propose = (lib: Library, meta: MetadataService, entry: Entry): RA<P
   const lookup: RA<Found> = entry.pinned
     ? okAsync({ item: entry.pinned, candidates: [entry.pinned] })
     : tagged
-      ? meta.get(tagged).map((item) => ({ item, candidates: item ? [item] : [] }))
+      ? meta.get(tagged, entry.kind).map((item) => ({ item, candidates: item ? [item] : [] }))
       : meta.search(parsed.title, entry.kind).map((found) => {
           const ranked = rankMatches(parsed.title, parsed.year, found);
           const top = ranked[0];

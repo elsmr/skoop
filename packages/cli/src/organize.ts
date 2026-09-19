@@ -124,13 +124,13 @@ const report = (proposals: Proposal[], verbose: boolean) => {
 const ENTER_ID = Symbol("enter");
 
 // Empty answer means skip; an unknown id is reported and skipped.
-const askImdb = (meta: MetadataService): RA<MediaItem | undefined> =>
+const askImdb = (meta: MetadataService, kind: Kind): RA<MediaItem | undefined> =>
   text("IMDb ID", {
     placeholder: "tt1234567  (empty to skip)",
     validate: (v) => (v === "" || isImdbId(v) ? undefined : "expected ttNNNNNNN"),
   }).andThen((id) =>
     isImdbId(id)
-      ? meta.get(id).andTee((item) => {
+      ? meta.get(id, kind).andTee((item) => {
           if (!item) clack.log.error(`${id}: not found by any metadata provider`);
         })
       : okAsync(undefined),
@@ -147,8 +147,8 @@ const review = (ctx: Ctx, lib: ReturnType<typeof libOf>, unverified: Proposal[])
           ...p.candidates.slice(0, 8).map((i) => ({ value: i, label: label(i), hint: i.overview?.slice(0, 60) })),
           { value: ENTER_ID, label: "enter IMDb ID…" },
           { value: undefined, label: "skip" },
-        ]).andThen((v) => (v === ENTER_ID ? askImdb(meta) : okAsync(v)))
-      : askImdb(meta);
+        ]).andThen((v) => (v === ENTER_ID ? askImdb(meta, p.entry.kind) : okAsync(v)))
+      : askImdb(meta, p.entry.kind);
     return chosen.andThen((item) =>
       item
         ? proposeAll(lib, meta, [{ ...p.entry, pinned: item }]).andTee((ps) => {

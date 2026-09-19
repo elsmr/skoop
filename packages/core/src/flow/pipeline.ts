@@ -332,7 +332,7 @@ export const pipeline = (
   // a movie's detail record does. One extra call, only for movies.
   const dated = (item: MediaItem): RA<MediaItem> =>
     item.kind === "movie" && item.released === undefined
-      ? meta.fresh(item.imdbId).map((fresh) => fresh ?? item)
+      ? meta.fresh(item.imdbId, item.kind).map((fresh) => fresh ?? item)
       : okAsync(item);
 
   const follow = (raw: MediaItem, scope: Scope, pins: { profile?: string; client?: string } = {}): RA<Follow> =>

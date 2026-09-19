@@ -29,14 +29,23 @@ const mergeAll = (lists: MediaItem[][]): MediaItem[] => {
 const supports = (p: Metadata, kind?: Kind) => kind === undefined || p.kinds.includes(kind);
 
 export const metadataService = (providers: Metadata[], onFail: (f: Failure) => void = () => {}): MetadataService => {
-  const get = (imdbId: ImdbId) =>
+  const as = (imdbId: ImdbId, kind: Kind) =>
     settle(
-      providers.map((p) => p.get(imdbId)),
+      providers.filter((p) => supports(p, kind)).map((p) => p.get(imdbId, kind)),
       onFail,
     ).map((items) => {
       const found = items.filter((i): i is MediaItem => i !== undefined);
       return found.length ? found.reduce(merge) : undefined;
     });
+  // Kind unknown: asked as a movie first. A provider that does not care
+  // about kind answers either way and names the real one, which is then
+  // asked for properly so the typed providers contribute too.
+  const get = (imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined> =>
+    kind
+      ? as(imdbId, kind)
+      : as(imdbId, "movie").andThen((item) =>
+          item === undefined ? as(imdbId, "show") : item.kind === "movie" ? okAsync(item) : as(imdbId, item.kind),
+        );
   return {
     // Provider order is preserved in the merged list so the configured favourite
     // ranks first when titles tie.
@@ -65,13 +74,13 @@ export const metadataService = (providers: Metadata[], onFail: (f: Failure) => v
 // cached: they can be partial (no runtime) and `get` must stay complete.
 // Episodes are the one thing that grows, so they are not cached either.
 export const cached = (db: Db, meta: MetadataService, onFail: (f: Failure) => void = () => {}): MetadataService => {
-  const fresh = (imdbId: ImdbId) =>
-    meta.get(imdbId).andTee((item) => {
+  const fresh = (imdbId: ImdbId, kind?: Kind) =>
+    meta.get(imdbId, kind).andTee((item) => {
       if (item) upsertItem(db, item).mapErr(onFail);
     });
   return {
     ...meta,
-    get: (imdbId) => getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId))),
+    get: (imdbId, kind) => getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId, kind))),
     fresh,
   };
 };
