@@ -606,6 +606,7 @@
             "enum": [
               "tmdb",
               "omdb",
+              "mdblist",
               "tvmaze",
               "cinemeta"
             ],
@@ -615,6 +616,7 @@
           "default": [
             "tmdb",
             "omdb",
+            "mdblist",
             "tvmaze",
             "cinemeta"
           ]
@@ -632,6 +634,18 @@
           "additionalProperties": false
         },
         "omdb": {
+          "type": "object",
+          "properties": {
+            "api_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "api_key"
+          ],
+          "additionalProperties": false
+        },
+        "mdblist": {
           "type": "object",
           "properties": {
             "api_key": {

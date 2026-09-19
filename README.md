@@ -126,9 +126,10 @@ profile = "hd"
 min_free_gb = 20
 
 [metadata]
-order = ["tmdb", "omdb", "tvmaze", "cinemeta"]   # keyless ones work without config
+order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work without config
 # [metadata.tmdb]  api_key = "…"
 # [metadata.omdb]  api_key = "…"
+# [metadata.mdblist]  api_key = "…"       # fresh IMDb and Rotten Tomatoes scores where OMDb has none
 
 [indexers]                             # nothing is configured by default; add one or more of:
 # [indexers.custom.example]            # any site with a JSON or RSS search API, mapped by field

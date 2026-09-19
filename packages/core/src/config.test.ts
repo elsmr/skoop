@@ -8,7 +8,7 @@ const minimal = { library: { movies: "/m", shows: "/s" } };
 test("defaults fill in", () => {
   const c = unwrap(parseConfig(minimal));
   expect(c.handoff.strategy).toBe("hardlink");
-  expect(c.metadata.order).toEqual(["tmdb", "omdb", "tvmaze", "cinemeta"]);
+  expect(c.metadata.order).toEqual(["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]);
   expect(c.disk.min_free_gb).toBe(20);
 });
 

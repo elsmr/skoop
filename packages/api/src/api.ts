@@ -633,13 +633,14 @@ export const api = ({
   // listing announced over SSE.
   const refreshed = new Set<MediaItem["imdbId"]>();
   const refresh = (rows: T.LibraryRow[]) => {
-    const omdb = config.metadata.omdb !== undefined;
+    const scored = config.metadata.omdb !== undefined || config.metadata.mdblist !== undefined;
     const stale = (r: T.LibraryRow) =>
       r.item === undefined ||
       r.item.poster === undefined ||
       r.item.ratings === undefined ||
       r.item.genres === undefined ||
-      (omdb && r.item.ratings.rottenTomatoes === undefined);
+      r.item.cast === undefined ||
+      (scored && (r.item.ratings.rottenTomatoes === undefined || r.item.ratings.imdb === undefined));
     const todo = rows.filter((r) => stale(r) && !refreshed.has(r.imdbId));
     if (todo.length === 0) return;
     for (const r of todo) refreshed.add(r.imdbId);

@@ -185,13 +185,14 @@ export const ConfigSchema = v.strictObject({
       v.strictObject({
         order: v.optional(
           doc(
-            v.array(v.picklist(["tmdb", "omdb", "tvmaze", "cinemeta"])),
+            v.array(v.picklist(["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"])),
             "Provider precedence; keyless providers are skipped when no key is configured.",
           ),
-          ["tmdb", "omdb", "tvmaze", "cinemeta"],
+          ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
         ),
         tmdb: v.optional(v.strictObject({ api_key: v.string() })),
         omdb: v.optional(v.strictObject({ api_key: v.string() })),
+        mdblist: v.optional(v.strictObject({ api_key: v.string() })),
       }),
       "Title resolution. IMDb id is the canonical key; providers fill in the rest.",
     ),

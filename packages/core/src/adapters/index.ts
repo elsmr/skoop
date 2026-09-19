@@ -13,6 +13,7 @@ import { transmission } from "./downloaders/transmission";
 import { custom } from "./indexers/custom";
 import { torznab } from "./indexers/torznab";
 import { cinemeta } from "./metadata/cinemeta";
+import { mdblist } from "./metadata/mdblist";
 import { omdb } from "./metadata/omdb";
 import { tmdb } from "./metadata/tmdb";
 import { tvmaze } from "./metadata/tvmaze";
@@ -41,6 +42,7 @@ const metadataFor = (c: Config): Metadata[] => {
     ["tvmaze", tvmaze],
     ["tmdb", c.metadata.tmdb ? tmdb(c.metadata.tmdb) : undefined],
     ["omdb", c.metadata.omdb ? omdb(c.metadata.omdb) : undefined],
+    ["mdblist", c.metadata.mdblist ? mdblist(c.metadata.mdblist) : undefined],
   ]);
   return present(c.metadata.order.map((n) => all.get(n)));
 };
