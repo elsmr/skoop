@@ -4,6 +4,7 @@
    comes from packages/web is written out here in the syntax it accepts.
    Sources are named where a value is borrowed. */
 @import "../../subtitles/subtitles.css";
+@import "../../web/src/wordmark.css";
 
 :root {
   /* web/index.css --primary, in sRGB */
@@ -311,15 +312,10 @@ body:not([data-idle]) #cues {
     transform: none;
   }
 }
-/* App.tsx header wordmark */
 #idle h1 {
   position: relative;
   margin: 0;
-  font-family: ui-rounded, "Inter", ui-sans-serif, system-ui, sans-serif;
   font-size: 2.6rem;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1;
   color: var(--primary);
 }
 #idle p {

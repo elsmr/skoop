@@ -2,10 +2,17 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type CastDevice, type CastSession, type CastState, type CastSubtitles } from "@/api";
 
+// Where the cast is, as one value the remote renders from. `connecting`
+// covers the click until the TV has the file: no session yet, the daemon's
+// own connecting, and an idle report with no reason while the load is in
+// flight (a receiver with nothing loaded yet is not a stop).
+export type Phase = CastSession["state"];
+
 export type Cast = {
   devices: CastDevice[];
   // The session showing this file, on whichever device.
   session?: CastSession;
+  phase: Phase;
   // The device just picked, until the daemon reports a session for it: the
   // page is casting from the click, not from the SSE round-trip. Named once
   // the device list has arrived.
@@ -18,7 +25,10 @@ export type Cast = {
   play: () => void;
   pause: () => void;
   seek: (seconds: number) => void;
+  // Stop the TV's playback; its app stays up so the next cast skips the launch.
   stop: () => void;
+  // The remote is closing: stop what plays on the TV, and nothing else.
+  leave: () => void;
   // Forget an idle session without quitting the TV's app; the page plays locally.
   dismiss: () => void;
   subtitles: (o: CastSubtitles) => void;
@@ -52,7 +62,7 @@ export const useCast = (o: {
   // flight, before the daemon has anything to report.
   const [chosen, setChosen] = useState(o.startOn);
   const [loading, setLoading] = useState(o.startOn !== undefined);
-  // Stopped from here: the session lingers until the TV's app has quit.
+  // Stopped from here: the session is not this page's until the TV reports idle.
   const [stopping, setStopping] = useState<string>();
   const ours = (s: CastSession) => s.path === "" || s.path.startsWith(mine);
   const session =
@@ -61,8 +71,10 @@ export const useCast = (o: {
   useEffect(() => {
     if (!o.state) return;
     if (chosen && !loading && !sessions.some((s) => s.device === chosen && ours(s))) setChosen(undefined);
-    if (stopping && !sessions.some((s) => s.device === stopping)) setStopping(undefined);
+    if (stopping && !sessions.some((s) => s.device === stopping && s.state !== "idle")) setStopping(undefined);
   }, [chosen, loading, stopping, o.state]);
+  const phase: Phase =
+    !session || (session.state === "idle" && loading && !session.reason) ? "connecting" : session.state;
 
   // A seek shows at once and holds until the TV reports past it.
   const [override, setOverride] = useState<{ at: number; time: number }>();
@@ -108,9 +120,11 @@ export const useCast = (o: {
     if (o.startOn) start(o.startOn);
   }, []);
 
+  const live = session && session.state !== "idle" && session.state !== "connecting";
   return {
     devices,
     session,
+    phase,
     starting: chosen && !session ? (devices.find((d) => d.id === chosen) ?? { id: chosen, name: "TV" }) : undefined,
     device: session && devices.find((d) => d.id === session.device),
     playing,
@@ -126,6 +140,9 @@ export const useCast = (o: {
       setStopping(session?.device);
       setChosen(undefined);
       command({ type: "stop" });
+    },
+    leave: () => {
+      if (live) void api.cast.command(session.device, { type: "stop" });
     },
     dismiss: () => setChosen(undefined),
     subtitles: (s) => command({ type: "subtitles", ...s }),

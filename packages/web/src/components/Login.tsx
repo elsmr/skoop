@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
-import { Logo } from "@/components/Logo";
+import { Logo, Wordmark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -359,6 +359,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
             transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
             className="size-20 drop-shadow-[0_12px_32px_oklch(0.5_0.2_22_/_50%)]"
           />
+          <Wordmark className="-mt-2 text-3xl text-primary" />
           <div className="space-y-2">
             <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
             <p className="text-sm text-balance text-muted-foreground">{lede}</p>

@@ -54,16 +54,24 @@ export const subtitleStyle = (raw: unknown): Partial<SubtitleStyle> => {
 };
 
 const SHADOW = "0 0 0.16em rgb(0 0 0 / 0.9), 0 0.04em 0.1em rgb(0 0 0 / 0.85), 0 0 0.4em rgb(0 0 0 / 0.6)";
+// An outline as eight hard shadows, for engines that paint a text stroke
+// over the fill (Chromium before 123 ignores paint-order on HTML text, and
+// that is what Cast devices run): the stroke shows as black lines inside
+// the glyphs. Shadows always sit behind the fill.
+const OUTLINE = ["-1 0", "1 0", "0 -1", "0 1", "-1 -1", "1 -1", "-1 1", "1 1"]
+  .map((d) => `${d.replaceAll("1", "0.04em")} 0 #000`)
+  .join(", ");
 // The custom properties subtitles.css reads, without their `--subtitle-` prefix.
-export const cssVars = (s: SubtitleStyle): Record<string, string> => ({
+export const cssVars = (s: SubtitleStyle, stroke = true): Record<string, string> => ({
   scale: String(s.size),
   color: s.color,
   opacity: String(s.opacity),
   bg: s.background === "solid" ? "#000" : s.background === "dim" ? "rgb(0 0 0 / 0.6)" : "transparent",
-  shadow: s.edge === "shadow" ? SHADOW : "none",
-  stroke: s.edge === "outline" ? "0.07em #000" : s.edge === "shadow" ? "0.03em rgb(0 0 0 / 0.7)" : "0",
+  shadow: s.edge === "shadow" ? SHADOW : s.edge === "outline" && !stroke ? OUTLINE : "none",
+  stroke: !stroke ? "0" : s.edge === "outline" ? "0.07em #000" : s.edge === "shadow" ? "0.03em rgb(0 0 0 / 0.7)" : "0",
 });
 // Sets them on the document; the HDR set goes under `subtitle-hdr`.
-export const applySubtitles = (s: SubtitleStyle, prefix = "subtitle") => {
-  for (const [k, v] of Object.entries(cssVars(s))) document.documentElement.style.setProperty(`--${prefix}-${k}`, v);
+export const applySubtitles = (s: SubtitleStyle, prefix = "subtitle", stroke = true) => {
+  for (const [k, v] of Object.entries(cssVars(s, stroke)))
+    document.documentElement.style.setProperty(`--${prefix}-${k}`, v);
 };

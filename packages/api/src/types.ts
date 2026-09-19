@@ -116,6 +116,9 @@ export type MediaFile = {
   probed: boolean;
   // Has a keyframe index, so it can be served as HLS.
   indexed: boolean;
+  // Seconds the HLS remux adds to the file's timeline (media.ts remuxArgs);
+  // a cue timed against the file shows at its time plus this. Absent until indexed.
+  offset?: number;
   video?: Stream;
   audio: Stream[];
   subtitles: SubtitleTrack[];

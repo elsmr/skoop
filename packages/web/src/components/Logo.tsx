@@ -6,6 +6,20 @@ import { closed, EYES, peek, settle } from "./logo-peek";
 
 const SCOOP = "M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z";
 
+// Styled in wordmark.css. One word for assistive tech, five spans for the arc.
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span className={className}>
+      <span className="sr-only">Skoop</span>
+      <span aria-hidden className="wordmark">
+        {[..."Skoop"].map((ch, i) => (
+          <span key={i}>{ch}</span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 // Hovering plays one peek (logo-peek.ts); leaving mid-way settles the eyes shut.
 export function Logo(props: ComponentProps<typeof m.svg>) {
   const id = useId();

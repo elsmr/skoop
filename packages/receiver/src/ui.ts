@@ -37,7 +37,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     on(body, "data-idle", false);
     clearTimeout(state.idleTimer);
     state.idleTimer = setTimeout(() => {
-      if (data.state === State.PLAYING) on(body, "data-idle", true);
+      if (data.state !== State.PAUSED) on(body, "data-idle", true);
     }, IDLE_MS);
   };
 
@@ -135,7 +135,10 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     if (prev === State.PLAYING && s === State.PAUSED) show("pause");
     if (prev === State.PAUSED && s === State.PLAYING) show("play");
     state.last = s;
-    wake();
+    // A stall and its recovery are not the viewer's doing: the bars stay put,
+    // like the web player, which wakes on play but not on waiting/playing.
+    const stall = [prev, s].every((x) => x === State.PLAYING || x === State.BUFFERING);
+    if (!stall) wake();
   };
 
   binder.addEventListener(E.STATE_CHANGED, render);

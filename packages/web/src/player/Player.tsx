@@ -81,6 +81,19 @@ type Props = {
   castTo?: string;
 };
 
+// Seconds of media buffered past the playhead.
+const ahead = (v: HTMLVideoElement) => {
+  const { buffered: b, currentTime: t } = v;
+  const at = [...Array(b.length).keys()].find((i) => b.start(i) <= t + 0.5 && t <= b.end(i));
+  return at === undefined ? 0 : b.end(at) - t;
+};
+// The browser resumes from a stall on the first frame it gets, so a segment
+// arriving late shows as a flicker of spinner and video; instead a stall
+// holds until this much is in hand. A paused element may stop fetching
+// before that, hence the cap on how long to wait for it.
+const MIN_AHEAD = 5;
+const HOLD_MAX = 8_000;
+
 // Skips keep their key across presses so the bubble stays put and the total climbs.
 type Flash = { key: number; icon: "play" | "pause" | "fwd" | "back" | "vol" | "mute"; text?: string; skipped?: number };
 
@@ -131,7 +144,9 @@ export const Player = ({
     console.log("[player] open", file.name, p);
     return p;
   });
-  const subs = useSubtitles(el, imdbId, file, languages);
+  // Direct play runs on the file's own timeline; the remux lifts it.
+  const lift = source.mode === "hls" ? (file.offset ?? 0) : 0;
+  const subs = useSubtitles(el, imdbId, file, languages, lift);
   // Chromecast in Chrome, AirPlay in WebKit: the browser's own picker, and
   // the <video> keeps proxying play, pause and seek to the TV.
   const remote = useRemote(el, source.mode);
@@ -159,7 +174,7 @@ export const Player = ({
     at: () => (casting || !attached.current ? time : (video.current?.currentTime ?? time)),
     subtitles: () => ({
       subtitle: subs.sub ?? null,
-      offset: subs.offset,
+      offset: subs.offset + lift,
       style: prefs.subtitles ?? {},
       styleHdr: prefs.subtitlesHdr ?? {},
     }),
@@ -174,8 +189,8 @@ export const Player = ({
     if (wasCasting.current) cast.subtitles({ subtitle: subs.sub ?? null });
   }, [subs.sub]);
   useEffect(() => {
-    if (wasCasting.current) cast.subtitles({ offset: subs.offset });
-  }, [subs.offset]);
+    if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
+  }, [subs.offset, lift]);
   useEffect(() => {
     if (wasCasting.current) cast.subtitles({ style: prefs.subtitles ?? {}, styleHdr: prefs.subtitlesHdr ?? {} });
   }, [prefs.subtitles, prefs.subtitlesHdr]);
@@ -197,6 +212,29 @@ export const Player = ({
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const resumeAt = useRef(startAt);
   const attached = useRef(false);
+  // Set while a stall holds playback (paused under the hood, not for the user).
+  const hold = useRef<{ timer: ReturnType<typeof setInterval>; resuming: boolean }>(undefined);
+  const release = () => {
+    if (hold.current) clearInterval(hold.current.timer);
+    hold.current = undefined;
+  };
+  const stall = (v: HTMLVideoElement) => {
+    if (hold.current || v.paused) return;
+    const since = Date.now();
+    const timer = setInterval(() => {
+      if (!hold.current || hold.current.resuming) return;
+      const got = ahead(v);
+      const need = Math.min(MIN_AHEAD, (v.duration || Infinity) - v.currentTime - 0.5);
+      if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
+      hold.current = { ...hold.current, resuming: true };
+      void v.play().catch(() => {
+        release();
+        setPaused(true);
+      });
+    }, 200);
+    hold.current = { timer, resuming: false };
+    v.pause();
+  };
   // While the slider is held, timeupdate must not overwrite its value or
   // pointerup seeks to where playback was.
   const scrubbing = useRef(false);
@@ -251,11 +289,14 @@ export const Player = ({
     }
     if (wasPlaying)
       void v.play().catch((e: unknown) => {
+        // The hold's pause() aborts this promise; the video is still ours to resume.
+        if (hold.current) return;
         setPaused(true);
         if (e instanceof DOMException && e.name === "NotAllowedError") setHalt({ kind: "blocked" });
       });
     return () => {
       clearTimeout(watchdog);
+      release();
       engine.current?.destroy();
       engine.current = undefined;
     };
@@ -266,12 +307,12 @@ export const Player = ({
   // where this page was. A connecting session has no position yet.
   const castTime = useRef(0);
   useEffect(() => {
-    if (!cast.session || cast.session.state === "connecting") return;
+    if (cast.phase === "connecting") return;
     castTime.current = cast.time;
     if (!scrubbing.current) setTime(cast.time);
     setPaused(!cast.playing);
-    setWaiting(cast.session.state === "buffering");
-  }, [cast.session?.state, cast.time, cast.playing]);
+    setWaiting(cast.phase === "buffering");
+  }, [cast.phase, cast.time, cast.playing]);
   useEffect(() => {
     if (!casting) return;
     castTime.current = attached.current ? (video.current?.currentTime ?? time) : time;
@@ -325,7 +366,9 @@ export const Player = ({
     }
     const v = video.current;
     if (!v) return;
-    if (v.paused) {
+    const playing = !v.paused || hold.current !== undefined;
+    release();
+    if (!playing) {
       void v.play().catch(() => undefined);
       show("play");
     } else {
@@ -397,12 +440,14 @@ export const Player = ({
     else if (attached.current) report(video.current?.currentTime ?? time);
   }, [tick, paused]);
   // Closing mid-episode is the position that matters most; the last tick
-  // may be nine seconds stale.
-  const latest = useRef({ time, casting, duration });
-  latest.current = { time, casting, duration };
+  // may be nine seconds stale. Closing the remote stops the TV, which stays
+  // connected for the next cast.
+  const latest = useRef({ time, casting, duration, leave: cast.leave });
+  latest.current = { time, casting, duration, leave: cast.leave };
   useEffect(
     () => () => {
-      const { time: t, casting: c, duration: d } = latest.current;
+      const { time: t, casting: c, duration: d, leave } = latest.current;
+      leave();
       const at = c ? t : (video.current?.currentTime ?? t);
       if (at > 0)
         void api.watch.report(
@@ -541,17 +586,21 @@ export const Player = ({
             onPlay={() => {
               setPaused(false);
               setHalt(undefined);
-              wake();
+              if (!hold.current) wake();
+              release();
             }}
-            onPause={() => setPaused(true)}
-            onWaiting={() => setWaiting(true)}
+            onPause={() => !hold.current && setPaused(true)}
+            onWaiting={(e) => {
+              setWaiting(true);
+              stall(e.currentTarget);
+            }}
             onSeeking={() => setWaiting(true)}
-            onSeeked={() => setWaiting(false)}
+            onSeeked={() => !hold.current && setWaiting(false)}
             onPlaying={() => {
               setWaiting(false);
               setEnded(false);
             }}
-            onCanPlay={() => setWaiting(false)}
+            onCanPlay={() => !hold.current && setWaiting(false)}
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
               if (!scrubbing.current) setTime(t);

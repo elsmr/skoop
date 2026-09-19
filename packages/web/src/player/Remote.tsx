@@ -1,4 +1,6 @@
 import { Loader2, Monitor, RotateCcw, Square } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import type { MediaFile } from "@/api";
 import type { MediaItem } from "@skoop/api";
 import { Poster } from "@/components/Poster";
@@ -83,19 +85,15 @@ export const Remote = ({
 }) => {
   const tv = cast.device ?? cast.starting;
   const name = tv?.name ?? "TV";
-  const state = cast.session?.state ?? "connecting";
-  const idle = state === "idle";
-  const busy = state === "connecting" || state === "buffering";
-  const status =
-    state === "connecting"
-      ? `Connecting to ${name}…`
-      : state === "buffering"
-        ? `Loading on ${name}…`
-        : state === "playing"
-          ? `Playing on ${name}`
-          : state === "paused"
-            ? `Paused on ${name}`
-            : `Stopped on ${name}`;
+  const idle = cast.phase === "idle";
+  const busy = cast.phase === "connecting" || cast.phase === "buffering";
+  const status = {
+    connecting: `Connecting to ${name}…`,
+    buffering: `Loading on ${name}…`,
+    playing: `Playing on ${name}`,
+    paused: `Paused on ${name}`,
+    idle: `Stopped on ${name}`,
+  }[cast.phase];
   return (
     <div className="flex h-full flex-col items-center justify-center gap-8 px-6 py-20 animate-in fade-in-0 duration-300">
       <div className="w-36 sm:w-44">
@@ -104,9 +102,19 @@ export const Remote = ({
       <div className="max-w-xl text-center">
         <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">{title}</h1>
         {label && <p className="mt-1 text-white/70">{label}</p>}
-        <p className="mt-4 flex items-center justify-center gap-2 text-sm text-white/60" aria-live="polite">
+        <p className="mt-4 flex h-5 items-center justify-center gap-2 text-sm text-white/60" aria-live="polite">
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {status}
+          <AnimatePresence mode="wait" initial={false}>
+            <m.span
+              key={status}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+            >
+              {status}
+            </m.span>
+          </AnimatePresence>
         </p>
         {idle && cast.session?.reason && <p className="mt-1 text-sm text-white/50">{cast.session.reason}</p>}
       </div>
@@ -125,7 +133,7 @@ export const Remote = ({
           <span className="text-white/50">{clock(duration)}</span>
         </div>
         {idle ? (
-          <div className="flex justify-center gap-2 pt-2">
+          <div className="flex justify-center gap-2 pt-2 animate-in fade-in-0 duration-300">
             {tv && (
               <Button variant="secondary" size="sm" onClick={() => cast.start(tv.id)}>
                 <RotateCcw className="size-4" /> Play again on {tv.name}
@@ -136,7 +144,7 @@ export const Remote = ({
             </Button>
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-4 pt-2">
+          <div className="flex items-center justify-center gap-4 pt-2 animate-in fade-in-0 duration-300">
             <Skip by={-10} onClick={() => onSkip(-10)} className={className} />
             <Tip label={paused ? "Play" : "Pause"} keys={["Space", "k"]}>
               <Button

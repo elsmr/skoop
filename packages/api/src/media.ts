@@ -95,6 +95,7 @@ export const media = (
     skips?: Skip[];
     timing?: Record<string, { offset: number; rate: number }>;
     indexed: boolean;
+    offset?: number;
   };
 
   // Written by the enrichers; absent until then.
@@ -120,6 +121,7 @@ export const media = (
             skips: sk?.skips,
             timing: tm?.tracks,
             indexed: kf !== undefined,
+            offset: kf?.offset,
           }))
         : okAsync(base);
     });
@@ -166,6 +168,7 @@ export const media = (
       duration: f.info?.duration,
       probed: f.info !== undefined,
       indexed: f.indexed,
+      offset: f.offset,
       video: streams.find((s) => s.type === "video"),
       audio: streams.filter((s) => s.type === "audio"),
       subtitles: [...sidecars, ...embedded],

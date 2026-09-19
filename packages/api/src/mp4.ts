@@ -95,37 +95,43 @@ export async function* boxes(body: ReadableStream<Uint8Array>): AsyncGenerator<B
     buf: new Uint8Array(0),
     init: [],
   };
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    state.buf = state.buf.length ? concat([state.buf, value], state.buf.length + value.length) : value;
+  // Closing the pipe when the consumer is done with it is what lets a
+  // writer blocked on it (ffmpeg between segments) notice and exit.
+  try {
     for (;;) {
-      const h = header(state.buf, 0);
-      if (!h || h.size < 8 || state.buf.length < h.size) break;
-      const box = state.buf.subarray(0, h.size);
-      state.buf = state.buf.subarray(h.size);
-      if (h.type === "ftyp") state.init = [box];
-      else if (h.type === "moov") {
-        state.track = videoTrack(box);
-        if (!state.track) return yield { kind: "error", message: "fragmented MP4 has no video track" };
-        yield {
-          kind: "init",
-          bytes: concat(
-            [...state.init, box],
-            state.init.reduce((n, c) => n + c.length, box.length),
-          ),
-        };
-      } else if (h.type === "moof") state.moof = box;
-      else if (h.type === "mdat" && state.moof && state.track) {
-        const pts = fragmentPts(state.moof, state.track);
-        if (pts === undefined || pts < 0)
-          return yield {
-            kind: "error",
-            message: pts === undefined ? "moof without video tfdt" : `negative time ${pts}`,
+      const { done, value } = await reader.read();
+      if (done) return;
+      state.buf = state.buf.length ? concat([state.buf, value], state.buf.length + value.length) : value;
+      for (;;) {
+        const h = header(state.buf, 0);
+        if (!h || h.size < 8 || state.buf.length < h.size) break;
+        const box = state.buf.subarray(0, h.size);
+        state.buf = state.buf.subarray(h.size);
+        if (h.type === "ftyp") state.init = [box];
+        else if (h.type === "moov") {
+          state.track = videoTrack(box);
+          if (!state.track) return yield { kind: "error", message: "fragmented MP4 has no video track" };
+          yield {
+            kind: "init",
+            bytes: concat(
+              [...state.init, box],
+              state.init.reduce((n, c) => n + c.length, box.length),
+            ),
           };
-        yield { kind: "fragment", pts, bytes: concat([state.moof, box], state.moof.length + box.length) };
-        state.moof = undefined;
+        } else if (h.type === "moof") state.moof = box;
+        else if (h.type === "mdat" && state.moof && state.track) {
+          const pts = fragmentPts(state.moof, state.track);
+          if (pts === undefined || pts < 0)
+            return yield {
+              kind: "error",
+              message: pts === undefined ? "moof without video tfdt" : `negative time ${pts}`,
+            };
+          yield { kind: "fragment", pts, bytes: concat([state.moof, box], state.moof.length + box.length) };
+          state.moof = undefined;
+        }
       }
     }
+  } finally {
+    await reader.cancel();
   }
 }

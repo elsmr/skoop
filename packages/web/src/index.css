@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../../subtitles/subtitles.css";
+@import "./wordmark.css";
 
 @custom-variant dark (&:is(.dark *));
 

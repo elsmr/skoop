@@ -13,7 +13,7 @@ const probe = ffprobe();
 // 20 s at 5 fps, a keyframe every 2 s, two B-frames: ten keyframes 0,2,…,18
 // (older ffmpeg lands them 5 ms late), offset 0.401 s. Target 6 s → four
 // segments, three keyframes each. Expectations below are read off the probe.
-const clip = async () => {
+const clip = async (size = "32x18") => {
   const dir = await mkdtemp(join(tmpdir(), "hls-"));
   const path = join(dir, "clip.mkv");
   const gen = Bun.spawn(
@@ -24,7 +24,7 @@ const clip = async () => {
       "-f",
       "lavfi",
       "-i",
-      "testsrc=size=32x18:rate=5",
+      `testsrc2=size=${size}:rate=5`,
       "-f",
       "lavfi",
       "-i",
@@ -37,8 +37,10 @@ const clip = async () => {
       "2",
       "-c:v",
       "libx264",
-      "-crf",
-      "40",
+      "-preset",
+      "ultrafast",
+      "-qp",
+      "0",
       "-c:a",
       "ac3",
       "-b:a",
@@ -179,6 +181,32 @@ test.skipIf(!ffmpeg || !probe.available)(
     const dead = AbortSignal.abort();
     expect((await runs.segment("a", t, 1, dead)).isErr()).toBe(true);
     expect(procs.length).toBe(3);
+    runs.close();
+  },
+);
+
+test.skipIf(!ffmpeg || !probe.available)(
+  "hls: a run parked on a full pipe is gone once the viewer seeks away",
+  async () => {
+    // Large enough that ffmpeg blocks on the pipe after the first segment.
+    const c = await clip("1280x720");
+    if (!c) return;
+    const procs: Bun.Subprocess<"ignore", "pipe", "pipe">[] = [];
+    const runs = hls((path: string, o) => {
+      const p = Bun.spawn([ffmpeg, ...args(path, c.layout.offset, o)], {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      procs.push(p);
+      return p;
+    });
+    const t = { key: c.path, file: c.path, aac: false, layout: c.layout };
+    (await runs.segment("a", t, 0))._unsafeUnwrap();
+    await Bun.sleep(200);
+    expect(await Promise.race([procs[0]?.exited, Bun.sleep(10).then(() => "blocked")])).toBe("blocked");
+    (await runs.segment("a", t, 3))._unsafeUnwrap();
+    expect(await Promise.race([procs[0]?.exited, Bun.sleep(2000).then(() => "leaked")])).not.toBe("leaked");
     runs.close();
   },
 );

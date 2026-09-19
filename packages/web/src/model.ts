@@ -8,6 +8,8 @@ import type {
   Resolution,
   Snapshot,
   SubsSummary,
+  WatchState,
+  WatchView,
 } from "@skoop/api";
 import type { JobRow } from "@skoop/api";
 import { useSyncExternalStore } from "react";
@@ -131,9 +133,36 @@ export const playable = (m: MediaSummary | undefined) =>
   m !== undefined &&
   m.video.length > 0 &&
   m.video.every((c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "");
-// The file the card's Play opens: the movie, or the newest episode on disk.
-export const playKey = (t: Title) =>
-  !t.onDisk || !playable(t.media) ? undefined : t.kind === "movie" ? "movie" : t.episodes?.latestOwned;
+// The file the card's Play opens: the movie, or where this user left off in
+// the show, else the newest episode on disk.
+export const playKey = (t: Title, watch?: WatchState) =>
+  !t.onDisk || !playable(t.media)
+    ? undefined
+    : t.kind === "movie"
+      ? "movie"
+      : (watch?.next[t.imdbId] ?? t.episodes?.latestOwned);
+// This user's partway row for the file the card would play.
+export const partwayMark = (t: Title, watch: WatchState | undefined, key: string | undefined) =>
+  watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === key && !r.watched && r.position > 0);
+// Titles with something to pick up: a movie left partway, or a show with an
+// episode to offer next. Most recently touched first.
+export const continueWatching = (titles: readonly Title[], watch: WatchState | undefined): Title[] => {
+  if (!watch) return [];
+  const touched = (t: Title): WatchView | undefined =>
+    t.kind === "movie"
+      ? partwayMark(t, watch, "movie")
+      : watch.next[t.imdbId] === undefined
+        ? undefined
+        : watch.rows.filter((r) => r.imdbId === t.imdbId).toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  return titles
+    .filter((t) => t.onDisk)
+    .flatMap((t) => {
+      const m = touched(t);
+      return m ? [{ t, at: m.updatedAt }] : [];
+    })
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .map((x) => x.t);
+};
 export const freshEpisode = (t: Title, now = Date.now()) =>
   t.episodes?.latestAired !== undefined && now - new Date(t.episodes.latestAired).getTime() < 7 * DAY;
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

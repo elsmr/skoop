@@ -2,14 +2,14 @@ import {
   Airplay,
   AudioLines,
   Captions,
+  Cast as CastIcon,
   Check,
   ChevronLeft,
   ChevronRight,
   Minus,
   Monitor,
-  MonitorSpeaker,
   Plus,
-  Tv,
+  TvMinimal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MediaFile } from "@/api";
@@ -147,8 +147,8 @@ export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Re
     <DropdownMenu>
       <Tip label={tv ? `Playing on ${tv.name}` : "Play on"}>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" className={cn(className, onTv && "text-info")} aria-label="Play on">
-            <MonitorSpeaker className="size-5" />
+          <Button size="icon-sm" variant="ghost" className={className} aria-label="Play on">
+            <TvMinimal className="size-5" />
           </Button>
         </DropdownMenuTrigger>
       </Tip>
@@ -164,7 +164,7 @@ export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Re
           <Choice
             key={d.id}
             label={{ name: d.name, detail: d.model }}
-            icon={<Tv />}
+            icon={<CastIcon />}
             on={d.id === tv?.id}
             onSelect={() => d.id !== tv?.id && cast.start(d.id)}
           />

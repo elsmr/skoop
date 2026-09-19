@@ -216,8 +216,11 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     );
     expect(await gen.exited).toBe(0);
 
-    const before: { indexed: boolean }[] = await (await fetch(url("/api/items/tt0000002/files"))).json();
+    const before: { indexed: boolean; offset?: number }[] = await (
+      await fetch(url("/api/items/tt0000002/files"))
+    ).json();
     expect(before.map((f) => f.indexed)).toEqual([false]);
+    expect(before[0]?.offset).toBeUndefined();
     expect((await fetch(url("/media/tt0000002/movie/hls/index.m3u8?s=a"))).status).toBe(404);
 
     // On demand: the player asks, the daemon indexes ahead of any backlog.
@@ -229,13 +232,16 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(snap.indexing.length).toBeLessThanOrEqual(1);
     const indexed = async () => {
       for (let i = 0; i < 50; i++) {
-        const fs: { indexed: boolean }[] = await (await fetch(url("/api/items/tt0000002/files"))).json();
-        if (fs[0]?.indexed) return true;
+        const fs: { indexed: boolean; offset?: number }[] = await (
+          await fetch(url("/api/items/tt0000002/files"))
+        ).json();
+        if (fs[0]?.indexed) return fs[0];
         await Bun.sleep(100);
       }
-      return false;
+      return undefined;
     };
-    expect(await indexed()).toBe(true);
+    // Two B-frames at 5 fps: the remux lifts the timeline by two frames and a millisecond of margin.
+    expect((await indexed())?.offset).toBeCloseTo(0.401, 3);
     const after = await (await fetch(url("/api/status"))).json();
     expect(after.indexing).toEqual([]);
     expect(after.enrichment).toEqual([{ enricher: "keyframes", essential: true, done: 1, pending: 0, failed: 0 }]);

@@ -107,6 +107,7 @@ type Props = {
   // This user's rows for the title; absent means nothing watched.
   marks?: WatchView[];
   onMark?: (key: string, watched: boolean) => void;
+  onMarkSeason?: (season: number, watched: boolean) => void;
 };
 
 const Still = ({ e, dim, mark }: { e: Ep; dim: boolean; mark?: WatchView }) => (
@@ -303,7 +304,18 @@ const Row = ({
 
 // One section per season, open by default: a Download for what is missing
 // in the heading, the episodes underneath.
-export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playable, marks, onMark }: Props) => {
+export const Seasons = ({
+  imdbId,
+  seasons,
+  busy,
+  onAdd,
+  onChanged,
+  onPlay,
+  playable,
+  marks,
+  onMark,
+  onMarkSeason,
+}: Props) => {
   const [closed, setClosed] = useState<Set<number>>(new Set());
   const toggle = (n: number) =>
     setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
@@ -313,6 +325,9 @@ export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playa
         const have = s.episodes.filter((e) => e.owned).length;
         const missing = s.episodes.filter((e) => !e.owned && !e.active && aired(e)).length;
         const isOpen = !closed.has(s.season);
+        // Unwatched is the offer only once every episode on disk is watched.
+        const allWatched =
+          have > 0 && s.episodes.every((e) => !e.owned || marks?.some((r) => r.key === e.key && r.watched));
         return (
           <section key={s.season} aria-label={`Season ${s.season}, ${have} of ${s.episodes.length} in library`}>
             <div className="flex items-center gap-2 text-sm">
@@ -347,6 +362,25 @@ export const Seasons = ({ imdbId, seasons, busy, onAdd, onChanged, onPlay, playa
                   )}
                   Download {missing}
                 </Button>
+              )}
+              {have > 0 && onMarkSeason && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 shrink-0"
+                      aria-label={`More for season ${s.season}`}
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => onMarkSeason(s.season, !allWatched)}>
+                      {allWatched ? "Mark season unwatched" : "Mark season watched"}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
             <AnimatePresence initial={false}>

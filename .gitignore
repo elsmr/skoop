@@ -5,3 +5,4 @@ dist
 .dev
 compose.yml
 deploy
+plans/

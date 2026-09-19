@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Cast,
   Check,
   ChevronDown,
   Download,
@@ -9,12 +10,11 @@ import {
   Repeat,
   Rss,
   Trash2,
-  Tv,
   X,
 } from "lucide-react";
 import { AnimatePresence, useInView } from "motion/react";
 import * as m from "motion/react-m";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import {
@@ -30,6 +30,7 @@ import {
   type WatchState,
 } from "@/api";
 import { can } from "@/auth";
+import { Logo } from "@/components/Logo";
 import { Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { CandidateList, Seasons } from "@/components/Seasons";
@@ -76,6 +77,8 @@ export const asSeed = (s: unknown): Seed | undefined => {
 type Props = {
   imdbId: string;
   seed?: Seed;
+  // The library card is already on screen, so the poster can fly from it.
+  fromCard?: boolean;
   snap?: Snapshot;
   player?: string;
   customPlayer?: string;
@@ -99,7 +102,7 @@ const reachable = (url: string) => {
 // player, each TV the daemon can cast to, each media server that has it, and
 // the user's own app opened with the file's address. Servers open in a new
 // tab, the rest are ours.
-type PlayOption = { id: string; label: string; href?: string; run?: () => void; tv?: boolean };
+type PlayOption = { id: string; label: string; href?: string; run?: () => void };
 const playOptions = (o: {
   player?: string;
   customPlayer?: string;
@@ -111,9 +114,9 @@ const playOptions = (o: {
   const fileUrl = (f: { imdbId: string; key: string }) =>
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: "Play", run: () => o.open() }] : []),
+    ...(o.file ? [{ id: "builtin", label: "Play on Skoop", run: () => o.open() }] : []),
     ...(o.file
-      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `Play on ${d.name}`, run: () => o.open(d.id), tv: true }))
+      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `Play on ${d.name}`, run: () => o.open(d.id) }))
       : []),
     ...o.links.map((l) => ({ id: l.player, label: `Play in ${cap(l.player)}`, href: reachable(l.url) })),
     ...(o.file && o.customPlayer?.includes("{url}")
@@ -327,16 +330,53 @@ const Split = ({
   </div>
 );
 
+// Official marks (jellyfin-ux branding/SVG/icon-transparent.svg; the chevron
+// from Plex's 2022 logo), sized like the lucide icons beside them.
+const Jellyfin = () => {
+  const id = useId();
+  return (
+    <svg aria-hidden viewBox="0 0 512 512" className="size-4">
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="110.25" y1="213.3" x2="496.14" y2="436.09">
+          <stop offset="0" stopColor="#AA5CC3" />
+          <stop offset="1" stopColor="#00A4DC" />
+        </linearGradient>
+      </defs>
+      <g fill={`url(#${id})`}>
+        <path d="M256,201.6c-20.4,0-86.2,119.3-76.2,139.4s142.5,19.9,152.4,0S276.5,201.6,256,201.6z" />
+        <path d="M256,23.3c-61.6,0-259.8,359.4-229.6,420.1s429.3,60,459.2,0S317.6,23.3,256,23.3z M406.5,390.8c-19.6,39.3-281.1,39.8-300.9,0s110.1-275.3,150.4-275.3S426.1,351.4,406.5,390.8z" />
+      </g>
+    </svg>
+  );
+};
+const Plex = () => (
+  <svg aria-hidden viewBox="-6.4 0 40.7 40.7" className="size-4">
+    <polygon fill="#EBAF00" points="0,0 14.2,0 27.9,20.4 14.2,40.7 0,40.7 13.8,20.4" />
+  </svg>
+);
+const PlayIcon = ({ id }: { id: string }) =>
+  id === "builtin" ? (
+    <Logo aria-hidden className="size-4" />
+  ) : id.startsWith("cast:") ? (
+    <Cast className="size-4" />
+  ) : id === "jellyfin" ? (
+    <Jellyfin />
+  ) : id === "plex" ? (
+    <Plex />
+  ) : (
+    <Play className="size-4" />
+  );
+
 const PlayItem = ({ o }: { o: PlayOption }) =>
   o.href ? (
     <DropdownMenuItem asChild>
       <a href={o.href} target={o.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-        <Play className="size-4" /> {o.label}
+        <PlayIcon id={o.id} /> {o.label}
       </a>
     </DropdownMenuItem>
   ) : (
     <DropdownMenuItem onClick={o.run}>
-      {o.tv ? <Tv className="size-4" /> : <Play className="size-4" />} {o.label}
+      <PlayIcon id={o.id} /> {o.label}
     </DropdownMenuItem>
   );
 
@@ -345,6 +385,7 @@ const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } a
 export const TitlePage = ({
   imdbId,
   seed,
+  fromCard,
   snap,
   player,
   customPlayer,
@@ -355,6 +396,9 @@ export const TitlePage = ({
   onClose,
 }: Props) => {
   const [, navigate] = useLocation();
+  // Latched: a card that mounts later (library loading under a direct load)
+  // must not take the shared poster over and hide this one.
+  const [shared] = useState(fromCard);
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [cands, setCands] = useState<{ season?: number; data?: Candidates } | undefined>(undefined);
   const [busy, setBusy] = useState<string | undefined>(undefined);
@@ -426,13 +470,24 @@ export const TitlePage = ({
     devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
     open: (castTo) => target && onPlay(target, castTo),
-  }).map((o) => (o.id === "builtin" && partway ? { ...o, label: "Resume" } : o));
+  });
   const mark = async (key: string, watched: boolean) => {
     const r = await api.watch.report(imdbId, key, { watched });
     if (!r.ok) toast.error(r.error.message);
     onWatch();
   };
+  // Every file on disk, or one season's; the daemon picks the keys.
+  const markAll = async (watched: boolean, season?: number) => {
+    const r = await api.watch.mark(imdbId, { watched, season });
+    if (!r.ok) toast.error(r.error.message);
+    onWatch();
+  };
+  const watchedKeys = new Set(marks.filter((r) => r.watched).map((r) => r.key));
+  // Unwatched is the offer only once nothing is left to watch.
+  const allWatched = (files?.length ?? 0) > 0 && (files ?? []).every((f) => watchedKeys.has(f.key));
   const first = play[0];
+  // The button says where only when it isn't ours; the menu names every option.
+  const firstLabel = first?.id === "builtin" ? (partway ? "Resume" : "Play") : first?.label;
   const notOut =
     kind === "movie" &&
     follow?.releasableAt !== null &&
@@ -542,7 +597,7 @@ export const TitlePage = ({
               title={title}
               src={item?.poster ?? seed?.poster}
               pending={!item && !seed}
-              layoutId={posterId(imdbId)}
+              layoutId={shared ? posterId(imdbId) : undefined}
               className="shadow-xl shadow-black/20"
             />
           </div>
@@ -589,12 +644,12 @@ export const TitlePage = ({
                     >
                       {first.href ? (
                         <a href={first.href} target={first.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-                          <Play className="size-4 fill-current" /> {first.label}
+                          <Play className="size-4 fill-current" /> {firstLabel}
                           {target && target.key !== "movie" && <span className="opacity-70">{target.key}</span>}
                         </a>
                       ) : (
                         <>
-                          <Play className="size-4 fill-current" /> {first.label}
+                          <Play className="size-4 fill-current" /> {firstLabel}
                           {target && target.key !== "movie" && <span className="opacity-70">{target.key}</span>}
                         </>
                       )}
@@ -651,6 +706,18 @@ export const TitlePage = ({
               )}
               {follow && <AutoChip follow={follow} onState={(s) => void setAuto(s)} onStop={() => void stopAuto()} />}
 
+              {owned && watch && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  aria-pressed={allWatched}
+                  onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
+                >
+                  <Check className="size-4" />{" "}
+                  {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
+                </Button>
+              )}
               {kind === "movie" && owned && (
                 <>
                   <Button
@@ -738,6 +805,7 @@ export const TitlePage = ({
                 onChanged={load}
                 marks={marks}
                 onMark={(key, watched) => void mark(key, watched)}
+                onMarkSeason={(season, watched) => void markAll(watched, season)}
                 onPlay={
                   (player ?? "builtin") === "builtin"
                     ? (key) => {

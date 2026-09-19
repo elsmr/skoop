@@ -1,0 +1,37 @@
+/* The one wordmark, shared by the web header, the login card and the
+   receiver's idle screen. Fredoka Bold (OFL) subset to the four glyphs of
+   "Skoop" and inlined so it costs no request and reads the same on every
+   platform; the letters stay real, selectable text. Each letter is a span,
+   fanned along an arc. */
+@font-face {
+  font-family: "Skoop";
+  font-weight: 700;
+  font-display: block;
+  src: url("data:font/woff2;base64,d09GMgABAAAAAAS4AA8AAAAACGgAAARgAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhYbgVYcLgZgP1NUQVRAAEwRCAqEcIN3Cw4AATYCJAMYBCAFhCIHIBvYBsjEB/rTeh9J5RRKpaSwNKdZ+FSscRPz535qW9Z4HlAI9wPF91PgNK4APFS9CT3hgNwcg5uzE1rOTsM2SZmoX5Ug9vhtFAQAYQw4CaIL9Pa7gCA4cATp7ukfDoX8lPJCiIL+xP+vkP+8DBB5GaWF4Bcr0SThCibqJLQh2ANd00IO4m8kAGWefkkdmwhIAuONgQQ/OMrU4k1tKICS0DUNkFFyf8h+AhAOzG+OOEvzviSyG8IQ1LBcdkZqKaS5QFq2jWceoEll8h6MLu8lo2PZb386kQhTwhCLWjP4i5wR8b17pKwsPQPLYKOYeo8nHS1R3+FfAGpJ5L+S94qxQ1fzg/REoVmoysou97BVlV6eTfDI4v0kwZQQkjIhinRKAVBSoL5oSoOGNR82uUyCjTDkoZiFnhVFK7xveIe8Kd648i0QijwexGJgbnGB4MJUvsl+/mKdriDY9N8NmvbUkhLXFAtiiNCpIgzhlN6n9w5Zu4tHBntXN3o7N0J9V3NEy+1rT5abt7eHq0TL87NQ3+PNjszNguH+K7aTk5uCvevj42jeefVVi403Xzyi+eHhIe3Fiv329a1+JJrnrwV7bxcJRsvSnVDfzQLIqL27C70Xy/bhKb1PT09Ey/Pzs1Df4yOaHx4eIvuujoiWw1vB3ut9NB9cpPXaTrIwM38t2Hu7SDBalu6E+rQ2ZKZk7z73d9V3EpTb/7UdVvFdcYd5CDMEopIO4crRJxrWXV5dGedblrWSLEWlv2UkJAvcxEWsokRrX1V3sE/KtXI38RB7tVRdJHbrw9moiv93FQUtPxwSkPnd7x+BbcU4ljPXxSQ20DJaDu/NOfta7CUHT9aWWrFqfDhGsTksI9nqWCMj3xpZ6fDQyuHB7BwNs2BPyEpwEjQD3TnJ9lZ6Sd7eiXqWvlWeXlW+TtyUALd4dc6lWOFLVXm3MHmWebicylkiDEgTM1fXFZnuGCPDmCyWKivL11AjW2exolzD2DBUz8VTK8bYVCva2TVUy31HmjKWkmaTuhRXWsr4FwBAOXiOhGu7wTvuSWL2v/FT1PdR4SHg4/e7b3zqWeLLq+fx0RHUtyDqNS4xMkr3hXQJr/5/ZTqiPOHFJUxSFaakCoRI3KVBciBKKkMBPzmbZqIBfEivtf6YluS8MCaPcVqgb9nG104ConjCLQR7D04KHCw7acih28mAAgqdTMgh0iEKc6iHCTeMBU5AsE+xxjSdJERrw9cDUYRSFCAF+YhCDtJRjmxEIUOFsnp4+pVylKMYtuCCizKkoRQ5/VD5JMSBBJEPjoGfZoGLIHjCH54oRQbSUYQ8pMAIrihCvmpGIgOl30v4vUKwYQoOjGEMk4meve2t1Q5lKNtfBuxM+/e7vAu5QRSjJmTKg51ic96WYCMc2XuznfNglPabuchA2tfCBRUZgSm7ZWBDN1NYWV9kIectr0Dq5OY0FKEAXGQjBZms5y9HDlLADXw4CIXIgF6rh4YH8eZhigU=")
+    format("woff2");
+}
+.wordmark {
+  display: inline-flex;
+  font-family: "Skoop", ui-rounded, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.wordmark > span {
+  display: inline-block;
+}
+.wordmark > span:nth-child(1) {
+  transform: rotate(-8deg);
+}
+.wordmark > span:nth-child(2) {
+  transform: translateY(-0.06em) rotate(-4deg);
+}
+.wordmark > span:nth-child(3) {
+  transform: translateY(-0.08em);
+}
+.wordmark > span:nth-child(4) {
+  transform: translateY(-0.06em) rotate(4deg);
+}
+.wordmark > span:nth-child(5) {
+  transform: rotate(8deg);
+}

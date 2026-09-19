@@ -45,14 +45,26 @@ const REFRESH_MS = 60_000;
 // The receiver reports its codecs right after the sender connects.
 const CAPS_MS = 3_000;
 
-const stateOf = (s: MediaStatus): T.CastSession["state"] =>
-  s.playerState === "PLAYING"
-    ? "playing"
-    : s.playerState === "PAUSED"
-      ? "paused"
-      : s.playerState === "BUFFERING"
-        ? "buffering"
-        : "idle";
+// What a status report changes on the view. IDLE with a reason is media that
+// ended; IDLE without one is the receiver with nothing loaded yet (it says so
+// right after launch and again as it takes a LOAD), which changes nothing.
+export const patchOf = (s: MediaStatus, tvError?: string): Partial<T.CastSession> | undefined =>
+  s.playerState === "IDLE" && !s.idleReason
+    ? undefined
+    : {
+        state:
+          s.playerState === "PLAYING"
+            ? "playing"
+            : s.playerState === "PAUSED"
+              ? "paused"
+              : s.playerState === "BUFFERING"
+                ? "buffering"
+                : "idle",
+        time: s.currentTime,
+        at: new Date().toISOString(),
+        duration: s.media?.duration ?? undefined,
+        reason: s.idleReason === "ERROR" ? (tvError ?? "error") : s.idleReason?.toLowerCase(),
+      };
 
 // The path the page would play, taken apart: title, file, playlist or raw
 // file, and the query (viewer, audio, aac, access_token).
@@ -162,13 +174,8 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
     }
     const playing = s.playerState === "PLAYING" || s.playerState === "PAUSED";
     if (playing && l.loading) live.set(id, { ...l, loading: undefined });
-    update(id, {
-      state: stateOf(s),
-      time: s.currentTime,
-      at: new Date().toISOString(),
-      duration: s.media?.duration ?? undefined,
-      reason: s.idleReason === "ERROR" ? (l.tvError ?? "error") : s.idleReason?.toLowerCase(),
-    });
+    const patch = patchOf(s, l.tvError);
+    if (patch) update(id, patch);
   };
 
   const device = (id: string): RA<Found & { caps?: T.CastCaps }> => {
@@ -332,7 +339,8 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
         if (c.type === "play") return s.play();
         if (c.type === "pause") return s.pause();
         if (c.type === "seek") return s.seek(c.seconds);
-        return s.quit();
+        // Media STOP, not a quit: the app stays up so the next cast skips the launch.
+        return s.stop();
       })
       .map(state);
 

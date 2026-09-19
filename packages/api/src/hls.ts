@@ -6,6 +6,9 @@ const SCOPE = "hls";
 const IDLE_MS = 60_000;
 // Live ffmpeg pipes at once; past this the least recently served viewer loses its run.
 const MAX_SLOTS = 8;
+// A run that has not finished a segment in this long is dead to the viewer;
+// it is killed so the requests queued behind it get a fresh one.
+const STALL_MS = 30_000;
 // Keyframe times in the index and fragment times out of the remux come from
 // the same millisecond timestamps; this only absorbs float noise.
 const EPS = 0.005;
@@ -43,9 +46,11 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   const slots = new Map<string, Slot>();
   const inits = new Map<string, Uint8Array<ArrayBuffer>>();
 
+  // SIGKILL: ffmpeg catches SIGTERM and only checks the flag between
+  // writes, so one blocked on a full pipe would never see it.
   const stop = (run: Run | undefined) => {
     if (!run) return;
-    run.proc.kill();
+    run.proc.kill("SIGKILL");
     void run.gen.return(undefined);
   };
   const forget = (key: string) => {
@@ -128,19 +133,31 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
       slot.run = start(t, n);
     }
     const run = slot.run;
-    // A viewer that gives up on a segment has seeked away: kill its run so
-    // the request queued behind does not wait for this one to finish.
+    return guard(slot, run, `segment ${n}`, signal, () => collect(t, run, seg, n));
+  };
+
+  // A viewer that gives up on a request has seeked away, and a run that
+  // stalls is no use to anyone: either way its run is killed so the request
+  // queued behind does not wait on it.
+  const guard = async <T>(
+    slot: Slot,
+    run: Run,
+    what: string,
+    signal: AbortSignal | undefined,
+    job: () => Promise<R<T>>,
+  ): Promise<R<T>> => {
+    const s = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(STALL_MS)]);
     const abort = () => {
       if (slot.run !== run) return;
       stop(run);
       slot.run = undefined;
     };
-    signal?.addEventListener("abort", abort, { once: true });
+    s.addEventListener("abort", abort, { once: true });
     try {
-      const r = await collect(t, run, seg, n);
-      return signal?.aborted ? err(fail(SCOPE, `segment ${n} request aborted`)) : r;
+      const r = await job();
+      return s.aborted ? err(fail(SCOPE, `${what}: ${s.reason instanceof Error ? s.reason.message : "aborted"}`)) : r;
     } finally {
-      signal?.removeEventListener("abort", abort);
+      s.removeEventListener("abort", abort);
     }
   };
 
@@ -160,10 +177,10 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
       queue(`${viewer}|${fileKey(t)}`, async (slot) => {
         const have = inits.get(fileKey(t));
         if (have) return ok(have);
-        slot.run ??= start(t, 0);
-        const first = await pull(t, slot.run);
+        const run = (slot.run ??= start(t, 0));
+        const first = await guard(slot, run, "init", undefined, () => pull(t, run));
         if (first.isErr()) return err(first.error);
-        if (first.value) slot.run.carry = first.value;
+        if (first.value) run.carry = first.value;
         const init = inits.get(fileKey(t));
         return init ? ok(init) : err(fail(SCOPE, "remux produced no init segment"));
       }),

@@ -80,7 +80,7 @@ const state: {
 
 const restyle = () => {
   const hdr = state.hdr && hdrScreen;
-  applySubtitles(hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style });
+  applySubtitles(hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style }, "subtitle", false);
   for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
 };
 

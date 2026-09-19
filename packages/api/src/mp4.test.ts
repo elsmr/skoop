@@ -39,3 +39,18 @@ test("boxes: a stream without a video track is an error box", async () => {
   const out = await Array.fromAsync(boxes(chunked(broken, 4096)));
   expect(out).toEqual([{ kind: "error", message: "fragmented MP4 has no video track" }]);
 });
+
+test("boxes: a consumer that returns early cancels the source", async () => {
+  const bytes = new Uint8Array(await Bun.file(FIXTURE).arrayBuffer());
+  let cancelled = false;
+  const src = new ReadableStream<Uint8Array>({
+    start: (c) => c.enqueue(bytes),
+    cancel: () => {
+      cancelled = true;
+    },
+  });
+  const gen = boxes(src);
+  expect((await gen.next()).value?.kind).toBe("init");
+  await gen.return(undefined);
+  expect(cancelled).toBe(true);
+});

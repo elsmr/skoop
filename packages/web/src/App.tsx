@@ -18,7 +18,7 @@ import { type SearchHit, useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
 import { ActivitySheet } from "@/components/Activity";
 import { FiltersMenu } from "@/components/Filters";
-import { Logo } from "@/components/Logo";
+import { Logo, Wordmark } from "@/components/Logo";
 import { Search } from "@/components/Search";
 import { canSee, isSettingsTab, Settings, settingsPath, type SettingsTab } from "@/components/settings/Settings";
 import { Kbd, ShortcutsDialog, Tip } from "@/components/Shortcuts";
@@ -41,7 +41,9 @@ import { gridKeyNav, hint, useShortcuts } from "@/keys";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "@/prefs";
 import {
+  activeFilterCount,
   browserLanguages,
+  continueWatching,
   counts,
   facets,
   type Filters,
@@ -194,6 +196,11 @@ export const App = () => {
         : [{ kind: tab, items: shown }],
     [shown, tab],
   );
+  // Only on the plain All view: a refined view is the user looking for something.
+  const resume = useMemo(
+    () => (tab === "all" && draft === "" && activeFilterCount(f) === 0 ? continueWatching(titles, watch) : []),
+    [titles, watch, tab, draft, f],
+  );
   const toggle = (k: "active" | "following") => setF({ ...f, [k]: !f[k] });
   const facet = useMemo(() => facets(titles), [titles]);
   const titleNames = useMemo(() => new Map(titles.map((t) => [t.imdbId, t.title])), [titles]);
@@ -277,19 +284,9 @@ export const App = () => {
       <div inert={page || undefined}>
         <header className="sticky top-0 z-30 border-b bg-background/55 glass">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
-            <h1 className="flex items-center gap-2 font-[ui-rounded,ui-sans-serif,system-ui,sans-serif] text-2xl leading-none font-black tracking-[-0.04em] text-primary">
+            <h1 className="flex items-center gap-2 text-2xl text-primary">
               <Logo aria-hidden className="size-8" />
-              <span className="flex">
-                {[..."Skoop"].map((ch, i) => (
-                  <span
-                    key={i}
-                    className="inline-block"
-                    style={{ transform: `translateY(${(Math.abs(i - 2) - 2) * 0.05}em) rotate(${(i - 2) * 3}deg)` }}
-                  >
-                    {ch}
-                  </span>
-                ))}
-              </span>
+              <Wordmark />
             </h1>
             <nav
               aria-label="Library"
@@ -463,6 +460,25 @@ export const App = () => {
           ) : (
             <LayoutGroup>
               <div className="space-y-10">
+                {resume.length > 0 && (
+                  <section aria-labelledby="h-resume">
+                    <h2 id="h-resume" className="mb-3 text-sm font-medium text-muted-foreground">
+                      Continue watching
+                    </h2>
+                    <ul className={GRID} onKeyDown={gridKeyNav}>
+                      {resume.map((t) => (
+                        <TitleCard
+                          key={t.imdbId}
+                          t={t}
+                          direct={(prefs.player ?? "builtin") === "builtin"}
+                          watch={watch}
+                          shared={false}
+                          eager
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {groups.map((g) => (
                   <section key={g.kind} aria-labelledby={`h-${g.kind}`}>
                     <h2
@@ -478,6 +494,7 @@ export const App = () => {
                             key={t.imdbId}
                             t={t}
                             direct={(prefs.player ?? "builtin") === "builtin"}
+                            watch={watch}
                             eager={g === groups[0] && i < EAGER_POSTERS}
                           />
                         ))}
@@ -497,6 +514,7 @@ export const App = () => {
             <TitlePage
               imdbId={titleId}
               seed={seed}
+              fromCard={known !== undefined}
               snap={live.snapshot}
               player={prefs.player}
               customPlayer={prefs.customPlayer}

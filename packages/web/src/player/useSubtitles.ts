@@ -35,7 +35,15 @@ const readOffsets = (): Record<string, number> => {
 // text into `overlay`, PGS onto `canvas`.
 // The first non-forced track in the viewer's languages is the default; the
 // menu offers only those until asked for all.
-export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: MediaFile, languages: string[]) => {
+// `lift`: what the source adds to the file's timeline. Cues come in file
+// time; it is added silently, outside the offset the viewer sees and nudges.
+export const useSubtitles = (
+  el: HTMLVideoElement | null,
+  imdbId: string,
+  file: MediaFile,
+  languages: string[],
+  lift: number,
+) => {
   const wanted = preferred(file, languages);
   const [sub, setSub] = useState<string | undefined>(() => wanted.find((s) => !s.forced)?.id);
   const [all, setAll] = useState(wanted.length === 0);
@@ -77,8 +85,8 @@ export const useSubtitles = (el: HTMLVideoElement | null, imdbId: string, file: 
       if (canvas.current) paint(canvas.current, list);
     });
     engine.current.show(sub);
-    if (sub !== undefined) engine.current.offset(sub, offset);
-  }, [el, sub, offset, imdbId, file]);
+    if (sub !== undefined) engine.current.offset(sub, offset + lift);
+  }, [el, sub, offset, lift, imdbId, file]);
   // Safari lists the HLS master's subtitle renditions as tracks and would
   // draw them itself; they exist for a TV, the page draws its own.
   useEffect(() => {

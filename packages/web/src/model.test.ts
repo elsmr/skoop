@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields merge reads */
 import { expect, test } from "bun:test";
-import type { JobRow, LibraryRow, Snapshot } from "@skoop/api";
-import { merge } from "./model";
+import type { JobRow, LibraryRow, Snapshot, WatchState } from "@skoop/api";
+import { continueWatching, merge, type Title } from "./model";
 
 const row = { imdbId: "tt1", kind: "movie", folder: "A [imdbid-tt1]", addedAt: "2024-01-01" } as LibraryRow;
 const row2 = { ...row, imdbId: "tt2", folder: "B [imdbid-tt2]" } as LibraryRow;
@@ -27,4 +27,20 @@ test("dismissing a failure changes only that title", () => {
   const b = merge([row, row2], snap(failed), new Set([1]), a);
   expect(b[0]).toBe(a[0]);
   expect(b[1]?.jobs).toHaveLength(0);
+});
+
+test("continue watching: partway movies and shows with a next episode, most recent first", () => {
+  const t = (imdbId: string, kind: "movie" | "show") =>
+    ({ imdbId, kind, onDisk: true, episodes: { latestOwned: "S01E03" } }) as unknown as Title;
+  const watch: WatchState = {
+    rows: [
+      { imdbId: "m1", key: "movie", position: 600, duration: 6000, watched: false, updatedAt: "2024-01-02" },
+      { imdbId: "m2", key: "movie", position: 0, duration: 6000, watched: true, updatedAt: "2024-01-09" },
+      { imdbId: "s1", key: "S01E01", position: 0, duration: null, watched: true, updatedAt: "2024-01-05" },
+    ],
+    next: { s1: "S01E02" },
+  };
+  const titles = [t("m1", "movie"), t("m2", "movie"), t("s1", "show"), t("s2", "show")];
+  expect(continueWatching(titles, watch).map((x) => x.imdbId)).toEqual(["s1", "m1"]);
+  expect(continueWatching(titles, undefined)).toEqual([]);
 });
