@@ -223,6 +223,20 @@ export const watch = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.imdbId, t.key] })],
 );
 
+// A title the user took off Continue watching. It stays off until a watch
+// row of that title is newer than `hiddenAt`; the row is never deleted.
+export const watchHidden = sqliteTable(
+  "watch_hidden",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    imdbId: imdbId().notNull(),
+    hiddenAt: instant("hidden_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.imdbId] })],
+);
+
 export type User = typeof users.$inferSelect;
 export type WatchRow = typeof watch.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
