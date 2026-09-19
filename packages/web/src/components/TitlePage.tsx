@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Download,
   Loader2,
+  MoreHorizontal,
   Pause,
   Play,
   Repeat,
@@ -31,11 +32,12 @@ import {
 } from "@/api";
 import { can } from "@/auth";
 import { Logo } from "@/components/Logo";
-import { Ratings } from "@/components/Marks";
+import { DolbyMark, DtsMark, Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { CandidateList, Seasons } from "@/components/Seasons";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -55,8 +57,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { cap, gb, isActive, runtime, today } from "@/model";
-import type { Follow, JobRow, MediaItem } from "@skoop/api";
+import { cap, gb, isActive, language, runtime, today } from "@/model";
+import { asText, audioLabel, channels, codecName, uniq } from "@/player/labels";
+import type { Follow, JobRow, MediaItem, Stream } from "@skoop/api";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
 export type Seed = { title: string; year?: number; kind: MediaItem["kind"]; poster?: string };
@@ -249,49 +252,121 @@ const AutoDialog = ({
   );
 };
 
-const AutoChip = ({
-  follow,
-  onState,
-  onStop,
-}: {
-  follow: Follow;
-  onState: (s: Follow["state"]) => void;
-  onStop: () => void;
-}) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button
+// The ladder release names use (core: vocabulary/parse.ts resolutionOf);
+// width counts too, so a scope master reads as 4K.
+const resolution = (v: Stream | undefined) => {
+  const px = Math.max(v?.height ?? 0, Math.round(((v?.width ?? 0) * 9) / 16));
+  return px === 0
+    ? undefined
+    : px >= 1600
+      ? "4K"
+      : px >= 1300
+        ? "1440p"
+        : px >= 1000
+          ? "1080p"
+          : px >= 700
+            ? "720p"
+            : "SD";
+};
+const HDR: Record<NonNullable<Stream["hdr"]>, string> = { dv: "Dolby Vision", hdr10: "HDR10", hlg: "HLG" };
+const bestAudio = (f: MediaFile) => f.audio.toSorted((a, b) => (b.channels ?? 0) - (a.channels ?? 0))[0];
+
+// One format chip: a boxed short word (4K, HDR, CC) or a brand mark with its
+// variant beside it. The tooltip carries the technical reading.
+const Chip = ({ tip, boxed, children }: { tip: string; boxed?: boolean; children: React.ReactNode }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <li
+        aria-label={tip}
         className={cn(
-          "flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors hover:bg-accent/50",
-          follow.state === "active" ? "border-success/40 text-success" : "text-muted-foreground",
+          "inline-flex h-5 items-center gap-1 text-[11px] font-semibold tracking-wide text-muted-foreground",
+          boxed && "rounded-[3px] border border-current/40 px-1.5 text-[10px]",
         )}
       >
-        {follow.state === "active" ? <Rss className="size-3.5" /> : <Pause className="size-3.5" />}
-        {follow.state === "active"
-          ? "Auto-downloading"
-          : follow.state === "paused"
-            ? "Auto-download paused"
-            : "Auto-download finished"}
-        <span className="text-muted-foreground">· {scopeWords(follow.scope)}</span>
-        <ChevronDown className="size-3 opacity-60" />
-      </button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      {follow.state === "active" ? (
-        <DropdownMenuItem onClick={() => onState("paused")}>
-          <Pause className="size-4" /> Pause
-        </DropdownMenuItem>
-      ) : (
-        <DropdownMenuItem onClick={() => onState("active")}>
-          <Play className="size-4" /> Resume
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem variant="destructive" onClick={onStop}>
-        <X className="size-4" /> Stop
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
+        {children}
+      </li>
+    </TooltipTrigger>
+    <TooltipContent side="bottom">{tip}</TooltipContent>
+  </Tooltip>
 );
+
+// ffprobe names the object-audio layer in the profile ("Dolby TrueHD + Dolby
+// Atmos", "DTS-HD MA + DTS:X"); the codec alone does not say.
+const Audio = ({ a }: { a: Stream }) => {
+  const tip = asText(audioLabel(a));
+  const ch = channels(a.channels);
+  const p = a.profile ?? "";
+  if (/atmos/i.test(p))
+    return (
+      <Chip tip={tip}>
+        <DolbyMark /> Atmos
+      </Chip>
+    );
+  if (a.codec === "truehd" || a.codec === "eac3" || a.codec === "ac3")
+    return (
+      <Chip tip={tip}>
+        <DolbyMark /> {a.codec === "truehd" ? "TrueHD" : a.codec === "eac3" ? "Digital Plus" : "Digital"}
+        {ch && <span className="font-normal">{ch}</span>}
+      </Chip>
+    );
+  if (a.codec.startsWith("dts"))
+    return (
+      <Chip tip={tip}>
+        <DtsMark /> {/dts:x/i.test(p) ? ":X" : /hd ma/i.test(p) ? "HD" : undefined}
+        {ch && <span className="font-normal">{ch}</span>}
+      </Chip>
+    );
+  return (
+    <Chip tip={tip} boxed>
+      {uniq([codecName(a.codec), ch]).join(" ")}
+    </Chip>
+  );
+};
+
+// What the file plays like, as the chips streaming services show.
+const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
+  const v = f.video;
+  const res = resolution(v);
+  const a = bestAudio(f);
+  return (
+    <ul className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label="Your copy">
+      {v && res && (
+        <Chip tip={uniq([v.width && v.height ? `${v.width}×${v.height}` : res, codecName(v.codec)]).join(" · ")} boxed>
+          {res === "4K" ? "4K" : res === "SD" ? "SD" : "HD"}
+        </Chip>
+      )}
+      {v?.hdr === "dv" && (
+        <Chip tip="Dolby Vision">
+          <DolbyMark /> Vision
+        </Chip>
+      )}
+      {v?.hdr && v.hdr !== "dv" && (
+        <Chip tip={HDR[v.hdr]} boxed>
+          HDR
+        </Chip>
+      )}
+      {a && <Audio a={a} />}
+      {subs.length > 0 && (
+        <Chip tip={`Subtitles: ${subs.join(", ")}`} boxed>
+          CC
+        </Chip>
+      )}
+    </ul>
+  );
+};
+const date = (d: string) =>
+  new Date(`${d}T00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+// Up to `max` names, then how many more.
+const some = (xs: string[], max: number) =>
+  xs.length > max ? `${xs.slice(0, max).join(", ")}, +${xs.length - max} more` : xs.join(", ");
+
+const Row = ({ label, children }: { label: string; children: React.ReactNode }) =>
+  children ? (
+    <div className="text-sm leading-snug">
+      <dt className="inline text-muted-foreground">{label}: </dt>
+      <dd className="inline break-words">{children}</dd>
+    </div>
+  ) : null;
 
 // A primary action with a menu of alternatives at its right edge.
 const Split = ({
@@ -569,6 +644,15 @@ export const TitlePage = ({
   const secondary = first ? "secondary" : "default";
   const grabLabel = kind === "movie" ? (active ? "Downloading" : "Download") : `Download ${missing} missing`;
   const grab = (kind === "movie" && !owned && !notOut) || (kind === "show" && missing > 0);
+  // Everything that is not playing or fetching lives behind ⋯.
+  const canWatched = owned && watch !== undefined;
+  const canReplace = kind === "movie" && owned;
+  const canAuto = !follow && (kind === "show" || (!owned && !notOut));
+  const canDelete = owned || active;
+  const hasMore = canWatched || canReplace || canAuto || follow !== undefined || canDelete;
+  const audioLangs = target ? uniq(target.audio.map((a) => asText(audioLabel(a)))) : [];
+  const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
+  const released = item?.released;
 
   return (
     <>
@@ -627,9 +711,6 @@ export const TitlePage = ({
               )}
             </div>
             {item && <Ratings item={item} className="mt-3" />}
-            {item?.overview && (
-              <p className="mt-3 hidden max-w-prose text-sm text-muted-foreground sm:line-clamp-5">{item.overview}</p>
-            )}
 
             <div className="mt-5 flex flex-wrap items-center gap-2">
               {first && (
@@ -694,60 +775,77 @@ export const TitlePage = ({
                 />
               )}
 
-              {kind === "movie" && !follow && !owned && (
-                <Button size="sm" variant={notOut ? "default" : "outline"} onClick={() => void startAuto("*")}>
+              {kind === "movie" && !follow && !owned && notOut && (
+                <Button size="sm" variant={first ? "secondary" : "default"} onClick={() => void startAuto("*")}>
                   <Rss className="size-4" /> Download when available
                 </Button>
               )}
-              {kind === "show" && !follow && (
-                <Button size="sm" variant="outline" onClick={() => setChoosing(true)}>
-                  <Rss className="size-4" /> Auto-download…
-                </Button>
-              )}
-              {follow && <AutoChip follow={follow} onState={(s) => void setAuto(s)} onStop={() => void stopAuto()} />}
 
-              {owned && watch && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-muted-foreground"
-                  aria-pressed={allWatched}
-                  onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
-                >
-                  <Check className="size-4" />{" "}
-                  {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
-                </Button>
-              )}
-              {kind === "movie" && owned && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    onClick={() => void showCandidates()}
-                    aria-pressed={cands !== undefined}
-                  >
-                    <Repeat className="size-4" /> Replace
-                  </Button>
-                  {target && (
-                    <Button size="sm" variant="ghost" className="text-muted-foreground" asChild>
-                      <a href={mediaUrl.file(imdbId, target.key, true)}>
-                        <Download className="size-4" /> Download
-                        <span className="tabular-nums opacity-60">{gb(target.size)}</span>
-                      </a>
+              {hasMore && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon-sm" variant="outline" aria-label="More actions">
+                      <MoreHorizontal className="size-4" />
                     </Button>
-                  )}
-                </>
-              )}
-              {(owned || active) && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 className="size-4" /> Delete
-                </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="min-w-56">
+                    {canWatched && (
+                      <DropdownMenuItem
+                        onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
+                      >
+                        <Check className="size-4" />
+                        {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
+                      </DropdownMenuItem>
+                    )}
+                    {canReplace && (
+                      <DropdownMenuItem onClick={() => void showCandidates()}>
+                        <Repeat className="size-4" /> Replace with another release…
+                      </DropdownMenuItem>
+                    )}
+                    {canReplace && target && (
+                      <DropdownMenuItem asChild>
+                        <a href={mediaUrl.file(imdbId, target.key, true)}>
+                          <Download className="size-4" /> Download file
+                          <span className="ml-auto tabular-nums text-muted-foreground">{gb(target.size)}</span>
+                        </a>
+                      </DropdownMenuItem>
+                    )}
+                    {(canWatched || canReplace) && (canAuto || follow || canDelete) && <DropdownMenuSeparator />}
+                    {canAuto && kind === "show" && (
+                      <DropdownMenuItem onClick={() => setChoosing(true)}>
+                        <Rss className="size-4" /> Auto-download…
+                      </DropdownMenuItem>
+                    )}
+                    {canAuto && kind === "movie" && (
+                      <DropdownMenuItem onClick={() => void startAuto("*")}>
+                        <Rss className="size-4" /> Download when a better release appears
+                      </DropdownMenuItem>
+                    )}
+                    {follow &&
+                      (follow.state === "active" ? (
+                        <DropdownMenuItem onClick={() => void setAuto("paused")}>
+                          <Pause className="size-4" /> Pause auto-download
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem onClick={() => void setAuto("active")}>
+                          <Play className="size-4" /> Resume auto-download
+                        </DropdownMenuItem>
+                      ))}
+                    {follow && (
+                      <DropdownMenuItem onClick={() => void stopAuto()}>
+                        <X className="size-4" /> Stop auto-download
+                      </DropdownMenuItem>
+                    )}
+                    {canDelete && (
+                      <>
+                        {(canWatched || canReplace || canAuto || follow) && <DropdownMenuSeparator />}
+                        <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                          <Trash2 className="size-4" /> Delete from library
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
             {links === undefined && owned && (
@@ -755,48 +853,115 @@ export const TitlePage = ({
                 Looking up players
               </div>
             )}
-            {notOut && follow && (
-              <p className="mt-3 text-sm text-muted-foreground">
-                Not out yet — anything listed now would be a cam. Skoop starts looking on {follow.releasableAt}.
+            {follow && (
+              <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+                {follow.state === "active" ? <Rss className="size-3.5 text-success" /> : <Pause className="size-3.5" />}
+                {follow.state === "active"
+                  ? `Auto-downloading ${scopeWords(follow.scope)}`
+                  : follow.state === "paused"
+                    ? `Auto-download paused · ${scopeWords(follow.scope)}`
+                    : "Auto-download finished"}
               </p>
             )}
+            {notOut && follow && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Not out yet — anything listed now would be a cam. Skoop starts looking on{" "}
+                {follow.releasableAt && date(follow.releasableAt)}.
+              </p>
+            )}
+            {target && <Facts f={target} subs={subLangs} />}
           </m.div>
         </header>
 
-        {item?.overview && <p className="mt-5 text-sm text-muted-foreground sm:hidden">{item.overview}</p>}
-
-        <m.div {...enter} transition={{ duration: 0.3, delay: 0.18 }} className="mt-8 space-y-6">
-          <AnimatePresence initial={false}>
-            {cands && cands.season === undefined && (
-              <m.div
-                key="cands"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                className="overflow-hidden"
-              >
-                {cands.data ? (
-                  <>
-                    <div className="mb-2 text-xs text-muted-foreground">
-                      profile {cands.data.profile} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
-                      {cands.data.candidates.length} acceptable
-                    </div>
-                    <CandidateList
-                      c={cands.data}
-                      busy={busy}
-                      onPick={(key) => void add({ release: key, replace: true }, key)}
-                    />
-                  </>
-                ) : (
-                  <div className="shimmer h-24 rounded-lg" />
-                )}
-              </m.div>
+        <m.div
+          {...enter}
+          transition={{ duration: 0.3, delay: 0.18 }}
+          className="mt-8 grid gap-8 md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_20rem]"
+        >
+          <div className="space-y-6">
+            {item?.overview ? (
+              <p className="max-w-prose text-[15px] leading-relaxed">{item.overview}</p>
+            ) : (
+              !item && <div className="shimmer h-20 rounded-lg" />
             )}
-          </AnimatePresence>
+            {kind === "movie" && (
+              <AnimatePresence initial={false}>
+                {cands && cands.season === undefined && (
+                  <m.div
+                    key="cands"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                    className="overflow-hidden"
+                  >
+                    {cands.data ? (
+                      <>
+                        <div className="mb-2 text-xs text-muted-foreground">
+                          profile {cands.data.profile} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
+                          {cands.data.candidates.length} acceptable
+                        </div>
+                        <CandidateList
+                          c={cands.data}
+                          busy={busy}
+                          onPick={(key) => void add({ release: key, replace: true }, key)}
+                        />
+                      </>
+                    ) : (
+                      <div className="shimmer h-24 rounded-lg" />
+                    )}
+                  </m.div>
+                )}
+              </AnimatePresence>
+            )}
+          </div>
 
-          {kind === "show" &&
-            (detail ? (
+          <dl className="space-y-2.5">
+            <Row label="Cast">{item?.cast && some(item.cast, 6)}</Row>
+            <Row label="Genres">{item?.genres?.join(", ")}</Row>
+            <Row label="Language">{language(item?.language)}</Row>
+            {kind === "movie" && (
+              <Row label="Released">
+                {uniq([
+                  released?.theatrical && `${date(released.theatrical)} in theatres`,
+                  released?.digital && `${date(released.digital)} digital`,
+                ]).join(" · ") || undefined}
+              </Row>
+            )}
+            {target && (
+              <>
+                {kind === "show" && (
+                  <div className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Next up · {target.key}
+                  </div>
+                )}
+                <Row label="Video">
+                  {target.video &&
+                    uniq([
+                      target.video.width && target.video.height
+                        ? `${target.video.width}×${target.video.height}`
+                        : undefined,
+                      codecName(target.video.codec),
+                      target.video.hdr && HDR[target.video.hdr],
+                    ]).join(" · ")}
+                </Row>
+                <Row label="Audio">{some(audioLangs, 4) || undefined}</Row>
+                <Row label="Subtitles">{some(subLangs, 6) || undefined}</Row>
+                <Row label="File">
+                  {uniq([
+                    target.container.toUpperCase(),
+                    gb(target.size) || undefined,
+                    runtime(target.duration && Math.round(target.duration / 60)),
+                  ]).join(" · ")}
+                </Row>
+              </>
+            )}
+          </dl>
+        </m.div>
+
+        {kind === "show" && (
+          <m.div {...enter} transition={{ duration: 0.3, delay: 0.24 }} className="mt-10">
+            {detail ? (
               <Seasons
                 imdbId={imdbId}
                 seasons={detail.seasons}
@@ -822,8 +987,9 @@ export const TitlePage = ({
                   <div key={i} className="shimmer h-14 rounded-lg" />
                 ))}
               </div>
-            ))}
-        </m.div>
+            )}
+          </m.div>
+        )}
       </main>
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>

@@ -13,6 +13,7 @@ export const merge = (a: MediaItem, b: MediaItem): MediaItem => ({
   ratings: a.ratings || b.ratings ? { ...b.ratings, ...a.ratings } : undefined,
   genres: a.genres?.length ? a.genres : b.genres,
   language: a.language ?? b.language,
+  cast: a.cast?.length ? a.cast : b.cast,
   status: a.status ?? b.status,
   released: a.released || b.released ? { ...b.released, ...a.released } : undefined,
   ids: { ...b.ids, ...a.ids },

@@ -93,7 +93,7 @@ const rows = (ctx: Ctx, jobs: Job[]): RA<Row[]> => pipelineOf(ctx).views(jobs);
 const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, root: string, empty?: string) =>
   rs.length
     ? section(title, [
-        c.dim(header(subtitleProviders(ctx.config).length > 0)),
+        c.dim(header(subtitleProviders(ctx.config.enrich.subtitles).length > 0)),
         ...rs.map((r) => line(r, seedRatio, root)),
       ])
     : empty

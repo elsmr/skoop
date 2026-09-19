@@ -293,6 +293,9 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(master).toMatch(
       /#EXT-X-STREAM-INF:BANDWIDTH=\d+,CODECS="avc1\.64000A,ac-3",RESOLUTION=32x18,SUBTITLES="subs"\nindex\.m3u8\?s=a&sub=s0\n$/,
     );
+    const bare = await (await fetch(url("/media/tt0000002/movie/hls/master.m3u8?s=a&notext="))).text();
+    expect(bare).not.toContain("#EXT-X-MEDIA");
+    expect(bare).not.toContain("SUBTITLES=");
     const subs = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/index.m3u8?s=a"))).text();
     expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual(["0.vtt?s=a", "1.vtt?s=a", "2.vtt?s=a"]);
     const vtt1 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/1.vtt?s=a"))).text();

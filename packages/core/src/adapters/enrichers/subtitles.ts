@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import * as v from "valibot";
 import {
   decodeSubtitle,
   hashFile,
@@ -11,6 +12,8 @@ import {
 } from "../../plan/subtitles";
 import { attemptAsync, type Failure, okAsync, type RA, settle, traverse } from "../../result";
 import type { Check, Debug, Enricher, Probe, SubtitleHit, SubtitleProvider, Target } from "../../types";
+import { ProvidersSchema, subtitleProviders } from "../subtitles";
+import type { EnricherModule } from "./module";
 
 const SCOPE = "subtitles";
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
@@ -29,6 +32,16 @@ const firstDownload = (providers: SubtitleProvider[], ranked: SubtitleHit[], log
       }),
     okAsync(undefined),
   );
+
+const schema = v.optional(
+  v.strictObject({
+    // Fetched only once a provider key is configured; empty disables.
+    languages: v.optional(v.array(v.string()), ["en"]),
+    ...ProvidersSchema.entries,
+    sdh: v.optional(v.picklist(["never", "fallback", "prefer"]), "never"),
+  }),
+  {},
+);
 
 export type SubtitlesConfig = { languages: string[]; sdh: HiPolicy };
 
@@ -106,4 +119,14 @@ export const subtitlesEnricher = (
         };
       }),
   };
+};
+
+export const subtitles: EnricherModule<"subtitles", typeof schema> = {
+  schemas: { subtitles: schema },
+  build: ({ subtitles: cfg }, d) => {
+    const providers = subtitleProviders(cfg);
+    return cfg.languages.length && providers.length
+      ? subtitlesEnricher(cfg, providers, d.probe, d.log, d.debug)
+      : undefined;
+  },
 };

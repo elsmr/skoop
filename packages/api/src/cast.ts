@@ -89,6 +89,9 @@ export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps):
   const query = new URLSearchParams(t.query);
   if (audio && caps.codecs.includes(audio.codec)) query.delete("aac");
   else query.set("aac", "");
+  // Caps come only from skoop's receiver, which draws subtitles itself; text
+  // tracks the SDK can see would give Google TV's overlay a CC button.
+  query.set("notext", "");
   return okAsync({ ...t, query });
 };
 

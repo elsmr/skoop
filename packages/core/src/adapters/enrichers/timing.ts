@@ -16,8 +16,17 @@ import {
 } from "../../plan/timing";
 import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../../result";
 import type { Check, Enricher, Outcome, Target } from "../../types";
+import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "subtitle_timing";
+
+const schema = v.optional(
+  doc(
+    v.strictObject({ enabled: v.optional(v.boolean(), true) }),
+    "Timing offset of each sidecar subtitle against the audio, for the web player to apply by default: the first audio track decoded once per file, then one alignment per subtitle.",
+  ),
+  {},
+);
 
 // Below this the best fit barely beats the runner-up; leaving the track
 // alone is safer than moving it. A right answer on a scored film lands
@@ -191,4 +200,9 @@ export const timingEnricher = (
           : { name: SCOPE, ok: false, detail: "ffmpeg or ffprobe not found" },
       ),
   };
+};
+
+export const timing: EnricherModule<"subtitle_timing", typeof schema> = {
+  schemas: { subtitle_timing: schema },
+  build: ({ subtitle_timing: cfg }, d) => (cfg.enabled ? timingEnricher(d.ffmpeg, d.ffprobe) : undefined),
 };

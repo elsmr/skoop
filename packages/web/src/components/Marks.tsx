@@ -1,10 +1,34 @@
 import { cn } from "@/lib/utils";
 import type { MediaItem } from "@skoop/api";
 
-// Small provider marks for outbound links. Drawn here rather than shipped as
-// brand files: a badge shape with the wordmark reads as the service at 16px
-// and keeps the bundle free of third-party assets.
+// Small provider and format marks. Drawn here rather than shipped as brand
+// files: a badge shape with the wordmark reads as the service at 16px and
+// keeps the bundle free of third-party assets.
 type MarkProps = { className?: string };
+
+// Format marks take currentColor so they sit in any chip.
+export const DolbyMark = ({ className }: MarkProps) => (
+  <svg viewBox="0 0 24 16" className={cn("h-3 w-auto", className)} aria-hidden>
+    <path d="M1 1h4a5 7 0 0 1 0 14H1zM23 1h-4a5 7 0 0 0 0 14h4z" fill="currentColor" />
+  </svg>
+);
+
+export const DtsMark = ({ className }: MarkProps) => (
+  <svg viewBox="0 0 30 16" className={cn("h-3 w-auto", className)} aria-hidden>
+    <text
+      x="15"
+      y="14.5"
+      textAnchor="middle"
+      fontFamily="system-ui, sans-serif"
+      fontWeight="900"
+      fontSize="17"
+      letterSpacing="-1"
+      fill="currentColor"
+    >
+      dts
+    </text>
+  </svg>
+);
 
 // The square badge IMDb uses as its app icon; reads at 12px where the wordmark does not.
 export const ImdbSquare = ({ className }: MarkProps) => (

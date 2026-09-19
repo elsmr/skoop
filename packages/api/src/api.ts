@@ -128,6 +128,7 @@ const HlsQuery = v.pipe(
     aac: v.optional(v.string()),
     access_token: v.optional(v.string()),
     sub: v.optional(SubId),
+    notext: v.optional(v.string()),
   }),
   v.transform((q): HlsOptions => ({
     viewer: q.s,
@@ -135,6 +136,7 @@ const HlsQuery = v.pipe(
     aac: q.aac !== undefined,
     token: q.access_token,
     sub: q.sub,
+    text: q.notext === undefined,
   })),
 );
 const HlsName = v.union([

@@ -29,6 +29,7 @@ const Meta = v.object({
   imdbRating: str,
   genres: v.nullish(v.array(v.string())),
   genre: v.nullish(v.array(v.string())),
+  cast: v.nullish(v.array(v.string())),
   moviedb_id: num,
   tvdb_id: num,
   videos: v.nullish(
@@ -75,6 +76,7 @@ const toItem = (m: Meta): MediaItem => ({
   poster: m.poster ?? undefined,
   ratings: Number(m.imdbRating) > 0 ? { imdb: Number(m.imdbRating) } : undefined,
   genres: genres(m.genres ?? m.genre ?? []),
+  cast: m.cast?.length ? m.cast.slice(0, 8) : undefined,
   status: m.status === "Ended" ? "ended" : m.status === "Continuing" ? "continuing" : undefined,
   released: m.type === "movie" && m.released ? { theatrical: plainDate(m.released.slice(0, 10)) } : undefined,
   ids: { tmdb: m.moviedb_id ?? undefined, tvdb: m.tvdb_id ?? undefined },

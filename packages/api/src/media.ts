@@ -74,8 +74,9 @@ const WINDOW = 600;
 
 // `token`: the bearer the playlist was fetched with; segment URIs repeat it.
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
-// takes the stream over starts with what the viewer had on.
-export type HlsOptions = { viewer: string; audio?: number; aac: boolean; token?: string; sub?: string };
+// takes the stream over starts with what the viewer had on. `text: false`
+// leaves the subtitle renditions out, for a player that draws its own.
+export type HlsOptions = { viewer: string; audio?: number; aac: boolean; token?: string; sub?: string; text: boolean };
 
 // Serving a library file to a browser. Paths never come from the client: a
 // title + key is resolved under the library roots on every request.
@@ -271,6 +272,7 @@ export const media = (
     if (o.audio !== undefined) p.set("audio", String(o.audio));
     if (o.aac) p.set("aac", "");
     if (o.sub) p.set("sub", o.sub);
+    if (!o.text) p.set("notext", "");
     if (o.token) p.set("access_token", o.token);
     return p.toString();
   };
@@ -289,7 +291,9 @@ export const media = (
       layoutOf(f).map((l) => {
         const q = query(o);
         // Image tracks (PGS) have no HLS form; the page decodes those itself.
-        const tracks = view(f).subtitles.filter((t) => TEXT_CODECS.has(t.codec) || t.source === "sidecar");
+        const tracks = o.text
+          ? view(f).subtitles.filter((t) => TEXT_CODECS.has(t.codec) || t.source === "sidecar")
+          : [];
         const quote = (s: string) => `"${s.replace(/"/g, "")}"`;
         const names = new Set<string>();
         const renditions = tracks.map((t) => {

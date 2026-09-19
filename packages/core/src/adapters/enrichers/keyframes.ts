@@ -1,10 +1,20 @@
 import { mkdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import * as v from "valibot";
 import { keyframesPath, readKeyframes } from "../../plan/keyframes";
 import { attemptAsync, okAsync, type RA } from "../../result";
 import type { Check, Enricher, Keyframes, Outcome, Probe, Target } from "../../types";
+import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "keyframes";
+
+const schema = v.optional(
+  doc(
+    v.strictObject({ enabled: v.optional(v.boolean(), true) }),
+    "Keyframe index the web player needs to stream anything the browser cannot play as is; one ffprobe read of each file into <title>/.skoop/.",
+  ),
+  {},
+);
 
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
@@ -43,4 +53,9 @@ export const keyframesEnricher = (probe: Probe & { available: boolean }): Enrich
           : { name: SCOPE, ok: false, detail: "ffprobe not found" },
       ),
   };
+};
+
+export const keyframes: EnricherModule<"keyframes", typeof schema> = {
+  schemas: { keyframes: schema },
+  build: ({ keyframes: cfg }, d) => (cfg.enabled ? keyframesEnricher(d.probe) : undefined),
 };

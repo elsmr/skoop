@@ -1,10 +1,16 @@
-import type { Config } from "../../config";
+import * as v from "valibot";
 import type { SubtitleProvider } from "../../types";
 import { opensubtitles } from "./opensubtitles";
 import { subdl } from "./subdl";
 
-export const subtitleProviders = (c: Config): SubtitleProvider[] => {
-  const s = c.enrich.subtitles;
+export const ProvidersSchema = v.object({
+  providers: v.optional(v.array(v.string()), ["subdl", "opensubtitles"]),
+  opensubtitles: v.optional(v.strictObject({ api_key: v.string(), user: v.string(), pass: v.string() })),
+  subdl: v.optional(v.strictObject({ api_key: v.string() })),
+});
+export type ProvidersConfig = v.InferOutput<typeof ProvidersSchema>;
+
+export const subtitleProviders = (s: ProvidersConfig): SubtitleProvider[] => {
   const all = new Map<string, SubtitleProvider | undefined>([
     ["subdl", s.subdl ? subdl(s.subdl) : undefined],
     ["opensubtitles", s.opensubtitles ? opensubtitles(s.opensubtitles) : undefined],

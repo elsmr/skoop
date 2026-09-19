@@ -6,7 +6,7 @@ import { getJson, qs, request, statusOf } from "../http";
 
 const SCOPE = "opensubtitles";
 const API = "api.opensubtitles.com";
-const TOKEN_TTL = Temporal.Duration.from({ hours: 12 });
+const TOKEN_TTL = { hours: 12 };
 
 // OpenSubtitles splits a few languages by region where we do not.
 const TO_OS = new Map([

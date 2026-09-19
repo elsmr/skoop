@@ -39,7 +39,7 @@ test("fit keeps original audio the TV decodes and refuses video it does not", as
   if (!t) return;
   const tv = (codecs: string[]) => ({ codecs, hdr: false });
   const kept = await fit(t, file, "TV", tv(["hevc", "eac3"]));
-  expect(kept.map(pathOf)).toBeOk("/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&access_token=tok");
+  expect(kept.map(pathOf)).toBeOk("/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&access_token=tok&notext=");
   const remuxed = await fit(t, file, "TV", tv(["hevc", "aac"]));
   expect(remuxed.map((x) => x.query.has("aac"))).toBeOk(true);
   expect(await fit(t, file, "TV", tv(["h264"]))).toBeErr();

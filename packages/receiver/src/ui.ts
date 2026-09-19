@@ -163,6 +163,21 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     render();
   });
 
+  // Chromecast with Google TV draws its own title, progress and controls
+  // over the page when the remote is touched; ours would double them. The
+  // typings predate the method, so it is reached for by name.
+  const controls: unknown = cast.framework.ui.Controls.getInstance();
+  if (
+    typeof controls === "object" &&
+    controls !== null &&
+    "hasMediaControlsOverlay" in controls &&
+    typeof controls.hasMediaControlsOverlay === "function"
+  ) {
+    Promise.resolve(controls.hasMediaControlsOverlay())
+      .then((has: unknown) => on(body, "data-system-chrome", has === true))
+      .catch(() => {});
+  }
+
   render();
   meta();
   time();

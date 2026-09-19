@@ -22,8 +22,23 @@ import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../..
 import type { Check, Enricher, Outcome, Skip, Target } from "../../types";
 import { parseRelease, VIDEO_EXT } from "../../vocabulary/parse";
 import { getJson } from "../http";
+import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "skips";
+
+const schema = v.optional(
+  doc(
+    v.strictObject({
+      enabled: v.optional(v.boolean(), true),
+      crowd: v.optional(
+        doc(v.boolean(), "Ask skipdb.tv and theintrodb.org for times this file has no evidence of its own."),
+        true,
+      ),
+    }),
+    "Where the intro and credits are, for the web player to skip and to count an episode watched: named chapters, audio an episode shares with its neighbours (a few minutes of each decoded once), crowd-sourced times checked against the picture.",
+  ),
+  {},
+);
 
 export type SkipsConfig = { enabled: boolean; crowd: boolean };
 
@@ -354,4 +369,9 @@ export const skipsEnricher = (
           : { name: SCOPE, ok: false, detail: "ffmpeg or ffprobe not found" },
       ),
   };
+};
+
+export const skips: EnricherModule<"skips", typeof schema> = {
+  schemas: { skips: schema },
+  build: ({ skips: cfg }, d) => (cfg.enabled ? skipsEnricher(cfg, d.ffmpeg, d.ffprobe) : undefined),
 };

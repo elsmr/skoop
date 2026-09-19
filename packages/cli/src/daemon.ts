@@ -139,7 +139,7 @@ const start = (
     clients: names(adapters.downloaders),
     players: names(adapters.players),
     enrichers: names(adapters.enrichers),
-    subtitle_providers: names(subtitleProviders(ctx.config)),
+    subtitle_providers: names(subtitleProviders(ctx.config.enrich.subtitles)),
   });
   // Software always works; a GPU that does not open still deserves a line.
   void adapters.hwaccel.test().then((h) => (h.ok === true ? log.info : log.warn)("hwaccel", { detail: h.detail }));

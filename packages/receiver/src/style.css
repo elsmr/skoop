@@ -90,6 +90,10 @@ body[data-idle] #bottom {
   opacity: 0;
   transform: translateY(0.5rem);
 }
+body[data-system-chrome] #top,
+body[data-system-chrome] #bottom {
+  display: none;
+}
 #top .text {
   min-width: 0;
   flex: 1;

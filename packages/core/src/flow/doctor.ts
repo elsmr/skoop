@@ -91,7 +91,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
         ...tested("find", indexers),
         ...tested("download", a.downloaders),
         ...tested("library", a.players),
-        ...tested("media", subtitleProviders(config)),
+        ...tested("media", subtitleProviders(config.enrich.subtitles)),
         ...tested(
           "media",
           a.enrichers.filter((e) => e.name !== "subtitles"),
@@ -102,7 +102,9 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
   const local = tested("media", [a.hwaccel]);
   // ffprobe only matters once subtitles are wanted; without it, embedded
   // tracks go unseen and the same language may be fetched again.
-  const probe: Check[] = subtitleProviders(config).length ? [{ ...ffprobeCheck(), group: "media" }] : [];
+  const probe: Check[] = subtitleProviders(config.enrich.subtitles).length
+    ? [{ ...ffprobeCheck(), group: "media" }]
+    : [];
   const noIndexers: Check[] = indexers.length
     ? []
     : [

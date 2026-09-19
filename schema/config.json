@@ -942,15 +942,6 @@
                 "opensubtitles"
               ]
             },
-            "sdh": {
-              "enum": [
-                "never",
-                "fallback",
-                "prefer"
-              ],
-              "type": "string",
-              "default": "never"
-            },
             "opensubtitles": {
               "type": "object",
               "properties": {
@@ -982,6 +973,15 @@
                 "api_key"
               ],
               "additionalProperties": false
+            },
+            "sdh": {
+              "enum": [
+                "never",
+                "fallback",
+                "prefer"
+              ],
+              "type": "string",
+              "default": "never"
             }
           },
           "required": [],

@@ -1,12 +1,28 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import * as v from "valibot";
 import { type Hwaccel, keyframeOnly } from "../../plan/hwaccel";
 import { ffmpegArgs, readTrickplay, type TrickplayConfig, TrickplayInfo, trickplayPaths } from "../../plan/trickplay";
 import { attemptAsync, err, fail, type Failure, okAsync, type RA } from "../../result";
 import type { Check, Enricher, Probe, Target } from "../../types";
 import type { Accel } from "../hwaccel";
+import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "trickplay";
+
+const schema = v.optional(
+  doc(
+    v.strictObject({
+      enabled: v.optional(v.boolean(), false),
+      interval: v.optional(doc(v.number(), "Seconds between thumbnails."), 15),
+      width: v.optional(doc(v.number(), "Thumbnail width in pixels."), 240),
+      tile: v.optional(doc(v.number(), "Thumbnails per sheet row and column."), 10),
+      quality: v.optional(doc(v.number(), "ffmpeg JPEG qscale, 2 (best) to 31."), 6),
+    }),
+    "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/. Decoded on the GPU when [hwaccel] finds one.",
+  ),
+  {},
+);
 
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
@@ -116,4 +132,10 @@ export const trickplayEnricher = (
             .then((how): Check => ({ name: SCOPE, ok: true, detail: `${cfg.width}px every ${cfg.interval}s, ${how}` }))
         : Promise.resolve<Check>({ name: SCOPE, ok: false, detail: "ffmpeg not found" }),
   };
+};
+
+export const trickplay: EnricherModule<"trickplay", typeof schema> = {
+  schemas: { trickplay: schema },
+  build: ({ trickplay: cfg }, d) =>
+    cfg.enabled ? trickplayEnricher(cfg, d.ffmpeg, d.accel, d.probe, d.log) : undefined,
 };

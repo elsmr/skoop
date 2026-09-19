@@ -1,9 +1,5 @@
 import type { Config, CustomIndexerConfig, TorznabIndexerConfig } from "../config";
-import { keyframesEnricher } from "./enrichers/keyframes";
-import { skipsEnricher } from "./enrichers/skips";
-import { timingEnricher } from "./enrichers/timing";
-import { subtitlesEnricher } from "./enrichers/subtitles";
-import { trickplayEnricher } from "./enrichers/trickplay";
+import { buildEnrichers } from "./enrichers";
 import { type Failure, present } from "../result";
 import type { Debug, Downloader, Enricher, Indexer, Metadata, Player } from "../types";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
@@ -20,8 +16,6 @@ import { tvmaze } from "./metadata/tvmaze";
 import { jellyfin } from "./players/jellyfin";
 import { plex } from "./players/plex";
 import { ffprobe } from "./probe";
-import { subtitleProviders } from "./subtitles";
-
 export type { Engine } from "./downloaders/builtin";
 export { type Accel, type Detected, hwaccel } from "./hwaccel";
 export { ffprobeCheck } from "./probe";
@@ -45,13 +39,6 @@ const metadataFor = (c: Config): Metadata[] => {
     ["mdblist", c.metadata.mdblist ? mdblist(c.metadata.mdblist) : undefined],
   ]);
   return present(c.metadata.order.map((n) => all.get(n)));
-};
-
-// No languages, or no keyed provider, means no enricher: nothing gets queued.
-const subtitles = (c: Config, log: (f: Failure) => void, debug?: Debug): Enricher | undefined => {
-  const providers = subtitleProviders(c);
-  const s = c.enrich.subtitles;
-  return s.languages.length && providers.length ? subtitlesEnricher(s, providers, ffprobe(), log, debug) : undefined;
 };
 
 export type IndexerSpec = ({ kind: "custom" } & CustomIndexerConfig) | ({ kind: "torznab" } & TorznabIndexerConfig);
@@ -89,11 +76,12 @@ export const buildAdapters = (
       (engine ? builtinLocal(engine, c.clients.builtin) : builtinRemote(c.daemon.listen, c.clients.builtin)),
   ]),
   players: present([c.players.jellyfin && jellyfin(c.players.jellyfin), c.players.plex && plex(c.players.plex)]),
-  enrichers: present([
-    subtitles(c, log, debug),
-    c.enrich.trickplay.enabled ? trickplayEnricher(c.enrich.trickplay, ffmpeg, accel, ffprobe(), log) : undefined,
-    c.enrich.keyframes.enabled ? keyframesEnricher(ffprobe()) : undefined,
-    c.enrich.skips.enabled ? skipsEnricher(c.enrich.skips, ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
-    c.enrich.subtitle_timing.enabled ? timingEnricher(ffmpeg, Bun.which("ffprobe") ?? undefined) : undefined,
-  ]),
+  enrichers: buildEnrichers(c.enrich, {
+    ffmpeg,
+    ffprobe: Bun.which("ffprobe") ?? undefined,
+    probe: ffprobe(),
+    accel,
+    log,
+    debug,
+  }),
 });

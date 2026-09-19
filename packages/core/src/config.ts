@@ -2,12 +2,9 @@ import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
 import { attempt, attemptAsync, err, fail, ok, parse, type R, type RA } from "./result";
+import { doc, enrichSchemas } from "./adapters/enrichers";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
 import { Kind } from "./types";
-
-// Descriptions double as editor hover text: schema/config.json is generated
-// from this file (bun run schema) and referenced by `#:schema` in config.toml.
-const doc = <T extends v.GenericSchema>(schema: T, text: string) => v.pipe(schema, v.description(text));
 
 // Users write plain numbers in the unit the key names; code gets a Duration.
 const duration = (unit: "minutes" | "hours" | "days") =>
@@ -245,57 +242,7 @@ export const ConfigSchema = v.strictObject({
   enrich: v.optional(
     v.strictObject({
       deadline_days: v.optional(duration("days"), 30),
-      subtitles: v.optional(
-        v.strictObject({
-          // Fetched only once a provider key is configured; empty disables.
-          languages: v.optional(v.array(v.string()), ["en"]),
-          providers: v.optional(v.array(v.string()), ["subdl", "opensubtitles"]),
-          sdh: v.optional(v.picklist(["never", "fallback", "prefer"]), "never"),
-          opensubtitles: v.optional(v.strictObject({ api_key: v.string(), user: v.string(), pass: v.string() })),
-          subdl: v.optional(v.strictObject({ api_key: v.string() })),
-        }),
-        {},
-      ),
-      trickplay: v.optional(
-        doc(
-          v.strictObject({
-            enabled: v.optional(v.boolean(), false),
-            interval: v.optional(doc(v.number(), "Seconds between thumbnails."), 15),
-            width: v.optional(doc(v.number(), "Thumbnail width in pixels."), 240),
-            tile: v.optional(doc(v.number(), "Thumbnails per sheet row and column."), 10),
-            quality: v.optional(doc(v.number(), "ffmpeg JPEG qscale, 2 (best) to 31."), 6),
-          }),
-          "Seek-preview sheets for the web player, one keyframe-only ffmpeg pass per file into <title>/.skoop/. Decoded on the GPU when [hwaccel] finds one.",
-        ),
-        {},
-      ),
-      keyframes: v.optional(
-        doc(
-          v.strictObject({ enabled: v.optional(v.boolean(), true) }),
-          "Keyframe index the web player needs to stream anything the browser cannot play as is; one ffprobe read of each file into <title>/.skoop/.",
-        ),
-        {},
-      ),
-      skips: v.optional(
-        doc(
-          v.strictObject({
-            enabled: v.optional(v.boolean(), true),
-            crowd: v.optional(
-              doc(v.boolean(), "Ask skipdb.tv and theintrodb.org for times this file has no evidence of its own."),
-              true,
-            ),
-          }),
-          "Where the intro and credits are, for the web player to skip and to count an episode watched: named chapters, audio an episode shares with its neighbours (a few minutes of each decoded once), crowd-sourced times checked against the picture.",
-        ),
-        {},
-      ),
-      subtitle_timing: v.optional(
-        doc(
-          v.strictObject({ enabled: v.optional(v.boolean(), true) }),
-          "Timing offset of each sidecar subtitle against the audio, for the web player to apply by default: the first audio track decoded once per file, then one alignment per subtitle.",
-        ),
-        {},
-      ),
+      ...enrichSchemas,
     }),
     {},
   ),

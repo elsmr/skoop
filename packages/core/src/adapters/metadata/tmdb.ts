@@ -31,6 +31,7 @@ const Detail = v.object({
   status: v.optional(v.string()),
   genres: v.optional(v.array(v.object({ name: v.string() }))),
   original_language: v.optional(v.string()),
+  credits: v.optional(v.object({ cast: v.array(v.object({ name: v.string() })) })),
   release_dates: v.optional(
     v.object({
       results: v.array(v.object({ release_dates: v.array(v.object({ type: v.number(), release_date: v.string() })) })),
@@ -110,6 +111,7 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
     ratings: d.vote_average ? { tmdb: Math.round(d.vote_average * 10) / 10 } : undefined,
     genres: genres((d.genres ?? []).map((g) => g.name)),
     language: d.original_language,
+    cast: d.credits?.cast.slice(0, 8).map((c) => c.name),
     ids: { tmdb: d.id, tvdb: d.external_ids?.tvdb_id ?? undefined },
   };
 };
@@ -135,7 +137,7 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
 
   const detail = (kind: Kind, id: number) =>
     get(`${PATH[kind]}/${id}`, Detail, {
-      append_to_response: kind === "movie" ? "external_ids,release_dates" : "external_ids",
+      append_to_response: kind === "movie" ? "external_ids,release_dates,credits" : "external_ids,credits",
     });
 
   // Search hits lack IMDb ids; each candidate costs one detail call.

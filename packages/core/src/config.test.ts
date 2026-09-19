@@ -1,5 +1,6 @@
 import { configJsonSchema } from "../scripts/schema";
 import { expect, test } from "bun:test";
+import { buildAdapters } from "./adapters";
 import { applyEnv, parseConfig } from "./config";
 import { unwrap } from "./test";
 
@@ -34,4 +35,13 @@ test("invalid config reports dotted paths", () => {
 test("schema/config.json is generated from ConfigSchema (bun run schema)", async () => {
   const committed = await Bun.file(new URL("../../../schema/config.json", import.meta.url)).json();
   expect(committed).toEqual(configJsonSchema());
+});
+
+test("every [enrich.<name>] block builds the enricher of that name", () => {
+  const c = unwrap(
+    parseConfig({ ...minimal, enrich: { subtitles: { subdl: { api_key: "k" } }, trickplay: { enabled: true } } }),
+  );
+  const built = buildAdapters(c).enrichers.map((e) => e.name);
+  const { deadline_days: _, ...blocks } = c.enrich;
+  expect(built.toSorted()).toEqual(Object.keys(blocks).toSorted());
 });
