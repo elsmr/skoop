@@ -2,9 +2,10 @@ import { networkInterfaces } from "node:os";
 import index from "./index.html";
 
 // HMR for the UI; everything else goes to a running daemon
-// (SKOOP_HOME=.dev SKOOP_DAEMON__TRUST_PROXY=true bun run dev daemon, or the
-// service). The daemon derives the browser's origin (OAuth issuer, redirect
-// URI, cookies) from the forwarded headers, hence trust_proxy.
+// (SKOOP_HOME=.dev SKOOP_DAEMON__ORIGINS='["http://localhost:5173"]' bun run dev daemon,
+// or the service). The daemon derives the browser's origin (OAuth issuer,
+// redirect URI, cookies) from the forwarded headers, which it only reads
+// once `origins` names this server.
 const daemon = process.env.SKOOP_DAEMON ?? "http://127.0.0.1:7788";
 const proxy = (req: Request, server: Bun.Server<unknown>) => {
   const url = new URL(req.url);

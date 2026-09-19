@@ -178,6 +178,13 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 # enabled = true                       # cues, else one ffprobe pass. On by default; the player asks for it on demand and
                                        # `skoop enrich <dir> --only keyframes` does the backlog
 
+[enrich.skips]                         # where the intro and credits are: Skip intro in the player, Next episode in
+# enabled = true                       # the credits, and the episode counted as watched. Named chapters first, then
+# crowd = true                         # audio an episode shares with its neighbours (the first 5 and last 4 minutes of
+                                       # each, decoded once, a few seconds per file), then skipdb.tv / theintrodb.org
+                                       # times, believed only where this file cuts to black near them. Movies get the
+                                       # first and last only.
+
 [hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
 # mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;
                                        # off | cuda | vaapi | qsv | videotoolbox to force one. Anything that fails runs in
@@ -231,9 +238,11 @@ play), **manager** (add and remove downloads, follows, titles), **owner** (users
 bundles of scopes (`library:read`, `jobs:write`, `users:write`, …); every route names the one it
 needs, and a token never carries more than its user's role allows. The web app is a public PKCE
 client; `skoop` on the same machine is a confidential client whose secret lives in the data dir.
-OpenID Connect discovery needs HTTPS or `localhost`; behind a reverse proxy set
-`daemon.trust_proxy = true` so the daemon sees the browser's origin. `/health`, client hook
-pings and poster images stay unauthenticated.
+OpenID Connect discovery needs HTTPS or `localhost`. Behind a reverse proxy, or when the app is
+opened on more than one address, list them all: `daemon.origins = ["https://skoop.example.com",
+"http://192.168.1.7:7788"]`. The daemon then honours the proxy's `X-Forwarded-Host`/`-Proto` and
+refuses any other host, which also shuts out DNS rebinding. Each origin is its own issuer: sign
+in once per address. `/health`, client hook pings and poster images stay unauthenticated.
 
 ### Playing in the browser and on a TV
 
@@ -244,10 +253,15 @@ index (`[enrich.keyframes]`; the player builds one on first play if it is missin
 title as *indexing* on its card and in Downloads until then). Subtitles ride along as HLS
 renditions: text tracks only, styled by the TV, not by skoop.
 
+Every signed-in user has their own positions and watched marks. The player reports as it goes,
+the title page resumes and offers the next episode, and `[enrich.skips]` gives the player a
+*Skip intro* button and a *Next episode* countdown in the credits (only where the daemon is sure
+of them; a crowd-sourced guess gets the button without the clock).
+
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
 and hands the TV the same HLS or MP4 URL the page would play, so the Cast button works from any
-browser and no Google script is loaded. The TV fetches the stream from the daemon at `daemon.url`
-(or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
+browser and no Google script is loaded. The TV fetches the stream from the daemon at the first
+`daemon.origins` entry (or its LAN address); plain HTTP on the LAN is fine. In Docker `--network host` is what lets it
 hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
 On the TV skoop runs its own receiver (`packages/receiver`): subtitles drawn the way the web

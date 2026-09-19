@@ -342,3 +342,36 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   ).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
   expect((await page({ grant_type: "refresh_token" }, jar(rotated))).status).toBe(400);
 });
+
+test("origins: unknown hosts refused, forwarded headers honoured and normalised", async () => {
+  const listed = unwrap(
+    parseConfig({
+      library: { movies: join(root, "m"), shows: join(root, "s") },
+      daemon: { origins: ["https://Skoop.Example.com:443/", "http://192.168.1.7:7788"] },
+    }),
+  );
+  expect(listed.daemon.origins).toEqual(["https://skoop.example.com", "http://192.168.1.7:7788"]);
+  const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
+  const guardedX = { "/api/x": { GET: strict.guard("library:read", () => Response.json({})) } };
+  const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...guardedX } });
+  const at = `http://localhost:${srv.port}`;
+  const bearer = { authorization: `Bearer ${granted().access_token}` };
+  try {
+    expect((await fetch(`${at}/.well-known/oauth-authorization-server`)).status).toBe(400);
+    expect((await fetch(`${at}/api/x`, { headers: bearer })).status).toBe(400);
+    const lan = await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: { host: "192.168.1.7:7788" } });
+    expect((await lan.json()).issuer).toBe("http://192.168.1.7:7788");
+    const forwarded = await fetch(`${at}/.well-known/openid-configuration`, {
+      headers: { "x-forwarded-host": "skoop.example.com, 10.0.0.1", "x-forwarded-proto": "https" },
+    });
+    expect((await forwarded.json()).issuer).toBe("https://skoop.example.com");
+    const protoOnly = await fetch(`${at}/.well-known/openid-configuration`, {
+      headers: { host: "skoop.example.com", "x-forwarded-proto": "https" },
+    });
+    expect((await protoOnly.json()).issuer).toBe("https://skoop.example.com");
+    const forged = { method: "POST", headers: { "x-forwarded-host": "evil.example" } };
+    expect((await fetch(`${at}/oauth/login`, forged)).status).toBe(400);
+  } finally {
+    srv.stop(true);
+  }
+});

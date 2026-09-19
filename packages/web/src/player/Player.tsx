@@ -649,22 +649,6 @@ export const Player = ({
           </div>
         )}
 
-        {(intro || offer) && !unplayable && !preparing && (
-          <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
-            {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
-            {offer && next && (
-              <NextUp
-                key={String(ended)}
-                title={next.title}
-                seconds={ended ? 5 : credits?.confirmed ? 10 : undefined}
-                paused={paused && !ended}
-                onPlay={playNext}
-                onCancel={() => setDeclined(true)}
-              />
-            )}
-          </div>
-        )}
-
         {waiting && !unplayable && !preparing && !flash && !blocked && (
           <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />
         )}
@@ -828,6 +812,23 @@ export const Player = ({
                 </Tip>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* After the controls, so it sits above their gradient, not under it. */}
+        {(intro || offer) && !unplayable && !preparing && (
+          <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
+            {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
+            {offer && next && (
+              <NextUp
+                key={String(ended)}
+                title={next.title}
+                seconds={ended ? 5 : credits?.confirmed ? 10 : undefined}
+                paused={paused && !ended}
+                onPlay={playNext}
+                onCancel={() => setDeclined(true)}
+              />
+            )}
           </div>
         )}
       </div>

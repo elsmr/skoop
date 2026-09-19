@@ -110,17 +110,19 @@ const instant = (d: Date) => Temporal.Instant.fromEpochMilliseconds(d.getTime())
 const date = (i: Temporal.Instant) => new Date(i.epochMilliseconds);
 const asUser = (u: User): OAuthUser => ({ id: u.id, name: u.name, role: u.role });
 
-// The origin the browser sees. Behind a proxy that is the forwarded one; the
+// The origin the browser sees: the forwarded one when a proxy sent it, the
 // daemon's own Host header otherwise. Issuer, redirect URIs and cookie flags
-// all follow from it.
-const originOf = (req: Request, trustProxy: boolean): string => {
+// all follow from it. Forwarded headers are only read when `origins` is set,
+// where a forgery can at most pick one of the operator's own.
+const originOf = (req: Request, forwarded: boolean): string => {
   const url = new URL(req.url, "http://localhost");
-  if (trustProxy) {
-    const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    if (host) return `${proto ?? url.protocol.replace(":", "")}://${host}`;
-  }
-  return url.origin;
+  if (!forwarded) return url.origin;
+  // Either header may arrive alone: a TLS-terminating proxy that keeps Host
+  // typically sends only -Proto.
+  const first = (name: string) => req.headers.get(name)?.split(",")[0]?.trim();
+  const host = first("x-forwarded-host") ?? url.host;
+  const proto = first("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  return URL.canParse(`${proto}://${host}`) ? new URL(`${proto}://${host}`).origin : "";
 };
 const secureContext = (origin: string) => {
   const u = new URL(origin);
@@ -347,7 +349,15 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     sign: (payload, o) => jwt.sign(payload, { ...o, header: { typ: "at+jwt", alg: "RS256", ...o?.header } }),
   };
   const servers = new Map<string, Server>();
-  const trust = config.daemon.trust_proxy;
+  // A host that is not ours is refused before anything else looks at the
+  // request; that is what keeps DNS rebinding from serving the app under an
+  // attacker's origin.
+  const origins = config.daemon.origins;
+  const at = (req: Request): string | undefined => {
+    const origin = originOf(req, origins !== undefined);
+    return origins === undefined || origins.includes(origin) ? origin : undefined;
+  };
+  const refused = () => json(400, { error: "unknown origin; list it under daemon.origins" });
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued once per empty database; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
@@ -388,10 +398,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
 
   // One server per origin: the issuer is the origin, so tokens minted on
   // localhost do not verify on the LAN name and vice versa.
-  const server = (origin: string): Server => {
-    const cached = servers.get(origin);
+  const server = (issuer: string): Server => {
+    const cached = servers.get(issuer);
     if (cached) return cached;
-    const issuer = config.auth.issuer ?? origin;
     const oidc = secureContext(issuer);
     const options: AuthorizationServerOptions = {
       ...DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
@@ -419,7 +428,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         },
       }),
     };
-    const clientsOf = clientRepo(origin, cliPass);
+    const clientsOf = clientRepo(issuer, cliPass);
     const verifier = new AccessTokenVerifier(jwt, options);
     // A player trades its short access token for a long, media-only one to
     // put in stream URLs (<video> and HLS segment lists cannot send headers).
@@ -466,7 +475,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     const built = { as, verifier, oidc };
     // Origin comes from the Host header; a cold cache just rebuilds.
     if (servers.size >= 16) servers.clear();
-    servers.set(origin, built);
+    servers.set(issuer, built);
     return built;
   };
 
@@ -483,7 +492,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
 
   const via =
     (handler: (as: AuthorizationServer, req: Request, origin: string) => Promise<Response>) => (req: Request) => {
-      const origin = originOf(req, trust);
+      const origin = at(req);
+      if (!origin) return refused();
       return handler(server(origin).as, req, origin).catch(oauthError);
     };
 
@@ -558,8 +568,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       ),
     },
     "/.well-known/oauth-authorization-server": {
-      GET: via(async (as, _req, origin) => {
-        const issuer = config.auth.issuer ?? origin;
+      GET: via(async (as, _req, issuer) => {
         return json(200, {
           issuer,
           authorization_endpoint: `${issuer}/oauth/authorize`,
@@ -587,7 +596,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     },
     "/oauth/login": {
       POST: async (req: Request) => {
-        const origin = originOf(req, trust);
+        const origin = at(req);
+        if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin login refused" });
         const body = v.safeParse(Login, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "name and password expected" });
@@ -600,7 +610,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     },
     "/oauth/logout": {
       POST: (req: Request) => {
-        const origin = originOf(req, trust);
+        const origin = at(req);
+        if (!origin) return refused();
         const raw = cookieOf(req);
         if (raw) take(deleteSession(db, raw));
         const rt = cookieOf(req, REFRESH_COOKIE);
@@ -616,7 +627,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     // /check lets the page verify the code before asking for an account.
     "/oauth/claim/check": {
       POST: async (req: Request) => {
-        if (!sameOrigin(req, originOf(req, trust))) return json(403, { error: "cross-origin claim refused" });
+        const origin = at(req);
+        if (!origin) return refused();
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(Code, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token expected" });
         return wrongCode(body.output.token) ?? new Response(null, { status: 204 });
@@ -624,7 +637,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     },
     "/oauth/claim": {
       POST: async (req: Request) => {
-        const origin = originOf(req, trust);
+        const origin = at(req);
+        if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(Claim, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
@@ -656,16 +670,18 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
   };
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
   const verify = async (req: Request, allowQuery: boolean): Promise<AccessTokenPayload | Response> => {
+    const origin = at(req);
+    if (!origin) return refused();
     const cred = credential(req, allowQuery);
     if (!cred)
       return json(401, { error: "sign in" }, challenge("invalid_token", ', error_description="no access token"'));
     // The browser attaches the cookie for any page on this site; only the
     // app's own page may change things with it. Lax already withholds it
     // cross-site; this covers same-site origins and older browsers.
-    if (cred.cookie && !SAFE_METHODS.has(req.method) && !sameOrigin(req, originOf(req, trust)))
+    if (cred.cookie && !SAFE_METHODS.has(req.method) && !sameOrigin(req, origin))
       return json(403, { error: "cross-origin request refused" });
     try {
-      return await server(originOf(req, trust)).verifier.verify(cred.raw);
+      return await server(origin).verifier.verify(cred.raw);
     } catch (e) {
       const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
       return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
