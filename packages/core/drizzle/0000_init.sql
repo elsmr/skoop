@@ -134,4 +134,23 @@ CREATE TABLE `users` (
 	`updated_at` integer DEFAULT (unixepoch()) NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `users_name_unique` ON `users` (`name`);
+CREATE UNIQUE INDEX `users_name_unique` ON `users` (`name`);--> statement-breakpoint
+CREATE TABLE `watch` (
+	`user_id` integer NOT NULL,
+	`imdb_id` text NOT NULL,
+	`key` text NOT NULL,
+	`position` integer DEFAULT 0 NOT NULL,
+	`duration` integer,
+	`watched` integer DEFAULT false NOT NULL,
+	`updated_at` integer DEFAULT (unixepoch()) NOT NULL,
+	PRIMARY KEY(`user_id`, `imdb_id`, `key`),
+	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE TABLE `watch_hidden` (
+	`user_id` integer NOT NULL,
+	`imdb_id` text NOT NULL,
+	`hidden_at` integer DEFAULT (unixepoch()) NOT NULL,
+	PRIMARY KEY(`user_id`, `imdb_id`),
+	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
+);
