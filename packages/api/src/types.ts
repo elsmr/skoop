@@ -278,8 +278,10 @@ export type Grant = { access_token: string; expires_in: number; refresh_token?: 
 // codecs (ffmpeg names) the TV decodes, and whether it shows HDR.
 // `subtitles` is the TV's own style, kept by the daemon: a screen's look is
 // the screen's, whoever is casting to it. Keys are the web's SubtitleStyle.
+// `direct`: the TV demuxes the file itself (the Android app), so it can take
+// it as it is instead of the HLS remux.
 export type CastDevice = { id: string; name: string; model: string; caps?: CastCaps; subtitles?: CastStyle };
-export type CastCaps = { codecs: string[]; hdr: boolean };
+export type CastCaps = { codecs: string[]; hdr: boolean; direct?: boolean };
 export type CastStyle = { style: Record<string, unknown>; styleHdr: Record<string, unknown> };
 // `time` is the TV's position when it last reported (`at`); the page
 // extrapolates from there while `state` is playing.

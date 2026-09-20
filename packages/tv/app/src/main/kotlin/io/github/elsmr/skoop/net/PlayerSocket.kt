@@ -1,7 +1,10 @@
-package dev.skoop.tv.net
+package io.github.elsmr.skoop.net
 
 import android.os.Handler
 import android.os.Looper
+import io.github.elsmr.skoop.cast.Controls
+import io.github.elsmr.skoop.cast.Load
+import io.github.elsmr.skoop.cast.MediaStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,23 +27,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
-
-// What the daemon asked this TV to play: the URL it minted (token and remux
-// already decided there) and the page's subtitle pick, null for none.
-data class Load(val imdbId: String, val key: String, val url: String, val start: Double, val title: String?, val subtitle: String?)
-
-// The Cast media channel's status, in seconds; an idle reason marks the end of a session.
-data class MediaStatus(val state: String, val currentTime: Double, val duration: Double?, val contentId: String, val idleReason: String? = null)
-
-// The player screen while it is up: the daemon's commands land here.
-interface Controls {
-  fun play()
-  fun pause()
-  fun seekTo(seconds: Double)
-  fun stop()
-  fun subtitles(id: String?)
-  fun status(): MediaStatus
-}
 
 // The daemon's /ws/player: this TV as a cast target for as long as the app is
 // in the foreground. JSON frames in the Cast media channel's shape (LOAD,

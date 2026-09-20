@@ -1,4 +1,4 @@
-package dev.skoop.tv.net
+package io.github.elsmr.skoop.net
 
 import android.content.SharedPreferences
 import androidx.core.content.edit

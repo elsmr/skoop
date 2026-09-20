@@ -78,12 +78,12 @@ test("patchOf leaves the view alone for a receiver with nothing loaded", () => {
 test("fit hands a TV that demuxes for itself the file when it decodes picture and sound", async () => {
   const t = target(path);
   if (!t) return expect.unreachable();
-  const tv = (codecs: string[]) => ({ codecs, hdr: false });
-  expect((await fit(t, file, "TV", tv(["hevc", "eac3"]), true)).map(pathOf)).toBeOk(
+  const tv = (codecs: string[]) => ({ codecs, hdr: false, direct: true });
+  expect((await fit(t, file, "TV", tv(["hevc", "eac3"]))).map(pathOf)).toBeOk(
     "/media/tt0000001/movie/file?s=abc&audio=1&access_token=tok",
   );
-  expect((await fit(t, file, "TV", tv(["hevc", "aac"]), true)).map(pathOf)).toBeOk(
+  expect((await fit(t, file, "TV", tv(["hevc", "aac"]))).map(pathOf)).toBeOk(
     "/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&aac=&access_token=tok&notext=",
   );
-  expect(await fit(t, file, "TV", tv(["h264", "eac3"]), true)).toBeErr();
+  expect(await fit(t, file, "TV", tv(["h264", "eac3"]))).toBeErr();
 });

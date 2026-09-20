@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-  namespace = "dev.skoop.tv"
+  namespace = "io.github.elsmr.skoop"
   compileSdk = 37
 
   defaultConfig {
-    applicationId = "dev.skoop.tv"
+    applicationId = "io.github.elsmr.skoop"
     // Play's TV track wants 31 or lower; 26 covers every box still receiving apps.
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
@@ -50,4 +50,5 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.okhttp)
   implementation(libs.haze)
+  implementation(libs.cast.tv)
 }

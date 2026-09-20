@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

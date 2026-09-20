@@ -1,4 +1,4 @@
-package dev.skoop.tv.player
+package io.github.elsmr.skoop.player
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color

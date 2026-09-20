@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import android.view.KeyEvent
 import androidx.annotation.OptIn
@@ -89,26 +89,26 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.skoop.tv.R
-import dev.skoop.tv.net.Controls
-import dev.skoop.tv.net.Daemon
-import dev.skoop.tv.net.MediaFile
-import dev.skoop.tv.net.MediaStatus
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.PlayerSocket
-import dev.skoop.tv.net.Skip
-import dev.skoop.tv.net.SubtitleTrack
-import dev.skoop.tv.net.iso3
-import dev.skoop.tv.net.language
-import dev.skoop.tv.player.Caps
-import dev.skoop.tv.player.Cue
-import dev.skoop.tv.player.DEFAULT_SUBTITLES
-import dev.skoop.tv.player.DEFAULT_SUBTITLES_HDR
-import dev.skoop.tv.player.PGS
-import dev.skoop.tv.player.SubtitleOverlay
-import dev.skoop.tv.player.parseSup
-import dev.skoop.tv.player.parseVtt
-import dev.skoop.tv.player.probeCaps
+import io.github.elsmr.skoop.R
+import io.github.elsmr.skoop.cast.Controls
+import io.github.elsmr.skoop.cast.MediaStatus
+import io.github.elsmr.skoop.cast.Receiver
+import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.MediaFile
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.Skip
+import io.github.elsmr.skoop.net.SubtitleTrack
+import io.github.elsmr.skoop.net.iso3
+import io.github.elsmr.skoop.net.language
+import io.github.elsmr.skoop.player.Caps
+import io.github.elsmr.skoop.player.Cue
+import io.github.elsmr.skoop.player.DEFAULT_SUBTITLES
+import io.github.elsmr.skoop.player.DEFAULT_SUBTITLES_HDR
+import io.github.elsmr.skoop.player.PGS
+import io.github.elsmr.skoop.player.SubtitleOverlay
+import io.github.elsmr.skoop.player.parseSup
+import io.github.elsmr.skoop.player.parseVtt
+import io.github.elsmr.skoop.player.probeCaps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -137,7 +137,7 @@ private const val WINDOW = 600
 // choices; either way the daemon hears what plays, so a phone can take over.
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
+fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
   val context = LocalContext.current
   val view = LocalView.current
   val scope = rememberCoroutineScope()
@@ -197,7 +197,7 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
     val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
     player.seekTo((clamped * 1000).toLong())
     position = clamped
-    socket.report(status())
+    receiver.report(status())
   }
   val toggle = { if (player.isPlaying) player.pause() else player.play(); wake() }
   val controls = remember {
@@ -214,8 +214,8 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
     }
   }
   DisposableEffect(Unit) {
-    socket.attach(controls)
-    onDispose { socket.detach(controls) }
+    receiver.attach(controls)
+    onDispose { receiver.detach(controls) }
   }
 
   val notInLibrary = stringResource(R.string.file_not_in_library)
@@ -286,13 +286,13 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
       override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING
         if (state == Player.STATE_ENDED) {
-          socket.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
+          receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
           scope.launch { daemon.markWatched(imdbId, key) }
           val n = nextKey
           if (n != null && onNext != null && !nextCancelled) onNext(n) else onExit()
-        } else socket.report(status())
+        } else receiver.report(status())
       }
-      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; socket.report(status()) }
+      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; receiver.report(status()) }
       override fun onPlayerError(e: PlaybackException) {
         // The box disowned a codec it claimed: the remux gets one more try before giving up.
         val decoder = e.errorCode in setOf(
@@ -305,8 +305,8 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
         if (source == Source.Direct && decoder) { position = player.currentPosition / 1000.0; source = Source.Hls(audioIdx, aac = true) }
         else {
           error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
-          socket.error(e.errorCodeName, e.message ?: "")
-          socket.report(status().copy(state = "IDLE", idleReason = "ERROR"))
+          receiver.error(e.errorCodeName, e.message ?: "")
+          receiver.report(status().copy(state = "IDLE", idleReason = "ERROR"))
         }
       }
     }
@@ -515,7 +515,7 @@ private suspend fun report(daemon: Daemon, imdbId: String, key: String, file: Me
 @Composable
 private fun Scrubber(
   position: Double, duration: Double, scrubbing: Boolean,
-  sheetFor: ((Double) -> Triple<String, dev.skoop.tv.net.Trickplay, Int>)?, daemon: Daemon,
+  sheetFor: ((Double) -> Triple<String, io.github.elsmr.skoop.net.Trickplay, Int>)?, daemon: Daemon,
   onStep: (Double) -> Unit, onCommit: () -> Unit, onToggle: () -> Unit, modifier: Modifier = Modifier,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -552,7 +552,7 @@ private fun Scrubber(
 
 // Preview.tsx: the cell of the trickplay sheet under the thumb, with the clock beneath.
 @Composable
-private fun Preview(cell: Triple<String, dev.skoop.tv.net.Trickplay, Int>, daemon: Daemon, modifier: Modifier = Modifier) {
+private fun Preview(cell: Triple<String, io.github.elsmr.skoop.net.Trickplay, Int>, daemon: Daemon, modifier: Modifier = Modifier) {
   val (url, tp, idx) = cell
   var sheet by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
   LaunchedEffect(url) {

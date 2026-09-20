@@ -1,5 +1,6 @@
-package dev.skoop.tv
+package io.github.elsmr.skoop
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,15 +23,16 @@ import androidx.compose.ui.Modifier
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
-import dev.skoop.tv.net.LibraryRow
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.WatchState
-import dev.skoop.tv.ui.ConnectScreen
-import dev.skoop.tv.ui.HomeScreen
-import dev.skoop.tv.ui.LocalDaemon
-import dev.skoop.tv.ui.PlayerScreen
-import dev.skoop.tv.ui.SkoopTheme
-import dev.skoop.tv.ui.TitleScreen
+import com.google.android.gms.cast.tv.CastReceiverContext
+import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.ui.ConnectScreen
+import io.github.elsmr.skoop.ui.HomeScreen
+import io.github.elsmr.skoop.ui.LocalDaemon
+import io.github.elsmr.skoop.ui.PlayerScreen
+import io.github.elsmr.skoop.ui.SkoopTheme
+import io.github.elsmr.skoop.ui.TitleScreen
 
 sealed interface Screen {
   data object Connect : Screen
@@ -44,7 +46,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     val daemon = (application as Skoop).daemon
-    val socket = (application as Skoop).socket
+    val receiver = (application as Skoop).receiver
     setContent {
       SkoopTheme {
         CompositionLocalProvider(LocalDaemon provides daemon) {
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
           // A cast from the phone: the player opens on top, or takes over the one already playing.
           LaunchedEffect(Unit) {
-            socket.onLoad = { l ->
+            receiver.onLoad = { l ->
               val screen = Screen.Player(l.imdbId, l.key, l.start, l.url, l.subtitle, l.title)
               if (stack.last() is Screen.Player) stack[stack.lastIndex] = screen else stack.add(screen)
             }
@@ -75,12 +77,12 @@ class MainActivity : ComponentActivity() {
               label = "screen",
             ) { screen ->
               when (screen) {
-                Screen.Connect -> ConnectScreen(daemon, onSignedIn = { stack.clear(); stack.add(Screen.Home); socket.open() })
+                Screen.Connect -> ConnectScreen(daemon, onSignedIn = { stack.clear(); stack.add(Screen.Home) })
                 Screen.Home -> HomeScreen(
                   daemon,
                   onOpen = { id -> stack.add(Screen.Title(id)) },
                   onLoaded = { r, w -> rows = r; watch = w },
-                  onSignedOut = { socket.close(); daemon.forget(); stack.clear(); stack.add(Screen.Connect) },
+                  onSignedOut = { daemon.forget(); stack.clear(); stack.add(Screen.Connect) },
                 )
                 is Screen.Title -> TitleScreen(
                   daemon,
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 )
                 is Screen.Player -> PlayerScreen(
                   daemon,
-                  socket,
+                  receiver,
                   imdbId = screen.imdbId,
                   key = screen.key,
                   startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
@@ -108,17 +110,23 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+    CastReceiverContext.getInstance().mediaManager.onNewIntent(intent)
   }
 
-  // The TV is in the phone's Cast list while the app is on screen.
+  // A sender that loads while launching hands the LOAD over in the intent.
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    CastReceiverContext.getInstance().mediaManager.onNewIntent(intent)
+  }
+
+  // The Cast session lives while the app is on screen; the stack tears it down when the screensaver takes over.
   override fun onStart() {
     super.onStart()
-    val app = application as Skoop
-    if (app.daemon.signedIn) app.socket.open()
+    CastReceiverContext.getInstance().start()
   }
 
   override fun onStop() {
-    (application as Skoop).socket.close()
+    CastReceiverContext.getInstance().stop()
     super.onStop()
   }
 }

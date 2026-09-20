@@ -1,11 +1,11 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import dev.skoop.tv.net.Daemon
+import io.github.elsmr.skoop.net.Daemon
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -17,7 +17,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Shapes
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
-import dev.skoop.tv.R
+import io.github.elsmr.skoop.R
 
 // The web app's dark palette (packages/web/src/index.css, oklch → sRGB).
 // Crimson is the one brand colour; green/blue/amber are states.

@@ -1,4 +1,4 @@
-package dev.skoop.tv.player
+package io.github.elsmr.skoop.player
 
 import android.content.Context
 import android.media.AudioAttributes
