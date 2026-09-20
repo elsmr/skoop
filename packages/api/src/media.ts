@@ -9,6 +9,7 @@ import {
   filesOf,
   type Keyframes,
   type MediaFile as CoreFile,
+  isSdh,
   type MediaInfo,
   type Stream,
   type MediaItem,
@@ -158,7 +159,7 @@ export const media = (
         lang: s.lang,
         title: s.title,
         forced: s.forced,
-        sdh: /sdh|hearing/i.test(s.title ?? ""),
+        sdh: isSdh(s),
         timing: timingOf(f, `e${s.index}`),
       }));
     return {

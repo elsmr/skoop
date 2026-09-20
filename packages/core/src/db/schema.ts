@@ -3,7 +3,16 @@ import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex 
 import * as v from "valibot";
 import { ROLES } from "../auth";
 import { CustomIndexerSchema, TorznabIndexerSchema } from "../config";
-import { ENRICHMENT_STATES, FOLLOW_STATES, type ImdbId, JOB_STATES, MediaItem, Release, RUN_KINDS } from "../types";
+import {
+  ENRICHMENT_STATES,
+  FOLLOW_STATES,
+  type ImdbId,
+  JOB_STATES,
+  MediaItem,
+  Release,
+  RUN_KINDS,
+  UserPrefs,
+} from "../types";
 
 // Every entity the tool persists, once. `drizzle-kit generate` derives the
 // migrations under ../drizzle from this file; `$inferSelect` derives the types
@@ -177,6 +186,9 @@ export const users = sqliteTable("users", {
   name: text().notNull().unique(),
   role: text({ enum: ROLES }).notNull(),
   passwordHash: text("password_hash"),
+  prefs: json(UserPrefs)()
+    .notNull()
+    .default(sql`'{}'`),
   ...stamps,
 });
 

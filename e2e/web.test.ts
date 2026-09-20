@@ -71,19 +71,29 @@ test("library wall shows the imported title", async () => {
   await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, movie, in library/ }));
 });
 
-test("search → title → Download adds a job; the card shows it downloading", async () => {
+test("⌘K hands off to Add; a picked result lists candidates by profile and Download adds a job", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);
   await visible(page.getByRole("button", { name: "Search" }));
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder(/Search your library/).fill("northern");
-  await page.getByRole("option", { name: /Northern Lights \(2010\)/ }).click();
-  await page.waitForURL(new RegExp(`/title/${TWINS[0]?.imdb_id}$`));
+  await page.getByRole("option", { name: /^Add “northern”/ }).click();
+  await page.waitForURL(/\/add\?q=northern$/);
+
+  await page.getByRole("button", { name: /Northern Lights \(2010\)/ }).click();
+  // The list follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
+  await visible(page.getByText("1 of 1 fit 1080p"));
+  await page.getByRole("button", { name: /^Quality/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Compact/ }).click();
+  await visible(page.getByText("1 outside this profile"));
+  await page.getByRole("button", { name: /^Quality/ }).click();
+  await page.getByRole("menuitemradio", { name: /^1080p/ }).click();
+  await visible(page.getByText("1 of 1 fit 1080p"));
 
   const added = page.waitForResponse((r) => r.url().endsWith("/api/jobs") && r.request().method() === "POST");
-  await page.getByRole("button", { name: /^Download · / }).click();
+  await page.getByRole("button", { name: "Download", exact: true }).click();
   expect((await added).ok()).toBe(true);
-  await visible(page.getByRole("button", { name: /^Downloading/ }));
+  await visible(page.getByText("In your library"));
 
   await page.goto(d.url);
   await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
@@ -93,7 +103,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
   await visible(page.getByLabel("fake is set in config.toml"));
-  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByLabel("Name").fill("second");
   await page.getByLabel("Kind").selectOption("torznab");
   await page.getByLabel("URL", { exact: true }).fill("http://torznab.fake/torznab");
@@ -119,7 +129,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await visible(page.getByText("fake", { exact: true }));
 
   await page.getByRole("link", { name: "Users" }).click();
-  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByLabel("Name").fill("kid");
   await page.getByRole("textbox", { name: "Password" }).fill("long enough");
   await page.getByRole("button", { name: "Add", exact: true }).last().click();

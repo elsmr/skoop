@@ -110,15 +110,16 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
 );
 
 const KIND: Record<RunView["kind"], string> = {
-  import: "Import",
-  manual: "Enrich",
+  import: "After download",
+  manual: "Requested",
   reindex: "Preparing for playback",
 };
 const ENRICHER: Record<string, string> = {
-  keyframes: "indexing",
-  trickplay: "seek previews",
-  subtitles: "subtitles",
-  skips: "skips",
+  keyframes: "Indexing",
+  trickplay: "Preview thumbnails",
+  subtitles: "Subtitles",
+  subtitle_timing: "Subtitle timing",
+  skips: "Skip intro & credits",
 };
 const enricherName = (e: string) => ENRICHER[e] ?? e;
 
@@ -128,13 +129,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
   const [showFailed, setShowFailed] = useState(false);
   const active = r.pending > 0;
   const settled = r.done + r.failed;
-  const tail = [
-    r.waiting ? `${r.waiting} retrying later` : "",
-    r.failed ? `${r.failed} failed` : "",
-    !active ? ago(r.updatedAt) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const tail = [r.failed ? `${r.failed} failed` : "", !active ? ago(r.updatedAt) : ""].filter(Boolean).join(" · ");
   return (
     <m.li
       layout

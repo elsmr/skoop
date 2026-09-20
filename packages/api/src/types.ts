@@ -42,6 +42,7 @@ export type {
   Skipped,
   Stream,
   Torrent,
+  UserPrefs,
   VideoResolution as Resolution,
 } from "@skoop/core";
 
@@ -69,17 +70,24 @@ export type Indexing = {
   ratio?: number;
   error?: string;
 };
-// `languages`: subtitle languages the daemon fetches (config), ISO 639-1.
-// `enrichers`: the ones configured, by name. `runs`: every enrichment
-// request still in progress, and those that finished in the last week.
+// A non-essential enrichment still queued for a file. Without a row the
+// enricher was never asked; the title page tells the two apart.
+export type Pending = { imdbId: string; name: string; enricher: string };
+// `languages`: subtitle languages the daemon fetches (config), ISO 639-1;
+// `sdh`: whether it fetches hearing-impaired ones by default (a user's own
+// choice in /api/me/prefs adds to that). `enrichers`: the ones configured,
+// by name. `runs`: every enrichment request still in progress, and those
+// that finished in the last week.
 export type Snapshot = {
   daemon: Health;
   jobs: JobRow[];
   follows: Follow[];
   players: string[];
   languages: string[];
+  sdh: boolean;
   enrichers: string[];
   indexing: Indexing[];
+  pending: Pending[];
   runs: RunView[];
 };
 

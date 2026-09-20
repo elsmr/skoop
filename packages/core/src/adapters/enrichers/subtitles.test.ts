@@ -33,7 +33,7 @@ const provider = (hits: SubtitleHit[], body = "1\n00:00:01,000 --> 00:00:02,000\
 
 const noProbe: Probe = {
   streams: () => okAsync(undefined),
-  subtitleLanguages: () => okAsync(undefined),
+  subtitleTracks: () => okAsync(undefined),
   keyframes: () => okAsync(undefined),
 };
 
@@ -46,12 +46,12 @@ test("enricher: skips when subtitled, writes missing language, retries the rest"
     path,
     ...target,
   };
-  const en = subtitlesEnricher({ languages: ["en", "nl"], sdh: "fallback" }, [provider([hit({})])], noProbe);
+  const en = subtitlesEnricher({ languages: ["en", "nl"], sdh: false }, [provider([hit({})])], noProbe);
   expect(await en.apply(t)).toBeOk({ status: "retry", note: "en:p nl:none" });
   expect(await Bun.file(join(dir, "Harbor Lights (2017).en.srt")).text()).toContain("hi\n");
 
   const withNl = subtitlesEnricher(
-    { languages: ["en", "nl"], sdh: "fallback" },
+    { languages: ["en", "nl"], sdh: false },
     [provider([hit({ language: "nl", hashMatch: true })])],
     noProbe,
   );
@@ -64,9 +64,42 @@ test("enricher: embedded tracks count as present", async () => {
   const path = join(dir, "v.mkv");
   await writeFile(path, "");
   const t: Target = { item: { imdbId: "tt0000001", kind: "movie", title: "V", ids: {} }, path, ...target };
-  const en = subtitlesEnricher({ languages: ["en"], sdh: "fallback" }, [provider([hit({})])], {
+  const en = subtitlesEnricher({ languages: ["en"], sdh: false }, [provider([hit({})])], {
     ...noProbe,
-    subtitleLanguages: () => okAsync(["eng"]),
+    subtitleTracks: () => okAsync([{ lang: "eng", sdh: false }]),
   });
   expect(await en.apply(t)).toBeOk({ status: "skipped", note: "already subtitled" });
+});
+
+test("enricher: an sdh track does not stand in for plain, nor plain for sdh", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ds-sub-"));
+  const path = join(dir, "v.mkv");
+  await writeFile(path, "");
+  const t: Target = { item: { imdbId: "tt0000001", kind: "movie", title: "V", ids: {} }, path, ...target };
+  const hits = [hit({ id: "plain" }), hit({ id: "sdh", hearingImpaired: true })];
+  const embeddedSdh: Probe = { ...noProbe, subtitleTracks: () => okAsync([{ lang: "eng", sdh: true }]) };
+
+  const plainWanted = subtitlesEnricher({ languages: ["en"], sdh: false }, [provider(hits)], embeddedSdh);
+  expect(await plainWanted.apply(t)).toBeOk({ status: "done", note: "en:p" });
+  expect(await Bun.file(join(dir, "v.en.srt")).exists()).toBe(true);
+
+  const sdhWanted = subtitlesEnricher({ languages: ["en"], sdh: true }, [provider(hits)], noProbe);
+  expect(await sdhWanted.apply(t)).toBeOk({ status: "done", note: "en-sdh:p" });
+  expect(await Bun.file(join(dir, "v.en.sdh.srt")).exists()).toBe(true);
+  expect(await sdhWanted.apply(t)).toBeOk({ status: "skipped", note: "already subtitled" });
+});
+
+test("enricher: a user's sdh choice adds to the server default", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ds-sub-"));
+  const path = join(dir, "v.mkv");
+  await writeFile(path, "");
+  const t: Target = { item: { imdbId: "tt0000001", kind: "movie", title: "V", ids: {} }, path, ...target, sdh: [true] };
+  const en = subtitlesEnricher(
+    { languages: ["en"], sdh: false },
+    [provider([hit({ id: "plain" }), hit({ id: "sdh", hearingImpaired: true })])],
+    noProbe,
+  );
+  expect(await en.apply(t)).toBeOk({ status: "done", note: "en:p en-sdh:p" });
+  expect(await Bun.file(join(dir, "v.en.srt")).exists()).toBe(true);
+  expect(await Bun.file(join(dir, "v.en.sdh.srt")).exists()).toBe(true);
 });

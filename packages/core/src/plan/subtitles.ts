@@ -1,11 +1,9 @@
 import { basename, dirname, extname, join } from "node:path";
 import { attempt, attemptAsync, okAsync, type RA } from "../result";
-import type { SubtitleHit, Target } from "../types";
+import type { SubtitleHit, SubVariant, Target } from "../types";
 import { LANGUAGES, parseRelease, SUBTITLE_EXT, subtitleSuffix } from "../vocabulary/parse";
 
 const SCOPE = "subtitles";
-
-export type HiPolicy = "never" | "fallback" | "prefer";
 
 const ext = (f: string) => extname(f).slice(1).toLowerCase();
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
@@ -20,23 +18,21 @@ export const tagOf = (f: string): Tag => {
   return { lang, flag };
 };
 
-// Languages already served by sidecar files of this video. Forced tracks
+// Variants already served by sidecar files of this video. Forced tracks
 // carry only foreign dialogue and do not count; a language-less "Title.srt"
 // counts as "und".
-export const sidecarLanguages = (video: string, siblings: string[]): string[] =>
+export const sidecarSubtitles = (video: string, siblings: string[]): SubVariant[] =>
   siblings
     .filter((f) => SUBTITLE_EXT.has(ext(f)) && basename(f).startsWith(`${stem(video)}.`))
     .map(tagOf)
     .filter((t) => t.flag !== "forced")
-    .map((t) => t.lang ?? "und");
+    .map((t) => ({ lang: t.lang ?? "und", sdh: t.flag === "sdh" }));
 
 // ffprobe reports ISO 639-2 ("eng"); config and providers speak 639-1.
 export const normalizeLanguage = (code: string) => LANGUAGES.get(code.toLowerCase()) ?? code.toLowerCase();
 
-export const missingLanguages = (wanted: string[], present: Iterable<string>) => {
-  const have = new Set([...present].map(normalizeLanguage));
-  return wanted.filter((l) => !have.has(l));
-};
+export const missingSubtitles = (wanted: SubVariant[], present: SubVariant[]): SubVariant[] =>
+  wanted.filter((w) => !present.some((p) => normalizeLanguage(p.lang) === w.lang && p.sdh === w.sdh));
 
 // How well a subtitle's release tag matches ours: same group is what keeps
 // timings in sync; source and resolution are weaker hints of the same cut.
@@ -50,24 +46,21 @@ const similarity = (a: string, b: string) => {
   );
 };
 
-const score = (h: SubtitleHit, t: Pick<Target, "releaseName" | "originalName">, hi: HiPolicy) =>
-  (h.hashMatch ? 100 : 0) +
-  Math.max(similarity(h.release, t.releaseName), similarity(h.release, t.originalName)) +
-  (h.hearingImpaired ? (hi === "prefer" ? 20 : hi === "fallback" ? -20 : 0) : 0);
+const score = (h: SubtitleHit, t: Pick<Target, "releaseName" | "originalName">) =>
+  (h.hashMatch ? 100 : 0) + Math.max(similarity(h.release, t.releaseName), similarity(h.release, t.originalName));
 
 export const rankHits = (
   hits: SubtitleHit[],
   t: Pick<Target, "releaseName" | "originalName">,
-  lang: string,
-  hi: HiPolicy,
+  want: SubVariant,
 ): SubtitleHit[] =>
   hits
-    .filter((h) => h.language === lang && !h.forced && !h.machineTranslated && (hi !== "never" || !h.hearingImpaired))
-    .map((h) => ({ h, s: score(h, t, hi) }))
+    .filter((h) => h.language === want.lang && h.hearingImpaired === want.sdh && !h.forced && !h.machineTranslated)
+    .map((h) => ({ h, s: score(h, t) }))
     .toSorted((a, b) => b.s - a.s)
     .map(({ h }) => h);
 
-export const subtitlePath = (video: string, lang: string, sdh: boolean) =>
+export const subtitlePath = (video: string, { lang, sdh }: SubVariant) =>
   join(dirname(video), `${stem(video)}.${lang}${sdh ? ".sdh" : ""}.srt`);
 
 // UTF-8 when it decodes cleanly, else the Windows codepage most legacy

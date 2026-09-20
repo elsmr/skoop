@@ -33,7 +33,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     group: "This browser",
     entries: [
       { id: "general", label: "General", Icon: SlidersHorizontal, hint: "Theme, player, audio languages" },
-      { id: "subtitles", label: "Subtitles", Icon: Captions, hint: "Style and languages" },
+      { id: "subtitles", label: "Subtitles", Icon: Captions, hint: "Style, languages, hearing-impaired" },
     ],
   },
   {
@@ -57,9 +57,10 @@ type Props = {
   prefs: Prefs;
   onChange: (patch: Partial<Prefs>) => void;
   players: string[];
+  sdhDefault: boolean;
 };
 
-export const Settings = ({ tab, onClose, prefs, onChange, players }: Props) => {
+export const Settings = ({ tab, onClose, prefs, onChange, players, sdhDefault }: Props) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) onClose();
@@ -113,7 +114,7 @@ export const Settings = ({ tab, onClose, prefs, onChange, players }: Props) => {
             </h2>
             <p className="mb-6 mt-0.5 text-sm text-muted-foreground">{current?.hint}</p>
             {tab === "general" && <GeneralTab prefs={prefs} onChange={onChange} players={players} />}
-            {tab === "subtitles" && <SubtitlesTab prefs={prefs} onChange={onChange} />}
+            {tab === "subtitles" && <SubtitlesTab prefs={prefs} onChange={onChange} sdhDefault={sdhDefault} />}
             {tab === "indexers" && <IndexersTab />}
             {tab === "trackers" && <TrackersTab />}
             {tab === "system" && <SystemTab />}

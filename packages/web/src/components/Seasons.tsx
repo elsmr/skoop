@@ -61,38 +61,65 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
   );
 };
 
-export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) =>
-  c.candidates.length === 0 ? (
-    <NoCandidates c={c} />
-  ) : (
-    <ul className="divide-y rounded-lg border text-xs">
-      {c.candidates.slice(0, 15).map((s) => {
-        const key = releaseKey(s.release);
-        return (
-          <li key={key} className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-50")}>
-            <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-mono text-[11px]">{s.release.title}</div>
-              <div className="truncate text-muted-foreground">
-                {s.rejected ?? s.reasons.join(" · ")}
-                {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
-                {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
-              </div>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              disabled={busy !== undefined}
-              onClick={() => onPick(key)}
-            >
-              {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
+const Candidate = ({ s, onPick, busy }: { s: Scored; onPick: (key: string) => void; busy?: string }) => {
+  const key = releaseKey(s.release);
+  return (
+    <li className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-60")}>
+      <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-mono text-[11px]">{s.release.title}</div>
+        <div className="truncate text-muted-foreground">
+          {s.rejected ?? s.reasons.join(" · ")}
+          {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
+          {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 text-xs"
+        disabled={busy !== undefined}
+        onClick={() => onPick(key)}
+      >
+        {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
+      </Button>
+    </li>
   );
+};
+
+// What the profile accepts, then what it turned away behind a disclosure;
+// either can be picked by hand.
+export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) => {
+  const ok = c.candidates.filter((s) => !s.rejected).slice(0, 15);
+  const out = c.candidates.filter((s) => s.rejected).slice(0, 25);
+  if (c.candidates.length === 0) return <NoCandidates c={c} />;
+  return (
+    <div className="space-y-2 text-xs">
+      {ok.length > 0 ? (
+        <ul className="divide-y rounded-lg border">
+          {ok.map((s) => (
+            <Candidate key={releaseKey(s.release)} s={s} onPick={onPick} busy={busy} />
+          ))}
+        </ul>
+      ) : (
+        <NoCandidates c={c} />
+      )}
+      {out.length > 0 && (
+        <details className="group">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-muted-foreground hover:text-foreground">
+            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+            {out.length} outside this profile
+          </summary>
+          <ul className="mt-1 divide-y rounded-lg border">
+            {out.map((s) => (
+              <Candidate key={releaseKey(s.release)} s={s} onPick={onPick} busy={busy} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+};
 
 type Props = {
   imdbId: string;

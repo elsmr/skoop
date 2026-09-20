@@ -12,6 +12,7 @@ import {
   settleEnrichment,
   upsertEnrichment,
 } from "../db";
+import { listUsers } from "../db/auth";
 import { attemptAsync, describe, lift, ok, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
 import type { Enricher, ImdbId, MediaItem, MetadataService, Outcome, Target } from "../types";
 import type { Enrichment, EnrichmentRun, Job } from "../db/schema";
@@ -188,13 +189,14 @@ const attemptClaimed = (
     ).andTee((row) => hooks.onRow?.(row));
   const enricher = enrichers.find((x) => x.name === e.enricher);
   if (!enricher) return record({ status: "skipped", note: "enricher not configured" }, { state: "skipped" });
-  return lift(getItem(db, e.imdbId)).andThen((item) => {
+  return lift(Result.combine([getItem(db, e.imdbId), listUsers(db)])).andThen(([item, users]) => {
     if (!item) return record({ status: "skipped", note: `item ${e.imdbId} missing` }, { state: "failed" });
+    const sdh = users.flatMap((u) => (u.prefs.sdh === undefined ? [] : [u.prefs.sdh]));
     // A media file is untrusted input: an enricher that throws on one is a
     // retry for that row, not the end of the daemon.
     return attemptAsync(
       e.enricher,
-      (async () => enricher.apply(targetOf(e, item), (ratio) => hooks.onProgress?.(e, ratio)))(),
+      (async () => enricher.apply({ ...targetOf(e, item), sdh }, (ratio) => hooks.onProgress?.(e, ratio)))(),
     )
       .andThen((r) => r)
       .orElse((f) => okAsync<Outcome>({ status: "retry", note: describe(f) }))

@@ -343,6 +343,7 @@ export const pipeline = (
   // parent, without the tag.
   const dirLabel = (dir: string) => {
     const root = roots.find((r) => dir === r || dir.startsWith(`${r}/`)) ?? dir;
+    if (dir === root && roots.length === 1) return "whole library";
     return relative(dirname(root), dir).replace(/\s*\[imdbid-tt\d+\]/g, "");
   };
 

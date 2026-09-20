@@ -16,6 +16,7 @@ import type {
   IndexerSpec,
   IndexerView,
   Indexing,
+  Pending,
   ItemDetail,
   Job,
   JobDetail,
@@ -28,6 +29,7 @@ import type {
   Skip,
   Snapshot,
   TrackersView,
+  UserPrefs,
   UserView,
   WatchMark,
   WatchReport,
@@ -51,6 +53,7 @@ export type {
   IndexerSpec,
   IndexerView,
   Indexing,
+  Pending,
   ItemDetail,
   JobDetail,
   LibraryRow,
@@ -62,6 +65,7 @@ export type {
   Skip,
   Snapshot,
   TrackersView,
+  UserPrefs,
   UserView,
   WatchState,
   WatchView,
@@ -97,7 +101,11 @@ export const prefetchItem = (imdbId: string) => {
 export const api = {
   status: () => call<Snapshot>("/api/status"),
   library: () => call<LibraryRow[]>("/api/library"),
-  search: (q: string) => call<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, kind?: SearchHit["kind"]) => {
+    const p = new URLSearchParams({ q });
+    if (kind) p.set("kind", kind);
+    return call<SearchHit[]>(`/api/search?${p}`);
+  },
   item: (imdbId: string) => {
     if (warm?.imdbId !== imdbId) return item(imdbId);
     const { res } = warm;
@@ -111,10 +119,11 @@ export const api = {
   deleteTitle: (imdbId: string) => call<Deleted>(`/api/items/${imdbId}`, { method: "DELETE" }),
   deleteEpisode: (imdbId: string, key: string) =>
     call<{ removed: string[] }>(`/api/items/${imdbId}/episodes/${key}`, { method: "DELETE" }),
-  candidates: (imdbId: string, o: { season?: number; episode?: number }) => {
+  candidates: (imdbId: string, o: { season?: number; episode?: number; profile?: string }) => {
     const p = new URLSearchParams();
     if (o.season !== undefined) p.set("season", String(o.season));
     if (o.episode !== undefined) p.set("episode", String(o.episode));
+    if (o.profile !== undefined) p.set("profile", o.profile);
     return call<Candidates>(`/api/items/${imdbId}/candidates?${p}`);
   },
   add: (r: AddRequest) => call<AddResult>("/api/jobs", json(r)),
@@ -142,6 +151,11 @@ export const api = {
     set: (trackers: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers }, "PUT")),
   },
   health: (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`),
+  // The signed-in user's choices the daemon acts on, unlike the browser-local Prefs.
+  me: {
+    prefs: () => call<UserPrefs>("/api/me/prefs"),
+    setPrefs: (patch: Partial<UserPrefs>) => call<UserPrefs>("/api/me/prefs", json(patch, "PATCH")),
+  },
   watch: {
     get: () => call<WatchState>("/api/watch"),
     report: (imdbId: string, key: string, r: WatchReport) =>

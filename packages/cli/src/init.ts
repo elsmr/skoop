@@ -240,7 +240,7 @@ const render = (d: Draft): string =>
     "[enrich.subtitles]",
     'languages = ["en"]                # fetched after import once a provider key is set below',
     '# providers = ["subdl", "opensubtitles"]',
-    '# sdh = "never"                   # never | fallback (when nothing else) | prefer',
+    "# sdh = false                     # also fetch hearing-impaired (SDH) subtitles; users can pick their own in the web app",
     "# [enrich.subtitles.subdl]",
     '# api_key = "..."                  # free at subdl.com',
     "# [enrich.subtitles.opensubtitles]",

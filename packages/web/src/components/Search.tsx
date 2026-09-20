@@ -1,8 +1,6 @@
 import { Film, Plus, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type SearchHit } from "@/api";
 import { Poster } from "@/components/Poster";
-import { Badge } from "@/components/ui/badge";
 import {
   CommandDialog,
   CommandEmpty,
@@ -18,10 +16,9 @@ type Props = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   titles: Title[];
-  // `a`: only look for things to add.
-  addOnly?: boolean;
   onPickTitle: (t: Title) => void;
-  onPick: (hit: SearchHit) => void;
+  // Hand the query to the Add page.
+  onAdd: (q: string) => void;
 };
 
 const Kind = ({ kind }: { kind: Title["kind"] }) =>
@@ -31,58 +28,29 @@ const Kind = ({ kind }: { kind: Title["kind"] }) =>
     <Film className="size-3.5 text-muted-foreground" />
   );
 
-// ⌘K: one box for both questions — "do I have it?" (your library, instantly)
-// and "can I get it?" (metadata search, after a pause). Either answer opens
-// the title, where Get and Auto-download live.
-export const Search = ({ open, onOpenChange, titles, addOnly, onPickTitle, onPick }: Props) => {
+// ⌘K answers "do I have it?"; the last row hands anything else to Add.
+export const Search = ({ open, onOpenChange, titles, onPickTitle, onAdd }: Props) => {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<SearchHit[] | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
   const needle = q.trim().toLowerCase();
-  const local =
-    needle && !addOnly
-      ? titles
-          .filter((t) => t.title.toLowerCase().includes(needle) || String(t.year ?? "").includes(needle))
-          .slice(0, 6)
-      : [];
-  const have = new Set(titles.map((t) => t.imdbId));
+  const local = needle
+    ? titles.filter((t) => t.title.toLowerCase().includes(needle) || String(t.year ?? "").includes(needle)).slice(0, 8)
+    : [];
 
   useEffect(() => {
     if (!open) setQ("");
   }, [open]);
-
-  useEffect(() => {
-    if (needle.length < 2) {
-      setHits(undefined);
-      setBusy(false);
-      return;
-    }
-    setBusy(true);
-    const t = setTimeout(() => {
-      void api.search(q).then((r) => {
-        setBusy(false);
-        setHits(r.ok ? r.data.filter((h) => !have.has(h.imdbId)).slice(0, 10) : []);
-      });
-    }, 350);
-    return () => clearTimeout(t);
-    // `have` derives from titles; re-running on every snapshot would refetch needlessly.
-  }, [q, needle.length]);
 
   return (
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
       shouldFilter={false}
-      title={addOnly ? "Add a title" : "Search"}
-      description={addOnly ? "Movies and shows to download" : "Your library, and titles to add"}
+      title="Search"
+      description="Your library"
     >
-      <CommandInput
-        value={q}
-        onValueChange={setQ}
-        placeholder={addOnly ? "Find a movie or show to add…" : "Search your library, or something to add…"}
-      />
+      <CommandInput value={q} onValueChange={setQ} placeholder="Search your library…" />
       <CommandList>
-        {needle && local.length === 0 && hits?.length === 0 && !busy && <CommandEmpty>Nothing found.</CommandEmpty>}
+        {needle && local.length === 0 && <CommandEmpty>Not in your library.</CommandEmpty>}
         {local.length > 0 && (
           <CommandGroup heading="In your library">
             {local.map((t) => (
@@ -103,32 +71,13 @@ export const Search = ({ open, onOpenChange, titles, addOnly, onPickTitle, onPic
             ))}
           </CommandGroup>
         )}
-        {needle.length >= 2 && (
-          <>
-            {local.length > 0 && <CommandSeparator />}
-            <CommandGroup heading={busy && !hits ? "Searching…" : "Add"}>
-              {hits?.map((h) => (
-                <CommandItem key={h.imdbId} value={`add-${h.imdbId}`} onSelect={() => onPick(h)} className="gap-3 py-2">
-                  <div className="w-7 shrink-0">
-                    <Poster imdbId={h.imdbId} title={h.title} src={h.poster} className="rounded" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm">
-                      {h.title} {h.year && <span className="text-muted-foreground">({h.year})</span>}
-                    </div>
-                    <div className="truncate text-xs text-muted-foreground">{h.overview}</div>
-                  </div>
-                  <Kind kind={h.kind} />
-                  {h.inLibrary ? (
-                    <Badge variant="secondary">in library</Badge>
-                  ) : (
-                    <Plus className="size-3.5 text-muted-foreground" />
-                  )}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        )}
+        {local.length > 0 && <CommandSeparator />}
+        <CommandGroup>
+          <CommandItem value="add" onSelect={() => onAdd(q.trim())} className="gap-3 py-2">
+            <Plus className="size-3.5 text-muted-foreground" />
+            <span className="truncate text-sm">{needle ? `Add “${q.trim()}”…` : "Add a movie or show…"}</span>
+          </CommandItem>
+        </CommandGroup>
       </CommandList>
     </CommandDialog>
   );

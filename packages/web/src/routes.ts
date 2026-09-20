@@ -113,4 +113,12 @@ export const playPath = (imdbId: string, key: string, o: { at?: number; on?: str
   return `${titlePath(imdbId)}/play/${key}${s ? `?${s}` : ""}`;
 };
 export const ACTIVITY = "/activity";
+export const ADD = "/add";
+export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
+  const p = new URLSearchParams();
+  if (o.q) p.set("q", o.q);
+  if (o.kind && o.kind !== "all") p.set("kind", o.kind);
+  const s = p.toString();
+  return ADD + (s ? `?${s}` : "");
+};
 export const SETTINGS = "/settings";

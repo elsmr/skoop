@@ -5,6 +5,7 @@ import {
   Keyboard,
   LogOut,
   MoreHorizontal,
+  Plus,
   Settings2,
   Search as SearchIcon,
   WifiOff,
@@ -14,9 +15,10 @@ import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
-import { type SearchHit, useLive, useWatch } from "@/api";
+import { useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
 import { ActivitySheet } from "@/components/Activity";
+import { AddPage } from "@/components/Add";
 import { FiltersMenu } from "@/components/Filters";
 import { Logo, Wordmark } from "@/components/Logo";
 import { Search } from "@/components/Search";
@@ -60,7 +62,18 @@ import {
   useDismissed,
   view,
 } from "@/model";
-import { ACTIVITY, HOME, libraryPath, parseLibrary, playPath, SETTINGS, tabOf, titlePath } from "@/routes";
+import {
+  ACTIVITY,
+  ADD,
+  addPath,
+  HOME,
+  libraryPath,
+  parseLibrary,
+  playPath,
+  SETTINGS,
+  tabOf,
+  titlePath,
+} from "@/routes";
 import type { JobRow } from "@skoop/api";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
@@ -165,9 +178,16 @@ export const App = () => {
     return () => clearTimeout(t);
   }, [draft]);
 
-  const [searching, setSearching] = useState<false | "all" | "add">(false);
+  const [searching, setSearching] = useState(false);
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
+  const adding = path === ADD;
+  const addParams = new URLSearchParams(search);
+  const addKind: Tab = addParams.get("kind") === "movie" ? "movie" : addParams.get("kind") === "show" ? "show" : "all";
+  const openAdd = (query = "") => {
+    setSearching(false);
+    navigate(addPath({ q: query }));
+  };
   // An unknown or not-permitted tab lands on General.
   const wantedTab = settingsRoute?.tab ?? "general";
   const settingsTab: SettingsTab = isSettingsTab(wantedTab) ? wantedTab : "general";
@@ -219,7 +239,6 @@ export const App = () => {
     navigate(titlePath(imdbId), { state: seed });
   };
   const open = (t: Title) => openTitle(t.imdbId, seedOf(t));
-  const pick = (h: SearchHit) => openTitle(h.imdbId, seedOf(h));
   const openJob = (j: JobRow) =>
     openTitle(j.imdbId, {
       title: j.item?.title ?? j.imdbId,
@@ -244,8 +263,8 @@ export const App = () => {
         playRoute
           ? {}
           : {
-              search: () => setSearching((s) => (s ? false : "all")),
-              add: () => setSearching("add"),
+              search: () => setSearching((s) => !s),
+              add: () => openAdd(),
               activity: openActivity,
               help: () => setHelp((h) => !h),
               "tab.all": () => setTab("all"),
@@ -270,7 +289,7 @@ export const App = () => {
   ]
     .filter(Boolean)
     .join(", ");
-  const page = titleId !== undefined || playRoute !== null || prefsOpen;
+  const page = titleId !== undefined || playRoute !== null || prefsOpen || adding;
 
   return (
     <TooltipProvider>
@@ -321,7 +340,7 @@ export const App = () => {
                 size="sm"
                 variant="secondary"
                 className="h-8 gap-2 text-sm"
-                onClick={() => setSearching("all")}
+                onClick={() => setSearching(true)}
                 aria-keyshortcuts="Meta+K"
                 aria-label="Search"
               >
@@ -329,6 +348,18 @@ export const App = () => {
                 <span className="hidden sm:inline">Search</span>
                 <Kbd className="hidden sm:inline-flex">{hint("search")}</Kbd>
               </Button>
+              <Tip label="Add a movie or show" keys={["a"]} side="bottom">
+                <Button
+                  size="sm"
+                  className="h-8 gap-1.5 text-sm"
+                  onClick={() => openAdd()}
+                  aria-keyshortcuts="A"
+                  aria-label="Add a movie or show"
+                >
+                  <Plus aria-hidden className="size-3.5" />
+                  <span className="hidden sm:inline">Add</span>
+                </Button>
+              </Tip>
               <Tip label="Activity" keys={["d"]} side="bottom">
                 <Button
                   size="icon"
@@ -448,7 +479,7 @@ export const App = () => {
               {titles.length === 0 ? (
                 <>
                   Nothing in the library yet.{" "}
-                  <button type="button" className="underline" onClick={() => setSearching("add")}>
+                  <button type="button" className="underline" onClick={() => openAdd()}>
                     Add a title
                   </button>
                   .
@@ -530,6 +561,11 @@ export const App = () => {
             />
           </Page>
         )}
+        {adding && (
+          <Page key="add">
+            <AddPage q={addParams.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
+          </Page>
+        )}
         {prefsOpen && (
           <Page key="settings">
             <Settings
@@ -538,36 +574,42 @@ export const App = () => {
               prefs={prefs}
               onChange={setPrefs}
               players={live.snapshot?.players ?? []}
+              sdhDefault={live.snapshot?.sdh ?? false}
             />
           </Page>
         )}
       </AnimatePresence>
 
       {playRoute && (
-        <Suspense fallback={<main className="fixed inset-0 z-50 bg-black" aria-busy />}>
-          <PlayerPage
-            key={`${playRoute.imdbId}/${playRoute.key}`}
-            imdbId={playRoute.imdbId}
-            fileKey={playRoute.key}
-            languages={languages}
-            audioLanguages={prefs.audioLanguages ?? browserLanguages()}
-            prefs={prefs}
-            onPrefs={setPrefs}
-            start={new URLSearchParams(search).has("t") ? Number(new URLSearchParams(search).get("t")) : undefined}
-            indexing={live.snapshot?.indexing ?? []}
-            cast={live.cast}
-            watch={watch}
-            castTo={new URLSearchParams(search).get("on") ?? undefined}
-            onProgress={(t) =>
-              navigate(playPath(playRoute.imdbId, playRoute.key, { at: t }), {
-                replace: true,
-                state: window.history.state,
-              })
-            }
-            onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
-            onPlay={(file) => navigate(playPath(playRoute.imdbId, file.key), { replace: true, state: file })}
-          />
-        </Suspense>
+        // Fades in once and stays black across the chunk load, the file fetch,
+        // the player mounting and the next episode; the library underneath
+        // never shows through.
+        <div className="fixed inset-0 z-50 bg-black animate-in fade-in-0 duration-300">
+          <Suspense fallback={<main className="fixed inset-0 z-50 bg-black" aria-busy />}>
+            <PlayerPage
+              key={`${playRoute.imdbId}/${playRoute.key}`}
+              imdbId={playRoute.imdbId}
+              fileKey={playRoute.key}
+              languages={languages}
+              audioLanguages={prefs.audioLanguages ?? browserLanguages()}
+              prefs={prefs}
+              onPrefs={setPrefs}
+              start={new URLSearchParams(search).has("t") ? Number(new URLSearchParams(search).get("t")) : undefined}
+              indexing={live.snapshot?.indexing ?? []}
+              cast={live.cast}
+              watch={watch}
+              castTo={new URLSearchParams(search).get("on") ?? undefined}
+              onProgress={(t) =>
+                navigate(playPath(playRoute.imdbId, playRoute.key, { at: t }), {
+                  replace: true,
+                  state: window.history.state,
+                })
+              }
+              onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
+              onPlay={(file) => navigate(playPath(playRoute.imdbId, file.key), { replace: true, state: file })}
+            />
+          </Suspense>
+        </div>
       )}
 
       <ActivitySheet
@@ -576,14 +618,7 @@ export const App = () => {
         snap={live.snapshot}
         onOpen={openJob}
       />
-      <Search
-        open={searching !== false}
-        addOnly={searching === "add"}
-        onOpenChange={(o) => setSearching(o ? "all" : false)}
-        titles={titles}
-        onPickTitle={open}
-        onPick={pick}
-      />
+      <Search open={searching} onOpenChange={setSearching} titles={titles} onPickTitle={open} onAdd={openAdd} />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
       <Toaster position="bottom-left" theme={resolved} />
     </TooltipProvider>

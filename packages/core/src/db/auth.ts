@@ -35,7 +35,11 @@ export const listUsers = (db: Db): R<User[]> => attempt(SCOPE, () => db.select()
 export const createUser = (db: Db, u: { name: string; role: Role; passwordHash?: string | null }): R<User> =>
   attempt(SCOPE, () => db.insert(users).values(u).returning().get());
 
-export const updateUser = (db: Db, id: number, p: Partial<Pick<User, "name" | "role" | "passwordHash">>): R<User> =>
+export const updateUser = (
+  db: Db,
+  id: number,
+  p: Partial<Pick<User, "name" | "role" | "passwordHash" | "prefs">>,
+): R<User> =>
   attempt(SCOPE, () =>
     db
       .update(users)

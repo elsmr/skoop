@@ -1,5 +1,7 @@
 import { Monitor, Moon, Sun, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { toast } from "sonner";
+import { api } from "@/api";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { browserLanguages, cap, ISO_639_1, language } from "@/model";
@@ -13,6 +15,7 @@ import {
   type SubtitleStyle,
   type Theme,
 } from "@/prefs";
+import { Switch } from "./Settings";
 
 type Props = {
   prefs: Prefs;
@@ -272,7 +275,8 @@ const SubtitleStyleForm = ({
   );
 };
 
-// The browser-local half of Settings: nothing here reaches the daemon.
+// The viewer's half of Settings: this browser's choices, plus the few the
+// daemon acts on for the signed-in user (SdhToggle).
 export const GeneralTab = ({ prefs, onChange, players }: Props) => (
   <div className="space-y-6">
     <fieldset>
@@ -336,7 +340,37 @@ export const GeneralTab = ({ prefs, onChange, players }: Props) => (
   </div>
 );
 
-export const SubtitlesTab = ({ prefs, onChange }: Omit<Props, "players">) => (
+// Stored on the daemon: it fetches SDH subtitles for anyone who asks, plain
+// ones for everyone else, and both when users disagree.
+const SdhToggle = ({ sdhDefault }: { sdhDefault: boolean }) => {
+  const [sdh, setSdh] = useState<boolean>();
+  useEffect(() => {
+    void api.me.prefs().then((r) => (r.ok ? setSdh(r.data.sdh ?? sdhDefault) : toast.error(r.error.message)));
+  }, [sdhDefault]);
+  const set = async (v: boolean) => {
+    setSdh(v);
+    const r = await api.me.setPrefs({ sdh: v });
+    if (!r.ok) toast.error(r.error.message);
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <div className="text-sm">Hearing-impaired subtitles (SDH)</div>
+        <p className="text-xs text-muted-foreground">
+          Fetch subtitles with sound cues and speaker names instead of plain ones.
+        </p>
+      </div>
+      <Switch
+        label="Hearing-impaired subtitles"
+        checked={sdh ?? sdhDefault}
+        disabled={sdh === undefined}
+        onChange={set}
+      />
+    </div>
+  );
+};
+
+export const SubtitlesTab = ({ prefs, onChange, sdhDefault }: Omit<Props, "players"> & { sdhDefault: boolean }) => (
   <div className="space-y-6">
     <SubtitleStyleForm
       styles={{
@@ -350,5 +384,6 @@ export const SubtitlesTab = ({ prefs, onChange }: Omit<Props, "players">) => (
       value={prefs.languages ?? browserLanguages()}
       onChange={(v) => onChange({ languages: v })}
     />
+    <SdhToggle sdhDefault={sdhDefault} />
   </div>
 );

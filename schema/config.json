@@ -975,13 +975,8 @@
               "additionalProperties": false
             },
             "sdh": {
-              "enum": [
-                "never",
-                "fallback",
-                "prefer"
-              ],
-              "type": "string",
-              "default": "never"
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [],

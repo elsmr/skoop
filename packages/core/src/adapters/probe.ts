@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { cueTimes } from "../plan/matroska";
 import { attempt, attemptAsync, err, fail, okAsync, parse, type RA, traverse } from "../result";
-import type { Check, Keyframes, MediaInfo, Probe, Stream } from "../types";
+import { type Check, isSdh, type Keyframes, type MediaInfo, type Probe, type Stream } from "../types";
 
 const SCOPE = "ffprobe";
 
@@ -33,6 +33,7 @@ const Output = v.object({
           v.object({
             default: v.optional(v.number()),
             forced: v.optional(v.number()),
+            hearing_impaired: v.optional(v.number()),
             attached_pic: v.optional(v.number()),
           }),
         ),
@@ -93,6 +94,10 @@ const run = (bin: string, path: string): RA<MediaInfo> =>
                 title: s.tags?.title,
                 default: s.disposition?.default === 1,
                 forced: s.disposition?.forced === 1,
+                // Most muxers only say so in the title.
+                ...(s.codec_type === "subtitle" && {
+                  sdh: s.disposition?.hearing_impaired === 1 || /sdh|hearing/i.test(s.tags?.title ?? ""),
+                }),
               },
             ]
           : [],
@@ -274,11 +279,13 @@ export const ffprobe = (
 ): Probe & { available: boolean } => ({
   available: bin !== undefined,
   streams: (path) => (bin === undefined ? okAsync(undefined) : run(bin, path)),
-  subtitleLanguages: (path) =>
+  subtitleTracks: (path) =>
     bin === undefined
       ? okAsync(undefined)
       : run(bin, path).map((info) =>
-          info.streams.filter((s) => s.type === "subtitle" && TEXT_CODECS.has(s.codec)).map((s) => s.lang ?? "und"),
+          info.streams
+            .filter((s) => s.type === "subtitle" && TEXT_CODECS.has(s.codec))
+            .map((s) => ({ lang: s.lang ?? "und", sdh: isSdh(s) })),
         ),
   // The index needs both binaries: ffprobe for the keyframes, ffmpeg for the offset.
   keyframes: (path, duration, onProgress = () => {}) =>

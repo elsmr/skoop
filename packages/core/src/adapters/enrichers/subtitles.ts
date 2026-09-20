@@ -4,14 +4,13 @@ import * as v from "valibot";
 import {
   decodeSubtitle,
   hashFile,
-  type HiPolicy,
-  missingLanguages,
+  missingSubtitles,
   rankHits,
-  sidecarLanguages,
+  sidecarSubtitles,
   subtitlePath,
 } from "../../plan/subtitles";
 import { attemptAsync, type Failure, okAsync, type RA, settle, traverse } from "../../result";
-import type { Check, Debug, Enricher, Probe, SubtitleHit, SubtitleProvider, Target } from "../../types";
+import type { Check, Debug, Enricher, Probe, SubtitleHit, SubtitleProvider, SubVariant, Target } from "../../types";
 import { ProvidersSchema, subtitleProviders } from "../subtitles";
 import type { EnricherModule } from "./module";
 
@@ -38,12 +37,16 @@ const schema = v.optional(
     // Fetched only once a provider key is configured; empty disables.
     languages: v.optional(v.array(v.string()), ["en"]),
     ...ProvidersSchema.entries,
-    sdh: v.optional(v.picklist(["never", "fallback", "prefer"]), "never"),
+    // Also fetch subtitles for the hard of hearing (SDH), beside the plain
+    // ones. Signed-in users can ask for either in the web app.
+    sdh: v.optional(v.boolean(), false),
   }),
   {},
 );
 
-export type SubtitlesConfig = { languages: string[]; sdh: HiPolicy };
+export type SubtitlesConfig = { languages: string[]; sdh: boolean };
+
+const label = ({ lang, sdh }: SubVariant) => `${lang}${sdh ? "-sdh" : ""}`;
 
 export const subtitlesEnricher = (
   cfg: SubtitlesConfig,
@@ -52,19 +55,26 @@ export const subtitlesEnricher = (
   log: (f: Failure) => void = () => {},
   debug: Debug = () => {},
 ): Enricher => {
-  const present = (t: Target): RA<string[]> =>
+  const present = (t: Target): RA<SubVariant[]> =>
     fs(readdir(dirname(t.path))).andThen((names) =>
-      probe.subtitleLanguages(t.path).map((embedded) => {
-        const sidecar = sidecarLanguages(t.path, names);
-        debug("subtitles.present", { file: basename(t.path), sidecar, embedded: embedded ?? "no ffprobe" });
+      probe.subtitleTracks(t.path).map((embedded) => {
+        const sidecar = sidecarSubtitles(t.path, names);
+        debug("subtitles.present", {
+          file: basename(t.path),
+          sidecar: sidecar.map(label),
+          embedded: embedded?.map(label) ?? "no ffprobe",
+        });
         return [...sidecar, ...(embedded ?? [])];
       }),
     );
 
-  const search = (t: Target, missing: string[], hash: string | undefined) =>
+  const wanted = (t: Target): SubVariant[] =>
+    [...new Set([cfg.sdh, ...(t.sdh ?? [])])].flatMap((sdh) => cfg.languages.map((lang) => ({ lang, sdh })));
+
+  const search = (t: Target, missing: SubVariant[], hash: string | undefined) =>
     settle(
       providers.map((p) =>
-        p.search({ ...t, languages: missing, hash }).andTee((hits) =>
+        p.search({ ...t, languages: [...new Set(missing.map((m) => m.lang))], hash }).andTee((hits) =>
           debug("subtitles.search", {
             provider: p.name,
             file: basename(t.path),
@@ -77,13 +87,18 @@ export const subtitlesEnricher = (
       log,
     ).map((lists) => lists.flat());
 
-  const fetchOne = (t: Target, hits: SubtitleHit[], lang: string): RA<string | undefined> => {
-    const ranked = rankHits(hits, t, lang, cfg.sdh);
-    debug("subtitles.rank", { file: basename(t.path), lang, eligible: ranked.length, best: ranked[0]?.release });
+  const fetchOne = (t: Target, hits: SubtitleHit[], want: SubVariant): RA<string | undefined> => {
+    const ranked = rankHits(hits, t, want);
+    debug("subtitles.rank", {
+      file: basename(t.path),
+      want: label(want),
+      eligible: ranked.length,
+      best: ranked[0]?.release,
+    });
     return firstDownload(providers, ranked, log).andThen((got) =>
       got
-        ? fs(Bun.write(subtitlePath(t.path, lang, got.hit.hearingImpaired), got.text)).map(
-            () => `${lang}:${got.hit.provider}${got.hit.hashMatch ? ":hash" : ""}`,
+        ? fs(Bun.write(subtitlePath(t.path, want), got.text)).map(
+            () => `${label(want)}:${got.hit.provider}${got.hit.hashMatch ? ":hash" : ""}`,
           )
         : okAsync(undefined),
     );
@@ -94,18 +109,18 @@ export const subtitlesEnricher = (
     essential: false,
     apply: (t) =>
       present(t)
-        .map((have) => missingLanguages(cfg.languages, have))
+        .map((have) => missingSubtitles(wanted(t), have))
         .andThen((missing) => {
           if (missing.length === 0) return okAsync({ status: "skipped" as const, note: "already subtitled" });
           return hashFile(t.path)
             .andThen((hash) => search(t, missing, hash))
-            .andThen((hits) => traverse(missing, (lang) => fetchOne(t, hits, lang)))
+            .andThen((hits) => traverse(missing, (want) => fetchOne(t, hits, want)))
             .map((got) => {
               const fetched = got.filter((g): g is string => g !== undefined);
               const left = missing.filter((_, i) => got[i] === undefined);
               return {
                 status: left.length === 0 ? ("done" as const) : ("retry" as const),
-                note: [...fetched, ...left.map((l) => `${l}:none`)].join(" "),
+                note: [...fetched, ...left.map((l) => `${label(l)}:none`)].join(" "),
               };
             });
         }),
@@ -115,7 +130,7 @@ export const subtitlesEnricher = (
         return {
           name: "subtitles",
           ok: bad.length === 0 ? true : bad.length === checks.length ? false : "warn",
-          detail: `${cfg.languages.join(",")} via ${checks.map((c) => `${c.name}${c.ok === true ? "" : " (down)"}`).join(", ")}`,
+          detail: `${cfg.languages.join(",")}${cfg.sdh ? " +sdh" : ""} via ${checks.map((c) => `${c.name}${c.ok === true ? "" : " (down)"}`).join(", ")}`,
         };
       }),
   };

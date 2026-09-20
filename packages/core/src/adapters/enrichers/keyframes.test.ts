@@ -86,7 +86,7 @@ test("enricher: no ffprobe or ffmpeg is a skip, not a retry", async () => {
   const none: Probe & { available: boolean } = {
     available: false,
     streams: () => okAsync(undefined),
-    subtitleLanguages: () => okAsync(undefined),
+    subtitleTracks: () => okAsync(undefined),
     keyframes: () => okAsync(undefined),
   };
   const t: Target = { item, path: import.meta.path, originalName: "x", releaseName: "x" };

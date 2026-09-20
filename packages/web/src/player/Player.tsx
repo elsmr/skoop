@@ -537,7 +537,7 @@ export const Player = ({
       aria-label={`${title}${label ? ` ${label}` : ""}`}
       tabIndex={-1}
       ref={page}
-      className="fixed inset-0 z-50 h-dvh w-screen animate-in fade-in-0 bg-black text-white outline-none duration-300"
+      className="fixed inset-0 z-50 h-dvh w-screen bg-black text-white outline-none"
       onKeyDown={onKey}
     >
       <div
@@ -609,7 +609,9 @@ export const Player = ({
             onCanPlay={() => !hold.current && setWaiting(false)}
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
-              if (!scrubbing.current) setTime(t);
+              // A hold pauses the element, which fires timeupdate before the
+              // resume seek has happened: the position would read 0.
+              if (!scrubbing.current && !hold.current) setTime(t);
               subs.tick();
             }}
             onVolumeChange={(e) => {
@@ -654,7 +656,7 @@ export const Player = ({
           />
         )}
 
-        {blocked && !casting && (
+        {(blocked || (paused && !waiting && !unplayable && !preparing)) && !casting && (
           <button
             type="button"
             onClick={toggle}

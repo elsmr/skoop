@@ -167,7 +167,9 @@ export type Player = {
 
 // One library file to transform after import. `originalName` is the file's
 // name inside the torrent and `releaseName` the torrent's; both survive the
-// rename so providers can be matched against the actual release.
+// rename so providers can be matched against the actual release. `sdh` is
+// what signed-in users asked for, plain or hearing-impaired subtitles; the
+// subtitles enricher adds the server default.
 export type Target = {
   item: MediaItem;
   season?: number;
@@ -175,6 +177,7 @@ export type Target = {
   path: string;
   originalName: string;
   releaseName: string;
+  sdh?: boolean[];
 };
 
 // Structured trace for whoever runs the daemon; no-op outside it.
@@ -207,6 +210,16 @@ export const FollowState = v.picklist(FOLLOW_STATES);
 export type FollowState = v.InferOutput<typeof FollowState>;
 
 export type SubtitleQuery = Target & { languages: string[]; hash?: string };
+
+// What a signed-in user asked the daemon for, beyond the server config.
+// `sdh`: fetch subtitles for the hard of hearing (SDH) rather than plain
+// ones; unset follows the config default.
+export const UserPrefs = v.object({ sdh: v.optional(v.boolean()) });
+export type UserPrefs = v.InferOutput<typeof UserPrefs>;
+
+// One flavour of subtitle for a file: a language, plain or for the hard of
+// hearing (SDH). The two are different files and different wants.
+export type SubVariant = { lang: string; sdh: boolean };
 
 // `language` is ISO 639-1 (optionally "-REGION"), lowercase; adapters map
 // from provider codes.
@@ -245,8 +258,12 @@ export const Stream = v.object({
   title: v.optional(v.string()),
   default: v.boolean(),
   forced: v.boolean(),
+  // Subtitle: for the hard of hearing, by disposition or title. Absent in
+  // probes cached before it was recorded.
+  sdh: v.optional(v.boolean()),
 });
 export type Stream = v.InferOutput<typeof Stream>;
+export const isSdh = (s: Pick<Stream, "sdh" | "title">) => s.sdh ?? /sdh|hearing/i.test(s.title ?? "");
 export const MediaInfo = v.object({ duration: v.optional(v.number()), streams: v.array(Stream) });
 export type MediaInfo = v.InferOutput<typeof MediaInfo>;
 // Presentation time of every keyframe, ascending, and the offset the remux
@@ -284,7 +301,7 @@ export type Skips = v.InferOutput<typeof Skips>;
 // available, so only sidecars can be judged.
 export type Probe = {
   streams(path: string): RA<MediaInfo | undefined>;
-  subtitleLanguages(path: string): RA<string[] | undefined>;
+  subtitleTracks(path: string): RA<SubVariant[] | undefined>;
   // `duration` scales the progress of the full-read fallback; the cheap path reports none.
   keyframes(
     path: string,

@@ -6,18 +6,18 @@ import type { SubtitleHit } from "../types";
 import {
   decodeSubtitle,
   hashFile,
-  missingLanguages,
+  missingSubtitles,
   movieHash,
   rankHits,
-  sidecarLanguages,
+  sidecarSubtitles,
   subtitlePath,
 } from "./subtitles";
 import "../test";
 
 const video = "/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/Harbor Lights (2017).mkv";
 
-test("sidecar languages: same stem only, forced ignored, bare srt is und", () => {
-  const langs = sidecarLanguages(video, [
+test("sidecar subtitles: same stem only, forced ignored, sdh flagged, bare srt is und", () => {
+  const subs = sidecarSubtitles(video, [
     "Harbor Lights (2017).mkv",
     "Harbor Lights (2017).en.srt",
     "Harbor Lights (2017).fr.forced.srt",
@@ -25,12 +25,22 @@ test("sidecar languages: same stem only, forced ignored, bare srt is und", () =>
     "Harbor Lights (2017).srt",
     "Harbor Lights (2017) - Featurette.en.srt",
   ]);
-  expect(langs.toSorted()).toEqual(["de", "en", "und"]);
+  expect(subs.toSorted((a, b) => a.lang.localeCompare(b.lang))).toEqual([
+    { lang: "de", sdh: true },
+    { lang: "en", sdh: false },
+    { lang: "und", sdh: false },
+  ]);
 });
 
-test("missing languages accept 639-2 codes from ffprobe", () => {
-  expect(missingLanguages(["en", "nl"], ["eng"])).toEqual(["nl"]);
-  expect(missingLanguages(["en"], ["en", "fre"])).toEqual([]);
+const plain = (lang: string) => ({ lang, sdh: false });
+const sdh = (lang: string) => ({ lang, sdh: true });
+
+test("missing subtitles accept 639-2 codes from ffprobe and tell sdh from plain", () => {
+  expect(missingSubtitles([plain("en"), plain("nl")], [plain("eng")])).toEqual([plain("nl")]);
+  expect(missingSubtitles([plain("en")], [plain("en"), plain("fre")])).toEqual([]);
+  expect(missingSubtitles([plain("en")], [sdh("eng")])).toEqual([plain("en")]);
+  expect(missingSubtitles([sdh("en")], [plain("eng")])).toEqual([sdh("en")]);
+  expect(missingSubtitles([plain("en"), sdh("en")], [sdh("eng")])).toEqual([plain("en")]);
 });
 
 const hit = (over: Partial<SubtitleHit>): SubtitleHit => ({
@@ -61,22 +71,20 @@ test("ranking: hash beats group beats source; forced, MT and other languages dro
       hit({ id: "hash", hashMatch: true }),
     ],
     target,
-    "en",
-    "fallback",
+    plain("en"),
   );
   expect(ranked.map((h) => h.id)).toEqual(["hash", "group", "source"]);
 });
 
-test("ranking: hearing-impaired policy", () => {
+test("ranking: only the wanted flavour, sdh or plain", () => {
   const hits = [hit({ id: "sdh", hearingImpaired: true }), hit({ id: "plain" })];
-  expect(rankHits(hits, target, "en", "fallback").map((h) => h.id)).toEqual(["plain", "sdh"]);
-  expect(rankHits(hits, target, "en", "prefer").map((h) => h.id)).toEqual(["sdh", "plain"]);
-  expect(rankHits(hits, target, "en", "never").map((h) => h.id)).toEqual(["plain"]);
+  expect(rankHits(hits, target, plain("en")).map((h) => h.id)).toEqual(["plain"]);
+  expect(rankHits(hits, target, sdh("en")).map((h) => h.id)).toEqual(["sdh"]);
 });
 
 test("subtitle path sits beside the video", () => {
-  expect(subtitlePath(video, "en", false)).toBe(video.replace(/\.mkv$/, ".en.srt"));
-  expect(subtitlePath(video, "en", true)).toBe(video.replace(/\.mkv$/, ".en.sdh.srt"));
+  expect(subtitlePath(video, plain("en"))).toBe(video.replace(/\.mkv$/, ".en.srt"));
+  expect(subtitlePath(video, sdh("en"))).toBe(video.replace(/\.mkv$/, ".en.sdh.srt"));
 });
 
 test("decode: utf-8 with BOM, windows-1252 fallback, CRLF to LF", () => {

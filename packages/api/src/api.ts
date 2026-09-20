@@ -36,6 +36,7 @@ import {
   USER_NAME,
   USER_NAME_MAX,
   type User,
+  UserPrefs,
   enqueue,
   episodeKey,
   seasonKey,
@@ -407,6 +408,10 @@ export const api = ({
         ratio: pl.inFlight().get(e.id),
         error: e.lastError ?? undefined,
       }));
+  const extras = (rows: Enrichment[]): T.Pending[] =>
+    rows
+      .filter((e) => !essential.has(e.enricher) && e.state === "pending")
+      .map((e) => ({ imdbId: e.imdbId, name: basename(e.path), enricher: e.enricher }));
   // Runs still going, and those whose last row settled within the week.
   const RECENT = Temporal.Duration.from({ hours: 24 * 7 });
   const runs = (rows: Enrichment[]): R<T.RunView[]> =>
@@ -426,10 +431,12 @@ export const api = ({
             daemon: state.health,
             players: pl.players,
             languages: config.enrich.subtitles.languages,
+            sdh: config.enrich.subtitles.sdh,
             enrichers: pl.enrichers.map((e) => e.name),
             follows,
             jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
             indexing: indexing(enrichments),
+            pending: extras(enrichments),
             runs: views,
           })),
         ),
@@ -488,7 +495,7 @@ export const api = ({
 
   // Watch state belongs to a person; a token without one (the CLI's) has none.
   const me = (c: Caller): RA<number> =>
-    c.userId === undefined ? errAsync(fail("auth", "watch state needs a signed-in user")) : okAsync(c.userId);
+    c.userId === undefined ? errAsync(fail("auth", "needs a signed-in user")) : okAsync(c.userId);
   const keysOnDisk = (imdbId: MediaItem["imdbId"], season?: number): RA<string[]> =>
     item(imdbId)
       .andThen((i) => filesOf(pl.lib, i))
@@ -1115,6 +1122,27 @@ export const api = ({
             .andThen((f) => lift(deleteFollow(db, f.id)))
             .andTee(publish)
             .map((deleted) => ({ deleted })),
+        ),
+      ),
+    },
+    // The signed-in user's own choices; a partial body changes only the keys it names.
+    "/api/me/prefs": {
+      GET: auth_.guard("account", (_req, _srv, caller) =>
+        respond(
+          me(caller)
+            .andThen((id) => lift(getUser(db, id)))
+            .map((u) => u?.prefs ?? {}),
+        ),
+      ),
+      PATCH: auth_.guard("account", (req: Request, _srv, caller) =>
+        respond(
+          ResultAsync.combine([me(caller), body(req, v.partial(UserPrefs))]).andThen(([id, patch]) =>
+            lift(getUser(db, id)).andThen((u) =>
+              u
+                ? lift(updateUser(db, id, { prefs: { ...u.prefs, ...patch } })).map((r) => r.prefs)
+                : errAsync(fail("not-found", `no user ${id}`)),
+            ),
+          ),
         ),
       ),
     },

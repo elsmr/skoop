@@ -166,7 +166,7 @@ api_key = "…"
 
 [enrich.subtitles]                     # after import, fetch subtitles the release lacks
 languages = ["en"]                     # default; sidecar files and embedded tracks (ffprobe) count as present
-# sdh = "never"                        # never | fallback | prefer hearing-impaired subtitles
+# sdh = false                          # also fetch hearing-impaired (SDH) subtitles; each user can pick their own in the web app
 [enrich.subtitles.subdl]  api_key = "…"          # free key at subdl.com
 # [enrich.subtitles.opensubtitles]  api_key = "…"  user = "…"  pass = "…"   # ~20 downloads/day free
 

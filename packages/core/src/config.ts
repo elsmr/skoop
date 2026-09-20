@@ -418,15 +418,26 @@ export const isOwnOrigin = (c: Config, origin: string): boolean => {
   );
 };
 
+const splitListen = (listen: string) => {
+  const i = listen.lastIndexOf(":");
+  const host = listen.slice(0, i);
+  return { host, port: listen.slice(i + 1), everywhere: host === "" || host === "0.0.0.0" || host === "[::]" };
+};
+
 // Where to tell a person to open the web app: the first listed origin, else
 // this machine on the listen port, by LAN address when it binds everywhere.
 export const publicUrl = (c: Config) => {
   if (c.daemon.origins?.[0]) return c.daemon.origins[0];
-  const i = c.daemon.listen.lastIndexOf(":");
-  const host = c.daemon.listen.slice(0, i);
-  const port = c.daemon.listen.slice(i + 1);
-  const everywhere = host === "" || host === "0.0.0.0" || host === "[::]";
+  const { host, port, everywhere } = splitListen(c.daemon.listen);
   return `http://${everywhere ? (lanAddress() ?? "localhost") : host}:${port}`;
+};
+
+// Where a process on this machine reaches the daemon. A wildcard bind is
+// dialled at loopback: 0.0.0.0 is no interface's address, so as an origin
+// it fails the own-origin check that guards against DNS rebinding.
+export const localUrl = (listen: string) => {
+  const { host, port, everywhere } = splitListen(listen);
+  return `http://${everywhere ? "127.0.0.1" : host}:${port}`;
 };
 
 export type Config = v.InferOutput<typeof ConfigSchema>;

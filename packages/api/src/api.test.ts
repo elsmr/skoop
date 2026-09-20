@@ -37,7 +37,7 @@ const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
   `http://127.0.0.1:${server.port}`,
   a.setupToken() ?? "",
-  "library:read media:read watch jobs:write follows:write library:write settings:read settings:write users:read users:write",
+  "library:read media:read account watch jobs:write follows:write library:write settings:read settings:write users:read users:write",
 );
 // Every API call below is made as the owner; the token is in the header
 // where fetch can put it and in the query where a media element would.
@@ -60,8 +60,10 @@ test("status joins daemon health, follows and jobs", async () => {
     jobs: [],
     players: [],
     languages: ["en"],
+    sdh: false,
     enrichers: ["keyframes"],
     indexing: [],
+    pending: [],
     runs: [],
   });
 });
@@ -434,6 +436,15 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
   expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
+});
+
+test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carries the server default", async () => {
+  expect(await (await fetch(url("/api/me/prefs"))).json()).toEqual({});
+  expect(await (await fetch(url("/api/me/prefs"), json("PATCH", { sdh: true }))).json()).toEqual({ sdh: true });
+  expect(await (await fetch(url("/api/me/prefs"), json("PATCH", {}))).json()).toEqual({ sdh: true });
+  expect((await fetch(url("/api/me/prefs"), json("PATCH", { sdh: "yes" }))).status).toBe(400);
+  const snap: { sdh: boolean } = await (await fetch(url("/api/status"))).json();
+  expect(snap.sdh).toBe(false);
 });
 
 test("watch: reports become progress or done, marks cover a season, next follows what is on disk", async () => {

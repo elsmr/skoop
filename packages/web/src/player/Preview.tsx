@@ -17,7 +17,7 @@ export const Preview = ({ imdbId, file, at, x }: { imdbId: string; file: MediaFi
   const h = loaded?.size.h ?? 0;
   return (
     <div
-      className="pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1"
+      className="pointer-events-none absolute bottom-full mb-0.5 flex -translate-x-1/2 flex-col items-center gap-1"
       style={{ left: x }}
     >
       {loaded?.urls.has(url) ? (

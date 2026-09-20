@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { useLocation } from "wouter";
 import {
   type AddRequest,
+  type AddResult,
   api,
   type Candidates,
   type CastState,
@@ -64,7 +65,7 @@ import {
 import { cn } from "@/lib/utils";
 import { cap, gb, isActive, language, runtime, today } from "@/model";
 import { asText, audioLabel, channels, clock, codecName, uniq } from "@/player/labels";
-import type { Follow, Indexing, JobRow, MediaItem, Stream, SubsSummary } from "@skoop/api";
+import type { Follow, Indexing, JobRow, MediaItem, Pending, Stream, SubsSummary } from "@skoop/api";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
 export type Seed = { title: string; year?: number; kind: MediaItem["kind"]; poster?: string };
@@ -160,10 +161,24 @@ export const scopeWords = (scope: string) => {
   return scope;
 };
 
+// What POST /api/jobs did, as toasts.
+export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
+  for (const j of r.jobs) toast.success(`Downloading ${j.release.title}`, { description: `sent to ${j.client}` });
+  for (const s of r.skipped)
+    toast(s.want === "movie" ? "Not added" : `${s.want} not added`, {
+      description: s.reason,
+      action:
+        /indexers/.test(s.reason) && can("settings:write")
+          ? { label: "Indexers", onClick: () => navigate(settingsPath("indexers")) }
+          : undefined,
+    });
+  for (const n of r.notes) toast(n);
+};
+
 type Choice = { scope: string; title: string; hint: string };
 
 // "What should be grabbed on its own?" — the scopes core supports, in words.
-const AutoDialog = ({
+export const AutoDialog = ({
   open,
   onOpenChange,
   seasons,
@@ -380,19 +395,22 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
 
 // Where the copy on disk stands, in the viewer's words: one line per thing
 // the daemon prepares. Only enrichers the daemon runs get a line, so a setup
-// without previews is not told it lacks them.
+// without previews is not told it lacks them. Only "Play in the browser" is
+// essential; the rest are extras and only count as busy while a row is queued.
 type Status = "ready" | "busy" | "off" | "bad";
-type Line = { label: string; status: Status; detail: string; tip?: string };
+type Line = { label: string; status: Status; detail: string; tip?: string; essential?: boolean };
 const health = (o: {
   item?: MediaItem;
   files: MediaFile[];
   indexing: Indexing[];
+  pending: Pending[];
   enrichers: Set<string>;
   wanted: string[];
   subs?: SubsSummary;
 }): Line[] => {
   const n = o.files.length;
   const of = (k: number) => (n === 1 ? undefined : `${k} of ${n}`);
+  const queued = (enricher: string) => o.pending.filter((p) => p.enricher === enricher).length;
   const indexed = o.files.filter((f) => f.indexed).length;
   const failed = o.indexing.filter((i) => i.state === "failed");
   const pending = o.indexing.filter((i) => i.state === "pending");
@@ -412,6 +430,7 @@ const health = (o: {
   return [
     {
       label: "Play in the browser",
+      essential: true,
       ...(failed.length
         ? {
             status: "bad" as const,
@@ -433,7 +452,9 @@ const health = (o: {
             label: "Preview thumbnails",
             ...(previews === n
               ? { status: "ready" as const, detail: "Ready" }
-              : { status: "busy" as const, detail: uniq(["Preparing", of(previews)]).join(" · ") }),
+              : queued("trickplay")
+                ? { status: "busy" as const, detail: uniq(["Preparing", of(previews)]).join(" · ") }
+                : { status: "off" as const, detail: uniq(["Not prepared", of(previews)]).join(" · ") }),
           },
         ]
       : []),
@@ -442,7 +463,9 @@ const health = (o: {
           {
             label: "Skip intro & credits",
             ...(skipped === 0
-              ? { status: "off" as const, detail: "None found yet" }
+              ? queued("skips")
+                ? { status: "busy" as const, detail: "Looking" }
+                : { status: "off" as const, detail: "None found" }
               : {
                   status: "ready" as const,
                   detail: uniq([
@@ -474,9 +497,10 @@ const health = (o: {
             label: "Subtitle timing",
             ...(timed === tracks.length
               ? { status: "ready" as const, detail: "Checked against the dialogue" }
-              : timed
-                ? { status: "busy" as const, detail: `${timed} of ${tracks.length} checked` }
-                : { status: "busy" as const, detail: "Not checked yet" }),
+              : {
+                  status: queued("subtitle_timing") ? ("busy" as const) : ("off" as const),
+                  detail: timed ? `${timed} of ${tracks.length} checked` : "Not checked",
+                }),
           },
         ]
       : []),
@@ -504,13 +528,16 @@ const StatusIcon = ({ s, className }: { s: Status; className?: string }) =>
 
 const Health = ({ lines }: { lines: Line[] }) => {
   const bad = lines.filter((l) => l.status === "bad").length;
-  const busy = lines.filter((l) => l.status === "busy").length;
-  const overall: Status = bad ? "bad" : busy ? "busy" : "ready";
+  const busy = lines.filter((l) => l.status === "busy");
+  const essential = busy.some((l) => l.essential);
+  const overall: Status = bad ? "bad" : essential ? "busy" : "ready";
   const summary = bad
     ? `${bad} problem${bad === 1 ? "" : "s"}`
-    : busy
-      ? `Getting ready · ${busy} in progress`
-      : "Everything ready";
+    : essential
+      ? "Getting ready to play"
+      : busy.length
+        ? `Ready to play · ${busy.map((l) => l.label.toLowerCase()).join(", ")} in progress`
+        : "Ready to play";
   return (
     <details className="group rounded-lg border">
       <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm select-none [&::-webkit-details-marker]:hidden">
@@ -742,31 +769,26 @@ export const TitlePage = ({
     const res = await api.add({ imdbId, profile: chosenProfile, ...r });
     setBusy(undefined);
     if (!res.ok) return toast.error(res.error.message);
-    for (const j of res.data.jobs)
-      toast.success(`Downloading ${j.release.title}`, { description: `sent to ${j.client}` });
-    for (const s of res.data.skipped)
-      toast(s.want === "movie" ? "Not added" : `${s.want} not added`, {
-        description: s.reason,
-        action:
-          /indexers/.test(s.reason) && can("settings:write")
-            ? { label: "Indexers", onClick: () => navigate(settingsPath("indexers")) }
-            : undefined,
-      });
-    for (const n of res.data.notes) toast(n);
+    reportAdd(res.data, navigate);
     setCands(undefined);
     load();
   };
 
-  const showCandidates = async (season?: number) => {
-    if (cands && cands.season === season) return setCands(undefined);
+  const fetchCandidates = async (season?: number) => {
     setCands({ season });
-    const r = await api.candidates(imdbId, { season });
+    const r = await api.candidates(imdbId, { season, profile: chosenProfile });
     if (r.ok) setCands({ season, data: r.data });
     else {
       setCands(undefined);
       toast.error(r.error.message);
     }
   };
+  const showCandidates = (season?: number) =>
+    cands && cands.season === season ? setCands(undefined) : fetchCandidates(season);
+  // An open list follows the profile menu.
+  useEffect(() => {
+    if (cands) void fetchCandidates(cands.season);
+  }, [chosenProfile]);
 
   const remove = async () => {
     setConfirmDelete(false);
@@ -827,6 +849,7 @@ export const TitlePage = ({
           item,
           files,
           indexing: (snap?.indexing ?? []).filter((i) => i.imdbId === imdbId),
+          pending: (snap?.pending ?? []).filter((p) => p.imdbId === imdbId),
           enrichers: new Set(snap?.enrichers ?? []),
           wanted: snap?.languages ?? [],
           subs,
@@ -1090,7 +1113,7 @@ export const TitlePage = ({
                     {cands.data ? (
                       <>
                         <div className="mb-2 text-xs text-muted-foreground">
-                          profile {cands.data.profile} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
+                          {profileLabel} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
                           {cands.data.candidates.length} acceptable
                         </div>
                         <CandidateList
