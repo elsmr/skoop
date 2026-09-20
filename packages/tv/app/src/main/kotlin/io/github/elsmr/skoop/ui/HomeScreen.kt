@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -86,7 +85,6 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
   }
 
   Box(Modifier.fillMaxSize()) {
-    Glow(Modifier.hazeSource(haze))
     LazyVerticalGrid(
       columns = GridCells.Adaptive(122.dp),
       state = grid,
@@ -119,7 +117,9 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
     }
 
     GlassBar(haze, Modifier.align(Alignment.TopStart).focusProperties { down = first }) {
-      Wordmark(size = 22.sp)
+      Logo(28.dp)
+      Spacer(Modifier.width(10.dp))
+      Text(stringResource(R.string.home), style = MaterialTheme.typography.headlineSmall)
       Spacer(Modifier.width(28.dp))
       Tab.entries.forEach { t ->
         TabPill(stringResource(t.label), selected = tab == t, onClick = { tab = t })
@@ -147,7 +147,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
       contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
       focusedContentColor = Palette.foreground,
     ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
   ) {
     Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) }
   }

@@ -1,72 +1,46 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 
-// The web wordmark (wordmark.css): Fredoka Bold, five letters fanned along an arc.
-@Composable
-fun Wordmark(size: TextUnit = 28.sp, color: Color = Palette.foreground, modifier: Modifier = Modifier) {
-  val letters = listOf("S" to (-8f to 0f), "k" to (-4f to -0.06f), "o" to (0f to -0.08f), "o" to (4f to -0.06f), "p" to (8f to 0f))
-  Row(modifier) {
-    letters.forEach { (ch, t) ->
-      val (rot, dy) = t
-      Text(
-        ch,
-        fontFamily = Fredoka,
-        fontSize = size,
-        color = color,
-        letterSpacing = (-0.04f * size.value).sp,
-        modifier = Modifier.graphicsLayer {
-          rotationZ = rot
-          translationY = dy * size.toPx()
-        },
-      )
-    }
-  }
-}
+// Logo.tsx: the scoop, tilted 12°, with the closed eyes cut out of it. Same
+// paths as ic_foreground.xml; the eyes are cleared in an offscreen layer
+// because a Canvas has no mask.
+private const val SCOOP = "M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z"
+private fun eye(cx: Float) =
+  "M${cx - 4.7f} 30C${cx - 4.7f} 27.404 ${cx - 2.596f} 25.3 $cx 25.3C${cx + 2.596f} 25.3 ${cx + 4.7f} 27.404 ${cx + 4.7f} 30" +
+    "C${cx + 4.7f} 31.6 ${cx + 2.3f} 31.6 ${cx + 2.3f} 30C${cx + 2.3f} 28.73 ${cx + 1.27f} 27.7 $cx 27.7" +
+    "C${cx - 1.27f} 27.7 ${cx - 2.3f} 28.73 ${cx - 2.3f} 30C${cx - 2.3f} 31.6 ${cx - 4.7f} 31.6 ${cx - 4.7f} 30Z"
 
-// Two crimson glows drifting slowly behind the page (index.css .glow), the
-// only thing the glass header has to blur on the library wall.
 @Composable
-fun Glow(modifier: Modifier = Modifier) {
-  val t = rememberInfiniteTransition(label = "glow")
-  val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(40_000, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-  val b by t.animateFloat(1f, 0f, infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Reverse), label = "b")
-  Canvas(modifier.fillMaxSize()) {
-    val r = size.maxDimension * 0.9f
-    fun glow(center: Offset, color: Color, alpha: Float, scale: Float) {
-      drawCircle(
-        Brush.radialGradient(
-          0f to color.copy(alpha = alpha),
-          0.55f to color.copy(alpha = alpha / 4),
-          1f to Color.Transparent,
-          center = center,
-          radius = r * scale,
-        ),
-        radius = r * scale,
-        center = center,
-      )
+fun Logo(size: Dp, modifier: Modifier = Modifier, color: Color = Color(0xFFBA0329)) {
+  val scoop = remember { PathParser().parsePathString(SCOOP).toPath() }
+  val eyes = remember { PathParser().parsePathString(eye(24f) + eye(36f)).toPath().apply { fillType = PathFillType.NonZero } }
+  Canvas(modifier.size(size).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+    scale(this.size.width / 64f, Offset.Zero) {
+      rotate(-12f, Offset(32f, 32f)) {
+        drawPath(scoop, color)
+        drawPath(scoop, color, style = Stroke(width = 10f, join = StrokeJoin.Round))
+        drawPath(eyes, Color.Black, blendMode = BlendMode.Clear)
+      }
     }
-    glow(Offset(-r * 0.1f + a * size.width * 0.06f, -r * 0.15f + a * size.height * 0.05f), Palette.glowA, 0.36f, 1f + 0.08f * a)
-    glow(Offset(size.width + r * 0.1f - b * size.width * 0.06f, size.height + r * 0.2f - b * size.height * 0.05f), Palette.glowB, 0.28f, 1f + 0.08f * b)
   }
 }
 

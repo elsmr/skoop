@@ -1,6 +1,5 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -125,11 +123,12 @@ fun TitleScreen(
               color = Palette.mutedForeground,
             )
             val r = item?.ratings
-            if (r?.imdb != null || r?.rottenTomatoes != null) {
+            if (r?.imdb != null || r?.rottenTomatoes != null || r?.tmdb != null) {
               Spacer(Modifier.height(14.dp))
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (r.imdb != null) { ImdbMark(); Spacer(Modifier.width(6.dp)); Text("%.1f".format(r.imdb), style = MaterialTheme.typography.labelMedium); Spacer(Modifier.width(16.dp)) }
-                if (r.rottenTomatoes != null) { RtMark(r.rottenTomatoes); Spacer(Modifier.width(6.dp)); Text("${r.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelMedium) }
+                if (r.rottenTomatoes != null) { RtMark(r.rottenTomatoes); Spacer(Modifier.width(6.dp)); Text("${r.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelMedium); Spacer(Modifier.width(16.dp)) }
+                if (r.tmdb != null) { TmdbMark(); Spacer(Modifier.width(6.dp)); Text("%.1f".format(r.tmdb), style = MaterialTheme.typography.labelMedium) }
               }
             }
             if (item?.overview != null) {
@@ -193,7 +192,7 @@ private fun SeasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
       contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
       focusedContentColor = Palette.foreground,
     ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
   ) { Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) } }
 }
 
@@ -211,8 +210,7 @@ private fun EpisodeRow(e: Episode, onDisk: Boolean, mark: io.github.elsmr.skoop.
       contentColor = if (onDisk) Palette.foreground else Palette.mutedForeground.copy(alpha = 0.6f),
       focusedContentColor = Palette.foreground,
     ),
-    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.dp, Palette.ring), shape = MaterialTheme.shapes.small)),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

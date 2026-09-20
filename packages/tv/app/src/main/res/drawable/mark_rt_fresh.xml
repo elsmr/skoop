@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Marks.tsx RtMark, 60% and up: the ripe tomato. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="20dp" android:height="20dp" android:viewportWidth="20" android:viewportHeight="20">
+  <path android:fillColor="#FA320A" android:pathData="M2,11a8,8 0 1,0 16,0a8,8 0 1,0 -16,0Z" />
+  <path android:fillColor="#00912D" android:pathData="M10 3c1-1.5 3-1.8 4.5-1.2-1.2.3-2.2 1-2.8 2.1C10.9 3.4 10.4 3.1 10 3Z" />
+  <path android:fillColor="#00912D" android:pathData="M10 3c-1.2-.4-2.6 0-3.6.9 1.3-.2 2.5.2 3.3 1" />
+</vector>
