@@ -1,0 +1,188 @@
+package dev.skoop.tv.ui
+
+import android.os.Build
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Button
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dev.skoop.tv.net.Daemon
+import dev.skoop.tv.net.DeviceAuthorization
+import dev.skoop.tv.net.Outcome
+import dev.skoop.tv.net.Poll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// The emulator (goldfish/ranchu kernels) reaches the host machine at this address; a real box needs the LAN one.
+private val emulator = Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
+private val suggested = if (emulator) "http://10.0.2.2:7788" else ""
+
+// Two steps: where the daemon is, then the code a person types on the web
+// app while this screen polls for the token. An expired code is replaced
+// quietly; only a decline or an unreachable daemon stops the loop.
+@Composable
+fun ConnectScreen(daemon: Daemon, onSignedIn: () -> Unit) {
+  var address by rememberSaveable { mutableStateOf(daemon.base ?: suggested) }
+  var probing by rememberSaveable { mutableStateOf(false) }
+  var error by rememberSaveable { mutableStateOf<String?>(null) }
+  var auth by rememberSaveable { mutableStateOf<DeviceAuthorization?>(null) }
+  val scope = rememberCoroutineScope()
+
+  val connect: () -> Unit = {
+    if (!probing) {
+      probing = true
+      error = null
+      scope.launch {
+        when (val r = daemon.probe(address)) {
+          is Outcome.Err -> error = r.message
+          is Outcome.Ok -> when (val a = daemon.deviceAuthorization()) {
+            is Outcome.Err -> error = a.message
+            is Outcome.Ok -> auth = a.value
+          }
+        }
+        probing = false
+      }
+    }
+  }
+
+  val pending = auth
+  if (pending == null) AddressStep(address, { address = it }, probing, error, connect)
+  else CodeStep(daemon, pending, onRenew = { auth = it }, onDeclined = { auth = null; error = "The sign-in was declined on the web app." }, onSignedIn = onSignedIn)
+}
+
+@Composable
+private fun AddressStep(address: String, onAddress: (String) -> Unit, busy: Boolean, error: String?, onConnect: () -> Unit) {
+  val focus = FocusRequester()
+  LaunchedEffect(Unit) { focus.requestFocus() }
+  Column(
+    Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 54.dp),
+    verticalArrangement = Arrangement.Center,
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text("Where is skoop?", style = MaterialTheme.typography.displaySmall)
+    Spacer(Modifier.height(12.dp))
+    Text(
+      "The address the web app opens at — `skoop status` prints it.",
+      style = MaterialTheme.typography.bodyLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(32.dp))
+    BasicTextField(
+      value = address,
+      onValueChange = onAddress,
+      singleLine = true,
+      textStyle = MaterialTheme.typography.headlineSmall.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontFamily = FontFamily.Monospace,
+        textAlign = TextAlign.Center,
+      ),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+      keyboardActions = KeyboardActions(onGo = { onConnect() }),
+      modifier = Modifier
+        .focusRequester(focus)
+        .widthIn(min = 480.dp)
+        .border(2.dp, MaterialTheme.colorScheme.border, MaterialTheme.shapes.medium)
+        .padding(horizontal = 24.dp, vertical = 16.dp),
+    )
+    Spacer(Modifier.height(24.dp))
+    Button(onClick = onConnect, enabled = !busy && address.isNotBlank()) {
+      Text(if (busy) "Connecting…" else "Connect")
+    }
+    if (error != null) {
+      Spacer(Modifier.height(24.dp))
+      Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+    }
+  }
+}
+
+@Composable
+private fun CodeStep(
+  daemon: Daemon,
+  auth: DeviceAuthorization,
+  onRenew: (DeviceAuthorization) -> Unit,
+  onDeclined: () -> Unit,
+  onSignedIn: () -> Unit,
+) {
+  var note by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(auth.device_code) {
+    var wait = auth.interval.coerceAtLeast(1) * 1000L
+    while (true) {
+      delay(wait)
+      when (val p = daemon.pollToken(auth.device_code)) {
+        Poll.Pending -> note = null
+        Poll.SlowDown -> wait += 5_000
+        Poll.SignedIn -> return@LaunchedEffect onSignedIn()
+        Poll.Denied -> return@LaunchedEffect onDeclined()
+        Poll.Expired -> when (val a = daemon.deviceAuthorization()) {
+          is Outcome.Ok -> return@LaunchedEffect onRenew(a.value)
+          is Outcome.Err -> note = a.message
+        }
+        is Poll.Failed -> note = p.message
+      }
+    }
+  }
+  Column(
+    Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 54.dp),
+    verticalArrangement = Arrangement.Center,
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text("Sign in on your phone or laptop", style = MaterialTheme.typography.displaySmall)
+    Spacer(Modifier.height(32.dp))
+    Text(
+      auth.user_code,
+      style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp),
+      color = MaterialTheme.colorScheme.primary,
+    )
+    Spacer(Modifier.height(32.dp))
+    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(560.dp)) {
+      Step(1, "Open skoop at ${auth.verification_uri.removeSuffix("/activate")}")
+      Step(2, "Choose  ⋯  →  Sign in a TV")
+      Step(3, "Type the code above")
+    }
+    Spacer(Modifier.height(32.dp))
+    Text(
+      note ?: "Waiting…",
+      style = MaterialTheme.typography.bodyLarge,
+      color = if (note == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+    )
+  }
+}
+
+@Composable
+private fun Step(n: Int, text: String) {
+  Text(
+    "$n.  $text",
+    style = MaterialTheme.typography.titleLarge,
+    color = MaterialTheme.colorScheme.onSurface,
+    modifier = Modifier.padding(vertical = 6.dp),
+  )
+}

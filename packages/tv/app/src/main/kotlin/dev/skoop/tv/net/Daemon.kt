@@ -1,0 +1,184 @@
+package dev.skoop.tv.net
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+
+// What the daemon said, or why it did not.
+sealed interface Outcome<out T> {
+  data class Ok<T>(val value: T) : Outcome<T>
+  data class Err(val message: String, val status: Int? = null) : Outcome<Nothing>
+}
+
+@Serializable
+data class DeviceAuthorization(
+  val device_code: String,
+  val user_code: String,
+  val verification_uri: String,
+  val expires_in: Int,
+  val interval: Int,
+)
+
+@Serializable
+private data class Grant(val access_token: String, val refresh_token: String? = null, val expires_in: Int)
+
+@Serializable
+private data class OAuthError(val error: String, val error_description: String? = null)
+
+// The device grant's answers while nobody has typed the code yet (RFC 8628 §3.5).
+sealed interface Poll {
+  data object Pending : Poll
+  data object SlowDown : Poll
+  data object Expired : Poll
+  data object Denied : Poll
+  data object SignedIn : Poll
+  data class Failed(val message: String) : Poll
+}
+
+// The daemon as this TV knows it: where it is, and the tokens it issued.
+// Tokens live in app-private preferences; the bearer goes on every request
+// as a header (unlike the web app, this client can set one).
+class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  val base: String? get() = prefs.getString(KEY_BASE, null)
+  val signedIn: Boolean get() = prefs.getString(KEY_REFRESH, null) != null
+
+  fun forget() = prefs.edit { clear() }
+
+  // /health is public; it says whether the address is a daemon at all.
+  suspend fun probe(url: String): Outcome<String> = withContext(Dispatchers.IO) {
+    val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+    val res = runCatching { http.newCall(Request.Builder().url("$normalized/health").build()).execute() }
+      .getOrElse { return@withContext Outcome.Err(it.message ?: "cannot reach $normalized") }
+    res.use {
+      if (!it.isSuccessful) return@withContext Outcome.Err("$normalized answered ${it.code}", it.code)
+      if (it.body.string().contains("\"pid\"").not()) return@withContext Outcome.Err("$normalized is not skoop")
+    }
+    prefs.edit { putString(KEY_BASE, normalized) }
+    Outcome.Ok(normalized)
+  }
+
+  suspend fun deviceAuthorization(): Outcome<DeviceAuthorization> = withContext(Dispatchers.IO) {
+    val base = base ?: return@withContext Outcome.Err("no daemon address")
+    val body = FormBody.Builder().add("client_id", CLIENT).build()
+    call(Request.Builder().url("$base/oauth/device_authorization").post(body).build()) {
+      Outcome.Ok(json.decodeFromString<DeviceAuthorization>(it))
+    }
+  }
+
+  suspend fun pollToken(deviceCode: String): Poll = withContext(Dispatchers.IO) {
+    val base = base ?: return@withContext Poll.Failed("no daemon address")
+    val body = FormBody.Builder()
+      .add("grant_type", DEVICE_GRANT)
+      .add("client_id", CLIENT)
+      .add("device_code", deviceCode)
+      .build()
+    val res = runCatching { http.newCall(Request.Builder().url("$base/oauth/token").post(body).build()).execute() }
+      .getOrElse { return@withContext Poll.Failed(it.message ?: "cannot reach $base") }
+    res.use {
+      val text = it.body.string()
+      if (it.isSuccessful) {
+        store(json.decodeFromString<Grant>(text))
+        return@withContext Poll.SignedIn
+      }
+      val err = runCatching { json.decodeFromString<OAuthError>(text) }.getOrNull()
+      when (err?.error) {
+        "authorization_pending" -> Poll.Pending
+        "slow_down" -> Poll.SlowDown
+        "expired_token" -> Poll.Expired
+        "access_denied" -> Poll.Denied
+        else -> Poll.Failed(err?.error_description ?: "token endpoint answered ${it.code}")
+      }
+    }
+  }
+
+  // A fresh access token, refreshing when the stored one is near its end.
+  // Null means the refresh token is gone too: back to the code screen.
+  private suspend fun accessToken(): String? {
+    val until = prefs.getLong(KEY_UNTIL, 0)
+    val current = prefs.getString(KEY_ACCESS, null)
+    if (current != null && System.currentTimeMillis() + 30_000 < until) return current
+    return refresh()
+  }
+
+  private suspend fun refresh(): String? = withContext(Dispatchers.IO) {
+    val base = base ?: return@withContext null
+    val refresh = prefs.getString(KEY_REFRESH, null) ?: return@withContext null
+    val body = FormBody.Builder()
+      .add("grant_type", "refresh_token")
+      .add("client_id", CLIENT)
+      .add("refresh_token", refresh)
+      .build()
+    val res = runCatching { http.newCall(Request.Builder().url("$base/oauth/token").post(body).build()).execute() }
+      .getOrElse { return@withContext prefs.getString(KEY_ACCESS, null) }
+    res.use {
+      val text = it.body.string()
+      if (!it.isSuccessful) {
+        // 400 is the daemon refusing the refresh token (revoked, replayed, gone); anything else is the network.
+        if (it.code == 400) prefs.edit { remove(KEY_ACCESS); remove(KEY_REFRESH); remove(KEY_UNTIL) }
+        return@withContext null
+      }
+      store(json.decodeFromString<Grant>(text)).access_token
+    }
+  }
+
+  private fun store(g: Grant): Grant {
+    prefs.edit {
+      putString(KEY_ACCESS, g.access_token)
+      putLong(KEY_UNTIL, System.currentTimeMillis() + g.expires_in * 1000L)
+      if (g.refresh_token != null) putString(KEY_REFRESH, g.refresh_token)
+    }
+    return g
+  }
+
+  // GET on the JSON API as the signed-in user; one retry through a refresh on 401.
+  suspend fun <T> get(path: String, parse: (String) -> T): Outcome<T> = withContext(Dispatchers.IO) {
+    val base = base ?: return@withContext Outcome.Err("no daemon address")
+    val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
+    val req = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").build()
+    val first = call(req) { Outcome.Ok(parse(it)) }
+    if (first !is Outcome.Err || first.status != 401) return@withContext first
+    val again = refresh() ?: return@withContext Outcome.Err("signed out", 401)
+    call(req.newBuilder().header("Authorization", "Bearer $again").build()) { Outcome.Ok(parse(it)) }
+  }
+
+  private inline fun <T> call(req: Request, onBody: (String) -> Outcome<T>): Outcome<T> {
+    val res: Response = try {
+      http.newCall(req).execute()
+    } catch (e: IOException) {
+      return Outcome.Err(e.message ?: "network error")
+    }
+    return res.use {
+      val text = it.body.string()
+      if (!it.isSuccessful) Outcome.Err(errorMessage(text) ?: "${req.url.encodedPath} answered ${it.code}", it.code)
+      else runCatching { onBody(text) }.getOrElse { e -> Outcome.Err("unreadable answer: ${e.message}") }
+    }
+  }
+
+  private fun errorMessage(text: String): String? =
+    runCatching { json.decodeFromString<ApiError>(text).error.message }.getOrNull()
+
+  @Serializable
+  private data class ApiError(val error: Inner) {
+    @Serializable
+    data class Inner(val message: String)
+  }
+
+  companion object {
+    const val CLIENT = "skoop-tv"
+    const val DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+    private const val KEY_BASE = "base"
+    private const val KEY_ACCESS = "access"
+    private const val KEY_REFRESH = "refresh"
+    private const val KEY_UNTIL = "until"
+  }
+}
