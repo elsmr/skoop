@@ -297,16 +297,23 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
       }
       override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; receiver.report(status()) }
       override fun onPlayerError(e: PlaybackException) {
-        // The box disowned a codec it claimed: the remux gets one more try before giving up.
+        // The box disowned a codec it claimed: the remux gets one more try before giving up. A
+        // bitstream the HDMI chain will not take (DTS on the Streamer) is an audio track that
+        // underruns until the player times out, not a decoder that refuses.
         val decoder = e.errorCode in setOf(
           PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
           PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
           PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
           PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+          PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+          PlaybackException.ERROR_CODE_TIMEOUT,
           PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         )
-        if (source == Source.Direct && decoder) { position = player.currentPosition / 1000.0; source = Source.Hls(audioIdx, aac = true) }
-        else {
+        if (source == Source.Direct && decoder) {
+          receiver.error(e.errorCodeName, "${e.message ?: ""}; retrying remuxed")
+          position = player.currentPosition / 1000.0
+          source = Source.Hls(audioIdx, aac = true)
+        } else {
           error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
           receiver.error(e.errorCodeName, e.message ?: "")
           receiver.report(status().copy(state = "IDLE", idleReason = "ERROR"))
