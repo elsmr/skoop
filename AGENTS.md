@@ -63,3 +63,4 @@ The ones that bite agents most:
 - `packages/core/src/vocabulary/` parses and matches release names; most title-matching bugs land here.
 - `packages/web/src/routes.ts` is the URL scheme; `keys.ts` is the single table of shortcuts.
 - `e2e/harness.ts` is the only place fake upstreams are defined; `e2e/dev.ts` seeds the dev library from it.
+- `packages/tv` is the Android TV app; `.pi/skills/tv-on-hardware/SKILL.md` is how it is proved on a real box.
