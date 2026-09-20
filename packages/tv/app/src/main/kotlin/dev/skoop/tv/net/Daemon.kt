@@ -3,12 +3,18 @@ package dev.skoop.tv.net
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 
@@ -48,6 +54,9 @@ sealed interface Poll {
 // as a header (unlike the web app, this client can set one).
 class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   private val json = Json { ignoreUnknownKeys = true }
+  // Refresh tokens rotate and a replay revokes the whole family, so two
+  // requests noticing an expired token at once must not both refresh.
+  private val refreshing = Mutex()
 
   val base: String? get() = prefs.getString(KEY_BASE, null)
   val signedIn: Boolean get() = prefs.getString(KEY_REFRESH, null) != null
@@ -101,16 +110,30 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
     }
   }
 
-  // A fresh access token, refreshing when the stored one is near its end.
-  // Null means the refresh token is gone too: back to the code screen.
+  // The access token to send: the stored one while it has time left, else a
+  // refreshed one, else the stale one (the daemon's 401 says more than a
+  // guess would). Null only when there is nothing at all.
   private suspend fun accessToken(): String? {
-    val until = prefs.getLong(KEY_UNTIL, 0)
-    val current = prefs.getString(KEY_ACCESS, null)
-    if (current != null && System.currentTimeMillis() + 30_000 < until) return current
-    return refresh()
+    fresh()?.let { return it }
+    return refresh() ?: prefs.getString(KEY_ACCESS, null)
   }
 
-  private suspend fun refresh(): String? = withContext(Dispatchers.IO) {
+  private fun fresh(): String? {
+    val until = prefs.getLong(KEY_UNTIL, 0)
+    val current = prefs.getString(KEY_ACCESS, null)
+    return if (current != null && System.currentTimeMillis() + 30_000 < until) current else null
+  }
+
+  // Null when no fresh token came. Only the daemon refusing the refresh
+  // token (400: revoked, replayed, gone) ends the session; a network failure
+  // keeps everything for next time.
+  private suspend fun refresh(): String? = refreshing.withLock {
+    // Whoever held the lock before us may have done the work already.
+    fresh()?.let { return@withLock it }
+    exchange()
+  }
+
+  private suspend fun exchange(): String? = withContext(Dispatchers.IO) {
     val base = base ?: return@withContext null
     val refresh = prefs.getString(KEY_REFRESH, null) ?: return@withContext null
     val body = FormBody.Builder()
@@ -119,11 +142,10 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       .add("refresh_token", refresh)
       .build()
     val res = runCatching { http.newCall(Request.Builder().url("$base/oauth/token").post(body).build()).execute() }
-      .getOrElse { return@withContext prefs.getString(KEY_ACCESS, null) }
+      .getOrElse { return@withContext null }
     res.use {
       val text = it.body.string()
       if (!it.isSuccessful) {
-        // 400 is the daemon refusing the refresh token (revoked, replayed, gone); anything else is the network.
         if (it.code == 400) prefs.edit { remove(KEY_ACCESS); remove(KEY_REFRESH); remove(KEY_UNTIL) }
         return@withContext null
       }
@@ -140,16 +162,41 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
     return g
   }
 
-  // GET on the JSON API as the signed-in user; one retry through a refresh on 401.
-  suspend fun <T> get(path: String, parse: (String) -> T): Outcome<T> = withContext(Dispatchers.IO) {
-    val base = base ?: return@withContext Outcome.Err("no daemon address")
-    val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
-    val req = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").build()
-    val first = call(req) { Outcome.Ok(parse(it)) }
-    if (first !is Outcome.Err || first.status != 401) return@withContext first
-    val again = refresh() ?: return@withContext Outcome.Err("signed out", 401)
-    call(req.newBuilder().header("Authorization", "Bearer $again").build()) { Outcome.Ok(parse(it)) }
-  }
+  // The stored access token as is, for callers that cannot suspend (the image
+  // loader's interceptor); `get` keeps it fresh as a side effect.
+  fun bearerNow(): String? = prefs.getString(KEY_ACCESS, null)
+
+  // A relative API path (posters come as /api/images?u=…) made absolute.
+  fun url(path: String): String = (base ?: "") + path
+
+  // The JSON API as the signed-in user; one retry through a refresh on 401.
+  suspend fun <T> get(path: String, parse: (String) -> T): Outcome<T> = send("GET", path, null, parse)
+
+  suspend fun put(path: String, body: String): Outcome<Unit> = send("PUT", path, body) {}
+
+  private suspend fun <T> send(method: String, path: String, body: String?, parse: (String) -> T): Outcome<T> =
+    withContext(Dispatchers.IO) {
+      val base = base ?: return@withContext Outcome.Err("no daemon address")
+      val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
+      val payload = body?.toRequestBody("application/json".toMediaType())
+      val req = Request.Builder().url("$base$path").method(method, payload).header("Authorization", "Bearer $token").build()
+      val first = call(req) { Outcome.Ok(parse(it)) }
+      if (first !is Outcome.Err || first.status != 401) return@withContext first
+      val again = refresh() ?: return@withContext Outcome.Err("signed out", 401)
+      call(req.newBuilder().header("Authorization", "Bearer $again").build()) { Outcome.Ok(parse(it)) }
+    }
+
+  // ---- what the screens read ---------------------------------------------
+
+  suspend fun library(): Outcome<List<LibraryRow>> = get("/api/library") { json.decodeFromString(it) }
+  suspend fun watch(): Outcome<WatchState> = get("/api/watch") { json.decodeFromString(it) }
+  suspend fun item(imdbId: String): Outcome<ItemDetail> = get("/api/items/$imdbId") { json.decodeFromString(it) }
+  suspend fun files(imdbId: String): Outcome<List<MediaFile>> = get("/api/items/$imdbId/files") { json.decodeFromString(it) }
+  suspend fun report(imdbId: String, key: String, position: Double, duration: Double?): Outcome<Unit> =
+    put("/api/watch/$imdbId/$key", buildJsonObject {
+      put("position", position)
+      if (duration != null) put("duration", duration)
+    }.toString())
 
   private inline fun <T> call(req: Request, onBody: (String) -> Outcome<T>): Outcome<T> {
     val res: Response = try {

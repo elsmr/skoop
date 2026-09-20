@@ -83,18 +83,18 @@ private fun AddressStep(address: String, onAddress: (String) -> Unit, busy: Bool
   val focus = FocusRequester()
   LaunchedEffect(Unit) { focus.requestFocus() }
   Column(
-    Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 54.dp),
+    Modifier.fillMaxSize().padding(horizontal = PageX, vertical = PageY),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Text("Where is skoop?", style = MaterialTheme.typography.displaySmall)
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(8.dp))
     Text(
       "The address the web app opens at — `skoop status` prints it.",
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(22.dp))
     BasicTextField(
       value = address,
       onValueChange = onAddress,
@@ -109,16 +109,16 @@ private fun AddressStep(address: String, onAddress: (String) -> Unit, busy: Bool
       keyboardActions = KeyboardActions(onGo = { onConnect() }),
       modifier = Modifier
         .focusRequester(focus)
-        .widthIn(min = 480.dp)
-        .border(2.dp, MaterialTheme.colorScheme.border, MaterialTheme.shapes.medium)
-        .padding(horizontal = 24.dp, vertical = 16.dp),
+        .widthIn(min = 360.dp)
+        .border(1.dp, Palette.border, MaterialTheme.shapes.medium)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
     )
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(16.dp))
     Button(onClick = onConnect, enabled = !busy && address.isNotBlank()) {
       Text(if (busy) "Connecting…" else "Connect")
     }
     if (error != null) {
-      Spacer(Modifier.height(24.dp))
+      Spacer(Modifier.height(16.dp))
       Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
     }
   }
@@ -151,24 +151,24 @@ private fun CodeStep(
     }
   }
   Column(
-    Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 54.dp),
+    Modifier.fillMaxSize().padding(horizontal = PageX, vertical = PageY),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Text("Sign in on your phone or laptop", style = MaterialTheme.typography.displaySmall)
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(22.dp))
     Text(
       auth.user_code,
-      style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp),
+      style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp),
       color = MaterialTheme.colorScheme.primary,
     )
-    Spacer(Modifier.height(32.dp))
-    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(560.dp)) {
+    Spacer(Modifier.height(22.dp))
+    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(400.dp)) {
       Step(1, "Open skoop at ${auth.verification_uri.removeSuffix("/activate")}")
       Step(2, "Choose  ⋯  →  Sign in a TV")
       Step(3, "Type the code above")
     }
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(22.dp))
     Text(
       note ?: "Waiting…",
       style = MaterialTheme.typography.bodyLarge,
@@ -183,6 +183,6 @@ private fun Step(n: Int, text: String) {
     "$n.  $text",
     style = MaterialTheme.typography.titleLarge,
     color = MaterialTheme.colorScheme.onSurface,
-    modifier = Modifier.padding(vertical = 6.dp),
+    modifier = Modifier.padding(vertical = 4.dp),
   )
 }

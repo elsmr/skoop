@@ -1,0 +1,158 @@
+package dev.skoop.tv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
+// 10-foot layout: the web's max-width page becomes overscan-safe margins.
+val PageX = 48.dp
+val PageY = 27.dp
+val BarHeight = 48.dp
+
+// index.css @utility glass: blur(20px) saturate(1.6) behind a tint. The
+// sticky headers are bg-background/55 glass with a hairline border below.
+fun Modifier.glass(state: HazeState, tint: Color = Palette.background.copy(alpha = 0.55f)): Modifier =
+  hazeEffect(state) {
+    blurRadius = 20.dp
+    tints = listOf(HazeTint(tint))
+    noiseFactor = 0f
+  }
+
+@Composable
+fun GlassBar(state: HazeState, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+  Column(modifier.fillMaxWidth().glass(state)) {
+    Row(
+      Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = PageX),
+      verticalAlignment = Alignment.CenterVertically,
+      content = content,
+    )
+    Spacer(Modifier.fillMaxWidth().height(1.dp).border(1.dp, Palette.border))
+  }
+}
+
+// Ghost button, as the web's `variant="ghost"`: text that gains a surface on focus.
+@Composable
+fun GhostButton(
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  icon: ImageVector? = null,
+  muted: Boolean = true,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
+  Surface(
+    onClick = onClick,
+    interactionSource = interaction,
+    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+    colors = ClickableSurfaceDefaults.colors(
+      containerColor = Color.Transparent,
+      focusedContainerColor = Palette.accent,
+      contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
+      focusedContentColor = Palette.foreground,
+    ),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    modifier = modifier,
+  ) {
+    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (icon != null) {
+        Icon(icon, contentDescription = null, modifier = Modifier.width(14.dp).height(14.dp))
+        Spacer(Modifier.width(6.dp))
+      }
+      Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+  }
+}
+
+@Composable
+fun BackButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+  GhostButton(label, onClick, modifier, icon = Icons.AutoMirrored.Filled.ArrowBack)
+
+// Primary/secondary buttons as the web draws them: crimson fill, or the muted surface.
+@Composable
+fun SkoopButton(
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  primary: Boolean = true,
+  icon: ImageVector? = null,
+  trailing: (@Composable () -> Unit)? = null,
+) {
+  Surface(
+    onClick = onClick,
+    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+    colors = ClickableSurfaceDefaults.colors(
+      containerColor = if (primary) Palette.primary else Palette.accent,
+      focusedContainerColor = if (primary) Palette.primary else Palette.muted,
+      contentColor = Palette.foreground,
+      focusedContentColor = Palette.foreground,
+    ),
+    border = ClickableSurfaceDefaults.border(
+      focusedBorder = androidx.tv.material3.Border(
+        androidx.compose.foundation.BorderStroke(2.dp, Palette.foreground.copy(alpha = 0.9f)),
+        shape = MaterialTheme.shapes.small,
+      ),
+    ),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    modifier = modifier,
+  ) {
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (icon != null) {
+        Icon(icon, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
+        Spacer(Modifier.width(8.dp))
+      }
+      Text(label, style = MaterialTheme.typography.labelLarge)
+      if (trailing != null) {
+        Spacer(Modifier.width(8.dp))
+        trailing()
+      }
+    }
+  }
+}
+
+// The web's pill badge over a poster: bg-black/55 glass, small white text.
+@Composable
+fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+  Row(
+    modifier
+      .border(0.dp, Color.Transparent, CircleShape)
+      .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+      .padding(horizontal = 8.dp, vertical = 3.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+  )
+}
+
+@Composable
+fun Centered(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+  Box(modifier, contentAlignment = Alignment.Center, content = content)
