@@ -36,13 +36,15 @@ sealed interface Screen {
   data object Connect : Screen
   data object Home : Screen
   data class Title(val imdbId: String) : Screen
-  data class Player(val imdbId: String, val key: String, val at: Double?) : Screen
+  // `url` is set when the daemon cast this here: it plays as given, with the page's subtitle pick.
+  data class Player(val imdbId: String, val key: String, val at: Double?, val url: String? = null, val subtitle: String? = null, val title: String? = null) : Screen
 }
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     val daemon = (application as Skoop).daemon
+    val socket = (application as Skoop).socket
     setContent {
       SkoopTheme {
         CompositionLocalProvider(LocalDaemon provides daemon) {
@@ -53,6 +55,13 @@ class MainActivity : ComponentActivity() {
           var watch by remember { mutableStateOf<WatchState?>(null) }
           val top = stack.last()
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
+          // A cast from the phone: the player opens on top, or takes over the one already playing.
+          LaunchedEffect(Unit) {
+            socket.onLoad = { l ->
+              val screen = Screen.Player(l.imdbId, l.key, l.start, l.url, l.subtitle, l.title)
+              if (stack.last() is Screen.Player) stack[stack.lastIndex] = screen else stack.add(screen)
+            }
+          }
           LaunchedEffect(top) {
             if (top !is Screen.Player) when (val w = daemon.watch()) {
               is Outcome.Ok -> watch = w.value
@@ -66,12 +75,12 @@ class MainActivity : ComponentActivity() {
               label = "screen",
             ) { screen ->
               when (screen) {
-                Screen.Connect -> ConnectScreen(daemon, onSignedIn = { stack.clear(); stack.add(Screen.Home) })
+                Screen.Connect -> ConnectScreen(daemon, onSignedIn = { stack.clear(); stack.add(Screen.Home); socket.open() })
                 Screen.Home -> HomeScreen(
                   daemon,
                   onOpen = { id -> stack.add(Screen.Title(id)) },
                   onLoaded = { r, w -> rows = r; watch = w },
-                  onSignedOut = { daemon.forget(); stack.clear(); stack.add(Screen.Connect) },
+                  onSignedOut = { socket.close(); daemon.forget(); stack.clear(); stack.add(Screen.Connect) },
                 )
                 is Screen.Title -> TitleScreen(
                   daemon,
@@ -83,10 +92,13 @@ class MainActivity : ComponentActivity() {
                 )
                 is Screen.Player -> PlayerScreen(
                   daemon,
+                  socket,
                   imdbId = screen.imdbId,
                   key = screen.key,
                   startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
-                  title = rows.firstOrNull { it.imdbId == screen.imdbId }?.title ?: "",
+                  title = rows.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
+                  url = screen.url,
+                  subtitle = screen.subtitle,
                   onExit = { stack.removeAt(stack.lastIndex) },
                   onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
                 )
@@ -96,5 +108,17 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  // The TV is in the phone's Cast list while the app is on screen.
+  override fun onStart() {
+    super.onStart()
+    val app = application as Skoop
+    if (app.daemon.signedIn) app.socket.open()
+  }
+
+  override fun onStop() {
+    (application as Skoop).socket.close()
+    super.onStop()
   }
 }

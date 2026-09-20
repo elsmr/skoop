@@ -113,7 +113,7 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   // The access token to send: the stored one while it has time left, else a
   // refreshed one, else the stale one (the daemon's 401 says more than a
   // guess would). Null only when there is nothing at all.
-  private suspend fun accessToken(): String? {
+  suspend fun accessToken(): String? {
     fresh()?.let { return it }
     return refresh() ?: prefs.getString(KEY_ACCESS, null)
   }

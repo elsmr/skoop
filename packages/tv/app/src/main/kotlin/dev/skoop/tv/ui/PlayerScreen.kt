@@ -88,9 +88,12 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.skoop.tv.net.Controls
 import dev.skoop.tv.net.Daemon
 import dev.skoop.tv.net.MediaFile
+import dev.skoop.tv.net.MediaStatus
 import dev.skoop.tv.net.Outcome
+import dev.skoop.tv.net.PlayerSocket
 import dev.skoop.tv.net.Skip
 import dev.skoop.tv.net.SubtitleTrack
 import dev.skoop.tv.net.iso3
@@ -127,10 +130,12 @@ private const val WINDOW = 600
 // Player.tsx for a remote: the picture under our own chrome — a top gradient
 // with the title, a bottom one with scrubber and controls, both gone after a
 // few idle seconds while playing — subtitles drawn by the app, Skip intro and
-// Next up from the daemon's skips, progress reported every ten seconds.
+// Next up from the daemon's skips, progress reported every ten seconds. Cast
+// here (`url`), the daemon's URL and subtitle pick stand in for the app's own
+// choices; either way the daemon hears what plays, so a phone can take over.
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null) {
+fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
   val context = LocalContext.current
   val view = LocalView.current
   val scope = rememberCoroutineScope()
@@ -155,6 +160,8 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
   var skippedIntro by remember { mutableStateOf(false) }
   var preparing by remember { mutableStateOf(false) }
   var nextCancelled by remember { mutableStateOf(false) }
+  // The cast URL is played as given once; anything the viewer changes here is built by the app.
+  var given by remember { mutableStateOf(url) }
   val haze = remember { HazeState() }
   val scrubber = remember { FocusRequester() }
 
@@ -176,6 +183,38 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
   }
 
   val wake = { lastInput = System.currentTimeMillis(); shown = true }
+  val status = {
+    MediaStatus(
+      state = when { error != null -> "IDLE"; buffering -> "BUFFERING"; paused -> "PAUSED"; else -> "PLAYING" },
+      currentTime = position,
+      duration = duration.takeIf { it > 0 },
+      contentId = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: url ?: daemon.url("/media/$imdbId/$key/file"),
+    )
+  }
+  val seekTo = { t: Double ->
+    val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
+    player.seekTo((clamped * 1000).toLong())
+    position = clamped
+    socket.report(status())
+  }
+  val toggle = { if (player.isPlaying) player.pause() else player.play(); wake() }
+  val controls = remember {
+    // Inside the object the names above would resolve to its own members.
+    val jump = seekTo
+    val now = status
+    object : Controls {
+      override fun play() { player.play(); wake() }
+      override fun pause() { player.pause(); wake() }
+      override fun seekTo(seconds: Double) { jump(seconds); wake() }
+      override fun stop() = onExit()
+      override fun subtitles(id: String?) { subId = id }
+      override fun status() = now()
+    }
+  }
+  DisposableEffect(Unit) {
+    socket.attach(controls)
+    onDispose { socket.detach(controls) }
+  }
 
   // The file: what it holds decides how it is played.
   LaunchedEffect(imdbId, key) {
@@ -186,8 +225,10 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
         file = f
         nextKey = r.value.map { it.key }.filter { it > key && it != "movie" }.minOrNull()
         val video = f.video?.codec
-        val audio = f.audio.firstOrNull { it.default } ?: f.audio.firstOrNull()
+        val cast = url?.let(android.net.Uri::parse)
+        val audio = cast?.getQueryParameter("audio")?.toIntOrNull()?.let { i -> f.audio.firstOrNull { it.index == i } } ?: f.audio.firstOrNull { it.default } ?: f.audio.firstOrNull()
         source = when {
+          cast != null -> if ("/hls/" in cast.path.orEmpty()) Source.Hls(audio = audio?.index, aac = cast.getQueryParameter("aac") != null) else Source.Direct
           video != null && video !in caps.video -> { error = "This box cannot decode $video video."; null }
           audio != null && audio.codec !in caps.audio -> Source.Hls(audio = null, aac = true)
           else -> Source.Direct
@@ -195,7 +236,7 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
         audioIdx = audio?.index
         // useSubtitles.ts: the first non-forced track in the viewer's languages is on from the start.
         val locales = context.resources.configuration.locales
-        subId = (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) }.firstNotNullOfOrNull { w -> f.subtitles.firstOrNull { !it.forced && it.lang?.let(::iso3) == w } }?.id
+        subId = if (cast != null) subtitle else (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) }.firstNotNullOfOrNull { w -> f.subtitles.firstOrNull { !it.forced && it.lang?.let(::iso3) == w } }?.id
       }
       is Outcome.Err -> error = r.message
     }
@@ -220,9 +261,12 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
       preparing = false
     }
     val at = position
-    val item = when (s) {
-      Source.Direct -> MediaItem.fromUri(daemon.url("/media/$imdbId/$key/file"))
-      is Source.Hls -> {
+    val once = given
+    given = null
+    val item = when {
+      once != null -> MediaItem.Builder().setUri(once).setMimeType(if (s is Source.Hls) MimeTypes.APPLICATION_M3U8 else null).build()
+      s !is Source.Hls -> MediaItem.fromUri(daemon.url("/media/$imdbId/$key/file"))
+      else -> {
         val q = listOfNotNull(s.audio?.let { "audio=$it" }, if (s.aac) "aac" else null, "notext").joinToString("&")
         MediaItem.Builder().setUri(daemon.url("/media/$imdbId/$key/hls/master.m3u8?$q")).setMimeType(MimeTypes.APPLICATION_M3U8).build()
       }
@@ -238,12 +282,13 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
       override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING
         if (state == Player.STATE_ENDED) {
+          socket.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
           scope.launch { daemon.markWatched(imdbId, key) }
           val n = nextKey
           if (n != null && onNext != null && !nextCancelled) onNext(n) else onExit()
-        }
+        } else socket.report(status())
       }
-      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING }
+      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; socket.report(status()) }
       override fun onPlayerError(e: PlaybackException) {
         // The box disowned a codec it claimed: the remux gets one more try before giving up.
         val decoder = e.errorCode in setOf(
@@ -254,7 +299,11 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
           PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         )
         if (source == Source.Direct && decoder) { position = player.currentPosition / 1000.0; source = Source.Hls(audioIdx, aac = true) }
-        else error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+        else {
+          error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+          socket.error(e.errorCodeName, e.message ?: "")
+          socket.report(status().copy(state = "IDLE", idleReason = "ERROR"))
+        }
       }
     }
     player.addListener(listener)
@@ -317,12 +366,6 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
   val hdr = file?.video?.hdr != null && caps.hdr
   val subStyle = if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES
 
-  val seekTo = { t: Double ->
-    val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
-    player.seekTo((clamped * 1000).toLong())
-    position = clamped
-  }
-  val toggle = { if (player.isPlaying) player.pause() else player.play(); wake() }
   val f = file
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { !skippedIntro }
   val credits = f?.let { creditsAt(it.skips, position) }
