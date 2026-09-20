@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,11 +24,13 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 
-// Poster.tsx: a gradient from the id with the title on it, and the real
-// poster fading in over it once loaded (Coil's crossfade).
+// Poster.tsx: a gradient from the id, the title on it only when there is no
+// poster to show — laying out that text for every card was a third of the
+// cost of composing a grid line — and the real poster over it once loaded.
 @Composable
 fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Modifier) {
   val (h1, h2) = remember(imdbId) { hues(imdbId) }
+  var failed by remember(src) { mutableStateOf(false) }
   val gradient = remember(imdbId) {
     Brush.linearGradient(
       listOf(oklch(0.35f, 0.06f, h1.toFloat()), oklch(0.18f, 0.04f, h2.toFloat())),
@@ -34,7 +39,7 @@ fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Mod
     )
   }
   Box(modifier.aspectRatio(2f / 3f).clip(MaterialTheme.shapes.medium).background(gradient)) {
-    Text(
+    if (src == null || failed) Text(
       title,
       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
       color = Palette.foreground.copy(alpha = 0.8f),
@@ -42,6 +47,6 @@ fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Mod
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
     )
-    if (src != null) AsyncImage(model = src, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    if (src != null) AsyncImage(model = src, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
   }
 }
