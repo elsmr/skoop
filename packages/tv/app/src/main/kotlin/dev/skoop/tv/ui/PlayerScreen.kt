@@ -3,6 +3,7 @@ package dev.skoop.tv.ui
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,11 +59,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -88,6 +89,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.skoop.tv.R
 import dev.skoop.tv.net.Controls
 import dev.skoop.tv.net.Daemon
 import dev.skoop.tv.net.MediaFile
@@ -216,12 +218,14 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
     onDispose { socket.detach(controls) }
   }
 
+  val notInLibrary = stringResource(R.string.file_not_in_library)
+  val cannotDecode = stringResource(R.string.cannot_decode_video)
   // The file: what it holds decides how it is played.
   LaunchedEffect(imdbId, key) {
     when (val r = daemon.files(imdbId)) {
       is Outcome.Ok -> {
         val f = r.value.firstOrNull { it.key == key }
-        if (f == null) { error = "That file is not in the library."; return@LaunchedEffect }
+        if (f == null) { error = notInLibrary; return@LaunchedEffect }
         file = f
         nextKey = r.value.map { it.key }.filter { it > key && it != "movie" }.minOrNull()
         val video = f.video?.codec
@@ -229,7 +233,7 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
         val audio = cast?.getQueryParameter("audio")?.toIntOrNull()?.let { i -> f.audio.firstOrNull { it.index == i } } ?: f.audio.firstOrNull { it.default } ?: f.audio.firstOrNull()
         source = when {
           cast != null -> if ("/hls/" in cast.path.orEmpty()) Source.Hls(audio = audio?.index, aac = cast.getQueryParameter("aac") != null) else Source.Direct
-          video != null && video !in caps.video -> { error = "This box cannot decode $video video."; null }
+          video != null && video !in caps.video -> { error = cannotDecode.format(video); null }
           audio != null && audio.codec !in caps.audio -> Source.Hls(audio = null, aac = true)
           else -> Source.Direct
         }
@@ -416,10 +420,10 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
 
     if ((buffering || preparing) && error == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
       Spinner()
-      if (preparing) { Spacer(Modifier.height(12.dp)); Text("Preparing for playback…", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f)) }
+      if (preparing) { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.preparing_for_playback), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f)) }
     }
     if (error != null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-      Text("Cannot play this", style = MaterialTheme.typography.titleLarge, color = Color.White)
+      Text(stringResource(R.string.cannot_play_this), style = MaterialTheme.typography.titleLarge, color = Color.White)
       Spacer(Modifier.height(6.dp))
       Text(error!!, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
       Spacer(Modifier.height(16.dp))
@@ -433,13 +437,13 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
           Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
           if (key != "movie") Text(key, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
         }
-        Text("Back to close", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))
+        Text(stringResource(R.string.back_to_close), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))
       }
     }
 
     // Skip intro / Next up sit above the bar, bottom right, in glass.
     if (intro != null && error == null) {
-      GlassChip("Skip intro", SkipIcon, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      GlassChip(stringResource(R.string.skip_intro), SkipIcon, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
     if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
       val secs = if (credits.confirmed) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30) else null
@@ -462,13 +466,13 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-          IconChip(if (paused) Icons.Filled.PlayArrow else PauseIcon, if (paused) "Play" else "Pause", onClick = toggle)
+          IconChip(if (paused) Icons.Filled.PlayArrow else PauseIcon, stringResource(if (paused) R.string.play else R.string.pause), onClick = toggle)
           Spacer(Modifier.width(10.dp))
           Text("${clock(scrub ?: position)}", style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Default), color = Color.White.copy(alpha = 0.85f))
           Text("  /  ${clock(duration)}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.5f))
           Spacer(Modifier.weight(1f))
           if ((f?.audio?.size ?: 0) > 1) TextChip("Audio · " + (f!!.audio.firstOrNull { it.index == audioIdx }?.let { it.lang?.let(::language) ?: it.codec } ?: ""), selected = menu == "audio", onClick = { menu = if (menu == "audio") null else "audio"; wake() })
-          if (!f?.subtitles.isNullOrEmpty()) { Spacer(Modifier.width(6.dp)); TextChip("Subtitles · " + (track?.label ?: "Off"), selected = menu == "subs", onClick = { menu = if (menu == "subs") null else "subs"; wake() }) }
+          if (!f?.subtitles.isNullOrEmpty()) { Spacer(Modifier.width(6.dp)); TextChip(stringResource(R.string.subtitles) + " · " + (track?.label ?: stringResource(R.string.off)), selected = menu == "subs", onClick = { menu = if (menu == "subs") null else "subs"; wake() }) }
         }
       }
     }
@@ -491,7 +495,7 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
           }
           menu = null
         }
-      } else listOf("Off" to { subId = null; menu = null }) + f.subtitles.map { t -> t.label to { subId = t.id; menu = null } }
+      } else listOf(stringResource(R.string.off) to { subId = null; menu = null }) + f.subtitles.map { t -> t.label to { subId = t.id; menu = null } }
       val current = if (menu == "audio") f.audio.indexOfFirst { it.index == audioIdx } else (if (subId == null) 0 else f.subtitles.indexOfFirst { it.id == subId } + 1)
       Menu(items, current, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
     }
@@ -628,11 +632,11 @@ private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, onPlay: () -
     delay(1000); left = l - 1
   }
   Column(modifier.clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.large).padding(16.dp)) {
-    Text("Next episode", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+    Text(stringResource(R.string.next_episode), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
     Text(nextKey + (left?.let { "  ·  in ${it}s" } ?: ""), style = MaterialTheme.typography.titleMedium, color = Color.White)
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      SkoopButton("Play now", onClick = onPlay, icon = Icons.Filled.PlayArrow)
+      SkoopButton(stringResource(R.string.play_now), onClick = onPlay, icon = Icons.Filled.PlayArrow)
       GhostButton("Cancel", onClick = onCancel, muted = false)
     }
   }

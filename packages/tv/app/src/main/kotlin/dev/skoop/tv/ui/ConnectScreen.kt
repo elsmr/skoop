@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.skoop.tv.R
 import dev.skoop.tv.net.Daemon
 import dev.skoop.tv.net.DeviceAuthorization
 import dev.skoop.tv.net.Outcome
@@ -73,9 +75,10 @@ fun ConnectScreen(daemon: Daemon, onSignedIn: () -> Unit) {
     }
   }
 
+  val declined = stringResource(R.string.sign_in_declined)
   val pending = auth
   if (pending == null) AddressStep(address, { address = it }, probing, error, connect)
-  else CodeStep(daemon, pending, onRenew = { auth = it }, onDeclined = { auth = null; error = "The sign-in was declined on the web app." }, onSignedIn = onSignedIn)
+  else CodeStep(daemon, pending, onRenew = { auth = it }, onDeclined = { auth = null; error = declined }, onSignedIn = onSignedIn)
 }
 
 @Composable
@@ -87,10 +90,10 @@ private fun AddressStep(address: String, onAddress: (String) -> Unit, busy: Bool
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("Where is skoop?", style = MaterialTheme.typography.displaySmall)
+    Text(stringResource(R.string.where_is_skoop), style = MaterialTheme.typography.displaySmall)
     Spacer(Modifier.height(8.dp))
     Text(
-      "The address the web app opens at — `skoop status` prints it.",
+      stringResource(R.string.address_hint),
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -155,7 +158,7 @@ private fun CodeStep(
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("Sign in on your phone or laptop", style = MaterialTheme.typography.displaySmall)
+    Text(stringResource(R.string.sign_in_on_phone), style = MaterialTheme.typography.displaySmall)
     Spacer(Modifier.height(22.dp))
     Text(
       auth.user_code,
@@ -164,13 +167,13 @@ private fun CodeStep(
     )
     Spacer(Modifier.height(22.dp))
     Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(400.dp)) {
-      Step(1, "Open skoop at ${auth.verification_uri.removeSuffix("/activate")}")
-      Step(2, "Choose  ⋯  →  Sign in a TV")
-      Step(3, "Type the code above")
+      Step(1, stringResource(R.string.step_open, auth.verification_uri.removeSuffix("/activate")))
+      Step(2, stringResource(R.string.step_choose))
+      Step(3, stringResource(R.string.step_type))
     }
     Spacer(Modifier.height(22.dp))
     Text(
-      note ?: "Waiting…",
+      note ?: stringResource(R.string.waiting),
       style = MaterialTheme.typography.bodyLarge,
       color = if (note == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
     )

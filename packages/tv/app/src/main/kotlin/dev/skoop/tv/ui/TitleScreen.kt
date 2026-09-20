@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -40,6 +41,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.skoop.tv.R
 import dev.skoop.tv.net.Daemon
 import dev.skoop.tv.net.Episode
 import dev.skoop.tv.net.ItemDetail
@@ -114,7 +116,7 @@ fun TitleScreen(
             Spacer(Modifier.height(8.dp))
             Text(
               listOfNotNull(
-                if (kind == "show") "Show" else "Movie",
+                stringResource(if (kind == "show") R.string.show else R.string.movie),
                 item?.status,
                 runtime(item?.runtimeMin),
                 item?.genres?.take(3)?.joinToString(", "),
@@ -138,7 +140,7 @@ fun TitleScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               if (target != null) {
                 SkoopButton(
-                  label = if (partway != null) "Resume" else "Play",
+                  label = stringResource(if (partway != null) R.string.resume else R.string.play),
                   icon = Icons.Filled.PlayArrow,
                   onClick = { onPlay(target, null) },
                   modifier = Modifier.focusRequester(play),
@@ -147,9 +149,9 @@ fun TitleScreen(
                     if (extra.isNotEmpty()) Text(extra, style = MaterialTheme.typography.labelMedium, color = Palette.foreground.copy(alpha = 0.7f))
                   },
                 )
-                if (partway != null) GhostButton("From the beginning", onClick = { onPlay(target, 0.0) }, icon = Icons.Filled.Refresh)
+                if (partway != null) GhostButton(stringResource(R.string.from_the_beginning), onClick = { onPlay(target, 0.0) }, icon = Icons.Filled.Refresh)
               } else if (files.isEmpty() && error == null && detail != null) {
-                Text("Not in your library yet.", style = MaterialTheme.typography.bodyMedium, color = Palette.mutedForeground, modifier = Modifier.padding(vertical = 12.dp))
+                Text(stringResource(R.string.not_in_your_library_yet), style = MaterialTheme.typography.bodyMedium, color = Palette.mutedForeground, modifier = Modifier.padding(vertical = 12.dp))
               }
             }
             if (error != null) { Spacer(Modifier.height(12.dp)); Text(error!!, color = Palette.destructive, style = MaterialTheme.typography.bodyMedium) }
@@ -173,7 +175,7 @@ fun TitleScreen(
       }
     }
     GlassBar(haze, Modifier.align(Alignment.TopStart)) {
-      BackButton("Library", onBack)
+      BackButton(stringResource(R.string.library), onBack)
       Spacer(Modifier.width(12.dp))
       Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

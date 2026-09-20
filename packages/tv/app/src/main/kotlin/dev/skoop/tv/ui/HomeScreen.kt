@@ -1,5 +1,7 @@
 package dev.skoop.tv.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +27,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -38,13 +41,14 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.skoop.tv.R
 import dev.skoop.tv.net.Daemon
 import dev.skoop.tv.net.LibraryRow
 import dev.skoop.tv.net.Outcome
 import dev.skoop.tv.net.WatchState
 import dev.skoop.tv.net.continueWatching
 
-enum class Tab(val label: String) { All("All"), Movie("Movies"), Show("Shows") }
+enum class Tab(@StringRes val label: Int) { All(R.string.all), Movie(R.string.movies), Show(R.string.shows) }
 
 // The library as a poster wall under a glass header, with Continue
 // watching as a row above it when there is something to pick up.
@@ -94,7 +98,7 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
       if (resume.isNotEmpty() && tab == Tab.All) {
         item(span = { GridItemSpan(maxLineSpan) }) {
           Column {
-            Text("Continue watching", style = MaterialTheme.typography.titleMedium, color = Palette.mutedForeground)
+            Text(stringResource(R.string.continue_watching), style = MaterialTheme.typography.titleMedium, color = Palette.mutedForeground)
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.focusRestorer()) {
               items(resume.size, key = { "cw-" + resume[it].imdbId }) { i ->
@@ -110,7 +114,7 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
         TitleCard(shown[i], watch, onOpen = { onOpen(shown[i].imdbId) }, focusRequester = first.takeIf { lead })
       }
       if (rows != null && shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-        Text(error ?: "Nothing here yet.", style = MaterialTheme.typography.bodyLarge, color = Palette.mutedForeground)
+        Text(error ?: stringResource(R.string.nothing_here_yet), style = MaterialTheme.typography.bodyLarge, color = Palette.mutedForeground)
       }
     }
 
@@ -118,12 +122,12 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
       Wordmark(size = 22.sp)
       Spacer(Modifier.width(28.dp))
       Tab.entries.forEach { t ->
-        TabPill(t.label, selected = tab == t, onClick = { tab = t })
+        TabPill(stringResource(t.label), selected = tab == t, onClick = { tab = t })
         Spacer(Modifier.width(6.dp))
       }
       Spacer(Modifier.weight(1f))
       Text(
-        if (rows == null) (error ?: "Loading…") else "${shown.size} ${if (shown.size == 1) "title" else "titles"}",
+        if (rows == null) (error ?: stringResource(R.string.loading)) else pluralStringResource(R.plurals.n_titles, shown.size, shown.size),
         style = MaterialTheme.typography.labelMedium,
         color = Palette.mutedForeground,
       )

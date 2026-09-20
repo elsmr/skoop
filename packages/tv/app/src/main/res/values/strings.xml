@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Skoop</string>
+  <string name="file_not_in_library">That file is not in the library.</string>
+  <string name="cannot_decode_video">This box cannot decode %1$s video.</string>
+  <string name="preparing_for_playback">Preparing for playback…</string>
+  <string name="cannot_play_this">Cannot play this</string>
+  <string name="back_to_close">Back to close</string>
+  <string name="skip_intro">Skip intro</string>
+  <string name="play">Play</string>
+  <string name="pause">Pause</string>
+  <string name="subtitles">Subtitles</string>
+  <string name="off">Off</string>
+  <string name="next_episode">Next episode</string>
+  <string name="play_now">Play now</string>
+  <string name="all">All</string>
+  <string name="movies">Movies</string>
+  <string name="shows">Shows</string>
+  <string name="continue_watching">Continue watching</string>
+  <string name="nothing_here_yet">Nothing here yet.</string>
+  <string name="loading">Loading…</string>
+  <string name="show">Show</string>
+  <string name="movie">Movie</string>
+  <string name="resume">Resume</string>
+  <string name="from_the_beginning">From the beginning</string>
+  <string name="not_in_your_library_yet">Not in your library yet.</string>
+  <string name="library">Library</string>
+  <string name="sign_in_declined">The sign-in was declined on the web app.</string>
+  <string name="where_is_skoop">Where is skoop?</string>
+  <string name="address_hint">The address the web app opens at — `skoop status` prints it.</string>
+  <string name="sign_in_on_phone">Sign in on your phone or laptop</string>
+  <string name="step_open">Open skoop at %1$s</string>
+  <string name="step_choose">Choose  ⋯  →  Sign in a TV</string>
+  <string name="step_type">Type the code above</string>
+  <string name="waiting">Waiting…</string>
+  <plurals name="n_titles">
+    <item quantity="one">%1$d title</item>
+    <item quantity="other">%1$d titles</item>
+  </plurals>
 </resources>
