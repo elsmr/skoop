@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -16,25 +17,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.LibraryRow
 import io.github.elsmr.skoop.net.WatchState
 import io.github.elsmr.skoop.net.runtime
@@ -87,12 +90,12 @@ fun TitleCard(
             verticalAlignment = Alignment.Bottom,
           ) {
             if (ratings?.imdb != null) {
-              ImdbMark(); Spacer(Modifier.width(5.dp))
+              ImdbMark(14.dp); Spacer(Modifier.width(5.dp))
               Text("%.1f".format(ratings.imdb), style = MaterialTheme.typography.labelSmall, color = Color.White)
               Spacer(Modifier.width(12.dp))
             }
             if (ratings?.rottenTomatoes != null) {
-              RtMark(ratings.rottenTomatoes); Spacer(Modifier.width(5.dp))
+              RtMark(ratings.rottenTomatoes, 14.dp); Spacer(Modifier.width(5.dp))
               Text("${ratings.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
           }
@@ -116,16 +119,13 @@ fun TitleCard(
   }
 }
 
-// Marks.tsx: IMDb's yellow square, Rotten Tomatoes' red/green disc.
+// Marks.tsx: the provider badges, as vector drawables, at the size the web's h-4 gives them.
 @Composable
-fun ImdbMark() {
-  Box(Modifier.width(26.dp).height(12.dp).clip(MaterialTheme.shapes.extraSmall).background(Color(0xFFF5C518)), contentAlignment = Alignment.Center) {
-    Text("IMDb", style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = FontWeight.SemiBold), color = Color.Black)
-  }
-}
+fun ImdbMark(size: Dp = 16.dp) = Image(painterResource(R.drawable.mark_imdb), contentDescription = null, modifier = Modifier.size(size))
 
 @Composable
-fun RtMark(score: Double) {
-  val fresh = score >= 60
-  Box(Modifier.width(12.dp).height(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (fresh) Color(0xFFFA320A) else Color(0xFF0AC855)))
-}
+fun RtMark(score: Double, size: Dp = 16.dp) =
+  Image(painterResource(if (score >= 60) R.drawable.mark_rt_fresh else R.drawable.mark_rt_rotten), contentDescription = null, modifier = Modifier.size(size))
+
+@Composable
+fun TmdbMark(size: Dp = 16.dp) = Image(painterResource(R.drawable.mark_tmdb), contentDescription = null, modifier = Modifier.size(size))

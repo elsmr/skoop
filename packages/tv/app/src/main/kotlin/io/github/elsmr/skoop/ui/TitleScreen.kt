@@ -123,11 +123,12 @@ fun TitleScreen(
               color = Palette.mutedForeground,
             )
             val r = item?.ratings
-            if (r?.imdb != null || r?.rottenTomatoes != null) {
+            if (r?.imdb != null || r?.rottenTomatoes != null || r?.tmdb != null) {
               Spacer(Modifier.height(14.dp))
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (r.imdb != null) { ImdbMark(); Spacer(Modifier.width(6.dp)); Text("%.1f".format(r.imdb), style = MaterialTheme.typography.labelMedium); Spacer(Modifier.width(16.dp)) }
-                if (r.rottenTomatoes != null) { RtMark(r.rottenTomatoes); Spacer(Modifier.width(6.dp)); Text("${r.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelMedium) }
+                if (r.rottenTomatoes != null) { RtMark(r.rottenTomatoes); Spacer(Modifier.width(6.dp)); Text("${r.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelMedium); Spacer(Modifier.width(16.dp)) }
+                if (r.tmdb != null) { TmdbMark(); Spacer(Modifier.width(6.dp)); Text("%.1f".format(r.tmdb), style = MaterialTheme.typography.labelMedium) }
               }
             }
             if (item?.overview != null) {
