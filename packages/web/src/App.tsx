@@ -291,6 +291,8 @@ export const App = () => {
     .filter(Boolean)
     .join(", ");
   const page = titleId !== undefined || playRoute !== null || prefsOpen || adding;
+  // Continue watching sits above the grid, so the grid waits for both.
+  const loading = live.library === undefined || watch === undefined;
 
   return (
     <TooltipProvider>
@@ -469,11 +471,11 @@ export const App = () => {
             </DropdownMenu>
             <FiltersMenu tab={tab} f={f} setF={setF} facet={facet} />
             <span className="ml-auto text-xs tabular-nums text-muted-foreground" aria-live="polite">
-              {live.library === undefined ? "" : `${shown.length} title${shown.length === 1 ? "" : "s"}`}
+              {loading ? "" : `${shown.length} title${shown.length === 1 ? "" : "s"}`}
             </span>
           </div>
 
-          {live.library === undefined ? (
+          {loading ? (
             <Skeleton />
           ) : shown.length === 0 ? (
             <p className="py-24 text-center text-sm text-muted-foreground">
