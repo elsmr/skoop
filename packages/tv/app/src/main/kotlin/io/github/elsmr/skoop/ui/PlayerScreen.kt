@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -81,6 +82,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import androidx.compose.ui.layout.ContentScale
@@ -419,9 +421,12 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
   ) {
     // PlayerSurface itself takes whatever size it is given; the video's own
     // ratio letterboxes it, as <video> does in the browser.
+    // Glass blurs what Compose draws: a SurfaceView is a hole in that, a
+    // TextureView is not. An HDR picture keeps the SurfaceView (tunneling, the
+    // display's HDR path) and its chrome is tinted, not frosted.
     val presentation = rememberPresentationState(player)
     Box(Modifier.fillMaxSize().hazeSource(haze), contentAlignment = Alignment.Center) {
-      PlayerSurface(player, surfaceType = SURFACE_TYPE_SURFACE_VIEW, modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp))
+      PlayerSurface(player, surfaceType = if (hdr) SURFACE_TYPE_SURFACE_VIEW else SURFACE_TYPE_TEXTURE_VIEW, modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp))
       if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Color.Black))
     }
 
@@ -439,6 +444,13 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
       SkoopButton("Back", onClick = onExit, primary = false, modifier = Modifier.focusRequester(scrubber))
     }
 
+    // Paused: the web's big glass play button, drawn only — CENTER is the button on a remote.
+    if (paused && !buffering && !preparing && error == null) {
+      Box(Modifier.align(Alignment.Center).size(80.dp).clip(CircleShape).glass(haze, Color.Black.copy(alpha = 0.4f), 10.dp).border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+      }
+    }
+
     // Top: title, from-black/70 to transparent.
     AnimatedVisibility(shown || paused, enter = fadeIn() + slideInVertically { -it / 4 }, exit = fadeOut() + slideOutVertically { -it / 4 }, modifier = Modifier.align(Alignment.TopStart)) {
       Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent)).padding(start = PageX, end = PageX, top = 20.dp, bottom = 48.dp), verticalAlignment = Alignment.Top) {
@@ -452,11 +464,11 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
 
     // Skip intro / Next up sit above the bar, bottom right, in glass.
     if (intro != null && error == null) {
-      GlassChip(stringResource(R.string.skip_intro), SkipIcon, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      GlassChip(stringResource(R.string.skip_intro), SkipIcon, haze, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
     if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
       val secs = if (credits.confirmed) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30) else null
-      NextUp(nextKey!!, secs, paused, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      NextUp(nextKey!!, secs, paused, haze, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
 
     // Bottom: scrubber and controls, from-black/80 to transparent.
@@ -506,7 +518,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
         }
       } else listOf(stringResource(R.string.off) to { subId = null; menu = null }) + f.subtitles.map { t -> t.label to { subId = t.id; menu = null } }
       val current = if (menu == "audio") f.audio.indexOfFirst { it.index == audioIdx } else (if (subId == null) 0 else f.subtitles.indexOfFirst { it.id == subId } + 1)
-      Menu(items, current, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
+      Menu(items, current, haze, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
     }
   }
 
@@ -592,14 +604,18 @@ private fun Spinner(modifier: Modifier = Modifier) {
   Box(modifier.size(40.dp).graphicsLayer { rotationZ = a }.border(3.dp, Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f))), CircleShape))
 }
 
-// The web's `controls` buttons: ghost, white, a soft surface on focus.
+// The web's `controls` buttons: ghost white/70, white on a white/10 surface when
+// focused, with the player's 2px white/60 ring.
+private val Ring = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.6f)), shape = CircleShape)
 @Composable
-private fun IconChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun IconChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(CircleShape),
-    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.White.copy(alpha = 0.15f), contentColor = Color.White, focusedContentColor = Color.White),
+    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.White.copy(alpha = 0.1f), contentColor = Color.White.copy(alpha = 0.7f), focusedContentColor = Color.White),
+    border = ClickableSurfaceDefaults.border(focusedBorder = Ring),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+    modifier = modifier,
   ) { Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) } }
 }
 
@@ -608,23 +624,27 @@ private fun TextChip(label: String, selected: Boolean, onClick: () -> Unit) {
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) Color.White.copy(alpha = 0.15f) else Color.Transparent, focusedContainerColor = Color.White.copy(alpha = 0.15f), contentColor = Color.White.copy(alpha = 0.85f), focusedContentColor = Color.White),
+    colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent, focusedContainerColor = Color.White.copy(alpha = 0.1f), contentColor = Color.White.copy(alpha = 0.7f), focusedContentColor = Color.White),
+    border = ClickableSurfaceDefaults.border(focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small)),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
   ) { Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
 }
 
-// Skips.tsx: border-white/10 bg-black/40 glass.
+// button.tsx variant="glass": border-white/10 bg-black/40 glass-sm, black/65 when hovered.
 @Composable
-private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, haze: HazeState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
   Surface(
     onClick = onClick,
+    interactionSource = interaction,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Black.copy(alpha = 0.4f), focusedContainerColor = Color.White.copy(alpha = 0.15f), contentColor = Color.White, focusedContentColor = Color.White),
-    border = ClickableSurfaceDefaults.border(border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small), focusedBorder = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)), shape = MaterialTheme.shapes.small)),
+    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, contentColor = Color.White, focusedContentColor = Color.White),
+    border = ClickableSurfaceDefaults.border(border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small), focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small)),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.glass(haze, Color.Black.copy(alpha = if (focused) 0.65f else 0.4f), 10.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(label, style = MaterialTheme.typography.labelLarge)
     }
   }
@@ -632,7 +652,7 @@ private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.I
 
 // The card in the credits: what plays next, and in how long. The clock holds while paused.
 @Composable
-private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, haze: HazeState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
   var left by remember(seconds != null) { mutableStateOf(seconds) }
   LaunchedEffect(left, paused) {
     val l = left ?: return@LaunchedEffect
@@ -640,7 +660,7 @@ private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, onPlay: () -
     if (l <= 0) { onPlay(); return@LaunchedEffect }
     delay(1000); left = l - 1
   }
-  Column(modifier.clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.large).padding(16.dp)) {
+  Column(modifier.clip(MaterialTheme.shapes.medium).glass(haze, Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.medium).padding(12.dp)) {
     Text(stringResource(R.string.next_episode), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
     Text(nextKey + (left?.let { "  ·  in ${it}s" } ?: ""), style = MaterialTheme.typography.titleMedium, color = Color.White)
     Spacer(Modifier.height(10.dp))
@@ -651,22 +671,25 @@ private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, onPlay: () -
   }
 }
 
+// dropdown-menu.tsx: rounded-md border bg-popover/80 glass, rows rounded-sm with
+// the check on the left and bg-accent when focused.
 @Composable
-private fun Menu(items: List<Pair<String, () -> Unit>>, current: Int, modifier: Modifier = Modifier) {
+private fun Menu(items: List<Pair<String, () -> Unit>>, current: Int, haze: HazeState, modifier: Modifier = Modifier) {
   val first = remember { FocusRequester() }
   LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-  Column(modifier.width(320.dp).clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.55f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.large).padding(6.dp)) {
+  Column(modifier.width(320.dp).clip(MaterialTheme.shapes.small).glass(haze, Palette.card.copy(alpha = 0.8f)).border(1.dp, Palette.border, MaterialTheme.shapes.small).padding(4.dp)) {
     items.forEachIndexed { i, (label, pick) ->
       Surface(
         onClick = pick,
-        shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.White.copy(alpha = 0.15f), contentColor = Color.White.copy(alpha = if (i == current) 1f else 0.8f), focusedContentColor = Color.White),
+        shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.extraSmall),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Accent, contentColor = Palette.foreground, focusedContentColor = Palette.foreground),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         modifier = Modifier.fillMaxWidth().then(if (i == current) Modifier.focusRequester(first) else Modifier),
       ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { if (i == current) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+          Spacer(Modifier.width(8.dp))
           Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-          if (i == current) Text("✓", style = MaterialTheme.typography.labelLarge)
         }
       }
     }

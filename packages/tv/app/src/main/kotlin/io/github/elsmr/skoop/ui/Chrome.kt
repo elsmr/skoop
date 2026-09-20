@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
@@ -39,14 +40,19 @@ val PageX = 48.dp
 val PageY = 27.dp
 val BarHeight = 48.dp
 
-// index.css @utility glass: blur(20px) saturate(1.6) behind a tint. The
-// sticky headers are bg-background/55 glass with a hairline border below.
-fun Modifier.glass(state: HazeState, tint: Color = Palette.background.copy(alpha = 0.55f)): Modifier =
+// index.css @utility glass: blur(20px) saturate(1.6) behind a tint (Haze has no
+// saturate). `glass-sm` halves the blur for buttons and badges, where 20px would
+// turn the small backdrop into one flat colour. The sticky headers are
+// bg-background/55 glass with a hairline border below.
+fun Modifier.glass(state: HazeState, tint: Color = Palette.background.copy(alpha = 0.55f), radius: Dp = 20.dp): Modifier =
   hazeEffect(state) {
-    blurRadius = 20.dp
+    blurRadius = radius
     tints = listOf(HazeTint(tint))
     noiseFactor = 0f
   }
+
+// The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
+val Accent = Color.White.copy(alpha = 0.12f)
 
 @Composable
 fun GlassBar(state: HazeState, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
@@ -77,7 +83,7 @@ fun GhostButton(
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
     colors = ClickableSurfaceDefaults.colors(
       containerColor = Color.Transparent,
-      focusedContainerColor = Palette.accent,
+      focusedContainerColor = Accent,
       contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
       focusedContentColor = Palette.foreground,
     ),
