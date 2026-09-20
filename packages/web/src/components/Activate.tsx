@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { login } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { m as msg } from "@/paraglide/messages";
 import type { DeviceView } from "@skoop/api";
 
 type Props = { code: string; onClose: () => void };
@@ -52,16 +53,16 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     const r = await res.catch(() => undefined);
     setBusy(false);
     if (r?.status === 401) return login();
-    if (!r) setError("The daemon did not answer.");
+    if (!r) setError(msg.daemon_did_not_answer());
     return r;
   };
 
   const look = async () => {
     const r = await call(fetch(`/oauth/device?code=${code}`));
     if (!r) return;
-    if (r.status === 404) return setError("No TV is waiting on that code. Check it, or ask the TV for a new one.");
+    if (r.status === 404) return setError(msg.no_tv_waiting());
     const body: unknown = r.ok ? await r.json().catch(() => undefined) : undefined;
-    if (!isDevice(body)) return setError(`Unexpected answer (${r.status}).`);
+    if (!isDevice(body)) return setError(msg.unexpected_answer({ status: r.status }));
     setStep({ kind: "found", device: body });
   };
 
@@ -76,9 +77,9 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     if (!r) return;
     if (r.status === 404) {
       setStep({ kind: "typing" });
-      return setError("That code has expired. Ask the TV for a new one.");
+      return setError(msg.code_expired());
     }
-    if (!r.ok) return setError(`Unexpected answer (${r.status}).`);
+    if (!r.ok) return setError(msg.unexpected_answer({ status: r.status }));
     setStep({ kind: "done", approved: approve });
   };
 
@@ -87,9 +88,9 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       <div className="sticky top-0 z-30 border-b bg-background/55 glass">
         <div className="mx-auto flex h-12 max-w-5xl items-center gap-2 px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> Library
+            <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
           </Button>
-          <span className="text-sm font-medium">Sign in a TV</span>
+          <span className="text-sm font-medium">{msg.sign_in_a_tv_title()}</span>
         </div>
       </div>
 
@@ -102,9 +103,9 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               if (code.length === 8) void look();
             }}
           >
-            <p className="text-sm text-muted-foreground">Open Skoop on the TV and type the code it shows.</p>
+            <p className="text-sm text-muted-foreground">{msg.activate_intro()}</p>
             <label htmlFor="activate-code" className="sr-only">
-              Code from the TV
+              {msg.code_from_the_tv()}
             </label>
             <Input
               ref={input}
@@ -118,7 +119,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               className="h-12 text-center font-mono text-2xl tracking-[0.2em]"
             />
             <Button type="submit" className="w-full" disabled={busy || code.length < 8}>
-              {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : "Continue"}
+              {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : msg.continue()}
             </Button>
           </form>
         )}
@@ -131,15 +132,13 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
                 <div className="font-mono text-sm text-muted-foreground">{step.device.code}</div>
               </div>
             </div>
-            <p className="text-sm text-muted-foreground">
-              Sign this TV in as you? It will see your library and keep its own place in what you watch.
-            </p>
+            <p className="text-sm text-muted-foreground">{msg.sign_this_tv_in()}</p>
             <div className="flex gap-2">
               <Button className="flex-1" disabled={busy} onClick={() => void decide(true)}>
-                {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : "Sign in"}
+                {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : msg.sign_in()}
               </Button>
               <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
-                Decline
+                {msg.decline()}
               </Button>
             </div>
           </div>
@@ -147,11 +146,9 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
         {step.kind === "done" && (
           <div className="space-y-4 text-center">
             <Check aria-hidden className="mx-auto size-8 text-primary" />
-            <p className="text-sm">
-              {step.approved ? "Done. The TV signs in within a few seconds." : "Declined. The TV will say so."}
-            </p>
+            <p className="text-sm">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
             <Button variant="outline" onClick={onClose}>
-              Back to the library
+              {msg.back_to_the_library()}
             </Button>
           </div>
         )}

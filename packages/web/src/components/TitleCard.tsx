@@ -22,8 +22,10 @@ import {
   indexingFailed,
   isActive,
   isFailure,
+  list,
   mbs,
   partwayMark,
+  percent,
   playKey,
   progress,
   runtime,
@@ -32,6 +34,7 @@ import {
   today,
   years,
 } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import { playPath, titlePath } from "@/routes";
 import type { RatingSource, WatchState } from "@skoop/api";
 
@@ -115,7 +118,7 @@ export const TitleCard = memo(
       if (!r.ok) toast.error(r.error.message);
       onWatch?.();
     };
-    const what = key === "movie" ? t.title : `${key} of ${t.title}`;
+    const what = key === undefined || key === "movie" ? t.title : msg.key_of_title({ key, title: t.title });
     // Warm what the click will need once the pointer settles, not on every pass
     // over the grid. A direct-play card skips the title page, so the player chunk
     // has to be fetched from here.
@@ -136,27 +139,27 @@ export const TitleCard = memo(
     const incoming = !t.onDisk && t.jobs.some(isActive);
     const state = p
       ? p.kind === "download"
-        ? `${p.count > 1 ? `${p.count} downloading` : "downloading"}, ${Math.round(p.ratio * 100)}%`
-        : `indexing for playback${p.ratio === undefined ? "" : `, ${Math.round(p.ratio * 100)}%`}`
+        ? `${p.count > 1 ? msg.n_downloading({ count: p.count }) : msg.state_downloading()}, ${percent(p.ratio)}`
+        : `${msg.indexing_for_playback()}${p.ratio === undefined ? "" : `, ${percent(p.ratio)}`}`
       : seeding
-        ? "in library, seeding"
+        ? msg.state_in_library_seeding()
         : t.onDisk
-          ? "in library"
+          ? msg.state_in_library()
           : following
             ? waiting
-              ? `auto-download from ${following.releasableAt}`
-              : "auto-download on"
+              ? msg.auto_download_from({ date: following.releasableAt ?? "" })
+              : msg.auto_download_on().toLowerCase()
             : "";
-    const label = [
-      t.title,
-      t.year,
-      t.kind === "show" ? "show" : "movie",
-      state,
-      mark?.duration ? `${Math.round((100 * mark.position) / mark.duration)}% watched` : "",
-      failed.length ? `${failed.length} failed` : "",
-    ]
-      .filter(Boolean)
-      .join(", ");
+    const label = list(
+      [
+        t.title,
+        String(t.year ?? ""),
+        t.kind === "show" ? msg.show().toLowerCase() : msg.movie().toLowerCase(),
+        state,
+        mark?.duration ? msg.percent_watched({ percent: percent(mark.position / mark.duration) }) : "",
+        failed.length ? msg.n_failed({ count: failed.length }) : "",
+      ].filter(Boolean),
+    );
     const r = t.item?.ratings;
     const ratings = onPoster(show, r);
     return (
@@ -200,8 +203,8 @@ export const TitleCard = memo(
                   <Badge
                     tip={
                       waiting
-                        ? `auto-download from ${following.releasableAt}`
-                        : `auto-download · ${scopeWords(following.scope)}`
+                        ? msg.auto_download_from({ date: following.releasableAt ?? "" })
+                        : `${msg.auto_download().toLowerCase()} · ${scopeWords(following.scope)}`
                     }
                   >
                     {waiting ? <Clock className="size-3" /> : <Rss className="size-3" />}
@@ -247,10 +250,10 @@ export const TitleCard = memo(
               {p && (
                 <div className="absolute -inset-x-px -bottom-px bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 text-[11px] text-white/80 tabular-nums">
                   {p.kind === "download"
-                    ? `${p.count > 1 ? `${p.count} downloading` : "downloading"}${p.rate ? ` · ${mbs(p.rate)}` : ""}`
+                    ? `${p.count > 1 ? msg.n_downloading({ count: p.count }) : msg.state_downloading()}${p.rate ? ` · ${mbs(p.rate)}` : ""}`
                     : p.count > 1
-                      ? `indexing ${p.count} files`
-                      : "indexing for playback"}
+                      ? msg.indexing_n_files({ count: p.count })
+                      : msg.indexing_for_playback()}
                 </div>
               )}
 
@@ -295,7 +298,7 @@ export const TitleCard = memo(
                   ? [target, episodeTitle]
                   : [
                       years(t.item ?? t, t.episodes?.latestAired),
-                      t.episodes?.seasons && `${t.episodes.seasons} season${t.episodes.seasons === 1 ? "" : "s"}`,
+                      t.episodes?.seasons && msg.n_seasons({ count: t.episodes.seasons }),
                     ]
               )
                 .filter(Boolean)
@@ -312,7 +315,7 @@ export const TitleCard = memo(
                 <Button
                   variant="glass"
                   size="icon-xs"
-                  aria-label={`More for ${t.title}`}
+                  aria-label={msg.more_for({ key: t.title })}
                   className={cn(
                     "pointer-events-auto rounded-full focus-visible:opacity-100 data-[state=open]:opacity-100",
                     REVEAL,
@@ -324,27 +327,27 @@ export const TitleCard = memo(
               <DropdownMenuContent align="end">
                 {series && !seriesDone && (
                   <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: true }))}>
-                    <Check aria-hidden className="size-4" /> Mark watched
+                    <Check aria-hidden className="size-4" /> {msg.mark_watched()}
                   </DropdownMenuItem>
                 )}
                 {series && anyWatched && (
                   <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: false }))}>
-                    <Undo2 aria-hidden className="size-4" /> Mark unwatched
+                    <Undo2 aria-hidden className="size-4" /> {msg.mark_unwatched()}
                   </DropdownMenuItem>
                 )}
                 {!series && !row?.watched && (
                   <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: true }))}>
-                    <Check aria-hidden className="size-4" /> Mark watched
+                    <Check aria-hidden className="size-4" /> {msg.mark_watched()}
                   </DropdownMenuItem>
                 )}
                 {!series && row && (
                   <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: false }))}>
-                    <Undo2 aria-hidden className="size-4" /> {row.watched ? "Mark unwatched" : "Reset progress"}
+                    <Undo2 aria-hidden className="size-4" /> {row.watched ? msg.mark_unwatched() : msg.reset_progress()}
                   </DropdownMenuItem>
                 )}
                 {resume && (
                   <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { hidden: true }))}>
-                    <EyeOff aria-hidden className="size-4" /> Hide
+                    <EyeOff aria-hidden className="size-4" /> {msg.hide()}
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
@@ -359,7 +362,7 @@ export const TitleCard = memo(
               <Link
                 href={playPath(t.imdbId, key)}
                 state={seedOf(t)}
-                aria-label={`${mark ? `Resume ${clock(mark.position)} into` : "Play"} ${what}`}
+                aria-label={mark ? msg.resume_into({ time: clock(mark.position), what }) : `${msg.play()} ${what}`}
               >
                 <Play className="ml-0.5 size-5 fill-current" />
               </Link>

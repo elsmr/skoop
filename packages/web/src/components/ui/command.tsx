@@ -18,16 +18,16 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 }
 
 function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
+  title,
+  description,
   children,
   className,
   showCloseButton = true,
   shouldFilter,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
-  title?: string;
-  description?: string;
+  title: string;
+  description: string;
   className?: string;
   showCloseButton?: boolean;
   shouldFilter?: boolean;

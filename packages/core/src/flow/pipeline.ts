@@ -595,34 +595,50 @@ export const pipeline = (
 
   // Gone after import means the client (or the user) removed it once seeded:
   // that is the job finishing, not failing. Gone while still downloading is.
-  const vanished = (j: Job): RA<Job> => {
+  const vanished = (j: Job, reason = "torrent vanished from client"): RA<Job> => {
     const [to, type] = j.state === "imported" ? (["done", "job.done"] as const) : (["failed", "job.failed"] as const);
     return lift(
       transition(db, j.id, j.state, to)
-        .andThen(() => emit(db, type, { reason: "torrent vanished from client" }, j.id))
+        .andThen(() => emit(db, type, { reason }, j.id))
         .andThen(() => requireJob(db, j.id)),
     );
   };
+
+  // A job whose client was since removed from the setup can never be advanced
+  // or told to stop; it is settled the same way as a torrent gone from a client
+  // that is still there. Whatever the old client holds is the user's to clear.
+  const orphaned = (all: Downloader[]): RA<Job[]> =>
+    active().asyncAndThen((jobs) =>
+      settle(
+        jobs
+          .filter((j) => !all.some((d) => d.name === j.client))
+          .map((j) => vanished(j, `client '${j.client}' no longer configured`)),
+        log,
+      ),
+    );
 
   const reconcile = (): RA<Job[]> =>
     lift(downloaders())
       .andThen((all) =>
         settle(
-          all.map((d) =>
-            d.list().andThen((ts) =>
-              active().asyncAndThen((jobs) =>
-                settle(
-                  jobs
-                    .filter((j) => j.client === d.name)
-                    .map((j) => {
-                      const t = ts.find((x) => x.clientId === j.clientId);
-                      return t ? advance(j, t, d) : vanished(j);
-                    }),
-                  log,
+          [
+            ...all.map((d) =>
+              d.list().andThen((ts) =>
+                active().asyncAndThen((jobs) =>
+                  settle(
+                    jobs
+                      .filter((j) => j.client === d.name)
+                      .map((j) => {
+                        const t = ts.find((x) => x.clientId === j.clientId);
+                        return t ? advance(j, t, d) : vanished(j);
+                      }),
+                    log,
+                  ),
                 ),
               ),
             ),
-          ),
+            orphaned(all),
+          ],
           log,
         ),
       )
@@ -639,13 +655,14 @@ export const pipeline = (
   const processAll = coalesce(reconcile);
 
   const abandon = (job: Job, deleteData: boolean): RA<Job> =>
-    downloader(job.client).andThen((d) =>
-      d
-        .remove(job.clientId, deleteData)
-        .andThen(() => transition(db, job.id, job.state, "failed"))
-        .andThen((won) => (won ? emit(db, "job.abandoned", { deleteData }, job.id) : ok(undefined)))
-        .andThen(() => requireJob(db, job.id)),
-    );
+    downloader(job.client)
+      .andThen((d) => d.remove(job.clientId, deleteData))
+      .orElse((f) => (f.scope === "client" ? okAsync(undefined) : errAsync(f)))
+      .andThen(() =>
+        transition(db, job.id, job.state, "failed")
+          .andThen((won) => (won ? emit(db, "job.abandoned", { deleteData }, job.id) : ok(undefined)))
+          .andThen(() => requireJob(db, job.id)),
+      );
 
   const pause = (job: Job, paused: boolean): RA<Job> =>
     downloader(job.client)

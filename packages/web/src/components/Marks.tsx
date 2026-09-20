@@ -2,6 +2,7 @@ import { Cast, Play } from "lucide-react";
 import { useId } from "react";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/utils";
+import { m as msg } from "@/paraglide/messages";
 import type { MediaItem, RatingSource } from "@skoop/api";
 
 // Small provider and format marks. Drawn here rather than shipped as brand
@@ -78,7 +79,7 @@ export const MarkLink = ({ href, label, children, value, className }: LinkProps)
     href={href}
     target="_blank"
     rel="noreferrer"
-    aria-label={value ? `${label}: ${value}, opens in a new tab` : `${label}, opens in a new tab`}
+    aria-label={value ? msg.opens_in_new_tab_value({ label, value }) : msg.opens_in_new_tab({ label })}
     className={cn(
       "inline-flex items-center gap-1.5 rounded-md outline-none transition-opacity hover:opacity-80 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
       className,

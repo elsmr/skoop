@@ -5,6 +5,7 @@ import { api, type Check, type HealthReport, type LibraryView } from "@/api";
 import { can } from "@/auth";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
+import { m as msg } from "@/paraglide/messages";
 
 // What blocks downloads on a fresh install, for whoever can fix it. Reads the
 // daemon's local checks (no third-party calls) and goes away once they pass.
@@ -15,11 +16,11 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
     return (
       <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 flex-1">
-          <strong className="font-medium">No indexer yet</strong>
-          <span className="text-muted-foreground"> — nothing to search releases on. None are bundled.</span>
+          <strong className="font-medium">{msg.no_indexer_yet()}</strong>
+          <span className="text-muted-foreground"> — {msg.no_indexer_yet_detail()}</span>
         </span>
         <Button size="sm" onClick={() => navigate(settingsPath("indexers"))}>
-          Add an indexer
+          {msg.add_an_indexer()}
         </Button>
       </li>
     );
@@ -30,7 +31,7 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="min-w-0 flex-1">
         <strong className="font-medium">
-          {key === "movies" ? "Movies" : key === "shows" ? "Shows" : check.name} folder
+          {msg.kind_folder({ kind: key === "movies" ? msg.movies() : key === "shows" ? msg.shows() : check.name })}
         </strong>
         <span className="text-muted-foreground">
           {" "}
@@ -38,20 +39,20 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
           {editable ? null : source === "env" ? (
             <>
               {" "}
-              Set by <code className="text-xs">SKOOP_LIBRARY__{check.name.toUpperCase()}</code>; change it there and
-              restart the daemon.
+              {msg.set_by()} <code className="text-xs">SKOOP_LIBRARY__{check.name.toUpperCase()}</code>;{" "}
+              {msg.change_there_and_restart()}
             </>
           ) : (
             <>
               {" "}
-              Set in <code className="text-xs">{configFile}</code>; change it there and restart the daemon.
+              {msg.set_in_word()} <code className="text-xs">{configFile}</code>; {msg.change_there_and_restart()}
             </>
           )}
         </span>
       </span>
       {editable && (
         <Button size="sm" onClick={() => navigate(settingsPath("system"))}>
-          Set folder
+          {msg.set_folder()}
         </Button>
       )}
     </li>
@@ -79,7 +80,7 @@ export const Setup = ({ refreshKey }: { refreshKey: unknown }) => {
       className="mb-6 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
     >
       <h2 id="h-setup" className="mb-2 flex items-center gap-2 font-medium">
-        <CircleAlert aria-hidden className="size-4 text-destructive" /> Finish setting up
+        <CircleAlert aria-hidden className="size-4 text-destructive" /> {msg.finish_setting_up()}
       </h2>
       <ul className="space-y-1.5">
         {blocked.map((c) => (

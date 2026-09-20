@@ -259,12 +259,12 @@ export const Player = ({
     (why: string) => {
       resumeAt.current = video.current?.currentTime ?? 0;
       const vc = file.video ? videoCodec(file.video) : undefined;
-      const next = vc ? remux(file, vc, file.audio[audioIdx]) : undefined;
-      if (next?.mode === "hls" || next?.mode === "indexing") {
-        console.log(`[player] direct play failed (${why}); ${next.mode === "hls" ? "remuxing" : "indexing first"}`);
-        return setSource(next);
+      const plan2 = vc ? remux(file, vc, file.audio[audioIdx]) : undefined;
+      if (plan2?.mode === "hls" || plan2?.mode === "indexing") {
+        console.log(`[player] direct play failed (${why}); ${plan2.mode === "hls" ? "remuxing" : "indexing first"}`);
+        return setSource(plan2);
       }
-      fail(next?.mode === "unplayable" ? next.reason : why);
+      fail(plan2?.mode === "unplayable" ? plan2.reason : why);
     },
     [file, audioIdx],
   );

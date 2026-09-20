@@ -631,5 +631,52 @@
   "default_profile_label": "Default profile",
   "default_profile_hint": "Which release to pick when a download does not name one.",
   "profiles": "Profiles",
-  "built_in": "Built in"
+  "built_in": "Built in",
+  "daemon_did_not_answer": "The daemon did not answer.",
+  "no_tv_waiting": "No TV is waiting on that code. Check it, or ask the TV for a new one.",
+  "unexpected_answer": "Unexpected answer ({status}).",
+  "code_expired": "That code has expired. Ask the TV for a new one.",
+  "sign_in_a_tv_title": "Sign in a TV",
+  "activate_intro": "Open Skoop on the TV and type the code it shows.",
+  "code_from_the_tv": "Code from the TV",
+  "continue": "Continue",
+  "sign_this_tv_in": "Sign this TV in as you? It will see your library and keep its own place in what you watch.",
+  "decline": "Decline",
+  "tv_signed_in": "Done. The TV signs in within a few seconds.",
+  "tv_declined": "Declined. The TV will say so.",
+  "back_to_the_library": "Back to the library",
+  "no_indexer_yet": "No indexer yet",
+  "no_indexer_yet_detail": "nothing to search releases on. None are bundled.",
+  "add_an_indexer": "Add an indexer",
+  "set_by": "Set by",
+  "set_in_word": "Set in",
+  "change_there_and_restart": "change it there and restart the daemon.",
+  "set_folder": "Set folder",
+  "finish_setting_up": "Finish setting up",
+  "key_of_title": "{key} of {title}",
+  "indexing_for_playback": "indexing for playback",
+  "state_in_library_seeding": "in library, seeding",
+  "auto_download_from": "auto-download from {date}",
+  "percent_watched": "{percent} watched",
+  "indexing_n_files": "indexing {count} files",
+  "n_seasons": [
+    {
+      "declarations": [
+        "input count",
+        "local n = count: plural"
+      ],
+      "selectors": [
+        "n"
+      ],
+      "match": {
+        "n=one": "{count} season",
+        "n=other": "{count} seasons"
+      }
+    }
+  ],
+  "resume_into": "Resume {time} into {what}",
+  "reset_progress": "Reset progress",
+  "hide": "Hide",
+  "opens_in_new_tab_value": "{label}: {value}, opens in a new tab",
+  "opens_in_new_tab": "{label}, opens in a new tab"
 }
