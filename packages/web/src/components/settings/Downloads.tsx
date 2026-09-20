@@ -5,6 +5,7 @@ import { api, type DownloadsView } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
 import { Field, selectClass } from "./Settings";
@@ -51,11 +52,11 @@ export const DownloadsTab = () => {
     setBusy(false);
     if (!r.ok) return toast.error(r.error.message);
     load(r.data);
-    toast.success(draft ? `${draft.kind} takes new downloads` : "Builtin engine takes new downloads");
+    toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));
   };
   return (
     <div className="space-y-4">
-      <Field label="Client" htmlFor="dl-kind">
+      <Field label={msg.client()} htmlFor="dl-kind">
         <div className="flex items-center gap-2">
           <select
             id="dl-kind"
@@ -67,14 +68,14 @@ export const DownloadsTab = () => {
             }}
             className={selectClass}
           >
-            <option value="builtin">Builtin (Skoop's engine)</option>
+            <option value="builtin">{msg.builtin_client()}</option>
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
           </select>
           {locked && (
-            <Tip label="Set in config.toml; edit it there">
+            <Tip label={msg.set_in_config_toml()}>
               <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" tabIndex={0}>
-                <Lock aria-label="Set in config.toml" className="size-4" />
+                <Lock aria-label={msg.set_in_config_toml_short()} className="size-4" />
               </span>
             </Tip>
           )}
@@ -82,7 +83,7 @@ export const DownloadsTab = () => {
       </Field>
       {draft && (
         <>
-          <Field label="URL" hint="RPC / WebUI address as seen from the daemon." htmlFor="dl-url">
+          <Field label={msg.url()} hint={msg.client_url_hint()} htmlFor="dl-url">
             <Input
               id="dl-url"
               value={draft.url}
@@ -93,7 +94,7 @@ export const DownloadsTab = () => {
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="User" htmlFor="dl-user">
+            <Field label={msg.user()} htmlFor="dl-user">
               <Input
                 id="dl-user"
                 value={draft.user ?? ""}
@@ -102,7 +103,7 @@ export const DownloadsTab = () => {
                 onChange={(e) => set({ user: e.target.value })}
               />
             </Field>
-            <Field label="Password" htmlFor="dl-pass">
+            <Field label={msg.password()} htmlFor="dl-pass">
               <Input
                 id="dl-pass"
                 type="password"
@@ -113,12 +114,9 @@ export const DownloadsTab = () => {
               />
             </Field>
           </div>
-          <Field
-            label="Download folder"
-            hint="Only when the client's own path differs from where the daemon sees it (containers, other host). Leave empty to use what the client reports."
-          >
+          <Field label={msg.download_folder()} hint={msg.download_folder_hint()}>
             <PathInput
-              label="download folder"
+              label={msg.download_folder().toLowerCase()}
               value={draft.download_dir ?? ""}
               readOnly={locked}
               placeholder="/downloads"
@@ -130,11 +128,11 @@ export const DownloadsTab = () => {
       {!locked && (
         <div className="flex justify-end">
           <Button size="sm" disabled={!dirty || !valid || busy} onClick={() => void save()}>
-            {busy && <Loader2 className="size-4 animate-spin" />} {draft ? "Test and save" : "Save"}
+            {busy && <Loader2 className="size-4 animate-spin" />} {draft ? msg.test_and_save() : msg.save()}
           </Button>
         </div>
       )}
-      <h3 className="border-t pt-6 text-base font-medium">Quality</h3>
+      <h3 className="border-t pt-6 text-base font-medium">{msg.quality()}</h3>
       <QualitySection />
     </div>
   );

@@ -4,7 +4,10 @@ import { toast } from "sonner";
 import { api, type LibraryView } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
+import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
+
+const NAME = { movies: msg.movies, shows: msg.shows };
 
 const KEYS = ["movies", "shows"] as const;
 const lockedBy = (key: (typeof KEYS)[number], source: LibraryView["movies"]["source"]) =>
@@ -29,7 +32,7 @@ export const LibraryTab = () => {
     setBusy(false);
     if (!r.ok) return toast.error(r.error.message);
     load(r.data);
-    toast.success("Library folders saved");
+    toast.success(msg.library_folders_saved());
   };
   return (
     <div className="space-y-3">
@@ -38,20 +41,20 @@ export const LibraryTab = () => {
           const locked = lockedBy(k, view[k].source);
           return (
             <div key={k} className="contents">
-              <span aria-hidden className="pt-2 capitalize text-muted-foreground">
-                {k}
+              <span aria-hidden className="pt-2 text-muted-foreground">
+                {NAME[k]()}
               </span>
               <div className="flex items-start gap-2">
                 <PathInput
-                  label={`${k} folder`}
+                  label={msg.kind_folder({ kind: NAME[k]().toLowerCase() })}
                   value={draft[k]}
                   onChange={(next) => setDraft((d) => ({ ...d, [k]: next }))}
                   readOnly={locked !== undefined}
                 />
                 {locked && (
-                  <Tip label={`Set in ${locked}; edit it there`}>
+                  <Tip label={msg.set_in_edit_there({ where: locked })}>
                     <span className="flex size-9 items-center justify-center text-muted-foreground" tabIndex={0}>
-                      <Lock aria-label={`Set in ${locked}`} className="size-4" />
+                      <Lock aria-label={msg.set_in({ where: locked })} className="size-4" />
                     </span>
                   </Tip>
                 )}
@@ -63,7 +66,7 @@ export const LibraryTab = () => {
       {KEYS.some((k) => !lockedBy(k, view[k].source)) && (
         <div className="flex justify-end">
           <Button size="sm" disabled={!changed.length || busy} onClick={() => void save()}>
-            {busy && <Loader2 className="size-4 animate-spin" />} Save
+            {busy && <Loader2 className="size-4 animate-spin" />} {msg.save()}
           </Button>
         </div>
       )}

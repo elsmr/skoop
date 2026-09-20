@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { gb, runtime, today } from "@/model";
+import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 import type { Scored } from "@skoop/api";
 
 type Season = ItemDetail["seasons"][number];
@@ -40,7 +42,7 @@ export const PlayItem = ({ o }: { o: PlayOption }) =>
 
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
-const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+const fmt = new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "short", year: "numeric" });
 const shortDate = (iso: string) => fmt.format(new Date(`${iso}T00:00:00`));
 
 // Nothing to offer: say which of the three reasons, and where to fix it.
@@ -49,15 +51,19 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
   const noIndexers = c.outcomes.length === 0;
   const fix = can("settings:write") ? (
     <Link href={settingsPath("indexers")} className="underline underline-offset-2">
-      Settings › Indexers
+      {msg.settings_indexers()}
     </Link>
   ) : (
-    "ask the owner to add one in Settings › Indexers"
+    msg.ask_owner_for_indexer()
   );
   return (
     <div role="status" className="space-y-1.5 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-      <div className="text-foreground">{c.reason ?? "Nothing found"}</div>
-      {noIndexers && <div>Skoop has nowhere to search yet: {fix}.</div>}
+      <div className="text-foreground">{c.reason ?? msg.nothing_found()}</div>
+      {noIndexers && (
+        <div>
+          {msg.nowhere_to_search()} {fix}.
+        </div>
+      )}
       {!noIndexers && failed.length > 0 && (
         <ul className="space-y-0.5">
           {failed.map((o) => (
@@ -67,12 +73,13 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
           ))}
         </ul>
       )}
-      {!noIndexers && failed.length === c.outcomes.length && <div>Check them in {fix}.</div>}
-      {!noIndexers && failed.length < c.outcomes.length && (
+      {!noIndexers && failed.length === c.outcomes.length && (
         <div>
-          Searched {c.outcomes.length - failed.length} indexer{c.outcomes.length - failed.length === 1 ? "" : "s"}; try
-          another quality profile, or follow the title to wait for a release.
+          {msg.check_them_in()} {fix}.
         </div>
+      )}
+      {!noIndexers && failed.length < c.outcomes.length && (
+        <div>{msg.searched_n_indexers({ count: c.outcomes.length - failed.length })}</div>
       )}
     </div>
   );
@@ -88,7 +95,7 @@ const Candidate = ({ s, onPick, busy }: { s: Scored; onPick: (key: string) => vo
         <div className="truncate text-muted-foreground">
           {s.rejected ?? s.reasons.join(" · ")}
           {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
-          {s.release.seeders !== undefined ? ` · ${s.release.seeders} seeders` : ""}
+          {s.release.seeders !== undefined ? ` · ${msg.n_seeders({ count: s.release.seeders })}` : ""}
         </div>
       </div>
       <Button
@@ -98,7 +105,7 @@ const Candidate = ({ s, onPick, busy }: { s: Scored; onPick: (key: string) => vo
         disabled={busy !== undefined}
         onClick={() => onPick(key)}
       >
-        {busy === key ? <Loader2 className="size-3 animate-spin" /> : "Use"}
+        {busy === key ? <Loader2 className="size-3 animate-spin" /> : msg.use()}
       </Button>
     </li>
   );
@@ -125,7 +132,7 @@ export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key
         <details className="group">
           <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-muted-foreground hover:text-foreground">
             <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
-            {out.length} outside this profile
+            {msg.n_outside_this_profile({ count: out.length })}
           </summary>
           <ul className="mt-1 divide-y rounded-lg border">
             {out.map((s) => (
@@ -209,26 +216,23 @@ const Row = ({
   };
   const remove = async () => {
     const r = await api.deleteEpisode(imdbId, e.key);
-    if (r.ok)
-      toast(`Deleted ${e.key}`, {
-        description: `${r.data.removed.length} file${r.data.removed.length === 1 ? "" : "s"}`,
-      });
+    if (r.ok) toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: r.data.removed.length }) });
     else toast.error(r.error.message);
     onChanged();
   };
   const isAired = aired(e);
   const options = players?.(e.key) ?? [];
   const first = options[0];
-  const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : "TBA"].filter(Boolean);
+  const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : msg.tba()].filter(Boolean);
   const state = mark?.watched
-    ? "watched"
+    ? msg.state_watched()
     : e.owned
-      ? "in library"
+      ? msg.state_in_library()
       : e.active
-        ? "downloading"
+        ? msg.state_downloading()
         : isAired
-          ? "missing"
-          : "not aired yet";
+          ? msg.state_missing()
+          : msg.state_not_aired_yet();
   return (
     <li className={cn("group/ep py-2", !e.owned && "text-muted-foreground")}>
       <div className="flex items-center gap-3">
@@ -245,11 +249,11 @@ const Row = ({
               E{String(e.episode).padStart(2, "0")}
             </span>
             <span className={cn("min-w-0 truncate", e.owned ? "font-medium text-foreground" : "")}>
-              {e.title ?? <span className="text-muted-foreground">Untitled</span>}
+              {e.title ?? <span className="text-muted-foreground">{msg.untitled()}</span>}
             </span>
             {isNext && (
               <span className="shrink-0 rounded-[3px] border border-primary/50 px-1 text-[10px] font-medium text-primary">
-                Next up
+                {msg.next_up()}
               </span>
             )}
             <span className="sr-only">, {state}</span>
@@ -268,7 +272,7 @@ const Row = ({
         </div>
         {e.active ? (
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-primary">
-            <Loader2 aria-hidden className="size-3.5 animate-spin" /> downloading
+            <Loader2 aria-hidden className="size-3.5 animate-spin" /> {msg.state_downloading()}
           </span>
         ) : !e.owned && isAired ? (
           <Button
@@ -276,11 +280,11 @@ const Row = ({
             variant="ghost"
             className="h-7 shrink-0 text-xs"
             disabled={busy !== undefined}
-            aria-label={`Download ${e.key}`}
+            aria-label={msg.download_key({ key: e.key })}
             onClick={() => onAdd({ seasons: [season], episode: e.episode }, key)}
           >
             {busy === key ? <Loader2 className="size-3 animate-spin" /> : <Download className="size-3.5" />}
-            Download
+            {msg.download()}
           </Button>
         ) : null}
         {(e.owned || isAired) && (
@@ -290,7 +294,7 @@ const Row = ({
                 size="icon"
                 variant="ghost"
                 className="size-7 shrink-0 opacity-0 transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100 data-[state=open]:opacity-100"
-                aria-label={`More for ${e.key}`}
+                aria-label={msg.more_for({ key: e.key })}
               >
                 <MoreHorizontal className="size-4" />
               </Button>
@@ -306,15 +310,15 @@ const Row = ({
               )}
               {e.owned && onMark && (
                 <DropdownMenuItem onClick={() => onMark(e.key, !mark?.watched)}>
-                  {mark?.watched ? "Mark unwatched" : "Mark watched"}
+                  {mark?.watched ? msg.mark_unwatched() : msg.mark_watched()}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onClick={() => void choose()}>
-                {e.owned ? "Replace with another release…" : "Choose the release yourself…"}
+                {e.owned ? msg.replace_with_another_release() : msg.choose_release_yourself()}
               </DropdownMenuItem>
               {e.owned && (
                 <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
-                  <Trash2 className="size-4" /> Delete episode
+                  <Trash2 className="size-4" /> {msg.delete_episode()}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -419,7 +423,7 @@ export const Seasons = ({
         const allWatched =
           have > 0 && s.episodes.every((e) => !e.owned || marks?.some((r) => r.key === e.key && r.watched));
         return (
-          <section key={s.season} aria-label={`Season ${s.season}, ${have} of ${s.episodes.length} in library`}>
+          <section key={s.season} aria-label={msg.season_summary({ n: s.season, have, total: s.episodes.length })}>
             <div className="flex items-center gap-2 text-sm">
               <button
                 type="button"
@@ -430,10 +434,10 @@ export const Seasons = ({
                 <ChevronDown
                   className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !isOpen && "-rotate-90")}
                 />
-                <h3 className="font-medium">Season {s.season}</h3>
+                <h3 className="font-medium">{msg.season_n({ n: s.season })}</h3>
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {have}/{s.episodes.length}
-                  {missing ? ` · ${missing} missing` : ""}
+                  {missing ? ` · ${msg.n_missing({ count: missing })}` : ""}
                 </span>
               </button>
               {missing > 1 && (
@@ -442,7 +446,7 @@ export const Seasons = ({
                   variant="ghost"
                   className="h-7 text-xs"
                   disabled={busy !== undefined}
-                  aria-label={`Download ${missing} missing from season ${s.season}`}
+                  aria-label={msg.download_missing_from_season({ count: missing, n: s.season })}
                   onClick={() => onAdd({ seasons: [s.season] }, `s${s.season}`)}
                 >
                   {busy === `s${s.season}` ? (
@@ -450,7 +454,7 @@ export const Seasons = ({
                   ) : (
                     <Download className="size-3.5" />
                   )}
-                  Download {missing}
+                  {msg.download_n({ count: missing })}
                 </Button>
               )}
               {have > 0 && onMarkSeason && (
@@ -460,14 +464,14 @@ export const Seasons = ({
                       size="icon"
                       variant="ghost"
                       className="size-7 shrink-0"
-                      aria-label={`More for season ${s.season}`}
+                      aria-label={msg.more_for_season({ n: s.season })}
                     >
                       <MoreHorizontal className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onClick={() => onMarkSeason(s.season, !allWatched)}>
-                      {allWatched ? "Mark season unwatched" : "Mark season watched"}
+                      {allWatched ? msg.mark_season_unwatched() : msg.mark_season_watched()}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

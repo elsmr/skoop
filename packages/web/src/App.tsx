@@ -499,13 +499,13 @@ export const App = () => {
                     <Keyboard aria-hidden className="size-4" /> {msg.keyboard_shortcuts()}
                     <Kbd className="ml-auto">?</Kbd>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => void logout()}>
-                    <LogOut aria-hidden className="size-4" /> {msg.sign_out()}
-                  </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href={ACTIVATE}>
                       <Tv aria-hidden className="size-4" /> {msg.sign_in_a_tv()}
                     </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void logout()}>
+                    <LogOut aria-hidden className="size-4" /> {msg.sign_out()}
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <a href="https://github.com/elsmr/skoop" target="_blank" rel="noreferrer">

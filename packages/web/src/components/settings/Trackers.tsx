@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, type TrackersView } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
+import { m as msg } from "@/paraglide/messages";
 import { Empty } from "./Settings";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
@@ -30,18 +31,15 @@ export const TrackersTab = () => {
     if (!r.ok) return toast.error(r.error.message);
     setView(r.data);
     setText(r.data.trackers.join("\n"));
-    toast.success("Trackers saved");
+    toast.success(msg.trackers_saved());
   };
   if (!view) return <div className="shimmer h-40 rounded-lg" />;
   const locked = view.source === "config";
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Added to every magnet built from a bare info hash by an indexer that lists no trackers of its own. One per line;
-        with none, peers come from DHT alone.
-      </p>
+      <p className="text-sm text-muted-foreground">{msg.trackers_intro()}</p>
       <textarea
-        aria-label="Tracker announce URLs"
+        aria-label={msg.tracker_announce_urls()}
         value={text}
         readOnly={locked}
         onChange={(e) => setText(e.target.value)}
@@ -54,27 +52,27 @@ export const TrackersTab = () => {
         <div className="text-xs text-muted-foreground">
           {bad.length ? (
             <span className="text-destructive">
-              {bad.length} not an announce URL: {bad[0]}
+              {msg.n_not_announce_url({ count: bad.length, first: bad[0] ?? "" })}
             </span>
           ) : (
-            `${list.length} trackers`
+            msg.n_trackers({ count: list.length })
           )}
         </div>
         {locked ? (
-          <Tip label="Set in config.toml; edit it there">
+          <Tip label={msg.set_in_config_toml()}>
             <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
-              <Lock aria-label="Trackers are set in config.toml" className="size-4" />
+              <Lock aria-label={msg.name_set_in_config_toml({ name: msg.trackers() })} className="size-4" />
             </span>
           </Tip>
         ) : (
           <Button size="sm" disabled={!dirty || bad.length > 0 || busy} onClick={() => void save()}>
-            {busy && <Loader2 className="size-4 animate-spin" />} Save
+            {busy && <Loader2 className="size-4 animate-spin" />} {msg.save()}
           </Button>
         )}
       </div>
       {list.length === 0 && !locked && (
         <Empty>
-          A current list is kept at{" "}
+          {msg.trackers_list_kept_at()}{" "}
           <a
             href="https://github.com/ngosang/trackerslist"
             target="_blank"
@@ -83,7 +81,7 @@ export const TrackersTab = () => {
           >
             ngosang/trackerslist
           </a>{" "}
-          (trackers_best.txt); paste it above.
+          {msg.trackers_paste_above()}
         </Empty>
       )}
     </div>

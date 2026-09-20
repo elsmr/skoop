@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, type Check, type HealthReport } from "@/api";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 
 const Mark = ({ ok }: { ok: Check["ok"] }) =>
   ok === true ? (
@@ -22,10 +23,10 @@ const Tally = ({ checks }: { checks: Check[] }) => {
   const warned = checks.filter((c) => c.ok === "warn").length;
   return (
     <span className="ml-2 font-normal normal-case tracking-normal">
-      {failed ? <span className="text-destructive">{failed} failed</span> : null}
+      {failed ? <span className="text-destructive">{msg.n_failed({ count: failed })}</span> : null}
       {failed && warned ? ", " : null}
-      {warned ? <span className="text-warning">{warned} warned</span> : null}
-      {!failed && !warned ? `${checks.length} ok` : null}
+      {warned ? <span className="text-warning">{msg.n_warned({ count: warned })}</span> : null}
+      {!failed && !warned ? msg.n_ok({ count: checks.length }) : null}
     </span>
   );
 };
@@ -49,11 +50,11 @@ export const SystemTab = () => {
   const failed = checks.filter((c) => c.ok === false).length;
   const warned = checks.filter((c) => c.ok === "warn").length;
   const rows: [string, string][] = [
-    ["Version", instance.version],
-    ["Process", `pid ${instance.pid}, up since ${ago(instance.startedAt)}`],
-    ["Listening", instance.listen],
-    ["Config", instance.configFile],
-    ["Database", instance.dbFile],
+    [msg.version(), instance.version],
+    [msg.process(), msg.pid_up_since({ pid: instance.pid, since: ago(instance.startedAt) })],
+    [msg.listening(), instance.listen],
+    [msg.config(), instance.configFile],
+    [msg.database(), instance.dbFile],
   ];
   return (
     <div className="space-y-6">
@@ -70,16 +71,16 @@ export const SystemTab = () => {
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground" role="status">
           {failed ? (
-            <span className="text-destructive">{failed} failed</span>
+            <span className="text-destructive">{msg.n_failed({ count: failed })}</span>
           ) : report.remote ? (
-            "All checks pass"
+            msg.all_checks_pass()
           ) : (
-            "Local checks pass"
+            msg.local_checks_pass()
           )}
-          {warned ? `, ${warned} warned` : ""} · ran {ago(at)}
+          {warned ? `, ${msg.n_warned({ count: warned })}` : ""} · {msg.ran_ago({ ago: ago(at) })}
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(true)}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Check services
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {msg.check_services()}
         </Button>
       </div>
       {groups.map(([group, xs]) => (
