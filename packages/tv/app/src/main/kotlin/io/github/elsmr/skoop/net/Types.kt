@@ -95,7 +95,8 @@ data class Stream(
 )
 
 @Serializable
-data class Timing(val offset: Double, val rate: Double)
+// `manual` is a viewer's nudge on top of the measured offset, kept with the file (PUT …/subs/:id/offset).
+data class Timing(val offset: Double, val rate: Double, val manual: Double? = null)
 
 @Serializable
 data class SubtitleTrack(
@@ -107,9 +108,7 @@ data class SubtitleTrack(
   val forced: Boolean,
   val sdh: Boolean,
   val timing: Timing? = null,
-) {
-  val label: String get() = listOfNotNull(lang?.let(::language), title?.takeIf { it.lowercase() != lang?.lowercase() }, if (forced) "forced" else null, if (sdh) "SDH" else null).joinToString(" · ").ifEmpty { id }
-}
+)
 
 fun language(code: String): String = java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code }).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
 

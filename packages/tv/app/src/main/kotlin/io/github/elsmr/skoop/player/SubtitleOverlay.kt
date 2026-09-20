@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -38,7 +39,7 @@ import androidx.tv.material3.Text
 import io.github.elsmr.skoop.ui.Inter
 
 // subtitles.css: size tracks the smaller side — clamp(15px, 3.6vmin + 4px, 60px) — times
-// the viewer's scale; weight 500, line-height 1.3, the edge as a soft shadow or an outline.
+// the viewer's scale; weight 500, line-height 1.3; the box and the edge from the style.
 @Composable
 fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, modifier: Modifier = Modifier) {
   BoxWithConstraints(modifier.fillMaxSize()) {
@@ -65,20 +66,15 @@ fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, mo
     }
     val lines = active.mapNotNull { it.text }
     if (lines.isNotEmpty()) {
-      val base = TextStyle(
-        fontFamily = Inter,
-        fontSize = fontSize,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 1.3.em,
-        textAlign = TextAlign.Center,
-        color = style.color.copy(alpha = style.opacity),
-        shadow = if (style.edge == Edge.Shadow) Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, px * 0.04f), px * 0.16f) else null,
-      )
+      val base = TextStyle(fontFamily = Inter, fontSize = fontSize, fontWeight = FontWeight.Medium, lineHeight = 1.3.em, textAlign = TextAlign.Center, color = style.color)
+      // Opacity applies to the block, as `.subtitles { opacity }` does, so the
+      // fill, edge and box dim together instead of compounding.
       Column(
         Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth(0.9f)
-          .padding(bottom = if (raised) maxHeight * 0.14f else maxHeight * 0.06f),
+          .padding(bottom = if (raised) maxHeight * 0.14f else maxHeight * 0.06f)
+          .alpha(style.opacity),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         lines.forEachIndexed { i, raw ->
@@ -86,8 +82,13 @@ fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, mo
           val text = vttToAnnotated(raw)
           val bg = when (style.background) { Backdrop.Solid -> Color.Black; Backdrop.Dim -> Color.Black.copy(alpha = 0.6f); Backdrop.None -> Color.Transparent }
           Box(Modifier.background(bg, RoundedCornerShape(with(density) { (px * 0.15f).toDp() })).padding(horizontal = with(density) { (px * 0.3f).toDp() }, vertical = with(density) { (px * 0.05f).toDp() })) {
-            // An outline is a stroke pass under the fill, as paint-order: stroke fill.
-            if (style.edge == Edge.Outline) Text(text, style = base.copy(color = Color.Black, shadow = null, drawStyle = Stroke(width = px * 0.07f * 2)))
+            // One Text draws one shadow, so the edge is built in passes under the fill, in
+            // the order paint-order: stroke fill gives: shadows, then the stroke, then the fill.
+            // Shadow edge: text-shadow 0 0 .16em/.9, 0 .04em .1em/.85, 0 0 .4em/.6 plus a .03em/.7 stroke.
+            // Outline: a .07em black stroke alone. Stroke widths double: Compose centres them on the glyph edge.
+            for (shadow in edgeShadows(style.edge, px)) Text(text, style = base.copy(shadow = shadow))
+            val stroke = when (style.edge) { Edge.Shadow -> px * 0.03f to Color.Black.copy(alpha = 0.7f); Edge.Outline -> px * 0.07f to Color.Black; Edge.None -> null }
+            if (stroke != null) Text(text, style = base.copy(color = stroke.second, drawStyle = Stroke(width = stroke.first * 2)))
             Text(text, style = base)
           }
         }
@@ -95,6 +96,12 @@ fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, mo
     }
   }
 }
+
+private fun edgeShadows(edge: Edge, px: Float): List<Shadow> = if (edge != Edge.Shadow) emptyList() else listOf(
+  Shadow(Color.Black.copy(alpha = 0.9f), Offset.Zero, px * 0.16f),
+  Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, px * 0.04f), px * 0.1f),
+  Shadow(Color.Black.copy(alpha = 0.6f), Offset.Zero, px * 0.4f),
+)
 
 // WebVTT payload text: <i>, <b>, <u> kept as spans, other tags dropped, entities decoded.
 fun vttToAnnotated(raw: String): AnnotatedString = buildAnnotatedString {

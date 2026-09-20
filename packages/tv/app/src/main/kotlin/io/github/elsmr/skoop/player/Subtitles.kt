@@ -1,7 +1,10 @@
 package io.github.elsmr.skoop.player
 
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.edit
 
 // Kotlin port of @skoop/subtitles: the cue model, WebVTT, Blu-ray PGS as
 // ffmpeg's `sup` muxer writes it, and the style presets.
@@ -16,16 +19,43 @@ enum class Edge { Shadow, Outline, None }
 enum class Backdrop { None, Dim, Solid }
 data class SubtitleStyle(val size: Float, val color: Color, val opacity: Float, val edge: Edge, val background: Backdrop)
 
+// style.ts: never pure white by default, and dimmer still for an HDR picture on an
+// HDR screen, where SDR white sits far above the picture's average level and glares.
 val DEFAULT_SUBTITLES = SubtitleStyle(1f, Color(0xFFE6E6E6), 1f, Edge.Shadow, Backdrop.None)
-// An HDR picture on an HDR screen: SDR white sits far above the picture's average level and glares.
 val DEFAULT_SUBTITLES_HDR = SubtitleStyle(1f, Color(0xFFCFCFCF), 0.85f, Edge.Shadow, Backdrop.None)
-val SUBTITLE_PRESETS = mapOf(
-  "default" to DEFAULT_SUBTITLES,
-  "netflix" to SubtitleStyle(1.1f, Color.White, 1f, Edge.Shadow, Backdrop.None),
-  "outline" to SubtitleStyle(1f, Color.White, 1f, Edge.Outline, Backdrop.None),
-  "boxed" to SubtitleStyle(1f, Color.White, 1f, Edge.None, Backdrop.Dim),
-  "hdr" to DEFAULT_SUBTITLES_HDR,
+// Presets are deltas over the range's default, so on HDR they keep its colour and opacity.
+val SUBTITLE_PRESETS: List<Pair<String, (SubtitleStyle) -> SubtitleStyle>> = listOf(
+  "default" to { it },
+  "large" to { it.copy(size = 1.25f) },
+  "outline" to { it.copy(edge = Edge.Outline) },
+  "boxed" to { it.copy(edge = Edge.None, background = Backdrop.Dim) },
+  "classic" to { it.copy(color = Color(0xFFFFE45C)) },
 )
+fun presetStyle(name: String, hdr: Boolean): SubtitleStyle = (SUBTITLE_PRESETS.firstOrNull { it.first == name }?.second ?: { it })(if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES)
+fun presetOf(style: SubtitleStyle, hdr: Boolean): String? = SUBTITLE_PRESETS.firstOrNull { presetStyle(it.first, hdr) == style }?.first
+
+// prefs.ts SUBTITLE_OPTIONS: what the style menu offers.
+val SUBTITLE_SIZES = listOf(0.8f to "S", 1f to "M", 1.25f to "L", 1.5f to "XL")
+val SUBTITLE_COLORS = listOf(Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFCFCFCF), Color(0xFFF3E5C3), Color(0xFFFFE45C))
+val SUBTITLE_OPACITIES = listOf(1f, 0.9f, 0.85f, 0.75f, 0.6f, 0.5f)
+
+// The viewer's style for each range, kept on the device as the web keeps its in
+// localStorage: what looks right differs per screen. Absent keys take the default.
+fun loadSubtitleStyle(prefs: SharedPreferences, hdr: Boolean): SubtitleStyle {
+  val d = if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES
+  val k = if (hdr) "hdr." else "sdr."
+  return SubtitleStyle(
+    size = prefs.getFloat(k + "size", d.size).takeIf { it > 0f && it <= 3f } ?: d.size,
+    color = if (prefs.contains(k + "color")) Color(prefs.getInt(k + "color", 0)) else d.color,
+    opacity = prefs.getFloat(k + "opacity", d.opacity).takeIf { it in 0.5f..1f } ?: d.opacity,
+    edge = prefs.getString(k + "edge", null)?.let { n -> Edge.entries.firstOrNull { it.name == n } } ?: d.edge,
+    background = prefs.getString(k + "background", null)?.let { n -> Backdrop.entries.firstOrNull { it.name == n } } ?: d.background,
+  )
+}
+fun saveSubtitleStyle(prefs: SharedPreferences, hdr: Boolean, s: SubtitleStyle) {
+  val k = if (hdr) "hdr." else "sdr."
+  prefs.edit { putFloat(k + "size", s.size); putInt(k + "color", s.color.toArgb()); putFloat(k + "opacity", s.opacity); putString(k + "edge", s.edge.name); putString(k + "background", s.background.name) }
+}
 
 // "1:23:45", "23:45" or "90" to seconds; null when it is not a time.
 fun unclock(s: String): Double? {
