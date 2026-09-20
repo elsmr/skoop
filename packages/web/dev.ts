@@ -15,7 +15,9 @@ const proxy = (req: Request, server: Bun.Server<unknown>) => {
   headers.set("x-forwarded-host", url.host);
   headers.set("x-forwarded-proto", url.protocol.replace(":", ""));
   const forwarded = new Request(daemon + url.pathname + url.search, req);
-  return fetch(new Request(forwarded, { headers, redirect: "manual" }));
+  // Pass gzip through as-is: inflating here would leave a Content-Encoding
+  // header the browser then trusts.
+  return fetch(new Request(forwarded, { headers, redirect: "manual" }), { decompress: false });
 };
 
 const server = Bun.serve({
@@ -25,6 +27,7 @@ const server = Bun.serve({
     "/api/*": proxy,
     "/events": proxy,
     "/health": proxy,
+    "/images/*": proxy,
     "/media/*": proxy,
     "/oauth/*": proxy,
     "/.well-known/*": proxy,

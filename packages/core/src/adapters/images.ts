@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { attemptAsync, errAsync, fail, type Failure, okAsync, type RA } from "../result";
 import type { MediaItem } from "../types";
+import { upstream as fakeable } from "./http";
 
 const SCOPE = "images";
 
@@ -87,7 +88,7 @@ export const images = (
   const upstream = (url: string): RA<{ bytes: Uint8Array; ext: string }> =>
     attemptAsync(
       SCOPE,
-      fetch(url, {
+      fetch(fakeable(url), {
         headers: { Accept: "image/webp,image/*" },
         signal: AbortSignal.timeout(20_000),
         // A redirect could leave the allow-listed hosts.

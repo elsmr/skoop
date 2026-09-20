@@ -1,0 +1,25 @@
+# `bun run dev:docker`: e2e/dev.ts on the image's runtime. No bind mount, so
+# the container's node_modules never meets the host's; compose watch syncs
+# edits in and bun --watch / HMR pick them up. A dependency change rebuilds.
+name: skoop-dev
+services:
+  dev:
+    build:
+      context: .
+      target: dev
+    environment:
+      PORT: ${PORT:-5173}
+    ports:
+      - "${PORT:-5173}:${PORT:-5173}"
+    develop:
+      watch:
+        - action: sync
+          path: ./packages
+          target: /src/packages
+          ignore: [node_modules, dist]
+        - action: sync
+          path: ./e2e
+          target: /src/e2e
+          ignore: [node_modules]
+        - action: rebuild
+          path: ./bun.lock

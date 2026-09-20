@@ -10,7 +10,9 @@ export const ROOT = resolve(import.meta.dir, "..");
 const today = Temporal.Now.plainDateISO("UTC");
 const daysAgo = (n: number) => `${today.subtract({ days: n }).toString()}T00:00:00.000Z`;
 
-// The catalogue the fake Cinemeta knows. Ids sit below any real IMDb id.
+// The catalogue the fake Cinemeta knows: invented titles, ids below any real
+// IMDb id. Posters point at an allow-listed host the fake answers for.
+const poster = (id: string) => `https://images.metahub.space/poster/medium/${id}/img`;
 export const MOVIE = {
   imdb_id: "tt0000001",
   type: "movie",
@@ -20,6 +22,7 @@ export const MOVIE = {
   released: "2017-03-10T00:00:00.000Z",
   imdbRating: "7.4",
   genres: ["Drama"],
+  poster: poster("tt0000001"),
 };
 export const SHOW = {
   imdb_id: "tt0000002",
@@ -30,6 +33,7 @@ export const SHOW = {
   status: "Continuing",
   imdbRating: "8.1",
   genres: ["Drama"],
+  poster: poster("tt0000002"),
   videos: [
     { season: 1, episode: 1, name: "Pilot", released: daysAgo(400) },
     { season: 1, episode: 2, name: "Static", released: daysAgo(393) },
@@ -42,7 +46,121 @@ export const TWINS = [
   { imdb_id: "tt0000003", type: "movie", name: "Northern Lights", year: "2010", runtime: "90 min" },
   { imdb_id: "tt0000004", type: "movie", name: "Northern Lights", year: "2019", runtime: "100 min" },
 ];
-const CATALOGUE = [MOVIE, SHOW, ...TWINS];
+// Filler for a wall that looks like a library; no test names these.
+export const EXTRAS = [
+  {
+    imdb_id: "tt0000005",
+    type: "movie",
+    name: "The Cartographer's Daughter",
+    year: "2009",
+    runtime: "112 min",
+    imdbRating: "6.9",
+    genres: ["Adventure"],
+  },
+  {
+    imdb_id: "tt0000006",
+    type: "movie",
+    name: "Paper Moons",
+    year: "2022",
+    runtime: "88 min",
+    imdbRating: "7.8",
+    genres: ["Comedy", "Romance"],
+  },
+  {
+    imdb_id: "tt0000007",
+    type: "movie",
+    name: "Sixteen Below",
+    year: "2014",
+    runtime: "104 min",
+    imdbRating: "6.2",
+    genres: ["Thriller"],
+  },
+  {
+    imdb_id: "tt0000008",
+    type: "movie",
+    name: "Last Train to Vellmar",
+    year: "1998",
+    runtime: "131 min",
+    imdbRating: "8.4",
+    genres: ["Drama", "Mystery"],
+  },
+  {
+    imdb_id: "tt0000009",
+    type: "movie",
+    name: "Orbital Decay",
+    year: "2020",
+    runtime: "97 min",
+    imdbRating: "5.8",
+    genres: ["Sci-Fi"],
+  },
+  {
+    imdb_id: "tt0000010",
+    type: "movie",
+    name: "A Winter in Halden",
+    year: "2005",
+    runtime: "119 min",
+    imdbRating: "7.1",
+    genres: ["Drama"],
+  },
+  {
+    imdb_id: "tt0000011",
+    type: "series",
+    name: "Bramble Street",
+    year: "2018–2021",
+    runtime: "30 min",
+    status: "Ended",
+    imdbRating: "7.6",
+    genres: ["Comedy"],
+    videos: [1, 2].flatMap((s) =>
+      [1, 2, 3, 4, 5, 6].map((e) => ({
+        season: s,
+        episode: e,
+        name: `Episode ${e}`,
+        released: daysAgo(1200 - s * 365 - e * 7),
+      })),
+    ),
+  },
+  {
+    imdb_id: "tt0000012",
+    type: "series",
+    name: "The Long Meridian",
+    year: "2023–",
+    runtime: "45 min",
+    status: "Continuing",
+    imdbRating: "8.9",
+    genres: ["Drama", "History"],
+    videos: [1, 2, 3, 4].map((e) => ({
+      season: 1,
+      episode: e,
+      name: `Chapter ${e}`,
+      released: daysAgo(e === 4 ? -3 : 30 - e * 7),
+    })),
+  },
+].map((m) => ({ ...m, poster: poster(m.imdb_id) }));
+const CATALOGUE = [MOVIE, SHOW, ...TWINS, ...EXTRAS];
+
+// A flat colour per title, 2:3 like a poster; the daemon re-encodes it to avif.
+const posterPng = (() => {
+  const cache = new Map<string, Promise<Buffer>>();
+  return (id: string) => {
+    const hue = (Number(id.slice(2)) * 47) % 360;
+    const hex = [0, 8, 4]
+      .map((n) => {
+        const k = (n + hue / 30) % 12;
+        return Math.round(255 * (0.45 - 0.225 * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+          .toString(16)
+          .padStart(2, "0");
+      })
+      .join("");
+    const png =
+      cache.get(id) ??
+      Bun.$`ffmpeg -v error -f lavfi -i color=c=0x${hex}:s=300x450 -frames:v 1 -f image2 -c:v png pipe:1`
+        .quiet()
+        .then((r) => r.stdout);
+    cache.set(id, png);
+    return png;
+  };
+})();
 
 export type FakeRelease = {
   title: string;
@@ -99,6 +217,11 @@ export const fakes = () => {
       if (head === "torrents") {
         const bytes = torrents.get(rest[0] ?? "");
         return bytes ? new Response(Buffer.from(bytes)) : new Response("no such torrent", { status: 404 });
+      }
+      if (head === "poster") {
+        return posterPng(rest[1] ?? "").then(
+          (png) => new Response(Buffer.from(png), { headers: { "content-type": "image/png" } }),
+        );
       }
       return new Response(`fake: no route for ${u.pathname}`, { status: 404 });
     },
@@ -167,7 +290,8 @@ export type Home = {
 };
 
 // A throwaway SKOOP_HOME wired to the fakes and the in-process engine.
-export const home = async (fake: string): Promise<Home> => {
+// `origins`: extra addresses the daemon accepts requests for (the HMR server).
+export const home = async (fake: string, origins: string[] = []): Promise<Home> => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-home-"));
   const movies = join(dir, "Movies");
   const shows = join(dir, "Shows");
@@ -196,17 +320,22 @@ export const home = async (fake: string): Promise<Home> => {
       `download_dir = ${JSON.stringify(downloads)}`,
       "[daemon]",
       `listen = "${listen}"`,
+      ...(origins.length ? [`origins = ${JSON.stringify([`http://${listen}`, ...origins])}`] : []),
       "",
     ].join("\n"),
   );
   return { dir, movies, shows, downloads, listen, env: { SKOOP_HOME: dir, SKOOP_E2E_UPSTREAM: fake, NO_COLOR: "1" } };
 };
 
+// The binary under test: `bun run e2e` builds it first. SKOOP_BIN overrides
+// (a path, or a command such as "bun packages/cli/src/main.ts"); it must not
+// reach the daemon, which reads every other SKOOP_* variable as config.
 const DIST = join(ROOT, "packages/cli/dist/skoop");
-// SKOOP_BIN picks the binary under test; it must not reach the daemon, which
-// reads every other SKOOP_* variable as config.
 const { SKOOP_BIN, ...inherited } = process.env;
-const BIN = SKOOP_BIN ? [SKOOP_BIN] : existsSync(DIST) ? [DIST] : ["bun", join(ROOT, "packages/cli/src/main.ts")];
+const BIN = SKOOP_BIN ? SKOOP_BIN.split(" ") : [DIST];
+if (!existsSync(BIN[0] ?? "") && Bun.which(BIN[0] ?? "") === null) {
+  throw new Error(`${BIN[0]}: not found; run \`bun run build\` or set SKOOP_BIN`);
+}
 
 export type Run = { code: number; stdout: string; stderr: string; json: <T = unknown>() => T };
 
@@ -237,8 +366,9 @@ export const until = async <T>(fn: () => Promise<T | undefined>, ms = 30_000, ev
   }
 };
 
-export const daemon = async (h: Home) => {
-  const p = Bun.spawn([...BIN, "daemon"], {
+// `bin`: what runs the daemon when not the binary under test (dev mode).
+export const daemon = async (h: Home, bin = BIN) => {
+  const p = Bun.spawn([...bin, "daemon"], {
     env: { ...inherited, ...h.env },
     stdin: "ignore",
     stdout: "pipe",

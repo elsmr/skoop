@@ -308,8 +308,10 @@ bun install
 bun run dev <command>     # bun --watch, state in packages/cli/.dev
 bun run check             # every package: oxlint + oxfmt + tsc + tests
 bun run dev:web           # UI with HMR on :5173 (open by IP, not hostname), /api and /events proxied to SKOOP_DAEMON
+bun run dev:stack         # everything from source, reloading on edit: fake providers, throwaway home, seeded fictional library, dev/dev-password, UI on :5173 (PORT=)
+bun run dev:docker        # the same on the image's Debian + ffmpeg, sources synced in by compose watch
 bun run build:web         # packages/web/dist; `bun run dev daemon` serves it once it exists, API only before
-bun run e2e               # black-box: the built binary against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
+bun run e2e               # black-box: builds, then the binary against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
 bun run e2e:docker        # the same inside the Playwright image, for hosts that lack any of those
 bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
 ```

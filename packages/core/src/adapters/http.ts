@@ -38,7 +38,7 @@ const httpFailure = (scope: string, url: string, res: Response): HttpFailure => 
 
 // End-to-end tests point every provider at one fake server, keyed by the
 // original host: https://api.example/x → $SKOOP_E2E_UPSTREAM/api.example/x.
-const upstream = (url: string) => {
+export const upstream = (url: string) => {
   const fake = process.env.SKOOP_E2E_UPSTREAM;
   if (!fake) return url;
   const u = new URL(url);
