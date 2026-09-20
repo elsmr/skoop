@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                   startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
                   title = rows.firstOrNull { it.imdbId == screen.imdbId }?.title ?: "",
                   onExit = { stack.removeAt(stack.lastIndex) },
+                  onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
                 )
               }
             }

@@ -197,6 +197,22 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       put("position", position)
       if (duration != null) put("duration", duration)
     }.toString())
+  // Asks for the keyframe index HLS needs; the file reads `indexed` once it is there.
+  suspend fun index(imdbId: String, key: String): Outcome<Unit> = send("POST", "/api/items/$imdbId/index/$key", "", {})
+  suspend fun markWatched(imdbId: String, key: String): Outcome<Unit> =
+    put("/api/watch/$imdbId/$key", buildJsonObject { put("watched", true) }.toString())
+
+  // Raw bytes as the signed-in user (subtitle tracks, trickplay sheets).
+  suspend fun bytes(path: String): Outcome<ByteArray> = withContext(Dispatchers.IO) {
+    val base = base ?: return@withContext Outcome.Err("no daemon address")
+    val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
+    val req = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").build()
+    val res = try { http.newCall(req).execute() } catch (e: IOException) { return@withContext Outcome.Err(e.message ?: "network error") }
+    res.use { if (it.isSuccessful) Outcome.Ok(it.body.bytes()) else Outcome.Err("${path.substringBefore('?')} answered ${it.code}", it.code) }
+  }
+
+  // Keeps the access token ahead of its expiry while something long runs (a film).
+  suspend fun keepFresh() { accessToken() }
 
   private inline fun <T> call(req: Request, onBody: (String) -> Outcome<T>): Outcome<T> {
     val res: Response = try {

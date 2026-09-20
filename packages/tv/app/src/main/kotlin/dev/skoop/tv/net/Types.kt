@@ -95,6 +95,9 @@ data class Stream(
 )
 
 @Serializable
+data class Timing(val offset: Double, val rate: Double)
+
+@Serializable
 data class SubtitleTrack(
   val id: String,
   val source: String,
@@ -103,7 +106,12 @@ data class SubtitleTrack(
   val title: String? = null,
   val forced: Boolean,
   val sdh: Boolean,
-)
+  val timing: Timing? = null,
+) {
+  val label: String get() = listOfNotNull(lang?.let(::language), title?.takeIf { it.lowercase() != lang?.lowercase() }, if (forced) "forced" else null, if (sdh) "SDH" else null).joinToString(" · ").ifEmpty { id }
+}
+
+fun language(code: String): String = java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code }).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
 
 @Serializable
 data class Skip(val kind: String, val start: Double, val end: Double? = null, val confirmed: Boolean)

@@ -1,0 +1,150 @@
+package dev.skoop.tv.player
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.Color
+
+// Kotlin port of @skoop/subtitles: the cue model, WebVTT, Blu-ray PGS as
+// ffmpeg's `sup` muxer writes it, and the style presets.
+
+data class Frame(val x: Int, val y: Int, val w: Int, val h: Int, val bitmap: Bitmap)
+data class BitmapCue(val screenW: Int, val screenH: Int, val frames: List<Frame>)
+data class Cue(val start: Double, val end: Double, val text: String? = null, val bitmap: BitmapCue? = null)
+
+const val PGS = "hdmv_pgs_subtitle"
+
+enum class Edge { Shadow, Outline, None }
+enum class Backdrop { None, Dim, Solid }
+data class SubtitleStyle(val size: Float, val color: Color, val opacity: Float, val edge: Edge, val background: Backdrop)
+
+val DEFAULT_SUBTITLES = SubtitleStyle(1f, Color(0xFFE6E6E6), 1f, Edge.Shadow, Backdrop.None)
+// An HDR picture on an HDR screen: SDR white sits far above the picture's average level and glares.
+val DEFAULT_SUBTITLES_HDR = SubtitleStyle(1f, Color(0xFFCFCFCF), 0.85f, Edge.Shadow, Backdrop.None)
+val SUBTITLE_PRESETS = mapOf(
+  "default" to DEFAULT_SUBTITLES,
+  "netflix" to SubtitleStyle(1.1f, Color.White, 1f, Edge.Shadow, Backdrop.None),
+  "outline" to SubtitleStyle(1f, Color.White, 1f, Edge.Outline, Backdrop.None),
+  "boxed" to SubtitleStyle(1f, Color.White, 1f, Edge.None, Backdrop.Dim),
+  "hdr" to DEFAULT_SUBTITLES_HDR,
+)
+
+// "1:23:45", "23:45" or "90" to seconds; null when it is not a time.
+fun unclock(s: String): Double? {
+  val parts = s.trim().split(":")
+  if (parts.size > 3 || parts.any { !it.matches(Regex("\\d+(\\.\\d+)?")) }) return null
+  return parts.fold(0.0) { acc, n -> acc * 60 + n.toDouble() }
+}
+
+fun parseVtt(text: String): List<Cue> =
+  text.replace("\r", "").split(Regex("\n\n+")).mapNotNull { block ->
+    val lines = block.split("\n").filter { it.isNotBlank() }
+    val i = lines.indexOfFirst { it.contains("-->") }
+    if (i < 0) return@mapNotNull null
+    val (a, b) = lines[i].split("-->").map { it.trim().split(Regex("\\s+")).first() }.let { (it.getOrElse(0) { "" }) to it.getOrElse(1) { "" } }
+    Cue(unclock(a) ?: 0.0, unclock(b) ?: 0.0, text = lines.drop(i + 1).joinToString("\n"))
+  }
+
+private const val PDS = 0x14
+private const val ODS = 0x15
+private const val PCS = 0x16
+private const val END = 0x80
+// A cue still on screen when the window ends gets its end from the next window's clear, which this window never sees.
+private const val OPEN_END = 8.0
+
+private fun u16(b: ByteArray, o: Int) = ((b.getOrElse(o) { 0 }.toInt() and 0xff) shl 8) or (b.getOrElse(o + 1) { 0 }.toInt() and 0xff)
+private fun u32(b: ByteArray, o: Int) = u16(b, o).toLong() * 65536 + u16(b, o + 2)
+
+// BT.709 limited range, what Blu-ray authors against; packed ARGB.
+private fun argb(y: Int, cr: Int, cb: Int, a: Int): Int {
+  val l = (y - 16) * 255f / 219f
+  val pr = (cr - 128) * 255f / 224f
+  val pb = (cb - 128) * 255f / 224f
+  fun c(v: Float) = v.toInt().coerceIn(0, 255)
+  return (a.coerceIn(0, 255) shl 24) or (c(l + 1.5748f * pr) shl 16) or (c(l - 0.1873f * pb - 0.4681f * pr) shl 8) or c(l + 1.8556f * pb)
+}
+
+// Runs: a non-zero byte is one pixel of that colour; zero introduces a run whose second byte says
+// how long (6 or 14 bits) and whether a colour follows (else transparent). Zero-zero ends the line.
+private fun decode(rle: ByteArray, w: Int, h: Int, palette: IntArray): Bitmap {
+  val px = IntArray(w * h)
+  var i = 0; var x = 0; var y = 0
+  while (i < rle.size && y < h) {
+    val b = rle[i++].toInt() and 0xff
+    var color = b
+    var len = 1
+    if (b == 0) {
+      val f = rle.getOrElse(i++) { 0 }.toInt() and 0xff
+      if (f == 0) { x = 0; y++; continue }
+      val long = f and 0x40 != 0
+      val coloured = f and 0x80 != 0
+      len = if (long) ((f and 0x3f) shl 8) or (rle.getOrElse(i) { 0 }.toInt() and 0xff) else f and 0x3f
+      color = if (coloured) rle.getOrElse(i + (if (long) 1 else 0)) { 0 }.toInt() and 0xff else 0
+      i += (if (long) 1 else 0) + (if (coloured) 1 else 0)
+    }
+    var k = 0
+    while (k < len && x < w) { px[y * w + x] = palette[color]; k++; x++ }
+  }
+  return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+}
+
+private class Obj(val w: Int, val h: Int, val rle: MutableList<ByteArray>)
+private class Set(val start: Double, val screenW: Int, val screenH: Int, val palette: Int, val objs: List<Triple<Int, Int, Int>>)
+
+fun parseSup(bytes: ByteArray): List<Cue> {
+  val palettes = HashMap<Int, IntArray>()
+  val objects = HashMap<Int, Obj>()
+  val cues = ArrayList<Cue>()
+  var set: Set? = null
+  var openIndex = -1
+  var i = 0
+  while (i + 13 <= bytes.size && bytes[i] == 0x50.toByte() && bytes[i + 1] == 0x47.toByte()) {
+    val pts = u32(bytes, i + 2) / 90000.0
+    val type = bytes[i + 10].toInt() and 0xff
+    val size = u16(bytes, i + 11)
+    val s = bytes.copyOfRange(i + 13, minOf(bytes.size, i + 13 + size))
+    i += 13 + size
+    when (type) {
+      PCS -> {
+        if (openIndex >= 0) cues[openIndex] = cues[openIndex].copy(end = pts)
+        openIndex = -1
+        val objs = ArrayList<Triple<Int, Int, Int>>()
+        var o = 11
+        var n = s.getOrElse(10) { 0 }.toInt() and 0xff
+        while (n > 0) {
+          objs += Triple(u16(s, o), u16(s, o + 4), u16(s, o + 6))
+          o += if ((s.getOrElse(o + 3) { 0 }.toInt() and 0x80) != 0) 16 else 8
+          n--
+        }
+        set = Set(pts, u16(s, 0), u16(s, 2), s.getOrElse(9) { 0 }.toInt() and 0xff, objs)
+      }
+      PDS -> {
+        val id = s.getOrElse(0) { 0 }.toInt() and 0xff
+        val palette = palettes.getOrPut(id) { IntArray(256) }
+        var o = 2
+        while (o + 5 <= s.size) {
+          palette[s[o].toInt() and 0xff] = argb(s[o + 1].toInt() and 0xff, s[o + 2].toInt() and 0xff, s[o + 3].toInt() and 0xff, s[o + 4].toInt() and 0xff)
+          o += 5
+        }
+      }
+      ODS -> {
+        val id = u16(s, 0)
+        if ((s.getOrElse(3) { 0 }.toInt() and 0x80) != 0) objects[id] = Obj(u16(s, 7), u16(s, 9), mutableListOf(s.copyOfRange(11, s.size)))
+        else objects[id]?.rle?.add(s.copyOfRange(4, s.size))
+      }
+      END -> {
+        val cur = set
+        if (cur != null && cur.objs.isNotEmpty()) {
+          val palette = palettes[cur.palette] ?: IntArray(256)
+          val frames = cur.objs.mapNotNull { (id, x, y) ->
+            val obj = objects[id] ?: return@mapNotNull null
+            val rle = if (obj.rle.size == 1) obj.rle[0] else obj.rle.fold(ByteArray(0)) { acc, part -> acc + part }
+            Frame(x, y, obj.w, obj.h, decode(rle, obj.w, obj.h, palette))
+          }
+          cues += Cue(cur.start, cur.start + OPEN_END, bitmap = BitmapCue(cur.screenW, cur.screenH, frames))
+          openIndex = cues.lastIndex
+          set = null
+        }
+      }
+    }
+  }
+  return cues
+}
