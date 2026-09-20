@@ -218,6 +218,23 @@ export const oauthCodes = sqliteTable("oauth_codes", {
   revokedAt: instant("revoked_at"),
 });
 
+// RFC 8628: a device that cannot show a login page asks for a pair of codes;
+// the long one it polls the token endpoint with (stored hashed), the short
+// one a signed-in person types on the web app, which sets `userId`. A row
+// lives until the token is issued or `expiresAt` passes.
+export const DEVICE_CODE_STATES = ["pending", "approved", "denied"] as const;
+export const oauthDeviceCodes = sqliteTable("oauth_device_codes", {
+  deviceCode: text("device_code").primaryKey(),
+  userCode: text("user_code").notNull().unique(),
+  clientId: text("client_id").notNull(),
+  scope: text().notNull(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+  state: text({ enum: DEVICE_CODE_STATES }).notNull().default("pending"),
+  expiresAt: instant("expires_at").notNull(),
+  lastPollAt: instant("last_poll_at"),
+  createdAt: instant("created_at").notNull().default(now),
+});
+
 // `codeId` is the token family: every token refreshed from one authorization
 // shares it, so a replayed refresh token revokes the whole line.
 export const oauthTokens = sqliteTable(
@@ -275,6 +292,7 @@ export type WatchRow = typeof watch.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type OAuthToken = typeof oauthTokens.$inferSelect;
+export type OAuthDeviceCode = typeof oauthDeviceCodes.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type Enrichment = typeof enrichments.$inferSelect;

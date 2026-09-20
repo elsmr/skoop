@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliSecret, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
+import { cliSecret, DEVICE_GRANT, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
 
@@ -404,4 +404,64 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
   } finally {
     srv.stop(true);
   }
+});
+
+test("device code: the TV polls, a signed-in person types the code, tokens follow the role", async () => {
+  const asked = await form("/oauth/device_authorization", { client_id: "skoop-tv" });
+  expect(asked.status).toBe(200);
+  const dev: { device_code: string; user_code: string; verification_uri: string; interval: number } =
+    await asked.json();
+  expect(dev.user_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  expect(dev.verification_uri).toBe(`${origin}/activate`);
+  expect((await form("/oauth/device_authorization", { client_id: "skoop-web" })).status).toBe(401);
+
+  const poll = () =>
+    form("/oauth/token", { grant_type: DEVICE_GRANT, client_id: "skoop-tv", device_code: dev.device_code });
+  const pending = await poll();
+  expect(pending.status).toBe(400);
+  expect((await pending.json()).error).toBe("authorization_pending");
+  expect((await (await poll()).json()).error).toBe("slow_down");
+  const unknown = await form("/oauth/token", { grant_type: DEVICE_GRANT, client_id: "skoop-tv", device_code: "nope" });
+  expect((await unknown.json()).error).toBe("invalid_grant");
+
+  // Looking up and deciding need the login session, from this origin.
+  expect((await fetch(`${origin}/oauth/device?code=${dev.user_code}`)).status).toBe(401);
+  const typed = dev.user_code.toLowerCase().replace("-", " ");
+  const look = await fetch(`${origin}/oauth/device?code=${encodeURIComponent(typed)}`, { headers: cookie() });
+  expect(look.status).toBe(200);
+  expect(await look.json()).toEqual({ client: "skoop tv", code: dev.user_code });
+  expect((await fetch(`${origin}/oauth/device?code=ZZZZ-ZZZZ`, { headers: cookie() })).status).toBe(404);
+  expect((await post("/oauth/device", { code: typed, approve: true }, { "sec-fetch-site": "cross-site" })).status).toBe(
+    403,
+  );
+  expect((await post("/oauth/device", { code: typed, approve: true })).status).toBe(401);
+  expect((await post("/oauth/device", { code: typed, approve: true }, cookie())).status).toBe(204);
+  expect((await post("/oauth/device", { code: typed, approve: true }, cookie())).status).toBe(404);
+
+  const ok = await poll();
+  expect(ok.status).toBe(200);
+  const tokens: Tokens = await ok.json();
+  // elias was demoted to viewer above; the TV gets no more than that.
+  expect(tokens.scope.split(" ").toSorted()).toEqual(
+    ["account", "library:read", "media:read", "openid", "profile", "watch"].toSorted(),
+  );
+  const who = await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${tokens.access_token}` } });
+  expect(await who.json()).toEqual({ userId: 1 });
+  expect((await poll()).status).toBe(400);
+  const refreshed = await form("/oauth/token", {
+    grant_type: "refresh_token",
+    client_id: "skoop-tv",
+    refresh_token: tokens.refresh_token,
+  });
+  expect(refreshed.status).toBe(200);
+
+  const declined = await form("/oauth/device_authorization", { client_id: "skoop-tv" });
+  const dev2: { device_code: string; user_code: string } = await declined.json();
+  expect((await post("/oauth/device", { code: dev2.user_code, approve: false }, cookie())).status).toBe(204);
+  const denied = await form("/oauth/token", {
+    grant_type: DEVICE_GRANT,
+    client_id: "skoop-tv",
+    device_code: dev2.device_code,
+  });
+  expect((await denied.json()).error).toBe("access_denied");
 });

@@ -38,9 +38,12 @@ export const isScope = (s: string): s is AuthScope => SCOPES.some((x) => x === s
 // `granted` is a space-delimited scope string as carried in a token.
 export const hasScope = (granted: string, scope: AuthScope) => granted.split(" ").includes(scope);
 
-// The two first-party OAuth clients. The web app is public (PKCE); the CLI is
+// The first-party OAuth clients. The web app is public (PKCE); the CLI is
 // confidential, its secret a file only the daemon's user can read, and it may
-// only drive the builtin torrent engine.
+// only drive the builtin torrent engine; the TV app is public and signs in
+// with a code typed on the web app (RFC 8628; the grant name is the
+// library's spelling, the wire uses the RFC's).
+export const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 export const CLIENTS = {
   web: {
     id: "skoop-web",
@@ -48,6 +51,7 @@ export const CLIENTS = {
     scopes: OWNER,
   },
   cli: { id: "skoop-cli", grants: ["client_credentials"], scopes: CLI },
+  tv: { id: "skoop-tv", grants: ["custom:device_code", "refresh_token"], scopes: OWNER },
 } as const;
 
 // Account names: what fits in a URL, a shell and a login field without quoting.

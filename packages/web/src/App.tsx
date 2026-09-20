@@ -8,6 +8,7 @@ import {
   Plus,
   Settings2,
   Search as SearchIcon,
+  Tv,
   WifiOff,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
@@ -17,6 +18,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
+import { ActivatePage } from "@/components/Activate";
 import { ActivitySheet } from "@/components/Activity";
 import { AddPage } from "@/components/Add";
 import { FiltersMenu } from "@/components/Filters";
@@ -63,6 +65,7 @@ import {
   view,
 } from "@/model";
 import {
+  ACTIVATE,
   ACTIVITY,
   ADD,
   addPath,
@@ -182,6 +185,7 @@ export const App = () => {
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
   const adding = path === ADD;
+  const activating = path === ACTIVATE;
   const addParams = new URLSearchParams(search);
   const addKind: Tab = addParams.get("kind") === "movie" ? "movie" : addParams.get("kind") === "show" ? "show" : "all";
   const openAdd = (query = "") => {
@@ -289,7 +293,7 @@ export const App = () => {
   ]
     .filter(Boolean)
     .join(", ");
-  const page = titleId !== undefined || playRoute !== null || prefsOpen || adding;
+  const page = titleId !== undefined || playRoute !== null || prefsOpen || adding || activating;
 
   return (
     <TooltipProvider>
@@ -409,6 +413,11 @@ export const App = () => {
                   <DropdownMenuItem asChild>
                     <Link href={SETTINGS}>
                       <Settings2 aria-hidden className="size-4" /> Settings…
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href={ACTIVATE}>
+                      <Tv aria-hidden className="size-4" /> Sign in a TV…
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
@@ -564,6 +573,11 @@ export const App = () => {
         {adding && (
           <Page key="add">
             <AddPage q={addParams.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
+          </Page>
+        )}
+        {activating && (
+          <Page key="activate">
+            <ActivatePage code={addParams.get("code") ?? ""} onClose={() => navigate(libUrl)} />
           </Page>
         )}
         {prefsOpen && (

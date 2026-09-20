@@ -114,6 +114,7 @@ export const playPath = (imdbId: string, key: string, o: { at?: number; on?: str
 };
 export const ACTIVITY = "/activity";
 export const ADD = "/add";
+export const ACTIVATE = "/activate";
 export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
   const p = new URLSearchParams();
   if (o.q) p.set("q", o.q);

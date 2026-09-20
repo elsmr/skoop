@@ -17,6 +17,7 @@ export type {
   FollowRequest,
   ApiError,
   OAuthStatus,
+  DeviceView,
   Grant,
   SubsSummary,
   Indexing,
