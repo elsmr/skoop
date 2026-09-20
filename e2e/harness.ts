@@ -321,7 +321,10 @@ export const home = async (fake: string, origins: string[] = []): Promise<Home> 
       `download_dir = ${JSON.stringify(downloads)}`,
       "[daemon]",
       `listen = "${listen}"`,
-      ...(origins.length ? [`origins = ${JSON.stringify([`http://${listen}`, ...origins])}`] : []),
+      // 10.0.2.2 is the Android emulator's name for this loopback: the TV app under `dev:stack`.
+      ...(origins.length
+        ? [`origins = ${JSON.stringify([`http://${listen}`, `http://10.0.2.2:${listen.split(":")[1]}`, ...origins])}`]
+        : []),
       "",
     ].join("\n"),
   );

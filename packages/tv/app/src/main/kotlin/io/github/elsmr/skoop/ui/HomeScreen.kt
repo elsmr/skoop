@@ -1,10 +1,9 @@
 package io.github.elsmr.skoop.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +42,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -209,28 +210,46 @@ private fun Heading(text: String, count: Int?) {
 }
 
 // The web's title filter: a small field in the header, typed with the on-screen keyboard.
+// The web's title filter as a remote wants it: a pill in the header until
+// pressed, then a field with the keyboard up; Search or BACK closes it with
+// the text kept, and the filter applies as it is typed.
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  Row(
-    modifier.height(32.dp).border(1.dp, if (focused) Palette.ring else Palette.border, MaterialTheme.shapes.small).padding(horizontal = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.mutedForeground, modifier = Modifier.size(14.dp))
-    Spacer(Modifier.width(6.dp))
-    BasicTextField(
-      value = value,
-      onValueChange = onChange,
-      singleLine = true,
-      interactionSource = interaction,
-      textStyle = MaterialTheme.typography.labelLarge.copy(color = Palette.foreground),
-      cursorBrush = SolidColor(Palette.primary),
-      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-      keyboardActions = KeyboardActions(onSearch = {}),
-      decorationBox = { inner -> Box { if (value.isEmpty()) Text(stringResource(R.string.filter_by_title), style = MaterialTheme.typography.labelLarge, color = Palette.mutedForeground); inner() } },
-      modifier = Modifier.weight(1f),
-    )
+  var editing by remember { mutableStateOf(false) }
+  val field = remember { FocusRequester() }
+  val pill = remember { FocusRequester() }
+  var opened by remember { mutableStateOf(false) }
+  BackHandler(editing) { editing = false }
+  LaunchedEffect(editing) {
+    if (editing) { opened = true; runCatching { field.requestFocus() } } else if (opened) runCatching { pill.requestFocus() }
+  }
+  Row(modifier.height(32.dp).border(1.dp, if (editing) Palette.ring else Palette.border, MaterialTheme.shapes.small), verticalAlignment = Alignment.CenterVertically) {
+    if (editing) {
+      Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.mutedForeground, modifier = Modifier.padding(start = 8.dp).size(14.dp))
+      Spacer(Modifier.width(6.dp))
+      BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.labelLarge.copy(color = Palette.foreground),
+        cursorBrush = SolidColor(Palette.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { editing = false }),
+        modifier = Modifier.weight(1f).padding(end = 8.dp).focusRequester(field),
+      )
+    } else Surface(
+      onClick = { editing = true },
+      shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+      colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Palette.accent, contentColor = if (value.isEmpty()) Palette.mutedForeground else Palette.foreground, focusedContentColor = Palette.foreground),
+      scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+      modifier = Modifier.fillMaxWidth().focusRequester(pill),
+    ) {
+      Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(value.ifEmpty { stringResource(R.string.filter_by_title) }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
   }
 }
 
