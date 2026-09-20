@@ -130,11 +130,19 @@ export type ApiDeps = {
   version?: string;
 };
 
-const bad = (message: string) => fail("api", message);
+// `code` lets the web UI word the refusal in its own language; `message` is for everyone else.
+const bad = (message: string, code?: string, params?: Record<string, string | number>) => ({
+  ...fail("api", message),
+  ...(code ? { code, params } : {}),
+});
 const missing = (message: string) => fail("not-found", message);
 const status = (f: Failure) =>
   f.scope === "api" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
-const failure = (f: Failure) => Response.json({ error: { scope: f.scope, message: f.message } }, { status: status(f) });
+const failure = (f: Failure) =>
+  Response.json(
+    { error: { scope: f.scope, message: f.message, ...(f.code ? { code: f.code, params: f.params } : {}) } },
+    { status: status(f) },
+  );
 // Media is fetched cross-origin by cast receivers, hence the open CORS.
 const passthrough = (ra: RA<Response>) =>
   ra.match((r) => {
@@ -643,13 +651,13 @@ export const api = ({
       return !e
         ? errAsync(missing(`no indexer '${name}'`))
         : e.source === "config"
-          ? errAsync(bad(`'${name}' comes from config.toml; edit it there`))
+          ? errAsync(bad(`'${name}' comes from config.toml; edit it there`, "indexer_from_config", { name }))
           : okAsync(e);
     });
   const saveIndexer = (p: v.InferOutput<typeof IndexerBody>): RA<T.IndexerView> =>
     lift(indexerEntries(config, db)).andThen((entries) =>
       entries.some((e) => e.name === p.name && e.source === "config")
-        ? errAsync(bad(`'${p.name}' is defined in config.toml`))
+        ? errAsync(bad(`'${p.name}' is defined in config.toml`, "indexer_from_config", { name: p.name }))
         : lift(putIndexer(db, p.name, p.spec, p.enabled)).andThen((row) =>
             testIndexer(p.name, p.spec).map((check) => ({
               name: row.name,
@@ -689,14 +697,26 @@ export const api = ({
   // what will be in force, so a `base` loop or a deleted default fails here.
   const saveQuality = (p: v.InferOutput<typeof QualityBody>): RA<T.QualityView> => {
     if (p.profile !== undefined && config.quality.profile !== undefined)
-      return errAsync(bad("the default profile comes from config.toml; edit it there"));
+      return errAsync(bad("the default profile comes from config.toml; edit it there", "profile_from_config"));
     const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.profiles);
-    if (taken) return errAsync(bad(`'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`));
+    if (taken)
+      return errAsync(
+        bad(
+          `'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`,
+          taken in BUILTIN ? "profile_is_builtin" : "profile_from_config_named",
+          { name: taken },
+        ),
+      );
     const all = { ...p.profiles, ...config.profiles };
     const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
       (id) => !namedProfile(id, all),
     );
-    if (unresolved) return errAsync(bad(`'${unresolved}' does not resolve: unknown name or a base loop`));
+    if (unresolved)
+      return errAsync(
+        bad(`'${unresolved}' does not resolve: unknown name or a base loop`, "profile_unresolved", {
+          name: unresolved,
+        }),
+      );
     return lift(putSetting(db, QUALITY_KEY, p)).andThen(qualityView_);
   };
 
@@ -704,7 +724,7 @@ export const api = ({
   const lockedDownloads = () =>
     downloadsView_().andThen((view) =>
       view.source === "config"
-        ? errAsync(bad("the torrent client comes from config.toml; edit it there"))
+        ? errAsync(bad("the torrent client comes from config.toml; edit it there", "client_from_config"))
         : okAsync(view),
     );
   // An external client outranks builtin for every new download, so one that
@@ -731,12 +751,12 @@ export const api = ({
       const next = { movies: p.movies ?? view.movies.path, shows: p.shows ?? view.shows.path };
       const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
       if (inside(next.movies, next.shows) || inside(next.shows, next.movies))
-        return errAsync(bad("movies and shows need separate folders, not one inside the other"));
+        return errAsync(bad("movies and shows need separate folders, not one inside the other", "roots_nested"));
       const usable = (dir: string) =>
         attemptAsync(
           "api",
           mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
-        ).mapErr(() => bad(`${dir}: cannot create or not writable by the daemon`));
+        ).mapErr(() => bad(`${dir}: cannot create or not writable by the daemon`, "root_not_writable", { dir }));
       return traverse(keys, (k) => usable(next[k]))
         .andThen(() => lift(getSetting(db, LIBRARY_KEY, LibraryOverlay)))
         .andThen((saved) =>
@@ -779,7 +799,9 @@ export const api = ({
     lift(listUsers(db)).andThen((all) => {
       const owners = all.filter((u) => u.role === "owner");
       const losing = owners.some((u) => u.id === id) && nextRole !== "owner";
-      return losing && owners.length === 1 ? errAsync(bad("the last owner cannot be removed or demoted")) : okAsync();
+      return losing && owners.length === 1
+        ? errAsync(bad("the last owner cannot be removed or demoted", "last_owner"))
+        : okAsync();
     });
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
@@ -1031,7 +1053,12 @@ export const api = ({
             .andThen(job)
             .andThen((j) =>
               j.state !== "downloading"
-                ? errAsync(bad(`job ${j.id} is ${j.state}, not downloading`))
+                ? errAsync(
+                    bad(`job ${j.id} is ${j.state}, not downloading`, "job_not_downloading", {
+                      id: j.id,
+                      state: j.state,
+                    }),
+                  )
                 : body(req, v.object({ paused: v.boolean() })).andThen((p) => pl.pause(j, p.paused)),
             )
             .andTee(publish),
@@ -1449,7 +1476,7 @@ export const api = ({
           body(req, TrackersBody)
             .andThen((p) =>
               config.indexers.trackers.length
-                ? errAsync(bad("trackers come from config.toml; edit them there"))
+                ? errAsync(bad("trackers come from config.toml; edit them there", "trackers_from_config"))
                 : lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY)),
             )
             .andThen(trackersView),

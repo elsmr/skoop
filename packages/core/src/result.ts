@@ -3,7 +3,14 @@ import * as v from "valibot";
 
 export { err, errAsync, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 
-export type Failure = { scope: string; message: string; cause?: unknown };
+// `code` names a failure a client may word itself; `params` are its blanks.
+export type Failure = {
+  scope: string;
+  message: string;
+  code?: string;
+  params?: Record<string, string | number>;
+  cause?: unknown;
+};
 
 export const failure =
   (scope: string) =>

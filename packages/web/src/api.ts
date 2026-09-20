@@ -44,6 +44,7 @@ import type {
 } from "@skoop/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
+import { m as msg } from "@/paraglide/messages";
 
 // The web's part of QualityView, sent back whole.
 export type ProfileLayer = NonNullable<QualityView["profiles"][number]["layer"]>;
@@ -88,6 +89,25 @@ export type {
 export type ApiError = WireError["error"];
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
+// Refusals the daemon names by code are worded here; anything else keeps the daemon's English.
+const REFUSALS: Record<string, (p: Record<string, string | number>) => string> = {
+  profile_from_config: () => msg.err_profile_from_config(),
+  profile_from_config_named: (p) => msg.err_profile_from_config_named({ name: p.name ?? "" }),
+  profile_is_builtin: (p) => msg.err_profile_is_builtin({ name: p.name ?? "" }),
+  profile_unresolved: (p) => msg.err_profile_unresolved({ name: p.name ?? "" }),
+  client_from_config: () => msg.err_client_from_config(),
+  roots_nested: () => msg.err_roots_nested(),
+  root_not_writable: (p) => msg.err_root_not_writable({ dir: p.dir ?? "" }),
+  last_owner: () => msg.err_last_owner(),
+  trackers_from_config: () => msg.err_trackers_from_config(),
+  indexer_from_config: (p) => msg.err_indexer_from_config({ name: p.name ?? "" }),
+  job_not_downloading: (p) => msg.err_job_not_downloading({ id: p.id ?? "", state: p.state ?? "" }),
+};
+const worded = (e: ApiError): ApiError => {
+  const word = e.code === undefined ? undefined : REFUSALS[e.code];
+  return word ? { ...e, message: word(e.params ?? {}) } : e;
+};
+
 const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
   try {
     const res = await authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
@@ -95,7 +115,7 @@ const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
     if (res.ok) return { ok: true, data: body as T };
     const error =
       typeof body === "object" && body !== null && "error" in body
-        ? (body.error as ApiError)
+        ? worded(body.error as ApiError)
         : { scope: "http", message: `${res.status} ${res.statusText}` };
     return { ok: false, error };
   } catch (e) {

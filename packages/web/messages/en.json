@@ -650,5 +650,16 @@
   "needed_for_downloads": "needed for downloads",
   "play_again_on": "Play again on {name}",
   "play_here": "Play here",
-  "path_will_be_created": "Doesn't exist yet; saving creates it"
+  "path_will_be_created": "Doesn't exist yet; saving creates it",
+  "err_profile_from_config": "The default profile comes from config.toml; edit it there.",
+  "err_profile_from_config_named": "'{name}' is a config.toml profile.",
+  "err_profile_is_builtin": "'{name}' is a builtin profile.",
+  "err_profile_unresolved": "'{name}' does not resolve: unknown name or a base loop.",
+  "err_client_from_config": "The torrent client comes from config.toml; edit it there.",
+  "err_roots_nested": "Movies and shows need separate folders, not one inside the other.",
+  "err_root_not_writable": "{dir}: cannot create or not writable by the daemon.",
+  "err_last_owner": "The last owner cannot be removed or demoted.",
+  "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
+  "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",
+  "err_job_not_downloading": "Job {id} is {state}, not downloading."
 }

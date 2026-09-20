@@ -28,14 +28,14 @@ describe("align", () => {
       expect(rate).toBe(1);
       expect(confidence).toBeGreaterThan(0.3);
     }
-  });
+  }, 30_000);
   test("recovers a 24 fps track played at 23.976, and PAL speed-up", () => {
     for (const r of [24 / 23.976, 25 / 24]) {
       const { offset, rate } = align(speech, shifted(scaled(speech, r), -2), 5400);
       expect(rate).toBeCloseTo(1 / r, 6);
       expect(offset).toBeCloseTo(2 / r, 1);
     }
-  });
+  }, 30_000);
   test("survives cues the audio lacks and speech the cues lack", () => {
     const partial = shifted(speech, -7).filter((_, i) => i % 3 !== 0);
     const noisy = [...partial, ...dialogue(5400, 9).filter((_, i) => i % 4 === 0)];

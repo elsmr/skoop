@@ -261,7 +261,9 @@ export type WatchReport = { position: number; duration?: number } | { watched: b
 // the title off Continue watching.
 export type WatchMark = { watched: boolean; season?: number } | { hidden: true };
 
-export type ApiError = { error: { scope: string; message: string } };
+export type ApiError = {
+  error: { scope: string; message: string; code?: string; params?: Record<string, string | number> };
+};
 
 // GET /oauth/device?code=: the TV waiting on a code the person typed.
 export type DeviceView = { client: string; code: string };
