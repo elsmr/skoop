@@ -5,8 +5,10 @@ import { type Channel, fail, type Failure, NS, open, type RA, RECEIVER } from ".
 // Google's Default Media Receiver: plays a URL (MP4, HLS, DASH) with a plain UI.
 export const DEFAULT_MEDIA_RECEIVER = "CC1AD845";
 
+// An Android TV app answers under its own id and names the one it was launched by.
 const Application = v.object({
   appId: v.string(),
+  universalAppId: v.optional(v.string()),
   sessionId: v.string(),
   transportId: v.string(),
   displayName: v.optional(v.string()),
@@ -203,7 +205,7 @@ export const launch = (ch: Channel, appId: string): RA<Session> =>
     .request(RECEIVER, NS.receiver, { type: "LAUNCH", appId, supportedAppTypes: ["WEB", "ANDROID_TV"] })
     .andThen(parseReply(ReceiverStatus))
     .andThen((r) => {
-      const app = r.status.applications.find((a) => a.appId === appId);
+      const app = r.status.applications.find((a) => a.appId === appId || a.universalAppId === appId);
       return app ? okAsync(session(ch, app)) : errAsync(fail(`the device did not start ${appId}`));
     });
 

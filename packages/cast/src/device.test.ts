@@ -76,4 +76,10 @@ test("launch lets a Google TV start the Android app under the id", async () => {
   const s = await launch(ch, app.appId);
   expect(s.isOk() && s.value.app).toEqual(app);
   expect(sent[0]).toEqual({ type: "LAUNCH", appId: app.appId, supportedAppTypes: ["WEB", "ANDROID_TV"] });
+  const atv = { appId: "47A5C963", universalAppId: app.appId, sessionId: "s", transportId: "atv-1" };
+  const started = await launch(
+    fake(() => ({ type: "RECEIVER_STATUS", requestId: 1, status: { applications: [atv] } })).ch,
+    app.appId,
+  );
+  expect(started.isOk() && started.value.app.transportId).toBe("atv-1");
 });
