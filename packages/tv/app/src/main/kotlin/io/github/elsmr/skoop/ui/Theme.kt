@@ -22,7 +22,7 @@ import io.github.elsmr.skoop.R
 // The web app's dark palette (packages/web/src/index.css, oklch → sRGB).
 // Crimson is the one brand colour; green/blue/amber are states.
 object Palette {
-  val background = Color(0xFF040404)
+  val background = Color.Black
   val foreground = Color(0xFFFAFAFA)
   val card = Color(0xFF0D0D0D)
   val primary = Color(0xFFC2152F)
@@ -35,8 +35,6 @@ object Palette {
   val info = Color(0xFF0088F2)
   val warning = Color(0xFFF3B01D)
   val border = Color.White.copy(alpha = 0.10f)
-  val glowA = Color(0xFFC10021)
-  val glowB = Color(0xFFCC2B0E)
 }
 
 val Inter = FontFamily(

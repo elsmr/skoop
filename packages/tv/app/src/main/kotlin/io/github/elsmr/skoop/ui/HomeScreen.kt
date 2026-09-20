@@ -86,7 +86,6 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
   }
 
   Box(Modifier.fillMaxSize()) {
-    Glow(Modifier.hazeSource(haze))
     LazyVerticalGrid(
       columns = GridCells.Adaptive(122.dp),
       state = grid,

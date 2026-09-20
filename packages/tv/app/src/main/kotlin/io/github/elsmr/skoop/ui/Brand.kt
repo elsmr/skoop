@@ -1,19 +1,8 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.TextUnit
@@ -40,33 +29,6 @@ fun Wordmark(size: TextUnit = 28.sp, color: Color = Palette.foreground, modifier
         },
       )
     }
-  }
-}
-
-// Two crimson glows drifting slowly behind the page (index.css .glow), the
-// only thing the glass header has to blur on the library wall.
-@Composable
-fun Glow(modifier: Modifier = Modifier) {
-  val t = rememberInfiniteTransition(label = "glow")
-  val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(40_000, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-  val b by t.animateFloat(1f, 0f, infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Reverse), label = "b")
-  Canvas(modifier.fillMaxSize()) {
-    val r = size.maxDimension * 0.9f
-    fun glow(center: Offset, color: Color, alpha: Float, scale: Float) {
-      drawCircle(
-        Brush.radialGradient(
-          0f to color.copy(alpha = alpha),
-          0.55f to color.copy(alpha = alpha / 4),
-          1f to Color.Transparent,
-          center = center,
-          radius = r * scale,
-        ),
-        radius = r * scale,
-        center = center,
-      )
-    }
-    glow(Offset(-r * 0.1f + a * size.width * 0.06f, -r * 0.15f + a * size.height * 0.05f), Palette.glowA, 0.36f, 1f + 0.08f * a)
-    glow(Offset(size.width + r * 0.1f - b * size.width * 0.06f, size.height + r * 0.2f - b * size.height * 0.05f), Palette.glowB, 0.28f, 1f + 0.08f * b)
   }
 }
 
