@@ -1,0 +1,48 @@
+package io.github.elsmr.skoop.net
+
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+// What every screen reads, kept current while the app is on screen: the
+// library and the daemon's snapshot arrive on the push stream (App.tsx
+// useLive), the person's watch state and preferences are fetched and
+// refreshed on demand. Errors are values here; a 401 with the refresh token
+// gone is the one that ends the session.
+class Live(val daemon: Daemon) {
+  val rows = MutableStateFlow<List<LibraryRow>?>(null)
+  val snapshot = MutableStateFlow(Snapshot())
+  val watch = MutableStateFlow<WatchState?>(null)
+  val prefs = MutableStateFlow(UserPrefs())
+  val error = MutableStateFlow<String?>(null)
+  val signedOut = MutableStateFlow(false)
+
+  private fun <T> take(r: Outcome<T>, into: (T) -> Unit) {
+    when (r) {
+      is Outcome.Ok -> { error.value = null; into(r.value) }
+      is Outcome.Err -> if (r.status == 401 && !daemon.signedIn) signedOut.value = true else error.value = r.message
+    }
+  }
+
+  suspend fun refreshWatch() = take(daemon.watch()) { watch.value = it }
+  suspend fun refreshPrefs() = take(daemon.prefs()) { prefs.value = it }
+
+  suspend fun load() = coroutineScope {
+    launch { take(daemon.library()) { rows.value = it } }
+    launch { refreshWatch() }
+    launch { refreshPrefs() }
+    launch { take(daemon.status()) { snapshot.value = it } }
+    launch { daemon.whoami() }
+  }
+
+  // Loads, then stays on the stream; a reconnect reloads what pushes may have missed.
+  suspend fun run() = coroutineScope {
+    load()
+    var opened = false
+    daemon.events(
+      onLibrary = { rows.value = it },
+      onStatus = { snapshot.value = it },
+      onOpen = { if (opened) launch { load() }; opened = true },
+    )
+  }
+}

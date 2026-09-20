@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,6 +100,8 @@ import io.github.elsmr.skoop.cast.Controls
 import io.github.elsmr.skoop.cast.MediaStatus
 import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.Episode
+import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.MediaFile
 import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Skip
@@ -151,8 +154,9 @@ private const val WINDOW = 600
 // choices; either way the daemon hears what plays, so a phone can take over.
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
+fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
   val context = LocalContext.current
+  val userPrefs by live.prefs.collectAsStateWithLifecycle()
   val view = LocalView.current
   val scope = rememberCoroutineScope()
   val caps = remember { probeCaps(context) }
@@ -178,8 +182,15 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
   val stylePrefs = remember { context.getSharedPreferences("subtitles", android.content.Context.MODE_PRIVATE) }
   var styleSdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, false)) }
   var styleHdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, true)) }
-  // The viewer's languages, as the device says them, best first.
-  val languages = remember { context.resources.configuration.locales.let { l -> (0 until l.size()).map { iso3(l[it].toLanguageTag()) } } }
+  // The viewer's languages: the account's (Settings on the web), else the device's, best first.
+  val deviceLanguages = remember { context.resources.configuration.locales.let { l -> (0 until l.size()).map { iso3(l[it].toLanguageTag()) } } }
+  val languages = userPrefs.languages?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
+  val audioLanguages = userPrefs.audio?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
+  var rate by remember { mutableStateOf(1f) }
+  // Episode names, for the header and Next up; a film has none.
+  var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+  LaunchedEffect(imdbId) { if (key != "movie") { val d = daemon.item(imdbId); if (d is Outcome.Ok) episodes = d.value.seasons.flatMap { it.episodes } } }
+  val episodeName = { k: String -> listOfNotNull(episodeLabel(k), episodes.firstOrNull { it.key == k }?.title).joinToString(" · ") }
   var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
   var windows by remember { mutableStateOf<Set<Int>>(emptySet()) }
   var skippedIntro by remember { mutableStateOf(false) }
@@ -256,6 +267,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
 
   val notInLibrary = stringResource(R.string.file_not_in_library)
   val cannotDecode = stringResource(R.string.cannot_decode_video)
+  val indexingFailed = stringResource(R.string.indexing_failed)
   // The file: what it holds decides how it is played.
   LaunchedEffect(imdbId, key) {
     when (val r = daemon.files(imdbId)) {
@@ -266,7 +278,10 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
         nextKey = r.value.map { it.key }.filter { it > key && it != "movie" }.minOrNull()
         val video = f.video?.codec
         val cast = url?.let(android.net.Uri::parse)
-        val audio = cast?.getQueryParameter("audio")?.toIntOrNull()?.let { i -> f.audio.firstOrNull { it.index == i } } ?: f.audio.firstOrNull { it.default } ?: f.audio.firstOrNull()
+        // labels.ts defaultAudio: the first of the viewer's languages with a track, else the file's default, else the first.
+        val audio = cast?.getQueryParameter("audio")?.toIntOrNull()?.let { i -> f.audio.firstOrNull { it.index == i } }
+          ?: audioLanguages.firstNotNullOfOrNull { l -> f.audio.firstOrNull { a -> a.lang?.let(::iso3) == l } }
+          ?: f.audio.firstOrNull { it.default } ?: f.audio.firstOrNull()
         source = when {
           cast != null -> if ("/hls/" in cast.path.orEmpty()) Source.Hls(audio = audio?.index, aac = cast.getQueryParameter("aac") != null) else Source.Direct
           video != null && video !in caps.video -> { error = cannotDecode.format(video); null }
@@ -295,6 +310,9 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
       daemon.index(imdbId, key)
       while (!f.indexed) {
         delay(3000)
+        // The daemon giving up shows only in its snapshot; the file keeps reading `indexed: false`.
+        val failed = live.snapshot.value.indexing.firstOrNull { it.imdbId == imdbId && (it.episodeKey ?: "movie") == key && it.state == "failed" }
+        if (failed != null) { error = failed.error ?: indexingFailed; preparing = false; return@LaunchedEffect }
         when (val r = daemon.files(imdbId)) {
           is Outcome.Ok -> r.value.firstOrNull { it.key == key }?.let { f = it; file = it }
           is Outcome.Err -> { error = r.message; preparing = false; return@LaunchedEffect }
@@ -314,6 +332,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
       }
     }
     player.setMediaItem(item, (at * 1000).toLong())
+    player.setPlaybackSpeed(rate)
     player.prepare()
     player.playWhenReady = true
     f.duration?.let { duration = it }
@@ -490,7 +509,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
     SubtitleOverlay(active, subStyle, raised = shown || paused)
 
     if ((buffering || preparing) && error == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-      Spinner()
+      Spinner(Modifier.size(40.dp))
       if (preparing) { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.preparing_for_playback), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f)) }
     }
     if (error != null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -513,7 +532,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
     Row(Modifier.align(Alignment.TopStart).graphicsLayer { alpha = bar; translationY = -size.height / 4 * (1 - bar) }.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent)).padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp), verticalAlignment = Alignment.Top) {
       Column(Modifier.weight(1f).padding(top = 4.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (key != "movie") Text(key, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+        if (key != "movie") Text(episodeName(key), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       IconChip(Icons.Filled.Close, stringResource(R.string.close_player), onClick = onExit)
     }
@@ -524,7 +543,7 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
     }
     if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
       val secs = if (credits.confirmed) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30) else null
-      NextUp(nextKey!!, secs, paused, haze, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      NextUp(episodeName(nextKey!!), secs, paused, haze, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
 
     // Bottom: scrubber and controls, from-black/80 to transparent.
@@ -547,8 +566,11 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
           Spacer(Modifier.width(10.dp))
           Text("${clock(scrub ?: position)}", style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Default), color = Color.White.copy(alpha = 0.85f))
           Text("  /  ${clock(duration)}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.5f))
+          if (rate != 1f) Text("  ${speedLabel(rate)}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
           Spacer(Modifier.weight(1f))
-          if ((f?.audio?.size ?: 0) > 1) TextChip(stringResource(R.string.audio) + " · " + (f!!.audio.firstOrNull { it.index == audioIdx }?.let { audioLabel(it).first } ?: ""), selected = menu == "audio", onClick = { menu = if (menu == "audio") null else "audio"; wake() })
+          TextChip(stringResource(R.string.speed) + " · " + speedLabel(rate), selected = menu == "speed", onClick = { menu = if (menu == "speed") null else "speed"; page = "tracks"; wake() })
+          Spacer(Modifier.width(6.dp))
+          if ((f?.audio?.size ?: 0) > 1) TextChip(stringResource(R.string.audio) + " · " + (f!!.audio.firstOrNull { it.index == audioIdx }?.let { audioLabel(it).first } ?: ""), selected = menu == "audio", onClick = { menu = if (menu == "audio") null else "audio"; page = "tracks"; wake() })
           if (!f?.subtitles.isNullOrEmpty()) { Spacer(Modifier.width(6.dp)); TextChip(stringResource(R.string.subtitles) + " · " + (track?.let { trackLabel(it, f.subtitles).first } ?: stringResource(R.string.off)), selected = menu == "subs", onClick = { menu = if (menu == "subs") null else "subs"; page = "tracks"; wake() }) }
         }
       }
@@ -557,7 +579,9 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
     // Menus.tsx: one glass card above the controls whose pages replace each other —
     // the track list, the style summary, one list per attribute, the timing nudge.
     if (menu != null && f != null) {
-      val rows: List<MenuRow> = if (menu == "audio") listOf(MenuRow.Label(stringResource(R.string.audio))) + f.audio.map { a ->
+      val rows: List<MenuRow> = if (menu == "speed") listOf(MenuRow.Label(stringResource(R.string.speed))) + SPEEDS.map { v ->
+        MenuRow.Choice(speedLabel(v), on = v == rate) { rate = v; player.setPlaybackSpeed(v); menu = null }
+      } else if (menu == "audio") listOf(MenuRow.Label(stringResource(R.string.audio))) + f.audio.map { a ->
         val (name, detail) = audioLabel(a)
         MenuRow.Choice(name, detail, on = a.index == audioIdx) {
           audioIdx = a.index
@@ -665,13 +689,6 @@ private val SkipIcon = androidx.compose.ui.graphics.vector.ImageVector.Builder("
   addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString("M5 4l10 8-10 8zM17 4h2v16h-2z").toNodes(), fill = androidx.compose.ui.graphics.SolidColor(Color.White))
 }.build()
 
-@Composable
-private fun Spinner(modifier: Modifier = Modifier) {
-  val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
-  val a by t.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(900, easing = androidx.compose.animation.core.LinearEasing)), label = "a")
-  Box(modifier.size(40.dp).graphicsLayer { rotationZ = a }.border(3.dp, Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f))), CircleShape))
-}
-
 // The web's `controls` buttons: ghost white/70, white on a white/10 surface when
 // focused, with the player's 2px white/60 ring.
 private val Ring = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.6f)), shape = CircleShape)
@@ -720,7 +737,7 @@ private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.I
 
 // The card in the credits: what plays next, and in how long. The clock holds while paused.
 @Composable
-private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, haze: HazeState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+private fun NextUp(name: String, seconds: Int?, paused: Boolean, haze: HazeState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
   var left by remember(seconds != null) { mutableStateOf(seconds) }
   LaunchedEffect(left, paused) {
     val l = left ?: return@LaunchedEffect
@@ -730,7 +747,7 @@ private fun NextUp(nextKey: String, seconds: Int?, paused: Boolean, haze: HazeSt
   }
   Column(modifier.clip(MaterialTheme.shapes.medium).glass(haze, Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.medium).padding(12.dp)) {
     Text(stringResource(R.string.next_episode), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
-    Text(nextKey + (left?.let { "  ·  in ${it}s" } ?: ""), style = MaterialTheme.typography.titleMedium, color = Color.White)
+    Text(name + (left?.let { "  ·  ${stringResource(R.string.in_seconds, it)}" } ?: ""), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       SkoopButton(stringResource(R.string.play_now), onClick = onPlay, icon = Icons.Filled.PlayArrow)
@@ -775,6 +792,9 @@ private sealed interface MenuRow {
   data class Action(val label: String, val detail: String? = null, val icon: androidx.compose.ui.graphics.vector.ImageVector? = null, val enabled: Boolean = true, val run: () -> Unit) : MenuRow
 }
 
+// Player.tsx `<` / `>`: quarter steps between 0.25× and 2×, the ones anyone uses.
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private fun speedLabel(v: Float) = (if (v == v.toInt().toFloat()) "${v.toInt()}" else "%.2f".format(java.util.Locale.ROOT, v).trimEnd('0')) + "×"
 private const val OFFSET_STEP = 0.1
 private fun signed(s: Double) = (if (s > 0) "+" else if (s < 0) "\u2212" else "") + "%.1f s".format(java.util.Locale.ROOT, Math.abs(s))
 private fun percent(v: Float) = "${Math.round(v * 100)}%"

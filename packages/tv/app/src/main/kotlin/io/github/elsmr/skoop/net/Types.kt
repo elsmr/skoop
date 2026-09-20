@@ -43,6 +43,28 @@ data class EpisodeStats(
   val latestOwned: String? = null,
 )
 
+// GET /api/me/prefs: the person's choices, kept on the daemon so every screen agrees.
+@Serializable
+data class UserPrefs(
+  val languages: List<String>? = null,
+  val audio: List<String>? = null,
+  val sdh: Boolean? = null,
+  val ratings: List<String>? = null,
+)
+
+// The parts of the daemon's snapshot the wall shows: what is downloading and what is not yet playable.
+@Serializable
+data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
+
+@Serializable
+data class JobRow(val imdbId: String, val episodeKey: String? = null, val state: String, val torrent: Torrent? = null)
+
+@Serializable
+data class Indexing(val imdbId: String, val episodeKey: String? = null, val state: String, val ratio: Double? = null, val error: String? = null)
+
+@Serializable
+data class Snapshot(val jobs: List<JobRow> = emptyList(), val indexing: List<Indexing> = emptyList())
+
 @Serializable
 data class LibraryRow(
   val imdbId: String,
@@ -57,7 +79,21 @@ data class LibraryRow(
   val year: Int? get() = item?.year ?: Regex("\\((\\d{4})\\)").find(folder)?.groupValues?.get(1)?.toInt()
   // Files probed and on disk; a folder alone is not playable.
   val onDisk: Boolean get() = (media?.files ?: 0) > 0
+  // model.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
+  val years: String? get() {
+    val from = year ?: return null
+    if (kind != "show") return from.toString()
+    if (item?.status == "continuing") return "$from–"
+    val end = episodes?.latestAired?.take(4)?.toIntOrNull()
+    return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
+  }
+  // model.ts sortKey: a leading article does not decide the shelf order.
+  val sortKey: String get() = title.replace(Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE), "").lowercase()
 }
+
+// What the TV says about itself when it asks to sign in; the web shows it to whoever approves.
+@Serializable
+data class Device(val id: String, val name: String, val model: String? = null)
 
 @Serializable
 data class Episode(
@@ -180,3 +216,52 @@ fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRo
 }
 
 fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
+
+// ---- the wall's view of the library (model.ts view / progress) ---------------
+
+enum class Sort { Title, Year, Added, Imdb, Rt }
+
+// The state of a title's files that shows on its card: a download in flight,
+// or files still waiting on their keyframe index (or that failed to get it).
+sealed interface Progress {
+  data class Download(val ratio: Double, val count: Int) : Progress
+  data class Indexing(val ratio: Double?, val count: Int) : Progress
+  data object IndexingFailed : Progress
+}
+
+fun progressOf(t: LibraryRow, snap: Snapshot): Progress? {
+  val dl = snap.jobs.filter { it.imdbId == t.imdbId && it.state == "downloading" }
+  if (dl.isNotEmpty()) return Progress.Download(dl.sumOf { it.torrent?.progress ?: 0.0 } / dl.size, dl.size)
+  val ix = snap.indexing.filter { it.imdbId == t.imdbId }
+  val pending = ix.filter { it.state == "pending" }
+  if (pending.isNotEmpty()) {
+    val running = pending.mapNotNull { it.ratio }
+    return Progress.Indexing(if (running.isEmpty()) null else running.average(), pending.size)
+  }
+  return if (ix.any { it.state == "failed" }) Progress.IndexingFailed else null
+}
+
+// Nothing of the title watched yet, by this person.
+fun unwatched(t: LibraryRow, watch: WatchState?): Boolean =
+  watch?.rows?.none { it.imdbId == t.imdbId && (it.watched || it.position > 0) } ?: true
+
+data class Quick(val unwatched: Boolean = false, val uhd: Boolean = false, val hdr: Boolean = false)
+
+fun view(rows: List<LibraryRow>, tab: String, q: String, sort: Sort, quick: Quick, watch: WatchState?): List<LibraryRow> {
+  val needle = q.trim().lowercase()
+  val kept = rows.filter { t ->
+    (tab == "all" || t.kind == tab) &&
+      (needle.isEmpty() || t.title.lowercase().contains(needle)) &&
+      (!quick.unwatched || unwatched(t, watch)) &&
+      (!quick.uhd || t.media?.resolution == "2160p") &&
+      (!quick.hdr || t.media?.hdr == true)
+  }
+  val byTitle = compareBy<LibraryRow> { it.sortKey }
+  return when (sort) {
+    Sort.Title -> kept.sortedWith(byTitle)
+    Sort.Year -> kept.sortedWith(compareByDescending<LibraryRow> { it.year ?: 0 }.then(byTitle))
+    Sort.Added -> kept.sortedWith(compareByDescending<LibraryRow> { it.addedAt ?: "" }.then(byTitle))
+    Sort.Imdb -> kept.sortedWith(compareByDescending<LibraryRow> { it.item?.ratings?.imdb ?: -1.0 }.then(byTitle))
+    Sort.Rt -> kept.sortedWith(compareByDescending<LibraryRow> { it.item?.ratings?.rottenTomatoes ?: -1.0 }.then(byTitle))
+  }
+}

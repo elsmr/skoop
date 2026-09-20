@@ -9,6 +9,8 @@ import coil3.request.crossfade
 import com.google.android.gms.cast.tv.CastReceiverContext
 import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.Device
+import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.player.probeCaps
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -21,6 +23,14 @@ class Skoop : Application(), SingletonImageLoader.Factory {
       .build()
   }
   val daemon: Daemon by lazy { Daemon(getSharedPreferences("daemon", MODE_PRIVATE), http) }
+  val live: Live by lazy { Live(daemon) }
+  // How this box introduces itself: the name its owner gave it in Android's setup, else the maker's model.
+  val device: Device
+    get() = Device(
+      id = daemon.deviceId,
+      name = android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL,
+      model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" "),
+    )
   // The Cast stack may start this process for a sender's LAUNCH; the receiver
   // must be listening before that sender connects and before any activity is up.
   lateinit var receiver: Receiver

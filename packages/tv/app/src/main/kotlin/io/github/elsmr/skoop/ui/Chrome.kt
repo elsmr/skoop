@@ -22,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -156,3 +158,36 @@ fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit
 @Composable
 fun Centered(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
   Box(modifier, contentAlignment = Alignment.Center, content = content)
+
+// dropdown-menu.tsx for a remote: the card's ⋯ menu as a small centred sheet.
+// A Dialog holds focus and takes BACK, so the wall behind it stays put.
+@Composable
+fun ActionSheet(title: String, subtitle: String?, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+  val first = remember { androidx.compose.ui.focus.FocusRequester() }
+  androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    Column(
+      Modifier
+        .width(360.dp)
+        .background(Palette.card, MaterialTheme.shapes.medium)
+        .border(1.dp, Palette.border, MaterialTheme.shapes.medium)
+        .padding(8.dp),
+    ) {
+      Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
+      }
+      Spacer(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.border))
+      actions.forEachIndexed { i, (label, run) ->
+        Surface(
+          onClick = run,
+          shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+          colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Accent, contentColor = Palette.foreground, focusedContentColor = Palette.foreground),
+          scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+          modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+        ) { Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) }
+      }
+      if (actions.isEmpty()) Text(stringResource(io.github.elsmr.skoop.R.string.nothing_to_do), style = MaterialTheme.typography.bodyMedium, color = Palette.mutedForeground, modifier = Modifier.padding(10.dp))
+    }
+  }
+}

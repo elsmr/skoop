@@ -1,6 +1,5 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +29,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,33 +40,47 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.Progress
+import io.github.elsmr.skoop.net.Snapshot
 import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.net.progressOf
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.targetKey
 
 // TitleCard.tsx for a remote: the poster scales up on focus, the ratings
-// strip slides in over the bottom gradient, the caption sits beneath. Progress along the bottom edge when the file is partway.
+// strip slides in over the bottom gradient, the caption sits beneath.
+// Progress along the bottom edge when the file is partway; a download or
+// an index in flight as a strip over the poster. A long press is the ⋯ menu.
 @Composable
 fun TitleCard(
   t: LibraryRow,
   watch: WatchState?,
+  snap: Snapshot = Snapshot(),
+  // Rating sources to show, in order; null = IMDb and RT.
+  ratingsOrder: List<String>? = null,
   onOpen: () -> Unit,
+  onMenu: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
   focusRequester: FocusRequester? = null,
-  onFocused: (() -> Unit)? = null,
+  resume: Boolean = false,
+  // The episode a Continue watching card stands for, once its name is known.
+  episodeTitle: String? = null,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
   val lift by animateFloatAsState(if (focused) -4f else 0f, CardSpring, label = "lift")
   val key = targetKey(t, watch)
   val mark = watch?.partway(t.imdbId, key)
-  val ratings = t.item?.ratings
-  val hasRatings = ratings?.imdb != null || ratings?.rottenTomatoes != null
-  if (focused) onFocused?.invoke()
+  val r = t.item?.ratings
+  val ratings = (ratingsOrder ?: listOf("imdb", "rottenTomatoes")).filter { s ->
+    when (s) { "imdb" -> r?.imdb != null; "rottenTomatoes" -> r?.rottenTomatoes != null; "tmdb" -> r?.tmdb != null; else -> false }
+  }
+  val progress = remember(t.imdbId, snap) { progressOf(t, snap) }
 
   Column(modifier.graphicsLayer { translationY = lift }) {
     Surface(
       onClick = onOpen,
+      onLongClick = onMenu,
       interactionSource = interaction,
       shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
       colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
@@ -74,9 +89,24 @@ fun TitleCard(
     ) {
       Box {
         Poster(t.imdbId, t.title, t.item?.poster?.let(LocalDaemon.current::url), Modifier.fillMaxWidth())
+        // What is still on its way, over the bottom gradient, always shown.
+        if (progress != null) {
+          Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))).padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+              when (progress) {
+                is Progress.Download -> stringResource(R.string.downloading) + " · " + "${(progress.ratio * 100).toInt()}%"
+                is Progress.Indexing -> stringResource(R.string.indexing_for_playback) + (progress.ratio?.let { " · ${(it * 100).toInt()}%" } ?: "")
+                Progress.IndexingFailed -> stringResource(R.string.indexing_failed)
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White.copy(alpha = 0.85f),
+              maxLines = 1,
+            )
+          }
+        }
         // Ratings: from-black/85 via-black/50 to transparent, revealed on focus.
         androidx.compose.animation.AnimatedVisibility(
-          visible = focused && hasRatings,
+          visible = focused && ratings.isNotEmpty() && progress == null,
           enter = fadeIn() + slideInVertically { it / 4 },
           exit = fadeOut() + slideOutVertically { it / 4 },
           modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
@@ -89,14 +119,13 @@ fun TitleCard(
               .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.Bottom,
           ) {
-            if (ratings?.imdb != null) {
-              ImdbMark(14.dp); Spacer(Modifier.width(5.dp))
-              Text("%.1f".format(ratings.imdb), style = MaterialTheme.typography.labelSmall, color = Color.White)
-              Spacer(Modifier.width(12.dp))
-            }
-            if (ratings?.rottenTomatoes != null) {
-              RtMark(ratings.rottenTomatoes, 14.dp); Spacer(Modifier.width(5.dp))
-              Text("${ratings.rottenTomatoes.toInt()}%", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            ratings.forEachIndexed { i, s ->
+              if (i > 0) Spacer(Modifier.width(12.dp))
+              when (s) {
+                "imdb" -> { ImdbMark(14.dp); Spacer(Modifier.width(5.dp)); Text("%.1f".format(r?.imdb), style = MaterialTheme.typography.labelSmall, color = Color.White) }
+                "rottenTomatoes" -> { RtMark(r?.rottenTomatoes ?: 0.0, 14.dp); Spacer(Modifier.width(5.dp)); Text("${r?.rottenTomatoes?.toInt()}%", style = MaterialTheme.typography.labelSmall, color = Color.White) }
+                else -> { TmdbMark(14.dp); Spacer(Modifier.width(5.dp)); Text("%.1f".format(r?.tmdb), style = MaterialTheme.typography.labelSmall, color = Color.White) }
+              }
             }
           }
         }
@@ -109,11 +138,18 @@ fun TitleCard(
     }
     Spacer(Modifier.height(6.dp))
     Text(t.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+    // TitleCard.tsx's caption: year and runtime for a film, the episode for a resume card, the years and season count for a show.
+    val seasons = t.episodes?.seasons
     Text(
-      listOfNotNull(t.year?.toString(), if (t.kind == "movie") runtime(t.item?.runtimeMin) else null).joinToString(" · "),
+      when {
+        t.kind == "movie" -> listOfNotNull(t.year?.toString(), runtime(t.item?.runtimeMin))
+        resume -> listOfNotNull(key, episodeTitle)
+        else -> listOfNotNull(t.years, seasons?.let { pluralStringResource(R.plurals.n_seasons, it, it) })
+      }.joinToString(" · "),
       style = MaterialTheme.typography.labelSmall,
       color = Palette.mutedForeground,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
       modifier = Modifier.padding(horizontal = 2.dp),
     )
   }
