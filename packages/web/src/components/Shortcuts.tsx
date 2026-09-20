@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { keyLabel, native, SHORTCUTS, type Shortcut } from "@/keys";
+import { m as msg } from "@/paraglide/messages";
 
 // `dark`: sits on a tooltip, whose colours are inverted.
 export const Kbd = ({
@@ -54,29 +55,33 @@ export const Tip = ({
   </Tooltip>
 );
 
-const GROUPS: Shortcut["group"][] = ["Find", "Go", "Act"];
-const NAV: [string, string][] = [
-  ["↑ ↓ ← →", "Move between titles"],
-  ["Enter", "Open the focused title"],
-  ["Esc", "Close a panel"],
-  ["Tab", "Next control"],
+const GROUPS: { id: Shortcut["group"]; label: () => string }[] = [
+  { id: "find", label: msg.group_find },
+  { id: "go", label: msg.group_go },
+  { id: "act", label: msg.group_act },
+];
+const NAV: [string, () => string][] = [
+  ["↑ ↓ ← →", msg.nav_move],
+  ["Enter", msg.nav_open],
+  ["Esc", msg.nav_close],
+  ["Tab", msg.nav_next_control],
 ];
 
 export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>Keyboard shortcuts</DialogTitle>
-        <DialogDescription>Single keys work whenever you are not typing in a field.</DialogDescription>
+        <DialogTitle>{msg.keyboard_shortcuts()}</DialogTitle>
+        <DialogDescription>{msg.shortcuts_description()}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-6 sm:grid-cols-2">
         {GROUPS.map((g) => (
-          <section key={g}>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g}</h3>
+          <section key={g.id}>
+            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.label()}</h3>
             <dl className="space-y-1.5">
-              {SHORTCUTS.filter((s) => s.group === g).map((s) => (
+              {SHORTCUTS.filter((s) => s.group === g.id).map((s) => (
                 <div key={s.id} className="flex items-center justify-between gap-3 text-sm">
-                  <dt className="text-foreground/90">{s.label}</dt>
+                  <dt className="text-foreground/90">{s.label()}</dt>
                   <dd className="flex shrink-0 gap-1">
                     {native(s.keys).map((k) => (
                       <Kbd key={k}>{keyLabel(k)}</Kbd>
@@ -88,11 +93,11 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           </section>
         ))}
         <section>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Navigate</h3>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.navigate()}</h3>
           <dl className="space-y-1.5">
             {NAV.map(([k, label]) => (
               <div key={k} className="flex items-center justify-between gap-3 text-sm">
-                <dt className="text-foreground/90">{label}</dt>
+                <dt className="text-foreground/90">{label()}</dt>
                 <dd>
                   <Kbd>{k}</Kbd>
                 </dd>
@@ -101,10 +106,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           </dl>
         </section>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Metadata and artwork from TMDB, OMDB, TVmaze and Cinemeta. This product uses the TMDB API but is not endorsed or
-        certified by TMDB.
-      </p>
+      <p className="text-xs text-muted-foreground">{msg.attribution()}</p>
     </DialogContent>
   </Dialog>
 );

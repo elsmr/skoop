@@ -14,26 +14,46 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { ago, clearActivity, dismiss, dismissRuns, eta, gb, hidden, isActive, left, mbs, useHidden } from "@/model";
+import {
+  ago,
+  clearActivity,
+  dismiss,
+  dismissRuns,
+  eta,
+  gb,
+  hidden,
+  isActive,
+  left,
+  mbs,
+  percent,
+  useHidden,
+} from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import type { JobRow, RunView } from "@skoop/api";
 
 const label = (j: JobRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
 export const abandon = async (j: JobRow, keepFiles: boolean) => {
   const r = await api.abandon(j.id, keepFiles);
-  if (r.ok) toast(`Removed ${label(j)}`, { description: keepFiles ? "files kept" : "torrent and data deleted" });
-  else toast.error(`Could not remove job ${j.id}`, { description: r.error.message });
+  if (r.ok)
+    toast(msg.removed({ name: label(j) }), {
+      description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
+    });
+  else toast.error(msg.could_not_remove_job({ id: j.id }), { description: r.error.message });
 };
 
 const pause = async (j: JobRow, paused: boolean) => {
   const r = await api.pause(j.id, paused);
-  if (r.ok) toast(`${paused ? "Paused" : "Resumed"} ${label(j)}`);
-  else toast.error(`Could not ${paused ? "pause" : "resume"} ${label(j)}`, { description: r.error.message });
+  if (r.ok) toast(paused ? msg.paused_name({ name: label(j) }) : msg.resumed_name({ name: label(j) }));
+  else
+    toast.error(paused ? msg.could_not_pause({ name: label(j) }) : msg.could_not_resume({ name: label(j) }), {
+      description: r.error.message,
+    });
 };
 
 // While a torrent moves, its arrow fills in the direction of the traffic.
 const StateIcon = ({ j }: { j: JobRow }) => (
-  <span role="img" aria-label={j.state === "imported" ? "seeding" : j.state}>
+  <span role="img" aria-label={STATE[j.state]()}>
     {j.state === "downloading" ? (
       <span className="relative grid size-3.5 place-items-center text-primary">
         <ArrowDown className="size-3.5 opacity-30" />
@@ -61,6 +81,12 @@ const quality = (j: JobRow) =>
     j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
     gb(j.torrent?.sizeBytes ?? j.release.sizeBytes),
   ].filter(Boolean);
+const STATE: Record<JobRow["state"], () => string> = {
+  downloading: msg.state_downloading,
+  imported: msg.state_seeding,
+  done: msg.state_done,
+  failed: msg.state_failed,
+};
 const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
   remux: "Remux",
   bluray: "Blu-ray",
@@ -72,10 +98,14 @@ const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
 const subline = (j: JobRow) => {
   if (j.state === "downloading")
     return j.torrent
-      ? [j.torrent.paused ? "Paused" : mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)]
+      ? [
+          j.torrent.paused ? msg.paused() : mbs(j.torrent.rateDown) || "—",
+          eta(j) ? msg.time_left({ time: eta(j) }) : "",
+          ...quality(j),
+        ]
           .filter(Boolean)
           .join(" · ")
-      : "Not in client";
+      : msg.not_in_client();
   return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
 };
 
@@ -114,16 +144,16 @@ const Row = ({
         </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {j.state === "downloading"
-            ? j.torrent && `${Math.round(j.torrent.progress * 100)}%`
+            ? j.torrent && percent(j.torrent.progress)
             : j.state === "imported"
-              ? "Seeding"
+              ? msg.seeding()
               : ago(j.updatedAt)}
         </span>
       </div>
       {j.state === "downloading" && <Progress value={(j.torrent?.progress ?? 0) * 100} className="mt-1.5 h-1" />}
       {j.state === "imported" && j.torrent && seedRatio && (
         <Progress
-          aria-label={`Ratio ${j.torrent.ratio.toFixed(2)} of ${seedRatio}`}
+          aria-label={msg.ratio_of({ ratio: j.torrent.ratio.toFixed(2), target: seedRatio })}
           value={Math.min(100, (j.torrent.ratio / seedRatio) * 100)}
           className="mt-1.5 h-1"
         />
@@ -139,7 +169,7 @@ const Row = ({
         variant="ghost"
         size="icon"
         className="size-7 shrink-0 text-muted-foreground"
-        aria-label={`Dismiss ${label(j)}`}
+        aria-label={msg.dismiss_name({ name: label(j) })}
         onClick={() => onDismiss(j)}
       >
         <X aria-hidden className="size-3.5" />
@@ -148,7 +178,12 @@ const Row = ({
     {isActive(j) && (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label={`Actions for ${label(j)}`}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0"
+            aria-label={msg.actions_for({ name: label(j) })}
+          >
             <MoreHorizontal aria-hidden className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -157,18 +192,18 @@ const Row = ({
             <>
               {j.torrent && (
                 <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
-                  {j.torrent.paused ? "Resume" : "Pause"}
+                  {j.torrent.paused ? msg.resume() : msg.pause()}
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                Cancel download
+                {msg.cancel_download()}
               </DropdownMenuItem>
             </>
           ) : (
             <>
-              <DropdownMenuItem onClick={() => void abandon(j, true)}>Stop seeding</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void abandon(j, true)}>{msg.stop_seeding()}</DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                Delete download
+                {msg.delete_download()}
               </DropdownMenuItem>
             </>
           )}
@@ -179,20 +214,20 @@ const Row = ({
 );
 
 // Runs and downloads share the list, so a run's subline says it is one.
-const REASON: Record<RunView["kind"], string> = {
-  import: "after download",
-  manual: "",
-  reindex: "for playback",
+const WHAT: Record<RunView["kind"], { active: () => string; done: () => string }> = {
+  import: { active: msg.processing_after_download, done: msg.processed_after_download },
+  manual: { active: msg.processing, done: msg.processed },
+  reindex: { active: msg.processing_for_playback, done: msg.processed_for_playback },
 };
-const what = (r: RunView) => `${r.pending > 0 ? "Processing" : "Processed"} ${REASON[r.kind]}`.trim();
-const ENRICHER: Record<string, string> = {
-  keyframes: "Indexing",
-  trickplay: "Preview thumbnails",
-  subtitles: "Subtitles",
-  subtitle_timing: "Subtitle timing",
-  skips: "Skip intro & credits",
+const what = (r: RunView) => WHAT[r.kind][r.pending > 0 ? "active" : "done"]();
+const ENRICHER: Record<string, () => string> = {
+  keyframes: msg.indexing,
+  trickplay: msg.preview_thumbnails,
+  subtitles: msg.subtitles,
+  subtitle_timing: msg.subtitle_timing,
+  skips: msg.skip_intro_credits,
 };
-const enricherName = (e: string) => ENRICHER[e] ?? e;
+const enricherName = (e: string) => ENRICHER[e]?.() ?? e;
 
 // One enrichment request: how far along, how long to go, what it is on
 // right now. Failures are worth a line each; the queue is a number.
@@ -200,7 +235,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
   const [showFailed, setShowFailed] = useState(false);
   const active = r.pending > 0;
   const settled = r.done + r.failed;
-  const tail = r.failed ? `${r.failed} failed` : "";
+  const tail = r.failed ? msg.n_failed({ count: r.failed }) : "";
   return (
     <m.li
       layout
@@ -212,7 +247,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
     >
       <span
         role="img"
-        aria-label={active ? "running" : r.failed ? "finished with failures" : "finished"}
+        aria-label={active ? msg.run_running() : r.failed ? msg.run_finished_with_failures() : msg.run_finished()}
         className="mt-1 grid size-5 shrink-0 place-items-center"
       >
         {active ? (
@@ -228,7 +263,9 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
           <span className="truncate text-sm">{r.label}</span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {active
-              ? `${Math.round((settled / r.total) * 100)}%${r.etaMs !== undefined ? ` · ${left(r.etaMs / 1000)} left` : ""}`
+              ? [percent(settled / r.total), r.etaMs !== undefined ? msg.time_left({ time: left(r.etaMs / 1000) }) : ""]
+                  .filter(Boolean)
+                  .join(" · ")
               : ago(r.updatedAt)}
           </span>
         </div>
@@ -239,7 +276,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
         {r.running.map((x) => (
           <div key={`${x.enricher}/${x.name}`} className="truncate text-xs text-muted-foreground">
             {enricherName(x.enricher)} · {x.name}
-            {x.ratio !== undefined ? ` · ${Math.round(x.ratio * 100)}%` : ""}
+            {x.ratio !== undefined ? ` · ${percent(x.ratio)}` : ""}
           </div>
         ))}
         {r.failures.length > 0 && (
@@ -248,7 +285,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
             className="mt-0.5 text-xs text-destructive/80 hover:underline"
             onClick={() => setShowFailed((v) => !v)}
           >
-            {showFailed ? "Hide failures" : `Show ${r.failures.length} failed`}
+            {showFailed ? msg.hide_failures() : msg.show_n_failed({ count: r.failures.length })}
           </button>
         )}
         {showFailed &&
@@ -264,7 +301,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
           variant="ghost"
           size="icon"
           className="size-7 shrink-0 text-muted-foreground"
-          aria-label={`Dismiss ${r.label}`}
+          aria-label={msg.dismiss_name({ name: r.label })}
           onClick={() => onDismiss(r)}
         >
           <X aria-hidden className="size-3.5" />
@@ -300,13 +337,13 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
-          <SheetTitle>Activity</SheetTitle>
+          <SheetTitle>{msg.activity()}</SheetTitle>
         </SheetHeader>
         <div className="space-y-6 px-4 pb-6">
           <section>
-            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Active</h3>
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.active()}</h3>
             {active.length === 0 ? (
-              <p className="py-3 text-sm text-muted-foreground">Nothing in flight.</p>
+              <p className="py-3 text-sm text-muted-foreground">{msg.nothing_in_flight()}</p>
             ) : (
               <ul className="divide-y">
                 <AnimatePresence initial={false}>
@@ -319,7 +356,9 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
           </section>
           {processing.length > 0 && (
             <section>
-              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Processing</h3>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {msg.processing()}
+              </h3>
               <ul className="divide-y">
                 <AnimatePresence initial={false}>
                   {processing.map((r) => (
@@ -331,15 +370,15 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
           )}
           <section>
             <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent</h3>
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.recent()}</h3>
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground" onClick={clear}>
-                  Clear
+                  {msg.clear()}
                 </Button>
               )}
             </div>
             {recent.length === 0 ? (
-              <p className="py-3 text-sm text-muted-foreground">Nothing recent.</p>
+              <p className="py-3 text-sm text-muted-foreground">{msg.nothing_recent()}</p>
             ) : (
               <>
                 <ul className="divide-y">
@@ -360,7 +399,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
                     className="mt-2 h-7 text-xs text-muted-foreground"
                     onClick={() => setAll(true)}
                   >
-                    Show all {recent.length}
+                    {msg.show_all_n({ count: recent.length })}
                   </Button>
                 )}
               </>

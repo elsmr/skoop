@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/command";
 import { hint, MAC, SHORTCUTS, type ShortcutId } from "@/keys";
 import type { Title } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 
 type Props = {
   open: boolean;
@@ -29,7 +30,7 @@ type Props = {
   onAdd: (q: string) => void;
 };
 
-const HEADING = { Go: "Go to", Act: "Help" } as const;
+const HEADING = { go: msg.go_to, act: msg.help } as const;
 
 const Kind = ({ kind }: { kind: Title["kind"] }) =>
   kind === "show" ? (
@@ -65,10 +66,10 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
   const added = needle || pickUp.length ? [] : recent;
   const commands = SHORTCUTS.filter(
     (s) =>
-      s.group !== "Find" &&
+      s.group !== "find" &&
       !s.id.startsWith("toggle") &&
       actions[s.id] !== undefined &&
-      (!needle || s.label.toLowerCase().includes(needle)),
+      (!needle || s.label().toLowerCase().includes(needle)),
   );
   const run = (id: ShortcutId) => {
     onOpenChange(false);
@@ -84,20 +85,22 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
       open={open}
       onOpenChange={onOpenChange}
       shouldFilter={false}
-      title="Search"
-      description="Your library"
+      title={msg.search()}
+      description={msg.your_library()}
     >
       <CommandInput
         value={q}
         onValueChange={setQ}
-        placeholder="Search your library…"
+        placeholder={msg.search_your_library_ellipsis()}
         onKeyDown={(e) => (mod.current = e.metaKey || e.ctrlKey)}
         onKeyUp={(e) => (mod.current = e.metaKey || e.ctrlKey)}
       />
       <CommandList className="max-h-[70vh]">
-        {needle && local.length === 0 && commands.length === 0 && <CommandEmpty>Not in your library.</CommandEmpty>}
+        {needle && local.length === 0 && commands.length === 0 && (
+          <CommandEmpty>{msg.not_in_your_library()}</CommandEmpty>
+        )}
         {pickUp.length > 0 && (
-          <CommandGroup heading="Continue watching">
+          <CommandGroup heading={msg.continue_watching()}>
             {pickUp.map((t) => (
               <CommandItem
                 key={t.imdbId}
@@ -119,7 +122,7 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
           </CommandGroup>
         )}
         {added.length > 0 && (
-          <CommandGroup heading="Recently added">
+          <CommandGroup heading={msg.recently_added()}>
             {added.map((t) => (
               <CommandItem
                 key={t.imdbId}
@@ -133,7 +136,7 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
           </CommandGroup>
         )}
         {local.length > 0 && (
-          <CommandGroup heading="In your library">
+          <CommandGroup heading={msg.in_your_library()}>
             {local.map((t) => (
               <CommandItem
                 key={t.imdbId}
@@ -146,14 +149,14 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
             ))}
           </CommandGroup>
         )}
-        {(["Go", "Act"] as const).map((g) => {
+        {(["go", "act"] as const).map((g) => {
           const rows = commands.filter((s) => s.group === g);
           return (
             rows.length > 0 && (
-              <CommandGroup key={g} heading={HEADING[g]}>
+              <CommandGroup key={g} heading={HEADING[g]()}>
                 {rows.map((s) => (
                   <CommandItem key={s.id} value={s.id} onSelect={() => run(s.id)} className="gap-3 py-2">
-                    <span className="flex-1 truncate text-sm">{s.label}</span>
+                    <span className="flex-1 truncate text-sm">{s.label()}</span>
                     <Kbd>{hint(s.id)}</Kbd>
                   </CommandItem>
                 ))}
@@ -165,7 +168,9 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
         <CommandGroup>
           <CommandItem value="add" onSelect={() => onAdd(q.trim())} className="gap-3 py-2">
             <Plus className="size-3.5 text-muted-foreground" />
-            <span className="flex-1 truncate text-sm">{needle ? `Add “${q.trim()}”…` : "Add a movie or show…"}</span>
+            <span className="flex-1 truncate text-sm">
+              {needle ? msg.add_query({ query: q.trim() }) : msg.add_a_movie_or_show_ellipsis()}
+            </span>
             {!needle && <Kbd>{hint("add")}</Kbd>}
           </CommandItem>
         </CommandGroup>

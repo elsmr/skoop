@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { m as msg } from "@/paraglide/messages";
 
 // Every shortcut is declared here once; the help dialog, button hints and
 // the key handler all read this table. `keys` are chord strings: modifier
@@ -15,19 +16,19 @@ export type ShortcutId =
   | "toggle.active"
   | "toggle.following";
 
-export type Shortcut = { id: ShortcutId; keys: string[]; label: string; group: "Find" | "Go" | "Act" };
+export type Shortcut = { id: ShortcutId; keys: string[]; label: () => string; group: "find" | "go" | "act" };
 
 export const SHORTCUTS: Shortcut[] = [
-  { id: "search", keys: ["Meta+k", "Control+k", "/"], label: "Search your library", group: "Find" },
-  { id: "add", keys: ["a"], label: "Add a movie or show", group: "Find" },
-  { id: "activity", keys: ["d"], label: "Activity", group: "Go" },
-  { id: "settings", keys: [","], label: "Settings", group: "Go" },
-  { id: "tab.all", keys: ["1"], label: "Home", group: "Go" },
-  { id: "tab.movie", keys: ["2"], label: "Movies", group: "Go" },
-  { id: "tab.show", keys: ["3"], label: "Shows", group: "Go" },
-  { id: "toggle.active", keys: ["4"], label: "Filter: downloading (toggle)", group: "Go" },
-  { id: "toggle.following", keys: ["5"], label: "Filter: auto-downloading (toggle)", group: "Go" },
-  { id: "help", keys: ["?"], label: "Keyboard shortcuts", group: "Act" },
+  { id: "search", keys: ["Meta+k", "Control+k", "/"], label: msg.search_your_library, group: "find" },
+  { id: "add", keys: ["a"], label: msg.add_a_movie_or_show, group: "find" },
+  { id: "activity", keys: ["d"], label: msg.activity, group: "go" },
+  { id: "settings", keys: [","], label: msg.settings, group: "go" },
+  { id: "tab.all", keys: ["1"], label: msg.home, group: "go" },
+  { id: "tab.movie", keys: ["2"], label: msg.movies, group: "go" },
+  { id: "tab.show", keys: ["3"], label: msg.shows, group: "go" },
+  { id: "toggle.active", keys: ["4"], label: msg.filter_downloading_toggle, group: "go" },
+  { id: "toggle.following", keys: ["5"], label: msg.filter_auto_downloading_toggle, group: "go" },
+  { id: "help", keys: ["?"], label: msg.keyboard_shortcuts, group: "act" },
 ];
 
 export const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
