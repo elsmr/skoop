@@ -69,7 +69,9 @@ export const subtitlesEnricher = (
     );
 
   const wanted = (t: Target): SubVariant[] =>
-    [...new Set([cfg.sdh, ...(t.sdh ?? [])])].flatMap((sdh) => cfg.languages.map((lang) => ({ lang, sdh })));
+    [...new Set([cfg.sdh, ...(t.sdh ?? [])])].flatMap((sdh) =>
+      [...new Set([...cfg.languages, ...(t.languages ?? [])])].map((lang) => ({ lang, sdh })),
+    );
 
   const search = (t: Target, missing: SubVariant[], hash: string | undefined) =>
     settle(

@@ -167,9 +167,9 @@ export type Player = {
 
 // One library file to transform after import. `originalName` is the file's
 // name inside the torrent and `releaseName` the torrent's; both survive the
-// rename so providers can be matched against the actual release. `sdh` is
-// what signed-in users asked for, plain or hearing-impaired subtitles; the
-// subtitles enricher adds the server default.
+// rename so providers can be matched against the actual release. `languages`
+// and `sdh` are what signed-in users asked for, subtitle languages and plain
+// or hearing-impaired; the subtitles enricher adds the server defaults.
 export type Target = {
   item: MediaItem;
   season?: number;
@@ -177,6 +177,7 @@ export type Target = {
   path: string;
   originalName: string;
   releaseName: string;
+  languages?: string[];
   sdh?: boolean[];
 };
 
@@ -212,9 +213,14 @@ export type FollowState = v.InferOutput<typeof FollowState>;
 export type SubtitleQuery = Target & { languages: string[]; hash?: string };
 
 // What a signed-in user asked the daemon for, beyond the server config.
-// `sdh`: fetch subtitles for the hard of hearing (SDH) rather than plain
-// ones; unset follows the config default.
-export const UserPrefs = v.object({ sdh: v.optional(v.boolean()) });
+// `languages`: subtitle languages to fetch (ISO 639-1), in order of
+// preference; the web app seeds it from the browser's. `sdh`: fetch
+// subtitles for the hard of hearing (SDH) rather than plain ones. Unset
+// follows the config default.
+export const UserPrefs = v.object({
+  languages: v.optional(v.array(v.pipe(v.string(), v.regex(/^[a-z]{2}$/)))),
+  sdh: v.optional(v.boolean()),
+});
 export type UserPrefs = v.InferOutput<typeof UserPrefs>;
 
 // One flavour of subtitle for a file: a language, plain or for the hard of

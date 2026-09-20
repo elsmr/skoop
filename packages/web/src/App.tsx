@@ -41,7 +41,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { gridKeyNav, hint, useShortcuts } from "@/keys";
 import { cn } from "@/lib/utils";
-import { usePrefs } from "@/prefs";
+import { useMePrefs, usePrefs } from "@/prefs";
 import {
   activeFilterCount,
   browserLanguages,
@@ -59,7 +59,7 @@ import {
   type Tab,
   type Title,
   unseenFailures,
-  useDismissed,
+  useHidden,
   view,
 } from "@/model";
 import {
@@ -196,16 +196,17 @@ export const App = () => {
     if (onSettings && (!isSettingsTab(wantedTab) || !canSee(settingsTab))) navigate(settingsPath(), { replace: true });
   }, [onSettings, wantedTab, settingsTab]);
   const { prefs, set: setPrefs, resolved } = usePrefs();
-  const languages = subtitleLanguages(prefs.languages, live.snapshot?.languages);
+  const { me, set: setMe } = useMePrefs();
+  const languages = subtitleLanguages(me?.languages, live.snapshot?.languages);
   const [seen, setSeen] = useState(seenFailures);
 
-  const dismissed = useDismissed();
+  const hidden = useHidden();
   const prevTitles = useRef<Title[]>([]);
   const titles = useMemo(() => {
-    const next = merge(live.library, live.snapshot, dismissed, prevTitles.current);
+    const next = merge(live.library, live.snapshot, hidden, prevTitles.current);
     prevTitles.current = next;
     return next;
-  }, [live.library, live.snapshot, dismissed]);
+  }, [live.library, live.snapshot, hidden]);
   const shown = useMemo(() => view(titles, tab, f, sort, draft), [titles, tab, f, sort, draft]);
   const groups = useMemo(
     () =>
@@ -225,7 +226,7 @@ export const App = () => {
   const facet = useMemo(() => facets(titles), [titles]);
   const n = counts(titles);
   const jobs = live.snapshot?.jobs ?? [];
-  const unseen = unseenFailures(jobs, seen, dismissed).length;
+  const unseen = unseenFailures(jobs, seen, hidden).length;
   const dl = jobs.filter((j) => j.state === "downloading");
   const processing = (live.snapshot?.runs ?? []).filter((r) => r.pending > 0).length;
 
@@ -574,6 +575,8 @@ export const App = () => {
               prefs={prefs}
               onChange={setPrefs}
               players={live.snapshot?.players ?? []}
+              me={me}
+              onMe={setMe}
               sdhDefault={live.snapshot?.sdh ?? false}
             />
           </Page>

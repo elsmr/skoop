@@ -192,11 +192,12 @@ const attemptClaimed = (
   return lift(Result.combine([getItem(db, e.imdbId), listUsers(db)])).andThen(([item, users]) => {
     if (!item) return record({ status: "skipped", note: `item ${e.imdbId} missing` }, { state: "failed" });
     const sdh = users.flatMap((u) => (u.prefs.sdh === undefined ? [] : [u.prefs.sdh]));
+    const languages = [...new Set(users.flatMap((u) => u.prefs.languages ?? []))];
     // A media file is untrusted input: an enricher that throws on one is a
     // retry for that row, not the end of the daemon.
     return attemptAsync(
       e.enricher,
-      (async () => enricher.apply({ ...targetOf(e, item), sdh }, (ratio) => hooks.onProgress?.(e, ratio)))(),
+      (async () => enricher.apply({ ...targetOf(e, item), languages, sdh }, (ratio) => hooks.onProgress?.(e, ratio)))(),
     )
       .andThen((r) => r)
       .orElse((f) => okAsync<Outcome>({ status: "retry", note: describe(f) }))

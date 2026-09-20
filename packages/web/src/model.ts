@@ -217,8 +217,8 @@ const utc = (ts: string) => Date.parse(ts);
 // A failure shows on the card for a day, then only in the title's history.
 // Removing a download yourself is recorded as failed too; that is not news.
 export const isFailure = (j: JobRow) => j.state === "failed" && j.reason !== "removed";
-export const isRecentFailure = (j: JobRow, dismissed: ReadonlySet<number>, now = Date.now()) =>
-  isFailure(j) && now - utc(j.updatedAt) < DAY && !dismissed.has(j.id);
+export const isRecentFailure = (j: JobRow, h: Hidden, now = Date.now()) =>
+  isFailure(j) && now - utc(j.updatedAt) < DAY && !hidden(j, h.jobs, h);
 
 // Row-derived fields are the same objects while the library listing is; jobs
 // and follows are reparsed from every snapshot, so those compare by value.
@@ -243,7 +243,7 @@ const same = (a: Title, b: Title) =>
 export const merge = (
   library: LibraryRow[] | undefined,
   snap: Snapshot | undefined,
-  dismissed: ReadonlySet<number>,
+  h: Hidden,
   prev: Title[] = [],
 ): Title[] => {
   const byId = new Map<string, Title>();
@@ -287,7 +287,7 @@ export const merge = (
     return fresh;
   };
   for (const job of snap?.jobs ?? [])
-    if (isActive(job) || isRecentFailure(job, dismissed))
+    if (isActive(job) || isRecentFailure(job, h))
       attach(job.imdbId, job.item, job.episodeKey === null ? "movie" : "show").jobs.push(job);
   for (const f of snap?.follows ?? []) attach(f.imdbId, undefined, f.scope === "*" ? "movie" : "show").follows.push(f);
   for (const x of snap?.indexing ?? []) byId.get(x.imdbId)?.indexing.push(x);
@@ -403,44 +403,55 @@ export const markFailuresSeen = (jobs: JobRow[]) => {
   if (top > seenFailures()) localStorage.setItem(SEEN, String(top));
   return top;
 };
-export const unseenFailures = (jobs: JobRow[], seen: number, dismissed: ReadonlySet<number>) =>
-  jobs.filter((j) => isFailure(j) && j.id > seen && !dismissed.has(j.id));
+export const unseenFailures = (jobs: JobRow[], seen: number, h: Hidden) =>
+  jobs.filter((j) => isFailure(j) && j.id > seen && !hidden(j, h.jobs, h));
 
-// Finished and failed downloads, and finished enrichment runs, the user has
-// cleared from Activity. A local choice about what to look at, not a
-// deletion: the title's own history and the CLI still list them.
-const dismissStore = (key: string) => {
-  const read = (): Set<number> => {
-    try {
-      const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-      return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
-    } catch {
-      return new Set();
-    }
-  };
-  let dismissed: ReadonlySet<number> = read();
-  const watchers = new Set<() => void>();
-  const dismiss = (ids: number[]) => {
-    dismissed = new Set([...dismissed, ...ids]);
-    localStorage.setItem(key, JSON.stringify([...dismissed]));
-    for (const w of watchers) w();
-  };
-  const use = () =>
-    useSyncExternalStore(
-      (cb) => {
-        watchers.add(cb);
-        return () => watchers.delete(cb);
-      },
-      () => dismissed,
-    );
-  return { dismiss, use };
+// What the user has cleared from Activity: rows one at a time by id, or
+// everything settled up to a moment. A local choice about what to look at,
+// not a deletion: the title's own history and the CLI still list them.
+export type Hidden = { jobs: ReadonlySet<number>; runs: ReadonlySet<number>; before: number };
+export const hidden = (x: { id: number; updatedAt: string }, ids: ReadonlySet<number>, h: Hidden) =>
+  ids.has(x.id) || utc(x.updatedAt) <= h.before;
+export const NONE_HIDDEN: Hidden = { jobs: new Set(), runs: new Set(), before: 0 };
+
+const KEYS = { jobs: "skoop.dismissed", runs: "skoop.dismissedRuns", before: "skoop.clearedAt" };
+const readIds = (key: string): ReadonlySet<number> => {
+  const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+  return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
 };
-const jobsStore = dismissStore("skoop.dismissed");
-const runsStore = dismissStore("skoop.dismissedRuns");
-export const dismiss = jobsStore.dismiss;
-export const useDismissed = jobsStore.use;
-export const dismissRuns = runsStore.dismiss;
-export const useDismissedRuns = runsStore.use;
+const read = (): Hidden => {
+  try {
+    return {
+      jobs: readIds(KEYS.jobs),
+      runs: readIds(KEYS.runs),
+      before: Number(localStorage.getItem(KEYS.before)) || 0,
+    };
+  } catch {
+    return NONE_HIDDEN;
+  }
+};
+let state = read();
+const watchers = new Set<() => void>();
+const set = (next: Hidden) => {
+  state = next;
+  localStorage.setItem(KEYS.jobs, JSON.stringify([...next.jobs]));
+  localStorage.setItem(KEYS.runs, JSON.stringify([...next.runs]));
+  localStorage.setItem(KEYS.before, String(next.before));
+  for (const w of watchers) w();
+};
+export const dismiss = (ids: number[]) => set({ ...state, jobs: new Set([...state.jobs, ...ids]) });
+export const dismissRuns = (ids: number[]) => set({ ...state, runs: new Set([...state.runs, ...ids]) });
+// The line is the newest row shown, in server time, so clock skew cannot
+// leave a row behind. Ids below the line are redundant once it moves.
+export const clearActivity = (upTo: string) => set({ jobs: new Set(), runs: new Set(), before: utc(upTo) });
+export const useHidden = () =>
+  useSyncExternalStore(
+    (cb) => {
+      watchers.add(cb);
+      return () => watchers.delete(cb);
+    },
+    () => state,
+  );
 
 export const counts = (titles: Title[]) => ({
   downloading: titles.flatMap((t) => t.jobs).filter((j) => j.state === "downloading").length,
@@ -460,9 +471,13 @@ export const runtime = (min: number | undefined) => {
 
 export const gb = (bytes: number | undefined) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
 export const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
-// "40s", "12m", "1.5h": a time left, coarse on purpose.
-export const left = (s: number) =>
-  s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${(s / 3600).toFixed(1)}h`;
+// "40s", "12m", "2h 20m": a time left, coarse on purpose.
+export const left = (s: number) => {
+  if (s < 90) return `${Math.round(s)}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+};
 export const eta = (j: JobRow) => {
   const t = j.torrent;
   if (!t?.rateDown || !t.sizeBytes) return "";

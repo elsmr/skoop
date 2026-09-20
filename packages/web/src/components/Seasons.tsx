@@ -254,7 +254,7 @@ const Row = ({
           </div>
         </div>
         {e.active ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-info">
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-primary">
             <Loader2 aria-hidden className="size-3.5 animate-spin" /> downloading
           </span>
         ) : !e.owned && isAired ? (

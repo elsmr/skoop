@@ -1,7 +1,6 @@
 import { Monitor, Moon, Sun, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { toast } from "sonner";
-import { api } from "@/api";
+import { useId, useState } from "react";
+import type { UserPrefs } from "@/api";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { browserLanguages, cap, ISO_639_1, language } from "@/model";
@@ -340,18 +339,12 @@ export const GeneralTab = ({ prefs, onChange, players }: Props) => (
   </div>
 );
 
+type MeProps = { me: UserPrefs | undefined; onMe: (patch: Partial<UserPrefs>) => void; sdhDefault: boolean };
+
 // Stored on the daemon: it fetches SDH subtitles for anyone who asks, plain
 // ones for everyone else, and both when users disagree.
-const SdhToggle = ({ sdhDefault }: { sdhDefault: boolean }) => {
-  const [sdh, setSdh] = useState<boolean>();
-  useEffect(() => {
-    void api.me.prefs().then((r) => (r.ok ? setSdh(r.data.sdh ?? sdhDefault) : toast.error(r.error.message)));
-  }, [sdhDefault]);
-  const set = async (v: boolean) => {
-    setSdh(v);
-    const r = await api.me.setPrefs({ sdh: v });
-    if (!r.ok) toast.error(r.error.message);
-  };
+const SdhToggle = ({ me, onMe, sdhDefault }: MeProps) => {
+  const sdh = me === undefined ? undefined : (me.sdh ?? sdhDefault);
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
@@ -364,13 +357,15 @@ const SdhToggle = ({ sdhDefault }: { sdhDefault: boolean }) => {
         label="Hearing-impaired subtitles"
         checked={sdh ?? sdhDefault}
         disabled={sdh === undefined}
-        onChange={set}
+        onChange={(v) => onMe({ sdh: v })}
       />
     </div>
   );
 };
 
-export const SubtitlesTab = ({ prefs, onChange, sdhDefault }: Omit<Props, "players"> & { sdhDefault: boolean }) => (
+// Subtitle languages are stored on the daemon too: it fetches every user's,
+// beside the server's own.
+export const SubtitlesTab = ({ prefs, onChange, me, onMe, sdhDefault }: Omit<Props, "players"> & MeProps) => (
   <div className="space-y-6">
     <SubtitleStyleForm
       styles={{
@@ -381,9 +376,9 @@ export const SubtitlesTab = ({ prefs, onChange, sdhDefault }: Omit<Props, "playe
     />
     <LanguageTags
       label="Subtitle languages"
-      value={prefs.languages ?? browserLanguages()}
-      onChange={(v) => onChange({ languages: v })}
+      value={me?.languages ?? browserLanguages()}
+      onChange={(v) => onMe({ languages: v })}
     />
-    <SdhToggle sdhDefault={sdhDefault} />
+    <SdhToggle me={me} onMe={onMe} sdhDefault={sdhDefault} />
   </div>
 );

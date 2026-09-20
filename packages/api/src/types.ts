@@ -11,6 +11,7 @@ import type {
   LibraryEntry,
   MediaItem,
   Outcome,
+  Parsed,
   Role,
   RunView,
   Scored,
@@ -34,6 +35,7 @@ export type {
   Job,
   MediaItem,
   Outcome,
+  Parsed,
   Role,
   RunKind,
   RunView,
@@ -56,7 +58,14 @@ export type Health = {
 };
 
 // `reason` is the last failure/abandon event's explanation, for failed jobs.
-export type JobRow = Job & { item?: MediaItem; torrent?: Torrent; subs: Enrichment[]; reason?: string };
+// `quality` is what the release name claims; the file on disk may say otherwise.
+export type JobRow = Job & {
+  item?: MediaItem;
+  torrent?: Torrent;
+  subs: Enrichment[];
+  reason?: string;
+  quality: Pick<Parsed, "resolution" | "source" | "codec" | "hdr">;
+};
 export type JobDetail = JobRow & { events: Event[] };
 
 // An essential enrichment a file still lacks: queued, running (with a
@@ -74,8 +83,8 @@ export type Indexing = {
 // enricher was never asked; the title page tells the two apart.
 export type Pending = { imdbId: string; name: string; enricher: string };
 // `languages`: subtitle languages the daemon fetches (config), ISO 639-1;
-// `sdh`: whether it fetches hearing-impaired ones by default (a user's own
-// choice in /api/me/prefs adds to that). `enrichers`: the ones configured,
+// `sdh`: whether it fetches hearing-impaired ones by default. A user's own
+// choices in /api/me/prefs add to both. `enrichers`: the ones configured,
 // by name. `runs`: every enrichment request still in progress, and those
 // that finished in the last week.
 export type Snapshot = {

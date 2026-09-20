@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { api, type UserPrefs } from "@/api";
+import { browserLanguages } from "@/model";
 import {
   applySubtitles,
   DEFAULT_SUBTITLES,
@@ -56,13 +59,12 @@ export type Theme = "system" | "light" | "dark";
 // `player`: "builtin" (default), a configured media server, or "custom" —
 // then `customPlayer` is a URL template opened with the file URL in `{url}`
 // (e.g. vlc://{url}, or an mpv handler).
-// `languages` / `audioLanguages`: subtitle and audio languages to prefer,
-// in order (ISO 639-1); unset = the browser's languages.
+// `audioLanguages`: audio languages to prefer, in order (ISO 639-1); unset =
+// the browser's languages. Subtitle languages live on the daemon (UserPrefs).
 export type Prefs = {
   theme: Theme;
   player?: string;
   customPlayer?: string;
-  languages?: string[];
   audioLanguages?: string[];
   subtitles?: Partial<SubtitleStyle>;
   subtitlesHdr?: Partial<SubtitleStyle>;
@@ -80,7 +82,6 @@ const read = (): Prefs => {
       theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
       player: typeof r.player === "string" ? r.player : undefined,
       customPlayer: typeof r.customPlayer === "string" ? r.customPlayer : undefined,
-      languages: codes(r.languages),
       audioLanguages: codes(r.audioLanguages),
       subtitles: typeof r.subtitles === "object" && r.subtitles !== null ? subtitleStyle(r.subtitles) : undefined,
       subtitlesHdr:
@@ -122,4 +123,25 @@ export const usePrefs = () => {
   }, [prefs.theme]);
   const resolved: "light" | "dark" = prefs.theme === "system" ? (dark().matches ? "dark" : "light") : prefs.theme;
   return { prefs, set, resolved };
+};
+
+// The signed-in user's choices the daemon acts on. A user who never picked
+// subtitle languages gets the browser's, saved so what the daemon fetches
+// is what the player would pick.
+export const useMePrefs = () => {
+  const [me, setState] = useState<UserPrefs>();
+  const set = async (patch: Partial<UserPrefs>) => {
+    setState((cur) => ({ ...cur, ...patch }));
+    const r = await api.me.setPrefs(patch);
+    if (r.ok) setState(r.data);
+    else toast.error(r.error.message);
+  };
+  useEffect(() => {
+    void api.me.prefs().then((r) => {
+      if (!r.ok) return toast.error(r.error.message);
+      setState(r.data);
+      if (r.data.languages === undefined) void set({ languages: browserLanguages() });
+    });
+  }, []);
+  return { me, set };
 };

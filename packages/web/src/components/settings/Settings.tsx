@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { Link } from "wouter";
+import type { UserPrefs } from "@/api";
 import { can } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -57,10 +58,12 @@ type Props = {
   prefs: Prefs;
   onChange: (patch: Partial<Prefs>) => void;
   players: string[];
+  me: UserPrefs | undefined;
+  onMe: (patch: Partial<UserPrefs>) => void;
   sdhDefault: boolean;
 };
 
-export const Settings = ({ tab, onClose, prefs, onChange, players, sdhDefault }: Props) => {
+export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdhDefault }: Props) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) onClose();
@@ -114,7 +117,9 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, sdhDefault }:
             </h2>
             <p className="mb-6 mt-0.5 text-sm text-muted-foreground">{current?.hint}</p>
             {tab === "general" && <GeneralTab prefs={prefs} onChange={onChange} players={players} />}
-            {tab === "subtitles" && <SubtitlesTab prefs={prefs} onChange={onChange} sdhDefault={sdhDefault} />}
+            {tab === "subtitles" && (
+              <SubtitlesTab prefs={prefs} onChange={onChange} me={me} onMe={onMe} sdhDefault={sdhDefault} />
+            )}
             {tab === "indexers" && <IndexersTab />}
             {tab === "trackers" && <TrackersTab />}
             {tab === "system" && <SystemTab />}

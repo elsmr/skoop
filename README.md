@@ -165,7 +165,7 @@ api_key = "…"
 # stale_days = 60
 
 [enrich.subtitles]                     # after import, fetch subtitles the release lacks
-languages = ["en"]                     # default; sidecar files and embedded tracks (ffprobe) count as present
+languages = ["en"]                     # default; each user's own languages (web app) are fetched too; sidecar files and embedded tracks (ffprobe) count as present
 # sdh = false                          # also fetch hearing-impaired (SDH) subtitles; each user can pick their own in the web app
 [enrich.subtitles.subdl]  api_key = "…"          # free key at subdl.com
 # [enrich.subtitles.opensubtitles]  api_key = "…"  user = "…"  pass = "…"   # ~20 downloads/day free

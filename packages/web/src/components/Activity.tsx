@@ -14,7 +14,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { ago, dismiss, dismissRuns, eta, gb, isActive, left, mbs, useDismissed, useDismissedRuns } from "@/model";
+import { ago, clearActivity, dismiss, dismissRuns, eta, gb, hidden, isActive, left, mbs, useHidden } from "@/model";
 import type { JobRow, RunView } from "@skoop/api";
 
 const label = (j: JobRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
@@ -25,12 +25,19 @@ export const abandon = async (j: JobRow, keepFiles: boolean) => {
   else toast.error(`Could not remove job ${j.id}`, { description: r.error.message });
 };
 
+// While a torrent moves, its arrow fills in the direction of the traffic.
 const StateIcon = ({ j }: { j: JobRow }) => (
   <span role="img" aria-label={j.state === "imported" ? "seeding" : j.state}>
     {j.state === "downloading" ? (
-      <ArrowDown className="size-3.5 text-info" />
+      <span className="relative grid size-3.5 place-items-center text-primary">
+        <ArrowDown className="size-3.5 opacity-30" />
+        <ArrowDown className="absolute size-3.5 animate-fill-down" />
+      </span>
     ) : j.state === "imported" ? (
-      <ArrowUp className="size-3.5 text-success" />
+      <span className="relative grid size-3.5 place-items-center text-primary">
+        <ArrowUp className="size-3.5 opacity-30" />
+        <ArrowUp className="absolute size-3.5 animate-fill-up" />
+      </span>
     ) : j.state === "done" ? (
       <Check className="size-3.5 text-success" />
     ) : (
@@ -38,6 +45,31 @@ const StateIcon = ({ j }: { j: JobRow }) => (
     )}
   </span>
 );
+
+// What the release name promises, in the order people read it.
+const quality = (j: JobRow) =>
+  [
+    j.quality.resolution,
+    j.quality.source && SOURCE[j.quality.source],
+    j.quality.codec,
+    j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
+    gb(j.torrent?.sizeBytes ?? j.release.sizeBytes),
+  ].filter(Boolean);
+const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
+  remux: "Remux",
+  bluray: "Blu-ray",
+  web: "WEB",
+  hdtv: "HDTV",
+  dvd: "DVD",
+  cam: "CAM",
+};
+const subline = (j: JobRow) => {
+  if (j.state === "downloading")
+    return j.torrent
+      ? [mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)].filter(Boolean).join(" · ")
+      : "not in client";
+  return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
+};
 
 const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void; onDismiss?: (j: JobRow) => void }) => (
   <m.li
@@ -57,12 +89,13 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
       className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-sm">{label(j)}</span>
+        <span className="truncate text-sm">
+          {label(j)}
+          {j.state === "downloading" && <span className="text-muted-foreground"> · {j.client}</span>}
+        </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {j.state === "downloading"
-            ? j.torrent
-              ? `${Math.round(j.torrent.progress * 100)}% · ${mbs(j.torrent.rateDown) || "—"}${eta(j) ? ` · ${eta(j)}` : ""}`
-              : "not in client"
+            ? j.torrent && `${Math.round(j.torrent.progress * 100)}%`
             : j.state === "imported"
               ? `seeding${j.torrent ? ` · ratio ${j.torrent.ratio.toFixed(2)}` : ""}`
               : ago(j.updatedAt)}
@@ -72,9 +105,7 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
       <div
         className={cn("mt-0.5 truncate text-xs text-muted-foreground", j.state === "failed" && "text-destructive/80")}
       >
-        {j.state === "failed" && j.reason ? `${j.reason} · ` : ""}
-        {j.release.title}
-        {j.torrent?.sizeBytes || j.release.sizeBytes ? ` · ${gb(j.torrent?.sizeBytes ?? j.release.sizeBytes)}` : ""}
+        {subline(j)}
       </div>
     </button>
     {onDismiss && (
@@ -96,24 +127,34 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => void api.enrich(j.id).then(() => toast("Looking for subtitles again"))}>
-            Retry subtitles
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void abandon(j, true)}>Remove, keep files</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-            Remove and delete data
-          </DropdownMenuItem>
+          {j.state === "downloading" ? (
+            <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
+              Cancel download
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuItem onClick={() => void api.enrich(j.id).then(() => toast("Looking for subtitles again"))}>
+                Retry subtitles
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void abandon(j, true)}>Remove, keep files</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
+                Remove and delete data
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     )}
   </m.li>
 );
 
-const KIND: Record<RunView["kind"], string> = {
-  import: "After download",
-  manual: "Requested",
-  reindex: "Preparing for playback",
+// Runs and downloads share the list, so a run's subline says it is one.
+const REASON: Record<RunView["kind"], string> = {
+  import: "after download",
+  manual: "",
+  reindex: "for playback",
 };
+const what = (r: RunView) => `${r.pending > 0 ? "Processing" : "Processed"} ${REASON[r.kind]}`.trim();
 const ENRICHER: Record<string, string> = {
   keyframes: "Indexing",
   trickplay: "Preview thumbnails",
@@ -129,7 +170,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
   const [showFailed, setShowFailed] = useState(false);
   const active = r.pending > 0;
   const settled = r.done + r.failed;
-  const tail = [r.failed ? `${r.failed} failed` : "", !active ? ago(r.updatedAt) : ""].filter(Boolean).join(" · ");
+  const tail = r.failed ? `${r.failed} failed` : "";
   return (
     <m.li
       layout
@@ -145,7 +186,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
         className="mt-1 grid size-5 shrink-0 place-items-center"
       >
         {active ? (
-          <Loader2 className="size-3.5 animate-spin text-info" />
+          <Loader2 className="size-3.5 animate-spin text-primary" />
         ) : r.failed ? (
           <X className="size-3.5 text-destructive" />
         ) : (
@@ -157,13 +198,13 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
           <span className="truncate text-sm">{r.label}</span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {active
-              ? `${settled} / ${r.total}${r.etaMs !== undefined ? ` · ~${left(r.etaMs / 1000)}` : ""}`
-              : `${r.done} / ${r.total}`}
+              ? `${Math.round((settled / r.total) * 100)}%${r.etaMs !== undefined ? ` · ${left(r.etaMs / 1000)} left` : ""}`
+              : ago(r.updatedAt)}
           </span>
         </div>
         {active && <Progress value={(settled / r.total) * 100} className="mt-1.5 h-1" />}
         <div className={cn("mt-0.5 truncate text-xs text-muted-foreground")}>
-          {[KIND[r.kind], tail].filter(Boolean).join(" · ")}
+          {[what(r), tail].filter(Boolean).join(" · ")}
         </div>
         {r.running.map((x) => (
           <div key={`${x.enricher}/${x.name}`} className="truncate text-xs text-muted-foreground">
@@ -213,22 +254,18 @@ type SheetProps = {
 // Everything the daemon has done or is doing, newest first: the web `status`.
 export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
   const [all, setAll] = useState(false);
-  const dismissed = useDismissed();
-  const dismissedRuns = useDismissedRuns();
+  const h = useHidden();
   const jobs = snap?.jobs ?? [];
   const runs = snap?.runs ?? [];
   const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
   const processing = runs.filter((r) => r.pending > 0);
   // Downloads and enrichment runs that are over, interleaved by when.
   const recent = [
-    ...jobs.filter((j) => !isActive(j) && !dismissed.has(j.id)).map((j) => ({ at: j.updatedAt, job: j })),
-    ...runs.filter((r) => r.pending === 0 && !dismissedRuns.has(r.id)).map((r) => ({ at: r.updatedAt, run: r })),
+    ...jobs.filter((j) => !isActive(j) && !hidden(j, h.jobs, h)).map((j) => ({ at: j.updatedAt, job: j })),
+    ...runs.filter((r) => r.pending === 0 && !hidden(r, h.runs, h)).map((r) => ({ at: r.updatedAt, run: r })),
   ].toSorted((a, b) => b.at.localeCompare(a.at));
   const shown = all ? recent : recent.slice(0, 15);
-  const clear = () => {
-    dismiss(recent.flatMap((x) => ("job" in x ? [x.job.id] : [])));
-    dismissRuns(recent.flatMap((x) => ("run" in x ? [x.run.id] : [])));
-  };
+  const clear = () => recent[0] && clearActivity(recent[0].at);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">

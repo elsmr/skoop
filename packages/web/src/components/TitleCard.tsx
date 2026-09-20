@@ -201,7 +201,7 @@ export const TitleCard = memo(
                 )}
               </div>
               {p && (
-                <div className="relative grid place-items-center text-info">
+                <div className="relative grid place-items-center text-primary">
                   {p.ratio === undefined ? (
                     <Loader2 className="size-9 animate-spin p-1.5 text-white/80" />
                   ) : (

@@ -57,8 +57,8 @@ const Sub = ({
   children: React.ReactNode;
 }) => (
   <DropdownMenuSub>
-    <DropdownMenuSubTrigger className={cn(on && "font-medium")}>
-      {on && <span aria-hidden className="mr-2 size-1.5 rounded-full bg-ring" />}
+    <DropdownMenuSubTrigger inset className={cn("relative", on && "font-medium")}>
+      {on && <span aria-hidden className="absolute left-3 size-1.5 rounded-full bg-ring" />}
       {label}
     </DropdownMenuSubTrigger>
     <DropdownMenuSubContent className={cn("min-w-48", scroll && "max-h-80 overflow-y-auto")}>

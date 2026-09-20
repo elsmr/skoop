@@ -57,6 +57,9 @@ test("enricher: skips when subtitled, writes missing language, retries the rest"
   );
   expect(await withNl.apply(t)).toBeOk({ status: "done", note: "nl:p:hash" });
   expect(await withNl.apply(t)).toBeOk({ status: "skipped", note: "already subtitled" });
+
+  const forUsers = subtitlesEnricher({ languages: ["en"], sdh: false }, [provider([hit({ language: "fr" })])], noProbe);
+  expect(await forUsers.apply({ ...t, languages: ["fr", "en"] })).toBeOk({ status: "done", note: "fr:p" });
 });
 
 test("enricher: embedded tracks count as present", async () => {

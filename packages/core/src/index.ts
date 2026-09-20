@@ -150,6 +150,7 @@ export { templatesFrom } from "./vocabulary/naming";
 export {
   RESOLUTIONS,
   VIDEO_EXT,
+  type Parsed,
   parseRelease,
   resolutionOf,
   type Resolution as VideoResolution,

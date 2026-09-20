@@ -58,6 +58,7 @@ import {
   ImdbId,
   isHookEvent,
   type Job,
+  type JobView,
   Kind,
   libraryEntries,
   libraryIds,
@@ -69,6 +70,7 @@ import {
   type MediaItem,
   okAsync,
   parse,
+  parseRelease,
   parseScope,
   type Pipeline,
   planWants,
@@ -391,6 +393,10 @@ export const api = ({
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
+  const rowOf = ({ job, item, torrent, subs }: JobView): T.JobRow => {
+    const { resolution, source, codec, hdr } = parseRelease(job.release.title);
+    return { ...job, item, torrent, subs, reason: reasonOf(job), quality: { resolution, source, codec, hdr } };
+  };
 
   // A row starting or settling is the moment a run's numbers change; with
   // nobody watching there is nothing to push.
@@ -412,8 +418,16 @@ export const api = ({
     rows
       .filter((e) => !essential.has(e.enricher) && e.state === "pending")
       .map((e) => ({ imdbId: e.imdbId, name: basename(e.path), enricher: e.enricher }));
-  // Runs still going, and those whose last row settled within the week.
+  // Runs and jobs still going, and those that settled within the week: the
+  // web shows nothing older, so the snapshot stops growing with the history.
   const RECENT = Temporal.Duration.from({ hours: 24 * 7 });
+  const recentJobs = (rows: JobView[]) => {
+    const since = Temporal.Now.instant().subtract(RECENT);
+    return rows.filter(
+      ({ job }) =>
+        job.state === "downloading" || job.state === "imported" || Temporal.Instant.compare(job.updatedAt, since) >= 0,
+    );
+  };
   const runs = (rows: Enrichment[]): R<T.RunView[]> =>
     listRuns(db).map((all) => {
       const since = Temporal.Now.instant().subtract(RECENT).toString();
@@ -434,7 +448,7 @@ export const api = ({
             sdh: config.enrich.subtitles.sdh,
             enrichers: pl.enrichers.map((e) => e.name),
             follows,
-            jobs: rows.map(({ job, item, torrent, subs }) => ({ ...job, item, torrent, subs, reason: reasonOf(job) })),
+            jobs: recentJobs(rows).map(rowOf),
             indexing: indexing(enrichments),
             pending: extras(enrichments),
             runs: views,
@@ -455,7 +469,7 @@ export const api = ({
       .andThen((rows) => {
         const [row] = rows;
         return row
-          ? lift(listEvents(db, row.job.id)).map((events) => ({ ...row.job, ...row, events }))
+          ? lift(listEvents(db, row.job.id)).map((events) => ({ ...rowOf(row), events }))
           : errAsync(missing(`no job ${id}`));
       });
 

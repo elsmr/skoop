@@ -28,7 +28,6 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.56 0.23 18 / 55%);
   --success: oklch(0.6 0.17 155);
-  --info: oklch(0.55 0.2 250);
   --warning: oklch(0.7 0.16 80);
   --sidebar: var(--card);
   --sidebar-foreground: var(--foreground);
@@ -60,7 +59,6 @@
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.66 0.22 18 / 55%);
   --success: oklch(0.72 0.17 155);
-  --info: oklch(0.62 0.19 250);
   --warning: oklch(0.8 0.16 80);
 }
 
@@ -88,7 +86,6 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
-  --color-info: var(--info);
   --color-warning: var(--warning);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -112,6 +109,11 @@
    out from it. Unlayered so it composes with the utilities' box-shadow. */
 :focus-visible {
   --tw-shadow: 0 0 0 3px oklch(from var(--ring) l c h / 10%), 0 0 12px 1px oklch(from var(--ring) l c h / 18%);
+}
+
+/* Skip-link / programmatic focus targets aren't operable, so they need no indicator. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
 }
 
 @layer base {
@@ -203,7 +205,8 @@
 /* Player sliders. Native ranges disagree across browsers (Firefox greys the
    thumb, Chrome tints the fill), so both parts are drawn here. The input is
    taller than the track it shows, which is the click target. Chrome has no
-   progress pseudo-element: the fill is a gradient stopped at --p. */
+   progress pseudo-element: the fill is a gradient stopped at --p, then the
+   buffered part to --b. */
 .slider {
   --track: 4px;
   --thumb: 0;
@@ -222,13 +225,19 @@
 .slider::-webkit-slider-runnable-track {
   height: var(--track);
   border-radius: 9999px;
-  background: linear-gradient(to right, #fff var(--p, 0%), rgb(255 255 255 / 0.3) var(--p, 0%));
+  background: linear-gradient(
+    to right,
+    #fff var(--p, 0%),
+    rgb(255 255 255 / 0.5) var(--p, 0%),
+    rgb(255 255 255 / 0.5) var(--b, 0%),
+    rgb(255 255 255 / 0.3) var(--b, 0%)
+  );
   transition: height 150ms;
 }
 .slider::-moz-range-track {
   height: var(--track);
   border-radius: 9999px;
-  background: rgb(255 255 255 / 0.3);
+  background: linear-gradient(to right, rgb(255 255 255 / 0.5) var(--b, 0%), rgb(255 255 255 / 0.3) var(--b, 0%));
   transition: height 150ms;
 }
 .slider::-moz-range-progress {
@@ -272,22 +281,68 @@
   box-shadow: none;
 }
 
-/* The Activity icon's pulse line redraws itself while the daemon is busy. */
+/* The Activity icon's pulse line redraws itself while the daemon is busy:
+   sweeps in from the left, rests, sweeps out the same way, rests empty.
+   The dash is the path's length (lucide's Activity is ~49.5 units). */
 @keyframes trace {
   0% {
-    stroke-dashoffset: 48;
+    stroke-dashoffset: -50;
+  }
+  40%,
+  60% {
+    stroke-dashoffset: 0;
   }
   100% {
-    stroke-dashoffset: 0;
+    stroke-dashoffset: 50;
   }
 }
 .animate-trace {
-  stroke-dasharray: 48;
-  animation: trace 1.6s linear infinite;
+  stroke-dasharray: 50;
+  animation: trace 4s ease-in-out infinite;
+}
+
+/* A stroke icon filling in with colour, over a faint copy of itself: top
+   down for downloads, bottom up for seeding. The mask is twice the icon's
+   height, half opaque; sliding it across is the fill. */
+@keyframes fill-down {
+  0% {
+    mask-position: 0 100%;
+  }
+  70%,
+  100% {
+    mask-position: 0 0;
+  }
+}
+@keyframes fill-up {
+  0% {
+    mask-position: 0 0;
+  }
+  70%,
+  100% {
+    mask-position: 0 100%;
+  }
+}
+.animate-fill-down,
+.animate-fill-up {
+  mask-size: 100% 200%;
+  mask-repeat: no-repeat;
+}
+.animate-fill-down {
+  mask-image: linear-gradient(to bottom, black 50%, transparent 50%);
+  animation: fill-down 2s ease-in-out infinite;
+}
+.animate-fill-up {
+  mask-image: linear-gradient(to top, black 50%, transparent 50%);
+  animation: fill-up 2s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-trace {
     animation: none;
     stroke-dasharray: none;
+  }
+  .animate-fill-down,
+  .animate-fill-up {
+    animation: none;
+    mask-image: none;
   }
 }

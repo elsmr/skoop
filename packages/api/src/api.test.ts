@@ -441,8 +441,12 @@ test("users: create, change role, keep the last owner, delete", async () => {
 test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carries the server default", async () => {
   expect(await (await fetch(url("/api/me/prefs"))).json()).toEqual({});
   expect(await (await fetch(url("/api/me/prefs"), json("PATCH", { sdh: true }))).json()).toEqual({ sdh: true });
-  expect(await (await fetch(url("/api/me/prefs"), json("PATCH", {}))).json()).toEqual({ sdh: true });
+  expect(await (await fetch(url("/api/me/prefs"), json("PATCH", { languages: ["nl"] }))).json()).toEqual({
+    sdh: true,
+    languages: ["nl"],
+  });
   expect((await fetch(url("/api/me/prefs"), json("PATCH", { sdh: "yes" }))).status).toBe(400);
+  expect((await fetch(url("/api/me/prefs"), json("PATCH", { languages: ["eng"] }))).status).toBe(400);
   const snap: { sdh: boolean } = await (await fetch(url("/api/status"))).json();
   expect(snap.sdh).toBe(false);
 });
