@@ -8,6 +8,7 @@ import {
   Search,
   Server,
   SlidersHorizontal,
+  Tv,
   Users as UsersIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
 import type { Prefs } from "@/prefs";
 import { GeneralTab, SubtitlesTab } from "./Browser";
+import { DevicesTab } from "./Devices";
 import { DownloadsTab } from "./Downloads";
 import { IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
@@ -32,6 +34,7 @@ import { UsersTab } from "./Users";
 export const SETTINGS_TABS = [
   "general",
   "subtitles",
+  "devices",
   "library",
   "downloads",
   "indexers",
@@ -50,6 +53,7 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
     entries: [
       { id: "general", label: msg.general, Icon: SlidersHorizontal },
       { id: "subtitles", label: msg.subtitles, Icon: Captions },
+      { id: "devices", label: msg.devices, Icon: Tv },
     ],
   },
   {
@@ -138,6 +142,7 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdh
             {tab === "subtitles" && (
               <SubtitlesTab prefs={prefs} onChange={onChange} me={me} onMe={onMe} sdhDefault={sdhDefault} />
             )}
+            {tab === "devices" && <DevicesTab />}
             {tab === "library" && <LibraryTab />}
             {tab === "downloads" && <DownloadsTab />}
             {tab === "indexers" && <IndexersTab />}

@@ -35,6 +35,7 @@ import type {
   LibraryView,
   DirsView,
   RatingSource,
+  DeviceSessionView,
   UserPrefs,
   UserView,
   WatchMark,
@@ -211,6 +212,9 @@ export const api = {
   me: {
     prefs: () => call<UserPrefs>("/api/me/prefs"),
     setPrefs: (patch: Partial<UserPrefs>) => call<UserPrefs>("/api/me/prefs", json(patch, "PATCH")),
+    devices: () => call<DeviceSessionView[]>("/api/me/devices"),
+    revokeDevice: (family: string) =>
+      call<unknown>(`/api/me/devices/${encodeURIComponent(family)}`, { method: "DELETE" }),
   },
   watch: {
     get: () => call<WatchState>("/api/watch"),

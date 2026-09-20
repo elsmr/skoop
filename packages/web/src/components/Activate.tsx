@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, Loader2, Tv } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { login } from "@/auth";
+import { CODE_LENGTH, CodeCells, CodeInput, normalizeCode, type Verdict } from "@/components/CodeInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
@@ -8,15 +9,6 @@ import type { DeviceView } from "@skoop/api";
 
 type Props = { code: string; onClose: () => void };
 
-// Crockford base32 as typed by a person: case, dashes and the look-alikes
-// the daemon folds (I/L → 1, O → 0), shown as XXXX-XXXX while typing.
-const clean = (raw: string) =>
-  raw
-    .toUpperCase()
-    .replace(/[IL]/g, "1")
-    .replace(/O/g, "0")
-    .replace(/[^0-9A-Z]/g, "")
-    .slice(0, 8);
 const isDevice = (x: unknown): x is DeviceView =>
   typeof x === "object" &&
   x !== null &&
@@ -24,21 +16,20 @@ const isDevice = (x: unknown): x is DeviceView =>
   typeof x.client === "string" &&
   "code" in x &&
   typeof x.code === "string";
-const pretty = (code: string) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
-
 type Step = { kind: "typing" } | { kind: "found"; device: DeviceView } | { kind: "done"; approved: boolean };
 
 // A TV shows a code; the person signed in here types it and the TV signs
 // in as them. Both calls need the login session rather than the app's
 // tokens, so a 401 means going through /login again and coming back.
 export const ActivatePage = ({ code: initial, onClose }: Props) => {
-  const [code, setCode] = useState(clean(initial));
+  const [code, setCode] = useState(normalizeCode(initial));
   const [step, setStep] = useState<Step>({ kind: "typing" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => input.current?.focus(), []);
+  // What the person will call the TV; the TV's own suggestion until edited.
+  const [name, setName] = useState("");
+  const [shakes, setShakes] = useState(0);
+  const verdict: Verdict = busy ? "checking" : error && step.kind === "typing" ? "bad" : "typing";
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) onClose();
@@ -60,10 +51,22 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   const look = async () => {
     const r = await call(fetch(`/oauth/device?code=${code}`));
     if (!r) return;
-    if (r.status === 404) return setError(msg.no_tv_waiting());
+    if (r.status === 404) {
+      setShakes((n) => n + 1);
+      return setError(msg.no_tv_waiting());
+    }
     const body: unknown = r.ok ? await r.json().catch(() => undefined) : undefined;
     if (!isDevice(body)) return setError(msg.unexpected_answer({ status: r.status }));
+    setName(body.device?.name ?? "");
     setStep({ kind: "found", device: body });
+  };
+  // A full code looks itself up; a wrong one clears the moment the next symbol is typed.
+  useEffect(() => {
+    if (step.kind === "typing" && code.length === CODE_LENGTH && !busy && !error) void look();
+  }, [code, step.kind]);
+  const type = (v: string) => {
+    setError(undefined);
+    setCode(v);
   };
 
   const decide = async (approve: boolean) => {
@@ -71,7 +74,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       fetch("/oauth/device", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code, approve }),
+        body: JSON.stringify({ code, approve, ...(approve && name.trim() ? { name: name.trim() } : {}) }),
       }),
     );
     if (!r) return;
@@ -96,43 +99,46 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
 
       <main id="main" className="mx-auto max-w-md px-4 pb-16 pt-10 sm:px-6" tabIndex={-1}>
         {step.kind === "typing" && (
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (code.length === 8) void look();
-            }}
-          >
+          <div className="space-y-6">
             <p className="text-sm text-muted-foreground">{msg.activate_intro()}</p>
-            <label htmlFor="activate-code" className="sr-only">
-              {msg.code_from_the_tv()}
-            </label>
-            <Input
-              ref={input}
-              id="activate-code"
-              value={pretty(code)}
-              onChange={(e) => setCode(clean(e.target.value))}
-              placeholder="XXXX-XXXX"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              className="h-12 text-center font-mono text-2xl tracking-[0.2em]"
+            <CodeInput
+              value={code}
+              verdict={verdict}
+              shakes={shakes}
+              onChange={type}
+              label={msg.code_from_the_tv()}
+              onSubmit={() => void look()}
             />
-            <Button type="submit" className="w-full" disabled={busy || code.length < 8}>
-              {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : msg.continue()}
-            </Button>
-          </form>
+          </div>
         )}
         {step.kind === "found" && (
-          <div className="space-y-4">
+          <div className="space-y-5">
+            <CodeCells value={normalizeCode(step.device.code)} small />
             <div className="flex items-center gap-3 rounded-md border p-4">
               <Tv aria-hidden className="size-6 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
-                <div className="font-medium">{step.device.client}</div>
-                <div className="font-mono text-sm text-muted-foreground">{step.device.code}</div>
+                <div className="truncate font-medium">{step.device.device?.name ?? step.device.client}</div>
+                <div className="truncate text-sm text-muted-foreground">
+                  {step.device.device?.model ?? step.device.client}
+                </div>
               </div>
             </div>
+            {step.device.device && (
+              <div className="space-y-1.5">
+                <label htmlFor="device-name" className="text-sm">
+                  {msg.device_name()}
+                </label>
+                <Input
+                  id="device-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={64}
+                  autoComplete="off"
+                />
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">{msg.sign_this_tv_in()}</p>
+            <p className="text-sm text-muted-foreground">{msg.only_your_own_tv()}</p>
             <div className="flex gap-2">
               <Button className="flex-1" disabled={busy} onClick={() => void decide(true)}>
                 {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : msg.sign_in()}

@@ -4,10 +4,10 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
+import { CODE_LENGTH, CodeInput, normalizeCode, type Verdict } from "@/components/CodeInput";
 import { Logo, Wordmark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import { cap } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 
@@ -30,81 +30,6 @@ const post = async (path: string, body: unknown) => {
 };
 
 // Server messages are lowercase sentences; the page speaks in sentence case.
-
-// The setup code: 8 Crockford base32 symbols, shown as ABCD-EFGH. Mirrors
-// core normalizeSetupCode so what the boxes show is what the daemon compares.
-const CODE_LENGTH = 8;
-const normalizeCode = (raw: string) =>
-  raw
-    .toUpperCase()
-    .replace(/[IL]/g, "1")
-    .replace(/O/g, "0")
-    .replace(/[^0-9A-HJKMNP-TV-Z]/g, "")
-    .slice(0, CODE_LENGTH);
-
-type Verdict = "typing" | "checking" | "ok" | "bad";
-
-// One real input (paste, mobile keyboards, screen readers) drawn as boxes.
-const CodeInput = ({
-  value,
-  verdict,
-  shakes,
-  onChange,
-}: {
-  value: string;
-  verdict: Verdict;
-  shakes: number;
-  onChange: (v: string) => void;
-}) => {
-  const busy = verdict === "checking";
-  const active = verdict === "typing" ? Math.min(value.length, CODE_LENGTH - 1) : -1;
-  return (
-    <m.div
-      key={shakes}
-      animate={verdict === "bad" ? { x: [0, -10, 10, -7, 7, -3, 0] } : { x: 0 }}
-      transition={{ duration: 0.45 }}
-      className="group relative"
-    >
-      <div aria-hidden className="flex items-center justify-center gap-1.5">
-        {Array.from({ length: CODE_LENGTH }, (_, i) => (
-          <span key={i} className="contents">
-            {i === CODE_LENGTH / 2 && <span className="mx-0.5 h-1 w-3 rounded-full bg-muted-foreground/50" />}
-            <span
-              className={cn(
-                "grid h-14 w-12 place-items-center rounded-xl border-2 text-2xl font-bold tabular-nums transition-[border-color,box-shadow,background-color,color] duration-200",
-                value[i] ? "border-foreground/25 bg-background text-foreground" : "border-border bg-muted/40",
-                busy && "animate-pulse text-muted-foreground",
-                verdict === "ok" && "border-success text-success",
-                verdict === "bad" && "border-destructive/70",
-                i === active &&
-                  "group-focus-within:border-ring group-focus-within:shadow-[0_0_0_3px_oklch(from_var(--ring)_l_c_h_/_10%),0_0_12px_1px_oklch(from_var(--ring)_l_c_h_/_18%)]",
-              )}
-            >
-              {value[i] ?? ""}
-            </span>
-          </span>
-        ))}
-      </div>
-      <input
-        className="absolute inset-0 size-full cursor-text opacity-0"
-        aria-label={msg.setup_code()}
-        value={value}
-        onChange={(e) => onChange(normalizeCode(e.target.value))}
-        maxLength={CODE_LENGTH + 1}
-        autoComplete="one-time-code"
-        autoCapitalize="characters"
-        spellCheck={false}
-        // Password managers offer to fill or save here; each has its own opt-out.
-        data-1p-ignore
-        data-lpignore="true"
-        data-bwignore
-        data-form-type="other"
-        disabled={busy || verdict === "ok"}
-        autoFocus
-      />
-    </m.div>
-  );
-};
 
 // Every place the setup code turns up. A popover rather than a tooltip so a
 // tap opens it too; hover is wired by hand because Radix popovers only click.
