@@ -16,6 +16,7 @@ import type { UserPrefs } from "@/api";
 import { can } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { m as msg } from "@/paraglide/messages";
 import type { Prefs } from "@/prefs";
 import { GeneralTab, SubtitlesTab } from "./Browser";
 import { DownloadsTab } from "./Downloads";
@@ -42,24 +43,24 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
 export const settingsPath = (tab: SettingsTab = "general") => (tab === "general" ? "/settings" : `/settings/${tab}`);
 
-type Entry = { id: SettingsTab; label: string; Icon: LucideIcon; scope?: string };
-const NAV: { group: string; entries: Entry[] }[] = [
+type Entry = { id: SettingsTab; label: () => string; Icon: LucideIcon; scope?: string };
+const NAV: { group: () => string; entries: Entry[] }[] = [
   {
-    group: "Viewing",
+    group: msg.settings_group_viewing,
     entries: [
-      { id: "general", label: "General", Icon: SlidersHorizontal },
-      { id: "subtitles", label: "Subtitles", Icon: Captions },
+      { id: "general", label: msg.general, Icon: SlidersHorizontal },
+      { id: "subtitles", label: msg.subtitles, Icon: Captions },
     ],
   },
   {
-    group: "Skoop",
+    group: () => "Skoop",
     entries: [
-      { id: "library", label: "Library", Icon: FolderOpen, scope: "settings:read" },
-      { id: "downloads", label: "Downloads", Icon: Download, scope: "settings:read" },
-      { id: "indexers", label: "Indexers", Icon: Search, scope: "settings:read" },
-      { id: "trackers", label: "Trackers", Icon: Radio, scope: "settings:read" },
-      { id: "system", label: "System", Icon: Server, scope: "settings:read" },
-      { id: "users", label: "Users", Icon: UsersIcon, scope: "users:read" },
+      { id: "library", label: msg.library, Icon: FolderOpen, scope: "settings:read" },
+      { id: "downloads", label: msg.downloads, Icon: Download, scope: "settings:read" },
+      { id: "indexers", label: msg.indexers, Icon: Search, scope: "settings:read" },
+      { id: "trackers", label: msg.trackers, Icon: Radio, scope: "settings:read" },
+      { id: "system", label: msg.system, Icon: Server, scope: "settings:read" },
+      { id: "users", label: msg.users, Icon: UsersIcon, scope: "users:read" },
     ],
   },
 ];
@@ -96,19 +97,19 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdh
       <div className="sticky top-0 z-30 border-b bg-background/55 glass">
         <div className="mx-auto flex h-12 max-w-5xl items-center px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> Library
+            <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
           </Button>
         </div>
       </div>
       <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-8 sm:px-6" tabIndex={-1}>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{msg.settings()}</h1>
         <div className="mt-6 flex flex-col gap-8 sm:flex-row sm:gap-10">
-          <nav aria-label="Settings" className="sm:w-44 sm:shrink-0">
+          <nav aria-label={msg.settings()} className="sm:w-44 sm:shrink-0">
             <div className="-mx-4 flex gap-4 overflow-x-auto px-4 sm:mx-0 sm:flex-col sm:gap-5 sm:px-0">
               {groups.map((g) => (
-                <div key={g.group} className="flex shrink-0 gap-1 sm:flex-col">
+                <div key={g.entries[0]?.id} className="flex shrink-0 gap-1 sm:flex-col">
                   <div className="hidden px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:block">
-                    {g.group}
+                    {g.group()}
                   </div>
                   {g.entries.map((e) => (
                     <Link
@@ -120,7 +121,7 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdh
                         e.id === tab && "bg-muted text-foreground",
                       )}
                     >
-                      <e.Icon aria-hidden className="size-4" /> {e.label}
+                      <e.Icon aria-hidden className="size-4" /> {e.label()}
                     </Link>
                   ))}
                 </div>
@@ -129,7 +130,7 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdh
           </nav>
           <section className="min-w-0 flex-1 sm:max-w-2xl" aria-labelledby="settings-tab">
             <h2 id="settings-tab" className="mb-6 text-lg font-medium">
-              {current?.label}
+              {current?.label()}
             </h2>
             {tab === "general" && (
               <GeneralTab prefs={prefs} onChange={onChange} players={players} me={me} onMe={onMe} />

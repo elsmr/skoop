@@ -12,12 +12,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 import { Field, Row, selectClass } from "./Settings";
 
-const ROLES: { id: Role; label: string; hint: string }[] = [
-  { id: "viewer", label: "Viewer", hint: "Watch what is in the library" },
-  { id: "manager", label: "Manager", hint: "Also add, follow and remove titles" },
-  { id: "owner", label: "Owner", hint: "Everything, including these settings" },
+const ROLES: { id: Role; label: () => string; hint: () => string }[] = [
+  { id: "viewer", label: msg.role_viewer, hint: msg.role_viewer_hint },
+  { id: "manager", label: msg.role_manager, hint: msg.role_manager_hint },
+  { id: "owner", label: msg.role_owner, hint: msg.role_owner_hint },
 ];
 const isRole = (s: string): s is Role => ROLES.some((r) => r.id === s);
 const MIN = 8;
@@ -38,9 +40,9 @@ const PasswordDialog = ({
   const [busy, setBusy] = useState(false);
   const bad =
     !forUser && !/^[\w.-]+$/.test(name)
-      ? "Name: letters, digits, . - _"
+      ? msg.user_bad_name()
       : password.length < MIN
-        ? `Password: ${MIN}+ characters`
+        ? msg.password_min({ min: MIN })
         : undefined;
   const submit = async () => {
     setBusy(true);
@@ -56,12 +58,8 @@ const PasswordDialog = ({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{forUser ? `New password for ${forUser.name}` : "Add user"}</DialogTitle>
-          <DialogDescription>
-            {forUser
-              ? "Their current sessions stay signed in; the new password applies at the next login."
-              : "They log in with this name and password from any browser on the network."}
-          </DialogDescription>
+          <DialogTitle>{forUser ? msg.new_password_for({ name: forUser.name }) : msg.add_user()}</DialogTitle>
+          <DialogDescription>{forUser ? msg.new_password_hint() : msg.add_user_hint()}</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-3"
@@ -72,10 +70,10 @@ const PasswordDialog = ({
         >
           {!forUser && (
             <>
-              <Field label="Name" htmlFor="u-name">
+              <Field label={msg.name()} htmlFor="u-name">
                 <Input id="u-name" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
               </Field>
-              <Field label="Role" htmlFor="u-role" hint={ROLES.find((r) => r.id === role)?.hint}>
+              <Field label={msg.role()} htmlFor="u-role" hint={ROLES.find((r) => r.id === role)?.hint()}>
                 <select
                   id="u-role"
                   value={role}
@@ -84,14 +82,14 @@ const PasswordDialog = ({
                 >
                   {ROLES.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.label}
+                      {r.label()}
                     </option>
                   ))}
                 </select>
               </Field>
             </>
           )}
-          <Field label="Password" htmlFor="u-pass">
+          <Field label={msg.password()} htmlFor="u-pass">
             <Input
               id="u-pass"
               type="password"
@@ -104,7 +102,7 @@ const PasswordDialog = ({
           <DialogFooter className="items-center sm:justify-between">
             <span className="text-xs text-muted-foreground">{bad}</span>
             <Button type="submit" size="sm" disabled={!!bad || busy}>
-              {busy && <Loader2 className="size-4 animate-spin" />} {forUser ? "Set password" : "Add"}
+              {busy && <Loader2 className="size-4 animate-spin" />} {forUser ? msg.set_password() : msg.add()}
             </Button>
           </DialogFooter>
         </form>
@@ -130,7 +128,7 @@ export const UsersTab = () => {
     else toast.error(r.error.message);
   };
   const remove = async (u: UserView) => {
-    if (!confirm(`Remove ${u.name}? They are signed out everywhere.`)) return;
+    if (!confirm(msg.remove_user_q({ name: u.name }))) return;
     setBusy(u.id);
     const r = await api.users.remove(u.id);
     setBusy(undefined);
@@ -140,12 +138,9 @@ export const UsersTab = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          A role change reaches their open sessions within minutes; removal signs them out at once. The last owner
-          stays.
-        </p>
+        <p className="text-sm text-muted-foreground">{msg.users_intro()}</p>
         <Button size="sm" onClick={() => setDialog({})}>
-          <Plus className="size-4" /> Add
+          <Plus className="size-4" /> {msg.add()}
         </Button>
       </div>
       {!list ? (
@@ -153,9 +148,13 @@ export const UsersTab = () => {
       ) : (
         <ul className="divide-y rounded-lg border">
           {list.map((u) => (
-            <Row key={u.id} title={u.name} sub={`since ${new Date(u.createdAt).toLocaleDateString()}`}>
+            <Row
+              key={u.id}
+              title={u.name}
+              sub={msg.since({ date: new Date(u.createdAt).toLocaleDateString(getLocale()) })}
+            >
               <select
-                aria-label={`Role of ${u.name}`}
+                aria-label={msg.role_of({ name: u.name })}
                 value={u.role}
                 disabled={busy !== undefined}
                 onChange={(e) => isRole(e.target.value) && void setRole(u, e.target.value)}
@@ -163,7 +162,7 @@ export const UsersTab = () => {
               >
                 {ROLES.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.label}
+                    {r.label()}
                   </option>
                 ))}
               </select>
@@ -171,7 +170,7 @@ export const UsersTab = () => {
                 size="icon"
                 variant="ghost"
                 className="size-8"
-                aria-label={`New password for ${u.name}`}
+                aria-label={msg.new_password_for({ name: u.name })}
                 onClick={() => setDialog({ forUser: u })}
               >
                 <KeyRound className="size-4" />
@@ -180,7 +179,7 @@ export const UsersTab = () => {
                 size="icon"
                 variant="ghost"
                 className="size-8 text-muted-foreground hover:text-destructive"
-                aria-label={`Remove ${u.name}`}
+                aria-label={msg.remove_name({ name: u.name })}
                 disabled={busy !== undefined}
                 onClick={() => void remove(u)}
               >
