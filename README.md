@@ -261,8 +261,17 @@ in once per address. `/health`, client hook pings and poster images stay unauthe
 
 A device without a keyboard (the TV app) signs in with a code: it shows one, you open **⋯ → Sign
 in a TV** in the web app, type it, and the device gets a session as you, with your role (RFC 8628
-device authorization; `skoop-tv` is a public client). The address the device connects to must be
-one the daemon accepts — anything when `daemon.origins` is unset, otherwise a listed one.
+device authorization; `skoop-tv` is a public client). The approve page names the device (the box's
+own name and model, editable) — only approve a code you can see on your own screen, since a code
+sent to you by someone else signs *their* device in as you. **Settings → Devices** lists the TVs
+signed in as you and signs one out; that takes hold within `auth.access_minutes`. The address the
+device connects to must be one the daemon accepts — anything when `daemon.origins` is unset,
+otherwise a listed one.
+
+The TV finds the daemon on its own: the daemon announces itself as `_skoop._tcp` over mDNS (with
+the first `daemon.origins` entry as the address to use when a proxy fronts it), and the app lists
+what it hears before offering a field for an address. In Docker that needs `--network host`, as
+Cast discovery does.
 
 ### Playing in the browser and on a TV
 
