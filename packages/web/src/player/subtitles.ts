@@ -1,5 +1,6 @@
 import { type MediaFile, mediaUrl } from "@/api";
 import { langCode, language } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import { asText, type Label, uniq } from "@/player/labels";
 import { type Bitmap, type BitmapCue, type Cue, parseSup, parseVtt, PGS } from "@skoop/subtitles";
 
@@ -115,15 +116,17 @@ const FORMAT: Record<string, string> = {
   [PGS]: "PGS",
 };
 const trackName = (t: MediaFile["subtitles"][number]) =>
-  uniq([language(t.lang) ?? t.title ?? "Subtitles", t.sdh ? "SDH" : undefined, t.forced ? "forced" : undefined]).join(
-    " · ",
-  );
+  uniq([
+    language(t.lang) ?? t.title ?? msg.subtitles(),
+    t.sdh ? "SDH" : undefined,
+    t.forced ? msg.forced() : undefined,
+  ]).join(" · ");
 // The format (SRT, ASS) only when two rows would otherwise read the same.
 export const trackLabel = (
   t: MediaFile["subtitles"][number] | undefined,
   among: MediaFile["subtitles"] = [],
 ): Label => {
-  if (!t) return { name: "Subtitles" };
+  if (!t) return { name: msg.subtitles() };
   const name = trackName(t);
   const twins = among.filter((o) => trackName(o) === name);
   return {

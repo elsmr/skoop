@@ -1,5 +1,6 @@
 import type { MediaFile } from "@/api";
 import { langCode, language } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import type { Stream } from "@skoop/api";
 import { clock } from "@skoop/subtitles";
 
@@ -30,7 +31,7 @@ export const defaultAudio = (file: MediaFile, audioLanguages: string[]) =>
   );
 
 export const audioLabel = (a: Stream): Label => ({
-  name: language(a.lang) ?? a.title ?? "Audio",
+  name: language(a.lang) ?? a.title ?? msg.audio(),
   detail: uniq([codecName(a.codec), channels(a.channels)]).join(" "),
 });
 export const asText = (l: Label) => (l.detail ? `${l.name} (${l.detail})` : l.name);

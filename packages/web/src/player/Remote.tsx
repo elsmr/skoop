@@ -13,16 +13,17 @@ import type { Cast } from "@/player/useCast";
 import type { Remote as AirPlay } from "@/player/useRemote";
 import type { useSubtitles } from "@/player/useSubtitles";
 import type { Prefs } from "@/prefs";
+import { m as msg } from "@/paraglide/messages";
 
 // Skip icons drawn as a number in a circle-arrow, the way TV remotes label them.
 const Skip = ({ by, onClick, className }: { by: number; onClick: () => void; className?: string }) => (
-  <Tip label={by > 0 ? `Forward ${by}s` : `Back ${-by}s`} keys={[by > 0 ? "l" : "j"]}>
+  <Tip label={by > 0 ? msg.forward_s({ s: by }) : msg.back_s({ s: -by })} keys={[by > 0 ? "l" : "j"]}>
     <Button
       size="icon"
       variant="ghost"
       className={className}
       onClick={onClick}
-      aria-label={by > 0 ? `Forward ${by} seconds` : `Back ${-by} seconds`}
+      aria-label={by > 0 ? msg.forward_seconds({ s: by }) : msg.back_seconds({ s: -by })}
     >
       <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
         <path
@@ -84,15 +85,15 @@ export const Remote = ({
   className?: string;
 }) => {
   const tv = cast.device ?? cast.starting;
-  const name = tv?.name ?? "TV";
+  const name = tv?.name ?? msg.tv();
   const idle = cast.phase === "idle";
   const busy = cast.phase === "connecting" || cast.phase === "buffering";
   const status = {
-    connecting: `Connecting to ${name}…`,
-    buffering: `Loading on ${name}…`,
-    playing: `Playing on ${name}`,
-    paused: `Paused on ${name}`,
-    idle: `Stopped on ${name}`,
+    connecting: msg.connecting_to({ name }),
+    buffering: msg.loading_on({ name }),
+    playing: msg.playing_on({ name }),
+    paused: msg.paused_on({ name }),
+    idle: msg.stopped_on({ name }),
   }[cast.phase];
   return (
     // A phone on its side has no room for the poster; the rest fits without scrolling.
@@ -111,7 +112,7 @@ export const Remote = ({
             trigger={
               <button
                 type="button"
-                aria-label="Play on"
+                aria-label={msg.play_on_menu()}
                 className="flex h-8 items-center gap-2 rounded-md px-3 text-sm text-white/60 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-1 focus-visible:ring-white/60"
               >
                 {busy && <Loader2 className="size-4 animate-spin" />}
@@ -162,13 +163,13 @@ export const Remote = ({
         ) : (
           <div className="flex items-center justify-center gap-4 pt-2">
             <Skip by={-10} onClick={() => onSkip(-10)} className={className} />
-            <Tip label={paused ? "Play" : "Pause"} keys={["Space", "k"]}>
+            <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
               <Button
                 size="icon"
                 variant="ghost"
                 className={className}
                 onClick={onToggle}
-                aria-label={paused ? "Play" : "Pause"}
+                aria-label={paused ? msg.play() : msg.pause()}
               >
                 <PlayPause paused={paused} className="size-9" />
               </Button>

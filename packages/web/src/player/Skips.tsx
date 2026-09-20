@@ -4,6 +4,7 @@ import type { Skip } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { m as msg } from "@/paraglide/messages";
 
 export const introAt = (skips: readonly Skip[], t: number) =>
   skips.find((s) => s.kind === "intro" && s.end !== undefined && t >= s.start && t < s.end - 1);
@@ -13,14 +14,14 @@ export const creditsAt = (skips: readonly Skip[], t: number) =>
 const glass = "border border-white/10 bg-black/40 glass";
 
 export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className?: string }) => (
-  <Tip label="Skip intro" keys={["s"]} side="top">
+  <Tip label={msg.skip_intro()} keys={["s"]} side="top">
     <Button
       size="sm"
       variant="glass"
       onClick={onSkip}
       className={cn("animate-in fade-in-0 slide-in-from-bottom-2", className)}
     >
-      <SkipForward className="size-4" /> Skip intro
+      <SkipForward className="size-4" /> {msg.skip_intro()}
     </Button>
   </Tip>
 );
@@ -53,7 +54,7 @@ export const NextUp = ({
   return (
     <div
       role="dialog"
-      aria-label="Next episode"
+      aria-label={msg.next_episode()}
       className={cn(
         "flex items-center gap-3 rounded-lg p-3 text-white animate-in fade-in-0 slide-in-from-bottom-2",
         glass,
@@ -62,12 +63,12 @@ export const NextUp = ({
     >
       <div className="min-w-0">
         <div className="text-[11px] font-medium tracking-[0.18em] text-white/50 uppercase">
-          {left === undefined ? "Next" : `Next in ${left}`}
+          {left === undefined ? msg.next() : msg.next_in({ s: left })}
         </div>
         <div className="truncate text-sm font-medium">{title}</div>
       </div>
       <Button size="sm" onClick={onPlay} className="shrink-0">
-        <Play className="size-4 fill-current" /> Play
+        <Play className="size-4 fill-current" /> {msg.play()}
       </Button>
       <Button
         size="sm"

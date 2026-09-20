@@ -1,4 +1,5 @@
 import type { MediaFile } from "@/api";
+import { m as msg } from "@/paraglide/messages";
 import { native } from "@/player/hls";
 import type { Stream } from "@skoop/api";
 
@@ -76,15 +77,15 @@ export type Source =
 
 export const plan = (file: MediaFile, audioIdx: number): Source => {
   if (!file.probed) return { mode: "direct" };
-  if (!file.video) return { mode: "unplayable", reason: "No video track." };
+  if (!file.video) return { mode: "unplayable", reason: msg.no_video_track() };
   const vc = videoCodec(file.video);
   if (!vc || !can(mime(vc, undefined)))
     return {
       mode: "unplayable",
       reason:
         file.video.codec === "hevc"
-          ? "This browser cannot decode HEVC here; it needs a hardware decoder (Safari, or Chrome/Firefox on a machine with one)."
-          : `This browser cannot decode ${file.video.codec.toUpperCase()}.`,
+          ? msg.cannot_decode_hevc()
+          : msg.cannot_decode({ codec: file.video.codec.toUpperCase() }),
     };
   const audio = file.audio[audioIdx];
   const ac = audio ? AUDIO_CODEC[audio.codec] : undefined;
@@ -103,5 +104,5 @@ export const remux = (file: MediaFile, vc: string, audio: Stream | undefined): S
   const type = mime(vc, audio ? (aac ? AUDIO_CODEC.aac : ac) : undefined);
   return native() || mse(type)
     ? { mode: "hls", aac }
-    : { mode: "unplayable", reason: `This browser cannot stream ${type.replace(/^video\/mp4; codecs=/, "")}.` };
+    : { mode: "unplayable", reason: msg.cannot_stream({ codecs: type.replace(/^video\/mp4; codecs=/, "") }) };
 };

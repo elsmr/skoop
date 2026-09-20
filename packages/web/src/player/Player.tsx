@@ -31,7 +31,8 @@ import type { MediaItem } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { lastAired } from "@/model";
+import { lastAired, percent } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
 import { PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock, defaultAudio } from "@/player/labels";
@@ -390,11 +391,11 @@ export const Player = ({
     const vol = Math.min(1, Math.max(0, n));
     setVolume(vol);
     setMuted(false);
-    show("vol", `${Math.round(vol * 100)}%`);
+    show("vol", percent(vol));
   };
   const mute = () => {
     setMuted((x) => !x);
-    show(muted ? "vol" : "mute", muted ? `${Math.round(volume * 100)}%` : undefined);
+    show(muted ? "vol" : "mute", muted ? percent(volume) : undefined);
   };
   const fullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -402,7 +403,7 @@ export const Player = ({
   };
 
   const onError = () => {
-    const message = video.current?.error?.message || "Playback failed.";
+    const message = video.current?.error?.message || msg.playback_failed();
     if (source.mode === "direct") fallback(message);
     else fail(message);
   };
@@ -603,7 +604,9 @@ export const Player = ({
       : source.mode === "unplayable"
         ? source.reason
         : indexing?.state === "failed"
-          ? `Indexing failed${indexing.error ? `: ${indexing.error}` : ""}. The browser cannot play this file until it succeeds.`
+          ? indexing.error
+            ? msg.indexing_failed_with({ error: indexing.error })
+            : msg.indexing_failed()
           : undefined;
   // A fresh plan re-attaches from where playback stopped, as if opened anew.
   const retry = () => {
@@ -642,11 +645,11 @@ export const Player = ({
           <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
             <Loader2 className="size-8 animate-spin text-white/70" />
             <p className="text-white/80">
-              Preparing for playback{indexing?.ratio === undefined ? "…" : ` · ${Math.round(indexing.ratio * 100)}%`}
+              {indexing?.ratio === undefined
+                ? msg.preparing_for_playback()
+                : `${msg.preparing_for_playback_progress()} · ${percent(indexing.ratio)}`}
             </p>
-            <p className="max-w-md text-balance text-sm text-white/50">
-              Indexing the file's keyframes so it can be streamed. This happens once per file.
-            </p>
+            <p className="max-w-md text-balance text-sm text-white/50">{msg.preparing_hint()}</p>
           </div>
         ) : unplayable ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
@@ -654,19 +657,19 @@ export const Player = ({
             <div className="flex flex-wrap justify-center gap-2">
               {halt?.kind === "failed" && (
                 <Button variant="secondary" size="sm" onClick={retry}>
-                  <RotateCcw className="size-4" /> Try again
+                  <RotateCcw className="size-4" /> {msg.try_again()}
                 </Button>
               )}
               {links?.map((l) => (
                 <Button key={l.player} variant="secondary" size="sm" asChild>
                   <a href={l.url} target="_blank" rel="noreferrer">
-                    <Play className="size-4" /> Open in {l.player}
+                    <Play className="size-4" /> {msg.open_in({ name: l.player })}
                   </a>
                 </Button>
               ))}
               <Button variant="secondary" size="sm" asChild>
                 <a href={mediaUrl.file(imdbId, file.key, true)}>
-                  <Download className="size-4" /> Download
+                  <Download className="size-4" /> {msg.download()}
                 </a>
               </Button>
             </div>
@@ -774,7 +777,7 @@ export const Player = ({
           <Button
             variant="glass"
             onClick={toggle}
-            aria-label={time > 0 ? `Play from ${clock(time)}` : "Play"}
+            aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
             className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
           >
             <Play className="size-10 fill-current" />
@@ -837,7 +840,7 @@ export const Player = ({
         {!mini && !casting && remote.state !== "none" && remote.state !== "available" && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
             <Tv className="size-10" />
-            <p>{remote.state === "connected" ? "Playing on TV" : "Connecting…"}</p>
+            <p>{remote.state === "connected" ? msg.playing_on_tv() : msg.connecting()}</p>
           </div>
         )}
 
@@ -857,8 +860,14 @@ export const Player = ({
             ) : (
               <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
             )}
-            <Tip label={keep ? "Close, keep playing" : "Close"} keys={["Esc"]} side="bottom">
-              <Button size="icon-sm" variant="ghost" className={controls} onClick={onClose} aria-label="Close player">
+            <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className={controls}
+                onClick={onClose}
+                aria-label={msg.close_player()}
+              >
                 <X className="size-5" />
               </Button>
             </Tip>
@@ -883,13 +892,13 @@ export const Player = ({
               onSeek={seek}
             />
             <div className="flex items-center gap-1">
-              <Tip label={paused ? "Play" : "Pause"} keys={["Space", "k"]}>
+              <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
                 <Button
                   size="icon-sm"
                   variant="ghost"
                   className={controls}
                   onClick={toggle}
-                  aria-label={paused ? "Play" : "Pause"}
+                  aria-label={paused ? msg.play() : msg.pause()}
                 >
                   <PlayPause paused={paused} className="size-5" />
                 </Button>
@@ -920,25 +929,25 @@ export const Player = ({
                   <PlayOnMenu cast={cast} remote={remote} className={controls} />
                 )}
                 {canPip && (
-                  <Tip label="Picture in picture">
+                  <Tip label={msg.picture_in_picture()}>
                     <Button
                       size="icon-sm"
                       variant="ghost"
                       className={controls}
                       onClick={enterPip}
-                      aria-label="Picture in picture"
+                      aria-label={msg.picture_in_picture()}
                     >
                       <PictureInPicture2 className="size-5" />
                     </Button>
                   </Tip>
                 )}
-                <Tip label={full ? "Exit full screen" : "Full screen"} keys={["f"]}>
+                <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={["f"]}>
                   <Button
                     size="icon-sm"
                     variant="ghost"
                     className={controls}
                     onClick={fullscreen}
-                    aria-label={full ? "Exit full screen" : "Full screen"}
+                    aria-label={full ? msg.exit_full_screen() : msg.full_screen()}
                   >
                     {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
                   </Button>
@@ -1078,11 +1087,12 @@ export const PlayerPage = ({
       <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
         <div className="space-y-4">
           <p className="text-white/80">
-            Nothing to play for {fileKey}
-            {detail ? ` of ${detail.item.title}` : ""}.
+            {detail
+              ? msg.nothing_to_play_for_of({ key: fileKey, title: detail.item.title })
+              : msg.nothing_to_play_for({ key: fileKey })}
           </p>
           <Button variant="secondary" size="sm" onClick={onClose}>
-            Back to the title
+            {msg.back_to_the_title()}
           </Button>
         </div>
       </main>

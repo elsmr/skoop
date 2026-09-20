@@ -10,7 +10,7 @@ import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { language, runtime, years } from "@/model";
+import { language, percent, runtime, years } from "@/model";
 import { unclock } from "@skoop/subtitles";
 import { clock } from "@/player/labels";
 import { Preview } from "@/player/Preview";
@@ -50,7 +50,7 @@ export const TimeField = ({
       <button
         type="button"
         onClick={() => setDraft(clock(time))}
-        aria-label={`Position ${clock(time)}, click to jump to a time`}
+        aria-label={msg.position_click_to_jump({ time: clock(time) })}
         className={cn(
           "rounded px-1 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-1 focus-visible:ring-white/60",
           className,
@@ -66,7 +66,7 @@ export const TimeField = ({
       value={draft}
       size={Math.max(draft.length, 4)}
       inputMode="numeric"
-      aria-label="Jump to time"
+      aria-label={msg.jump_to_time()}
       aria-invalid={at === undefined}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setDraft(e.target.value)}
@@ -193,13 +193,13 @@ export const Volume = ({
   const level = muted ? 0 : volume;
   return (
     <div className="group/vol flex items-center">
-      <Tip label={muted ? "Unmute" : "Mute"} keys={["m"]}>
+      <Tip label={muted ? msg.unmute() : msg.mute()} keys={["m"]}>
         <Button
           size="icon-sm"
           variant="ghost"
           className={className}
           onClick={onMute}
-          aria-label={muted ? "Unmute" : "Mute"}
+          aria-label={muted ? msg.unmute() : msg.mute()}
         >
           {level === 0 ? (
             <VolumeX className="size-5" />
@@ -216,8 +216,8 @@ export const Volume = ({
         max={1}
         step={0.02}
         value={level}
-        aria-label="Volume"
-        aria-valuetext={`${Math.round(level * 100)}%`}
+        aria-label={msg.volume()}
+        aria-valuetext={percent(level)}
         onChange={(e) => onVolume(Number(e.target.value))}
         onKeyDown={(e) => e.stopPropagation()}
         style={{ "--p": `${level * 100}%` }}
@@ -264,8 +264,8 @@ export const Scrubber = ({
         max={duration || 0}
         step={1}
         value={Math.min(time, duration || time)}
-        aria-label="Position"
-        aria-valuetext={`${clock(time)} of ${clock(duration)}`}
+        aria-label={msg.position()}
+        aria-valuetext={msg.time_of_duration({ time: clock(time), duration: clock(duration) })}
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
