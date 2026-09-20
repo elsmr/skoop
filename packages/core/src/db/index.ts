@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gt, inArray, lte, max, sql } from "drizzle-orm";
 import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
 import init from "../../drizzle/0000_init.sql" with { type: "text" };
 import deviceCodes from "../../drizzle/0001_device_codes.sql" with { type: "text" };
+import devices from "../../drizzle/0002_devices.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import {
   type Enrichment,
@@ -31,7 +32,7 @@ const SCOPE = "db";
 // the compiled binary carries them. PRAGMA user_version counts how many ran.
 // Databases exist in the wild, so a schema change is a new step, never an
 // edit to one that has run.
-export const migrations = [init, deviceCodes];
+export const migrations = [init, deviceCodes, devices];
 
 export const openDb = (path: string): R<Db> =>
   attempt(SCOPE, () => {

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 import { emit, getJob, insertJob, listEvents, listJobs, migrations, openDb, transition, upsertItem } from "./index";
@@ -53,16 +54,29 @@ test("migrations are idempotent on reopen", () => {
 });
 
 test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
-  // The same statements, whatever step each landed in.
-  const statements = (s: string) =>
-    s
-      .replaceAll("--> statement-breakpoint", "")
-      .split(";")
-      .map((x) => x.replaceAll(/\s+/g, " ").trim())
-      .filter(Boolean)
-      .toSorted();
+  // Migrations may reach the schema by any route (CREATE, ALTER); what
+  // matters is that the database they leave behind is the one schema.ts says.
+  const shape = (db: Database) =>
+    db
+      .query<{ name: string; type: string; sql: string | null }, []>(
+        "SELECT name, type, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name",
+      )
+      .all()
+      .map((r) => ({
+        name: r.name,
+        type: r.type,
+        // ALTER appends, CREATE places: column order is not part of the shape.
+        columns: db
+          .query<{ cid: number; name: string }, []>(`PRAGMA table_info(\`${r.name}\`)`)
+          .all()
+          .map(({ cid: _cid, ...c }) => c)
+          .toSorted((a, b) => a.name.localeCompare(b.name)),
+      }));
   const fromSchema = await Bun.$`bunx drizzle-kit export --sql`.cwd(new URL("../..", import.meta.url).pathname).text();
-  expect(statements(fromSchema)).toEqual(statements(migrations.join("\n")));
+  const expected = new Database(":memory:", { strict: true });
+  for (const stmt of fromSchema.replaceAll("--> statement-breakpoint", "").split(";"))
+    if (stmt.trim()) expected.run(stmt);
+  expect(shape(unwrap(openDb(":memory:")).$client)).toEqual(shape(expected));
 });
 
 test("every generated migration is imported", async () => {

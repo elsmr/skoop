@@ -1,6 +1,7 @@
-import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { type Role, secret } from "../auth";
 import { attempt, err, fail, ok, type R } from "../result";
+import type { Device } from "../types";
 import type { Db } from "./index";
 import {
   type OAuthCode,
@@ -117,9 +118,20 @@ export const revokeCode = (db: Db, code: string): R<void> =>
 // ---- device codes (RFC 8628) -----------------------------------------------
 
 // Expired rows go with each new one; nothing else needs a timer.
+export const countPendingDeviceCodes = (db: Db): R<number> =>
+  attempt(
+    SCOPE,
+    () =>
+      db
+        .select({ n: count() })
+        .from(oauthDeviceCodes)
+        .where(and(eq(oauthDeviceCodes.state, "pending"), gt(oauthDeviceCodes.expiresAt, now())))
+        .get()?.n ?? 0,
+  );
+
 export const insertDeviceCode = (
   db: Db,
-  c: Pick<OAuthDeviceCode, "deviceCode" | "userCode" | "clientId" | "scope" | "expiresAt">,
+  c: Pick<OAuthDeviceCode, "deviceCode" | "userCode" | "clientId" | "scope" | "expiresAt" | "device">,
 ): R<void> =>
   attempt(SCOPE, () => {
     db.delete(oauthDeviceCodes).where(lt(oauthDeviceCodes.expiresAt, now())).run();
@@ -145,14 +157,30 @@ export const getDeviceCodeByUserCode = (db: Db, userCode: string): R<OAuthDevice
   );
 
 // False when there was no pending, valid row to decide. The poll clock is
-// reset so the device's next poll is answered, not told to slow down.
-export const decideDeviceCode = (db: Db, userCode: string, userId: number, approve: boolean): R<boolean> =>
-  attempt(
-    SCOPE,
-    () =>
+// reset so the device's next poll is answered, not told to slow down. The
+// approver may rename the device; a name for a device that sent none is dropped.
+export const decideDeviceCode = (
+  db: Db,
+  userCode: string,
+  userId: number,
+  approve: boolean,
+  name?: string,
+): R<boolean> =>
+  attempt(SCOPE, () => {
+    const device = db
+      .select({ device: oauthDeviceCodes.device })
+      .from(oauthDeviceCodes)
+      .where(eq(oauthDeviceCodes.userCode, userCode))
+      .get()?.device;
+    return (
       db
         .update(oauthDeviceCodes)
-        .set({ state: approve ? "approved" : "denied", userId, lastPollAt: null })
+        .set({
+          state: approve ? "approved" : "denied",
+          userId,
+          lastPollAt: null,
+          ...(device && name ? { device: { ...device, name } } : {}),
+        })
         .where(
           and(
             eq(oauthDeviceCodes.userCode, userCode),
@@ -161,8 +189,9 @@ export const decideDeviceCode = (db: Db, userCode: string, userId: number, appro
           ),
         )
         .returning()
-        .all().length > 0,
-  );
+        .all().length > 0
+    );
+  });
 
 // The device asking for its token. `lastPollAt` in the row is the previous
 // poll, for the caller's slow_down; this one is stamped on the way out.
@@ -189,10 +218,62 @@ export const deleteDeviceCode = (db: Db, deviceCode: string): R<void> =>
 
 // ---- access / refresh tokens -----------------------------------------------
 
-export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt">): R<void> =>
+// A token refreshed within a family inherits the family's device; the grant
+// that opened the family stamps it afterwards (setTokenDevice).
+export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt" | "device">): R<void> =>
   attempt(SCOPE, () => {
-    db.insert(oauthTokens).values(t).run();
+    const device = t.codeId
+      ? db.select({ device: oauthTokens.device }).from(oauthTokens).where(eq(oauthTokens.codeId, t.codeId)).get()
+          ?.device
+      : undefined;
+    db.insert(oauthTokens)
+      .values({ ...t, device: device ?? null })
+      .run();
   });
+
+export const setTokenDevice = (db: Db, id: string, device: Device | null): R<void> =>
+  attempt(SCOPE, () => {
+    db.update(oauthTokens).set({ device }).where(eq(oauthTokens.id, id)).run();
+  });
+
+// One row per live family of a client for this user: the token in force,
+// whose `createdAt` is the last refresh, and the device behind it.
+export type DeviceSession = { family: string; device: Device | null; lastActive: Temporal.Instant };
+export const listDeviceSessions = (db: Db, userId: number, clientId: string): R<DeviceSession[]> =>
+  attempt(SCOPE, () => {
+    const rows = db
+      .select()
+      .from(oauthTokens)
+      .where(
+        and(
+          eq(oauthTokens.userId, userId),
+          eq(oauthTokens.clientId, clientId),
+          isNull(oauthTokens.revokedAt),
+          gt(oauthTokens.refreshExpiresAt, now()),
+        ),
+      )
+      .orderBy(desc(oauthTokens.createdAt))
+      .all();
+    const seen = new Set<string>();
+    return rows.flatMap((r) => {
+      if (!r.codeId || seen.has(r.codeId)) return [];
+      seen.add(r.codeId);
+      return [{ family: r.codeId, device: r.device, lastActive: r.createdAt }];
+    });
+  });
+
+// Revokes a family, but only the caller's own. False when it was not theirs or already gone.
+export const revokeOwnFamily = (db: Db, userId: number, codeId: string): R<boolean> =>
+  attempt(
+    SCOPE,
+    () =>
+      db
+        .update(oauthTokens)
+        .set({ revokedAt: now() })
+        .where(and(eq(oauthTokens.codeId, codeId), eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
+        .returning()
+        .all().length > 0,
+  );
 
 export const setRefresh = (db: Db, id: string, refreshId: string, refreshExpiresAt: Temporal.Instant): R<void> =>
   attempt(SCOPE, () => {

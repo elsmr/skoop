@@ -19,27 +19,65 @@ const PORT = 5353;
 const TYPE = { A: 1, PTR: 12, TXT: 16, SRV: 33 };
 
 const label = (s: string) => Uint8Array.from([s.length, ...new TextEncoder().encode(s)]);
+const fqdn = (n: string) => Uint8Array.from([...n.split(".").flatMap((l) => [...label(l)]), 0]);
+const u16 = (n: number) => [n >> 8, n & 0xff];
+const u32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
 export const query = (): Uint8Array =>
-  Uint8Array.from([
-    0,
-    0,
-    0,
-    0,
-    0,
-    1,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    ...SERVICE.split(".").flatMap((l) => [...label(l)]),
-    0,
-    0,
-    TYPE.PTR,
-    0,
-    1,
-  ]);
+  Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...fqdn(SERVICE), ...u16(TYPE.PTR), 0, 1]);
+
+// What this daemon says about itself when asked (RFC 6763). Uncompressed;
+// a resolver has to accept that and the whole answer still fits one packet.
+export type Advert = {
+  // e.g. "_skoop._tcp.local"
+  service: string;
+  // The instance label, e.g. the machine's hostname.
+  instance: string;
+  port: number;
+  txt: Record<string, string>;
+  // IPv4 addresses to answer with, read at reply time so an interface that came up later is in.
+  addresses: () => string[];
+};
+
+// Cache-flush bit on the class: what we say replaces what a resolver had (RFC 6762 §10.2).
+const FLUSH = 0x8001;
+const record = (n: string, type: number, ttl: number, data: number[]) => [
+  ...fqdn(n),
+  ...u16(type),
+  ...u16(FLUSH),
+  ...u32(ttl),
+  ...u16(data.length),
+  ...data,
+];
+export const answer = (a: Advert, ttl = 120): Uint8Array => {
+  const instance = `${a.instance}.${a.service}`;
+  const host = `${a.instance}.local`;
+  const txt = Object.entries(a.txt).flatMap(([k, v]) => [...label(`${k}=${v}`)]);
+  const as = a.addresses().map((ip) => record(host, TYPE.A, ttl, ip.split(".").map(Number)));
+  const records = [
+    record(a.service, TYPE.PTR, ttl, [...fqdn(instance)]),
+    record(instance, TYPE.SRV, ttl, [...u16(0), ...u16(0), ...u16(a.port), ...fqdn(host)]),
+    record(instance, TYPE.TXT, ttl, txt.length ? txt : [0]),
+    ...as,
+  ];
+  return Uint8Array.from([0, 0, 0x84, 0, 0, 0, ...u16(records.length), 0, 0, 0, 0, ...records.flat()]);
+};
+
+// Whether a packet is a query that asks for this advert: the service's
+// browse name, or the instance or host by name (a resolver's follow-up).
+export const asksFor = (b: Uint8Array, a: Advert): boolean => {
+  if (b.length < 12) return false;
+  const dv = view(b);
+  if ((dv.getUint16(2) & 0x8000) !== 0) return false;
+  const mine = new Set([a.service, `${a.instance}.${a.service}`, `${a.instance}.local`].map((s) => s.toLowerCase()));
+  const questions = Array.from({ length: dv.getUint16(4) }).reduce<{ at: number; hit: boolean }>(
+    ({ at, hit }) => {
+      const n = readName(b, at);
+      return n ? { at: n[1] + 4, hit: hit || mine.has(n[0].toLowerCase()) } : { at: b.length, hit };
+    },
+    { at: 12, hit: false },
+  );
+  return questions.hit;
+};
 
 type Record_ = { name: string; type: number; ttl: number; data: Uint8Array; at: number };
 
@@ -135,11 +173,26 @@ export type Discovery = { ask: () => void; close: () => void };
 
 // Joins the mDNS group and reports every device seen, with its TTL, on each
 // response; the caller decides when one is stale. `ask` sends a query;
-// devices also announce themselves unasked, which this hears too.
-export const discover = (onFound: (d: Found) => void, onError: (e: Error) => void): Discovery => {
+// devices also announce themselves unasked, which this hears too. With an
+// `advert` the same socket answers for this daemon: announced on join,
+// on every query for it, and withdrawn (TTL 0) on close.
+export const discover = (onFound: (d: Found) => void, onError: (e: Error) => void, advert?: Advert): Discovery => {
   const socket: Socket = createSocket({ type: "udp4", reuseAddr: true });
-  const ask = () => socket.send(query(), PORT, GROUP, (e) => e && onError(e));
-  socket.on("message", (msg: Buffer) => parseResponse(msg).forEach(onFound));
+  // A send on a socket that never bound, or closed already, throws rather than calling back.
+  const live = { joined: false, closed: false };
+  const send = (b: Uint8Array) => {
+    if (!live.joined || live.closed) return;
+    try {
+      socket.send(b, PORT, GROUP, (e) => e && onError(e));
+    } catch (e) {
+      onError(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+  const ask = () => send(query());
+  socket.on("message", (msg: Buffer) => {
+    parseResponse(msg).forEach(onFound);
+    if (advert && asksFor(msg, advert)) send(answer(advert));
+  });
   socket.on("error", onError);
   socket.bind(PORT, () => {
     const joined = (() => {
@@ -151,7 +204,21 @@ export const discover = (onFound: (d: Found) => void, onError: (e: Error) => voi
         return false;
       }
     })();
-    if (joined) ask();
+    if (!joined || live.closed) return;
+    live.joined = true;
+    ask();
+    // RFC 6762 §8.3: announce at least twice, a second apart.
+    if (advert) {
+      send(answer(advert));
+      setTimeout(() => send(answer(advert)), 1000).unref();
+    }
   });
-  return { ask, close: () => socket.close() };
+  return {
+    ask,
+    close: () => {
+      if (advert) send(answer(advert, 0));
+      live.closed = true;
+      socket.close();
+    },
+  };
 };

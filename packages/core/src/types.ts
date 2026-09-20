@@ -239,6 +239,18 @@ export const UserPrefs = v.object({
 });
 export type UserPrefs = v.InferOutput<typeof UserPrefs>;
 
+// What a TV says about itself when it asks to sign in (extra fields on RFC
+// 8628's request). `id` is minted once per install so a re-pair replaces the
+// old entry; `name` is what the person calls it, `model` what the maker does.
+// All of it is the device's word, shown as text and never trusted for more.
+export const DEVICE_NAME_MAX = 64;
+export const Device = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(DEVICE_NAME_MAX)),
+  model: v.optional(v.pipe(v.string(), v.maxLength(DEVICE_NAME_MAX))),
+});
+export type Device = v.InferOutput<typeof Device>;
+
 // One flavour of subtitle for a file: a language, plain or for the hard of
 // hearing (SDH). The two are different files and different wants.
 export type SubVariant = { lang: string; sdh: boolean };

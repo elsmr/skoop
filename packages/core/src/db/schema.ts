@@ -12,6 +12,7 @@ import {
   Release,
   RUN_KINDS,
   UserPrefs,
+  Device,
 } from "../types";
 
 // Every entity the tool persists, once. `drizzle-kit generate` derives the
@@ -232,6 +233,7 @@ export const oauthDeviceCodes = sqliteTable("oauth_device_codes", {
   state: text({ enum: DEVICE_CODE_STATES }).notNull().default("pending"),
   expiresAt: instant("expires_at").notNull(),
   lastPollAt: instant("last_poll_at"),
+  device: json(Device)(),
   createdAt: instant("created_at").notNull().default(now),
 });
 
@@ -249,6 +251,8 @@ export const oauthTokens = sqliteTable(
     accessExpiresAt: instant("access_expires_at").notNull(),
     refreshExpiresAt: instant("refresh_expires_at"),
     revokedAt: instant("revoked_at"),
+    // Set on every token of a TV's family, so the family can be listed and named.
+    device: json(Device)(),
     createdAt: instant("created_at").notNull().default(now),
   },
   (t) => [index("oauth_tokens_family").on(t.codeId)],

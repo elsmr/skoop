@@ -25,6 +25,8 @@ export {
   publicUrl,
   ownOrigin,
   isOwnOrigin,
+  lanAddresses,
+  listenPort,
   type Config,
 } from "./config";
 export * from "./db/settings";
@@ -142,6 +144,8 @@ export {
   type RunKind,
   type RatingSource,
   UserPrefs,
+  Device,
+  DEVICE_NAME_MAX,
   type Check,
   type Episode,
   type Group,

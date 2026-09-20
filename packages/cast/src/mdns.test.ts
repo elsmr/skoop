@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseResponse, query } from "./mdns";
+import { answer, asksFor, parseResponse, query } from "./mdns";
 
 // A Google TV Streamer answering the PTR query: PTR, TXT, SRV and A records, with name compression.
 const STREAMER =
@@ -34,4 +34,51 @@ test("ignores queries and junk", () => {
   expect(parseResponse(query())).toEqual([]);
   expect(parseResponse(Uint8Array.from([1, 2, 3]))).toEqual([]);
   expect(parseResponse(Uint8Array.from(Buffer.from(STREAMER, "base64")).subarray(0, 100))).toEqual([]);
+});
+
+const ADVERT = {
+  service: "_skoop._tcp.local",
+  instance: "nas",
+  port: 7788,
+  txt: { url: "https://skoop.example" },
+  addresses: () => ["192.168.1.10"],
+};
+
+test("answers its own browse and resolve questions, nobody else's", () => {
+  const q = (n: string, type: number) =>
+    Uint8Array.from([
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      ...n.split(".").flatMap((l) => [l.length, ...Buffer.from(l)]),
+      0,
+      0,
+      type,
+      0,
+      1,
+    ]);
+  expect(asksFor(q("_skoop._tcp.local", 12), ADVERT)).toBe(true);
+  expect(asksFor(q("nas._skoop._tcp.local", 33), ADVERT)).toBe(true);
+  expect(asksFor(q("NAS.local", 1), ADVERT)).toBe(true);
+  expect(asksFor(query(), ADVERT)).toBe(false);
+  expect(asksFor(answer(ADVERT), ADVERT)).toBe(false);
+});
+
+test("the answer decodes as a PTR, SRV, TXT and A for the instance", () => {
+  const b = answer(ADVERT);
+  const dv = new DataView(b.buffer);
+  expect(dv.getUint16(2)).toBe(0x8400);
+  expect(dv.getUint16(6)).toBe(4);
+  expect(Buffer.from(b).toString("latin1")).toContain("url=https://skoop.example");
+  expect(b.subarray(b.length - 4)).toEqual(Uint8Array.from([192, 168, 1, 10]));
+  expect(new DataView(answer(ADVERT, 0).buffer).getUint32(12 + "_skoop._tcp.local".length + 2 + 4)).toBe(0);
 });

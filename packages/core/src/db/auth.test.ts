@@ -18,6 +18,10 @@ import {
   decideDeviceCode,
   pollDeviceCode,
   deleteDeviceCode,
+  setTokenDevice,
+  listDeviceSessions,
+  revokeOwnFamily,
+  countPendingDeviceCodes,
 } from "@skoop/core";
 
 test("auth tables and queries round-trip", () => {
@@ -74,19 +78,22 @@ test("device codes: approve, poll, expire", () => {
     clientId: "skoop-tv",
     scope: "watch",
     expiresAt: soon,
+    device: { id: "box-1", name: "Living room", model: "Google TV Streamer" },
   })._unsafeUnwrap();
+  expect(countPendingDeviceCodes(db)._unsafeUnwrap()).toBe(1);
   expect(getDeviceCodeByUserCode(db, "ABCD2345")._unsafeUnwrap()?.clientId).toBe("skoop-tv");
   const first = pollDeviceCode(db, "dev1")._unsafeUnwrap();
   expect(first?.state).toBe("pending");
   expect(first?.lastPollAt).toBeNull();
   expect(first?.user).toBeNull();
   expect(pollDeviceCode(db, "dev1")._unsafeUnwrap()?.lastPollAt).not.toBeNull();
-  expect(decideDeviceCode(db, "ABCD2345", u.id, true)._unsafeUnwrap()).toBe(true);
+  expect(decideDeviceCode(db, "ABCD2345", u.id, true, "Bedroom")._unsafeUnwrap()).toBe(true);
   expect(decideDeviceCode(db, "ABCD2345", u.id, true)._unsafeUnwrap()).toBe(false);
   expect(getDeviceCodeByUserCode(db, "ABCD2345")._unsafeUnwrap()).toBeUndefined();
   const approved = pollDeviceCode(db, "dev1")._unsafeUnwrap();
   expect(approved?.state).toBe("approved");
   expect(approved?.user?.name).toBe("elias");
+  expect(approved?.device).toEqual({ id: "box-1", name: "Bedroom", model: "Google TV Streamer" });
   deleteDeviceCode(db, "dev1")._unsafeUnwrap();
   expect(pollDeviceCode(db, "dev1")._unsafeUnwrap()).toBeUndefined();
 
@@ -97,6 +104,7 @@ test("device codes: approve, poll, expire", () => {
     clientId: "skoop-tv",
     scope: "",
     expiresAt: past,
+    device: null,
   })._unsafeUnwrap();
   expect(getDeviceCodeByUserCode(db, "OLD00000")._unsafeUnwrap()).toBeUndefined();
   expect(decideDeviceCode(db, "OLD00000", u.id, false)._unsafeUnwrap()).toBe(false);
@@ -106,6 +114,36 @@ test("device codes: approve, poll, expire", () => {
     clientId: "skoop-tv",
     scope: "",
     expiresAt: soon,
+    device: null,
   })._unsafeUnwrap();
   expect(pollDeviceCode(db, "old")._unsafeUnwrap()).toBeUndefined();
+});
+
+test("a TV's device follows its token family and only its owner can revoke it", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
+  const other = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
+  const t = Temporal.Now.instant().add({ hours: 720 });
+  const base = {
+    refreshId: null,
+    clientId: "skoop-tv",
+    userId: u.id,
+    scope: "watch",
+    codeId: "fam",
+    accessExpiresAt: t,
+    refreshExpiresAt: null,
+  };
+  insertToken(db, { ...base, id: "t1" })._unsafeUnwrap();
+  setRefresh(db, "t1", "r1", t)._unsafeUnwrap();
+  setTokenDevice(db, "t1", { id: "box", name: "Living room" })._unsafeUnwrap();
+  insertToken(db, { ...base, id: "t2" })._unsafeUnwrap();
+  setRefresh(db, "t2", "r2", t)._unsafeUnwrap();
+  expect(getTokenByRefresh(db, "r2")._unsafeUnwrap()?.device).toEqual({ id: "box", name: "Living room" });
+  expect(listDeviceSessions(db, u.id, "skoop-tv")._unsafeUnwrap()).toMatchObject([
+    { family: "fam", device: { name: "Living room" } },
+  ]);
+  expect(listDeviceSessions(db, other.id, "skoop-tv")._unsafeUnwrap()).toEqual([]);
+  expect(revokeOwnFamily(db, other.id, "fam")._unsafeUnwrap()).toBe(false);
+  expect(revokeOwnFamily(db, u.id, "fam")._unsafeUnwrap()).toBe(true);
+  expect(listDeviceSessions(db, u.id, "skoop-tv")._unsafeUnwrap()).toEqual([]);
 });

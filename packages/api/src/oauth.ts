@@ -29,6 +29,7 @@ import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmon
 import {
   CLIENTS,
   type Config,
+  countPendingDeviceCodes,
   countUsers,
   createSession,
   createUser,
@@ -36,6 +37,8 @@ import {
   decideDeviceCode,
   deleteDeviceCode,
   deleteSession,
+  Device,
+  DEVICE_NAME_MAX,
   DEVICE_GRANT,
   digest,
   type Failure,
@@ -70,6 +73,7 @@ import {
   isOwnOrigin,
   setupCode,
   setRefresh,
+  setTokenDevice,
   type User,
   verifyPassword,
 } from "@skoop/core";
@@ -386,6 +390,7 @@ class DeviceCodeGrant extends CustomGrant {
       client,
     );
     this.take(deleteDeviceCode(this.db, deviceCode));
+    this.take(setTokenDevice(this.db, issued.accessToken, row.device));
     return this.makeBearerTokenResponse(
       client,
       issued,
@@ -423,7 +428,23 @@ const sameOrigin = (req: Request, origin: string) => {
 
 const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
 const Code = v.object({ token: v.string() });
-const Decision = v.object({ code: v.string(), approve: v.boolean() });
+const Decision = v.object({
+  code: v.string(),
+  approve: v.boolean(),
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(DEVICE_NAME_MAX))),
+});
+// The TV's own account of itself, all optional and RFC 8628-extra; `id` and
+// `name` both present make a Device, anything less is no device.
+const deviceOf = (body: Record<string, unknown>): Device | null => {
+  const parsed = v.safeParse(Device, {
+    id: body.device_id,
+    name: body.device_name,
+    ...(typeof body.device_model === "string" && body.device_model ? { model: body.device_model } : {}),
+  });
+  return parsed.success ? parsed.output : null;
+};
+// A LAN full of strangers could otherwise fill the table; a household never has this many TVs waiting.
+const DEVICE_PENDING_MAX = 20;
 const Claim = v.object({
   ...Code.entries,
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME)),
@@ -697,10 +718,21 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
+        if (take(countPendingDeviceCodes(db)) >= DEVICE_PENDING_MAX)
+          throw OAuthException.badRequest("too many devices are waiting to sign in; try again in a few minutes");
         const deviceCode = secret();
         const userCode = setupCode();
         const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
-        take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt }));
+        take(
+          insertDeviceCode(db, {
+            deviceCode,
+            userCode,
+            clientId: CLIENTS.tv.id,
+            scope,
+            expiresAt,
+            device: deviceOf(raw.body),
+          }),
+        );
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
           device_code: deviceCode,
@@ -721,7 +753,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         const code = normalizeSetupCode(new URL(req.url, "http://localhost").searchParams.get("code") ?? "");
         const row = take(getDeviceCodeByUserCode(db, code));
         return row
-          ? json(200, { client: "skoop tv", code: formatSetupCode(code) } satisfies DeviceView)
+          ? json(200, {
+              client: "skoop tv",
+              code: formatSetupCode(code),
+              ...(row.device ? { device: row.device } : {}),
+            } satisfies DeviceView)
           : json(404, { error: "no TV is waiting on that code" });
       },
       POST: async (req: Request) => {
@@ -732,7 +768,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         if (!user) return json(401, { error: "sign in" });
         const body = v.safeParse(Decision, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "code and approve expected" });
-        const done = take(decideDeviceCode(db, normalizeSetupCode(body.output.code), user.id, body.output.approve));
+        const done = take(
+          decideDeviceCode(db, normalizeSetupCode(body.output.code), user.id, body.output.approve, body.output.name),
+        );
         return done ? new Response(null, { status: 204 }) : json(404, { error: "no TV is waiting on that code" });
       },
     },

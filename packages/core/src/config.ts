@@ -432,15 +432,15 @@ export const hookUrl = (c: Config) => c.daemon.hook_url ?? `http://${c.daemon.li
 // home ranges are preferred in the order they are usually handed out.
 const VIRTUAL = /^(docker|br-|veth|virbr|vmnet|tailscale|wg|tun|utun|zt|lo)/;
 const rank = (ip: string) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : 2);
-const lanAddress = (): string | undefined =>
+export const lanAddresses = (): string[] =>
   Object.entries(networkInterfaces())
     .filter(([name]) => !VIRTUAL.test(name))
     .flatMap(([, addrs]) => addrs ?? [])
     .filter((a) => a.family === "IPv4" && !a.internal)
     .map((a) => a.address)
-    .toSorted((a, b) => rank(a) - rank(b))[0];
-
-const listenPort = (c: Config) => c.daemon.listen.slice(c.daemon.listen.lastIndexOf(":") + 1);
+    .toSorted((a, b) => rank(a) - rank(b));
+const lanAddress = (): string | undefined => lanAddresses()[0];
+export const listenPort = (c: Config) => Number(c.daemon.listen.slice(c.daemon.listen.lastIndexOf(":") + 1));
 
 // The daemon at one of its own addresses, e.g. for a TV on the interface
 // that reaches it. A dual-stack socket reports IPv4 as ::ffff:a.b.c.d;
@@ -459,7 +459,7 @@ export const isOwnOrigin = (c: Config, origin: string): boolean => {
   const host = u.hostname.replace(/^\[|\]$/g, "");
   return (
     u.protocol === "http:" &&
-    (u.port || "80") === listenPort(c) &&
+    Number(u.port || "80") === listenPort(c) &&
     Object.values(networkInterfaces()).some((addrs) => addrs?.some((a) => a.address === host))
   );
 };

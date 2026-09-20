@@ -2,6 +2,7 @@
 // Domain types come straight from core; these only add the joins.
 import type {
   Check,
+  Device,
   Enrichment,
   Episode,
   Event,
@@ -24,6 +25,7 @@ import type {
 
 export type {
   Check,
+  Device,
   DownloadsView,
   QualityView,
   Enrichment,
@@ -266,7 +268,12 @@ export type ApiError = {
 };
 
 // GET /oauth/device?code=: the TV waiting on a code the person typed.
-export type DeviceView = { client: string; code: string };
+// `device` is what the TV said about itself, unverified; shown so the person
+// approving can tell their own box from a stranger's.
+export type DeviceView = { client: string; code: string; device?: Device };
+// GET /api/me/devices: one per TV signed in as this user. `lastActive` is the
+// last token refresh (ISO instant); `family` is what DELETE takes.
+export type DeviceSessionView = { family: string; device: Device | null; lastActive: string };
 // GET /oauth/status: what the login page needs before it renders.
 export type OAuthStatus = { claimable: boolean; user: { name: string; role: Role } | null };
 // POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,

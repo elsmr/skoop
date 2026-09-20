@@ -15,6 +15,13 @@
       "when": 1789896166296,
       "tag": "0001_device_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1789944139711,
+      "tag": "0002_devices",
+      "breakpoints": true
     }
   ]
 }

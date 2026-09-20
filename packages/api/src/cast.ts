@@ -1,4 +1,12 @@
-import { connect, DEFAULT_MEDIA_RECEIVER, discover, type Found, type MediaStatus, type Session } from "@skoop/cast";
+import {
+  type Advert,
+  connect,
+  DEFAULT_MEDIA_RECEIVER,
+  discover,
+  type Found,
+  type MediaStatus,
+  type Session,
+} from "@skoop/cast";
 import { errAsync, fail, type Failure, fromSafe, okAsync, type RA } from "@skoop/core";
 import type * as T from "./types";
 
@@ -15,6 +23,8 @@ export type CastDeps = {
   publish: (state: T.CastState) => void;
   // Whether anyone is listening; discovery is only kept fresh while they are.
   watched: () => boolean;
+  // How this daemon answers a TV browsing the LAN for one; unset stays quiet.
+  advert?: Advert;
   // The subtitle style each TV keeps, by device id.
   style: { get: (id: string) => T.CastStyle | undefined; put: (id: string, s: T.CastStyle) => void };
   log: (f: Failure) => void;
@@ -126,7 +136,7 @@ const asError = (data: Record<string, unknown>): string | undefined =>
 // A device found on the LAN; `until` is when its mDNS record expires.
 type Known = Found & { until: number; caps?: T.CastCaps };
 
-export const caster = ({ base, token, appId, file, poster, publish, watched, style, log }: CastDeps) => {
+export const caster = ({ base, token, appId, file, poster, publish, watched, advert, style, log }: CastDeps) => {
   const devices = new Map<string, Known>();
   const live = new Map<string, Live>();
   // Codecs a TV claimed and then failed on; struck from every caps report until the daemon restarts.
@@ -160,6 +170,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
       if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log);
     },
     (e) => log(fail("cast", `discovery: ${e.message}`, e)),
+    advert,
   );
   const ask = () => {
     if (Date.now() - clock.asked < ASK_EVERY_MS) return;

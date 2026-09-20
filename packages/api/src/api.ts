@@ -1,11 +1,13 @@
 import type { BunRequest } from "bun";
 import { createHash } from "node:crypto";
+import { hostname } from "node:os";
 import { readFileSync } from "node:fs";
 import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   attemptAsync,
   ClientAdd,
+  CLIENTS,
   collectChecks,
   type Config,
   createUser,
@@ -84,7 +86,10 @@ import {
   listEnrichments,
   listEvents,
   listFollows,
+  listDeviceSessions,
   listJobs,
+  lanAddresses,
+  listenPort,
   type MediaItem,
   okAsync,
   parse,
@@ -92,11 +97,13 @@ import {
   parseScope,
   type Pipeline,
   planWants,
+  publicUrl,
   ownOrigin,
   putProgress,
   type R,
   type RA,
   ResultAsync,
+  revokeOwnFamily,
   setWatched,
   splitQuery,
   traverse,
@@ -135,6 +142,7 @@ const bad = (message: string, code?: string, params?: Record<string, string | nu
   ...(code ? { code, params } : {}),
 });
 const missing = (message: string) => fail("not-found", message);
+const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
 const status = (f: Failure) =>
   f.scope === "api" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
 const failure = (f: Failure) =>
@@ -939,6 +947,20 @@ export const api = ({
         .unwrapOr(undefined)?.poster,
     publish: (s) => sse.publish("cast", s),
     watched: () => sse.size() > 0,
+    // The TV app browses for this; `url` is only there when a proxy fronts the daemon,
+    // since the A record already says where the daemon itself listens.
+    advert: (() => {
+      const short = hostname().split(".")[0] ?? "skoop";
+      const front = config.daemon.origins ? publicUrl(config) : undefined;
+      const reachable = front !== undefined && !LOOPBACK_HOST.test(new URL(front).hostname);
+      return {
+        service: "_skoop._tcp.local",
+        instance: short,
+        port: listenPort(config),
+        txt: { name: short, ...(reachable ? { url: front } : {}) },
+        addresses: lanAddresses,
+      };
+    })(),
     style: {
       get: (id) => getSetting(db, castStyleKey(id), CastStyle).unwrapOr(undefined),
       put: (id, s) => putSetting(db, castStyleKey(id), s).mapErr(log),
@@ -1374,6 +1396,16 @@ export const api = ({
         ),
       ),
     },
+    // Who the token belongs to; a TV shows it on its settings screen.
+    "/api/me": {
+      GET: auth_.guard("account", (_req, _srv, caller) =>
+        respond(
+          me(caller)
+            .andThen((id) => lift(getUser(db, id)))
+            .andThen((u) => (u ? okAsync({ name: u.name, role: u.role }) : errAsync(missing("no such user")))),
+        ),
+      ),
+    },
     // The signed-in user's own choices; a partial body changes only the keys it names.
     "/api/me/prefs": {
       GET: auth_.guard("account", (_req, _srv, caller) =>
@@ -1392,6 +1424,32 @@ export const api = ({
                 : errAsync(fail("not-found", `no user ${id}`)),
             ),
           ),
+        ),
+      ),
+    },
+    // TVs signed in as this user. Revoking one takes effect at its next token
+    // refresh, within auth.access_minutes.
+    "/api/me/devices": {
+      GET: auth_.guard("account", (_req, _srv, caller) =>
+        respond(
+          me(caller)
+            .andThen((id) => lift(listDeviceSessions(db, id, CLIENTS.tv.id)))
+            .map((rows) =>
+              rows.map((r): T.DeviceSessionView => ({
+                family: r.family,
+                device: r.device,
+                lastActive: r.lastActive.toString(),
+              })),
+            ),
+        ),
+      ),
+    },
+    "/api/me/devices/:family": {
+      DELETE: auth_.guard("account", (req: BunRequest<"/api/me/devices/:family">, _srv, caller) =>
+        respond(
+          me(caller)
+            .andThen((id) => lift(revokeOwnFamily(db, id, decodeURIComponent(req.params.family))))
+            .andThen((done) => (done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such device")))),
         ),
       ),
     },
