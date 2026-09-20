@@ -1,33 +1,45 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 
-// The web wordmark (wordmark.css): Fredoka Bold, five letters fanned along an arc.
+// Logo.tsx: the scoop, tilted 12°, with the closed eyes cut out of it. Same
+// paths as ic_foreground.xml; the eyes are cleared in an offscreen layer
+// because a Canvas has no mask.
+private const val SCOOP = "M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z"
+private fun eye(cx: Float) =
+  "M${cx - 4.7f} 30C${cx - 4.7f} 27.404 ${cx - 2.596f} 25.3 $cx 25.3C${cx + 2.596f} 25.3 ${cx + 4.7f} 27.404 ${cx + 4.7f} 30" +
+    "C${cx + 4.7f} 31.6 ${cx + 2.3f} 31.6 ${cx + 2.3f} 30C${cx + 2.3f} 28.73 ${cx + 1.27f} 27.7 $cx 27.7" +
+    "C${cx - 1.27f} 27.7 ${cx - 2.3f} 28.73 ${cx - 2.3f} 30C${cx - 2.3f} 31.6 ${cx - 4.7f} 31.6 ${cx - 4.7f} 30Z"
+
 @Composable
-fun Wordmark(size: TextUnit = 28.sp, color: Color = Palette.foreground, modifier: Modifier = Modifier) {
-  val letters = listOf("S" to (-8f to 0f), "k" to (-4f to -0.06f), "o" to (0f to -0.08f), "o" to (4f to -0.06f), "p" to (8f to 0f))
-  Row(modifier) {
-    letters.forEach { (ch, t) ->
-      val (rot, dy) = t
-      Text(
-        ch,
-        fontFamily = Fredoka,
-        fontSize = size,
-        color = color,
-        letterSpacing = (-0.04f * size.value).sp,
-        modifier = Modifier.graphicsLayer {
-          rotationZ = rot
-          translationY = dy * size.toPx()
-        },
-      )
+fun Logo(size: Dp, modifier: Modifier = Modifier, color: Color = Color(0xFFBA0329)) {
+  val scoop = remember { PathParser().parsePathString(SCOOP).toPath() }
+  val eyes = remember { PathParser().parsePathString(eye(24f) + eye(36f)).toPath().apply { fillType = PathFillType.NonZero } }
+  Canvas(modifier.size(size).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+    scale(this.size.width / 64f, Offset.Zero) {
+      rotate(-12f, Offset(32f, 32f)) {
+        drawPath(scoop, color)
+        drawPath(scoop, color, style = Stroke(width = 10f, join = StrokeJoin.Round))
+        drawPath(eyes, Color.Black, blendMode = BlendMode.Clear)
+      }
     }
   }
 }
