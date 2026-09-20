@@ -87,7 +87,7 @@ import type { JobRow } from "@skoop/api";
 const PlayerPage = lazy(() => import("@/player/Player").then((mod) => ({ default: mod.PlayerPage })));
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: "all", label: "All" },
+  { id: "all", label: "Home" },
   { id: "movie", label: "Movies" },
   { id: "show", label: "Shows" },
 ];
@@ -358,28 +358,27 @@ export const App = () => {
             </nav>
 
             <div className="ml-auto flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-8 gap-2 text-sm"
-                onClick={() => setSearching(true)}
-                aria-keyshortcuts="Meta+K"
-                aria-label="Search"
-              >
-                <SearchIcon aria-hidden className="size-3.5 sm:hidden" />
-                <span className="hidden sm:inline">Search</span>
-                <Kbd className="hidden sm:inline-flex">{hint("search")}</Kbd>
-              </Button>
+              <Tip label="Search your library" keys={["Meta+k"]} side="bottom">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-8"
+                  onClick={() => setSearching(true)}
+                  aria-keyshortcuts="Meta+K"
+                  aria-label="Search"
+                >
+                  <SearchIcon aria-hidden className="size-4" />
+                </Button>
+              </Tip>
               <Tip label="Add a movie or show" keys={["a"]} side="bottom">
                 <Button
-                  size="sm"
-                  className="h-8 gap-1.5 text-sm"
+                  size="icon"
+                  className="size-8"
                   onClick={() => openAdd()}
                   aria-keyshortcuts="A"
                   aria-label="Add a movie or show"
                 >
-                  <Plus aria-hidden className="size-3.5" />
-                  <span className="hidden sm:inline">Add</span>
+                  <Plus aria-hidden className="size-4" />
                 </Button>
               </Tip>
               <Tip label="Activity" keys={["d"]} side="bottom">
