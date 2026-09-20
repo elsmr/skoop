@@ -84,6 +84,8 @@ export type Seed = {
   year?: number;
   kind: MediaItem["kind"];
   poster?: string;
+  // Where Back goes when the page was reached from somewhere other than the library.
+  back?: string;
 };
 export const seedOf = (t: Seed): Seed => ({
   title: t.title,
@@ -101,6 +103,7 @@ export const asSeed = (s: unknown): Seed | undefined => {
         kind: o.kind,
         year: typeof o.year === "number" ? o.year : undefined,
         poster: typeof o.poster === "string" ? o.poster : undefined,
+        back: typeof o.back === "string" && o.back.startsWith("/") ? o.back : undefined,
       }
     : undefined;
 };
@@ -970,6 +973,11 @@ export const TitlePage = ({
   useEffect(() => {
     if (cands) void fetchCandidates(cands.season);
   }, [chosenProfile]);
+  // A movie not yet in the library has nothing else to show, and whether
+  // anything fits is the question the page exists to answer.
+  useEffect(() => {
+    if (detail && kind === "movie" && !owned && !notOut && !active) void fetchCandidates();
+  }, [detail !== undefined, owned]);
 
   const remove = async () => {
     setConfirmDelete(false);
@@ -1021,6 +1029,8 @@ export const TitlePage = ({
   const secondary = first ? "secondary" : "default";
   const grabLabel = kind === "movie" ? (active ? msg.downloading() : msg.download()) : msg.download_missing();
   const grab = (kind === "movie" && !owned && !notOut) || (kind === "show" && missing > 0);
+  // The list has come back and nothing in it passes the profile.
+  const noFit = cands?.data !== undefined && cands.data.candidates.every((c) => c.rejected);
   // Everything that is not playing or fetching lives behind ⋯.
   const canWatched = owned && watch !== undefined;
   const canReplace = kind === "movie" && owned;
@@ -1047,7 +1057,7 @@ export const TitlePage = ({
     <>
       <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4" tabIndex={-1}>
         <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-          <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
+          <ArrowLeft aria-hidden className="size-4" /> {seed?.back ? msg.add() : msg.library()}
         </Button>
 
         <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
@@ -1092,31 +1102,36 @@ export const TitlePage = ({
                 )}
 
                 {grab && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                  <Split
+                    label={msg.quality_profile()}
+                    variant={secondary}
+                    main={
                       <Button
                         size="sm"
                         variant={secondary}
-                        disabled={busy !== undefined || (kind === "movie" && active)}
+                        className="rounded-r-none"
+                        disabled={busy !== undefined || (kind === "movie" && (active || noFit))}
+                        onClick={() => void add({})}
                       >
                         {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                        {grabLabel}
+                        {kind === "movie" ? grabLabel : msg.download_n_episodes({ count: missing })}
+                        {profileLabel && <span className="text-xs font-normal opacity-70">{profileLabel}</span>}
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="min-w-56">
-                      {profileMenu}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => void add({})}>
-                        <Download className="size-4" />
-                        {kind === "movie" ? msg.download() : msg.download_n_episodes({ count: missing })}
-                      </DropdownMenuItem>
-                      {kind === "movie" && (
-                        <DropdownMenuItem onClick={() => void showCandidates()}>
-                          {msg.choose_release_yourself()}
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    }
+                    menu={
+                      <>
+                        {profileMenu}
+                        {kind === "movie" && !cands && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => void showCandidates()}>
+                              {msg.choose_release_yourself()}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </>
+                    }
+                  />
                 )}
 
                 {kind === "movie" && !follow && !owned && notOut && (

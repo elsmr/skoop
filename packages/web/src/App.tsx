@@ -265,7 +265,9 @@ export const App = () => {
   }, [playRoute !== null, titleRoute !== null]);
   const titleId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
   const known = titles.find((t) => t.imdbId === titleId);
-  const seed = known ? seedOf(known) : asSeed(window.history.state);
+  // `back` is where the title was opened from when that is not the library (Add, with its query).
+  const fromState = asSeed(window.history.state);
+  const seed = known ? { ...seedOf(known), back: fromState?.back } : fromState;
 
   // Shared by the key handler and the ⌘K palette.
   const actions = useMemo(
@@ -589,18 +591,13 @@ export const App = () => {
               onWatch={refreshWatch}
               cast={live.cast}
               onPlay={(file, o) => navigate(playPath(titleId, file.key, o), { state: file })}
-              onClose={() => navigate(libUrl)}
+              onClose={() => navigate(seed?.back ?? libUrl)}
             />
           </Page>
         )}
         {adding && (
           <Page key="add">
-            <AddPage
-              q={addParams.get("q") ?? ""}
-              kind={addKind}
-              ratings={me?.ratings}
-              onClose={() => navigate(libUrl)}
-            />
+            <AddPage q={addParams.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
           </Page>
         )}
         {activating && (

@@ -1,41 +1,19 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  Download,
-  Film,
-  Loader2,
-  Rss,
-  Search as SearchIcon,
-  Tv,
-} from "lucide-react";
+import { ArrowLeft, Download, Loader2, Search as SearchIcon } from "lucide-react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useLocation } from "wouter";
-import { api, type Candidates, type ItemDetail, type SearchHit } from "@/api";
-import type { RatingSource } from "@skoop/api";
-import { Ratings } from "@/components/Marks";
+import { Link, useLocation } from "wouter";
+import { api, type SearchHit } from "@/api";
 import { Poster } from "@/components/Poster";
-import { CandidateList } from "@/components/Seasons";
-import { AutoDialog, reportAdd, scopeWords, seedOf } from "@/components/TitlePage";
+import { reportAdd, seedOf } from "@/components/TitlePage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { runtime, type Tab, today } from "@/model";
+import { runtime, type Tab, years } from "@/model";
 import { addPath, titlePath } from "@/routes";
 
-// `ratings`: sources to show; unset = all.
-type Props = { q: string; kind: Tab; ratings?: RatingSource[]; onClose: () => void };
+type Props = { q: string; kind: Tab; onClose: () => void };
 
 const KINDS: { id: Tab; label: string }[] = [
   { id: "all", label: "All" },
@@ -43,200 +21,94 @@ const KINDS: { id: Tab; label: string }[] = [
   { id: "show", label: "Shows" },
 ];
 
-const Kind = ({ kind }: { kind: SearchHit["kind"] }) =>
-  kind === "show" ? (
-    <Tv aria-label="Show" className="size-3.5 shrink-0 text-muted-foreground" />
-  ) : (
-    <Film aria-label="Movie" className="size-3.5 shrink-0 text-muted-foreground" />
-  );
+const meta = (h: SearchHit) =>
+  [
+    h.kind === "show" ? "Show" : "Movie",
+    h.kind === "show" && h.status ? h.status : undefined,
+    runtime(h.runtimeMin),
+    h.genres?.slice(0, 2).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
-const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
-
-// The picked title: quality profile (the configured default preselected),
-// what the indexers have for it under that profile, and the ways to get it.
-// Shows get the whole-title actions here; per-season picking is on their page.
-const Pick = ({ hit, ratings, onAdded }: { hit: SearchHit; ratings?: RatingSource[]; onAdded: () => void }) => {
+// One result. The row opens the title page, which owns every way of getting
+// the title; a movie also gets the one-click default grab right here, since
+// that is what most adds are. Shows don't: which seasons is the question.
+const Hit = ({
+  h,
+  back,
+  onKeyDown,
+  onAdded,
+}: {
+  h: SearchHit;
+  back: string;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  onAdded: () => void;
+}) => {
   const [, navigate] = useLocation();
-  const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
-  const [profile, setProfile] = useState<string | undefined>(undefined);
-  const [cands, setCands] = useState<Candidates | undefined>(undefined);
-  const [busy, setBusy] = useState<string | undefined>(undefined);
-  const [choosing, setChoosing] = useState(false);
-  const chosen = profile ?? detail?.profiles.default;
-  const label = detail?.profiles.options.find((o) => o.id === chosen)?.label ?? chosen;
-  const owned = hit.inLibrary || (detail?.owned ?? false);
-  const item = detail?.item ?? hit;
-  const missing =
-    detail?.seasons
-      .flatMap((s) => s.episodes)
-      .filter((e) => !e.owned && !e.active && e.aired !== undefined && e.aired <= today()).length ?? 0;
-  const best = cands?.candidates.find((c) => !c.rejected);
-
-  useEffect(() => {
-    setDetail(undefined);
-    setProfile(undefined);
-    setCands(undefined);
-    void api.item(hit.imdbId).then((r) => (r.ok ? setDetail(r.data) : toast.error(r.error.message)));
-  }, [hit.imdbId]);
-
-  // Movies: the list is the point of the pane, so it loads as soon as the
-  // profile is known and again whenever it changes.
-  useEffect(() => {
-    if (hit.kind !== "movie" || owned || chosen === undefined) return;
-    setCands(undefined);
-    let stale = false;
-    void api.candidates(hit.imdbId, { profile: chosen }).then((r) => {
-      if (stale) return;
-      if (r.ok) setCands(r.data);
-      else toast.error(r.error.message);
-    });
-    return () => {
-      stale = true;
-    };
-  }, [hit.imdbId, hit.kind, owned, chosen]);
-
-  const add = async (r: { release?: string } = {}, key = "add") => {
-    setBusy(key);
-    const res = await api.add({ imdbId: hit.imdbId, profile: chosen, ...r });
-    setBusy(undefined);
-    if (!res.ok) return toast.error(res.error.message);
-    reportAdd(res.data, navigate);
-    if (res.data.jobs.length) onAdded();
-  };
-  const follow = async (scope: string) => {
-    setChoosing(false);
-    const r = await api.follow({ imdbId: hit.imdbId, scope, profile: chosen });
+  const [busy, setBusy] = useState(false);
+  const grab = async () => {
+    setBusy(true);
+    const r = await api.add({ imdbId: h.imdbId });
+    setBusy(false);
     if (!r.ok) return toast.error(r.error.message);
-    toast.success("Auto-download on", { description: scopeWords(scope) });
-    onAdded();
+    reportAdd(r.data, navigate);
+    if (r.data.jobs.length) onAdded();
   };
-  const open = () => navigate(titlePath(hit.imdbId), { state: seedOf(hit) });
-
   return (
-    <m.div {...enter} transition={{ duration: 0.2 }} className="space-y-5">
-      <div className="flex gap-4">
-        <div className="w-24 shrink-0 sm:w-28">
-          <Poster imdbId={hit.imdbId} title={hit.title} src={item.poster} className="shadow-lg shadow-black/20" />
+    <li className="group relative flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50 has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-ring">
+      <Link
+        href={titlePath(h.imdbId)}
+        state={{ ...seedOf(h), back }}
+        data-hit
+        onKeyDown={onKeyDown}
+        className="flex min-w-0 flex-1 items-center gap-3 outline-none after:absolute after:inset-0 after:rounded-lg"
+      >
+        <div className="w-10 shrink-0">
+          <Poster imdbId={h.imdbId} title={h.title} src={h.poster} className="rounded" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg leading-tight font-semibold tracking-tight">
-            {item.title} {item.year && <span className="font-normal text-muted-foreground">({item.year})</span>}
-          </h2>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span>{hit.kind === "show" ? "Show" : "Movie"}</span>
-            {item.status && <span>· {item.status}</span>}
-            {item.runtimeMin && <span>· {runtime(item.runtimeMin)}</span>}
-            {item.genres?.length ? <span>· {item.genres.slice(0, 3).join(", ")}</span> : null}
+          <div className="truncate text-sm font-medium">
+            {h.title} {h.year && <span className="font-normal text-muted-foreground">({years(h)})</span>}
           </div>
-          <Ratings item={item} show={ratings} className="mt-2" />
-          {item.overview && <p className="mt-2 line-clamp-4 text-sm text-foreground/85">{item.overview}</p>}
+          <div className="truncate text-xs text-muted-foreground">{meta(h)}</div>
+          {h.overview && <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground/70">{h.overview}</div>}
         </div>
-      </div>
-
-      {owned ? (
-        <div className="flex items-center gap-3">
-          <Badge variant="secondary">In your library</Badge>
-          <Button size="sm" variant="secondary" onClick={open}>
-            Open <ArrowRight className="size-4" />
-          </Button>
-        </div>
+      </Link>
+      {h.inLibrary ? (
+        <Badge variant="secondary" className="relative shrink-0">
+          In library
+        </Badge>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" className="gap-1.5" disabled={!detail}>
-                  <span className="text-muted-foreground">Quality</span>
-                  {label ?? "…"}
-                  <ChevronDown className="size-3.5 opacity-60" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuLabel>Quality profile</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={chosen} onValueChange={setProfile}>
-                  {detail?.profiles.options.map((o) => (
-                    <DropdownMenuRadioItem key={o.id} value={o.id}>
-                      {o.label}
-                      {o.id === detail.profiles.default && (
-                        <span className="ml-auto pl-3 text-xs text-muted-foreground">default</span>
-                      )}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {hit.kind === "movie" ? (
-              <Button
-                size="sm"
-                disabled={busy !== undefined || !detail || (cands !== undefined && !best)}
-                onClick={() => void add()}
-              >
-                {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                Download
-              </Button>
-            ) : (
-              <Button size="sm" disabled={busy !== undefined || !detail || missing === 0} onClick={() => void add()}>
-                {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                {detail ? `Download ${missing} missing` : "Download"}
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!detail}
-              onClick={() => (hit.kind === "show" ? setChoosing(true) : void follow("*"))}
-            >
-              <Rss className="size-4" /> {hit.kind === "show" ? "Auto-download…" : "Auto-download"}
-            </Button>
-            {hit.kind === "show" && (
-              <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={open}>
-                Seasons <ArrowRight className="size-4" />
-              </Button>
-            )}
-          </div>
-
-          {hit.kind === "movie" &&
-            (cands ? (
-              <div>
-                {best && (
-                  <div className="mb-2 text-xs text-muted-foreground">
-                    {cands.candidates.filter((c) => !c.rejected).length} of {cands.candidates.length} fit {label}
-                  </div>
-                )}
-                <CandidateList c={cands} busy={busy} onPick={(key) => void add({ release: key }, key)} />
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {Array.from({ length: 3 }, (_, i) => (
-                  <div key={i} className="shimmer h-10 rounded-lg" />
-                ))}
-              </div>
-            ))}
-        </>
+        h.kind === "movie" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="relative h-7 shrink-0 text-xs"
+            disabled={busy}
+            onClick={() => void grab()}
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            Download
+          </Button>
+        )
       )}
-
-      <AutoDialog
-        open={choosing}
-        onOpenChange={setChoosing}
-        seasons={detail?.seasons.map((s) => s.season) ?? []}
-        onPick={(scope) => void follow(scope)}
-      />
-    </m.div>
+    </li>
   );
 };
 
-// /add?q=&kind=: metadata search with a kind filter, the picked title beside it.
-export const AddPage = ({ q, kind, ratings, onClose }: Props) => {
+// /add?q=&kind=: metadata search. Finding the title is the whole job; the
+// title page does the rest and comes back here.
+export const AddPage = ({ q, kind, onClose }: Props) => {
   const [, navigate] = useLocation();
   const [draft, setDraft] = useState(q);
   const [hits, setHits] = useState<SearchHit[] | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [picked, setPicked] = useState<SearchHit | undefined>(undefined);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const needle = draft.trim();
+  const here = addPath({ q, kind });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -278,13 +150,15 @@ export const AddPage = ({ q, kind, ratings, onClose }: Props) => {
     };
   }, [q, kind]);
 
-  // A picked hit that the new results no longer hold stays picked: the pane is where the work is.
   const shown = hits?.map((h) => (added.has(h.imdbId) ? { ...h, inLibrary: true } : h));
-  const current = picked && (shown?.find((h) => h.imdbId === picked.imdbId) ?? picked);
 
-  // Arrows walk the list; Down from the box enters it.
+  // Arrows walk the list; Down from the box enters it, Enter in the box opens the first hit.
   const move = (e: React.KeyboardEvent, from: number) => {
     const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])];
+    if (e.key === "Enter" && from === -1 && rows[0]) {
+      e.preventDefault();
+      return rows[0].click();
+    }
     const to = e.key === "ArrowDown" ? from + 1 : e.key === "ArrowUp" ? from - 1 : undefined;
     if (to === undefined) return;
     e.preventDefault();
@@ -295,124 +169,90 @@ export const AddPage = ({ q, kind, ratings, onClose }: Props) => {
   return (
     <>
       <div className="sticky top-0 z-30 border-b bg-background/55 glass">
-        <div className="mx-auto flex h-12 max-w-5xl items-center gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex h-12 max-w-2xl items-center px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
             <ArrowLeft aria-hidden className="size-4" /> Library
           </Button>
-          <span className="text-sm font-medium">Add</span>
         </div>
       </div>
 
-      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6" tabIndex={-1}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <label htmlFor="add-q" className="sr-only">
-              Find a movie or show
-            </label>
-            <Input
-              ref={input}
-              id="add-q"
-              type="search"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => move(e, -1)}
-              placeholder="Movie or show title, with a year if you like…"
-              autoComplete="off"
-              className="h-10 bg-input/20 pl-9 text-base"
+      <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-6 sm:px-6" tabIndex={-1}>
+        <h1 className="text-2xl leading-tight font-semibold tracking-tight">Add a movie or show</h1>
+
+        <div className="relative mt-4">
+          <label htmlFor="add-q" className="sr-only">
+            Find a movie or show
+          </label>
+          <Input
+            ref={input}
+            id="add-q"
+            type="search"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => move(e, -1)}
+            placeholder="Title, with a year if you like…"
+            autoComplete="off"
+            className="h-11 bg-input/20 pl-10 text-base"
+          />
+          {busy ? (
+            <Loader2 aria-hidden className="absolute left-3.5 top-3.5 size-4 animate-spin text-muted-foreground" />
+          ) : (
+            <SearchIcon
+              aria-hidden
+              className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-muted-foreground"
             />
-            {busy ? (
-              <Loader2 aria-hidden className="absolute left-3 top-3 size-4 animate-spin text-muted-foreground" />
-            ) : (
-              <SearchIcon
-                aria-hidden
-                className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
-              />
-            )}
-          </div>
-          <div role="radiogroup" aria-label="Kind" className="flex rounded-md border p-0.5">
-            {KINDS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                role="radio"
-                aria-checked={kind === k.id}
-                onClick={() => navigate(addPath({ q: needle, kind: k.id }), { replace: true })}
-                className={cn(
-                  "rounded px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground",
-                  kind === k.id && "bg-muted text-foreground",
-                )}
-              >
-                {k.label}
-              </button>
-            ))}
-          </div>
+          )}
         </div>
 
-        <div className="mt-6 grid gap-8 md:grid-cols-[20rem_minmax(0,1fr)]">
-          <div className={cn(current && "hidden md:block")}>
-            {shown === undefined ? (
-              q.length < 2 && (
-                <p className="text-sm text-muted-foreground">
-                  Type a title. Pick a result to see what your indexers have for it.
-                </p>
-              )
-            ) : shown.length === 0 ? (
-              !busy && <p className="text-sm text-muted-foreground">Nothing found for “{q}”.</p>
-            ) : (
-              <ul ref={list} className="-mx-2 space-y-0.5" aria-label="Results">
-                {shown.map((h, i) => (
-                  <li key={h.imdbId}>
-                    <button
-                      type="button"
-                      data-hit
-                      aria-current={current?.imdbId === h.imdbId || undefined}
-                      onClick={() => setPicked(h)}
-                      onKeyDown={(e) => move(e, i)}
-                      className={cn(
-                        "flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring",
-                        current?.imdbId === h.imdbId && "bg-accent/60",
-                      )}
-                    >
-                      <div className="w-8 shrink-0">
-                        <Poster imdbId={h.imdbId} title={h.title} src={h.poster} className="rounded" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm">
-                          {h.title} {h.year && <span className="text-muted-foreground">({h.year})</span>}
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">{h.overview}</div>
-                      </div>
-                      {h.inLibrary ? <Badge variant="secondary">in library</Badge> : <Kind kind={h.kind} />}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="min-w-0">
-            {current ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="-ml-2 mb-3 gap-1.5 text-muted-foreground md:hidden"
-                  onClick={() => setPicked(undefined)}
-                >
-                  <ArrowLeft className="size-4" /> Results
-                </Button>
-                <Pick
-                  key={current.imdbId}
-                  hit={current}
-                  ratings={ratings}
-                  onAdded={() => setAdded((s) => new Set([...s, current.imdbId]))}
+        <div role="radiogroup" aria-label="Kind" className="-mx-2.5 mt-3 flex items-center gap-0.5 border-b pb-3">
+          {KINDS.map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              role="radio"
+              aria-checked={kind === k.id}
+              onClick={() => navigate(addPath({ q: needle, kind: k.id }), { replace: true })}
+              className={cn(
+                "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+                kind === k.id && "text-foreground",
+              )}
+            >
+              {k.label}
+              {kind === k.id && (
+                <m.span
+                  aria-hidden
+                  layoutId="add-kind"
+                  className="absolute inset-x-2 -bottom-[13px] h-0.5 rounded-full bg-primary"
+                  transition={{ type: "spring", stiffness: 500, damping: 40 }}
                 />
-              </>
-            ) : (
-              shown &&
-              shown.length > 0 && <p className="hidden text-sm text-muted-foreground md:block">Pick a result.</p>
-            )}
-          </div>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4">
+          {shown === undefined ? (
+            q.length < 2 && (
+              <p className="text-sm text-muted-foreground">
+                Type a title. Open a result for seasons, quality and releases, or download a movie straight from the
+                list.
+              </p>
+            )
+          ) : shown.length === 0 ? (
+            !busy && <p className="text-sm text-muted-foreground">Nothing found for “{q}”.</p>
+          ) : (
+            <ul ref={list} className="-mx-2 space-y-0.5" aria-label="Results">
+              {shown.map((h, i) => (
+                <Hit
+                  key={h.imdbId}
+                  h={h}
+                  back={here}
+                  onKeyDown={(e) => move(e, i)}
+                  onAdded={() => setAdded((s) => new Set([...s, h.imdbId]))}
+                />
+              ))}
+            </ul>
+          )}
         </div>
       </main>
     </>
