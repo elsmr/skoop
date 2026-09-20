@@ -20,10 +20,10 @@ test("logfmt quotes only what needs it and drops empty fields", () => {
 });
 
 test("parseLogfmt reads back a stored line, with or without a journal prefix", () => {
-  const line = format.logfmt("warn", "no owner yet", { code: "S3AP-HD2X", url: "http://x:7788/claim?token=S3APHD2X" });
+  const line = format.logfmt("warn", "no owner yet", { code: "S3AP-HD2X", url: "http://x:5700/claim?token=S3APHD2X" });
   const rec = parseLogfmt(`Sep 16 10:22:46 host skoop[1]: ${line}`);
   expect(rec?.level).toBe("warn");
   expect(rec?.msg).toBe("no owner yet");
-  expect(rec?.fields).toEqual({ code: "S3AP-HD2X", url: "http://x:7788/claim?token=S3APHD2X" });
+  expect(rec?.fields).toEqual({ code: "S3AP-HD2X", url: "http://x:5700/claim?token=S3APHD2X" });
   expect(parseLogfmt("plain text")).toBeUndefined();
 });

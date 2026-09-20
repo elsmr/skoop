@@ -1,10 +1,10 @@
 import { ArrowUp, Check, Clock, EyeOff, Loader2, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { api, prefetchItem, type Res } from "@/api";
-import { ImdbSquare, RtMark } from "@/components/Marks";
+import { ImdbSquare, RtMark, shows, TmdbMark } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { Ring } from "@/components/Ring";
 import {
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { scopeWords, seedOf } from "@/components/TitlePage";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { clock } from "@/player/labels";
@@ -29,9 +30,10 @@ import {
   targetKey,
   type Title,
   today,
+  years,
 } from "@/model";
 import { playPath, titlePath } from "@/routes";
-import type { WatchState } from "@skoop/api";
+import type { RatingSource, WatchState } from "@skoop/api";
 
 const Badge = ({ className, children, tip }: { className?: string; children: React.ReactNode; tip: string }) => (
   <Tooltip>
@@ -69,10 +71,13 @@ export const TitleCard = memo(
     onWatch,
     resume = false,
     shared = true,
+    ratings: show,
   }: {
     t: Title;
     direct: boolean;
     eager?: boolean;
+    // Rating sources to show on hover; unset = all.
+    ratings?: RatingSource[];
     watch?: WatchState;
     // Called after a mark from the card's menu; without it there is no menu.
     onWatch?: () => void;
@@ -85,12 +90,31 @@ export const TitleCard = memo(
     const key = direct ? playKey(t, watch) : undefined;
     const mark = partwayMark(t, watch, key);
     const row = watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === target);
+    // In the grid a show's menu marks the whole series; only Continue watching
+    // stands for one episode. With something watched and nothing offered next,
+    // the user is through everything on disk.
+    const series = t.kind === "show" && !resume;
+    const anyWatched = watch?.rows.some((r) => r.imdbId === t.imdbId && r.watched) ?? false;
+    const seriesDone = anyWatched && watch?.next[t.imdbId] === undefined;
+    // Episode names live only in the title's detail, so a Continue watching
+    // card asks for it; the key alone is the caption until it lands.
+    const [episodeTitle, setEpisodeTitle] = useState<string>();
+    useEffect(() => {
+      if (!resume || !target || target === "movie") return;
+      let live = true;
+      void api.item(t.imdbId).then((r) => {
+        if (live && r.ok)
+          setEpisodeTitle(r.data.seasons.flatMap((s) => s.episodes).find((e) => e.key === target)?.title);
+      });
+      return () => {
+        live = false;
+      };
+    }, [resume, target, t.imdbId]);
     const put = async (p: Promise<Res<unknown>>) => {
       const r = await p;
       if (!r.ok) toast.error(r.error.message);
       onWatch?.();
     };
-    const episode = target === "movie" ? "" : ` ${target}`;
     const what = key === "movie" ? t.title : `${key} of ${t.title}`;
     // Warm what the click will need once the pointer settles, not on every pass
     // over the grid. A direct-play card skips the title page, so the player chunk
@@ -133,8 +157,13 @@ export const TitleCard = memo(
     ]
       .filter(Boolean)
       .join(", ");
-    const ratings = t.item?.ratings;
-    const hasRatings = ratings?.imdb !== undefined || ratings?.rottenTomatoes !== undefined;
+    const r = t.item?.ratings;
+    const ratings = {
+      imdb: shows(show, "imdb") ? r?.imdb : undefined,
+      rottenTomatoes: shows(show, "rottenTomatoes") ? r?.rottenTomatoes : undefined,
+      tmdb: shows(show, "tmdb") ? r?.tmdb : undefined,
+    };
+    const hasRatings = Object.values(ratings).some((x) => x !== undefined);
     return (
       <m.li
         layout
@@ -237,16 +266,22 @@ export const TitleCard = memo(
                   REVEAL,
                 )}
               >
-                {ratings?.imdb !== undefined && (
+                {ratings.imdb !== undefined && (
                   <span className="flex items-center gap-1">
                     <ImdbSquare className="h-3.5" />
                     <span className="tabular-nums">{ratings.imdb.toFixed(1)}</span>
                   </span>
                 )}
-                {ratings?.rottenTomatoes !== undefined && (
+                {ratings.rottenTomatoes !== undefined && (
                   <span className="flex items-center gap-1">
                     <RtMark className="h-3.5" score={ratings.rottenTomatoes} />
                     <span className="tabular-nums">{ratings.rottenTomatoes}%</span>
+                  </span>
+                )}
+                {ratings.tmdb !== undefined && (
+                  <span className="flex items-center gap-1">
+                    <TmdbMark className="h-3.5" />
+                    <span className="tabular-nums">{ratings.tmdb.toFixed(1)}</span>
                   </span>
                 )}
               </div>
@@ -264,7 +299,17 @@ export const TitleCard = memo(
           <div aria-hidden className="mt-2 px-0.5">
             <div className="truncate text-sm font-medium leading-tight">{t.title}</div>
             <div className="truncate text-xs text-muted-foreground">
-              {[t.year, t.kind === "movie" ? runtime(t.item?.runtimeMin) : undefined].filter(Boolean).join(" · ")}
+              {(t.kind === "movie"
+                ? [t.year, runtime(t.item?.runtimeMin)]
+                : resume
+                  ? [target, episodeTitle]
+                  : [
+                      years(t.item ?? t, t.episodes?.latestAired),
+                      t.episodes?.seasons && `${t.episodes.seasons} season${t.episodes.seasons === 1 ? "" : "s"}`,
+                    ]
+              )
+                .filter(Boolean)
+                .join(" · ")}
             </div>
           </div>
         </Link>
@@ -274,27 +319,37 @@ export const TitleCard = memo(
           <span className="pointer-events-none absolute right-2 top-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
+                <Button
+                  variant="glass"
+                  size="icon-xs"
                   aria-label={`More for ${t.title}`}
                   className={cn(
-                    "pointer-events-auto grid size-6 place-items-center rounded-full bg-black/40 text-white/80 glass outline-none hover:text-white focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:opacity-100",
+                    "pointer-events-auto rounded-full focus-visible:opacity-100 data-[state=open]:opacity-100",
                     REVEAL,
                   )}
                 >
                   <MoreHorizontal className="size-3.5" />
-                </button>
+                </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {!row?.watched && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: true }))}>
-                    <Check aria-hidden className="size-4" /> Mark{episode} watched
+                {series && !seriesDone && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: true }))}>
+                    <Check aria-hidden className="size-4" /> Mark watched
                   </DropdownMenuItem>
                 )}
-                {row && (
+                {series && anyWatched && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: false }))}>
+                    <Undo2 aria-hidden className="size-4" /> Mark unwatched
+                  </DropdownMenuItem>
+                )}
+                {!series && !row?.watched && (
+                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: true }))}>
+                    <Check aria-hidden className="size-4" /> Mark watched
+                  </DropdownMenuItem>
+                )}
+                {!series && row && (
                   <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: false }))}>
-                    <Undo2 aria-hidden className="size-4" />{" "}
-                    {row.watched ? `Mark${episode} unwatched` : "Reset progress"}
+                    <Undo2 aria-hidden className="size-4" /> {row.watched ? "Mark unwatched" : "Reset progress"}
                   </DropdownMenuItem>
                 )}
                 {resume && (
@@ -308,16 +363,17 @@ export const TitleCard = memo(
         )}
         {key && (
           <span className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[2/3] place-items-center">
-            <span className={cn("flex flex-col items-center gap-1.5", REVEAL)}>
+            {/* Opacity animates on the glass element itself: a translucent ancestor is a
+                backdrop root and would hide the poster from the blur until fully opaque. */}
+            <Button asChild variant="glass" className={cn("pointer-events-auto size-11 rounded-full", REVEAL)}>
               <Link
                 href={playPath(t.imdbId, key)}
                 state={seedOf(t)}
                 aria-label={`${mark ? `Resume ${clock(mark.position)} into` : "Play"} ${what}`}
-                className="pointer-events-auto grid size-11 place-items-center rounded-full bg-black/40 text-white shadow-lg glass outline-none hover:bg-black/75 focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <Play className="ml-0.5 size-5 fill-current" />
               </Link>
-            </span>
+            </Button>
           </span>
         )}
       </m.li>

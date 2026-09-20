@@ -3,7 +3,17 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
-import { boot, cliSecret, ffprobe, openDb, parseConfig, signingKey, trickplayPaths, upsertItem } from "@skoop/core";
+import {
+  boot,
+  cliSecret,
+  ffprobe,
+  images,
+  openDb,
+  parseConfig,
+  signingKey,
+  trickplayPaths,
+  upsertItem,
+} from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { ownerToken } from "./fixtures/login";
@@ -31,7 +41,8 @@ const auth = {
   key: unwrap(await signingKey(join(root, "k.pem"))),
   cliSecret: unwrap(await cliSecret(join(root, "cli"))),
 };
-const a = api({ pl, db, config, web, imagesDir: join(root, "images"), log: () => {}, auth });
+const pictures = images(join(root, "images"), { cache_mb: 64 }, () => {}, null);
+const a = api({ pl, db, config, web, images: pictures, log: () => {}, auth });
 const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
@@ -56,6 +67,7 @@ test("status joins daemon health, follows and jobs", async () => {
   expect(health).toMatchObject({ pid: process.pid, hooks: 0, watching: ["/dl"] });
   expect(await res.json()).toEqual({
     daemon: health,
+    seedRatio: expect.any(Number),
     follows: [],
     jobs: [],
     players: [],
@@ -75,11 +87,15 @@ test("hooks: malformed is 400, unknown client is 500, neither counts", async () 
   expect(health.hooks).toBe(0);
 });
 
-test("images: behind auth, only known hosts, never fetched for a foreign one", async () => {
-  const u = encodeURIComponent("https://image.tmdb.org/t/p/w342/x.jpg");
-  expect((await globalThis.fetch(url(`/api/images?u=${u}`))).status).toBe(401);
-  expect((await fetch(url("/api/images"))).status).toBe(400);
-  expect((await fetch(url(`/api/images?u=${encodeURIComponent("https://evil.example/x.png")}`))).status).toBe(404);
+test("images: behind auth, a stored poster or a registered cache key, nothing else", async () => {
+  const key = pictures.cache("https://image.tmdb.org/t/p/w342/x.jpg") ?? "";
+  expect(key).toMatch(/^[0-9a-f]{64}$/);
+  expect((await globalThis.fetch(url(`/images/cache/${key}`))).status).toBe(401);
+  expect((await fetch(url(`/images/cache/${"0".repeat(64)}`))).status).toBe(404);
+  expect((await fetch(url("/images/cache/..%2F..%2Fetc%2Fpasswd"))).status).toBe(404);
+  expect((await fetch(url("/images/posters/tt1-00000000.avif"))).status).toBe(404);
+  expect((await fetch(url("/images/posters/tt1-00000000.avif.tmp"))).status).toBe(404);
+  expect(pictures.cache("https://evil.example/x.png")).toBeUndefined();
 });
 
 test("web: extensionless paths get the page, files are served, escapes and misses are 404", async () => {
@@ -406,6 +422,20 @@ test("trackers: with none in config the web list is in force; an empty PUT clear
   expect(reset.trackers).toEqual([]);
 });
 
+test("downloads: an unreachable client is refused, not saved", async () => {
+  const initial = await (await fetch(url("/api/settings/downloads"))).json();
+  expect(initial).toEqual({ source: "builtin" });
+  const res = await fetch(
+    url("/api/settings/downloads"),
+    json("PUT", { kind: "transmission", url: "http://127.0.0.1:1" }),
+  );
+  expect(res.status).toBe(400);
+  expect(await (await fetch(url("/api/settings/downloads"))).json()).toEqual({ source: "builtin" });
+  expect(await (await fetch(url("/api/settings/downloads"), { method: "DELETE" })).json()).toEqual({
+    source: "builtin",
+  });
+});
+
 test("health lists the instance and local checks; ?remote adds the services", async () => {
   type Report = { instance: { pid: number; version: string }; checks: { name: string; group?: string }[] };
   const h: Report = await (await fetch(url("/api/health"))).json();
@@ -445,8 +475,14 @@ test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carr
     sdh: true,
     languages: ["nl"],
   });
+  expect(await (await fetch(url("/api/me/prefs"), json("PATCH", { ratings: ["imdb", "tmdb"] }))).json()).toEqual({
+    sdh: true,
+    languages: ["nl"],
+    ratings: ["imdb", "tmdb"],
+  });
   expect((await fetch(url("/api/me/prefs"), json("PATCH", { sdh: "yes" }))).status).toBe(400);
   expect((await fetch(url("/api/me/prefs"), json("PATCH", { languages: ["eng"] }))).status).toBe(400);
+  expect((await fetch(url("/api/me/prefs"), json("PATCH", { ratings: ["metacritic"] }))).status).toBe(400);
   const snap: { sdh: boolean } = await (await fetch(url("/api/status"))).json();
   expect(snap.sdh).toBe(false);
 });

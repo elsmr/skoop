@@ -49,7 +49,7 @@ export const useCast = (o: {
   path: () => string;
   // Where playback is when casting starts.
   at: () => number;
-  // The track, offset and style in effect, sent along with the load.
+  // The track and offset in effect, sent along with the load.
   subtitles: () => CastSubtitles;
   // Opened to play on this device: the load goes out on mount.
   startOn?: string;

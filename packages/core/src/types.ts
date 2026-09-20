@@ -36,6 +36,8 @@ export const MediaItem = v.object({
   tagline: v.optional(v.string()),
   // Absolute URL to a portrait poster, when a provider has one.
   poster: v.optional(v.string()),
+  // Our copy of it, a file name under the images directory (adapters/images.ts).
+  posterFile: v.optional(v.string()),
   // Provider genre names, normalised (vocabulary/parse.ts genres); original language, ISO 639-1.
   genres: v.optional(v.array(v.string())),
   language: v.optional(v.string()),
@@ -130,6 +132,8 @@ export type MetadataService = {
   get(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
   // Bypasses the items cache: status and release dates move.
   fresh(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
+  // The cached item with its poster fetched, for one that was saved without.
+  poster(imdbId: ImdbId): RA<MediaItem | undefined>;
   episodes(imdbId: ImdbId): RA<Episode[]>;
 };
 
@@ -220,10 +224,17 @@ export type SubtitleQuery = Target & { languages: string[]; hash?: string };
 // `languages`: subtitle languages to fetch (ISO 639-1), in order of
 // preference; the web app seeds it from the browser's. `sdh`: fetch
 // subtitles for the hard of hearing (SDH) rather than plain ones. Unset
-// follows the config default.
+// follows the config default. `audio`: audio languages the player prefers,
+// in order; the daemon does not act on it, it only keeps it for the user.
+// `ratings`: which rating sources the web app shows; unset shows all.
+const Languages = v.array(v.pipe(v.string(), v.regex(/^[a-z]{2}$/)));
+const RATING_SOURCES = ["imdb", "rottenTomatoes", "tmdb"] as const;
+export type RatingSource = (typeof RATING_SOURCES)[number];
 export const UserPrefs = v.object({
-  languages: v.optional(v.array(v.pipe(v.string(), v.regex(/^[a-z]{2}$/)))),
+  languages: v.optional(Languages),
+  audio: v.optional(Languages),
   sdh: v.optional(v.boolean()),
+  ratings: v.optional(v.array(v.picklist(RATING_SOURCES))),
 });
 export type UserPrefs = v.InferOutput<typeof UserPrefs>;
 

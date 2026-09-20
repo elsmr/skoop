@@ -13,6 +13,7 @@ import {
   hookUrl,
   indexerFrom,
   IndexerSpec,
+  LIBRARY_DEFAULTS,
   okAsync,
   parse,
   parseConfig,
@@ -45,7 +46,7 @@ type Draft = {
 };
 
 const DEFAULTS: Draft = {
-  library: { movies: "/media/Movies", shows: "/media/Shows" },
+  library: LIBRARY_DEFAULTS,
   indexers: { custom: {}, torznab: {} },
   clients: {},
   players: {},
@@ -345,9 +346,9 @@ const render = (d: Draft): string =>
     "# ═══ Recommended ══════════════════════════════════════════════════════════",
     "",
     "[daemon]                          # `skoop service install` runs it; the web app lives on this address",
-    'listen = "127.0.0.1:7788"',
+    'listen = "127.0.0.1:5700"',
     '# origins = ["https://skoop.example.com"]   # every address the web app is opened on, when behind a proxy',
-    '# hook_url = "http://host.docker.internal:7788"   # what client hook scripts call, if not `listen`',
+    '# hook_url = "http://host.docker.internal:5700"   # what client hook scripts call, if not `listen`',
     "reconcile_min = 15                # safety-net pass for anything hooks and inotify missed",
     "",
     "# Told to rescan the moment a file lands. Without one, it notices on its own schedule.",

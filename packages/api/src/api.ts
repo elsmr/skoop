@@ -1,7 +1,8 @@
 import type { BunRequest } from "bun";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { basename, extname } from "node:path";
+import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   attemptAsync,
   ClientAdd,
@@ -10,6 +11,16 @@ import {
   createUser,
   type Db,
   defaultTrackers,
+  DOWNLOADS_KEY,
+  DownloadsOverlay,
+  downloadsView,
+  externalDownloader,
+  fromSafe,
+  getSetting,
+  IMAGE_CACHE,
+  IMAGE_POSTERS,
+  type Images,
+  libraryView,
   deleteFollow,
   deleteIndexer,
   deleteSetting,
@@ -32,6 +43,8 @@ import {
   setIndexerEnabled,
   TRACKERS_KEY,
   Trackers,
+  LIBRARY_KEY,
+  LibraryOverlay,
   updateUser,
   USER_NAME,
   USER_NAME_MAX,
@@ -86,7 +99,6 @@ import {
   type Want,
 } from "@skoop/core";
 import * as v from "valibot";
-import { images, ROUTE as IMAGES } from "./images";
 import { type HlsOptions, media } from "./media";
 import { caster } from "./cast";
 import { type Caller, oauth, type OAuthDeps } from "./oauth";
@@ -102,8 +114,8 @@ export type ApiDeps = {
   probeCache?: string;
   // The web app's files by name (web/dist/embed.js), served at /; API only when absent.
   web?: Record<string, string>;
-  // Posters and stills, fetched once from the providers and served from here.
-  imagesDir: string;
+  // Posters and stills, fetched from the providers and served from disk.
+  images: Images;
   log: (f: Failure) => void;
   // Fires after a hook advanced a job; the daemon echoes the new events.
   afterHook?: () => void;
@@ -128,6 +140,7 @@ const Key = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
 const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
 const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
 const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
+const Nudge = v.object({ seconds: v.pipe(v.number(), v.minValue(-600), v.maxValue(600)) });
 // `s` tells two players on one file apart; the page picks it at random.
 const HlsQuery = v.pipe(
   v.object({
@@ -172,6 +185,9 @@ const CastLoad = v.object({
   label: v.optional(v.pipe(v.string(), v.maxLength(200))),
   ...CastSubtitles,
 });
+const CastStyle = v.object({ style: v.record(v.string(), v.unknown()), styleHdr: v.record(v.string(), v.unknown()) });
+// The style a TV keeps, in the settings table under its device id.
+const castStyleKey = (id: string) => `cast.${id}.subtitles`;
 const CastCommand = v.variant("type", [
   v.object({ type: v.picklist(["play", "pause", "stop"]) }),
   v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
@@ -205,8 +221,38 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 // An image URL names a file written once, so it is immutable too; private,
 // since it is served to a signed-in user. A trickplay sheet is regenerated
 // when the file behind its key is replaced, so it revalidates daily (a 304).
-const IMAGE_CACHE = "private, max-age=31536000, immutable, no-transform";
+const IMAGE_HEADERS = "private, max-age=31536000, immutable, no-transform";
 const SHEET_CACHE = "private, max-age=86400, no-transform";
+
+// Images live outside /api: they are files, named by what they are.
+const IMAGES = "/images";
+// Rewrites every image reference a payload carries to a path on this origin,
+// so the browser only ever talks to here. A `posterFile` names a stored
+// poster; any other `poster` or `still` URL goes through the lazy cache,
+// which drops what is not one of the providers'. Runs on SSE payloads too.
+const localizer = (pictures: Images) => {
+  const cached = (url: unknown) => {
+    const key = typeof url === "string" ? pictures.cache(url) : undefined;
+    return key ? `${IMAGES}/${IMAGE_CACHE}/${key}` : undefined;
+  };
+  const localize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(localize);
+    if (value === null || typeof value !== "object") return value;
+    // Only plain objects are walked; Temporal values and the like serialise
+    // themselves and have no own enumerable keys to rebuild from.
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const stored =
+      "posterFile" in value && typeof value.posterFile === "string"
+        ? `${IMAGES}/${IMAGE_POSTERS}/${value.posterFile}`
+        : undefined;
+    const rest = Object.entries(value)
+      .filter(([k]) => k !== "posterFile" && !(k === "poster" && stored))
+      .map(([k, x]) => (k === "poster" || k === "still" ? [k, cached(x)] : [k, localize(x)]));
+    return Object.fromEntries(stored ? [...rest, ["poster", stored]] : rest);
+  };
+  return localize;
+};
 // Precompressed siblings written by web/build.ts; brotli is only offered by
 // browsers on https, so gzip covers plain-http LAN use.
 const ENCODINGS: [string, string][] = [
@@ -330,6 +376,13 @@ const IndexerBody = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.
 const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
 const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
 const TrackersBody = v.object({ trackers: Trackers });
+const DownloadsBody = v.object({ ...DownloadsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
+const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
+const LibraryBody = v.partial(
+  v.object({ movies: v.pipe(Absolute, v.transform(resolve)), shows: v.pipe(Absolute, v.transform(resolve)) }),
+);
+// Kept as typed: a trailing slash means "inside this folder".
+const DirsQuery = v.object({ path: Absolute });
 const UserName = v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME));
 const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
 const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
@@ -356,7 +409,7 @@ type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
 const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
-// poster images, the page) are public. `/media` and `/events` are loaded by
+// the page) are public. `/media` and `/events` are loaded by
 // <video>/<img>/EventSource, which cannot send a header, so those also take
 // `?access_token=` (RFC 6750 §2.3).
 
@@ -366,7 +419,7 @@ export const api = ({
   config,
   probeCache: cacheFile,
   web: webFiles,
-  imagesDir,
+  images: pictures,
   log,
   afterHook,
   auth,
@@ -374,8 +427,7 @@ export const api = ({
 }: ApiDeps) => {
   const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
-  const pictures = images(imagesDir, log);
-  const { localize } = pictures;
+  const localize = localizer(pictures);
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
   const probes = probeCache(ffprobe(), cacheFile, log);
@@ -448,6 +500,7 @@ export const api = ({
         ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
           lift(runs(enrichments)).map((views) => ({
             daemon: state.health,
+            seedRatio: config.handoff.seed_ratio,
             players: pl.players,
             languages: config.enrich.subtitles.languages,
             sdh: config.enrich.subtitles.sdh,
@@ -621,6 +674,80 @@ export const api = ({
       source: config.indexers.trackers.length ? "config" : "web",
     }));
 
+  const libraryView_ = (): RA<T.LibraryView> => lift(libraryView(config, db));
+
+  const downloadsView_ = (): RA<T.DownloadsView> => lift(downloadsView(config, db));
+  const lockedDownloads = () =>
+    downloadsView_().andThen((view) =>
+      view.source === "config"
+        ? errAsync(bad("the torrent client comes from config.toml; edit it there"))
+        : okAsync(view),
+    );
+  // An external client outranks builtin for every new download, so one that
+  // does not answer is refused rather than saved.
+  const saveDownloads = (p: v.InferOutput<typeof DownloadsBody>): RA<T.DownloadsView> =>
+    lockedDownloads()
+      .andThen(() => fromSafe(externalDownloader(p.kind, p).test()))
+      .andThen((check) => (check.ok === false ? errAsync(bad(check.detail ?? `${p.kind} did not answer`)) : okAsync(p)))
+      .andThen((spec) => lift(putSetting(db, DOWNLOADS_KEY, spec)))
+      .andThen(downloadsView_);
+
+  // Created if missing (a bind mount is usually empty at first), then the
+  // same writability test doctor runs. Locked roots say where to edit instead.
+  const saveLibrary = (p: v.InferOutput<typeof LibraryBody>): RA<T.LibraryView> =>
+    libraryView_().andThen((view) => {
+      const keys = (["movies", "shows"] as const).filter((k) => p[k] !== undefined);
+      const locked = keys.find((k) => view[k].source === "env" || view[k].source === "config");
+      if (locked)
+        return errAsync(
+          bad(
+            `${locked} comes from ${view[locked].source === "env" ? `SKOOP_LIBRARY__${locked.toUpperCase()}` : "config.toml"}; edit it there`,
+          ),
+        );
+      const next = { movies: p.movies ?? view.movies.path, shows: p.shows ?? view.shows.path };
+      const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
+      if (inside(next.movies, next.shows) || inside(next.shows, next.movies))
+        return errAsync(bad("movies and shows need separate folders, not one inside the other"));
+      const usable = (dir: string) =>
+        attemptAsync(
+          "api",
+          mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
+        ).mapErr(() => bad(`${dir}: cannot create or not writable by the daemon`));
+      return traverse(keys, (k) => usable(next[k]))
+        .andThen(() => lift(getSetting(db, LIBRARY_KEY, LibraryOverlay)))
+        .andThen((saved) =>
+          lift(putSetting(db, LIBRARY_KEY, { ...saved, ...Object.fromEntries(keys.map((k) => [k, next[k]])) })),
+        )
+        .andThen(libraryView_);
+    });
+
+  // "/media/Mo" lists /media/* starting with "Mo"; "/media/" lists all of it.
+  // Directories only, dotfolders only when asked for; an unreadable parent is
+  // an empty list, not an error.
+  const dirs = (typed: string): Promise<T.DirsView> => {
+    const path = resolve(typed);
+    const [parent, prefix] = typed.endsWith("/") ? [path, ""] : [dirname(path), basename(path)];
+    const shown = (name: string) =>
+      name.toLowerCase().startsWith(prefix.toLowerCase()) && (prefix.startsWith(".") || !name.startsWith("."));
+    return attemptAsync("api", stat(path))
+      .match(
+        (s) => s.isDirectory(),
+        () => false,
+      )
+      .then((exists) =>
+        attemptAsync("api", readdir(parent, { withFileTypes: true }))
+          .unwrapOr([])
+          .then((entries) => ({
+            exists,
+            dirs: entries
+              .filter((e) => e.isDirectory() && shown(e.name))
+              .map((e) => join(parent, e.name))
+              .toSorted()
+              .slice(0, 50),
+          })),
+      );
+  };
+
   const user = (id: number): RA<User> =>
     lift(getUser(db, id)).andThen((u) => (u ? okAsync(u) : errAsync(missing(`no user ${id}`))));
   // The install must keep someone who can manage it.
@@ -690,6 +817,25 @@ export const api = ({
     );
   };
 
+  // A title saved before its poster was (an older row, or a fetch that
+  // failed) gets it now, once per process; no provider round-trip. One
+  // `refresh` is fetching gets its poster there.
+  const postered = new Set<MediaItem["imdbId"]>();
+  const backfillPosters = (rows: T.LibraryRow[]) => {
+    const todo = rows.filter(
+      (r) =>
+        r.item?.poster !== undefined &&
+        r.item.posterFile === undefined &&
+        !postered.has(r.imdbId) &&
+        !refreshed.has(r.imdbId),
+    );
+    if (todo.length === 0) return;
+    for (const r of todo) postered.add(r.imdbId);
+    void traverse(todo, (r) => pl.meta.poster(r.imdbId).orElse((f) => (log(f), okAsync(undefined)))).andThen(() =>
+      library().map((fresh) => sse.publish("library", fresh)),
+    );
+  };
+
   // Enrichment rows carry the title they belong to, so their state joins by
   // imdb id whether the file came through a job or a backfill.
   const enrichByTitle = () => {
@@ -748,6 +894,10 @@ export const api = ({
         .unwrapOr(undefined)?.poster,
     publish: (s) => sse.publish("cast", s),
     watched: () => sse.size() > 0,
+    style: {
+      get: (id) => getSetting(db, castStyleKey(id), CastStyle).unwrapOr(undefined),
+      put: (id, s) => putSetting(db, castStyleKey(id), s).mapErr(log),
+    },
     log,
   });
   // Torrent and enrichment progress are not events; while a tab is open and
@@ -940,11 +1090,19 @@ export const api = ({
       ),
     },
     "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
-    [IMAGES]: {
-      GET: auth_.guard("library:read", (req: Request) =>
-        lift(query(req, v.object({ u: v.string() })))
-          .andThen((p) => pictures.get(p.u))
-          .andThen((path) => served(req, path, IMAGE_CACHE, "image"))
+    [`${IMAGES}/${IMAGE_POSTERS}/:name`]: {
+      GET: auth_.guard("library:read", (req: BunRequest<`${typeof IMAGES}/${typeof IMAGE_POSTERS}/:name`>) =>
+        pictures
+          .posterPath(req.params.name)
+          .andThen((path) => served(req, path, IMAGE_HEADERS, "image"))
+          .match((r) => r, failure),
+      ),
+    },
+    [`${IMAGES}/${IMAGE_CACHE}/:key`]: {
+      GET: auth_.guard("library:read", (req: BunRequest<`${typeof IMAGES}/${typeof IMAGE_CACHE}/:key`>) =>
+        pictures
+          .cachedPath(req.params.key)
+          .andThen((path) => served(req, path, IMAGE_HEADERS, "image"))
           .match((r) => r, failure),
       ),
     },
@@ -1076,6 +1234,16 @@ export const api = ({
         { query: true },
       ),
     },
+    // A viewer's timing nudge, kept with the file: any viewer may set it.
+    "/media/:imdb/:key/subs/:id/offset": {
+      PUT: auth_.guard("watch", (req: BunRequest<"/media/:imdb/:key/subs/:id/offset">) =>
+        respond(
+          ResultAsync.combine([target(req.params), lift(parse("api", SubId)(req.params.id)), body(req, Nudge)]).andThen(
+            ([[id, key], sub, { seconds }]) => files.nudge(id, key, sub, seconds),
+          ),
+        ),
+      ),
+    },
     "/api/items/:imdb/episodes/:key": {
       DELETE: auth_.guard("library:write", (req: BunRequest<"/api/items/:imdb/episodes/:key">) =>
         respond(
@@ -1118,7 +1286,7 @@ export const api = ({
         respond(
           library().andTee((rows) => {
             refresh(rows);
-            for (const r of rows) if (r.item?.poster) pictures.warm(r.item.poster);
+            backfillPosters(rows);
             if (!scanned.started) {
               scanned.started = true;
               void scan.run();
@@ -1262,6 +1430,28 @@ export const api = ({
             )
             .andThen(trackersView),
         ),
+      ),
+    },
+    // The external torrent client; none saved means builtin takes everything.
+    "/api/settings/downloads": {
+      GET: auth_.guard("settings:read", () => respond(downloadsView_())),
+      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, DownloadsBody).andThen(saveDownloads))),
+      DELETE: auth_.guard("settings:write", () =>
+        respond(
+          lockedDownloads()
+            .andThen(() => lift(deleteSetting(db, DOWNLOADS_KEY)))
+            .andThen(downloadsView_),
+        ),
+      ),
+    },
+    "/api/settings/library": {
+      GET: auth_.guard("settings:read", () => respond(libraryView_())),
+      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, LibraryBody).andThen(saveLibrary))),
+    },
+    // Browsing the host's folders is the owner's business, like setting them.
+    "/api/settings/library/dirs": {
+      GET: auth_.guard("settings:write", (req: Request) =>
+        respond(lift(query(req, DirsQuery)).andThen((q) => fromSafe(dirs(q.path)))),
       ),
     },
     // Local checks only unless ?remote: those call every configured service.

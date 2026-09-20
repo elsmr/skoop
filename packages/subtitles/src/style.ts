@@ -21,13 +21,19 @@ export const DEFAULT_SUBTITLES_HDR: SubtitleStyle = {
   edge: "shadow",
   background: "none",
 };
-export const SUBTITLE_PRESETS: Record<string, SubtitleStyle> = {
-  default: DEFAULT_SUBTITLES,
-  netflix: { size: 1.1, color: "#ffffff", opacity: 1, edge: "shadow", background: "none" },
-  outline: { size: 1, color: "#ffffff", opacity: 1, edge: "outline", background: "none" },
-  boxed: { size: 1, color: "#ffffff", opacity: 1, edge: "none", background: "dim" },
-  hdr: DEFAULT_SUBTITLES_HDR,
+// Presets are deltas over the range's default, so on HDR they keep the dimmer
+// colour and opacity that stop white glaring.
+export const SUBTITLE_PRESETS: Record<string, Partial<SubtitleStyle>> = {
+  default: {},
+  large: { size: 1.25 },
+  outline: { edge: "outline" },
+  boxed: { edge: "none", background: "dim" },
+  classic: { color: "#ffe45c" },
 };
+export const presetStyle = (name: string, hdr: boolean): SubtitleStyle => ({
+  ...(hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES),
+  ...SUBTITLE_PRESETS[name],
+});
 
 export const sameStyle = (a: SubtitleStyle, b: SubtitleStyle) =>
   a.size === b.size &&

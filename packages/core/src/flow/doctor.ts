@@ -6,8 +6,10 @@ import { listFollows } from "../db";
 import { freeBytes, gb, sameFilesystem } from "../plan/disk";
 import { isStale } from "../plan/scope";
 import { attemptAsync, fromSafe, okAsync, type RA } from "../result";
-import { type Check, type Group, GROUPS } from "../types";
+import { type Check, type Downloader, type Group, GROUPS } from "../types";
+import { activeDownloaders } from "./downloads";
 import { activeIndexers } from "./indexers";
+import { effectiveLibrary } from "./library";
 
 // The live checks `skoop doctor` prints and Settings › System shows: every
 // configured integration is exercised once. What needs a terminal or a look
@@ -31,15 +33,15 @@ const dirCheck = (name: string, dir: string, minFreeGb: number): RA<Check> =>
         })),
   );
 
-const hardlinkCheck = (config: Config): RA<Check[]> =>
+const hardlinkCheck = (config: Config, library: Config["library"], downloaders: Downloader[]): RA<Check[]> =>
   config.handoff.strategy !== "hardlink"
     ? okAsync([])
     : fromSafe(
         Promise.all(
-          buildAdapters(config).downloaders.map((d) =>
+          downloaders.map((d) =>
             d
               .downloadDir()
-              .andThen((dl) => sameFilesystem(dl, config.library.movies).map((same) => ({ dl, same })))
+              .andThen((dl) => sameFilesystem(dl, library.movies).map((same) => ({ dl, same })))
               .match(
                 ({ dl, same }): Check[] => [
                   {
@@ -57,10 +59,10 @@ const hardlinkCheck = (config: Config): RA<Check[]> =>
       ).map((xs) => xs.flat());
 
 // `daemonUp`: without one, hooks ping into the void — a warning, not a pass.
-const hookChecks = (config: Config, daemonUp: boolean): RA<Check[]> =>
+const hookChecks = (config: Config, daemonUp: boolean, downloaders: Downloader[]): RA<Check[]> =>
   fromSafe(
     Promise.all(
-      buildAdapters(config).downloaders.map((d) =>
+      downloaders.map((d) =>
         d
           .hook(hookUrl(config))
           .status()
@@ -91,15 +93,17 @@ export type DoctorInput = { config: Config; db: Db; daemonUp: boolean; remote: b
 
 export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: DoctorInput): RA<Check[]> => {
   const a = buildAdapters(config);
-  const { library, disk } = config;
+  const { disk } = config;
+  const library = effectiveLibrary(config, db).unwrapOr(config.library);
   const indexers = activeIndexers(config, db).unwrapOr([]);
+  const downloaders = activeDownloaders(config, db, a.downloaders).unwrapOr(a.downloaders);
   const tested = (group: Group, xs: { test(): Promise<Check> }[]) =>
     xs.map((x) => x.test().then((check): Check => ({ ...check, group })));
   const remote = withRemote
     ? [
         ...tested("find", a.metadata),
         ...tested("find", indexers),
-        ...tested("download", a.downloaders),
+        ...tested("download", downloaders),
         ...tested("library", a.players),
         ...tested("media", subtitleProviders(config.enrich.subtitles)),
         ...tested(
@@ -146,8 +150,8 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
   const grouped = (group: Group, xs: Check[]): Check[] => xs.map((check) => ({ ...check, group }));
   return dirCheck("movies", library.movies, disk.min_free_gb)
     .andThen((movies) => dirCheck("shows", library.shows, disk.min_free_gb).map((shows) => [movies, shows]))
-    .andThen((dirs) => hardlinkCheck(config).map((hl) => ({ dirs, hl })))
-    .andThen((x) => hookChecks(config, daemonUp).map((hooks) => ({ ...x, hooks })))
+    .andThen((dirs) => hardlinkCheck(config, library, downloaders).map((hl) => ({ dirs, hl })))
+    .andThen((x) => hookChecks(config, daemonUp, downloaders).map((hooks) => ({ ...x, hooks })))
     .andThen(({ dirs, hl, hooks }) =>
       fromSafe(Promise.all([...local, ...remote])).map((checks) =>
         byGroup([

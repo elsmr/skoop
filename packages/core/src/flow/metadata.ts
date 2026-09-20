@@ -1,3 +1,4 @@
+import type { Images } from "../adapters";
 import { type Db, getItem, upsertItem } from "../db";
 import { type Failure, okAsync, type RA, settle } from "../result";
 import type { Episode, ImdbId, Kind, MediaItem, Metadata, MetadataService } from "../types";
@@ -58,6 +59,7 @@ export const metadataService = (providers: Metadata[], onFail: (f: Failure) => v
       ).map(mergeAll),
     get,
     fresh: get,
+    poster: get,
     episodes: (imdbId) =>
       providers
         .filter((p) => supports(p, "show"))
@@ -75,15 +77,31 @@ export const metadataService = (providers: Metadata[], onFail: (f: Failure) => v
 // once seen; `fresh` forces a provider round-trip. Search hits are not
 // cached: they can be partial (no runtime) and `get` must stay complete.
 // Episodes are the one thing that grows, so they are not cached either.
-export const cached = (db: Db, meta: MetadataService, onFail: (f: Failure) => void = () => {}): MetadataService => {
+// The poster travels with the item: fetched before the row is written, and
+// carried over from the previous row when a provider round-trip is repeated.
+export const cached = (
+  db: Db,
+  meta: MetadataService,
+  onFail: (f: Failure) => void = () => {},
+  images?: Images,
+): MetadataService => {
+  const save = (item: MediaItem | undefined): RA<MediaItem | undefined> =>
+    item === undefined
+      ? okAsync(undefined)
+      : (images ? images.poster(item) : okAsync(item)).andTee((it) => upsertItem(db, it).mapErr(onFail));
   const fresh = (imdbId: ImdbId, kind?: Kind) =>
-    meta.get(imdbId, kind).andTee((item) => {
-      if (item) upsertItem(db, item).mapErr(onFail);
-    });
+    meta.get(imdbId, kind).andThen((item) =>
+      item === undefined
+        ? okAsync(undefined)
+        : getItem(db, imdbId)
+            .asyncAndThen((prev) => save({ ...item, posterFile: prev?.posterFile }))
+            .orElse(() => save(item)),
+    );
   return {
     ...meta,
     get: (imdbId, kind) => getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId, kind))),
     fresh,
+    poster: (imdbId) => getItem(db, imdbId).asyncAndThen(save),
   };
 };
 

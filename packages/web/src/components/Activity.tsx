@@ -72,14 +72,25 @@ const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
 const subline = (j: JobRow) => {
   if (j.state === "downloading")
     return j.torrent
-      ? [j.torrent.paused ? "paused" : mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)]
+      ? [j.torrent.paused ? "Paused" : mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)]
           .filter(Boolean)
           .join(" · ")
-      : "not in client";
+      : "Not in client";
   return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
 };
 
-const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void; onDismiss?: (j: JobRow) => void }) => (
+// Seeding counts the torrent's ratio toward the configured target.
+const Row = ({
+  j,
+  seedRatio,
+  onOpen,
+  onDismiss,
+}: {
+  j: JobRow;
+  seedRatio?: number;
+  onOpen: (j: JobRow) => void;
+  onDismiss?: (j: JobRow) => void;
+}) => (
   <m.li
     layout
     initial={{ opacity: 0, y: 6 }}
@@ -105,11 +116,18 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
           {j.state === "downloading"
             ? j.torrent && `${Math.round(j.torrent.progress * 100)}%`
             : j.state === "imported"
-              ? `seeding${j.torrent ? ` · ratio ${j.torrent.ratio.toFixed(2)}` : ""}`
+              ? "Seeding"
               : ago(j.updatedAt)}
         </span>
       </div>
       {j.state === "downloading" && <Progress value={(j.torrent?.progress ?? 0) * 100} className="mt-1.5 h-1" />}
+      {j.state === "imported" && j.torrent && seedRatio && (
+        <Progress
+          aria-label={`Ratio ${j.torrent.ratio.toFixed(2)} of ${seedRatio}`}
+          value={Math.min(100, (j.torrent.ratio / seedRatio) * 100)}
+          className="mt-1.5 h-1"
+        />
+      )}
       <div
         className={cn("mt-0.5 truncate text-xs text-muted-foreground", j.state === "failed" && "text-destructive/80")}
       >
@@ -293,7 +311,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
               <ul className="divide-y">
                 <AnimatePresence initial={false}>
                   {active.map((j) => (
-                    <Row key={j.id} j={j} onOpen={onOpen} />
+                    <Row key={j.id} j={j} seedRatio={snap?.seedRatio} onOpen={onOpen} />
                   ))}
                 </AnimatePresence>
               </ul>

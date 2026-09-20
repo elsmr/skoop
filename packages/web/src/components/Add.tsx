@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { api, type Candidates, type ItemDetail, type SearchHit } from "@/api";
+import type { RatingSource } from "@skoop/api";
 import { Ratings } from "@/components/Marks";
 import { Poster } from "@/components/Poster";
 import { CandidateList } from "@/components/Seasons";
@@ -33,7 +34,8 @@ import { cn } from "@/lib/utils";
 import { runtime, type Tab, today } from "@/model";
 import { addPath, titlePath } from "@/routes";
 
-type Props = { q: string; kind: Tab; onClose: () => void };
+// `ratings`: sources to show; unset = all.
+type Props = { q: string; kind: Tab; ratings?: RatingSource[]; onClose: () => void };
 
 const KINDS: { id: Tab; label: string }[] = [
   { id: "all", label: "All" },
@@ -53,7 +55,7 @@ const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } a
 // The picked title: quality profile (the configured default preselected),
 // what the indexers have for it under that profile, and the ways to get it.
 // Shows get the whole-title actions here; per-season picking is on their page.
-const Pick = ({ hit, onAdded }: { hit: SearchHit; onAdded: () => void }) => {
+const Pick = ({ hit, ratings, onAdded }: { hit: SearchHit; ratings?: RatingSource[]; onAdded: () => void }) => {
   const [, navigate] = useLocation();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [profile, setProfile] = useState<string | undefined>(undefined);
@@ -126,7 +128,7 @@ const Pick = ({ hit, onAdded }: { hit: SearchHit; onAdded: () => void }) => {
             {item.runtimeMin && <span>· {runtime(item.runtimeMin)}</span>}
             {item.genres?.length ? <span>· {item.genres.slice(0, 3).join(", ")}</span> : null}
           </div>
-          <Ratings item={item} className="mt-2" />
+          <Ratings item={item} show={ratings} className="mt-2" />
           {item.overview && <p className="mt-2 line-clamp-4 text-sm text-foreground/85">{item.overview}</p>}
         </div>
       </div>
@@ -225,7 +227,7 @@ const Pick = ({ hit, onAdded }: { hit: SearchHit; onAdded: () => void }) => {
 };
 
 // /add?q=&kind=: metadata search with a kind filter, the picked title beside it.
-export const AddPage = ({ q, kind, onClose }: Props) => {
+export const AddPage = ({ q, kind, ratings, onClose }: Props) => {
   const [, navigate] = useLocation();
   const [draft, setDraft] = useState(q);
   const [hits, setHits] = useState<SearchHit[] | undefined>(undefined);
@@ -402,6 +404,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
                 <Pick
                   key={current.imdbId}
                   hit={current}
+                  ratings={ratings}
                   onAdded={() => setAdded((s) => new Set([...s, current.imdbId]))}
                 />
               </>

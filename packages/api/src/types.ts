@@ -24,6 +24,7 @@ import type {
 
 export type {
   Check,
+  DownloadsView,
   Enrichment,
   EnrichmentRun,
   EnrichRequest,
@@ -44,6 +45,7 @@ export type {
   Skipped,
   Stream,
   Torrent,
+  RatingSource,
   UserPrefs,
   VideoResolution as Resolution,
 } from "@skoop/core";
@@ -86,9 +88,11 @@ export type Pending = { imdbId: string; name: string; enricher: string };
 // `sdh`: whether it fetches hearing-impaired ones by default. A user's own
 // choices in /api/me/prefs add to both. `enrichers`: the ones configured,
 // by name. `runs`: every enrichment request still in progress, and those
-// that finished in the last week.
+// that finished in the last week. `seedRatio`: the per-torrent target, what
+// an imported job's ratio counts toward.
 export type Snapshot = {
   daemon: Health;
+  seedRatio: number;
   jobs: JobRow[];
   follows: Follow[];
   players: string[];
@@ -131,8 +135,9 @@ export type SubtitleTrack = {
   sdh: boolean;
   // Measured against the dialogue; absent until then. `rate` is already
   // applied to the track as served; `offset` is seconds the player shows it
-  // later than its times say.
-  timing?: { offset: number; rate: number };
+  // later than its times say. `manual` is a viewer's nudge on top, kept with
+  // the file so it holds for everyone (PUT /media/:imdb/:key/subs/:id/offset).
+  timing?: { offset: number; rate: number; manual?: number };
 };
 export type MediaFile = {
   key: string;
@@ -176,6 +181,12 @@ export type HealthReport = { instance: Instance; checks: Check[]; at: string };
 
 // The announce list in force; from `config` ([indexers].trackers) it is read-only.
 export type TrackersView = { trackers: string[]; source: "config" | "web" };
+
+// Where each library root is in force from. Only "web" and "default" can be
+// changed here; env and config.toml are edited where they live.
+export type LibraryView = Record<"movies" | "shows", { path: string; source: "env" | "config" | "web" | "default" }>;
+// Subfolders matching what was typed so far, for the path picker.
+export type DirsView = { exists: boolean; dirs: string[] };
 
 export type UserView = { id: number; name: string; role: Role; createdAt: string };
 
@@ -260,8 +271,11 @@ export type Grant = { access_token: string; expires_in: number; refresh_token?: 
 // A Cast device on the LAN that can show video, and what skoop has playing
 // on it. `caps` arrives from skoop's own receiver once it is running: the
 // codecs (ffmpeg names) the TV decodes, and whether it shows HDR.
-export type CastDevice = { id: string; name: string; model: string; caps?: CastCaps };
+// `subtitles` is the TV's own style, kept by the daemon: a screen's look is
+// the screen's, whoever is casting to it. Keys are the web's SubtitleStyle.
+export type CastDevice = { id: string; name: string; model: string; caps?: CastCaps; subtitles?: CastStyle };
 export type CastCaps = { codecs: string[]; hdr: boolean };
+export type CastStyle = { style: Record<string, unknown>; styleHdr: Record<string, unknown> };
 // `time` is the TV's position when it last reported (`at`); the page
 // extrapolates from there while `state` is playing.
 export type CastSession = {
@@ -276,7 +290,7 @@ export type CastSession = {
   subtitle?: string;
 };
 export type CastState = { devices: CastDevice[]; sessions: CastSession[] };
-// `subtitle` is a track id of the file; style keys are the web's SubtitleStyle.
+// `subtitle` is a track id of the file. A style sent here becomes the TV's.
 export type CastSubtitles = {
   subtitle?: string | null;
   offset?: number;

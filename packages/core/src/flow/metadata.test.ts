@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Images } from "../adapters";
 import { errAsync, fail, okAsync } from "../result";
 import type { ImdbId, MediaItem, Metadata } from "../types";
 import { openDb } from "../db";
@@ -88,4 +89,28 @@ test("get without a kind: asked as a movie, then as what an untyped provider say
   asked.length = 0;
   expect(await svc.get("tt1", "show")).toBeOk(expect.objectContaining({ poster: "p" }));
   expect(asked).toEqual(["show"]);
+});
+
+test("cached: the poster is fetched before the row is written, and survives a refresh", async () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const fetched: string[] = [];
+  const store: Images = {
+    poster: (i) => {
+      if (i.poster) fetched.push(i.poster);
+      return okAsync(i.poster ? { ...i, posterFile: `${i.imdbId}-abcdef01.avif` } : i);
+    },
+    posterPath: () => errAsync(fail("not-found", "")),
+    cache: () => undefined,
+    cachedPath: () => errAsync(fail("not-found", "")),
+  };
+  const svc = metadataService([provider("p1", [item("tt1", { poster: "https://image.tmdb.org/p.jpg" })])]);
+
+  const c = cached(db, svc, () => {}, store);
+  expect(await c.get(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
+  expect(await c.fresh(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
+  expect(fetched).toHaveLength(2);
+
+  // Without a store the file name from the previous row is kept.
+  expect(await cached(db, svc).fresh(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
+  expect(await c.poster(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
 });

@@ -1,4 +1,4 @@
-import { type Adapters, buildAdapters, type Engine } from "../adapters";
+import { type Adapters, buildAdapters, type Engine, type Images } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import type { Failure } from "../result";
@@ -15,7 +15,8 @@ export const boot = (
   log: (f: Failure) => void = () => {},
   debug: Debug = () => {},
   engine?: Engine,
+  images?: Images,
 ): App => {
   const adapters = buildAdapters(config, log, debug, engine);
-  return { adapters, pipeline: pipeline(config, adapters, db, log, debug) };
+  return { adapters, pipeline: pipeline(config, adapters, db, log, debug, images) };
 };

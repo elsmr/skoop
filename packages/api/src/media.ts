@@ -22,6 +22,7 @@ import {
   TEXT_CODECS,
   traverse,
   readKeyframes,
+  nudgeTiming,
   readSkips,
   readTiming,
   readTrickplay,
@@ -96,6 +97,7 @@ export const media = (
     trickplay?: TrickplayInfo;
     skips?: Skip[];
     timing?: Record<string, { offset: number; rate: number }>;
+    manual?: Record<string, number>;
     indexed: boolean;
     offset?: number;
   };
@@ -122,6 +124,7 @@ export const media = (
             trickplay,
             skips: sk?.skips,
             timing: tm?.tracks,
+            manual: tm?.manual,
             indexed: kf !== undefined,
             offset: kf?.offset,
           }))
@@ -129,9 +132,28 @@ export const media = (
     });
 
   const timingOf = (f: Located, key: string): T.SubtitleTrack["timing"] => {
-    const t = f.timing?.[key];
-    return t && (t.offset !== 0 || t.rate !== 1) ? { offset: t.offset, rate: t.rate } : undefined;
+    const t = f.timing?.[key] ?? { offset: 0, rate: 1 };
+    const manual = f.manual?.[key];
+    return t.offset !== 0 || t.rate !== 1 || manual !== undefined
+      ? { offset: t.offset, rate: t.rate, ...(manual !== undefined ? { manual } : {}) }
+      : undefined;
   };
+  // The timing.json key of a track id: sidecars by file name, embedded by stream index.
+  const timingKey = (f: Located, id: string): string | undefined => {
+    const side = /^s(\d+)$/.exec(id);
+    if (!side) return view(f).subtitles.some((t) => t.id === id) ? id : undefined;
+    const sidecar = f.sidecars[Number(side[1])];
+    return sidecar && basename(sidecar.path);
+  };
+  const nudge = (imdbId: MediaItem["imdbId"], key: string, id: string, seconds: number): RA<T.SubtitleTrack> =>
+    one(imdbId, key, true).andThen((f) => {
+      const k = timingKey(f, id);
+      if (k === undefined) return errAsync(fail("not-found", `${key} has no subtitle ${id}`));
+      return nudgeTiming(f.path, k, seconds).andThen((tm) => {
+        const track = view({ ...f, timing: tm.tracks, manual: tm.manual }).subtitles.find((t) => t.id === id);
+        return track ? okAsync(track) : errAsync(fail("not-found", `${key} has no subtitle ${id}`));
+      });
+    });
 
   const view = (f: Located): T.MediaFile => {
     const streams = f.info?.streams ?? [];
@@ -391,8 +413,9 @@ export const media = (
               to: (w + 1) * WINDOW,
             }))
           : [{ from: 0, to: Number.POSITIVE_INFINITY }];
-        // A TV applies no offset of its own; a measured offset is baked in here.
-        const shift = view(f).subtitles.find((t) => t.id === id)?.timing?.offset ?? 0;
+        // A TV applies no offset of its own; the measured offset and the nudge are baked in here.
+        const tm = view(f).subtitles.find((t) => t.id === id)?.timing;
+        const shift = (tm?.offset ?? 0) + (tm?.manual ?? 0);
         return traverse(windows, (w) => subtitleText(f, key, id, w, signal)).map(
           (texts) =>
             new Response(
@@ -571,6 +594,7 @@ export const media = (
     subtitle,
     subtitlePlaylist,
     subtitleSegment,
+    nudge,
     close,
   };
 };

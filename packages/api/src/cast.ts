@@ -15,6 +15,8 @@ export type CastDeps = {
   publish: (state: T.CastState) => void;
   // Whether anyone is listening; discovery is only kept fresh while they are.
   watched: () => boolean;
+  // The subtitle style each TV keeps, by device id.
+  style: { get: (id: string) => T.CastStyle | undefined; put: (id: string, s: T.CastStyle) => void };
   log: (f: Failure) => void;
 };
 
@@ -112,7 +114,7 @@ const asError = (data: Record<string, unknown>): string | undefined =>
     ? `tv error ${String(data.code ?? "?")}${data.reason ? ` ${String(data.reason)}` : ""}`
     : undefined;
 
-export const caster = ({ base, token, appId, file, poster, publish, watched, log }: CastDeps) => {
+export const caster = ({ base, token, appId, file, poster, publish, watched, style, log }: CastDeps) => {
   const devices = new Map<string, Found & { until: number; caps?: T.CastCaps }>();
   const live = new Map<string, Live>();
   // Codecs a TV claimed and then failed on; struck from every caps report until the daemon restarts.
@@ -129,7 +131,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
     return {
       devices: [...devices.values()]
         .filter((d) => d.video && d.until > now)
-        .map(({ id, name, model, caps }) => ({ id, name, model, caps }))
+        .map(({ id, name, model, caps }) => ({ id, name, model, caps, subtitles: style.get(id) }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
       sessions: [...live.values()].map((l) => l.view),
     };
@@ -305,8 +307,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
               customData: {
                 track: trackOf(via, fitted, f, o.subtitle),
                 offset: o.offset ?? 0,
-                style: o.style ?? {},
-                styleHdr: o.styleHdr ?? {},
+                ...(style.get(id) ?? { style: {}, styleHdr: {} }),
                 hdr: f.video?.hdr !== undefined,
               },
             });
@@ -324,6 +325,11 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
       const t = l && target(l.view.path);
       if (!t || !l.via) return errAsync(fail("api", "nothing is loaded"));
       const via = l.via;
+      if (o.style !== undefined || o.styleHdr !== undefined) {
+        const cur = style.get(id) ?? { style: {}, styleHdr: {} };
+        style.put(id, { style: o.style ?? cur.style, styleHdr: o.styleHdr ?? cur.styleHdr });
+        announce();
+      }
       return file(t.imdbId, t.key).map((f) => {
         s.send(NS, {
           type: "subtitles",

@@ -39,7 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { gb, langCode } from "@/model";
+import { gb, langCode, lastAired } from "@/model";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
 import { PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock } from "@/player/labels";
@@ -58,6 +58,7 @@ type Props = {
   label?: string;
   // Behind the title, once the detail has loaded.
   item?: MediaItem;
+  lastAired?: string;
   file: MediaFile;
   links?: PlayLink[];
   // Subtitle and audio languages to prefer, ISO 639-1, in order of preference.
@@ -102,6 +103,7 @@ export const Player = ({
   title,
   label,
   item,
+  lastAired: aired,
   file,
   links,
   languages,
@@ -173,12 +175,8 @@ export const Player = ({
           }),
     // Where the TV is, or was; else where the <video> is, once it has a source.
     at: () => (casting || !attached.current ? time : (video.current?.currentTime ?? time)),
-    subtitles: () => ({
-      subtitle: subs.sub ?? null,
-      offset: subs.offset + lift,
-      style: prefs.subtitles ?? {},
-      styleHdr: prefs.subtitlesHdr ?? {},
-    }),
+    // The style is the TV's own; the daemon adds it.
+    subtitles: () => ({ subtitle: subs.sub ?? null, offset: subs.offset + lift }),
     startOn: castTo,
   });
   const casting = cast.session !== undefined || cast.starting !== undefined;
@@ -198,9 +196,6 @@ export const Player = ({
   useEffect(() => {
     if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
   }, [subs.offset, lift]);
-  useEffect(() => {
-    if (wasCasting.current) cast.subtitles({ style: prefs.subtitles ?? {}, styleHdr: prefs.subtitlesHdr ?? {} });
-  }, [prefs.subtitles, prefs.subtitlesHdr]);
   useEffect(() => {
     wasCasting.current = casting;
   }, [casting]);
@@ -538,7 +533,7 @@ export const Player = ({
       aria-label={`${title}${label ? ` ${label}` : ""}`}
       tabIndex={-1}
       ref={page}
-      className="fixed inset-0 z-50 h-dvh w-screen bg-black text-white outline-none"
+      className="fixed inset-0 z-50 h-dvh w-screen bg-black text-white outline-none [--ring:oklch(1_0_0/60%)]"
       onKeyDown={onKey}
     >
       <div
@@ -660,17 +655,14 @@ export const Player = ({
         )}
 
         {(blocked || (paused && !waiting && !unplayable && !preparing)) && !casting && (
-          <button
-            type="button"
+          <Button
+            variant="glass"
             onClick={toggle}
             aria-label={time > 0 ? `Play from ${clock(time)}` : "Play"}
-            className={cn(
-              "absolute top-1/2 left-1/2 flex size-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-white outline-none hover:bg-black/40 focus-visible:ring-1 focus-visible:ring-white",
-              glass,
-            )}
+            className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
           >
             <Play className="size-10 fill-current" />
-          </button>
+          </Button>
         )}
 
         <AnimatePresence>
@@ -743,7 +735,11 @@ export const Player = ({
             idle && !paused && "-translate-y-2 opacity-0",
           )}
         >
-          {casting ? <div className="flex-1" /> : <TitleInfo item={item} title={title} label={label} onWake={wake} />}
+          {casting ? (
+            <div className="flex-1" />
+          ) : (
+            <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
+          )}
           <Tip label="Close" keys={["Esc"]} side="bottom">
             <Button size="icon-sm" variant="ghost" className={controls} onClick={onClose} aria-label="Close player">
               <X className="size-5" />
@@ -991,6 +987,7 @@ export const PlayerPage = ({
       title={detail?.item.title ?? imdbId}
       label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
       item={detail?.item}
+      lastAired={lastAired(detail)}
       file={file}
       links={links}
       languages={languages}

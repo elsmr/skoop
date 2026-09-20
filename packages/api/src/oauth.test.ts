@@ -142,14 +142,14 @@ test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origi
     })}`;
   const local = await fetch(plain(origin), { redirect: "manual", headers: cookie() });
   expect(local.status).toBe(400);
-  const lan = "http://192.168.1.7:7788";
-  const res = await fetch(plain(lan), { redirect: "manual", headers: { ...cookie(), host: "192.168.1.7:7788" } });
+  const lan = "http://192.168.1.7:5700";
+  const res = await fetch(plain(lan), { redirect: "manual", headers: { ...cookie(), host: "192.168.1.7:5700" } });
   expect(res.status).toBe(302);
   const code = new URL(res.headers.get("location") ?? "", lan).searchParams.get("code") ?? "";
   expect(code).toBeString();
   const grant = await fetch(`${origin}/oauth/token`, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", host: "192.168.1.7:7788" },
+    headers: { "content-type": "application/x-www-form-urlencoded", host: "192.168.1.7:5700" },
     body: new URLSearchParams({
       grant_type: "authorization_code",
       client_id: "skoop-web",
@@ -161,7 +161,7 @@ test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origi
   expect(grant.status).toBe(200);
   const { access_token }: Tokens = await grant.json();
   const api = await fetch(`${origin}/api/thing`, {
-    headers: { host: "192.168.1.7:7788", authorization: `Bearer ${access_token}` },
+    headers: { host: "192.168.1.7:5700", authorization: `Bearer ${access_token}` },
   });
   expect(api.status).toBe(200);
 });
@@ -347,10 +347,10 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
   const listed = unwrap(
     parseConfig({
       library: { movies: join(root, "m"), shows: join(root, "s") },
-      daemon: { origins: ["https://Skoop.Example.com:443/", "http://192.168.1.7:7788"] },
+      daemon: { origins: ["https://Skoop.Example.com:443/", "http://192.168.1.7:5700"] },
     }),
   );
-  expect(listed.daemon.origins).toEqual(["https://skoop.example.com", "http://192.168.1.7:7788"]);
+  expect(listed.daemon.origins).toEqual(["https://skoop.example.com", "http://192.168.1.7:5700"]);
   const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
   const guardedX = { "/api/x": { GET: strict.guard("library:read", () => Response.json({})) } };
   const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...guardedX } });
@@ -359,8 +359,8 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
   try {
     expect((await fetch(`${at}/.well-known/oauth-authorization-server`)).status).toBe(400);
     expect((await fetch(`${at}/api/x`, { headers: bearer })).status).toBe(400);
-    const lan = await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: { host: "192.168.1.7:7788" } });
-    expect((await lan.json()).issuer).toBe("http://192.168.1.7:7788");
+    const lan = await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: { host: "192.168.1.7:5700" } });
+    expect((await lan.json()).issuer).toBe("http://192.168.1.7:5700");
     const forwarded = await fetch(`${at}/.well-known/openid-configuration`, {
       headers: { "x-forwarded-host": "skoop.example.com, 10.0.0.1", "x-forwarded-proto": "https" },
     });
@@ -384,15 +384,15 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
   const listed = unwrap(
     parseConfig({
       library: { movies: join(root, "m"), shows: join(root, "s") },
-      daemon: { listen: "0.0.0.0:7788", origins: ["https://skoop.example.com"] },
+      daemon: { listen: "0.0.0.0:5700", origins: ["https://skoop.example.com"] },
     }),
   );
   const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
   const routes = { "/media/x": { GET: strict.guard("media:read", () => Response.json({}), { query: true }) } };
   const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...routes } });
   const at = `http://localhost:${srv.port}`;
-  const own = `http://${ip}:7788`;
-  const tv = { host: `${ip}:7788` };
+  const own = `http://${ip}:5700`;
+  const tv = { host: `${ip}:5700` };
   try {
     const minted = await strict.mediaToken(own, { userId: 1 });
     expect((await fetch(`${at}/media/x?access_token=${minted}`, { headers: tv })).status).toBe(200);

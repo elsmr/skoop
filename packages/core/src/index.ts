@@ -1,20 +1,22 @@
-export { buildAdapters } from "./adapters";
+export { buildAdapters, externalDownloader } from "./adapters";
 export * from "./auth";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, isDaemonError } from "./adapters/daemon";
+export { CACHE as IMAGE_CACHE, type Images, images, POSTERS as IMAGE_POSTERS } from "./adapters/images";
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";
-export { readTiming, timingPath } from "./plan/timing";
+export { nudgeTiming, readTiming, timingPath } from "./plan/timing";
 export { subtitleProviders } from "./adapters/subtitles";
 export {
   CustomIndexerSchema,
   SCHEMA_URL,
   TorznabIndexerSchema,
   hookUrl,
+  LIBRARY_DEFAULTS,
   loadConfig,
   localUrl,
   parseConfig,
@@ -30,6 +32,8 @@ export * from "./db/watch";
 export { IndexerSpec, type IndexerRow } from "./db/schema";
 export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
 export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
+export { activeDownloaders, downloadsView, type DownloadsView } from "./flow/downloads";
+export { effectiveLibrary, libraryView, type LibrarySource, type LibraryView } from "./flow/library";
 export { indexerFrom } from "./adapters";
 export {
   deleteFollow,
@@ -135,6 +139,7 @@ export {
   GROUPS,
   RUN_KINDS,
   type RunKind,
+  type RatingSource,
   UserPrefs,
   type Check,
   type Episode,

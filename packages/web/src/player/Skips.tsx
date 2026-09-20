@@ -16,13 +16,9 @@ export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className
   <Tip label="Skip intro" keys={["s"]} side="top">
     <Button
       size="sm"
-      variant="ghost"
+      variant="glass"
       onClick={onSkip}
-      className={cn(
-        "text-white hover:bg-white/15 hover:text-white animate-in fade-in-0 slide-in-from-bottom-2",
-        glass,
-        className,
-      )}
+      className={cn("animate-in fade-in-0 slide-in-from-bottom-2", className)}
     >
       <SkipForward className="size-4" /> Skip intro
     </Button>

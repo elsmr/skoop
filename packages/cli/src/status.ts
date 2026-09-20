@@ -6,6 +6,7 @@ import {
   errAsync,
   fail,
   gb,
+  effectiveLibrary,
   fromSafe,
   getJob,
   isStale,
@@ -145,7 +146,7 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
         .toSorted((a, b) => Temporal.Instant.compare(b.job.updatedAt, a.job.updatedAt));
       const recent = all ? finished : finished.slice(0, 5);
       const seedRatio = ctx.config.handoff.seed_ratio;
-      const root = ctx.config.library.shows;
+      const root = effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).shows;
       const follows = listFollows(ctx.db, { state: "active" }).unwrapOr([]);
       const today = Temporal.Now.plainDateISO("UTC");
       const waiting = follows.filter(

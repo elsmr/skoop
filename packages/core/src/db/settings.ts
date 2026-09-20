@@ -62,3 +62,19 @@ export const deleteSetting = (db: Db, key: string): R<void> =>
 
 export const Trackers = v.array(v.pipe(v.string(), v.regex(/^(udp|https?|wss?):\/\/\S+$/, "announce URL")));
 export const TRACKERS_KEY = "trackers";
+
+// Library roots set from the web app; either may be missing.
+export const LibraryOverlay = v.partial(v.object({ movies: v.string(), shows: v.string() }));
+export type LibraryOverlay = v.InferOutput<typeof LibraryOverlay>;
+export const LIBRARY_KEY = "library";
+
+// The external torrent client set from the web app; same shape as [clients.*].
+export const DownloadsOverlay = v.object({
+  kind: v.picklist(["transmission", "qbittorrent"]),
+  url: v.string(),
+  user: v.optional(v.string()),
+  pass: v.optional(v.string()),
+  download_dir: v.optional(v.string()),
+});
+export type DownloadsOverlay = v.InferOutput<typeof DownloadsOverlay>;
+export const DOWNLOADS_KEY = "downloads";

@@ -12,7 +12,7 @@ import {
   TvMinimal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { MediaFile } from "@/api";
+import type { CastDevice, CastSubtitles, MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,9 +35,10 @@ import {
   type Option,
   type Prefs,
   presetOf,
+  presetStyle,
   SUBTITLE_OPTIONS,
-  SUBTITLE_PRESETS,
   type SubtitleStyle,
+  subtitleStyle,
 } from "@/prefs";
 
 // A menu row with a check on the chosen one. `stay` keeps the menu open, for
@@ -163,7 +164,7 @@ export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Re
         {cast.devices.map((d) => (
           <Choice
             key={d.id}
-            label={{ name: d.name, detail: d.model }}
+            label={{ name: d.name }}
             icon={<CastIcon />}
             on={d.id === tv?.id}
             onSelect={() => d.id !== tv?.id && cast.start(d.id)}
@@ -230,17 +231,23 @@ const rateLabel = (rate: number) => FPS.find(([r]) => Math.abs(r - rate) < 1e-6)
 const labelOf = <V,>(options: Option<V>[], value: V, fallback: string) =>
   options.find((o) => o.value === value)?.label ?? fallback;
 
+// While a TV shows the file, the style menu edits the TV's own style (the
+// daemon keeps it) and picks the SDR or HDR set by the TV's screen, not this one.
+export type Tv = { device: CastDevice; set: (o: CastSubtitles) => void };
+
 export const SubtitleMenu = ({
   file,
   subs,
   prefs,
   onPrefs,
+  tv,
   className,
 }: {
   file: MediaFile;
   subs: ReturnType<typeof useSubtitles>;
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
+  tv?: Tv;
   className?: string;
 }) => {
   const [nav, setNav] = useState<{ page: Page; dir: 1 | -1 }>({ page: "tracks", dir: 1 });
@@ -253,13 +260,17 @@ export const SubtitleMenu = ({
   }, [nav.page]);
 
   // Edits go to the set in effect right now, so the picture shows the result.
-  const hdr = subs.hdr;
-  const style: SubtitleStyle = hdr
-    ? { ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr }
-    : { ...DEFAULT_SUBTITLES, ...prefs.subtitles };
-  const setStyle = (s: SubtitleStyle) => onPrefs(hdr ? { subtitlesHdr: s } : { subtitles: s });
+  const hdr = tv ? tv.device.caps?.hdr === true && file.video?.hdr !== undefined : subs.hdr;
+  const saved = tv
+    ? subtitleStyle(hdr ? tv.device.subtitles?.styleHdr : tv.device.subtitles?.style)
+    : hdr
+      ? prefs.subtitlesHdr
+      : prefs.subtitles;
+  const style: SubtitleStyle = { ...(hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES), ...saved };
+  const setStyle = (s: SubtitleStyle) =>
+    tv ? tv.set(hdr ? { styleHdr: s } : { style: s }) : onPrefs(hdr ? { subtitlesHdr: s } : { subtitles: s });
   const set = <K extends keyof SubtitleStyle>(k: K, v: SubtitleStyle[K]) => setStyle({ ...style, [k]: v });
-  const preset = presetOf(style);
+  const preset = presetOf(style, hdr);
   const presetName = preset ? labelOf(SUBTITLE_OPTIONS.preset, preset, "Custom") : "Custom";
 
   const radios = <K extends keyof SubtitleStyle>(k: K, options: Option<SubtitleStyle[K]>[], swatch?: boolean) =>
@@ -387,7 +398,7 @@ export const SubtitleMenu = ({
                     label={{ name: p.label }}
                     on={preset === p.value}
                     stay
-                    onSelect={() => setStyle(SUBTITLE_PRESETS[p.value] ?? DEFAULT_SUBTITLES)}
+                    onSelect={() => setStyle(presetStyle(p.value, hdr))}
                   />
                 ))}
               {page === "size" && radios("size", SUBTITLE_OPTIONS.size)}

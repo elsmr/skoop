@@ -29,7 +29,7 @@ RUN apt-get update \
 COPY --from=build /skoop /usr/local/bin/skoop
 ENV SKOOP_HOME=/config
 # A container's loopback is unreachable; bind everywhere like every other self-hosted image.
-ENV SKOOP_DAEMON__LISTEN=0.0.0.0:7788
+ENV SKOOP_DAEMON__LISTEN=0.0.0.0:5700
 VOLUME ["/config"]
 ENTRYPOINT ["skoop"]
 CMD ["daemon"]

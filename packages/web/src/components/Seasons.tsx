@@ -6,12 +6,14 @@ import { toast } from "sonner";
 import { Link } from "wouter";
 import { api, type Candidates, type ItemDetail, type WatchView } from "@/api";
 import { can } from "@/auth";
+import { PlayIcon } from "@/components/Marks";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -20,6 +22,21 @@ import type { Scored } from "@skoop/api";
 
 type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];
+
+// One way to play a file: ours run in place, servers and the user's app open a link.
+export type PlayOption = { id: string; label: string; href?: string; run?: () => void };
+export const PlayItem = ({ o }: { o: PlayOption }) =>
+  o.href ? (
+    <DropdownMenuItem asChild>
+      <a href={o.href} target={o.id === "custom" ? undefined : "_blank"} rel="noreferrer">
+        <PlayIcon id={o.id} /> {o.label}
+      </a>
+    </DropdownMenuItem>
+  ) : (
+    <DropdownMenuItem onClick={o.run}>
+      <PlayIcon id={o.id} /> {o.label}
+    </DropdownMenuItem>
+  );
 
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
@@ -128,9 +145,10 @@ type Props = {
   // seasons/episode/replace/release as the api takes them
   onAdd: (r: { seasons?: number[]; episode?: number; replace?: boolean; release?: string }, key: string) => void;
   onChanged: () => void;
-  // Built-in playback for episodes whose file the daemon has listed.
-  onPlay?: (key: string) => void;
-  playable?: Set<string>;
+  // Ways to play an episode, preferred first; empty when its file is not on disk.
+  players?: (key: string) => PlayOption[];
+  // The episode the Next up card shows, tagged so it is findable in the list.
+  next?: string;
   // This user's rows for the title; absent means nothing watched.
   marks?: WatchView[];
   onMark?: (key: string, watched: boolean) => void;
@@ -169,13 +187,13 @@ const Row = ({
   busy,
   onAdd,
   onChanged,
-  onPlay,
-  playable,
+  players,
+  isNext,
   mark,
   onMark,
-}: { imdbId: string; season: number; e: Ep; busy?: string; mark?: WatchView } & Pick<
+}: { imdbId: string; season: number; e: Ep; busy?: string; mark?: WatchView; isNext: boolean } & Pick<
   Props,
-  "onAdd" | "onChanged" | "onPlay" | "playable" | "onMark"
+  "onAdd" | "onChanged" | "players" | "onMark"
 >) => {
   const [cands, setCands] = useState<Candidates | "loading" | undefined>(undefined);
   const key = `${e.key}`;
@@ -199,7 +217,8 @@ const Row = ({
     onChanged();
   };
   const isAired = aired(e);
-  const canPlay = onPlay !== undefined && playable?.has(e.key);
+  const options = players?.(e.key) ?? [];
+  const first = options[0];
   const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : "TBA"].filter(Boolean);
   const state = mark?.watched
     ? "watched"
@@ -213,21 +232,10 @@ const Row = ({
   return (
     <li className={cn("group/ep py-2", !e.owned && "text-muted-foreground")}>
       <div className="flex items-center gap-3">
-        {canPlay ? (
-          <button
-            type="button"
-            aria-label={`Play ${e.key}`}
-            onClick={() => onPlay(e.key)}
-            className="relative shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
+        {first ? (
+          <PlayStill o={first} label={`${first.label} ${e.key}`}>
             <Still e={e} dim={false} mark={mark} />
-            <span
-              aria-hidden
-              className="absolute inset-0 grid place-items-center rounded-md bg-black/40 opacity-0 glass transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
-            >
-              <Play className="size-5 fill-white text-white" />
-            </span>
-          </button>
+          </PlayStill>
         ) : (
           <Still e={e} dim={!e.owned} mark={mark} />
         )}
@@ -239,6 +247,11 @@ const Row = ({
             <span className={cn("min-w-0 truncate", e.owned ? "font-medium text-foreground" : "")}>
               {e.title ?? <span className="text-muted-foreground">Untitled</span>}
             </span>
+            {isNext && (
+              <span className="shrink-0 rounded-[3px] border border-primary/50 px-1 text-[10px] font-medium text-primary">
+                Next up
+              </span>
+            )}
             <span className="sr-only">, {state}</span>
           </div>
           <div className="mt-0.5 flex items-center gap-x-2 text-xs text-muted-foreground">
@@ -283,6 +296,14 @@ const Row = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {options.length > 1 && (
+                <>
+                  {options.map((o) => (
+                    <PlayItem key={o.id} o={o} />
+                  ))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {e.owned && onMark && (
                 <DropdownMenuItem onClick={() => onMark(e.key, !mark?.watched)}>
                   {mark?.watched ? "Mark unwatched" : "Mark watched"}
@@ -329,21 +350,63 @@ const Row = ({
   );
 };
 
-// One section per season, open by default: a Download for what is missing
-// in the heading, the episodes underneath.
+// The still doubles as the play control for the preferred player.
+const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; children: React.ReactNode }) => {
+  const cls = "relative shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring";
+  const overlay = (
+    <span
+      aria-hidden
+      className="absolute inset-0 grid place-items-center rounded-md border border-white/10 bg-black/40 opacity-0 glass-sm transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100"
+    >
+      <Play className="size-5 fill-white text-white" />
+    </span>
+  );
+  return o.href ? (
+    <a
+      href={o.href}
+      target={o.id === "custom" ? undefined : "_blank"}
+      rel="noreferrer"
+      aria-label={label}
+      className={cls}
+    >
+      {children}
+      {overlay}
+    </a>
+  ) : (
+    <button type="button" aria-label={label} onClick={o.run} className={cls}>
+      {children}
+      {overlay}
+    </button>
+  );
+};
+
+// One section per season: a Download for what is missing in the heading, the
+// episodes underneath. Seasons with nothing on disk start collapsed, and so
+// do fully watched ones while something else is left to watch.
 export const Seasons = ({
   imdbId,
   seasons,
   busy,
   onAdd,
   onChanged,
-  onPlay,
-  playable,
+  players,
+  next,
   marks,
   onMark,
   onMarkSeason,
 }: Props) => {
-  const [closed, setClosed] = useState<Set<number>>(new Set());
+  const [closed, setClosed] = useState<Set<number>>(() => {
+    const watched = (e: Ep) => marks?.some((r) => r.key === e.key && r.watched) ?? false;
+    const unwatchedLeft = seasons.some((s) => s.episodes.some((e) => e.owned && !watched(e)));
+    return new Set(
+      seasons
+        .filter((s) => {
+          const owned = s.episodes.filter((e) => e.owned);
+          return owned.length === 0 || (unwatchedLeft && owned.every(watched));
+        })
+        .map((s) => s.season),
+    );
+  });
   const toggle = (n: number) =>
     setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
   return (
@@ -429,8 +492,8 @@ export const Seasons = ({
                       busy={busy}
                       onAdd={onAdd}
                       onChanged={onChanged}
-                      onPlay={onPlay}
-                      playable={playable}
+                      players={players}
+                      isNext={e.key === next}
                       mark={marks?.find((r) => r.key === e.key)}
                       onMark={onMark}
                     />

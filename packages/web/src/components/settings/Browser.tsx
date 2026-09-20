@@ -1,7 +1,9 @@
-import { Monitor, Moon, Sun, X } from "lucide-react";
-import { useId, useState } from "react";
-import type { UserPrefs } from "@/api";
+import { ChevronDown, Monitor, Moon, Sun, X } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+import type { RatingSource, UserPrefs } from "@/api";
+import { ImdbSquare, RtMark, TmdbMark } from "@/components/Marks";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { browserLanguages, cap, ISO_639_1, language } from "@/model";
 import {
@@ -9,8 +11,8 @@ import {
   DEFAULT_SUBTITLES_HDR,
   type Prefs,
   presetOf,
+  presetStyle,
   SUBTITLE_OPTIONS,
-  SUBTITLE_PRESETS,
   type SubtitleStyle,
   type Theme,
 } from "@/prefs";
@@ -21,6 +23,23 @@ type Props = {
   onChange: (patch: Partial<Prefs>) => void;
   players: string[];
 };
+type MeProps = { me: UserPrefs | undefined; onMe: (patch: Partial<UserPrefs>) => void; sdhDefault: boolean };
+
+// Each tab says which of its settings stay on this screen and which follow
+// the account, so a choice made on the phone is not looked for on the laptop.
+const Tier = ({ label, children }: { label: "This screen" | "Your account"; children: ReactNode }) => (
+  <section aria-label={label} className="space-y-6">
+    <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</h3>
+    {children}
+  </section>
+);
+
+const RATINGS: { id: RatingSource; label: string; mark: ReactNode }[] = [
+  { id: "imdb", label: "IMDb", mark: <ImdbSquare className="h-3.5" /> },
+  { id: "rottenTomatoes", label: "Rotten Tomatoes", mark: <RtMark className="h-3.5" /> },
+  { id: "tmdb", label: "TMDB", mark: <TmdbMark className="h-3.5" /> },
+];
+const ALL_RATINGS = RATINGS.map((r) => r.id);
 
 const THEMES: { id: Theme; label: string; Icon: typeof Sun }[] = [
   { id: "system", label: "System", Icon: Monitor },
@@ -28,26 +47,24 @@ const THEMES: { id: Theme; label: string; Icon: typeof Sun }[] = [
   { id: "dark", label: "Dark", Icon: Moon },
 ];
 
-// A segmented control; one row of the subtitle style form.
+// A segmented control; one row of the subtitle style form. Sized to its
+// options and set against the right edge, so a swatch is not a dot in a bar.
 const Segmented = <V extends string | number>({
   label,
   value,
   options,
   onChange,
+  children,
 }: {
   label: string;
   value: V;
   options: { value: V; label: string; swatch?: string }[];
   onChange: (v: V) => void;
+  children?: ReactNode;
 }) => (
-  <div className="flex items-center gap-3">
-    <span className="w-20 shrink-0 text-xs text-muted-foreground">{label}</span>
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="grid flex-1 gap-1 rounded-lg bg-muted p-1"
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-    >
+  <div className="flex items-center justify-between gap-3">
+    <span className="text-xs text-muted-foreground">{label}</span>
+    <div role="radiogroup" aria-label={label} className="grid grid-flow-col auto-cols-fr gap-1 rounded-lg bg-muted p-1">
       {options.map((o) => (
         <button
           key={String(o.value)}
@@ -57,19 +74,38 @@ const Segmented = <V extends string | number>({
           aria-label={o.swatch ? o.label : undefined}
           onClick={() => onChange(o.value)}
           className={cn(
-            "flex items-center justify-center rounded-md py-1 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+            "flex min-w-9 items-center justify-center rounded-md px-3 py-1 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
             value === o.value && "bg-background text-foreground shadow-sm",
           )}
         >
           {o.swatch ? (
-            <span className="size-3.5 rounded-full border border-black/20" style={{ background: o.swatch }} />
+            <span className="size-4 rounded-full border border-black/20" style={{ background: o.swatch }} />
           ) : (
             o.label
           )}
         </button>
       ))}
+      {children}
     </div>
   </div>
+);
+
+// The last swatch of the colour row: opens the platform picker, and once the
+// colour is off the list it wears that colour and reads as the chosen one.
+const CustomSwatch = ({ value, on, onChange }: { value: string; on: boolean; onChange: (v: string) => void }) => (
+  <label
+    aria-label="Custom colour"
+    className={cn(
+      "flex min-w-9 cursor-pointer items-center justify-center rounded-md px-3 py-1 outline-none transition-colors has-focus-visible:ring-1 has-focus-visible:ring-ring",
+      on && "bg-background shadow-sm",
+    )}
+  >
+    <span
+      className="size-4 rounded-full border border-black/20"
+      style={{ background: on ? value : "conic-gradient(#f87171, #facc15, #4ade80, #60a5fa, #c084fc, #f87171)" }}
+    />
+    <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="sr-only" />
+  </label>
 );
 
 // Ordered language tags with a type-to-add list of ISO 639-1 names.
@@ -172,7 +208,7 @@ const LanguageTags = ({
 
 type Range = "sdr" | "hdr";
 // One style for ordinary playback, another for when an HDR picture is on an
-// HDR screen; the switch picks which one the controls below edit.
+// HDR screen; the switch on the preview picks which one is being edited.
 const SubtitleStyleForm = ({
   styles,
   onChange,
@@ -181,34 +217,53 @@ const SubtitleStyleForm = ({
   onChange: (range: Range, s: SubtitleStyle) => void;
 }) => {
   const [range, setRange] = useState<Range>("sdr");
+  const [customise, setCustomise] = useState(false);
   const value = styles[range];
-  const preset = presetOf(value);
+  const preset = presetOf(value, range === "hdr");
+  const open = customise || preset === undefined;
   const set = <K extends keyof SubtitleStyle>(k: K, v: SubtitleStyle[K]) => onChange(range, { ...value, [k]: v });
   return (
     <fieldset className="space-y-2">
-      <div className="mb-2 flex items-center justify-between">
-        <legend className="text-sm">Subtitles</legend>
-        <div role="radiogroup" aria-label="Picture" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
-          {(
-            [
-              ["sdr", "SDR"],
-              ["hdr", "HDR"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={range === id}
-              onClick={() => setRange(id)}
-              className={cn(
-                "rounded-md px-2.5 py-0.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-                range === id && "bg-background text-foreground shadow-sm",
-              )}
+      <legend className="sr-only">Style</legend>
+      <div
+        className="subtitles sub-preview flex h-44 items-end justify-center rounded-md pb-5"
+        data-hdr={range === "hdr" ? "" : undefined}
+      >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div
+              role="radiogroup"
+              aria-label="Picture"
+              className="absolute right-2 top-2 z-10 grid grid-cols-2 gap-0.5 rounded-md bg-black/40 p-0.5 backdrop-blur-sm"
             >
-              {label}
-            </button>
-          ))}
+              {(
+                [
+                  ["sdr", "SDR"],
+                  ["hdr", "HDR"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={range === id}
+                  onClick={() => setRange(id)}
+                  className={cn(
+                    "rounded px-2 py-0.5 text-[11px] font-medium text-white/60 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-white",
+                    range === id && "bg-white/90 text-black",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="max-w-56">
+            HDR applies when an HDR film plays on an HDR screen, where bright white glares.
+          </TooltipContent>
+        </Tooltip>
+        <div aria-hidden className="relative z-10">
+          Yippee-ki-yay.
         </div>
       </div>
       <div role="radiogroup" aria-label="Preset" className="grid grid-cols-5 gap-1 rounded-lg bg-muted p-1">
@@ -218,7 +273,7 @@ const SubtitleStyleForm = ({
             type="button"
             role="radio"
             aria-checked={preset === p.value}
-            onClick={() => onChange(range, SUBTITLE_PRESETS[p.value] ?? DEFAULT_SUBTITLES)}
+            onClick={() => onChange(range, presetStyle(p.value, range === "hdr"))}
             className={cn(
               "rounded-md py-1.5 text-xs text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
               preset === p.value && "bg-background text-foreground shadow-sm",
@@ -228,118 +283,160 @@ const SubtitleStyleForm = ({
           </button>
         ))}
       </div>
-      <div
-        className="subtitles flex h-24 items-end justify-center rounded-md bg-[radial-gradient(ellipse_at_top,#4a5a7a,#0b0f1a_70%)] pb-3"
-        data-hdr={range === "hdr" ? "" : undefined}
-        aria-hidden
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="pref-sub-custom"
+        disabled={preset === undefined}
+        onClick={() => setCustomise((v) => !v)}
+        className="flex items-center gap-1 pt-2 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:hover:text-muted-foreground"
       >
-        <div>Yippee-ki-yay.</div>
-      </div>
-      <Segmented label="Size" value={value.size} options={SUBTITLE_OPTIONS.size} onChange={(v) => set("size", v)} />
-      <Segmented
-        label="Colour"
-        value={value.color}
-        options={SUBTITLE_OPTIONS.color.map((o) => ({ ...o, swatch: o.value }))}
-        onChange={(v) => set("color", v)}
-      />
-      <Segmented label="Edge" value={value.edge} options={SUBTITLE_OPTIONS.edge} onChange={(v) => set("edge", v)} />
-      <Segmented
-        label="Background"
-        value={value.background}
-        options={SUBTITLE_OPTIONS.background}
-        onChange={(v) => set("background", v)}
-      />
-      <div className="flex items-center gap-3">
-        <label htmlFor="pref-sub-opacity" className="w-20 shrink-0 text-xs text-muted-foreground">
-          Brightness
-        </label>
-        <input
-          id="pref-sub-opacity"
-          type="range"
-          min={50}
-          max={100}
-          step={5}
-          value={Math.round(value.opacity * 100)}
-          onChange={(e) => set("opacity", Number(e.target.value) / 100)}
-          className="flex-1 accent-foreground"
-        />
-        <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
-          {Math.round(value.opacity * 100)}%
-        </span>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        HDR applies when an HDR film plays on an HDR screen, where bright white glares.
-      </p>
+        <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+        {preset === undefined ? "Custom" : "Customise"}
+      </button>
+      {open && (
+        <div id="pref-sub-custom" className="space-y-3 pt-1">
+          <Segmented label="Size" value={value.size} options={SUBTITLE_OPTIONS.size} onChange={(v) => set("size", v)} />
+          <Segmented
+            label="Colour"
+            value={value.color}
+            options={SUBTITLE_OPTIONS.color.map((o) => ({ ...o, swatch: o.value }))}
+            onChange={(v) => set("color", v)}
+          >
+            <CustomSwatch
+              value={value.color}
+              on={!SUBTITLE_OPTIONS.color.some((o) => o.value === value.color)}
+              onChange={(v) => set("color", v)}
+            />
+          </Segmented>
+          <Segmented label="Edge" value={value.edge} options={SUBTITLE_OPTIONS.edge} onChange={(v) => set("edge", v)} />
+          <Segmented
+            label="Background"
+            value={value.background}
+            options={SUBTITLE_OPTIONS.background}
+            onChange={(v) => set("background", v)}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="pref-sub-opacity" className="text-xs text-muted-foreground">
+              Brightness
+            </label>
+            <input
+              id="pref-sub-opacity"
+              type="range"
+              min={50}
+              max={100}
+              step={5}
+              value={Math.round(value.opacity * 100)}
+              onChange={(e) => set("opacity", Number(e.target.value) / 100)}
+              className="ml-auto w-40 accent-foreground"
+            />
+            <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+              {Math.round(value.opacity * 100)}%
+            </span>
+          </div>
+        </div>
+      )}
     </fieldset>
   );
 };
 
-// The viewer's half of Settings: this browser's choices, plus the few the
-// daemon acts on for the signed-in user (SdhToggle).
-export const GeneralTab = ({ prefs, onChange, players }: Props) => (
-  <div className="space-y-6">
-    <fieldset>
-      <legend className="mb-2 text-sm">Theme</legend>
-      <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-        {THEMES.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={prefs.theme === id}
-            onClick={() => onChange({ theme: id })}
-            className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-              prefs.theme === id && "bg-background text-foreground shadow-sm",
-            )}
-          >
-            <Icon aria-hidden className="size-3.5" /> {label}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-    <div>
-      <label htmlFor="pref-player" className="mb-2 block text-sm">
-        Play with
-      </label>
-      <select
-        id="pref-player"
-        value={prefs.player ?? "builtin"}
-        onChange={(e) => onChange({ player: e.target.value })}
-        className="h-9 w-full rounded-md border bg-input/30 px-2 text-sm text-foreground"
-      >
-        <option value="builtin">Built-in player</option>
-        {players.map((p) => (
-          <option key={p} value={p}>
-            {cap(p)}
-          </option>
-        ))}
-        <option value="custom">Another app…</option>
-      </select>
-      {prefs.player === "custom" && (
-        <div className="mt-2">
-          <Input
-            aria-label="URL template for the app"
-            placeholder="vlc://{url}"
-            value={prefs.customPlayer ?? ""}
-            onChange={(e) => onChange({ customPlayer: e.target.value })}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Opened with the file's address in place of <code>{"{url}"}</code>, e.g. <code>vlc://{"{url}"}</code>,{" "}
-            <code>iina://weblink?url={"{url}"}</code>, <code>mpv://{"{url}"}</code>.
-          </p>
+export const GeneralTab = ({ prefs, onChange, players, me, onMe }: Props & Omit<MeProps, "sdhDefault">) => (
+  <div className="space-y-8">
+    <Tier label="This screen">
+      <fieldset>
+        <legend className="mb-2 text-sm">Theme</legend>
+        <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+          {THEMES.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={prefs.theme === id}
+              onClick={() => onChange({ theme: id })}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+                prefs.theme === id && "bg-background text-foreground shadow-sm",
+              )}
+            >
+              <Icon aria-hidden className="size-3.5" /> {label}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
-    <LanguageTags
-      label="Audio languages"
-      value={prefs.audioLanguages ?? browserLanguages()}
-      onChange={(v) => onChange({ audioLanguages: v })}
-    />
+      </fieldset>
+      <div>
+        <label htmlFor="pref-player" className="mb-2 block text-sm">
+          Play with
+        </label>
+        <select
+          id="pref-player"
+          value={prefs.player ?? "builtin"}
+          onChange={(e) => onChange({ player: e.target.value })}
+          className="h-9 w-full rounded-md border bg-input/30 px-2 text-sm text-foreground"
+        >
+          <option value="builtin">Built-in player</option>
+          {players.map((p) => (
+            <option key={p} value={p}>
+              {cap(p)}
+            </option>
+          ))}
+          <option value="custom">Another app…</option>
+        </select>
+        {prefs.player === "custom" && (
+          <div className="mt-2">
+            <Input
+              aria-label="URL template for the app"
+              placeholder="vlc://{url}"
+              value={prefs.customPlayer ?? ""}
+              onChange={(e) => onChange({ customPlayer: e.target.value })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Opened with the file's address in place of <code>{"{url}"}</code>, e.g. <code>vlc://{"{url}"}</code>,{" "}
+              <code>iina://weblink?url={"{url}"}</code>, <code>mpv://{"{url}"}</code>.
+            </p>
+          </div>
+        )}
+      </div>
+    </Tier>
+    <Tier label="Your account">
+      <LanguageTags
+        label="Audio languages"
+        value={me?.audio ?? browserLanguages()}
+        onChange={(v) => onMe({ audio: v })}
+      />
+      <fieldset>
+        <legend className="mb-2 text-sm">Ratings</legend>
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+          {RATINGS.map(({ id, label, mark }) => {
+            const shown = me?.ratings ?? ALL_RATINGS;
+            const on = shown.includes(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={on}
+                disabled={me === undefined}
+                onClick={() =>
+                  onMe({
+                    ratings: on
+                      ? shown.filter((s) => s !== id)
+                      : ALL_RATINGS.filter((s) => s === id || shown.includes(s)),
+                  })
+                }
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+                  on && "bg-background text-foreground shadow-sm",
+                  !on && "[&_svg]:grayscale [&_svg]:opacity-50",
+                )}
+              >
+                {mark} {label}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+    </Tier>
   </div>
 );
-
-type MeProps = { me: UserPrefs | undefined; onMe: (patch: Partial<UserPrefs>) => void; sdhDefault: boolean };
 
 // Stored on the daemon: it fetches SDH subtitles for anyone who asks, plain
 // ones for everyone else, and both when users disagree.
@@ -363,22 +460,26 @@ const SdhToggle = ({ me, onMe, sdhDefault }: MeProps) => {
   );
 };
 
-// Subtitle languages are stored on the daemon too: it fetches every user's,
-// beside the server's own.
+// Style is a matter of the screen it is read on; languages and SDH are the
+// daemon's to act on, so they follow the account.
 export const SubtitlesTab = ({ prefs, onChange, me, onMe, sdhDefault }: Omit<Props, "players"> & MeProps) => (
-  <div className="space-y-6">
-    <SubtitleStyleForm
-      styles={{
-        sdr: { ...DEFAULT_SUBTITLES, ...prefs.subtitles },
-        hdr: { ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr },
-      }}
-      onChange={(range, s) => onChange(range === "hdr" ? { subtitlesHdr: s } : { subtitles: s })}
-    />
-    <LanguageTags
-      label="Subtitle languages"
-      value={me?.languages ?? browserLanguages()}
-      onChange={(v) => onMe({ languages: v })}
-    />
-    <SdhToggle me={me} onMe={onMe} sdhDefault={sdhDefault} />
+  <div className="space-y-8">
+    <Tier label="This screen">
+      <SubtitleStyleForm
+        styles={{
+          sdr: { ...DEFAULT_SUBTITLES, ...prefs.subtitles },
+          hdr: { ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr },
+        }}
+        onChange={(range, s) => onChange(range === "hdr" ? { subtitlesHdr: s } : { subtitles: s })}
+      />
+    </Tier>
+    <Tier label="Your account">
+      <LanguageTags
+        label="Subtitle languages"
+        value={me?.languages ?? browserLanguages()}
+        onChange={(v) => onMe({ languages: v })}
+      />
+      <SdhToggle me={me} onMe={onMe} sdhDefault={sdhDefault} />
+    </Tier>
   </div>
 );

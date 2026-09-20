@@ -1095,17 +1095,32 @@
       "description": "Standing wants created by `skoop follow` or `get --follow`; the daemon re-checks them.",
       "default": {}
     },
+    "images": {
+      "type": "object",
+      "properties": {
+        "cache_mb": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Disk allowed for search thumbnails and episode stills; the oldest go when it is full. Library posters are kept regardless.",
+          "default": 64
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "Posters and stills fetched from the metadata providers, served to the web app from disk.",
+      "default": {}
+    },
     "daemon": {
       "type": "object",
       "properties": {
         "listen": {
           "type": "string",
           "description": "host:port the daemon listens on for hook pings and /health.",
-          "default": "127.0.0.1:7788"
+          "default": "127.0.0.1:5700"
         },
         "hook_url": {
           "type": "string",
-          "description": "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:7788)."
+          "description": "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:5700)."
         },
         "reconcile_min": {
           "type": "number",
@@ -1118,7 +1133,7 @@
             "type": "string",
             "format": "uri"
           },
-          "description": "Every address people open the web app on, e.g. [\"https://skoop.example.com\", \"http://192.168.1.7:7788\"]. Requests for any other host are refused, and a reverse proxy's X-Forwarded-Host/Proto are honoured. The daemon's own IP addresses on the listen port are always welcome (that is where Cast devices stream from). The first entry is what setup hints print. Unset: whatever host the request names, forwarded headers ignored, LAN address printed."
+          "description": "Every address people open the web app on, e.g. [\"https://skoop.example.com\", \"http://192.168.1.7:5700\"]. Requests for any other host are refused, and a reverse proxy's X-Forwarded-Host/Proto are honoured. The daemon's own IP addresses on the listen port are always welcome (that is where Cast devices stream from). The first entry is what setup hints print. Unset: whatever host the request names, forwarded headers ignored, LAN address printed."
         }
       },
       "required": [],

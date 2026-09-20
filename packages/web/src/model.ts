@@ -2,6 +2,7 @@ import type {
   EpisodeStats,
   Follow,
   Indexing,
+  ItemDetail,
   LibraryRow,
   MediaItem,
   MediaSummary,
@@ -458,6 +459,22 @@ export const counts = (titles: Title[]) => ({
   seeding: titles.flatMap((t) => t.jobs).filter((j) => j.state === "imported").length,
   indexingFailed: titles.flatMap((t) => t.indexing).filter((x) => x.state === "failed").length,
 });
+
+// "2008–2013" for a show that ended, "2008–" while it runs; a bare year otherwise.
+export const years = (item: Pick<MediaItem, "kind" | "year" | "status">, lastAired?: string) => {
+  if (item.year === undefined || item.kind !== "show") return item.year;
+  if (item.status === "continuing") return `${item.year}–`;
+  const end = lastAired?.slice(0, 4);
+  return item.status === "ended" && end && Number(end) !== item.year ? `${item.year}–${end}` : item.year;
+};
+
+// ISO date of the newest episode a show has aired, for the end of its year range.
+export const lastAired = (detail: Pick<ItemDetail, "seasons"> | undefined) =>
+  detail?.seasons
+    .flatMap((s) => s.episodes)
+    .flatMap((e) => e.aired ?? [])
+    .toSorted()
+    .at(-1);
 
 // "1h 48m", "48m". Temporal does the carry; browsers without it get the arithmetic.
 export const runtime = (min: number | undefined) => {

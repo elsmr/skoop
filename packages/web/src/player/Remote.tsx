@@ -162,7 +162,14 @@ export const Remote = ({
         )}
         <div className="flex items-center justify-center gap-1 pt-2">
           {file.subtitles.length > 0 && (
-            <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={className} />
+            <SubtitleMenu
+              file={file}
+              subs={subs}
+              prefs={prefs}
+              onPrefs={onPrefs}
+              tv={cast.session && cast.device ? { device: cast.device, set: cast.subtitles } : undefined}
+              className={className}
+            />
           )}
           <PlayOnMenu cast={cast} remote={airplay} className={className} />
           {!idle && (

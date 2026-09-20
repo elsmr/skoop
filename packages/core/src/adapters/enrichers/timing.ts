@@ -153,7 +153,8 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
       if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already timed" });
       if (p.audio === undefined) return okAsync<Outcome>({ status: "skipped", note: "no audio track" });
       const centre = hasCentre(p.audio.channel_layout);
-      const ref = have
+      // A timing.json holding only a viewer's nudge has not been listened to yet.
+      const ref = have?.speech.length
         ? okAsync(have)
         : listen(t.path, centre, p.duration).orElse((f) => (centre ? listen(t.path, false, p.duration) : err(f)));
       return ref
@@ -169,6 +170,7 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
               duration: r.duration,
               speech: r.speech,
               tracks: { ...have?.tracks, ...Object.fromEntries(found.map(([x, a]) => [x.key, a])) },
+              manual: have?.manual,
               size: s.size,
               mtimeMs: s.mtimeMs,
             };

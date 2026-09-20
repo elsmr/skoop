@@ -9,6 +9,7 @@ import {
   gb,
   cached,
   CONFLICT,
+  effectiveLibrary,
   emit,
   errAsync,
   isImdbId,
@@ -178,8 +179,7 @@ const metaOf = (ctx: Ctx) => {
 };
 
 const libOf = (ctx: Ctx) => ({
-  movies: ctx.config.library.movies,
-  shows: ctx.config.library.shows,
+  ...effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library),
   templates: templatesFrom(ctx.config.naming),
 });
 

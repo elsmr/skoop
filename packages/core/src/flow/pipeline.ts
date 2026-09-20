@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import type { Adapters } from "../adapters";
+import type { Adapters, Images } from "../adapters";
 import type { Config } from "../config";
 import {
   type Db,
@@ -49,6 +49,8 @@ import type {
 import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
+import { effectiveLibrary } from "./library";
+import { activeDownloaders } from "./downloads";
 import { derivedOf } from "../plan/trickplay";
 import {
   backfillRows,
@@ -114,8 +116,9 @@ export const pipeline = (
   db: Db,
   log: (f: Failure) => void = () => {},
   debug: Debug = () => {},
+  images?: Images,
 ) => {
-  const uncached = cached(db, metadataService(adapters.metadata, log), log);
+  const uncached = cached(db, metadataService(adapters.metadata, log), log, images);
   // Not persisted (episode lists grow), but within one process `get` asks for
   // the same list once to plan seasons and once more per season to score.
   const episodeLists = new Map<ImdbId, RA<Episode[]>>();
@@ -129,12 +132,18 @@ export const pipeline = (
       return fetched;
     },
   };
+  // Getters, so a root moved from the web app applies to the next import
+  // or scan; consumers keep reading `lib.movies` as a plain field.
   const lib = {
-    movies: config.library.movies,
-    shows: config.library.shows,
+    get movies() {
+      return effectiveLibrary(config, db).unwrapOr(config.library).movies;
+    },
+    get shows() {
+      return effectiveLibrary(config, db).unwrapOr(config.library).shows;
+    },
     templates: templatesFrom(config.naming),
   };
-  const roots = [lib.movies, lib.shows];
+  const roots = () => [lib.movies, lib.shows];
 
   // `flag` is --profile; a title pinned in [titles] wins over it.
   const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> => {
@@ -153,14 +162,16 @@ export const pipeline = (
         );
   };
 
-  const downloader = (name?: string): RA<Downloader> => {
-    const d = name ? adapters.downloaders.find((x) => x.name === name) : adapters.downloaders[0];
-    return d
-      ? okAsync(d)
-      : errAsync(
-          fail("client", name ? `no client '${name}' configured` : "no torrent client configured; run skoop init"),
-        );
-  };
+  const downloaders = () => activeDownloaders(config, db, adapters.downloaders);
+  const downloader = (name?: string): RA<Downloader> =>
+    lift(downloaders()).andThen((all) => {
+      const d = name ? all.find((x) => x.name === name) : all[0];
+      return d
+        ? okAsync(d)
+        : errAsync(
+            fail("client", name ? `no client '${name}' configured` : "no torrent client configured; run skoop init"),
+          );
+    });
 
   const minutes = (w: Want): RA<number> =>
     w.item.kind === "movie"
@@ -342,8 +353,8 @@ export const pipeline = (
   // The library directory as a person names it: relative to the root's
   // parent, without the tag.
   const dirLabel = (dir: string) => {
-    const root = roots.find((r) => dir === r || dir.startsWith(`${r}/`)) ?? dir;
-    if (dir === root && roots.length === 1) return "whole library";
+    const root = roots().find((r) => dir === r || dir.startsWith(`${r}/`)) ?? dir;
+    if (dir === root && roots().length === 1) return "whole library";
     return relative(dirname(root), dir).replace(/\s*\[imdbid-tt\d+\]/g, "");
   };
 
@@ -361,7 +372,7 @@ export const pipeline = (
     const manual = (label: string, jobId: number | null): NewRun => ({ kind: "manual", label, jobId });
     if (req.dir !== undefined) {
       const dir = req.dir;
-      if (!roots.some((r) => dir === r || dir.startsWith(`${r}/`)))
+      if (!roots().some((r) => dir === r || dir.startsWith(`${r}/`)))
         return errAsync(fail("enrich", `${dir} is not inside a library root`));
       return backfillRows(meta, dir, names).map(({ rows, skipped }) => ({
         run: manual(dirLabel(dir), null),
@@ -514,7 +525,7 @@ export const pipeline = (
           return errAsync(
             fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
           );
-        return applyPlan(strategy, plan, roots).andThen((applied) => {
+        return applyPlan(strategy, plan, roots()).andThen((applied) => {
           const paths = applied.map((a) => a.dst);
           const record = () =>
             emit(db, "job.imported", { paths, skipped: plan.skipped, strategy: applied[0]?.strategy }, job.id);
@@ -592,24 +603,27 @@ export const pipeline = (
   };
 
   const reconcile = (): RA<Job[]> =>
-    settle(
-      adapters.downloaders.map((d) =>
-        d.list().andThen((ts) =>
-          active().asyncAndThen((jobs) =>
-            settle(
-              jobs
-                .filter((j) => j.client === d.name)
-                .map((j) => {
-                  const t = ts.find((x) => x.clientId === j.clientId);
-                  return t ? advance(j, t, d) : vanished(j);
-                }),
-              log,
+    lift(downloaders())
+      .andThen((all) =>
+        settle(
+          all.map((d) =>
+            d.list().andThen((ts) =>
+              active().asyncAndThen((jobs) =>
+                settle(
+                  jobs
+                    .filter((j) => j.client === d.name)
+                    .map((j) => {
+                      const t = ts.find((x) => x.clientId === j.clientId);
+                      return t ? advance(j, t, d) : vanished(j);
+                    }),
+                  log,
+                ),
+              ),
             ),
           ),
+          log,
         ),
-      ),
-      log,
-    )
+      )
       .map((lists) => lists.flat())
       .andThen((jobs) =>
         lift(dueEnrichments(db))
@@ -642,10 +656,13 @@ export const pipeline = (
   // read once for all jobs; the `items` row may be missing for a job whose
   // title was never cached.
   const views = (jobs: Job[]): RA<JobView[]> =>
-    settle(
-      adapters.downloaders.map((d) => d.list()),
-      log,
-    )
+    lift(downloaders())
+      .andThen((all) =>
+        settle(
+          all.map((d) => d.list()),
+          log,
+        ),
+      )
       .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
       .map(({ lists, subs }) => {
         const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));

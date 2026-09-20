@@ -6,7 +6,7 @@ import index from "./index.html";
 // or the service). The daemon derives the browser's origin (OAuth issuer,
 // redirect URI, cookies) from the forwarded headers, which it only reads
 // once `origins` names this server.
-const daemon = process.env.SKOOP_DAEMON ?? "http://127.0.0.1:7788";
+const daemon = process.env.SKOOP_DAEMON ?? "http://127.0.0.1:5700";
 const proxy = (req: Request, server: Bun.Server<unknown>) => {
   const url = new URL(req.url);
   // The SSE stream must outlive Bun's 10s idle timeout.

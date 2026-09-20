@@ -105,6 +105,12 @@
   backdrop-filter: blur(20px) saturate(1.6);
 }
 
+/* Buttons and badges: a 20px blur turns a 24–44px backdrop into one flat colour. */
+@utility glass-sm {
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+}
+
 /* Focus: the ring utilities draw the thin line; this adds a glow that fades
    out from it. Unlayered so it composes with the utilities' box-shadow. */
 :focus-visible {
@@ -176,9 +182,42 @@
     transform: translate(6vmax, 5vmax) scale(1.08);
   }
 }
+
+/* Subtitle preview: a dim scene with two muted blobs drifting, so the text
+   is judged against something that moves like a film rather than a flat card. */
+.sub-preview {
+  position: relative;
+  overflow: hidden;
+  background: #0b0f1a;
+}
+.sub-preview::before,
+.sub-preview::after {
+  content: "";
+  position: absolute;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(40px);
+  pointer-events: none;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.sub-preview::before {
+  top: -35%;
+  left: -15%;
+  background: oklch(0.45 0.06 250 / 70%);
+}
+.sub-preview::after {
+  right: -20%;
+  bottom: -45%;
+  background: oklch(0.42 0.05 40 / 55%);
+  animation-duration: 34s;
+  animation-direction: alternate-reverse;
+}
 @media (prefers-reduced-motion: reduce) {
   .glow::before,
-  .glow::after {
+  .glow::after,
+  .sub-preview::before,
+  .sub-preview::after {
     animation: none;
   }
 }

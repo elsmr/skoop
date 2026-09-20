@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Cast,
   Check,
   ChevronDown,
   Circle,
@@ -18,9 +17,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, useInView } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import {
@@ -37,10 +36,9 @@ import {
   type WatchState,
 } from "@/api";
 import { can } from "@/auth";
-import { Logo } from "@/components/Logo";
-import { DolbyMark, DtsMark, Ratings } from "@/components/Marks";
+import { Ratings } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
-import { CandidateList, Seasons } from "@/components/Seasons";
+import { CandidateList, PlayItem, type PlayOption, Seasons } from "@/components/Seasons";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -63,13 +61,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { cap, gb, isActive, language, runtime, today } from "@/model";
+import { cap, gb, isActive, language, lastAired, runtime, today, years } from "@/model";
 import { asText, audioLabel, channels, clock, codecName, uniq } from "@/player/labels";
-import type { Follow, Indexing, JobRow, MediaItem, Pending, Stream, SubsSummary } from "@skoop/api";
+import type {
+  EpisodeView,
+  Follow,
+  Indexing,
+  JobRow,
+  MediaItem,
+  Pending,
+  RatingSource,
+  Stream,
+  SubsSummary,
+  WatchView,
+} from "@skoop/api";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
-export type Seed = { title: string; year?: number; kind: MediaItem["kind"]; poster?: string };
-export const seedOf = (t: Seed): Seed => ({ title: t.title, year: t.year, kind: t.kind, poster: t.poster });
+export type Seed = {
+  title: string;
+  year?: number;
+  kind: MediaItem["kind"];
+  poster?: string;
+};
+export const seedOf = (t: Seed): Seed => ({
+  title: t.title,
+  year: t.year,
+  kind: t.kind,
+  poster: t.poster,
+});
 // Travels in history.state, which anything on the page can write.
 export const asSeed = (s: unknown): Seed | undefined => {
   if (typeof s !== "object" || s === null) return undefined;
@@ -93,6 +112,8 @@ type Props = {
   subs?: SubsSummary;
   player?: string;
   customPlayer?: string;
+  // Rating sources to show; unset = all.
+  ratings?: RatingSource[];
   watch?: WatchState;
   onWatch: () => void;
   // Cast devices the daemon sees; `onPlay` with one opens the player as its remote.
@@ -113,7 +134,6 @@ const reachable = (url: string) => {
 // player, each TV the daemon can cast to, each media server that has it, and
 // the user's own app opened with the file's address. Servers open in a new
 // tab, the rest are ours.
-type PlayOption = { id: string; label: string; href?: string; run?: () => void };
 const playOptions = (o: {
   player?: string;
   customPlayer?: string;
@@ -130,9 +150,17 @@ const playOptions = (o: {
   const all: PlayOption[] = [
     ...(o.file ? [{ id: "builtin", label: `${verb} on Skoop`, run: () => o.open() }] : []),
     ...(o.file
-      ? o.devices.map((d) => ({ id: `cast:${d.id}`, label: `${verb} on ${d.name}`, run: () => o.open(d.id) }))
+      ? o.devices.map((d) => ({
+          id: `cast:${d.id}`,
+          label: `${verb} on ${d.name}`,
+          run: () => o.open(d.id),
+        }))
       : []),
-    ...o.links.map((l) => ({ id: l.player, label: `Play in ${cap(l.player)}`, href: reachable(l.url) })),
+    ...o.links.map((l) => ({
+      id: l.player,
+      label: `Play on ${cap(l.player)}`,
+      href: reachable(l.url),
+    })),
     ...(o.file && o.customPlayer?.includes("{url}")
       ? [
           {
@@ -163,13 +191,19 @@ export const scopeWords = (scope: string) => {
 
 // What POST /api/jobs did, as toasts.
 export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
-  for (const j of r.jobs) toast.success(`Downloading ${j.release.title}`, { description: `sent to ${j.client}` });
+  for (const j of r.jobs)
+    toast.success(`Downloading ${j.release.title}`, {
+      description: `sent to ${j.client}`,
+    });
   for (const s of r.skipped)
     toast(s.want === "movie" ? "Not added" : `${s.want} not added`, {
       description: s.reason,
       action:
         /indexers/.test(s.reason) && can("settings:write")
-          ? { label: "Indexers", onClick: () => navigate(settingsPath("indexers")) }
+          ? {
+              label: "Indexers",
+              onClick: () => navigate(settingsPath("indexers")),
+            }
           : undefined,
     });
   for (const n of r.notes) toast(n);
@@ -199,7 +233,11 @@ export const AutoDialog = ({
       title: "New episodes as they air",
       hint: "From today on. Nothing you are missing today is fetched.",
     },
-    { scope: "all", title: "Everything", hint: "Every aired episode you do not have, and every new one." },
+    {
+      scope: "all",
+      title: "Everything",
+      hint: "Every aired episode you do not have, and every new one.",
+    },
     ...(season !== undefined
       ? [
           {
@@ -293,20 +331,21 @@ const resolution = (v: Stream | undefined) => {
             ? "720p"
             : "SD";
 };
-const HDR: Record<NonNullable<Stream["hdr"]>, string> = { dv: "Dolby Vision", hdr10: "HDR10", hlg: "HLG" };
+const HDR: Record<NonNullable<Stream["hdr"]>, string> = {
+  dv: "Dolby Vision",
+  hdr10: "HDR10",
+  hlg: "HLG",
+};
 const bestAudio = (f: MediaFile) => f.audio.toSorted((a, b) => (b.channels ?? 0) - (a.channels ?? 0))[0];
 
-// One format chip: a boxed short word (4K, HDR, CC) or a brand mark with its
-// variant beside it. The tooltip carries the technical reading.
-const Chip = ({ tip, boxed, children }: { tip: string; boxed?: boolean; children: React.ReactNode }) => (
+// One format chip: a boxed short word (4K, HDR, CC). The tooltip carries the
+// technical reading.
+const Chip = ({ tip, children }: { tip: string; children: React.ReactNode }) => (
   <Tooltip>
     <TooltipTrigger asChild>
       <li
         aria-label={tip}
-        className={cn(
-          "inline-flex h-5 items-center gap-1 text-[11px] font-semibold tracking-wide text-muted-foreground",
-          boxed && "rounded-[3px] border border-current/40 px-1.5 text-[10px]",
-        )}
+        className="inline-flex h-5 items-center rounded-[3px] border border-current/40 px-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground"
       >
         {children}
       </li>
@@ -317,36 +356,17 @@ const Chip = ({ tip, boxed, children }: { tip: string; boxed?: boolean; children
 
 // ffprobe names the object-audio layer in the profile ("Dolby TrueHD + Dolby
 // Atmos", "DTS-HD MA + DTS:X"); the codec alone does not say.
-const Audio = ({ a }: { a: Stream }) => {
-  const tip = asText(audioLabel(a));
-  const ch = channels(a.channels);
+const audioWord = (a: Stream) => {
   const p = a.profile ?? "";
-  if (/atmos/i.test(p))
-    return (
-      <Chip tip={tip}>
-        <DolbyMark /> Atmos
-      </Chip>
-    );
-  if (a.codec === "truehd" || a.codec === "eac3" || a.codec === "ac3")
-    return (
-      <Chip tip={tip}>
-        <DolbyMark /> {a.codec === "truehd" ? "TrueHD" : a.codec === "eac3" ? "Digital Plus" : "Digital"}
-        {ch && <span className="font-normal">{ch}</span>}
-      </Chip>
-    );
-  if (a.codec.startsWith("dts"))
-    return (
-      <Chip tip={tip}>
-        <DtsMark /> {/dts:x/i.test(p) ? ":X" : /hd ma/i.test(p) ? "HD" : undefined}
-        {ch && <span className="font-normal">{ch}</span>}
-      </Chip>
-    );
-  return (
-    <Chip tip={tip} boxed>
-      {uniq([codecName(a.codec), ch]).join(" ")}
-    </Chip>
-  );
+  if (/atmos/i.test(p)) return "Atmos";
+  if (a.codec === "eac3") return "DD+";
+  if (a.codec === "ac3") return "DD";
+  if (a.codec.startsWith("dts")) return /dts:x/i.test(p) ? "DTS:X" : /hd ma/i.test(p) ? "DTS-HD" : "DTS";
+  return codecName(a.codec);
 };
+const Audio = ({ a }: { a: Stream }) => (
+  <Chip tip={asText(audioLabel(a))}>{uniq([audioWord(a), channels(a.channels)]).join(" ")}</Chip>
+);
 
 // What the file plays like, as the chips streaming services show.
 const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
@@ -356,31 +376,22 @@ const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
   return (
     <ul className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label="Your copy">
       {v && res && (
-        <Chip tip={uniq([v.width && v.height ? `${v.width}×${v.height}` : res, codecName(v.codec)]).join(" · ")} boxed>
+        <Chip tip={uniq([v.width && v.height ? `${v.width}×${v.height}` : res, codecName(v.codec)]).join(" · ")}>
           {res === "4K" ? "4K" : res === "SD" ? "SD" : "HD"}
         </Chip>
       )}
-      {v?.hdr === "dv" && (
-        <Chip tip="Dolby Vision">
-          <DolbyMark /> Vision
-        </Chip>
-      )}
-      {v?.hdr && v.hdr !== "dv" && (
-        <Chip tip={HDR[v.hdr]} boxed>
-          HDR
-        </Chip>
-      )}
+      {v?.hdr && <Chip tip={HDR[v.hdr]}>{v.hdr === "dv" ? "Dolby Vision" : "HDR"}</Chip>}
       {a && <Audio a={a} />}
-      {subs.length > 0 && (
-        <Chip tip={`Subtitles: ${subs.join(", ")}`} boxed>
-          CC
-        </Chip>
-      )}
+      {subs.length > 0 && <Chip tip={`Subtitles: ${subs.join(", ")}`}>CC</Chip>}
     </ul>
   );
 };
 const date = (d: string) =>
-  new Date(`${d}T00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  new Date(`${d}T00:00`).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 // Up to `max` names, then how many more.
 const some = (xs: string[], max: number) =>
   xs.length > max ? `${xs.slice(0, max).join(", ")}, +${xs.length - max} more` : xs.join(", ");
@@ -388,8 +399,8 @@ const some = (xs: string[], max: number) =>
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) =>
   children ? (
     <div className="text-sm leading-snug">
-      <dt className="inline text-muted-foreground">{label}: </dt>
-      <dd className="inline break-words">{children}</dd>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="break-words">{children}</dd>
     </div>
   ) : null;
 
@@ -398,7 +409,13 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
 // without previews is not told it lacks them. Only "Play in the browser" is
 // essential; the rest are extras and only count as busy while a row is queued.
 type Status = "ready" | "busy" | "off" | "bad";
-type Line = { label: string; status: Status; detail: string; tip?: string; essential?: boolean };
+type Line = {
+  label: string;
+  status: Status;
+  detail: string;
+  tip?: string;
+  essential?: boolean;
+};
 const health = (o: {
   item?: MediaItem;
   files: MediaFile[];
@@ -453,8 +470,14 @@ const health = (o: {
             ...(previews === n
               ? { status: "ready" as const, detail: "Ready" }
               : queued("trickplay")
-                ? { status: "busy" as const, detail: uniq(["Preparing", of(previews)]).join(" · ") }
-                : { status: "off" as const, detail: uniq(["Not prepared", of(previews)]).join(" · ") }),
+                ? {
+                    status: "busy" as const,
+                    detail: uniq(["Preparing", of(previews)]).join(" · "),
+                  }
+                : {
+                    status: "off" as const,
+                    detail: uniq(["Not prepared", of(previews)]).join(" · "),
+                  }),
           },
         ]
       : []),
@@ -481,7 +504,10 @@ const health = (o: {
       ...(langs.length === 0
         ? o.subs?.pending
           ? { status: "busy" as const, detail: "Looking" }
-          : { status: "off" as const, detail: o.wanted.length ? "None found" : "None" }
+          : {
+              status: "off" as const,
+              detail: o.wanted.length ? "None found" : "None",
+            }
         : {
             status: o.subs?.pending ? ("busy" as const) : ("ready" as const),
             detail: uniq([
@@ -496,7 +522,10 @@ const health = (o: {
           {
             label: "Subtitle timing",
             ...(timed === tracks.length
-              ? { status: "ready" as const, detail: "Checked against the dialogue" }
+              ? {
+                  status: "ready" as const,
+                  detail: "Checked against the dialogue",
+                }
               : {
                   status: queued("subtitle_timing") ? ("busy" as const) : ("off" as const),
                   detail: timed ? `${timed} of ${tracks.length} checked` : "Not checked",
@@ -510,7 +539,10 @@ const health = (o: {
         ? { status: "busy" as const, detail: "Looking up" }
         : gaps.length
           ? { status: "off" as const, detail: `No ${gaps.join(", ")} yet` }
-          : { status: "ready" as const, detail: "Poster, description and cast" }),
+          : {
+              status: "ready" as const,
+              detail: "Poster, description and cast",
+            }),
     },
   ];
 };
@@ -539,14 +571,14 @@ const Health = ({ lines }: { lines: Line[] }) => {
         ? `Ready to play · ${busy.map((l) => l.label.toLowerCase()).join(", ")} in progress`
         : "Ready to play";
   return (
-    <details className="group rounded-lg border">
-      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-sm select-none [&::-webkit-details-marker]:hidden">
-        <StatusIcon s={overall} />
-        <span className="font-medium">Playback features</span>
-        <span className="truncate text-muted-foreground">· {summary}</span>
-        <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+    <details className="group border-t pt-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
+        <StatusIcon s={overall} className="size-3.5" />
+        <span>Playback features</span>
+        <span className="truncate">· {summary}</span>
+        <ChevronDown className="ml-auto size-3.5 shrink-0 transition-transform group-open:rotate-180" />
       </summary>
-      <ul className="grid gap-x-8 gap-y-3 border-t px-4 py-3 sm:grid-cols-2">
+      <ul className="grid gap-x-8 gap-y-3 pt-4 sm:grid-cols-2">
         {lines.map((l) => (
           <li key={l.label} className="flex items-start gap-2.5 text-sm" title={l.tip}>
             <StatusIcon s={l.status} className="mt-0.5" />
@@ -598,57 +630,168 @@ const Split = ({
   </div>
 );
 
-// Official marks (jellyfin-ux branding/SVG/icon-transparent.svg; the chevron
-// from Plex's 2022 logo), sized like the lucide icons beside them.
-const Jellyfin = () => {
-  const id = useId();
+// Play with the preferred player; the menu at its edge names every other way.
+const PlayButton = ({ play, partway }: { play: PlayOption[]; partway?: WatchView }) => {
+  const first = play[0];
+  if (!first) return null;
+  // The button says where only when it isn't ours; the menu names every option.
+  const label = first.id === "builtin" ? (partway ? "Resume" : "Play") : first.label;
   return (
-    <svg aria-hidden viewBox="0 0 512 512" className="size-4">
-      <defs>
-        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="110.25" y1="213.3" x2="496.14" y2="436.09">
-          <stop offset="0" stopColor="#AA5CC3" />
-          <stop offset="1" stopColor="#00A4DC" />
-        </linearGradient>
-      </defs>
-      <g fill={`url(#${id})`}>
-        <path d="M256,201.6c-20.4,0-86.2,119.3-76.2,139.4s142.5,19.9,152.4,0S276.5,201.6,256,201.6z" />
-        <path d="M256,23.3c-61.6,0-259.8,359.4-229.6,420.1s429.3,60,459.2,0S317.6,23.3,256,23.3z M406.5,390.8c-19.6,39.3-281.1,39.8-300.9,0s110.1-275.3,150.4-275.3S426.1,351.4,406.5,390.8z" />
-      </g>
-    </svg>
+    <Split
+      label="Choose a player"
+      main={
+        <Button
+          size="sm"
+          asChild={first.href !== undefined}
+          className={cn(play.length > 1 && "rounded-r-none")}
+          onClick={first.run}
+        >
+          {first.href ? (
+            <a href={first.href} target={first.id === "custom" ? undefined : "_blank"} rel="noreferrer">
+              <Play className="size-4 fill-current" /> {label}
+            </a>
+          ) : (
+            <>
+              <Play className="size-4 fill-current" /> {label}
+              {partway && first.id === "builtin" && (
+                <span className="text-xs font-normal opacity-70">from {clock(partway.position)}</span>
+              )}
+            </>
+          )}
+        </Button>
+      }
+      menu={play.length > 1 ? play.map((o) => <PlayItem key={o.id} o={o} />) : undefined}
+    />
   );
 };
-const Plex = () => (
-  <svg aria-hidden viewBox="-6.4 0 40.7 40.7" className="size-4">
-    <polygon fill="#EBAF00" points="0,0 14.2,0 27.9,20.4 14.2,40.7 0,40.7 13.8,20.4" />
-  </svg>
-);
-const PlayIcon = ({ id }: { id: string }) =>
-  id === "builtin" ? (
-    <Logo aria-hidden className="size-4" />
-  ) : id.startsWith("cast:") ? (
-    <Cast className="size-4" />
-  ) : id === "jellyfin" ? (
-    <Jellyfin />
-  ) : id === "plex" ? (
-    <Plex />
-  ) : (
-    <Play className="size-4" />
-  );
 
-const PlayItem = ({ o }: { o: PlayOption }) =>
-  o.href ? (
-    <DropdownMenuItem asChild>
-      <a href={o.href} target={o.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-        <PlayIcon id={o.id} /> {o.label}
-      </a>
-    </DropdownMenuItem>
-  ) : (
-    <DropdownMenuItem onClick={o.run}>
-      <PlayIcon id={o.id} /> {o.label}
-    </DropdownMenuItem>
+// The episode to watch next, with everything needed to watch it: still,
+// synopsis, the play controls, and what the file on disk is like.
+const NextUp = ({
+  imdbId,
+  ep,
+  file,
+  play,
+  mark,
+  onRestart,
+  onMark,
+  onDelete,
+}: {
+  imdbId: string;
+  ep: EpisodeView;
+  file: MediaFile;
+  play: PlayOption[];
+  mark?: WatchView;
+  onRestart: () => void;
+  onMark?: (watched: boolean) => void;
+  onDelete: () => void;
+}) => {
+  const partway = mark && !mark.watched && mark.position > 0 ? mark : undefined;
+  const first = play[0];
+  const audio = uniq(file.audio.map((a) => language(a.lang) ?? a.title));
+  const subs = uniq(file.subtitles.map((s) => language(s.lang) ?? s.title));
+  const still = (
+    <span className="relative block aspect-video w-full overflow-hidden rounded-lg bg-muted sm:w-64">
+      {ep.still ? (
+        <img src={ep.still} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        <span className="absolute inset-0 grid place-items-center font-mono text-sm text-muted-foreground">
+          {ep.key}
+        </span>
+      )}
+      {partway?.duration && (
+        <span className="absolute inset-x-0 bottom-0 h-1 bg-white/30">
+          <span
+            className="block h-full bg-primary"
+            style={{ width: `${(100 * partway.position) / partway.duration}%` }}
+          />
+        </span>
+      )}
+    </span>
   );
+  return (
+    <section aria-label="Next up" className="rounded-xl border bg-card/40 p-4 sm:p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:gap-5">
+        {first?.run ? (
+          <button
+            type="button"
+            onClick={first.run}
+            aria-label={`${first.label} ${ep.key}`}
+            className="group/still relative shrink-0 rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            {still}
+            <span
+              aria-hidden
+              className="absolute inset-0 grid place-items-center rounded-lg bg-black/40 opacity-0 glass-sm transition-opacity group-hover/still:opacity-100"
+            >
+              <Play className="size-8 fill-white text-white" />
+            </span>
+          </button>
+        ) : (
+          still
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Next up</div>
+          <h2 className="mt-1 text-lg leading-tight font-semibold">
+            <span className="font-mono text-sm font-normal text-muted-foreground">{ep.key}</span>{" "}
+            {ep.title ?? "Untitled"}
+          </h2>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            {ep.aired && <span>{date(ep.aired)}</span>}
+            {ep.runtimeMin && <span>{runtime(ep.runtimeMin)}</span>}
+            {ep.rating !== undefined && <span>★ {ep.rating.toFixed(1)}</span>}
+          </div>
+          {ep.overview && <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-foreground/85">{ep.overview}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <PlayButton play={play} partway={partway} />
+            {partway && first?.id === "builtin" && (
+              <Button size="sm" variant="ghost" onClick={onRestart}>
+                <RotateCcw className="size-4" /> From the beginning
+              </Button>
+            )}
+            {onMark && (
+              <Button size="sm" variant="ghost" onClick={() => onMark(!mark?.watched)}>
+                <Check className="size-4" /> {mark?.watched ? "Mark unwatched" : "Mark watched"}
+              </Button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon-sm" variant="ghost" aria-label={`More for ${ep.key}`}>
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-56">
+                <DropdownMenuItem asChild>
+                  <a href={mediaUrl.file(imdbId, file.key, true)}>
+                    <Download className="size-4" /> Download file
+                    <span className="ml-auto tabular-nums text-muted-foreground">{gb(file.size)}</span>
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                  <Trash2 className="size-4" /> Delete episode
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <Facts f={file} subs={subs} />
+          <p className="mt-2 text-xs text-muted-foreground">
+            {uniq([
+              audio.length ? `Audio: ${some(audio, 4)}` : undefined,
+              subs.length ? `Subtitles: ${some(subs, 6)}` : undefined,
+              uniq([file.container.toUpperCase(), gb(file.size) || undefined]).join(" "),
+            ]).join(" · ")}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+};
 
-const enter = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 } } as const;
+const enter = {
+  initial: { opacity: 0, y: 6 },
+  animate: { opacity: 1, y: 0 },
+} as const;
 
 export const TitlePage = ({
   imdbId,
@@ -658,6 +801,7 @@ export const TitlePage = ({
   subs,
   player,
   customPlayer,
+  ratings,
   watch,
   onWatch,
   cast,
@@ -676,8 +820,6 @@ export const TitlePage = ({
   const [files, setFiles] = useState<MediaFile[] | undefined>(undefined);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const headingShown = useInView(heading, { margin: "-56px 0px 0px 0px" });
 
   const load = useCallback(() => {
     void api.item(imdbId).then((r) => {
@@ -712,7 +854,7 @@ export const TitlePage = ({
   const item = detail?.item;
   const kind = item?.kind ?? seed?.kind ?? "movie";
   const title = item?.title ?? seed?.title ?? imdbId;
-  const year = item?.year ?? seed?.year;
+  const year = item ? years(item, lastAired(detail)) : seed?.year;
   const jobs: JobRow[] = (snap?.jobs ?? []).filter((j) => j.imdbId === imdbId);
   const follows: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
   const follow = follows.find((f) => f.state !== "done") ?? follows[0];
@@ -756,8 +898,35 @@ export const TitlePage = ({
   // Unwatched is the offer only once nothing is left to watch.
   const allWatched = (files?.length ?? 0) > 0 && (files ?? []).every((f) => watchedKeys.has(f.key));
   const first = play[0];
-  // The button says where only when it isn't ours; the menu names every option.
-  const firstLabel = first?.id === "builtin" ? (partway ? "Resume" : "Play") : first?.label;
+  // Shows play from the Next up card; the header keeps Play only when there
+  // is no file to build that card from.
+  const nextEp =
+    kind === "show" && target
+      ? detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === target.key)
+      : undefined;
+  const episodePlay = (key: string): PlayOption[] => {
+    const f = files?.find((x) => x.key === key);
+    return f
+      ? playOptions({
+          player,
+          customPlayer,
+          links: [],
+          devices: cast?.devices ?? [],
+          file: { imdbId, key },
+          partway: marks.some((r) => r.key === key && !r.watched && r.position > 0),
+          open: (castTo) => onPlay(f, { on: castTo }),
+        })
+      : [];
+  };
+  const removeEpisode = async (key: string) => {
+    const r = await api.deleteEpisode(imdbId, key);
+    if (r.ok)
+      toast(`Deleted ${key}`, {
+        description: `${r.data.removed.length} file${r.data.removed.length === 1 ? "" : "s"}`,
+      });
+    else toast.error(r.error.message);
+    load();
+  };
   const notOut =
     kind === "movie" &&
     follow?.releasableAt !== null &&
@@ -818,12 +987,13 @@ export const TitlePage = ({
     else toast("Auto-download off");
   };
 
+  // Picking a quality keeps the menu open: the download is the next click.
   const profileMenu = (
     <>
       <DropdownMenuLabel>Quality profile</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={chosenProfile} onValueChange={setProfile}>
         {detail?.profiles.options.map((o) => (
-          <DropdownMenuRadioItem key={o.id} value={o.id}>
+          <DropdownMenuRadioItem key={o.id} value={o.id} onSelect={(e) => e.preventDefault()}>
             {o.label}
             {o.id === detail.profiles.default && <span className="ml-auto text-xs text-muted-foreground">default</span>}
           </DropdownMenuRadioItem>
@@ -832,7 +1002,7 @@ export const TitlePage = ({
     </>
   );
   const secondary = first ? "secondary" : "default";
-  const grabLabel = kind === "movie" ? (active ? "Downloading" : "Download") : `Download ${missing} missing`;
+  const grabLabel = kind === "movie" ? (active ? "Downloading" : "Download") : "Download missing";
   const grab = (kind === "movie" && !owned && !notOut) || (kind === "show" && missing > 0);
   // Everything that is not playing or fetching lives behind ⋯.
   const canWatched = owned && watch !== undefined;
@@ -858,26 +1028,13 @@ export const TitlePage = ({
 
   return (
     <>
-      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
-        <div className="mx-auto flex h-12 max-w-5xl items-center gap-2 px-4 sm:px-6">
-          <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> Library
-          </Button>
-          <m.span
-            aria-hidden
-            initial={false}
-            animate={{ opacity: headingShown ? 0 : 1, y: headingShown ? 4 : 0 }}
-            transition={{ duration: 0.2 }}
-            className="min-w-0 truncate text-sm font-medium"
-          >
-            {title}
-          </m.span>
-        </div>
-      </div>
+      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4" tabIndex={-1}>
+        <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
+          <ArrowLeft aria-hidden className="size-4" /> Library
+        </Button>
 
-      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8" tabIndex={-1}>
-        <header className="flex gap-5 sm:gap-8">
-          <div className="w-32 shrink-0 sm:w-44 md:w-52">
+        <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)]">
+          <div>
             <Poster
               imdbId={imdbId}
               title={title}
@@ -887,253 +1044,266 @@ export const TitlePage = ({
               className="shadow-xl shadow-black/20"
             />
           </div>
-          <m.div {...enter} transition={{ duration: 0.3, delay: 0.1 }} className="min-w-0 flex-1">
-            <h1 ref={heading} className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">
-              {title} {year && <span className="font-normal text-muted-foreground">({year})</span>}
-            </h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span>{kind === "show" ? "Show" : "Movie"}</span>
-              {item?.status && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{item.status}</span>
-                </>
-              )}
-              {item?.runtimeMin && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{runtime(item.runtimeMin)}</span>
-                </>
-              )}
-              {item?.genres && item.genres.length > 0 && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{item.genres.slice(0, 3).join(", ")}</span>
-                </>
-              )}
-            </div>
-            {item && <Ratings item={item} className="mt-3" />}
+          <div className="contents min-w-0 md:block md:col-start-2 md:row-span-2">
+            <m.div {...enter} transition={{ duration: 0.3, delay: 0.1 }} className="min-w-0">
+              <h1 className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">
+                {title} {year && <span className="font-normal text-muted-foreground">({year})</span>}
+              </h1>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span>{kind === "show" ? "Show" : "Movie"}</span>
+                {item?.runtimeMin && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>{runtime(item.runtimeMin)}</span>
+                  </>
+                )}
+                {item?.genres && item.genres.length > 0 && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>{item.genres.join(", ")}</span>
+                  </>
+                )}
+              </div>
+              {item && <Ratings item={item} show={ratings} className="mt-3" />}
 
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              {first && (
-                <Split
-                  label="Choose a player"
-                  main={
-                    <Button
-                      size="sm"
-                      asChild={first.href !== undefined}
-                      className={cn(play.length > 1 && "rounded-r-none")}
-                      onClick={first.run}
-                    >
-                      {first.href ? (
-                        <a href={first.href} target={first.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-                          <Play className="size-4 fill-current" /> {firstLabel}
-                          {target && target.key !== "movie" && <span className="opacity-70">{target.key}</span>}
-                        </a>
-                      ) : (
-                        <>
-                          <Play className="size-4 fill-current" /> {firstLabel}
-                          {target && target.key !== "movie" && <span className="opacity-70">{target.key}</span>}
-                          {partway && first.id === "builtin" && (
-                            <span className="text-xs font-normal opacity-70">from {clock(partway.position)}</span>
-                          )}
-                        </>
-                      )}
-                    </Button>
-                  }
-                  menu={play.length > 1 ? play.map((o) => <PlayItem key={o.id} o={o} />) : undefined}
-                />
-              )}
-              {partway && first?.id === "builtin" && target && (
-                <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0 })}>
-                  <RotateCcw className="size-4" /> From the beginning
-                </Button>
-              )}
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                {!nextEp && <PlayButton play={play} partway={partway} />}
+                {!nextEp && partway && first?.id === "builtin" && target && (
+                  <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0 })}>
+                    <RotateCcw className="size-4" /> From the beginning
+                  </Button>
+                )}
 
-              {grab && (
-                <Split
-                  label="Download options"
-                  variant={secondary}
-                  main={
-                    <Button
-                      size="sm"
-                      variant={secondary}
-                      className="rounded-r-none"
-                      disabled={busy !== undefined || (kind === "movie" && active)}
-                      onClick={() => void add({})}
-                    >
-                      {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                      {grabLabel}
-                      {!(kind === "movie" && active) && profileLabel && (
-                        <span className="opacity-60">· {profileLabel}</span>
-                      )}
-                    </Button>
-                  }
-                  menu={
-                    <>
+                {grab && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant={secondary}
+                        disabled={busy !== undefined || (kind === "movie" && active)}
+                      >
+                        {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                        {grabLabel}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="min-w-56">
                       {profileMenu}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => void add({})}>
+                        <Download className="size-4" />
+                        {kind === "movie" ? "Download" : `Download ${missing} episode${missing === 1 ? "" : "s"}`}
+                      </DropdownMenuItem>
                       {kind === "movie" && (
+                        <DropdownMenuItem onClick={() => void showCandidates()}>
+                          Choose the release yourself…
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+
+                {kind === "movie" && !follow && !owned && notOut && (
+                  <Button size="sm" variant={first ? "secondary" : "default"} onClick={() => void startAuto("*")}>
+                    <Rss className="size-4" /> Download when available
+                  </Button>
+                )}
+
+                {hasMore && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="icon-sm" variant="outline" aria-label="More actions">
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="min-w-56">
+                      {canWatched && (
+                        <DropdownMenuItem
+                          onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
+                        >
+                          <Check className="size-4" />
+                          {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
+                        </DropdownMenuItem>
+                      )}
+                      {canReplace && (
+                        <DropdownMenuItem onClick={() => void showCandidates()}>
+                          <Repeat className="size-4" /> Replace with another release…
+                        </DropdownMenuItem>
+                      )}
+                      {canReplace && target && (
+                        <DropdownMenuItem asChild>
+                          <a href={mediaUrl.file(imdbId, target.key, true)}>
+                            <Download className="size-4" /> Download file
+                            <span className="ml-auto tabular-nums text-muted-foreground">{gb(target.size)}</span>
+                          </a>
+                        </DropdownMenuItem>
+                      )}
+                      {(canWatched || canReplace) && (canAuto || follow || canDelete) && <DropdownMenuSeparator />}
+                      {canAuto && kind === "show" && (
+                        <DropdownMenuItem onClick={() => setChoosing(true)}>
+                          <Rss className="size-4" /> Auto-download…
+                        </DropdownMenuItem>
+                      )}
+                      {canAuto && kind === "movie" && (
+                        <DropdownMenuItem onClick={() => void startAuto("*")}>
+                          <Rss className="size-4" /> Download when a better release appears
+                        </DropdownMenuItem>
+                      )}
+                      {follow &&
+                        (follow.state === "active" ? (
+                          <DropdownMenuItem onClick={() => void setAuto("paused")}>
+                            <Pause className="size-4" /> Pause auto-download
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onClick={() => void setAuto("active")}>
+                            <Play className="size-4" /> Resume auto-download
+                          </DropdownMenuItem>
+                        ))}
+                      {follow && (
+                        <DropdownMenuItem onClick={() => void stopAuto()}>
+                          <X className="size-4" /> Stop auto-download
+                        </DropdownMenuItem>
+                      )}
+                      {canDelete && (
                         <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem onClick={() => void showCandidates()}>
-                            Choose the release yourself…
+                          {(canWatched || canReplace || canAuto || follow) && <DropdownMenuSeparator />}
+                          <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                            <Trash2 className="size-4" /> Delete from library
                           </DropdownMenuItem>
                         </>
                       )}
-                    </>
-                  }
-                />
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+              {links === undefined && owned && (
+                <div className="sr-only" aria-live="polite">
+                  Looking up players
+                </div>
               )}
-
-              {kind === "movie" && !follow && !owned && notOut && (
-                <Button size="sm" variant={first ? "secondary" : "default"} onClick={() => void startAuto("*")}>
-                  <Rss className="size-4" /> Download when available
-                </Button>
+              {follow && (
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+                  {follow.state === "active" ? (
+                    <Rss className="size-3.5 text-success" />
+                  ) : (
+                    <Pause className="size-3.5" />
+                  )}
+                  {follow.state === "active"
+                    ? `Auto-downloading ${scopeWords(follow.scope)}`
+                    : follow.state === "paused"
+                      ? `Auto-download paused · ${scopeWords(follow.scope)}`
+                      : "Auto-download finished"}
+                </p>
               )}
+              {notOut && follow && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Not out yet — anything listed now would be a cam. Skoop starts looking on{" "}
+                  {follow.releasableAt && date(follow.releasableAt)}.
+                </p>
+              )}
+              {kind === "movie" && target && <Facts f={target} subs={subLangs} />}
+            </m.div>
 
-              {hasMore && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="icon-sm" variant="outline" aria-label="More actions">
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="min-w-56">
-                    {canWatched && (
-                      <DropdownMenuItem
-                        onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
+            <div className="col-span-2 md:mt-8">
+              <m.div {...enter} transition={{ duration: 0.3, delay: 0.18 }} className="space-y-6">
+                {nextEp && target && (
+                  <NextUp
+                    imdbId={imdbId}
+                    ep={nextEp}
+                    file={target}
+                    play={play}
+                    mark={marks.find((r) => r.key === target.key)}
+                    onRestart={() => onPlay(target, { at: 0 })}
+                    onMark={watch ? (w) => void mark(target.key, w) : undefined}
+                    onDelete={() => void removeEpisode(target.key)}
+                  />
+                )}
+                {item ? (
+                  (item.tagline || item.overview) && (
+                    <div className="max-w-prose space-y-2">
+                      {item.tagline && <p className="text-base font-medium">{item.tagline}</p>}
+                      {item.overview && (
+                        <p className="text-[15px] leading-relaxed text-foreground/85">{item.overview}</p>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <div className="shimmer h-20 rounded-lg" />
+                )}
+                {kind === "movie" && (
+                  <AnimatePresence initial={false}>
+                    {cands && cands.season === undefined && (
+                      <m.div
+                        key="cands"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{
+                          type: "spring",
+                          stiffness: 300,
+                          damping: 30,
+                        }}
+                        className="overflow-hidden"
                       >
-                        <Check className="size-4" />
-                        {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
-                      </DropdownMenuItem>
+                        {cands.data ? (
+                          <>
+                            <div className="mb-2 text-xs text-muted-foreground">
+                              {profileLabel} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
+                              {cands.data.candidates.length} acceptable
+                            </div>
+                            <CandidateList
+                              c={cands.data}
+                              busy={busy}
+                              onPick={(key) => void add({ release: key, replace: true }, key)}
+                            />
+                          </>
+                        ) : (
+                          <div className="shimmer h-24 rounded-lg" />
+                        )}
+                      </m.div>
                     )}
-                    {canReplace && (
-                      <DropdownMenuItem onClick={() => void showCandidates()}>
-                        <Repeat className="size-4" /> Replace with another release…
-                      </DropdownMenuItem>
-                    )}
-                    {canReplace && target && (
-                      <DropdownMenuItem asChild>
-                        <a href={mediaUrl.file(imdbId, target.key, true)}>
-                          <Download className="size-4" /> Download file
-                          <span className="ml-auto tabular-nums text-muted-foreground">{gb(target.size)}</span>
-                        </a>
-                      </DropdownMenuItem>
-                    )}
-                    {(canWatched || canReplace) && (canAuto || follow || canDelete) && <DropdownMenuSeparator />}
-                    {canAuto && kind === "show" && (
-                      <DropdownMenuItem onClick={() => setChoosing(true)}>
-                        <Rss className="size-4" /> Auto-download…
-                      </DropdownMenuItem>
-                    )}
-                    {canAuto && kind === "movie" && (
-                      <DropdownMenuItem onClick={() => void startAuto("*")}>
-                        <Rss className="size-4" /> Download when a better release appears
-                      </DropdownMenuItem>
-                    )}
-                    {follow &&
-                      (follow.state === "active" ? (
-                        <DropdownMenuItem onClick={() => void setAuto("paused")}>
-                          <Pause className="size-4" /> Pause auto-download
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem onClick={() => void setAuto("active")}>
-                          <Play className="size-4" /> Resume auto-download
-                        </DropdownMenuItem>
+                  </AnimatePresence>
+                )}
+              </m.div>
+
+              {kind === "show" && (
+                <m.div {...enter} transition={{ duration: 0.3, delay: 0.22 }} className="mt-8">
+                  {detail ? (
+                    <Seasons
+                      imdbId={imdbId}
+                      seasons={detail.seasons}
+                      busy={busy}
+                      onAdd={(r, key) => void add(r, key)}
+                      onChanged={load}
+                      marks={marks}
+                      onMark={(key, watched) => void mark(key, watched)}
+                      onMarkSeason={(season, watched) => void markAll(watched, season)}
+                      players={episodePlay}
+                      next={nextEp?.key}
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {Array.from({ length: 4 }, (_, i) => (
+                        <div key={i} className="shimmer h-14 rounded-lg" />
                       ))}
-                    {follow && (
-                      <DropdownMenuItem onClick={() => void stopAuto()}>
-                        <X className="size-4" /> Stop auto-download
-                      </DropdownMenuItem>
-                    )}
-                    {canDelete && (
-                      <>
-                        {(canWatched || canReplace || canAuto || follow) && <DropdownMenuSeparator />}
-                        <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                          <Trash2 className="size-4" /> Delete from library
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    </div>
+                  )}
+                </m.div>
+              )}
+
+              {lines && (
+                <m.div {...enter} transition={{ duration: 0.3, delay: 0.26 }} className="mt-10">
+                  <Health lines={lines} />
+                </m.div>
               )}
             </div>
-            {links === undefined && owned && (
-              <div className="sr-only" aria-live="polite">
-                Looking up players
-              </div>
-            )}
-            {follow && (
-              <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
-                {follow.state === "active" ? <Rss className="size-3.5 text-success" /> : <Pause className="size-3.5" />}
-                {follow.state === "active"
-                  ? `Auto-downloading ${scopeWords(follow.scope)}`
-                  : follow.state === "paused"
-                    ? `Auto-download paused · ${scopeWords(follow.scope)}`
-                    : "Auto-download finished"}
-              </p>
-            )}
-            {notOut && follow && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Not out yet — anything listed now would be a cam. Skoop starts looking on{" "}
-                {follow.releasableAt && date(follow.releasableAt)}.
-              </p>
-            )}
-            {target && <Facts f={target} subs={subLangs} />}
-          </m.div>
-        </header>
-
-        <m.div
-          {...enter}
-          transition={{ duration: 0.3, delay: 0.18 }}
-          className="mt-8 grid gap-8 md:grid-cols-[minmax(0,1fr)_18rem] lg:grid-cols-[minmax(0,1fr)_20rem]"
-        >
-          <div className="space-y-6">
-            {item ? (
-              (item.tagline || item.overview) && (
-                <div className="max-w-prose space-y-2">
-                  {item.tagline && <p className="text-base font-medium">{item.tagline}</p>}
-                  {item.overview && <p className="text-[15px] leading-relaxed text-foreground/85">{item.overview}</p>}
-                </div>
-              )
-            ) : (
-              <div className="shimmer h-20 rounded-lg" />
-            )}
-            {kind === "movie" && (
-              <AnimatePresence initial={false}>
-                {cands && cands.season === undefined && (
-                  <m.div
-                    key="cands"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="overflow-hidden"
-                  >
-                    {cands.data ? (
-                      <>
-                        <div className="mb-2 text-xs text-muted-foreground">
-                          {profileLabel} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
-                          {cands.data.candidates.length} acceptable
-                        </div>
-                        <CandidateList
-                          c={cands.data}
-                          busy={busy}
-                          onPick={(key) => void add({ release: key, replace: true }, key)}
-                        />
-                      </>
-                    ) : (
-                      <div className="shimmer h-24 rounded-lg" />
-                    )}
-                  </m.div>
-                )}
-              </AnimatePresence>
-            )}
           </div>
 
-          <dl className="space-y-2.5">
+          <m.dl
+            {...enter}
+            transition={{ duration: 0.3, delay: 0.18 }}
+            className="col-span-2 grid grid-cols-2 gap-4 sm:grid-cols-3 md:col-span-1 md:col-start-1 md:grid-cols-1 md:gap-3"
+          >
             <Row label="Cast">{item?.cast && some(item.cast, 6)}</Row>
-            <Row label="Genres">{item?.genres?.join(", ")}</Row>
             <Row label="Language">{language(item?.language)}</Row>
             {kind === "movie" && (
               <Row label="Released">
@@ -1143,74 +1313,20 @@ export const TitlePage = ({
                 ]).join(" · ") || undefined}
               </Row>
             )}
-            {target && (
+            {kind === "movie" && target && (
               <>
-                {kind === "show" && (
-                  <div className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Next up · {target.key}
-                  </div>
-                )}
-                <Row label="Video">
-                  {target.video &&
-                    uniq([
-                      target.video.width && target.video.height
-                        ? `${target.video.width}×${target.video.height}`
-                        : undefined,
-                      codecName(target.video.codec),
-                      target.video.hdr && HDR[target.video.hdr],
-                    ]).join(" · ")}
-                </Row>
+                <div className="col-span-full pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground md:border-t md:pt-3">
+                  Your copy
+                </div>
                 <Row label="Audio">{some(audioLangs, 4) || undefined}</Row>
                 <Row label="Subtitles">{some(subLangs, 6) || undefined}</Row>
                 <Row label="File">
-                  {uniq([
-                    target.container.toUpperCase(),
-                    gb(target.size) || undefined,
-                    runtime(target.duration && Math.round(target.duration / 60)),
-                  ]).join(" · ")}
+                  {uniq([target.container.toUpperCase(), gb(target.size) || undefined]).join(" · ")}
                 </Row>
               </>
             )}
-          </dl>
-        </m.div>
-
-        {lines && (
-          <m.div {...enter} transition={{ duration: 0.3, delay: 0.22 }} className="mt-8">
-            <Health lines={lines} />
-          </m.div>
-        )}
-
-        {kind === "show" && (
-          <m.div {...enter} transition={{ duration: 0.3, delay: 0.24 }} className="mt-10">
-            {detail ? (
-              <Seasons
-                imdbId={imdbId}
-                seasons={detail.seasons}
-                busy={busy}
-                onAdd={(r, key) => void add(r, key)}
-                onChanged={load}
-                marks={marks}
-                onMark={(key, watched) => void mark(key, watched)}
-                onMarkSeason={(season, watched) => void markAll(watched, season)}
-                onPlay={
-                  (player ?? "builtin") === "builtin"
-                    ? (key) => {
-                        const f = files?.find((x) => x.key === key);
-                        if (f) onPlay(f);
-                      }
-                    : undefined
-                }
-                playable={new Set(files?.map((f) => f.key))}
-              />
-            ) : (
-              <div className="space-y-3">
-                {Array.from({ length: 4 }, (_, i) => (
-                  <div key={i} className="shimmer h-14 rounded-lg" />
-                ))}
-              </div>
-            )}
-          </m.div>
-        )}
+          </m.dl>
+        </div>
       </main>
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>

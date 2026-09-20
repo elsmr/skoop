@@ -176,11 +176,12 @@ export const authFetch = async (input: string, init: RequestInit = {}): Promise<
 };
 
 // Run once before the app renders: finish a callback, or make sure the
-// cookies are live, then prime the media token. Resolves to the path to show.
+// cookies are live. Resolves to the path to show. The media token is only
+// needed once the user plays something, so it primes off the critical path.
 export const ready = async (): Promise<string> => {
   const back = await callback();
   if (back === undefined && !(await session())) return login();
-  await mediaToken();
+  void mediaToken();
   return back ?? location.pathname + location.search;
 };
 

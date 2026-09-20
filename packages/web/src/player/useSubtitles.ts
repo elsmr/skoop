@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { MediaFile } from "@/api";
+import { toast } from "sonner";
+import { api, type MediaFile } from "@/api";
 import { paint } from "@skoop/subtitles";
 import { type Active, cues, preferred } from "@/player/subtitles";
 
@@ -15,21 +16,6 @@ const useHdrScreen = () =>
     },
     () => window.matchMedia(HDR_SCREEN).matches,
   );
-
-// The viewer's own timing nudge, keyed by file and track, on top of whatever
-// the daemon measured: a drifting track is fixed once.
-const OFFSETS = "skoop.subOffsets";
-const readOffsets = (): Record<string, number> => {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(OFFSETS) ?? "{}");
-    if (typeof raw !== "object" || raw === null) return {};
-    return Object.fromEntries(
-      Object.entries(raw).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])),
-    );
-  } catch {
-    return {};
-  }
-};
 
 // Which track is on, which are offered, and the boxes the cues are drawn in:
 // text into `overlay`, PGS onto `canvas`.
@@ -54,19 +40,20 @@ export const useSubtitles = (
   const active = useRef<Active[]>([]);
   // Subtitles get their HDR style only when the picture is HDR and so is the screen.
   const hdr = useHdrScreen() && file.video?.hdr !== undefined;
-  const [offsets, setOffsets] = useState(readOffsets);
-  const offsetKey = sub === undefined ? undefined : `${imdbId}/${file.key}/${sub}`;
+  // A nudge on top of what the daemon measured lives with the file, so a
+  // drifting track is fixed once for everyone; edits made here show at once.
+  const [nudged, setNudged] = useState<Record<string, number>>({});
   const timing = file.subtitles.find((s) => s.id === sub)?.timing;
   const auto = timing?.offset ?? 0;
-  const manual = offsetKey === undefined ? 0 : (offsets[offsetKey] ?? 0);
+  const manual = sub === undefined ? 0 : (nudged[sub] ?? timing?.manual ?? 0);
   const offset = Math.round((auto + manual) * 1000) / 1000;
   const setManual = (seconds: number) => {
-    if (offsetKey === undefined) return;
-    const { [offsetKey]: _, ...rest } = offsets;
+    if (sub === undefined) return;
     const rounded = Math.round(seconds * 1000) / 1000;
-    const next = rounded === 0 ? rest : { ...rest, [offsetKey]: rounded };
-    localStorage.setItem(OFFSETS, JSON.stringify(next));
-    setOffsets(next);
+    setNudged((n) => ({ ...n, [sub]: rounded }));
+    void api.nudge(imdbId, file.key, sub, rounded).then((r) => {
+      if (!r.ok) toast.error(r.error.message);
+    });
   };
 
   useEffect(() => {

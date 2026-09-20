@@ -17,6 +17,7 @@ import { jellyfin } from "./players/jellyfin";
 import { plex } from "./players/plex";
 import { ffprobe } from "./probe";
 export type { Engine } from "./downloaders/builtin";
+export { type Images, images } from "./images";
 export { type Accel, type Detected, hwaccel } from "./hwaccel";
 export { ffprobeCheck } from "./probe";
 export { subtitleProviders } from "./subtitles";
@@ -56,6 +57,10 @@ export const configIndexerSpecs = (c: Config): { name: string; spec: IndexerSpec
   ...Object.entries(c.indexers.torznab).map(([name, cfg]) => ({ name, spec: { kind: "torznab" as const, ...cfg } })),
 ];
 
+export type ExternalKind = "transmission" | "qbittorrent";
+export const externalDownloader = (kind: ExternalKind, cfg: NonNullable<Config["clients"][ExternalKind]>) =>
+  kind === "transmission" ? transmission(cfg) : qbittorrent(cfg);
+
 // `engine` is the in-process torrent engine, present only in the daemon;
 // every other process reaches it through the daemon's API.
 export const buildAdapters = (
@@ -70,8 +75,8 @@ export const buildAdapters = (
   metadata: metadataFor(c),
   indexers: configIndexerSpecs(c).map(({ name, spec }) => indexerFrom(name, spec, c.indexers.trackers)),
   downloaders: present([
-    c.clients.transmission && transmission(c.clients.transmission),
-    c.clients.qbittorrent && qbittorrent(c.clients.qbittorrent),
+    c.clients.transmission && externalDownloader("transmission", c.clients.transmission),
+    c.clients.qbittorrent && externalDownloader("qbittorrent", c.clients.qbittorrent),
     c.clients.builtin &&
       (engine ? builtinLocal(engine, c.clients.builtin) : builtinRemote(c.daemon.listen, c.clients.builtin)),
   ]),

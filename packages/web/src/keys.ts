@@ -7,6 +7,7 @@ export type ShortcutId =
   | "search"
   | "add"
   | "activity"
+  | "settings"
   | "help"
   | "tab.all"
   | "tab.movie"
@@ -20,6 +21,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "search", keys: ["Meta+k", "Control+k", "/"], label: "Search your library", group: "Find" },
   { id: "add", keys: ["a"], label: "Add a movie or show", group: "Find" },
   { id: "activity", keys: ["d"], label: "Activity", group: "Go" },
+  { id: "settings", keys: [","], label: "Settings", group: "Go" },
   { id: "tab.all", keys: ["1"], label: "All", group: "Go" },
   { id: "tab.movie", keys: ["2"], label: "Movies", group: "Go" },
   { id: "tab.show", keys: ["3"], label: "Shows", group: "Go" },

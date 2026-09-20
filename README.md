@@ -223,7 +223,7 @@ Logs are logfmt when piped or under a service manager, coloured on a terminal; `
 `skoop` user sharing your media group; Docker uses `daemon` as the entrypoint.
 
 Client hooks (`init --hooks`) make imports and seed cleanup instant. Each hook is a one-line
-`curl` to the daemon's loopback listener (`daemon.listen`, default `127.0.0.1:7788`), so it
+`curl` to the daemon's loopback listener (`daemon.listen`, default `127.0.0.1:5700`), so it
 runs as the client's user or inside the client's container without access to your config or
 database — set `daemon.hook_url` when the client cannot reach `127.0.0.1`. Without hooks the
 daemon still imports via inotify on the download directory and reconciles every
@@ -231,7 +231,7 @@ daemon still imports via inotify on the download directory and reconciles every
 
 ## Web UI
 
-The daemon serves it at http://127.0.0.1:7788/ — it is inside the binary, nothing to install.
+The daemon serves it at http://127.0.0.1:5700/ — it is inside the binary, nothing to install.
 
 One screen: your library as a poster wall with year, runtime and IMDb/Rotten Tomatoes scores.
 Downloads in flight sit in it as dimmed cards with a progress ring and become the real card
@@ -255,7 +255,7 @@ needs, and a token never carries more than its user's role allows. The web app i
 client; `skoop` on the same machine is a confidential client whose secret lives in the data dir.
 OpenID Connect discovery needs HTTPS or `localhost`. Behind a reverse proxy, or when the app is
 opened on more than one address, list them all: `daemon.origins = ["https://skoop.example.com",
-"http://192.168.1.7:7788"]`. The daemon then honours the proxy's `X-Forwarded-Host`/`-Proto` and
+"http://192.168.1.7:5700"]`. The daemon then honours the proxy's `X-Forwarded-Host`/`-Proto` and
 refuses any other host, which also shuts out DNS rebinding. Each origin is its own issuer: sign
 in once per address. `/health`, client hook pings and poster images stay unauthenticated.
 

@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   Captions,
+  Download,
+  FolderOpen,
   type LucideIcon,
   Radio,
   Search,
@@ -16,34 +18,48 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Prefs } from "@/prefs";
 import { GeneralTab, SubtitlesTab } from "./Browser";
+import { DownloadsTab } from "./Downloads";
 import { IndexersTab } from "./Indexers";
+import { LibraryTab } from "./Library";
 import { SystemTab } from "./System";
 import { TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
 
-// /settings/<tab>. The first two are this browser's; the rest change the
-// daemon and show only to a session that may (the owner).
-export const SETTINGS_TABS = ["general", "subtitles", "indexers", "trackers", "system", "users"] as const;
+// /settings/<tab>. The first two are the viewer's (this screen and their
+// account); the rest change the daemon and show only to a session that may
+// (the owner).
+export const SETTINGS_TABS = [
+  "general",
+  "subtitles",
+  "library",
+  "downloads",
+  "indexers",
+  "trackers",
+  "system",
+  "users",
+] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
 export const settingsPath = (tab: SettingsTab = "general") => (tab === "general" ? "/settings" : `/settings/${tab}`);
 
-type Entry = { id: SettingsTab; label: string; Icon: LucideIcon; scope?: string; hint: string };
+type Entry = { id: SettingsTab; label: string; Icon: LucideIcon; scope?: string };
 const NAV: { group: string; entries: Entry[] }[] = [
   {
-    group: "This browser",
+    group: "Viewing",
     entries: [
-      { id: "general", label: "General", Icon: SlidersHorizontal, hint: "Theme, player, audio languages" },
-      { id: "subtitles", label: "Subtitles", Icon: Captions, hint: "Style, languages, hearing-impaired" },
+      { id: "general", label: "General", Icon: SlidersHorizontal },
+      { id: "subtitles", label: "Subtitles", Icon: Captions },
     ],
   },
   {
     group: "Skoop",
     entries: [
-      { id: "indexers", label: "Indexers", Icon: Search, scope: "settings:read", hint: "Where releases are searched" },
-      { id: "trackers", label: "Trackers", Icon: Radio, scope: "settings:read", hint: "Announce URLs for magnets" },
-      { id: "system", label: "System", Icon: Server, scope: "settings:read", hint: "This instance and its checks" },
-      { id: "users", label: "Users", Icon: UsersIcon, scope: "users:read", hint: "Who can log in, and as what" },
+      { id: "library", label: "Library", Icon: FolderOpen, scope: "settings:read" },
+      { id: "downloads", label: "Downloads", Icon: Download, scope: "settings:read" },
+      { id: "indexers", label: "Indexers", Icon: Search, scope: "settings:read" },
+      { id: "trackers", label: "Trackers", Icon: Radio, scope: "settings:read" },
+      { id: "system", label: "System", Icon: Server, scope: "settings:read" },
+      { id: "users", label: "Users", Icon: UsersIcon, scope: "users:read" },
     ],
   },
 ];
@@ -112,14 +128,17 @@ export const Settings = ({ tab, onClose, prefs, onChange, players, me, onMe, sdh
             </div>
           </nav>
           <section className="min-w-0 flex-1 sm:max-w-2xl" aria-labelledby="settings-tab">
-            <h2 id="settings-tab" className="text-lg font-medium">
+            <h2 id="settings-tab" className="mb-6 text-lg font-medium">
               {current?.label}
             </h2>
-            <p className="mb-6 mt-0.5 text-sm text-muted-foreground">{current?.hint}</p>
-            {tab === "general" && <GeneralTab prefs={prefs} onChange={onChange} players={players} />}
+            {tab === "general" && (
+              <GeneralTab prefs={prefs} onChange={onChange} players={players} me={me} onMe={onMe} />
+            )}
             {tab === "subtitles" && (
               <SubtitlesTab prefs={prefs} onChange={onChange} me={me} onMe={onMe} sdhDefault={sdhDefault} />
             )}
+            {tab === "library" && <LibraryTab />}
+            {tab === "downloads" && <DownloadsTab />}
             {tab === "indexers" && <IndexersTab />}
             {tab === "trackers" && <TrackersTab />}
             {tab === "system" && <SystemTab />}
@@ -178,8 +197,8 @@ export const Switch = ({
   >
     <span
       className={cn(
-        "absolute top-0.5 size-4 rounded-full bg-background shadow-sm transition-transform",
-        checked ? "translate-x-4" : "translate-x-0.5",
+        "absolute top-0.5 left-0.5 size-4 rounded-full bg-background shadow-sm transition-transform",
+        checked ? "translate-x-4" : "translate-x-0",
       )}
     />
   </button>

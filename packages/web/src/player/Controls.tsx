@@ -9,7 +9,7 @@ import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { language, runtime } from "@/model";
+import { language, runtime, years } from "@/model";
 import { unclock } from "@skoop/subtitles";
 import { clock } from "@/player/labels";
 import { Preview } from "@/player/Preview";
@@ -92,11 +92,13 @@ export const TimeField = ({
 // which is portalled out of the player and so misses its mouse handlers.
 export const TitleInfo = ({
   item,
+  lastAired,
   title,
   label,
   onWake,
 }: {
   item?: MediaItem;
+  lastAired?: string;
   title: string;
   label?: string;
   onWake: () => void;
@@ -105,8 +107,8 @@ export const TitleInfo = ({
   const meta =
     item &&
     [
-      item.kind === "show" ? (item.status === "ended" ? "Ended" : "Series") : "Film",
-      item.year,
+      item.kind === "show" ? "Series" : "Film",
+      years(item, lastAired),
       runtime(item.runtimeMin),
       language(item.language),
     ].filter(Boolean);

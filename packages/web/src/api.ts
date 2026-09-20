@@ -12,6 +12,7 @@ import type {
   Follow,
   FollowRequest,
   Deleted,
+  DownloadsView,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -28,7 +29,11 @@ import type {
   SearchHit,
   Skip,
   Snapshot,
+  SubtitleTrack,
   TrackersView,
+  LibraryView,
+  DirsView,
+  RatingSource,
   UserPrefs,
   UserView,
   WatchMark,
@@ -49,6 +54,7 @@ export type {
   CastSubtitles,
   Check,
   Deleted,
+  DownloadsView,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -65,6 +71,9 @@ export type {
   Skip,
   Snapshot,
   TrackersView,
+  LibraryView,
+  DirsView,
+  RatingSource,
   UserPrefs,
   UserView,
   WatchState,
@@ -152,8 +161,23 @@ export const api = {
     get: () => call<TrackersView>("/api/settings/trackers"),
     set: (trackers: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers }, "PUT")),
   },
+  downloads: {
+    get: () => call<DownloadsView>("/api/settings/downloads"),
+    set: (external: NonNullable<DownloadsView["external"]>) =>
+      call<DownloadsView>("/api/settings/downloads", json(external, "PUT")),
+    clear: () => call<DownloadsView>("/api/settings/downloads", { method: "DELETE" }),
+  },
+  roots: {
+    get: () => call<LibraryView>("/api/settings/library"),
+    set: (patch: Partial<Record<"movies" | "shows", string>>) =>
+      call<LibraryView>("/api/settings/library", json(patch, "PUT")),
+    dirs: (path: string) => call<DirsView>(`/api/settings/library/dirs?path=${encodeURIComponent(path)}`),
+  },
   health: (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`),
   // The signed-in user's choices the daemon acts on, unlike the browser-local Prefs.
+  // A viewer's timing nudge on a subtitle track, kept with the file for everyone.
+  nudge: (imdbId: string, key: string, id: string, seconds: number) =>
+    call<SubtitleTrack>(`/media/${imdbId}/${key}/subs/${id}/offset`, json({ seconds }, "PUT")),
   me: {
     prefs: () => call<UserPrefs>("/api/me/prefs"),
     setPrefs: (patch: Partial<UserPrefs>) => call<UserPrefs>("/api/me/prefs", json(patch, "PATCH")),

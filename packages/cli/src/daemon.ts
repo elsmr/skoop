@@ -2,9 +2,9 @@ import { watch as fsWatch } from "node:fs";
 import { join } from "node:path";
 import { type Api, type ApiDeps, api } from "@skoop/api";
 import {
+  activeDownloaders,
   attempt,
   boot,
-  buildAdapters,
   builtinEngine,
   cliSecret,
   type Db,
@@ -15,6 +15,7 @@ import {
   formatSetupCode,
   type HookEvent,
   fromSafe,
+  images,
   getItem,
   getJob,
   type Job,
@@ -58,7 +59,7 @@ const debounce = (ms: number, fn: () => void) => {
 
 const parseListen = (listen: string) => {
   const [hostname, port] = listen.split(":");
-  return { hostname: hostname || "127.0.0.1", port: Number(port) || 7788 };
+  return { hostname: hostname || "127.0.0.1", port: Number(port) || 5700 };
 };
 
 const WARN = /\.(failed|abandoned)$/;
@@ -130,7 +131,8 @@ const start = (
   auth: ApiDeps["auth"],
   web: ApiDeps["web"],
 ): RA<number> => {
-  const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, onFail, log.debug, eng);
+  const pictures = images(join(paths.dataDir, "images"), ctx.config.images, onFail);
+  const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, onFail, log.debug, eng, pictures);
   const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
   log.info("starting", {
     version: VERSION,
@@ -158,7 +160,7 @@ const start = (
     config: ctx.config,
     probeCache: join(paths.dataDir, "probes.json"),
     web,
-    imagesDir: join(paths.dataDir, "images"),
+    images: pictures,
     log: onFail,
     afterHook: echo,
     auth,
@@ -195,8 +197,12 @@ const start = (
       : f,
   );
 
+  // A client saved from the web app later is watched from the next start;
+  // hooks and the reconcile timer cover it until then.
   const dirs: RA<string[]> = settle(
-    buildAdapters(ctx.config).downloaders.map((d) => d.downloadDir()),
+    activeDownloaders(ctx.config, ctx.db, adapters.downloaders)
+      .unwrapOr(adapters.downloaders)
+      .map((d) => d.downloadDir()),
     onFail,
   );
 

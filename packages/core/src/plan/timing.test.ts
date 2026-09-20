@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { align, cuesOf, type Interval, speechFrom } from "./timing";
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { align, cuesOf, type Interval, nudgeTiming, readTiming, speechFrom, timingPath } from "./timing";
 
 // Dialogue-shaped: lines of 1–4 s with gaps of 0.3–6 s, seeded.
 const dialogue = (duration: number, seed: number): Interval[] => {
@@ -77,5 +80,27 @@ describe("cuesOf", () => {
     ]);
     expect(cuesOf("WEBVTT\n\n00:00:01.500 --> 00:00:03.000 line:10%\nHi\n")).toEqual([[1.5, 3]]);
     expect(cuesOf("[Events]\nDialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,Hi\n")).toEqual([[1.5, 3]]);
+  });
+});
+
+describe("nudgeTiming", () => {
+  test("a nudge before the enricher ran survives it, and zero clears it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "skoop-"));
+    const video = join(root, "film.mkv");
+    await Bun.write(video, "x");
+    await mkdir(join(root, ".skoop"));
+    expect((await nudgeTiming(video, "e2", 1.5))._unsafeUnwrap().manual).toEqual({ e2: 1.5 });
+    expect((await readTiming(video))._unsafeUnwrap()?.speech).toEqual([]);
+    const have = (await readTiming(video))._unsafeUnwrap();
+    // What the enricher writes: measured tracks in, the nudge carried over.
+    await Bun.write(
+      timingPath(video),
+      JSON.stringify({ ...have, speech: [[0, 1]], tracks: { e2: { offset: 0.2, rate: 1, confidence: 1 } } }),
+    );
+    expect((await nudgeTiming(video, "s0", -0.5))._unsafeUnwrap().manual).toEqual({ e2: 1.5, s0: -0.5 });
+    expect((await nudgeTiming(video, "e2", 0))._unsafeUnwrap()).toMatchObject({
+      manual: { s0: -0.5 },
+      tracks: { e2: { offset: 0.2 } },
+    });
   });
 });

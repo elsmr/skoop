@@ -5,6 +5,7 @@ export {
   cssVars,
   DEFAULT_SUBTITLES,
   DEFAULT_SUBTITLES_HDR,
+  presetStyle,
   sameStyle,
   SUBTITLE_PRESETS,
   type SubtitleStyle,

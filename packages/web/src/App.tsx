@@ -272,6 +272,7 @@ export const App = () => {
               search: () => setSearching((s) => !s),
               add: () => openAdd(),
               activity: openActivity,
+              settings: () => navigate(SETTINGS),
               help: () => setHelp((h) => !h),
               "tab.all": () => setTab("all"),
               "tab.movie": () => setTab("movie"),
@@ -412,22 +413,23 @@ export const App = () => {
                   </DropdownMenuTrigger>
                 </Tip>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem asChild>
+                    <Link href={SETTINGS}>
+                      <Settings2 aria-hidden className="size-4" /> Settings…
+                      <Kbd className="ml-auto">{hint("settings")}</Kbd>
+                    </Link>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setHelp(true)}>
                     <Keyboard aria-hidden className="size-4" /> Keyboard shortcuts
                     <Kbd className="ml-auto">?</Kbd>
                   </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href={SETTINGS}>
-                      <Settings2 aria-hidden className="size-4" /> Settings…
-                    </Link>
+                  <DropdownMenuItem onClick={() => void logout()}>
+                    <LogOut aria-hidden className="size-4" /> Sign out
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <a href="https://github.com/elsmr/skoop" target="_blank" rel="noreferrer">
                       <Github aria-hidden className="size-4" /> GitHub
                     </a>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => void logout()}>
-                    <LogOut aria-hidden className="size-4" /> Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -516,6 +518,7 @@ export const App = () => {
                           direct={(prefs.player ?? "builtin") === "builtin"}
                           watch={watch}
                           onWatch={refreshWatch}
+                          ratings={me?.ratings}
                           resume
                           shared={false}
                           eager
@@ -541,6 +544,7 @@ export const App = () => {
                             direct={(prefs.player ?? "builtin") === "builtin"}
                             watch={watch}
                             onWatch={refreshWatch}
+                            ratings={me?.ratings}
                             eager={g === groups[0] && i < EAGER_POSTERS}
                           />
                         ))}
@@ -565,6 +569,7 @@ export const App = () => {
               subs={known?.subs}
               player={prefs.player}
               customPlayer={prefs.customPlayer}
+              ratings={me?.ratings}
               watch={watch}
               onWatch={refreshWatch}
               cast={live.cast}
@@ -575,7 +580,12 @@ export const App = () => {
         )}
         {adding && (
           <Page key="add">
-            <AddPage q={addParams.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
+            <AddPage
+              q={addParams.get("q") ?? ""}
+              kind={addKind}
+              ratings={me?.ratings}
+              onClose={() => navigate(libUrl)}
+            />
           </Page>
         )}
         {prefsOpen && (
@@ -605,7 +615,7 @@ export const App = () => {
               imdbId={playRoute.imdbId}
               fileKey={playRoute.key}
               languages={languages}
-              audioLanguages={prefs.audioLanguages ?? browserLanguages()}
+              audioLanguages={me?.audio ?? browserLanguages()}
               prefs={prefs}
               onPrefs={setPrefs}
               start={new URLSearchParams(search).has("t") ? Number(new URLSearchParams(search).get("t")) : undefined}

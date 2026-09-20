@@ -1,5 +1,6 @@
+import { stat } from "node:fs/promises";
 import * as v from "valibot";
-import type { RA } from "../result";
+import { attemptAsync, okAsync, type RA } from "../result";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
 
@@ -29,12 +30,37 @@ export const Timing = v.object({
   speech: v.array(v.tuple([v.number(), v.number()])),
   // Keyed by the sidecar's file name or `e<stream index>` for embedded tracks.
   tracks: v.record(v.string(), Track),
+  // A viewer's own nudge on top of the measured offset, by the same keys.
+  // Drift is a fact about the file, so one fix serves everyone.
+  manual: v.optional(v.record(v.string(), v.number())),
   size: v.number(),
   mtimeMs: v.number(),
 });
 export type Timing = v.InferOutput<typeof Timing>;
 
 export const readTiming = (video: string): RA<Timing | undefined> => fresh(video, Timing, timingPath(video));
+
+// Before the enricher has listened to the file there is no timing.json; the
+// nudge goes into one with no speech, which the enricher fills in later.
+export const nudgeTiming = (video: string, key: string, seconds: number): RA<Timing> =>
+  readTiming(video)
+    .andThen((have) =>
+      have
+        ? okAsync(have)
+        : attemptAsync("timing", stat(video)).map((s): Timing => ({
+            duration: 0,
+            speech: [],
+            tracks: {},
+            size: s.size,
+            mtimeMs: s.mtimeMs,
+          })),
+    )
+    .andThen((t) => {
+      const { [key]: _, ...rest } = t.manual ?? {};
+      const manual = seconds === 0 ? rest : { ...rest, [key]: seconds };
+      const next: Timing = { ...t, manual: Object.keys(manual).length ? manual : undefined };
+      return attemptAsync("timing", Bun.write(timingPath(video), JSON.stringify(next))).map(() => next);
+    });
 
 // ebur128 logs momentary loudness every 100 ms. Film dialogue is louder
 // than the score under it but not by a fixed amount, so the line is drawn at
