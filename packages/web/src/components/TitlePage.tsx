@@ -1033,7 +1033,7 @@ export const TitlePage = ({
           <ArrowLeft aria-hidden className="size-4" /> Library
         </Button>
 
-        <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
           <div>
             <Poster
               imdbId={imdbId}

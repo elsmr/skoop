@@ -53,6 +53,8 @@ import {
   isSort,
   markFailuresSeen,
   merge,
+  NO_FILTERS,
+  playKey,
   seenFailures,
   type Sort,
   SORTS,
@@ -222,11 +224,10 @@ export const App = () => {
         : [{ kind: tab, items: shown }],
     [shown, tab],
   );
+  const pickUp = useMemo(() => continueWatching(titles, watch), [titles, watch]);
   // Only on the plain All view: a refined view is the user looking for something.
-  const resume = useMemo(
-    () => (tab === "all" && draft === "" && activeFilterCount(f) === 0 ? continueWatching(titles, watch) : []),
-    [titles, watch, tab, draft, f],
-  );
+  const resume = tab === "all" && draft === "" && activeFilterCount(f) === 0 ? pickUp : [];
+  const recent = useMemo(() => view(titles, "all", NO_FILTERS, "added", "").slice(0, 4), [titles]);
   const toggle = (k: "active" | "following") => setF({ ...f, [k]: !f[k] });
   const facet = useMemo(() => facets(titles), [titles]);
   const n = counts(titles);
@@ -262,28 +263,34 @@ export const App = () => {
   const known = titles.find((t) => t.imdbId === titleId);
   const seed = known ? seedOf(known) : asSeed(window.history.state);
 
-  useShortcuts(
-    useMemo(
-      () =>
-        // The player owns the keyboard on its route.
-        playRoute
-          ? {}
-          : {
-              search: () => setSearching((s) => !s),
-              add: () => openAdd(),
-              activity: openActivity,
-              settings: () => navigate(SETTINGS),
-              help: () => setHelp((h) => !h),
-              "tab.all": () => setTab("all"),
-              "tab.movie": () => setTab("movie"),
-              "tab.show": () => setTab("show"),
-              "toggle.active": () => toggle("active"),
-              "toggle.following": () => toggle("following"),
-            },
-      // Tab and filter handlers close over the current library URL; the map is cheap to rebuild.
-      [playRoute !== null, lib],
-    ),
+  // Shared by the key handler and the ⌘K palette.
+  const actions = useMemo(
+    () =>
+      // The player owns the keyboard on its route.
+      playRoute
+        ? {}
+        : {
+            search: () => setSearching((s) => !s),
+            add: () => openAdd(),
+            activity: openActivity,
+            settings: () => navigate(SETTINGS),
+            help: () => setHelp((h) => !h),
+            "tab.all": () => setTab("all"),
+            "tab.movie": () => setTab("movie"),
+            "tab.show": () => setTab("show"),
+            "toggle.active": () => toggle("active"),
+            "toggle.following": () => toggle("following"),
+          },
+    // Tab and filter handlers close over the current library URL; the map is cheap to rebuild.
+    [playRoute !== null, lib],
   );
+  useShortcuts(actions);
+  const play = (t: Title) => {
+    const key = (prefs.player ?? "builtin") === "builtin" ? playKey(t, watch) : undefined;
+    if (key === undefined) return open(t);
+    setSearching(false);
+    navigate(playPath(t.imdbId, key));
+  };
 
   // The badge: failures first, else what is actually running; a queued backfill is not a number to shout.
   const alerts = unseen + n.indexingFailed;
@@ -642,7 +649,17 @@ export const App = () => {
         snap={live.snapshot}
         onOpen={openJob}
       />
-      <Search open={searching} onOpenChange={setSearching} titles={titles} onPickTitle={open} onAdd={openAdd} />
+      <Search
+        open={searching}
+        onOpenChange={setSearching}
+        titles={titles}
+        resume={pickUp}
+        recent={recent}
+        actions={actions}
+        onPickTitle={open}
+        onPlay={play}
+        onAdd={openAdd}
+      />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
       <Toaster position="bottom-left" theme={resolved} />
     </TooltipProvider>
