@@ -69,6 +69,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -428,8 +429,16 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
         (listOfNotNull(a.lang?.let(::language), a.codec.uppercase(), a.channels?.let { "${it}ch" }, a.title).joinToString(" · ")) to {
           audioIdx = a.index
           position = player.currentPosition / 1000.0
-          // Direct play switches in the player; the remux is told which track to carry.
-          source = when (val s = source) { is Source.Hls -> s.copy(audio = a.index); else -> { player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(a.lang).build(); s } }
+          // Direct play switches in the player — the extractor lists audio tracks in the
+          // file's order, as ffprobe does; the remux is told which track to carry.
+          source = when (val s = source) {
+            is Source.Hls -> s.copy(audio = a.index)
+            else -> {
+              val group = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.getOrNull(f.audio.indexOf(a))?.mediaTrackGroup
+              if (group != null) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group, 0)).build()
+              s
+            }
+          }
           menu = null
         }
       } else listOf("Off" to { subId = null; menu = null }) + f.subtitles.map { t -> t.label to { subId = t.id; menu = null } }
