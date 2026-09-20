@@ -1,4 +1,4 @@
-import { LazyMotion, MotionConfig } from "motion/react";
+import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -21,7 +21,10 @@ const render = (node: React.ReactNode) =>
   root &&
   createRoot(root).render(
     <StrictMode>
-      <LazyMotion strict features={() => import("./motion-features").then((f) => f.default)}>
+      {/* Features load synchronously: an `animate` prop that changes before an
+          async bundle lands is never applied (motion treats the first pass
+          after loading as the initial render and skips it). */}
+      <LazyMotion strict features={domMax}>
         <MotionConfig reducedMotion="user">{node}</MotionConfig>
       </LazyMotion>
     </StrictMode>,
