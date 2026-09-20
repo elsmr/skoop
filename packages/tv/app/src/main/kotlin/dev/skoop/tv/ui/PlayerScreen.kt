@@ -319,6 +319,9 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { !skippedIntro }
   val credits = f?.let { creditsAt(it.skips, position) }
 
+  // Key events reach the handler below only through a focused descendant, so the
+  // bar stays composed while hidden and a closing menu hands focus back.
+  val bar by animateFloatAsState(if (shown || paused) 1f else 0f, label = "bar")
   Box(
     Modifier
       .fillMaxSize()
@@ -393,7 +396,7 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
     }
 
     // Bottom: scrubber and controls, from-black/80 to transparent.
-    AnimatedVisibility(shown || paused, enter = fadeIn() + slideInVertically { it / 4 }, exit = fadeOut() + slideOutVertically { it / 4 }, modifier = Modifier.align(Alignment.BottomStart)) {
+    Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = bar; translationY = size.height / 4 * (1 - bar) }) {
       Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))).padding(start = PageX, end = PageX, top = 48.dp, bottom = 14.dp)) {
         Scrubber(
           position = scrub ?: position,
@@ -435,7 +438,7 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
     }
   }
 
-  LaunchedEffect(error, file) { if (file != null) runCatching { scrubber.requestFocus() } }
+  LaunchedEffect(error, file, menu) { if (file != null && menu == null) runCatching { scrubber.requestFocus() } }
 }
 
 private suspend fun report(daemon: Daemon, imdbId: String, key: String, file: MediaFile?, position: Double, duration: Double) {
