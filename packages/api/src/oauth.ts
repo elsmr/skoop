@@ -76,7 +76,9 @@ import {
 import * as v from "valibot";
 import type { DeviceView, OAuthStatus } from "./types";
 
-export type Caller = { userId?: number };
+// `origin` is the daemon's address the caller came through: the issuer of
+// any token minted for them, and where a TV that connected fetches from.
+export type Caller = { userId?: number; origin: string };
 
 export type OAuthDeps = {
   db: Db;
@@ -820,7 +822,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     return q ? { raw: q, cookie: false } : undefined;
   };
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
-  const verify = async (req: Request, allowQuery: boolean): Promise<AccessTokenPayload | Response> => {
+  const verify = async (
+    req: Request,
+    allowQuery: boolean,
+  ): Promise<{ payload: AccessTokenPayload; origin: string } | Response> => {
     const origin = at(req);
     if (!origin) return refused();
     const cred = credential(req, allowQuery);
@@ -832,33 +837,35 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     if (cred.cookie && !SAFE_METHODS.has(req.method) && !sameOrigin(req, origin))
       return json(403, { error: "cross-origin request refused" });
     try {
-      return await server(origin).verifier.verify(cred.raw);
+      return { payload: await server(origin).verifier.verify(cred.raw), origin };
     } catch (e) {
       const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
       return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
     }
   };
   // The handler also gets who is calling; the CLI's client-credentials token
-  // has no subject, so per-user routes must refuse `undefined`.
+  // has no subject, so per-user routes must refuse `undefined`. A handler
+  // that upgraded the request to a WebSocket returns nothing.
   const guard =
-    <Req extends Request, S extends Bun.Server<unknown>>(
+    <Req extends Request, S extends Bun.Server<unknown>, Out extends Response | undefined = Response>(
       scope: AuthScope,
-      handler: (req: Req, server: S, caller: Caller) => Response | Promise<Response>,
+      handler: (req: Req, server: S, caller: Caller) => Out | Promise<Out>,
       o: { query?: boolean } = {},
     ) =>
-    async (req: Req, srv: S): Promise<Response> => {
-      const payload = await verify(req, o.query === true);
-      if (payload instanceof Response) return payload;
+    async (req: Req, srv: S): Promise<Out | Response> => {
+      const verified = await verify(req, o.query === true);
+      if (verified instanceof Response) return verified;
+      const { payload, origin } = verified;
       if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
       const sub = Number(payload.sub);
-      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined });
+      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined, origin });
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets
   // when the page that asked for it lives on a different address. Same shape
   // as the exchange grant's, so the verifier for that issuer takes it.
-  const mediaToken = (issuer: string, caller: Caller): Promise<string> => {
+  const mediaToken = (issuer: string, caller: Pick<Caller, "userId">): Promise<string> => {
     const now = Math.floor(Date.now() / 1000);
     return atJwt.sign({
       iss: issuer,

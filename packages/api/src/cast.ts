@@ -79,8 +79,10 @@ export const pathOf = (t: Target) => `/media/${t.imdbId}/${t.key}/${t.hls ? "hls
 
 // The page picked audio and remux for its own browser; with the TV's
 // codecs known, original audio is kept where the TV decodes it, and a
-// picture it cannot decode is refused rather than shown black.
-export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps): RA<Target> => {
+// picture it cannot decode is refused rather than shown black. A TV that
+// demuxes the file itself (`direct`: the app, not a browser receiver) gets
+// the file as it is when it decodes both picture and sound.
+export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps, direct = false): RA<Target> => {
   if (!caps || !t.hls) return okAsync(t);
   const vc = f.video?.codec;
   if (vc && !caps.codecs.includes(vc)) return errAsync(fail("api", `${name} cannot play ${vc} video`));
@@ -89,6 +91,7 @@ export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps):
   const query = new URLSearchParams(t.query);
   if (audio && caps.codecs.includes(audio.codec)) query.delete("aac");
   else query.set("aac", "");
+  if (direct && vc && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
   // Caps come only from skoop's receiver, which draws subtitles itself; text
   // tracks the SDK can see would give Google TV's overlay a CC button.
   query.set("notext", "");
@@ -112,8 +115,13 @@ const asError = (data: Record<string, unknown>): string | undefined =>
     ? `tv error ${String(data.code ?? "?")}${data.reason ? ` ${String(data.reason)}` : ""}`
     : undefined;
 
+// A TV that connected to the daemon over /ws/player, next to the ones found
+// on the LAN; `until` (the mDNS TTL) is what only a found one has.
+type Connected = { id: string; name: string; model: string };
+type Known = ((Found & { until: number }) | Connected) & { caps?: T.CastCaps };
+
 export const caster = ({ base, token, appId, file, poster, publish, watched, log }: CastDeps) => {
-  const devices = new Map<string, Found & { until: number; caps?: T.CastCaps }>();
+  const devices = new Map<string, Known>();
   const live = new Map<string, Live>();
   // Codecs a TV claimed and then failed on; struck from every caps report until the daemon restarts.
   const distrust = new Map<string, Set<string>>();
@@ -128,7 +136,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
     const now = Date.now();
     return {
       devices: [...devices.values()]
-        .filter((d) => d.video && d.until > now)
+        .filter((d) => !("until" in d) || (d.video && d.until > now))
         .map(({ id, name, model, caps }) => ({ id, name, model, caps }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
       sessions: [...live.values()].map((l) => l.view),
@@ -140,7 +148,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
     (found) => {
       const before = devices.get(found.id);
       devices.set(found.id, { ...before, ...found, until: Date.now() + found.ttl * 1000 });
-      if (!before || before.name !== found.name || before.host !== found.host) announce();
+      if (!before || !("until" in before) || before.name !== found.name || before.host !== found.host) announce();
     },
     (e) => log(fail("cast", `discovery: ${e.message}`, e)),
   );
@@ -158,6 +166,9 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
   };
   const drop = (id: string) => {
     live.delete(id);
+    // A connected TV is its session: gone with it.
+    const d = devices.get(id);
+    if (d && !("until" in d)) devices.delete(id);
     announce();
   };
   const report = (id: string, s: MediaStatus) => {
@@ -178,10 +189,16 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
     const playing = s.playerState === "PLAYING" || s.playerState === "PAUSED";
     if (playing && l.loading) live.set(id, { ...l, loading: undefined });
     const patch = patchOf(s, l.tvError);
-    if (patch) update(id, patch);
+    if (!patch) return;
+    // What the app plays on its own shows up here too, so the page can pick it up.
+    const played =
+      known && !("until" in known) && s.media && URL.canParse(s.media.contentId)
+        ? new URL(s.media.contentId)
+        : undefined;
+    update(id, played ? { ...patch, path: played.pathname + played.search } : patch);
   };
 
-  const device = (id: string): RA<Found & { caps?: T.CastCaps }> => {
+  const device = (id: string): RA<Known> => {
     const d = devices.get(id);
     return d ? okAsync(d) : errAsync(fail("not-found", `no cast device ${id}`));
   };
@@ -206,12 +223,45 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
       const timer = setTimeout(() => done(undefined), CAPS_MS);
     });
 
+  const wire = (d: { id: string; name: string }, s: Session) => {
+    s.onStatus((st) => report(d.id, st));
+    s.onEnd(() => drop(d.id));
+    s.onMessage(NS, (data) => {
+      const caps = asCaps(data);
+      if (caps) learn(d.id, caps);
+      // The TV's CC button: the pick goes back out as the track to draw, and to the page.
+      if (data.type === "subtitle" && (typeof data.id === "string" || data.id === null))
+        void subtitles(d.id, { subtitle: data.id }).mapErr(log);
+      const tvError = asError(data);
+      const now = live.get(d.id);
+      if (tvError && now) {
+        live.set(d.id, { ...now, tvError });
+        log(fail("cast", `${d.name}: ${tvError}`));
+      }
+    });
+  };
+
+  // A TV that connected is a device and a session at once, for as long as
+  // its socket lasts; it fetches from the address it connected through.
+  const attach = (id: string, tv: { name: string; model: string; caps: T.CastCaps }, s: Session, via: string) => {
+    devices.set(id, { id, name: tv.name, model: tv.model });
+    learn(id, tv.caps);
+    live.set(id, {
+      session: s,
+      via,
+      view: { device: id, state: "idle", path: "", time: 0, at: new Date().toISOString() },
+    });
+    wire({ id, name: tv.name }, s);
+    announce();
+  };
+
   // A session already on the device is reused; otherwise the receiver app is
   // launched over a fresh channel, which stays open until the app ends.
-  const open = (d: Found): RA<{ s: Session; via: string }> => {
+  const open = (d: Known): RA<{ s: Session; via: string }> => {
     const l = live.get(d.id);
     if (l?.session && l.via) return okAsync({ s: l.session, via: l.via });
     if (l) return errAsync(fail("api", `still connecting to ${d.name}`));
+    if (!("until" in d)) return errAsync(fail("api", `${d.name} is gone`));
     live.set(d.id, {
       view: { device: d.id, state: "connecting", path: "", time: 0, at: new Date().toISOString() },
     });
@@ -227,21 +277,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
       .andThen(({ s, via }) => {
         const cur = live.get(d.id);
         if (cur) live.set(d.id, { ...cur, session: s, via });
-        s.onStatus((st) => report(d.id, st));
-        s.onEnd(() => drop(d.id));
-        s.onMessage(NS, (data) => {
-          const caps = asCaps(data);
-          if (caps) learn(d.id, caps);
-          // The TV's CC button: the pick goes back out as the track to draw, and to the page.
-          if (data.type === "subtitle" && (typeof data.id === "string" || data.id === null))
-            void subtitles(d.id, { subtitle: data.id }).mapErr(log);
-          const tvError = asError(data);
-          const now = live.get(d.id);
-          if (tvError && now) {
-            live.set(d.id, { ...now, tvError });
-            log(fail("cast", `${d.name}: ${tvError}`));
-          }
-        });
+        wire(d, s);
         return (app === DEFAULT_MEDIA_RECEIVER ? okAsync(undefined) : fromSafe(awaitCaps(s))).map((caps) => {
           if (caps) learn(d.id, caps);
           announce();
@@ -281,7 +317,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
         retoken(asked, via, userId)
           .andThen((t) =>
             file(t.imdbId, t.key).andThen((f) =>
-              fit(t, f, d.name, devices.get(d.id)?.caps).map((fitted) => [f, fitted] as const),
+              fit(t, f, d.name, devices.get(d.id)?.caps, !("until" in d)).map((fitted) => [f, fitted] as const),
             ),
           )
           .andThen(([f, fitted]) => {
@@ -358,6 +394,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, log
   return {
     state,
     ask,
+    attach,
     load,
     subtitles,
     command,

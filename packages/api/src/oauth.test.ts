@@ -173,9 +173,7 @@ test("guard: header bearer, scope check, query only where allowed", async () => 
   expect(ok.status).toBe(200);
   expect(
     await (await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${access_token}` } })).json(),
-  ).toEqual({
-    userId: 1,
-  });
+  ).toEqual({ userId: 1, origin });
   const q = await fetch(`${origin}/api/thing?access_token=${access_token}`);
   expect(q.status).toBe(401);
   expect((await fetch(`${origin}/media/x?access_token=${access_token}`)).status).toBe(403);
@@ -218,7 +216,7 @@ test("client_credentials: the cli gets its own scopes and nothing else", async (
   expect(t.refresh_token).toBeUndefined();
   expect(
     await (await fetch(`${origin}/api/who-cli`, { headers: { authorization: `Bearer ${t.access_token}` } })).json(),
-  ).toEqual({});
+  ).toEqual({ origin });
   const wrong = await form("/oauth/token", {
     grant_type: "client_credentials",
     client_id: "skoop-cli",
@@ -446,7 +444,7 @@ test("device code: the TV polls, a signed-in person types the code, tokens follo
     ["account", "library:read", "media:read", "openid", "profile", "watch"].toSorted(),
   );
   const who = await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${tokens.access_token}` } });
-  expect(await who.json()).toEqual({ userId: 1 });
+  expect(await who.json()).toEqual({ userId: 1, origin });
   expect((await poll()).status).toBe(400);
   const refreshed = await form("/oauth/token", {
     grant_type: "refresh_token",

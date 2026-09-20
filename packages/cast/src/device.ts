@@ -18,7 +18,7 @@ const ReceiverStatus = v.object({
 });
 
 export const PlayerState = v.picklist(["IDLE", "PLAYING", "PAUSED", "BUFFERING"]);
-const MediaStatus = v.object({
+export const MediaStatus = v.object({
   mediaSessionId: v.number(),
   playerState: PlayerState,
   currentTime: v.optional(v.number(), 0),
@@ -26,7 +26,7 @@ const MediaStatus = v.object({
   media: v.optional(v.object({ contentId: v.string(), duration: v.optional(v.nullable(v.number())) })),
 });
 export type MediaStatus = v.InferOutput<typeof MediaStatus>;
-const MediaStatusReply = v.object({ type: v.literal("MEDIA_STATUS"), status: v.array(MediaStatus) });
+export const MediaStatusReply = v.object({ type: v.literal("MEDIA_STATUS"), status: v.array(MediaStatus) });
 // The receiver's refusals, on either namespace.
 const ErrorReply = v.object({
   type: v.picklist([
@@ -40,7 +40,7 @@ const ErrorReply = v.object({
   reason: v.optional(v.string()),
 });
 
-const parse =
+export const parseReply =
   <T>(schema: v.GenericSchema<unknown, T>) =>
   (input: unknown): Result<T, Failure> => {
     const e = v.safeParse(ErrorReply, input);
@@ -130,7 +130,7 @@ export const session = (ch: Channel, app: Application): Session => {
   ch.onClose(end);
 
   const first = (reply: Record<string, unknown>): RA<MediaStatus> =>
-    parse(MediaStatusReply)(reply)
+    parseReply(MediaStatusReply)(reply)
       .asyncAndThen((r) => {
         const [s] = r.status;
         return s ? okAsync(s) : errAsync(fail("nothing is loaded"));
@@ -175,7 +175,7 @@ export const session = (ch: Channel, app: Application): Session => {
     status: () =>
       ch
         .request(dest, NS.media, { type: "GET_STATUS" })
-        .andThen(parse(MediaStatusReply))
+        .andThen(parseReply(MediaStatusReply))
         .map((r) => {
           const [s] = r.status;
           return s ? track(s) : undefined;
@@ -199,7 +199,7 @@ export const connect = (host: string, port?: number): RA<Device> =>
     launch: (appId) =>
       ch
         .request(RECEIVER, NS.receiver, { type: "LAUNCH", appId })
-        .andThen(parse(ReceiverStatus))
+        .andThen(parseReply(ReceiverStatus))
         .andThen((r) => {
           const app = r.status.applications.find((a) => a.appId === appId);
           return app ? okAsync(session(ch, app)) : errAsync(fail(`the device did not start ${appId}`));
