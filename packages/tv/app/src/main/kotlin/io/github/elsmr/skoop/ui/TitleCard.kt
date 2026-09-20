@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -32,7 +31,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -42,9 +40,8 @@ import io.github.elsmr.skoop.net.WatchState
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.targetKey
 
-// TitleCard.tsx for a remote: the poster scales up on focus with the ring
-// glow, the ratings strip slides in over the bottom gradient, the caption
-// sits beneath. Progress along the bottom edge when the file is partway.
+// TitleCard.tsx for a remote: the poster scales up on focus, the ratings
+// strip slides in over the bottom gradient, the caption sits beneath. Progress along the bottom edge when the file is partway.
 @Composable
 fun TitleCard(
   t: LibraryRow,
@@ -70,9 +67,6 @@ fun TitleCard(
       shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
       colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
       scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-      border = ClickableSurfaceDefaults.border(
-        focusedBorder = Border(BorderStroke(2.dp, Palette.ring), inset = 2.dp, shape = MaterialTheme.shapes.medium),
-      ),
       modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
     ) {
       Box {

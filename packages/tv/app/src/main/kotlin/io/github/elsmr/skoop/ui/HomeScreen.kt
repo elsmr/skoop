@@ -146,7 +146,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
       contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
       focusedContentColor = Palette.foreground,
     ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
   ) {
     Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) }
   }

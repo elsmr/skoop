@@ -81,7 +81,7 @@ fun GhostButton(
       contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
       focusedContentColor = Palette.foreground,
     ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -116,12 +116,6 @@ fun SkoopButton(
       focusedContainerColor = if (primary) Palette.primary else Palette.muted,
       contentColor = Palette.foreground,
       focusedContentColor = Palette.foreground,
-    ),
-    border = ClickableSurfaceDefaults.border(
-      focusedBorder = androidx.tv.material3.Border(
-        androidx.compose.foundation.BorderStroke(2.dp, Palette.foreground.copy(alpha = 0.9f)),
-        shape = MaterialTheme.shapes.small,
-      ),
     ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
