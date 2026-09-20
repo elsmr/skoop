@@ -40,12 +40,12 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     }, IDLE_MS);
   };
 
-  // While the logo is up: a freshly dealt peek, a pause of 5–9 s, again.
+  // While the logo is up: a freshly dealt peek, a pause of 10–30 s, again.
   const peeking = () => {
     const run = animate(peek());
     state.peek = { stop: () => run.stop() };
     void run.then(() => {
-      if (state.peek) state.peek = later(5_000 + Math.random() * 4_000);
+      if (state.peek) state.peek = later(10_000 + Math.random() * 20_000);
     });
   };
   const later = (ms: number) => {
