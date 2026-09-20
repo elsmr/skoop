@@ -170,11 +170,14 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
   val player = remember {
     val selector = DefaultTrackSelector(context).apply { parameters = buildUponParameters().setTunnelingEnabled(true).build() }
     val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-    // Every request to the daemon carries the current bearer; the token is kept fresh below.
+    // Every request to the daemon carries the current bearer; the token is kept fresh below. A cast
+    // URL is minted for the address the daemon reaches the TV by, with its own token; a bearer for
+    // another origin on top of it is refused.
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
     val signed = ResolvingDataSource.Factory(http) { spec ->
       val token = daemon.bearerNow()
-      if (token != null) spec.withAdditionalHeaders(mapOf("Authorization" to "Bearer $token")) else spec
+      val base = daemon.base
+      if (token != null && base != null && spec.uri.toString().startsWith(base)) spec.withAdditionalHeaders(mapOf("Authorization" to "Bearer $token")) else spec
     }
     ExoPlayer.Builder(context, renderers)
       .setTrackSelector(selector)

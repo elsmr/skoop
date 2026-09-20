@@ -61,7 +61,7 @@ export const patchOf = (s: MediaStatus, tvError?: string): Partial<T.CastSession
             ? "playing"
             : s.playerState === "PAUSED"
               ? "paused"
-              : s.playerState === "BUFFERING"
+              : s.playerState === "BUFFERING" || s.playerState === "LOADING"
                 ? "buffering"
                 : "idle",
         time: s.currentTime,

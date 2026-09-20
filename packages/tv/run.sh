@@ -12,5 +12,7 @@ set -e
 cd "$(dirname "$0")"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
-./gradlew :app:installDebug -q
+./gradlew :app:assembleDebug -q
+# The Cast stack launches only apps Play installed (INSTALLER_NOT_WHITELISTED otherwise); -i names Play as the installer.
+"$ANDROID_HOME/platform-tools/adb" install -r -i com.android.vending app/build/outputs/apk/debug/app-debug.apk >/dev/null
 "$ANDROID_HOME/platform-tools/adb" shell am start -n io.github.elsmr.skoop/.MainActivity >/dev/null

@@ -19,7 +19,8 @@ const ReceiverStatus = v.object({
   status: v.object({ applications: v.optional(v.array(Application), []) }),
 });
 
-export const PlayerState = v.picklist(["IDLE", "PLAYING", "PAUSED", "BUFFERING"]);
+// LOADING is the Android TV SDK's word for a LOAD it has taken and not yet started.
+export const PlayerState = v.picklist(["IDLE", "PLAYING", "PAUSED", "BUFFERING", "LOADING"]);
 export const MediaStatus = v.object({
   mediaSessionId: v.number(),
   playerState: PlayerState,

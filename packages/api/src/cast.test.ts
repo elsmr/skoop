@@ -73,6 +73,7 @@ test("patchOf leaves the view alone for a receiver with nothing loaded", () => {
     state: "buffering",
     time: 12,
   });
+  expect(patchOf({ mediaSessionId: 1, playerState: "LOADING", currentTime: 0 })).toMatchObject({ state: "buffering" });
 });
 
 test("fit hands a TV that demuxes for itself the file when it decodes picture and sound", async () => {

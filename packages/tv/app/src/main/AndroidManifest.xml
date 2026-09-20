@@ -26,9 +26,10 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
       </intent-filter>
-      <!-- Cast Connect: the box's Cast stack starts this for a LAUNCH of skoop's app id. -->
+      <!-- Cast Connect: the box's Cast stack starts this for a LAUNCH of skoop's app id and hands LOAD over as an intent. -->
       <intent-filter>
         <action android:name="com.google.android.gms.cast.tv.action.LAUNCH" />
+        <action android:name="com.google.android.gms.cast.tv.action.LOAD" />
         <category android:name="android.intent.category.DEFAULT" />
       </intent-filter>
     </activity>
