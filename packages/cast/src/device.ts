@@ -194,16 +194,22 @@ export const session = (ch: Channel, app: Application): Session => {
   };
 };
 
+// Exported for tests; `connect` is the way in. A Google TV starts the Android
+// app registered under the id when the sender says it may (Cast Connect;
+// Chromium's cast_message_util.cc CreateLaunchRequest writes the same list,
+// "WEB" alone by default), the web receiver otherwise.
+export const launch = (ch: Channel, appId: string): RA<Session> =>
+  ch
+    .request(RECEIVER, NS.receiver, { type: "LAUNCH", appId, supportedAppTypes: ["WEB", "ANDROID_TV"] })
+    .andThen(parseReply(ReceiverStatus))
+    .andThen((r) => {
+      const app = r.status.applications.find((a) => a.appId === appId);
+      return app ? okAsync(session(ch, app)) : errAsync(fail(`the device did not start ${appId}`));
+    });
+
 export const connect = (host: string, port?: number): RA<Device> =>
   open(host, port).map((ch) => ({
-    launch: (appId) =>
-      ch
-        .request(RECEIVER, NS.receiver, { type: "LAUNCH", appId })
-        .andThen(parseReply(ReceiverStatus))
-        .andThen((r) => {
-          const app = r.status.applications.find((a) => a.appId === appId);
-          return app ? okAsync(session(ch, app)) : errAsync(fail(`the device did not start ${appId}`));
-        }),
+    launch: (appId) => launch(ch, appId),
     localAddress: ch.localAddress,
     onClose: ch.onClose,
     close: ch.close,

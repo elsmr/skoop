@@ -82,9 +82,9 @@ export const pathOf = (t: Target) => `/media/${t.imdbId}/${t.key}/${t.hls ? "hls
 // The page picked audio and remux for its own browser; with the TV's
 // codecs known, original audio is kept where the TV decodes it, and a
 // picture it cannot decode is refused rather than shown black. A TV that
-// demuxes the file itself (`direct`: the app, not a browser receiver) gets
-// the file as it is when it decodes both picture and sound.
-export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps, direct = false): RA<Target> => {
+// says it demuxes the file itself (`direct`: the app, not a browser receiver)
+// gets the file as it is when it decodes both picture and sound.
+export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps): RA<Target> => {
   if (!caps || !t.hls) return okAsync(t);
   const vc = f.video?.codec;
   if (vc && !caps.codecs.includes(vc)) return errAsync(fail("api", `${name} cannot play ${vc} video`));
@@ -93,7 +93,7 @@ export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps, 
   const query = new URLSearchParams(t.query);
   if (audio && caps.codecs.includes(audio.codec)) query.delete("aac");
   else query.set("aac", "");
-  if (direct && vc && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
+  if (caps.direct && vc && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
   // Caps come only from skoop's receiver, which draws subtitles itself; text
   // tracks the SDK can see would give Google TV's overlay a CC button.
   query.set("notext", "");
@@ -110,7 +110,11 @@ export const disowned = (t: Target, f: T.MediaFile, caps: T.CastCaps | undefined
 
 const asCaps = (data: Record<string, unknown>): T.CastCaps | undefined =>
   data.type === "caps" && Array.isArray(data.codecs)
-    ? { codecs: data.codecs.filter((c): c is string => typeof c === "string"), hdr: data.hdr === true }
+    ? {
+        codecs: data.codecs.filter((c): c is string => typeof c === "string"),
+        hdr: data.hdr === true,
+        ...(data.direct === true ? { direct: true } : {}),
+      }
     : undefined;
 const asError = (data: Record<string, unknown>): string | undefined =>
   data.type === "error"
@@ -192,11 +196,10 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
     if (playing && l.loading) live.set(id, { ...l, loading: undefined });
     const patch = patchOf(s, l.tvError);
     if (!patch) return;
-    // What the app plays on its own shows up here too, so the page can pick it up.
+    // What the TV plays on its own shows up here too, so the page can pick it
+    // up; while a load is in flight the path is the one asked for.
     const played =
-      known && !("until" in known) && s.media && URL.canParse(s.media.contentId)
-        ? new URL(s.media.contentId)
-        : undefined;
+      (!l.loading || playing) && s.media && URL.canParse(s.media.contentId) ? new URL(s.media.contentId) : undefined;
     update(id, played ? { ...patch, path: played.pathname + played.search } : patch);
   };
 
@@ -319,7 +322,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
         retoken(asked, via, userId)
           .andThen((t) =>
             file(t.imdbId, t.key).andThen((f) =>
-              fit(t, f, d.name, devices.get(d.id)?.caps, !("until" in d)).map((fitted) => [f, fitted] as const),
+              fit(t, f, d.name, devices.get(d.id)?.caps).map((fitted) => [f, fitted] as const),
             ),
           )
           .andThen(([f, fitted]) => {

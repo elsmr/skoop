@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { okAsync } from "neverthrow";
 import type { Channel, Inbound } from "./channel";
-import { session } from "./device";
+import { launch, session } from "./device";
 
 const app = { appId: "41EBC311", sessionId: "s", transportId: "web-1" };
 const media = "urn:x-cast:com.google.cast.media";
@@ -69,4 +69,11 @@ test("the receiver's refusals read as what they are", async () => {
       (e) => e.message,
     ),
   ).toBe("the device replied LOAD_FAILED");
+});
+
+test("launch lets a Google TV start the Android app under the id", async () => {
+  const { ch, sent } = fake(() => ({ type: "RECEIVER_STATUS", requestId: 1, status: { applications: [app] } }));
+  const s = await launch(ch, app.appId);
+  expect(s.isOk() && s.value.app).toEqual(app);
+  expect(sent[0]).toEqual({ type: "LAUNCH", appId: app.appId, supportedAppTypes: ["WEB", "ANDROID_TV"] });
 });
