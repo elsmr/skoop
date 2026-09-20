@@ -123,10 +123,8 @@ const asError = (data: Record<string, unknown>): string | undefined =>
     ? `tv error ${String(data.code ?? "?")}${data.reason ? ` ${String(data.reason)}` : ""}`
     : undefined;
 
-// A TV that connected to the daemon over /ws/player, next to the ones found
-// on the LAN; `until` (the mDNS TTL) is what only a found one has.
-type Connected = { id: string; name: string; model: string };
-type Known = ((Found & { until: number }) | Connected) & { caps?: T.CastCaps };
+// A device found on the LAN; `until` is when its mDNS record expires.
+type Known = Found & { until: number; caps?: T.CastCaps };
 
 export const caster = ({ base, token, appId, file, poster, publish, watched, style, log }: CastDeps) => {
   const devices = new Map<string, Known>();
@@ -144,7 +142,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
     const now = Date.now();
     return {
       devices: [...devices.values()]
-        .filter((d) => !("until" in d) || (d.video && d.until > now))
+        .filter((d) => d.video && d.until > now)
         .map(({ id, name, model, caps }) => ({ id, name, model, caps, subtitles: style.get(id) }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
       sessions: [...live.values()].map((l) => l.view),
@@ -157,7 +155,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
       const before = devices.get(found.id);
       const now = { ...before, ...found, until: Date.now() + found.ttl * 1000 };
       devices.set(found.id, now);
-      if (!before || !("until" in before) || before.name !== found.name || before.host !== found.host) announce();
+      if (!before || before.name !== found.name || before.host !== found.host) announce();
       // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
       if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log);
     },
@@ -177,9 +175,6 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
   };
   const drop = (id: string) => {
     live.delete(id);
-    // A connected TV is its session: gone with it.
-    const d = devices.get(id);
-    if (d && !("until" in d)) devices.delete(id);
     announce();
   };
   const report = (id: string, s: MediaStatus) => {
@@ -251,27 +246,12 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
     });
   };
 
-  // A TV that connected is a device and a session at once, for as long as
-  // its socket lasts; it fetches from the address it connected through.
-  const attach = (id: string, tv: { name: string; model: string; caps: T.CastCaps }, s: Session, via: string) => {
-    devices.set(id, { id, name: tv.name, model: tv.model });
-    learn(id, tv.caps);
-    live.set(id, {
-      session: s,
-      via,
-      view: { device: id, state: "idle", path: "", time: 0, at: new Date().toISOString() },
-    });
-    wire({ id, name: tv.name }, s);
-    announce();
-  };
-
   // A session already on the device is reused; otherwise the receiver app is
   // launched over a fresh channel, which stays open until the app ends.
   const open = (d: Known): RA<{ s: Session; via: string }> => {
     const l = live.get(d.id);
     if (l?.session && l.via) return okAsync({ s: l.session, via: l.via });
     if (l) return errAsync(fail("api", `still connecting to ${d.name}`));
-    if (!("until" in d)) return errAsync(fail("api", `${d.name} is gone`));
     live.set(d.id, {
       view: { device: d.id, state: "connecting", path: "", time: 0, at: new Date().toISOString() },
     });
@@ -408,7 +388,6 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
   return {
     state,
     ask,
-    attach,
     load,
     subtitles,
     command,

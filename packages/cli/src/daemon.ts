@@ -193,7 +193,6 @@ const start = (
     Bun.serve({
       ...parseListen(ctx.config.daemon.listen),
       routes: a.routes,
-      websocket: a.websocket,
       fetch: a.fallback,
     }),
   ).mapErr((f) =>

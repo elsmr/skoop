@@ -107,7 +107,6 @@ import * as v from "valibot";
 import { type HlsOptions, media } from "./media";
 import { caster } from "./cast";
 import { type Caller, oauth, type OAuthDeps } from "./oauth";
-import { players, type Via } from "./player";
 import { probeCache, scanner } from "./scan";
 import { channel } from "./sse";
 import type * as T from "./types";
@@ -1587,17 +1586,8 @@ export const api = ({
       { query: true },
     ),
   };
-  // The TV app connects here to be a cast target; the socket is a Session
-  // of the caster's for as long as it lasts.
-  const player = auth_.guard("media:read", (req: Request, server: Bun.Server<Via>, caller) =>
-    server.upgrade(req, { data: { via: caller.origin } })
-      ? undefined
-      : failure(fail("api", "expected a WebSocket upgrade")),
-  );
-
   return {
-    routes: { ...compressed(routes), ...auth_.routes, "/ws/player": { GET: player } },
-    websocket: players(cast.attach),
+    routes: { ...compressed(routes), ...auth_.routes },
     fallback,
     health,
     web: web !== undefined,
