@@ -104,6 +104,8 @@ import dev.skoop.tv.player.SubtitleOverlay
 import dev.skoop.tv.player.parseSup
 import dev.skoop.tv.player.parseVtt
 import dev.skoop.tv.player.probeCaps
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -283,8 +285,9 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
     onDispose {
       val f = file
       val at = position
-      // Closing mid-episode is the position that matters most.
-      if (at > 0) scope.launch { if (f != null && creditsAt(f.skips, at) != null) daemon.markWatched(imdbId, key) else daemon.report(imdbId, key, at, duration.takeIf { it > 0 }) }
+      // Closing mid-episode is the position that matters most; the screen's own
+      // scope is cancelled in this same pass, so the request outlives it on its own.
+      if (at > 0) CoroutineScope(Dispatchers.IO).launch { if (f != null && creditsAt(f.skips, at) != null) daemon.markWatched(imdbId, key) else daemon.report(imdbId, key, at, duration.takeIf { it > 0 }) }
     }
   }
 
