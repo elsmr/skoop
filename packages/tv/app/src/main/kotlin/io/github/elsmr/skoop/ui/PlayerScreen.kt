@@ -82,7 +82,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import androidx.compose.ui.layout.ContentScale
@@ -471,12 +470,14 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
   ) {
     // PlayerSurface itself takes whatever size it is given; the video's own
     // ratio letterboxes it, as <video> does in the browser.
-    // Glass blurs what Compose draws: a SurfaceView is a hole in that, a
-    // TextureView is not. An HDR picture keeps the SurfaceView (tunneling, the
-    // display's HDR path) and its chrome is tinted, not frosted.
+    // Glass blurs what Compose draws, and a SurfaceView is a hole in that: the
+    // chrome over the picture is tint and border, not frost. A TextureView would
+    // frost it at the price of tunneling, frame timing and HDR output
+    // (https://developer.android.com/media/media3/ui/surface), and the box's
+    // compositor blur (FLAG_BLUR_BEHIND) is off on the Google TV Streamer.
     val presentation = rememberPresentationState(player)
     Box(Modifier.fillMaxSize().hazeSource(haze), contentAlignment = Alignment.Center) {
-      PlayerSurface(player, surfaceType = if (hdr) SURFACE_TYPE_SURFACE_VIEW else SURFACE_TYPE_TEXTURE_VIEW, modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp))
+      PlayerSurface(player, surfaceType = SURFACE_TYPE_SURFACE_VIEW, modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp))
       if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Color.Black))
     }
 
