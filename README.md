@@ -259,6 +259,11 @@ opened on more than one address, list them all: `daemon.origins = ["https://skoo
 refuses any other host, which also shuts out DNS rebinding. Each origin is its own issuer: sign
 in once per address. `/health`, client hook pings and poster images stay unauthenticated.
 
+A device without a keyboard (the TV app) signs in with a code: it shows one, you open **⋯ → Sign
+in a TV** in the web app, type it, and the device gets a session as you, with your role (RFC 8628
+device authorization; `skoop-tv` is a public client). The address the device connects to must be
+one the daemon accepts — anything when `daemon.origins` is unset, otherwise a listed one.
+
 ### Playing in the browser and on a TV
 
 MP4s the browser can decode play as they are. Anything else — MKVs, E-AC-3, DTS — is served as

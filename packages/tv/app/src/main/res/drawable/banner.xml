@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="320dp" android:height="180dp"
+  android:viewportWidth="320" android:viewportHeight="180">
+  <path android:fillColor="#111111" android:pathData="M0,0h320v180H0z" />
+  <group android:translateX="56" android:translateY="42" android:scaleX="1.5" android:scaleY="1.5" android:rotation="-12" android:pivotX="32" android:pivotY="32">
+    <path android:fillColor="#ba0329" android:strokeColor="#ba0329" android:strokeWidth="10" android:strokeLineJoin="round"
+      android:pathData="M18,12Q15,32 18,52Q36,46 52,34Q54,32 52,30Q36,18 18,12Z" />
+    <path android:fillColor="#111111" android:pathData="M19.3,30C19.3,27.4 21.4,25.3 24,25.3C26.6,25.3 28.7,27.4 28.7,30C28.7,31.6 26.3,31.6 26.3,30C26.3,28.7 25.3,27.7 24,27.7C22.7,27.7 21.7,28.7 21.7,30C21.7,31.6 19.3,31.6 19.3,30Z" />
+    <path android:fillColor="#111111" android:pathData="M31.3,30C31.3,27.4 33.4,25.3 36,25.3C38.6,25.3 40.7,27.4 40.7,30C40.7,31.6 38.3,31.6 38.3,30C38.3,28.7 37.3,27.7 36,27.7C34.7,27.7 33.7,28.7 33.7,30C33.7,31.6 31.3,31.6 31.3,30Z" />
+  </group>
+  <!-- "skoop", as strokes: vector drawables cannot draw text. -->
+  <path android:strokeColor="#ffffff" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round"
+    android:pathData="M172,74 C160,68 152,74 156,84 C160,94 176,90 178,100 C180,112 164,114 156,106  M192,60 V112  M192,92 L210,74  M196,88 L212,112  M238,76 A16,18 0 1,0 238,112 A16,18 0 1,0 238,76 Z  M276,76 A16,18 0 1,0 276,112 A16,18 0 1,0 276,76 Z  M300,76 V130  M300,94 A14,18 0 1,1 300,94" />
+</vector>

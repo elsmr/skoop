@@ -262,6 +262,8 @@ export type WatchMark = { watched: boolean; season?: number } | { hidden: true }
 
 export type ApiError = { error: { scope: string; message: string } };
 
+// GET /oauth/device?code=: the TV waiting on a code the person typed.
+export type DeviceView = { client: string; code: string };
 // GET /oauth/status: what the login page needs before it renders.
 export type OAuthStatus = { claimable: boolean; user: { name: string; role: Role } | null };
 // POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,

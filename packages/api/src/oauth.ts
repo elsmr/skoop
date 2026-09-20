@@ -5,6 +5,7 @@ import {
   type AccessTokenPayload,
   AuthorizationServer,
   type AuthorizationServerOptions,
+  CustomGrant,
   DateInterval,
   DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
   type JwtInterface,
@@ -22,6 +23,7 @@ import {
   type OAuthTokenRepository,
   type OAuthUser,
   type OAuthUserRepository,
+  type RequestInterface,
 } from "@jmondi/oauth2-server";
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
@@ -31,10 +33,16 @@ import {
   createSession,
   createUser,
   type Db,
+  decideDeviceCode,
+  deleteDeviceCode,
   deleteSession,
+  DEVICE_GRANT,
+  digest,
   type Failure,
   fail,
+  formatSetupCode,
   getCode,
+  getDeviceCodeByUserCode,
   getSession,
   getTokenByRefresh,
   getUser,
@@ -42,8 +50,12 @@ import {
   hasScope,
   hashPassword,
   insertCode,
+  insertDeviceCode,
   insertToken,
   isScope,
+  normalizeSetupCode,
+  pollDeviceCode,
+  publicUrl,
   type R,
   revokeCode,
   revokeFamily,
@@ -55,18 +67,18 @@ import {
   SETUP_CODE_LENGTH,
   USER_NAME,
   USER_NAME_MAX,
-  formatSetupCode,
   isOwnOrigin,
-  normalizeSetupCode,
   setupCode,
   setRefresh,
   type User,
   verifyPassword,
 } from "@skoop/core";
 import * as v from "valibot";
-import type { OAuthStatus } from "./types";
+import type { DeviceView, OAuthStatus } from "./types";
 
-export type Caller = { userId?: number };
+// `origin` is the daemon's address the caller came through: the issuer of
+// any token minted for them, and where a TV that connected fetches from.
+export type Caller = { userId?: number; origin: string };
 
 export type OAuthDeps = {
   db: Db;
@@ -87,6 +99,9 @@ const COOKIE = "skoop_as";
 const ACCESS_COOKIE = "skoop_at";
 const REFRESH_COOKIE = "skoop_rt";
 const TOKEN_PATH = "/oauth/token";
+// RFC 8628: how long a code shown on a TV stays claimable, and how often the TV may ask.
+const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
+const DEVICE_INTERVAL_S = 5;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
@@ -146,11 +161,19 @@ const clientRepo = (origin: string, cliSecret: string): OAuthClientRepository =>
     allowedGrants: [...CLIENTS.cli.grants],
     scopes: scopeEntities(CLIENTS.cli.scopes),
   };
+  const tv: OAuthClient = {
+    id: CLIENTS.tv.id,
+    name: "skoop tv",
+    redirectUris: [],
+    allowedGrants: [...CLIENTS.tv.grants],
+    scopes: scopeEntities([...CLIENTS.tv.scopes, ...OIDC_SCOPES]),
+  };
   const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
   return {
     getByIdentifier: async (id) => {
       if (id === web.id) return web;
       if (id === cli.id) return cli;
+      if (id === tv.id) return tv;
       throw OAuthException.invalidClient();
     },
     isClientValid: async (grant, client, clientSecret) => {
@@ -299,6 +322,79 @@ const tokenRepo = (
   },
 });
 
+// The TV's grant. It polls the token endpoint with the long code until
+// someone has typed the short one on the web app (/oauth/device). The
+// library wants `custom:` identifiers, so the RFC's grant_type is matched
+// by hand; its error enum predates RFC 8628, so those three answers are a
+// class of their own that /oauth/token turns into the RFC body.
+class DevicePending extends Error {
+  constructor(
+    readonly error: "authorization_pending" | "slow_down" | "expired_token",
+    readonly description: string,
+  ) {
+    super(description);
+  }
+}
+const deviceError = (error: DevicePending["error"], description: string) => new DevicePending(error, description);
+class DeviceCodeGrant extends CustomGrant {
+  readonly identifier = "custom:device_code" as const;
+  // validateClient only admits identifiers on this list, which the library
+  // seeds with its own grants; a custom one has to add itself.
+  protected override readonly supportedGrantTypes = [this.identifier];
+  constructor(
+    private readonly db: Db,
+    private readonly take: ReturnType<typeof unwrap>,
+    ...rest: ConstructorParameters<typeof CustomGrant>
+  ) {
+    super(...rest);
+  }
+  override canRespondToAccessTokenRequest(req: RequestInterface) {
+    return this.getRequestParameter("grant_type", req) === DEVICE_GRANT;
+  }
+  override async respondToAccessTokenRequest(req: RequestInterface, ttl: DateInterval) {
+    // validateClient reads the identifier back out of the body; the
+    // library's own grants rewrite it the same way.
+    req.body.grant_type = this.identifier;
+    const client = await this.validateClient(req);
+    const deviceCode: unknown = this.getRequestParameter("device_code", req);
+    if (typeof deviceCode !== "string") throw OAuthException.invalidParameter("device_code");
+    const row = this.take(pollDeviceCode(this.db, deviceCode));
+    if (!row || row.clientId !== client.id) throw OAuthException.invalidGrant("unknown device code");
+    const now = Temporal.Now.instant();
+    if (Temporal.Instant.compare(row.expiresAt, now) < 0) {
+      this.take(deleteDeviceCode(this.db, deviceCode));
+      throw deviceError("expired_token", "the code has expired; ask for a new one");
+    }
+    if (row.state === "denied") {
+      this.take(deleteDeviceCode(this.db, deviceCode));
+      throw OAuthException.accessDenied("the sign-in was declined");
+    }
+    if (row.lastPollAt && now.epochMilliseconds - row.lastPollAt.epochMilliseconds < DEVICE_INTERVAL_S * 1000)
+      throw deviceError("slow_down", `poll every ${DEVICE_INTERVAL_S}s`);
+    if (row.state === "pending" || !row.user)
+      throw deviceError("authorization_pending", "waiting for the code to be entered");
+    const user = asUser(row.user);
+    const scopes = await this.scopeRepository.finalize(
+      await this.validateScopes(row.scope.split(" ").filter(Boolean)),
+      this.identifier,
+      client,
+      user.id,
+    );
+    // The code's hash is the token family, as an authorization code's is.
+    const issued = await this.issueRefreshToken(
+      await this.issueAccessToken(ttl, client, user, scopes, digest(deviceCode)),
+      client,
+    );
+    this.take(deleteDeviceCode(this.db, deviceCode));
+    return this.makeBearerTokenResponse(
+      client,
+      issued,
+      scopes,
+      await this.extraJwtFields(req, client, user, issued.originatingAuthCodeId),
+    );
+  }
+}
+
 type Server = { as: AuthorizationServer; verifier: AccessTokenVerifier; oidc: boolean };
 
 const cookieHeader = (name: string, path: string, value: string, origin: string, maxAge: number) =>
@@ -327,6 +423,7 @@ const sameOrigin = (req: Request, origin: string) => {
 
 const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
 const Code = v.object({ token: v.string() });
+const Decision = v.object({ code: v.string(), approve: v.boolean() });
 const Claim = v.object({
   ...Code.entries,
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME)),
@@ -425,6 +522,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
           metadata: {
             scopes_supported: [...OIDC_SCOPES, ...CLIENTS.web.scopes],
             code_challenge_methods_supported: ["S256"],
+            device_authorization_endpoint: `${issuer}/oauth/device_authorization`,
           },
         },
       }),
@@ -449,14 +547,12 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
       const u = take(getUser(db, Number(payload.sub)));
       return u ? asUser(u) : undefined;
     };
-    const as = new AuthorizationServer(
-      clientsOf,
-      tokenRepo(db, take, clientsOf, config.auth.refresh_days),
-      scopeRepo(db, take),
-      oidc ? jwt : atJwt,
-      options,
-    );
+    const tokens = tokenRepo(db, take, clientsOf, config.auth.refresh_days);
+    const scopes = scopeRepo(db, take);
+    const signer = oidc ? jwt : atJwt;
+    const as = new AuthorizationServer(clientsOf, tokens, scopes, signer, options);
     as.enableGrantTypes(
+      [{ grant: new DeviceCodeGrant(db, take, clientsOf, tokens, scopes, signer, options) }, accessTtl],
       ["client_credentials", accessTtl],
       ["refresh_token", accessTtl],
       [
@@ -537,7 +633,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
             ...(grant === EXCHANGE ? jar("subject_token", ACCESS_COOKIE) : {}),
           },
         });
-        const res = await as.respondToAccessTokenRequest(oreq);
+        const res = await as.respondToAccessTokenRequest(oreq).catch((e: unknown) => {
+          if (!(e instanceof DevicePending)) throw e;
+          return new OAuthResponse({
+            status: 400,
+            headers: { "content-type": "application/json" },
+            body: { error: e.error, error_description: e.description },
+          });
+        });
         const session = grant === "authorization_code" || grant === "refresh_token";
         if (!fromPage || !session || res.status !== 200) return responseToVanilla(res);
         const { access_token, refresh_token, ...body } = res.body;
@@ -575,14 +678,63 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
           authorization_endpoint: `${issuer}/oauth/authorize`,
           token_endpoint: `${issuer}/oauth/token`,
           revocation_endpoint: `${issuer}/oauth/revoke`,
+          device_authorization_endpoint: `${issuer}/oauth/device_authorization`,
           jwks_uri: `${issuer}/oauth/jwks`,
           response_types_supported: ["code"],
-          grant_types_supported: ["authorization_code", "refresh_token", "client_credentials", EXCHANGE],
+          grant_types_supported: ["authorization_code", "refresh_token", "client_credentials", EXCHANGE, DEVICE_GRANT],
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
           scopes_supported: [...CLIENTS.web.scopes, ...CLIENTS.cli.scopes],
         });
       }),
+    },
+    // RFC 8628 for a TV. It asks here, shows `user_code`, and polls the token
+    // endpoint; a person signed in on the web app enters the code below.
+    // `verification_uri` is where the web app lives, not this TV's address.
+    "/oauth/device_authorization": {
+      POST: via(async (_as, req, origin) => {
+        const raw = await requestFromVanilla(req);
+        if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
+        const asked: unknown = raw.body.scope;
+        const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
+        const deviceCode = secret();
+        const userCode = setupCode();
+        const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
+        take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt }));
+        const base = config.daemon.origins ? publicUrl(config) : origin;
+        return json(200, {
+          device_code: deviceCode,
+          user_code: formatSetupCode(userCode),
+          verification_uri: `${base}/activate`,
+          verification_uri_complete: `${base}/activate?code=${formatSetupCode(userCode)}`,
+          expires_in: DEVICE_TTL.total("seconds"),
+          interval: DEVICE_INTERVAL_S,
+        });
+      }),
+    },
+    // The web app's side: a signed-in person looks a code up and decides.
+    // Only the login session counts here, as at /authorize.
+    "/oauth/device": {
+      GET: (req: Request) => {
+        if (!at(req)) return refused();
+        if (!sessionUser(req)) return json(401, { error: "sign in" });
+        const code = normalizeSetupCode(new URL(req.url, "http://localhost").searchParams.get("code") ?? "");
+        const row = take(getDeviceCodeByUserCode(db, code));
+        return row
+          ? json(200, { client: "skoop tv", code: formatSetupCode(code) } satisfies DeviceView)
+          : json(404, { error: "no TV is waiting on that code" });
+      },
+      POST: async (req: Request) => {
+        const origin = at(req);
+        if (!origin) return refused();
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin approval refused" });
+        const user = sessionUser(req);
+        if (!user) return json(401, { error: "sign in" });
+        const body = v.safeParse(Decision, await req.json().catch(() => undefined));
+        if (!body.success) return json(400, { error: "code and approve expected" });
+        const done = take(decideDeviceCode(db, normalizeSetupCode(body.output.code), user.id, body.output.approve));
+        return done ? new Response(null, { status: 204 }) : json(404, { error: "no TV is waiting on that code" });
+      },
     },
     // What the login page needs before it renders: is there anyone to log in
     // as, and who is this browser already.
@@ -670,7 +822,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     return q ? { raw: q, cookie: false } : undefined;
   };
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
-  const verify = async (req: Request, allowQuery: boolean): Promise<AccessTokenPayload | Response> => {
+  const verify = async (
+    req: Request,
+    allowQuery: boolean,
+  ): Promise<{ payload: AccessTokenPayload; origin: string } | Response> => {
     const origin = at(req);
     if (!origin) return refused();
     const cred = credential(req, allowQuery);
@@ -682,33 +837,35 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
     if (cred.cookie && !SAFE_METHODS.has(req.method) && !sameOrigin(req, origin))
       return json(403, { error: "cross-origin request refused" });
     try {
-      return await server(origin).verifier.verify(cred.raw);
+      return { payload: await server(origin).verifier.verify(cred.raw), origin };
     } catch (e) {
       const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
       return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
     }
   };
   // The handler also gets who is calling; the CLI's client-credentials token
-  // has no subject, so per-user routes must refuse `undefined`.
+  // has no subject, so per-user routes must refuse `undefined`. A handler
+  // that upgraded the request to a WebSocket returns nothing.
   const guard =
-    <Req extends Request, S extends Bun.Server<unknown>>(
+    <Req extends Request, S extends Bun.Server<unknown>, Out extends Response | undefined = Response>(
       scope: AuthScope,
-      handler: (req: Req, server: S, caller: Caller) => Response | Promise<Response>,
+      handler: (req: Req, server: S, caller: Caller) => Out | Promise<Out>,
       o: { query?: boolean } = {},
     ) =>
-    async (req: Req, srv: S): Promise<Response> => {
-      const payload = await verify(req, o.query === true);
-      if (payload instanceof Response) return payload;
+    async (req: Req, srv: S): Promise<Out | Response> => {
+      const verified = await verify(req, o.query === true);
+      if (verified instanceof Response) return verified;
+      const { payload, origin } = verified;
       if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
       const sub = Number(payload.sub);
-      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined });
+      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined, origin });
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets
   // when the page that asked for it lives on a different address. Same shape
   // as the exchange grant's, so the verifier for that issuer takes it.
-  const mediaToken = (issuer: string, caller: Caller): Promise<string> => {
+  const mediaToken = (issuer: string, caller: Pick<Caller, "userId">): Promise<string> => {
     const now = Math.floor(Date.now() / 1000);
     return atJwt.sign({
       iss: issuer,

@@ -53,9 +53,16 @@ test("migrations are idempotent on reopen", () => {
 });
 
 test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
-  const tidy = (s: string) => s.replaceAll("--> statement-breakpoint", "").replaceAll(/\s+/g, " ").trim();
+  // The same statements, whatever step each landed in.
+  const statements = (s: string) =>
+    s
+      .replaceAll("--> statement-breakpoint", "")
+      .split(";")
+      .map((x) => x.replaceAll(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .toSorted();
   const fromSchema = await Bun.$`bunx drizzle-kit export --sql`.cwd(new URL("../..", import.meta.url).pathname).text();
-  expect(tidy(fromSchema)).toBe(tidy(migrations.join("\n")));
+  expect(statements(fromSchema)).toEqual(statements(migrations.join("\n")));
 });
 
 test("every generated migration is imported", async () => {

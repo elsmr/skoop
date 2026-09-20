@@ -190,7 +190,12 @@ const start = (
 
   // The listen port doubles as the single-instance lock.
   const server = attempt("daemon", () =>
-    Bun.serve({ ...parseListen(ctx.config.daemon.listen), routes: a.routes, fetch: a.fallback }),
+    Bun.serve({
+      ...parseListen(ctx.config.daemon.listen),
+      routes: a.routes,
+      websocket: a.websocket,
+      fetch: a.fallback,
+    }),
   ).mapErr((f) =>
     /EADDRINUSE/.test(String(f.cause))
       ? { ...f, message: `already running: ${ctx.config.daemon.listen} is taken (or change daemon.listen)` }

@@ -4,8 +4,10 @@ import { attempt, err, fail, ok, type R } from "../result";
 import type { Db } from "./index";
 import {
   type OAuthCode,
+  type OAuthDeviceCode,
   type OAuthToken,
   oauthCodes,
+  oauthDeviceCodes,
   oauthTokens,
   type Session,
   sessions,
@@ -109,6 +111,79 @@ export const revokeCode = (db: Db, code: string): R<void> =>
     db.update(oauthCodes)
       .set({ revokedAt: now() })
       .where(eq(oauthCodes.code, digest(code)))
+      .run();
+  });
+
+// ---- device codes (RFC 8628) -----------------------------------------------
+
+// Expired rows go with each new one; nothing else needs a timer.
+export const insertDeviceCode = (
+  db: Db,
+  c: Pick<OAuthDeviceCode, "deviceCode" | "userCode" | "clientId" | "scope" | "expiresAt">,
+): R<void> =>
+  attempt(SCOPE, () => {
+    db.delete(oauthDeviceCodes).where(lt(oauthDeviceCodes.expiresAt, now())).run();
+    db.insert(oauthDeviceCodes)
+      .values({ ...c, deviceCode: digest(c.deviceCode) })
+      .run();
+  });
+
+// The row a person is about to approve: pending and still valid.
+export const getDeviceCodeByUserCode = (db: Db, userCode: string): R<OAuthDeviceCode | undefined> =>
+  attempt(SCOPE, () =>
+    db
+      .select()
+      .from(oauthDeviceCodes)
+      .where(
+        and(
+          eq(oauthDeviceCodes.userCode, userCode),
+          eq(oauthDeviceCodes.state, "pending"),
+          gt(oauthDeviceCodes.expiresAt, now()),
+        ),
+      )
+      .get(),
+  );
+
+// False when there was no pending, valid row to decide. The poll clock is
+// reset so the device's next poll is answered, not told to slow down.
+export const decideDeviceCode = (db: Db, userCode: string, userId: number, approve: boolean): R<boolean> =>
+  attempt(
+    SCOPE,
+    () =>
+      db
+        .update(oauthDeviceCodes)
+        .set({ state: approve ? "approved" : "denied", userId, lastPollAt: null })
+        .where(
+          and(
+            eq(oauthDeviceCodes.userCode, userCode),
+            eq(oauthDeviceCodes.state, "pending"),
+            gt(oauthDeviceCodes.expiresAt, now()),
+          ),
+        )
+        .returning()
+        .all().length > 0,
+  );
+
+// The device asking for its token. `lastPollAt` in the row is the previous
+// poll, for the caller's slow_down; this one is stamped on the way out.
+export const pollDeviceCode = (db: Db, deviceCode: string): R<(OAuthDeviceCode & { user: User | null }) | undefined> =>
+  attempt(SCOPE, () => {
+    const hash = digest(deviceCode);
+    const row = db
+      .select()
+      .from(oauthDeviceCodes)
+      .leftJoin(users, eq(oauthDeviceCodes.userId, users.id))
+      .where(eq(oauthDeviceCodes.deviceCode, hash))
+      .get();
+    if (!row) return undefined;
+    db.update(oauthDeviceCodes).set({ lastPollAt: now() }).where(eq(oauthDeviceCodes.deviceCode, hash)).run();
+    return { ...row.oauth_device_codes, user: row.users };
+  });
+
+export const deleteDeviceCode = (db: Db, deviceCode: string): R<void> =>
+  attempt(SCOPE, () => {
+    db.delete(oauthDeviceCodes)
+      .where(eq(oauthDeviceCodes.deviceCode, digest(deviceCode)))
       .run();
   });
 

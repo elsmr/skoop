@@ -8,6 +8,7 @@ import {
   Plus,
   Settings2,
   Search as SearchIcon,
+  Tv,
   WifiOff,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
@@ -17,6 +18,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
+import { ActivatePage } from "@/components/Activate";
 import { ActivitySheet } from "@/components/Activity";
 import { AddPage } from "@/components/Add";
 import { Setup } from "@/components/Setup";
@@ -66,6 +68,7 @@ import {
   view,
 } from "@/model";
 import {
+  ACTIVATE,
   ACTIVITY,
   ADD,
   addPath,
@@ -189,6 +192,7 @@ export const App = () => {
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
   const adding = path === ADD;
+  const activating = path === ACTIVATE;
   const addParams = new URLSearchParams(search);
   const addKind: Tab = addParams.get("kind") === "movie" ? "movie" : addParams.get("kind") === "show" ? "show" : "all";
   const openAdd = (query = "") => {
@@ -303,7 +307,7 @@ export const App = () => {
   ]
     .filter(Boolean)
     .join(", ");
-  const page = titleId !== undefined || playRoute !== null || prefsOpen || adding;
+  const page = titleId !== undefined || playRoute !== null || prefsOpen || adding || activating;
   // The snapshot adds cards (downloads, follows) and the watch state adds the
   // Continue watching row; painting before either lands shifts the grid.
   const loading =
@@ -432,6 +436,11 @@ export const App = () => {
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void logout()}>
                     <LogOut aria-hidden className="size-4" /> Sign out
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href={ACTIVATE}>
+                      <Tv aria-hidden className="size-4" /> Sign in a TV…
+                    </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <a href="https://github.com/elsmr/skoop" target="_blank" rel="noreferrer">
@@ -593,6 +602,11 @@ export const App = () => {
               ratings={me?.ratings}
               onClose={() => navigate(libUrl)}
             />
+          </Page>
+        )}
+        {activating && (
+          <Page key="activate">
+            <ActivatePage code={addParams.get("code") ?? ""} onClose={() => navigate(libUrl)} />
           </Page>
         )}
         {prefsOpen && (

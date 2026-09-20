@@ -15,8 +15,10 @@ import {
   upsertItem,
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
+import * as v from "valibot";
 import { api } from "./api";
 import { ownerToken } from "./fixtures/login";
+import type { CastState } from "./types";
 
 // A real pipeline over an empty in-memory db and empty library roots, no
 // clients configured: enough to exercise routing, validation and joins.
@@ -43,7 +45,7 @@ const auth = {
 };
 const pictures = images(join(root, "images"), { cache_mb: 64 }, () => {}, null);
 const a = api({ pl, db, config, web, images: pictures, log: () => {}, auth });
-const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
+const server = Bun.serve({ port: 0, routes: a.routes, websocket: a.websocket, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
   `http://127.0.0.1:${server.port}`,
@@ -552,4 +554,87 @@ test("json carries an etag and an unchanged answer is a 304", async () => {
   expect(changed.status).toBe(200);
   expect(changed.headers.get("etag")).not.toBe(etag);
   a.health({ watching: [] });
+});
+
+test("ws/player: a TV that says hello is a cast device and a session until it hangs up", async () => {
+  expect((await globalThis.fetch(url("/ws/player"))).status).toBe(401);
+  const events = (await fetch(url("/events"))).body?.getReader();
+  if (!events) return expect.unreachable("no body");
+  const decoder = new TextDecoder();
+  const cast = async (when: (s: CastState) => boolean): Promise<CastState> => {
+    const chunk = decoder.decode((await events.read()).value);
+    const seen = chunk
+      .split("\n\n")
+      .filter((e) => e.startsWith("event: cast\n"))
+      .map((e): CastState => JSON.parse(e.slice(e.indexOf("data: ") + 6)))
+      .filter(when);
+    const last = seen.at(-1);
+    return last ?? cast(when);
+  };
+  const ws = new WebSocket(url("/ws/player").replace(/^http/, "ws"), {
+    // @ts-expect-error Bun's WebSocket takes headers; the DOM lib's signature is the one tsc sees.
+    headers: { authorization: `Bearer ${bearer}` },
+  });
+  const inbox: Record<string, unknown>[] = [];
+  const waiting: ((f: Record<string, unknown>) => void)[] = [];
+  ws.addEventListener("message", (e) => {
+    const f: Record<string, unknown> = JSON.parse(String(e.data));
+    const w = waiting.shift();
+    if (w) w(f);
+    else inbox.push(f);
+  });
+  const next = (): Promise<Record<string, unknown>> => {
+    const f = inbox.shift();
+    return f ? Promise.resolve(f) : new Promise((r) => waiting.push(r));
+  };
+  const say = (body: unknown) => ws.send(JSON.stringify(body));
+  const report = (requestId: unknown, status: Record<string, unknown>) =>
+    say({ type: "MEDIA_STATUS", requestId, status: [{ currentTime: 0, ...status }] });
+  await new Promise((r) => ws.addEventListener("open", r));
+
+  // Chromecasts on the LAN the daemon happens to find are not this test's.
+  const caps = { codecs: ["hevc", "eac3"], hdr: true };
+  const ours = (s: CastState) => s.devices.filter((d) => d.name === "Living room");
+  say({ type: "hello", name: "Living room", model: "Streamer", caps });
+  const hello = await cast((s) => ours(s).length > 0);
+  const id = ours(hello)[0]?.id ?? "";
+  expect(ours(hello)).toEqual([{ id, name: "Living room", model: "Streamer", caps }]);
+  expect(hello.sessions).toMatchObject([{ device: id, state: "idle", path: "" }]);
+
+  // What the TV plays on its own is a session the page can see and drive.
+  const file = url("/media/tt0000001/movie/file");
+  report(0, { mediaSessionId: 1, playerState: "PLAYING", currentTime: 12, media: { contentId: file, duration: 100 } });
+  expect((await cast((s) => s.sessions[0]?.state === "playing")).sessions).toMatchObject([
+    { device: id, state: "playing", time: 12, duration: 100, path: "/media/tt0000001/movie/file" },
+  ]);
+  const pausing = next();
+  const paused = fetch(url(`/api/cast/${id}`), json("POST", { type: "pause" }));
+  const pause = await pausing;
+  expect(pause).toMatchObject({ type: "PAUSE", mediaSessionId: 1 });
+  report(pause.requestId, { mediaSessionId: 1, playerState: "PAUSED", currentTime: 12 });
+  expect((await (await paused).json()).sessions).toMatchObject([{ device: id, state: "paused" }]);
+
+  // A cast from the page: the LOAD names this daemon at the address the TV
+  // came through, with a token minted for that address.
+  const loading = next();
+  const path = `/media/tt0000001/movie/hls/master.m3u8?s=abc&access_token=${bearer}`;
+  const loaded = fetch(url(`/api/cast/${id}/load`), json("POST", { path, title: "Clip" }));
+  const load = await loading;
+  expect(load).toMatchObject({
+    type: "LOAD",
+    autoplay: true,
+    media: { contentType: "application/x-mpegURL", metadata: { title: "Clip" } },
+  });
+  const u = new URL(v.parse(v.object({ media: v.object({ contentId: v.string() }) }), load).media.contentId);
+  expect(u.origin).toBe(url(""));
+  expect(u.pathname).toBe("/media/tt0000001/movie/hls/master.m3u8");
+  const token = u.searchParams.get("access_token") ?? "";
+  expect(token).not.toBe(bearer);
+  expect((await globalThis.fetch(url(`/media/tt0000001/movie/trickplay/0?access_token=${token}`))).status).toBe(200);
+  report(load.requestId, { mediaSessionId: 2, playerState: "BUFFERING", media: { contentId: u.href } });
+  expect(await (await loaded).json()).toMatchObject({ device: id, state: "buffering", path: u.pathname + u.search });
+
+  ws.close();
+  expect((await cast((s) => ours(s).length === 0)).sessions).toEqual([]);
+  await events.cancel();
 });
