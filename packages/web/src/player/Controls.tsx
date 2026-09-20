@@ -235,6 +235,7 @@ export const Scrubber = ({
   imdbId,
   file,
   time,
+  buffered = 0,
   duration,
   scrubbing,
   onChange,
@@ -243,14 +244,16 @@ export const Scrubber = ({
   imdbId: string;
   file: MediaFile;
   time: number;
+  buffered?: number;
   duration: number;
   scrubbing: React.RefObject<boolean>;
   onChange: (t: number) => void;
   onSeek: (t: number) => void;
 }) => {
   const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
+  const pct = (t: number) => `${duration ? (Math.min(t, duration) / duration) * 100 : 0}%`;
   return (
-    <div className="group relative" style={{ "--p": `${duration ? (Math.min(time, duration) / duration) * 100 : 0}%` }}>
+    <div className="group relative" style={{ "--p": pct(time), "--b": pct(buffered) }}>
       {hover && file.trickplay && duration > 0 && <Preview imdbId={imdbId} file={file} at={hover.at} x={hover.x} />}
       <input
         type="range"

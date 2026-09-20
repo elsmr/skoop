@@ -151,6 +151,7 @@ export const Player = ({
   // the <video> keeps proxying play, pause and seek to the TV.
   const remote = useRemote(el, source.mode);
   const [time, setTime] = useState(startAt);
+  const [buffered, setBuffered] = useState(0);
   const [paused, setPaused] = useState(true);
   // Chromecast through the daemon: the TV plays what this page would, and
   // the controls below drive it instead of the <video>.
@@ -600,6 +601,7 @@ export const Player = ({
               setWaiting(true);
               stall(e.currentTarget);
             }}
+            onProgress={(e) => setBuffered(e.currentTarget.currentTime + ahead(e.currentTarget))}
             onSeeking={() => setWaiting(true)}
             onSeeked={() => !hold.current && setWaiting(false)}
             onPlaying={() => {
@@ -612,6 +614,7 @@ export const Player = ({
               // A hold pauses the element, which fires timeupdate before the
               // resume seek has happened: the position would read 0.
               if (!scrubbing.current && !hold.current) setTime(t);
+              setBuffered(t + ahead(e.currentTarget));
               subs.tick();
             }}
             onVolumeChange={(e) => {
@@ -759,6 +762,7 @@ export const Player = ({
               imdbId={imdbId}
               file={file}
               time={time}
+              buffered={buffered}
               duration={duration}
               scrubbing={scrubbing}
               onChange={setTime}
