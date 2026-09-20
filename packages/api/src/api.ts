@@ -214,24 +214,29 @@ const ENCODINGS: [string, string][] = [
   ["gzip", ".gz"],
 ];
 
-// JSON over the wire is compressed on the fly, unless it is small enough that
-// the header would eat the gain; streams and files are left alone.
+// JSON over the wire gets a validator, so an unchanged answer is a 304, and
+// is compressed on the fly unless it is small enough that the header would
+// eat the gain; streams and files are left alone.
 const GZIP_MIN = 1400;
 const gzipped = async (req: Request, res: Response): Promise<Response> => {
   if (
     res.status !== 200 ||
     res.headers.has("content-encoding") ||
-    !res.headers.get("content-type")?.startsWith("application/json") ||
-    !acceptsEncoding(req, "gzip")
+    !res.headers.get("content-type")?.startsWith("application/json")
   )
     return res;
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.byteLength < GZIP_MIN) return new Response(bytes, res);
+  const etag = `W/"${createHash("sha256").update(bytes).digest("base64url").slice(0, 16)}"`;
   const headers = new Headers(res.headers);
+  headers.set("ETag", etag);
+  headers.set("Cache-Control", "private, no-cache");
+  if ((req.headers.get("if-none-match") ?? "").split(",").some((t) => t.trim() === etag))
+    return new Response(null, { status: 304, headers });
+  if (bytes.byteLength < GZIP_MIN || !acceptsEncoding(req, "gzip")) return new Response(bytes, { headers });
   headers.set("Content-Encoding", "gzip");
   headers.set("Vary", "Accept-Encoding");
   headers.delete("content-length");
-  return new Response(Bun.gzipSync(bytes), { status: res.status, headers });
+  return new Response(Bun.gzipSync(bytes), { headers });
 };
 const acceptsEncoding = (req: Request, enc: string) =>
   (req.headers.get("accept-encoding") ?? "").split(",").some((e) => e.split(";")[0]?.trim() === enc);

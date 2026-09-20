@@ -502,3 +502,18 @@ test("json is gzipped once it is worth it, never for a client that does not ask"
   const small = await fetch(url("/api/status"), { headers: { "accept-encoding": "gzip" } });
   expect(small.headers.get("content-encoding")).toBeNull();
 });
+
+test("json carries an etag and an unchanged answer is a 304", async () => {
+  const first = await fetch(url("/api/status"));
+  const etag = first.headers.get("etag");
+  expect(etag).toMatch(/^W\/"/);
+  expect(first.headers.get("cache-control")).toBe("private, no-cache");
+  const again = await fetch(url("/api/status"), { headers: { "if-none-match": `"x", ${etag}` } });
+  expect(again.status).toBe(304);
+  expect(again.headers.get("etag")).toBe(etag);
+  a.health({ watching: ["/downloads/new"] });
+  const changed = await fetch(url("/api/status"), { headers: { "if-none-match": etag ?? "" } });
+  expect(changed.status).toBe(200);
+  expect(changed.headers.get("etag")).not.toBe(etag);
+  a.health({ watching: [] });
+});
