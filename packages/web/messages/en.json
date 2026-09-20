@@ -396,5 +396,47 @@
   "recently_added": "Recently added",
   "in_your_library": "In your library",
   "add_query": "Add “{query}”…",
-  "add_a_movie_or_show_ellipsis": "Add a movie or show…"
+  "add_a_movie_or_show_ellipsis": "Add a movie or show…",
+  "all": "All",
+  "in_library": "In library",
+  "find_a_movie_or_show": "Find a movie or show",
+  "add_placeholder": "Title, with a year if you like…",
+  "add_intro": "Type a title. Open a result for seasons, quality and releases, or download a movie straight from the list.",
+  "nothing_found_for": "Nothing found for “{query}”.",
+  "results": "Results",
+  "sort_year_newest": "Year, newest",
+  "sort_imdb_rating": "IMDb rating",
+  "sort_rt_score": "Rotten Tomatoes score",
+  "n_downloading": "{count} downloading",
+  "n_processing": "{count} processing",
+  "n_seeding": "{count} seeding",
+  "n_indexing_failed": "{count} indexing failed",
+  "reconnecting": "reconnecting",
+  "connection_lost_retrying": "Connection to the daemon lost, retrying",
+  "more": "More",
+  "settings_ellipsis": "Settings…",
+  "sign_out": "Sign out",
+  "sign_in_a_tv": "Sign in a TV…",
+  "filter_and_sort": "Filter and sort",
+  "filter_by_title": "Filter by title",
+  "filter": "Filter",
+  "sort_by": "Sort by",
+  "n_titles": [
+    {
+      "declarations": [
+        "input count",
+        "local n = count: plural"
+      ],
+      "selectors": [
+        "n"
+      ],
+      "match": {
+        "n=one": "{count} title",
+        "n=other": "{count} titles"
+      }
+    }
+  ],
+  "nothing_in_library_yet": "Nothing in the library yet.",
+  "add_a_title": "Add a title",
+  "nothing_matches": "Nothing matches."
 }

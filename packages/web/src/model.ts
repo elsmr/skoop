@@ -43,12 +43,12 @@ export type Title = {
 
 export type Tab = "all" | "movie" | "show";
 export type Sort = "title" | "year" | "added" | "imdb" | "rt";
-export const SORTS: { id: Sort; label: string }[] = [
-  { id: "title", label: "Title" },
-  { id: "year", label: "Year, newest" },
-  { id: "added", label: "Recently added" },
-  { id: "imdb", label: "IMDb rating" },
-  { id: "rt", label: "Rotten Tomatoes score" },
+export const SORTS: { id: Sort; label: () => string }[] = [
+  { id: "title", label: msg.title },
+  { id: "year", label: msg.sort_year_newest },
+  { id: "added", label: msg.recently_added },
+  { id: "imdb", label: msg.sort_imdb_rating },
+  { id: "rt", label: msg.sort_rt_score },
 ];
 export const isSort = (v: string | null): v is Sort => SORTS.some((x) => x.id === v);
 export type Runtime = "short" | "medium" | "long";

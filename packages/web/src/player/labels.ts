@@ -1,4 +1,5 @@
-import { language } from "@/model";
+import type { MediaFile } from "@/api";
+import { langCode, language } from "@/model";
 import type { Stream } from "@skoop/api";
 import { clock } from "@skoop/subtitles";
 
@@ -20,6 +21,14 @@ const CODEC: Record<string, string> = {
   vp9: "VP9",
 };
 export const codecName = (codec: string) => CODEC[codec] ?? codec.toUpperCase();
+// The best-ranked track in the viewer's languages, else the file's default.
+export const defaultAudio = (file: MediaFile, audioLanguages: string[]) =>
+  audioLanguages.map((l) => file.audio.findIndex((a) => langCode(a.lang) === l)).find((i) => i >= 0) ??
+  Math.max(
+    0,
+    file.audio.findIndex((a) => a.default),
+  );
+
 export const audioLabel = (a: Stream): Label => ({
   name: language(a.lang) ?? a.title ?? "Audio",
   detail: uniq([codecName(a.codec), channels(a.channels)]).join(" "),

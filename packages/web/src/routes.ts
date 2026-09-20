@@ -105,10 +105,15 @@ export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "
 export const titlePath = (imdbId: string) => `/title/${imdbId}`;
 // `at` is where to start; absent, the player resumes from the saved
 // position, so 0 is the explicit "from the beginning". `on` names a cast device.
-export const playPath = (imdbId: string, key: string, o: { at?: number; on?: string } = {}) => {
+// `audio` is a track position, `sub` a track id; null is subtitles off, absent
+// leaves each to the player's language preference.
+export type PlayOpts = { at?: number; on?: string; audio?: number; sub?: string | null };
+export const playPath = (imdbId: string, key: string, o: PlayOpts = {}) => {
   const p = new URLSearchParams();
   if (o.at !== undefined) p.set("t", String(Math.floor(o.at)));
   if (o.on !== undefined) p.set("on", o.on);
+  if (o.audio !== undefined) p.set("a", String(o.audio));
+  if (o.sub !== undefined) p.set("s", o.sub ?? "");
   const s = p.toString();
   return `${titlePath(imdbId)}/play/${key}${s ? `?${s}` : ""}`;
 };

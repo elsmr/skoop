@@ -129,3 +129,6 @@ export const preferred = (file: MediaFile, languages: string[]) =>
     .filter((x) => x.rank >= 0)
     .toSorted((a, b) => a.rank - b.rank)
     .map((x) => x.s);
+// The track that is on when nothing was picked: the first non-forced one in
+// the viewer's languages.
+export const defaultSub = (file: MediaFile, languages: string[]) => preferred(file, languages).find((s) => !s.forced)?.id;

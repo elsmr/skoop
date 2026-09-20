@@ -53,6 +53,7 @@ import {
   facets,
   type Filters,
   isSort,
+  list,
   markFailuresSeen,
   merge,
   NO_FILTERS,
@@ -67,6 +68,7 @@ import {
   useHidden,
   view,
 } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import {
   ACTIVATE,
   ACTIVITY,
@@ -86,12 +88,12 @@ import type { JobRow } from "@skoop/api";
 // title is playable, so pressing Play does not wait on the network.
 const PlayerPage = lazy(() => import("@/player/Player").then((mod) => ({ default: mod.PlayerPage })));
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "all", label: "Home" },
-  { id: "movie", label: "Movies" },
-  { id: "show", label: "Shows" },
+const TABS: { id: Tab; label: () => string }[] = [
+  { id: "all", label: msg.home },
+  { id: "movie", label: msg.movies },
+  { id: "show", label: msg.shows },
 ];
-const KIND_LABEL: Record<Title["kind"], string> = { movie: "Movies", show: "Shows" };
+const KIND_LABEL: Record<Title["kind"], () => string> = { movie: msg.movies, show: msg.shows };
 
 // The tray stays put; only the arrow moves while something is downloading.
 const ActivityIcon = ({ active }: { active: boolean }) => (
@@ -300,15 +302,15 @@ export const App = () => {
 
   // The badge: failures first, else what is actually running; a queued backfill is not a number to shout.
   const alerts = unseen + n.indexingFailed;
-  const activityLabel = [
-    dl.length ? `${dl.length} downloading` : "",
-    processing ? `${processing} processing` : "",
-    n.seeding ? `${n.seeding} seeding` : "",
-    unseen ? `${unseen} failed` : "",
-    n.indexingFailed ? `${n.indexingFailed} indexing failed` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const activityLabel = list(
+    [
+      dl.length ? msg.n_downloading({ count: dl.length }) : "",
+      processing ? msg.n_processing({ count: processing }) : "",
+      n.seeding ? msg.n_seeding({ count: n.seeding }) : "",
+      unseen ? msg.n_failed({ count: unseen }) : "",
+      n.indexingFailed ? msg.n_indexing_failed({ count: n.indexingFailed }) : "",
+    ].filter(Boolean),
+  );
   const page = titleId !== undefined || playRoute !== null || prefsOpen || adding || activating;
   // The snapshot adds cards (downloads, follows) and the watch state adds the
   // Continue watching row; painting before either lands shifts the grid.
@@ -332,11 +334,11 @@ export const App = () => {
               <Wordmark />
             </h1>
             <nav
-              aria-label="Library"
+              aria-label={msg.library()}
               className="order-last -mx-2.5 flex w-full items-center gap-0.5 sm:order-none sm:mx-0 sm:ml-2 sm:w-auto"
             >
               {TABS.map((t, i) => (
-                <Tip key={t.id} label={t.label} keys={[String(i + 1)]} side="bottom">
+                <Tip key={t.id} label={t.label()} keys={[String(i + 1)]} side="bottom">
                   <Link
                     href={libraryPath({ ...lib, tab: t.id })}
                     aria-current={tab === t.id ? "page" : undefined}
@@ -345,7 +347,7 @@ export const App = () => {
                       tab === t.id && "text-foreground",
                     )}
                   >
-                    {t.label}
+                    {t.label()}
                     {tab === t.id && (
                       <m.span
                         aria-hidden
@@ -360,36 +362,36 @@ export const App = () => {
             </nav>
 
             <div className="ml-auto flex items-center gap-2">
-              <Tip label="Search your library" keys={["Meta+k"]} side="bottom">
+              <Tip label={msg.search_your_library()} keys={["Meta+k"]} side="bottom">
                 <Button
                   size="icon"
                   variant="ghost"
                   className="size-8"
                   onClick={() => setSearching(true)}
                   aria-keyshortcuts="Meta+K"
-                  aria-label="Search"
+                  aria-label={msg.search()}
                 >
                   <SearchIcon aria-hidden className="size-4" />
                 </Button>
               </Tip>
-              <Tip label="Add a movie or show" keys={["a"]} side="bottom">
+              <Tip label={msg.add_a_movie_or_show()} keys={["a"]} side="bottom">
                 <Button
                   size="icon"
                   className="size-8"
                   onClick={() => openAdd()}
                   aria-keyshortcuts="A"
-                  aria-label="Add a movie or show"
+                  aria-label={msg.add_a_movie_or_show()}
                 >
                   <Plus aria-hidden className="size-4" />
                 </Button>
               </Tip>
-              <Tip label="Activity" keys={["d"]} side="bottom">
+              <Tip label={msg.activity()} keys={["d"]} side="bottom">
                 <Button
                   size="icon"
                   variant="ghost"
                   className="relative size-8"
                   onClick={openActivity}
-                  aria-label={`Activity${activityLabel ? `: ${activityLabel}` : ""}`}
+                  aria-label={activityLabel ? `${msg.activity()}: ${activityLabel}` : msg.activity()}
                   aria-keyshortcuts="D"
                 >
                   <ActivityIcon active={dl.length > 0 || processing > 0} />
@@ -411,15 +413,15 @@ export const App = () => {
                 </Button>
               </Tip>
               {!live.connected && (
-                <span role="status" title={live.error?.message ?? "reconnecting"} className="text-warning">
+                <span role="status" title={live.error?.message ?? msg.reconnecting()} className="text-warning">
                   <WifiOff aria-hidden className="size-4" />
-                  <span className="sr-only">Connection to the daemon lost, retrying</span>
+                  <span className="sr-only">{msg.connection_lost_retrying()}</span>
                 </span>
               )}
               <DropdownMenu>
-                <Tip label="More" side="bottom">
+                <Tip label={msg.more()} side="bottom">
                   <DropdownMenuTrigger asChild>
-                    <Button size="icon" variant="ghost" className="size-8" aria-label="More">
+                    <Button size="icon" variant="ghost" className="size-8" aria-label={msg.more()}>
                       <MoreHorizontal aria-hidden className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -427,20 +429,20 @@ export const App = () => {
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem asChild>
                     <Link href={SETTINGS}>
-                      <Settings2 aria-hidden className="size-4" /> Settings…
+                      <Settings2 aria-hidden className="size-4" /> {msg.settings_ellipsis()}
                       <Kbd className="ml-auto">{hint("settings")}</Kbd>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setHelp(true)}>
-                    <Keyboard aria-hidden className="size-4" /> Keyboard shortcuts
+                    <Keyboard aria-hidden className="size-4" /> {msg.keyboard_shortcuts()}
                     <Kbd className="ml-auto">?</Kbd>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void logout()}>
-                    <LogOut aria-hidden className="size-4" /> Sign out
+                    <LogOut aria-hidden className="size-4" /> {msg.sign_out()}
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href={ACTIVATE}>
-                      <Tv aria-hidden className="size-4" /> Sign in a TV…
+                      <Tv aria-hidden className="size-4" /> {msg.sign_in_a_tv()}
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
@@ -461,17 +463,17 @@ export const App = () => {
 
           <Setup refreshKey={onSettings} />
 
-          <div role="group" aria-label="Filter and sort" className="mb-6 flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={msg.filter_and_sort()} className="mb-6 flex flex-wrap items-center gap-2">
             <div className="relative">
               <label htmlFor="filter" className="sr-only">
-                Filter by title
+                {msg.filter_by_title()}
               </label>
               <Input
                 id="filter"
                 type="search"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Filter"
+                placeholder={msg.filter()}
                 className="h-8 w-44 bg-input/20 pl-8 text-sm md:w-60"
               />
               <SearchIcon
@@ -483,15 +485,15 @@ export const App = () => {
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-normal text-muted-foreground">
                   <ArrowUpDown aria-hidden className="size-3.5" />
-                  {SORTS.find((x) => x.id === sort)?.label}
+                  {SORTS.find((x) => x.id === sort)?.label()}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                <DropdownMenuLabel>{msg.sort_by()}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(isSort(v) ? v : "title")}>
                   {SORTS.map((x) => (
                     <DropdownMenuRadioItem key={x.id} value={x.id}>
-                      {x.label}
+                      {x.label()}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -499,7 +501,7 @@ export const App = () => {
             </DropdownMenu>
             <FiltersMenu tab={tab} f={f} setF={setF} facet={facet} />
             <span className="ml-auto text-xs tabular-nums text-muted-foreground" aria-live="polite">
-              {loading ? "" : `${shown.length} title${shown.length === 1 ? "" : "s"}`}
+              {loading ? "" : msg.n_titles({ count: shown.length })}
             </span>
           </div>
 
@@ -509,14 +511,14 @@ export const App = () => {
             <p className="py-24 text-center text-sm text-muted-foreground">
               {titles.length === 0 ? (
                 <>
-                  Nothing in the library yet.{" "}
+                  {msg.nothing_in_library_yet()}{" "}
                   <button type="button" className="underline" onClick={() => openAdd()}>
-                    Add a title
+                    {msg.add_a_title()}
                   </button>
                   .
                 </>
               ) : (
-                "Nothing matches."
+                msg.nothing_matches()
               )}
             </p>
           ) : (
@@ -525,7 +527,7 @@ export const App = () => {
                 {resume.length > 0 && (
                   <section aria-labelledby="h-resume">
                     <h2 id="h-resume" className="mb-3 text-sm font-medium text-muted-foreground">
-                      Continue watching
+                      {msg.continue_watching()}
                     </h2>
                     <ul className={GRID} onKeyDown={gridKeyNav}>
                       {resume.map((t) => (
@@ -550,7 +552,7 @@ export const App = () => {
                       id={`h-${g.kind}`}
                       className={cn("mb-3 text-sm font-medium text-muted-foreground", tab !== "all" && "sr-only")}
                     >
-                      {KIND_LABEL[g.kind]} <span className="tabular-nums">{g.items.length}</span>
+                      {KIND_LABEL[g.kind]()} <span className="tabular-nums">{g.items.length}</span>
                     </h2>
                     <m.ul layout className={GRID} onKeyDown={gridKeyNav}>
                       <AnimatePresence mode="popLayout" initial={false}>

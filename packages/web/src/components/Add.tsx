@@ -10,23 +10,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { runtime, type Tab, years } from "@/model";
+import { list, runtime, type Tab, years } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import { addPath, titlePath } from "@/routes";
 
 type Props = { q: string; kind: Tab; onClose: () => void };
 
-const KINDS: { id: Tab; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "movie", label: "Movies" },
-  { id: "show", label: "Shows" },
+const KINDS: { id: Tab; label: () => string }[] = [
+  { id: "all", label: msg.all },
+  { id: "movie", label: msg.movies },
+  { id: "show", label: msg.shows },
 ];
 
 const meta = (h: SearchHit) =>
   [
-    h.kind === "show" ? "Show" : "Movie",
+    h.kind === "show" ? msg.show() : msg.movie(),
     h.kind === "show" && h.status ? h.status : undefined,
     runtime(h.runtimeMin),
-    h.genres?.slice(0, 2).join(", "),
+    h.genres && list(h.genres.slice(0, 2)),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -77,7 +78,7 @@ const Hit = ({
       </Link>
       {h.inLibrary ? (
         <Badge variant="secondary" className="relative shrink-0">
-          In library
+          {msg.in_library()}
         </Badge>
       ) : (
         h.kind === "movie" && (
@@ -89,7 +90,7 @@ const Hit = ({
             onClick={() => void grab()}
           >
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-            Download
+            {msg.download()}
           </Button>
         )
       )}
@@ -106,7 +107,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const needle = draft.trim();
   const here = addPath({ q, kind });
 
@@ -154,7 +155,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
 
   // Arrows walk the list; Down from the box enters it, Enter in the box opens the first hit.
   const move = (e: React.KeyboardEvent, from: number) => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])];
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])];
     if (e.key === "Enter" && from === -1 && rows[0]) {
       e.preventDefault();
       return rows[0].click();
@@ -171,17 +172,17 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
       <div className="sticky top-0 z-30 border-b bg-background/55 glass">
         <div className="mx-auto flex h-12 max-w-2xl items-center px-4 sm:px-6">
           <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> Library
+            <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
           </Button>
         </div>
       </div>
 
       <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-6 sm:px-6" tabIndex={-1}>
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight">Add a movie or show</h1>
+        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{msg.add_a_movie_or_show()}</h1>
 
         <div className="relative mt-4">
           <label htmlFor="add-q" className="sr-only">
-            Find a movie or show
+            {msg.find_a_movie_or_show()}
           </label>
           <Input
             ref={input}
@@ -190,7 +191,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => move(e, -1)}
-            placeholder="Title, with a year if you like…"
+            placeholder={msg.add_placeholder()}
             autoComplete="off"
             className="h-11 bg-input/20 pl-10 text-base"
           />
@@ -204,7 +205,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
           )}
         </div>
 
-        <div role="radiogroup" aria-label="Kind" className="-mx-2.5 mt-3 flex items-center gap-0.5 border-b pb-3">
+        <div role="radiogroup" aria-label={msg.kind()} className="-mx-2.5 mt-3 flex items-center gap-0.5 border-b pb-3">
           {KINDS.map((k) => (
             <button
               key={k.id}
@@ -217,7 +218,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
                 kind === k.id && "text-foreground",
               )}
             >
-              {k.label}
+              {k.label()}
               {kind === k.id && (
                 <m.span
                   aria-hidden
@@ -232,16 +233,11 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
 
         <div className="mt-4">
           {shown === undefined ? (
-            q.length < 2 && (
-              <p className="text-sm text-muted-foreground">
-                Type a title. Open a result for seasons, quality and releases, or download a movie straight from the
-                list.
-              </p>
-            )
+            q.length < 2 && <p className="text-sm text-muted-foreground">{msg.add_intro()}</p>
           ) : shown.length === 0 ? (
-            !busy && <p className="text-sm text-muted-foreground">Nothing found for “{q}”.</p>
+            !busy && <p className="text-sm text-muted-foreground">{msg.nothing_found_for({ query: q })}</p>
           ) : (
-            <ul ref={list} className="-mx-2 space-y-0.5" aria-label="Results">
+            <ul ref={listRef} className="-mx-2 space-y-0.5" aria-label={msg.results()}>
               {shown.map((h, i) => (
                 <Hit
                   key={h.imdbId}

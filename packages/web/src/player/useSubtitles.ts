@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { api, type MediaFile } from "@/api";
 import { paint } from "@skoop/subtitles";
-import { type Active, cues, preferred } from "@/player/subtitles";
+import { type Active, cues, defaultSub, preferred } from "@/player/subtitles";
 
 // Whether the screen shows HDR right now (the OS's view; an external SDR
 // monitor or HDR switched off both read as false).
@@ -19,8 +19,9 @@ const useHdrScreen = () =>
 
 // Which track is on, which are offered, and the boxes the cues are drawn in:
 // text into `overlay`, PGS onto `canvas`.
-// The first non-forced track in the viewer's languages is the default; the
-// menu offers only those until asked for all.
+// `initial` is what the opener picked (null: off); without it the first
+// non-forced track in the viewer's languages is on. The menu offers only the
+// viewer's languages until asked for all.
 // `lift`: what the source adds to the file's timeline. Cues come in file
 // time; it is added silently, outside the offset the viewer sees and nudges.
 export const useSubtitles = (
@@ -29,9 +30,12 @@ export const useSubtitles = (
   file: MediaFile,
   languages: string[],
   lift: number,
+  initial?: string | null,
 ) => {
   const wanted = preferred(file, languages);
-  const [sub, setSub] = useState<string | undefined>(() => wanted.find((s) => !s.forced)?.id);
+  const [sub, setSub] = useState<string | undefined>(() =>
+    initial === undefined ? defaultSub(file, languages) : file.subtitles.find((s) => s.id === initial)?.id,
+  );
   const [all, setAll] = useState(wanted.length === 0);
   const offered = all ? file.subtitles : wanted;
   const engine = useRef<ReturnType<typeof cues>>(undefined);
