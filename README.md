@@ -310,38 +310,22 @@ quality upgrades.
 
 ```sh
 bun install
-bun run dev <command>     # bun --watch, state in packages/cli/.dev
-bun run check             # every package: oxlint + oxfmt + tsc + tests
-bun run dev:web           # UI with HMR on :5173 (open by IP, not hostname), /api and /events proxied to SKOOP_DAEMON
-bun run dev:stack         # everything from source, reloading on edit: fake providers, throwaway home, seeded fictional library, dev/dev-password, UI on :5173 (PORT=)
-bun run dev:docker        # the same on the image's Debian + ffmpeg, sources synced in by compose watch
-bun run build:web         # packages/web/dist; `bun run dev daemon` serves it once it exists, API only before
-bun run e2e               # black-box: builds, then the binary against fake providers (needs glibc ≥ 2.38, ffmpeg, Chromium)
-bun run e2e:docker        # the same inside the Playwright image, for hosts that lack any of those
-bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
+bun run dev:stack         # the whole thing from source, reloading on edit: fake providers, a throwaway
+                          # home with a small fictional library, sign in as dev / dev-password on :5173
+bun run check             # oxlint + oxfmt + tsc + unit tests, every package
+bun run e2e               # builds the binary, then drives it against the same fakes (needs ffmpeg, Chromium, glibc ≥ 2.38)
 ```
 
-`e2e/` drives the real binary and a real daemon end to end: one `Bun.serve` stands in for Cinemeta
-and a Torznab indexer (`SKOOP_E2E_UPSTREAM` points `adapters/http.ts` at it), an in-process rqbit
-session seeds a two-second Matroska, and the builtin client downloads it. CI runs `check` and `e2e`
-on every push to main and every PR.
-
-Releases are built by `packaging/release.sh [version]` — four binaries (`linux`/`darwin` × `x64`/`arm64`)
-and `SHA256SUMS` in `packages/cli/dist/release`, cross-compiled on whatever host runs it. The
-`release` workflow runs the same script by hand (`workflow_dispatch`) and publishes nothing unless
-`publish` is ticked, and then only a draft release and a private ghcr.io image. To test each channel
-without publishing anything:
-
-```sh
-packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it
-docker run -d -p 5000:5000 registry:2                         # a throwaway registry, then the multi-arch image against it:
-docker buildx build --platform linux/amd64,linux/arm64 --push -t localhost:5000/skoop:dev .
-```
+Nothing above reaches a real provider. `dev:docker` runs the stack on the image's Debian and ffmpeg
+instead of your machine's; `e2e:docker` does the same for the suite. `bun run dev <command>` runs
+the CLI alone against `packages/cli/.dev`; `dev:web` runs the UI alone against a daemon of your
+choosing (`SKOOP_DAEMON=`). Releases: `packaging/release.sh [version]`, four binaries and
+`SHA256SUMS`; the `release` workflow runs the same script and publishes only when asked.
 
 A Bun workspace. `packages/core` is the library; `packages/cli` is the binary and the only thing
-that talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion), built
-with Bun's bundler into static files the cli binary embeds and `@skoop/api` serves from memory. Inside core, directories are layers, and oxlint (`overrides` in
-`.oxlintrc.json`) refuses imports that point the wrong way:
+that talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is
+the React UI, bundled into static files the binary embeds. Inside core, directories are layers, and
+oxlint refuses imports that point the wrong way:
 
 ```
 result · types · config   shared by everyone
@@ -352,9 +336,6 @@ adapters/                 one file per provider or external binary (ffprobe, ffm
 flow/                     metadata, enrich, follow, pipeline — where db, plan and adapters meet
 index.ts                  the public surface cli and api import
 ```
-
-The daemon's whole HTTP surface — `/health`, `/hooks`, `/api`, `/events`, the web app — is `@skoop/api`;
-`skoop daemon` only boots the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
 Errors are values (`neverthrow`); `throw` only exists inside `result.ts`. Anything that arrives as
 bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before it gets a type.

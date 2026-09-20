@@ -46,7 +46,8 @@ export const TWINS = [
   { imdb_id: "tt0000003", type: "movie", name: "Northern Lights", year: "2010", runtime: "90 min" },
   { imdb_id: "tt0000004", type: "movie", name: "Northern Lights", year: "2019", runtime: "100 min" },
 ];
-// Filler for a wall that looks like a library; no test names these.
+// The rest of the dev library (e2e/dev.ts decides which are downloaded, stalled,
+// followed or left for Add to find; AGENTS.md has the table). No test names these.
 export const EXTRAS = [
   {
     imdb_id: "tt0000005",
