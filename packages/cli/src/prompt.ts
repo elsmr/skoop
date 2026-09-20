@@ -1,5 +1,8 @@
+import { readdirSync, statSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, normalize } from "node:path";
 import * as p from "@clack/prompts";
-import { err, fail, type Failure, fromSafe, ok, type RA } from "@skoop/core";
+import { err, fail, type Failure, fromSafe, ok, okAsync, type RA } from "@skoop/core";
 import { EXIT } from "./main";
 
 export const isTty = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -39,6 +42,63 @@ export const text = (
     ...opts
   }: { placeholder?: string; initialValue?: string; validate?: (v: string) => string | undefined } = {},
 ): RA<string> => answer(p.text({ message, ...opts, validate: validate ? (v) => validate(v ?? "") : undefined }));
+
+const isDir = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+// Subdirectories matching what is typed so far, the typed path itself first
+// when it is not one of them (so a new folder can be named and created).
+// clack's own `path` prompt only picks existing directories.
+const dirOptions = (raw: string): p.Option<string>[] => {
+  if (!raw.startsWith("/")) return [];
+  const typed = normalize(raw);
+  const parent = typed.endsWith("/") ? typed : dirname(typed);
+  const children = (() => {
+    try {
+      return readdirSync(parent, { withFileTypes: true })
+        .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(join(parent, d.name))))
+        .map((d) => join(parent, d.name))
+        .filter((path) => path.startsWith(typed.length > 1 && typed.endsWith("/") ? typed.slice(0, -1) : typed))
+        .toSorted();
+    } catch {
+      return [];
+    }
+  })();
+  const clean = typed.length > 1 ? typed.replace(/\/+$/, "") : typed;
+  const self = children.includes(clean) ? [] : [{ value: clean, hint: isDir(clean) ? "this folder" : "new folder" }];
+  return isDir(clean)
+    ? [...self, ...children.map((value) => ({ value }))]
+    : [...children.map((value) => ({ value })), ...self];
+};
+
+// Tab-completes directories. A path that does not exist is created after a
+// confirm, so the doctor pass at the end does not fail on it.
+export const dir = (message: string, initialValue?: string): RA<string> =>
+  answer(
+    p.autocomplete<string>({
+      message,
+      initialUserInput: initialValue ?? "",
+      placeholder: "/srv/media/…",
+      maxItems: 6,
+      completeOnTab: true,
+      options() {
+        return dirOptions(this.userInput);
+      },
+      filter: () => true,
+      validate: (v) => (typeof v === "string" && v.startsWith("/") ? undefined : "absolute path please"),
+    }),
+  ).andThen((chosen) => {
+    if (isDir(chosen)) return okAsync(chosen);
+    p.log.warn(`${chosen} does not exist`);
+    return confirm("Create it?", true).andThen((yes) =>
+      yes ? fromSafe(mkdir(chosen, { recursive: true })).map(() => chosen) : dir(message, initialValue),
+    );
+  });
 
 export const password = (message: string, validate?: (v: string) => string | undefined): RA<string> =>
   answer(p.password({ message, validate: validate ? (v) => validate(v ?? "") : undefined }));

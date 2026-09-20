@@ -21,6 +21,7 @@ const Prefs = v.object({ autorun_enabled: v.boolean(), autorun_program: v.string
 
 const SCOPE = "qbittorrent";
 const SEEDED_STATES = new Set(["pausedUP", "stoppedUP"]);
+const PAUSED_STATES = new Set(["pausedDL", "stoppedDL"]);
 
 // The WebUI API authenticates with a cookie from /auth/login; qBittorrent
 // itself has no session-less mode, so every call logs in first.
@@ -76,6 +77,7 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
     ratio: t.ratio,
     downloaded: t.progress >= 1,
     seeded: SEEDED_STATES.has(t.state) || (t.ratio_limit > 0 && t.ratio >= t.ratio_limit),
+    paused: PAUSED_STATES.has(t.state),
     downloadDir: t.save_path,
     files: names,
   });
@@ -132,6 +134,14 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
       api
         .text("torrents/delete", new URLSearchParams({ hashes: clientId, deleteFiles: String(deleteData) }))
         .map(() => undefined),
+    // 5.x renamed pause/resume to stop/start and dropped the old names.
+    pause: (clientId, paused) => {
+      const hashes = new URLSearchParams({ hashes: clientId });
+      return api
+        .text(paused ? "torrents/stop" : "torrents/start", hashes)
+        .orElse(() => api.text(paused ? "torrents/pause" : "torrents/resume", hashes))
+        .map(() => undefined);
+    },
     downloadDir: () =>
       cfg.download_dir ? okAsync(cfg.download_dir) : api.json("app/preferences", Prefs).map((p) => p.save_path),
     hook,

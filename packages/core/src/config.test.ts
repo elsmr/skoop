@@ -1,7 +1,7 @@
 import { configJsonSchema } from "../scripts/schema";
 import { expect, test } from "bun:test";
 import { buildAdapters } from "./adapters";
-import { applyEnv, parseConfig } from "./config";
+import { applyEnv, parseConfig, paths } from "./config";
 import { unwrap } from "./test";
 
 const minimal = { library: { movies: "/m", shows: "/s" } };
@@ -45,4 +45,14 @@ test("every [enrich.<name>] block builds the enricher of that name", () => {
   const built = buildAdapters(c).enrichers.map((e) => e.name);
   const { deadline_days: _, ...blocks } = c.enrich;
   expect(built.toSorted()).toEqual(Object.keys(blocks).toSorted());
+});
+
+test("builtin client is always present, last, downloading to ~/Downloads", () => {
+  const c = parseConfig({
+    library: { movies: "/srv/media/Movies", shows: "/srv/media/Series" },
+    clients: { transmission: { url: "http://127.0.0.1:9091" } },
+  });
+  expect(c.isOk() && c.value.clients.builtin.download_dir).toBe(paths.downloads);
+  expect(paths.downloads.endsWith("Downloads") || paths.downloads.endsWith("downloads")).toBe(true);
+  expect(c.isOk() && buildAdapters(c.value).downloaders.map((d) => d.name)).toEqual(["transmission", "builtin"]);
 });

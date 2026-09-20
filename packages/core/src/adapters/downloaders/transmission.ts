@@ -16,6 +16,7 @@ const RpcTorrent = v.object({
   totalSize: v.optional(v.number()),
   uploadRatio: v.number(),
   isFinished: v.boolean(),
+  status: v.number(),
   downloadDir: v.string(),
   files: v.array(v.object({ name: v.string() })),
 });
@@ -42,6 +43,7 @@ const FIELDS = [
   "totalSize",
   "uploadRatio",
   "isFinished",
+  "status",
   "downloadDir",
   "files",
 ];
@@ -98,6 +100,8 @@ const toTorrent = (t: RpcTorrent): Torrent => ({
   ratio: t.uploadRatio,
   downloaded: t.percentDone >= 1,
   seeded: t.isFinished,
+  // TR_STATUS_STOPPED; a finished torrent also sits at 0, but is then not "downloading".
+  paused: t.status === 0 && t.percentDone < 1,
   downloadDir: t.downloadDir,
   files: t.files.map((f) => f.name),
 });
@@ -206,6 +210,7 @@ export const transmission = (cfg: Cfg): Downloader => {
       ),
     remove: (clientId, deleteData) =>
       fire("torrent-remove", { ids: [Number(clientId)], "delete-local-data": deleteData }),
+    pause: (clientId, paused) => fire(paused ? "torrent-stop" : "torrent-start", { ids: [Number(clientId)] }),
     downloadDir: () => (cfg.download_dir ? okAsync(cfg.download_dir) : session().map((s) => s["download-dir"])),
     hook,
     // The client's idle limit ends seeding regardless of our ratio target;

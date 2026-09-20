@@ -846,6 +846,18 @@ export const api = ({
             .andTee(publish),
         ),
       ),
+      PATCH: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(job)
+            .andThen((j) =>
+              j.state !== "downloading"
+                ? errAsync(bad(`job ${j.id} is ${j.state}, not downloading`))
+                : body(req, v.object({ paused: v.boolean() })).andThen((p) => pl.pause(j, p.paused)),
+            )
+            .andTee(publish),
+        ),
+      ),
     },
     "/api/jobs/:id/enrich": {
       POST: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id/enrich">) =>

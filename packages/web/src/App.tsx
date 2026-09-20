@@ -19,6 +19,7 @@ import { useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
 import { ActivitySheet } from "@/components/Activity";
 import { AddPage } from "@/components/Add";
+import { Setup } from "@/components/Setup";
 import { FiltersMenu } from "@/components/Filters";
 import { Logo, Wordmark } from "@/components/Logo";
 import { Search } from "@/components/Search";
@@ -125,15 +126,19 @@ const EAGER_POSTERS = 8;
 const GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]";
 
-const Skeleton = () => (
-  <div className={GRID} aria-hidden>
-    {Array.from({ length: 12 }, (_, i) => (
-      <div key={i}>
-        <div className="shimmer aspect-[2/3] rounded-lg" />
-        <div className="shimmer mt-2 h-3.5 w-3/4 rounded" />
-        <div className="shimmer mt-1.5 h-3 w-1/3 rounded" />
-      </div>
-    ))}
+// Same box as the real section: the All tab has a visible group heading, the others hide it.
+const Skeleton = ({ heading }: { heading: boolean }) => (
+  <div aria-hidden>
+    {heading && <div className="shimmer mb-3 h-5 w-20 rounded" />}
+    <div className={GRID}>
+      {Array.from({ length: 12 }, (_, i) => (
+        <div key={i}>
+          <div className="shimmer aspect-[2/3] rounded-lg" />
+          <div className="shimmer mt-2 h-[17.5px] w-3/4 rounded" />
+          <div className="shimmer mt-1 h-3 w-1/3 rounded" />
+        </div>
+      ))}
+    </div>
   </div>
 );
 
@@ -291,8 +296,10 @@ export const App = () => {
     .filter(Boolean)
     .join(", ");
   const page = titleId !== undefined || playRoute !== null || prefsOpen || adding;
-  // Continue watching sits above the grid, so the grid waits for both.
-  const loading = live.library === undefined || watch === undefined;
+  // The snapshot adds cards (downloads, follows) and the watch state adds the
+  // Continue watching row; painting before either lands shifts the grid.
+  const loading =
+    live.library === undefined || watch === undefined || (live.snapshot === undefined && live.error === undefined);
 
   return (
     <TooltipProvider>
@@ -433,6 +440,8 @@ export const App = () => {
             {activityLabel}
           </p>
 
+          <Setup refreshKey={onSettings} />
+
           <div role="group" aria-label="Filter and sort" className="mb-6 flex flex-wrap items-center gap-2">
             <div className="relative">
               <label htmlFor="filter" className="sr-only">
@@ -476,7 +485,7 @@ export const App = () => {
           </div>
 
           {loading ? (
-            <Skeleton />
+            <Skeleton heading={tab === "all"} />
           ) : shown.length === 0 ? (
             <p className="py-24 text-center text-sm text-muted-foreground">
               {titles.length === 0 ? (

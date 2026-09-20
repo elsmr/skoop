@@ -63,6 +63,9 @@ export type Command = {
   options?: Record<string, Option>;
   examples?: string[];
   needsConfig?: boolean;
+  // Runs before the config is read when none exists yet (the daemon writes
+  // defaults so a fresh container does not crash-loop).
+  bootstrap?: () => RA<void>;
   run(ctx: Ctx): RA<number>;
 };
 
@@ -159,10 +162,11 @@ const buildCtx = (config: Config, db: Db, p: Parsed): Ctx => ({
 // Commands that run before a config exists (init) still get a Ctx; the
 // schema defaults stand in for a file.
 const loadFor = (cmd: Command, p: Parsed): RA<Config> => {
-  const file = p.values.config;
-  return cmd.needsConfig === false
-    ? okAsync(undefined).andThen(() => parseConfig({ library: { movies: "", shows: "" } }))
-    : loadConfig(typeof file === "string" ? file : paths.configFile);
+  const file = typeof p.values.config === "string" ? p.values.config : paths.configFile;
+  if (cmd.needsConfig === false)
+    return okAsync(undefined).andThen(() => parseConfig({ library: { movies: "", shows: "" } }));
+  const ready = cmd.bootstrap && file === paths.configFile ? cmd.bootstrap() : okAsync(undefined);
+  return ready.andThen(() => loadConfig(file));
 };
 
 const execute = (cmd: Command, p: Parsed): RA<number> =>

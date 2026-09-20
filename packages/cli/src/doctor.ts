@@ -50,14 +50,19 @@ const summary = (checks: Check[], all = true) => {
     .join(", ");
 };
 
+export const blockers = (checks: Check[]) => checks.filter((check) => check.required && check.ok === false);
+
 // Prints and returns the exit code: failure if any check is not ok (warn counts as ok).
 export const reportChecks = (checks: Check[], json: boolean): number => {
+  const blocked = blockers(checks);
   print(json, checks, () =>
     [
       ...Object.entries(Object.groupBy(checks, (check) => check.group ?? "other")).map(([group, xs = []]) =>
         section(`${group} · ${summary(xs, false)}`, xs.map(row)).join("\n"),
       ),
-      summary(checks),
+      blocked.length
+        ? `${summary(checks)}\n${c.red(`needed before skoop get works: ${blocked.map((check) => check.name).join(", ")}`)}`
+        : summary(checks),
     ].join("\n\n"),
   );
   return checks.every((check) => check.ok) ? EXIT.ok : EXIT.failure;

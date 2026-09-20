@@ -28,6 +28,8 @@ RUN apt-get update \
   && ffmpeg -hide_banner -encoders | grep -qE 'libaom-av1|libsvtav1'
 COPY --from=build /skoop /usr/local/bin/skoop
 ENV SKOOP_HOME=/config
+# A container's loopback is unreachable; bind everywhere like every other self-hosted image.
+ENV SKOOP_DAEMON__LISTEN=0.0.0.0:7788
 VOLUME ["/config"]
 ENTRYPOINT ["skoop"]
 CMD ["daemon"]

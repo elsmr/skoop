@@ -93,7 +93,14 @@ export const SystemTab = () => {
               <li key={`${c.name}-${i}`} className="flex items-start gap-3 px-3 py-2 text-sm">
                 <Mark ok={c.ok} />
                 <span className="w-24 shrink-0 font-medium">{c.name}</span>
-                <span className="min-w-0 flex-1 break-words text-muted-foreground">{c.detail}</span>
+                <span className="min-w-0 flex-1 break-words text-muted-foreground">
+                  {c.detail}
+                  {c.required && c.ok === false ? (
+                    <span className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
+                      needed for downloads
+                    </span>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>

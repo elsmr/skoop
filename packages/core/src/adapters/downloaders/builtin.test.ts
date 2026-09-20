@@ -31,7 +31,7 @@ else {
     magnet: `magnet:?xt=urn:btih:${infoHash}&x.pe=127.0.0.1:${seedPort}`,
     url: `http://127.0.0.1:${server.port}/blob.torrent`,
   };
-  const eng = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, join(leechDir, "dht.json")));
+  const eng = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, leechDir));
 
   afterAll(async () => {
     await Promise.all([eng.stop(), seeder.stop()]);
@@ -89,6 +89,20 @@ else {
     expect(await eng.restore(release, { seedRatio: 0 })).toBeOk(infoHash);
     const [t] = unwrap(await eng.list());
     expect(t?.name).toBe("blob.bin");
+    expect(await eng.remove(infoHash, true)).toBeOk();
+    expect(await eng.list()).toBeOk([]);
+  }, 40_000);
+
+  test("pause: reported on the torrent, undone by resume, refused for a queued entry", async () => {
+    expect(await eng.pause(infoHash, true)).toBeErr();
+    unwrap(await eng.add(release, { seedRatio: 0 }));
+    // rqbit refuses to pause until the torrent has its metadata.
+    const paused = async (): Promise<boolean> =>
+      (await eng.pause(infoHash, true)).isOk() || (await Bun.sleep(200), paused());
+    expect(await paused()).toBe(true);
+    expect((await eng.list()).map((ts) => ts[0]?.paused)).toBeOk(true);
+    expect(await eng.pause(infoHash, false)).toBeOk();
+    expect((await eng.list()).map((ts) => ts[0]?.paused)).toBeOk(false);
     expect(await eng.remove(infoHash, true)).toBeOk();
     expect(await eng.list()).toBeOk([]);
   }, 40_000);

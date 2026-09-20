@@ -25,6 +25,12 @@ export const abandon = async (j: JobRow, keepFiles: boolean) => {
   else toast.error(`Could not remove job ${j.id}`, { description: r.error.message });
 };
 
+const pause = async (j: JobRow, paused: boolean) => {
+  const r = await api.pause(j.id, paused);
+  if (r.ok) toast(`${paused ? "Paused" : "Resumed"} ${label(j)}`);
+  else toast.error(`Could not ${paused ? "pause" : "resume"} ${label(j)}`, { description: r.error.message });
+};
+
 // While a torrent moves, its arrow fills in the direction of the traffic.
 const StateIcon = ({ j }: { j: JobRow }) => (
   <span role="img" aria-label={j.state === "imported" ? "seeding" : j.state}>
@@ -66,7 +72,9 @@ const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
 const subline = (j: JobRow) => {
   if (j.state === "downloading")
     return j.torrent
-      ? [mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)].filter(Boolean).join(" · ")
+      ? [j.torrent.paused ? "paused" : mbs(j.torrent.rateDown) || "—", eta(j) ? `${eta(j)} left` : "", ...quality(j)]
+          .filter(Boolean)
+          .join(" · ")
       : "not in client";
   return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
 };
@@ -128,17 +136,21 @@ const Row = ({ j, onOpen, onDismiss }: { j: JobRow; onOpen: (j: JobRow) => void;
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {j.state === "downloading" ? (
-            <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-              Cancel download
-            </DropdownMenuItem>
+            <>
+              {j.torrent && (
+                <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
+                  {j.torrent.paused ? "Resume" : "Pause"}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
+                Cancel download
+              </DropdownMenuItem>
+            </>
           ) : (
             <>
-              <DropdownMenuItem onClick={() => void api.enrich(j.id).then(() => toast("Looking for subtitles again"))}>
-                Retry subtitles
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void abandon(j, true)}>Remove, keep files</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void abandon(j, true)}>Stop seeding</DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                Remove and delete data
+                Delete download
               </DropdownMenuItem>
             </>
           )}

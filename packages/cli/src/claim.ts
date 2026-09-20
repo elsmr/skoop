@@ -70,7 +70,7 @@ const validName = (v: string) =>
         : "letters, digits, . _ - only";
 const validPassword = (v: string) => (v.length < PASSWORD_MIN ? `${PASSWORD_MIN} characters or more` : undefined);
 
-const create = (ctx: Ctx, name: string, plain: string): RA<number> =>
+const create = (ctx: Ctx, name: string, plain: string): RA<string> =>
   attemptAsync("claim", hashPassword(plain))
     .andThen((passwordHash) => createUser(ctx.db, { name, role: "owner", passwordHash }))
     .andThen((user) =>
@@ -80,10 +80,22 @@ const create = (ctx: Ctx, name: string, plain: string): RA<number> =>
         unlink(paths.setupCode).catch(() => {}),
       ).map(() => user),
     )
-    .map((user) => {
-      p.outro(`${mark.ok} ${user.name} owns this Skoop — sign in at ${publicUrl(ctx.config)}`);
-      return EXIT.ok;
-    });
+    .map((user) => `${mark.ok} ${user.name} owns this Skoop — sign in at ${publicUrl(ctx.config)}`);
+
+// Name and password at this terminal, then the owner row; resolves to the
+// line to show. Init calls this inside its own frame.
+export const askOwner = (ctx: Ctx, given?: string): RA<string> => {
+  const name = given
+    ? okAsync(given)
+    : text("Owner name", { initialValue: process.env.USER ?? "", validate: validName });
+  return name
+    .andThen((n) =>
+      password(`Password (${PASSWORD_MIN}+ characters)`, validPassword).andThen((pw) =>
+        password("Once more", (v) => (v === pw ? undefined : "does not match")).map(() => [n, pw] as const),
+      ),
+    )
+    .andThen(([n, pw]) => (validName(n) ? errAsync(fail("claim", `name: ${validName(n)}`)) : create(ctx, n, pw)));
+};
 
 export const claim: Command = {
   name: "claim",
@@ -109,17 +121,10 @@ export const claim: Command = {
           );
           return okAsync(EXIT.ok);
         }
-        const given = ctx.positionals[0];
-        const name = given
-          ? okAsync(given)
-          : text("Owner name", { initialValue: process.env.USER ?? "", validate: validName });
-        return name
-          .andThen((n) =>
-            password(`Password (${PASSWORD_MIN}+ characters)`, validPassword).andThen((pw) =>
-              password("Once more", (v) => (v === pw ? undefined : "does not match")).map(() => [n, pw] as const),
-            ),
-          )
-          .andThen(([n, pw]) => (validName(n) ? errAsync(fail("claim", `name: ${validName(n)}`)) : create(ctx, n, pw)));
+        return askOwner(ctx, ctx.positionals[0]).map((line) => {
+          p.outro(line);
+          return EXIT.ok;
+        });
       });
     }),
 };

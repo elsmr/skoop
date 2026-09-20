@@ -31,6 +31,7 @@ import {
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
+import { ensureConfig } from "./init";
 import { color } from "./style";
 import { type Fields, type Logger, logger } from "./log";
 import { type Command, type Ctx, EXIT, flag } from "./main";
@@ -84,6 +85,7 @@ const echoEvents = (db: Db, log: Logger, from: { id: number }) =>
 export const daemon: Command = {
   name: "daemon",
   aliases: ["watch"],
+  bootstrap: ensureConfig,
   summary: "run forever: receive client hooks, watch download dirs, reconcile on a timer",
   description:
     "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory with inotify, and reconciles all active jobs at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal. Register it with `skoop service install`.",
@@ -98,10 +100,7 @@ export const daemon: Command = {
   run: (ctx) => {
     const log = logger({ verbose: ctx.verbose });
     const onFail = (f: Failure) => log.warn(f.message, { scope: f.scope });
-    const builtin = ctx.config.clients.builtin;
-    const engine: RA<Engine | undefined> = builtin
-      ? builtinEngine(builtin, join(paths.dataDir, "dht.json"))
-      : okAsync(undefined);
+    const engine = builtinEngine(ctx.config.clients.builtin, paths.dataDir);
     return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret), webFiles]).andThen(
       ([eng, key, secret, files]) =>
         start(ctx, log, onFail, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files),

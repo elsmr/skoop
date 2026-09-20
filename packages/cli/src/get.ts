@@ -6,6 +6,8 @@ import {
   err,
   errAsync,
   fail,
+  paths,
+  publicUrl,
   type Follow,
   type FollowResult,
   type Found,
@@ -163,6 +165,14 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
   const { scored } = found;
   const summary = `${pl.emptyReason(found)} for ${what}`;
   if (ctx.flags.follow === true) return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
+  // Nothing to relax or pick from; the only way forward is an indexer.
+  if (!found.outcomes.length)
+    return errAsync(
+      fail(
+        "get",
+        `${summary}: add one at ${publicUrl(ctx.config)}/settings/indexers or as [indexers.*] in ${paths.configFile} (--follow to grab it once one exists)`,
+      ),
+    );
   if (!isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true)
     return errAsync(
       fail("get", `${summary} (--follow to wait for one, --explain to see why, --profile hd or --pick to relax)`),

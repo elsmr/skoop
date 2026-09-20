@@ -40,18 +40,20 @@ skoop init
 
 Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`
 (add `--device /dev/dri` for an Intel/AMD GPU, `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility` for NVIDIA; see `[hwaccel]`).
+An empty `/config` gets a default `config.toml` on first start; set `SKOOP_LIBRARY__MOVIES` / `SKOOP_LIBRARY__SHOWS`
+(or edit the file), open the web UI, claim it, and add an indexer under Settings › Indexers — the
+library page lists whatever still blocks downloads until it is done.
 
 ## Quickstart
 
 ```sh
-skoop init                       # detects local services, tests each, writes config.toml
-$EDITOR ~/.config/skoop/config.toml   # add at least one [indexers.*] entry; see Configuration
+skoop init                       # library folders, an indexer, daemon + owner account, optional extras; tests each, writes config.toml
 skoop get "quiet signal"         # a show: prompts for seasons (or --season 1,2 / --yes for all)
 skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
 skoop status                     # daemon, jobs in flight, recent results (-w: live)
 skoop enrich /media/Movies       # subtitles, seek previews and keyframe indexes for what you already have
-skoop service install            # register the daemon (systemd user unit / launchd agent)
-skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim)
+skoop service install            # register the daemon (systemd user unit / launchd agent); init offers this
+skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim); init offers this
 skoop organize --dry-run         # what would change in your existing library
 skoop organize                   # apply confident moves, review the rest (-y: no questions)
 skoop doctor                     # every integration, live
@@ -89,6 +91,12 @@ commented one, starting with a `#:schema` line that gives Taplo-based editors (V
 Better TOML*, Zed, Helix, Neovim) completion and hover docs from `schema/config.json` — generated
 from the same validator the CLI uses (`bun run schema`). Any key:
 `SKOOP_<SECTION>__<KEY>=value` in the environment.
+
+Only two things are required: the two `[library]` folders and at least one indexer (Cinemeta
+and TVmaze answer metadata without keys, the builtin engine downloads without a client). The
+daemon is needed for imports, follows and the web UI; everything else is optional. `doctor`
+marks what is still missing as *needed before skoop get works*, and the web UI's library page
+says the same until it is fixed.
 
 ```toml
 [library]
@@ -147,13 +155,14 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab"
 # api_key = "…"
 
-[clients.transmission]                 # or [clients.qbittorrent]
-url = "http://127.0.0.1:9091"
-user = "…"
-pass = "…"
-
-# [clients.builtin]                    # or no client at all: a torrent engine (rqbit) inside the daemon
-# download_dir = "/srv/media/downloads"
+# No [clients.*] needed: a torrent engine (rqbit) inside the daemon downloads to
+# ~/Downloads ($SKOOP_HOME/downloads in Docker). An external client, when listed, is preferred.
+# [clients.transmission]                 # or [clients.qbittorrent]
+# url = "http://127.0.0.1:9091"
+# user = "…"
+# pass = "…"
+# [clients.builtin]
+# download_dir = "/srv/media/downloads"  # on the library's disk so imports hardlink; listen_port = 6881 pins the peer port
 
 [players.jellyfin]                     # or [players.plex] with token = "…"
 url = "http://127.0.0.1:8096"

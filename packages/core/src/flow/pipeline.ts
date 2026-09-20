@@ -631,6 +631,13 @@ export const pipeline = (
         .andThen(() => requireJob(db, job.id)),
     );
 
+  const pause = (job: Job, paused: boolean): RA<Job> =>
+    downloader(job.client)
+      .andThen((d) =>
+        d.pause ? d.pause(job.clientId, paused) : errAsync(fail("client", `${d.name} cannot pause from here`)),
+      )
+      .andThen(() => requireJob(db, job.id));
+
   // One job with everything the client knows about it. The torrent list is
   // read once for all jobs; the `items` row may be missing for a job whose
   // title was never cached.
@@ -742,6 +749,7 @@ export const pipeline = (
     previewFollow: previewFollowNow,
     runFollows: runFollowRows,
     abandon,
+    pause,
     profileFor,
     lib,
   };

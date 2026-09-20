@@ -130,6 +130,8 @@ export const api = {
   job: (id: number) => call<JobDetail>(`/api/jobs/${id}`),
   abandon: (id: number, keepFiles: boolean) =>
     call<Job>(`/api/jobs/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
+  pause: (id: number, paused: boolean) =>
+    call<Job>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
   enrich: (id: number) => call<unknown>(`/api/jobs/${id}/enrich`, { method: "POST" }),
   follow: (r: FollowRequest) => call<Follow>("/api/follows", json(r)),
   setFollow: (id: number, state: Follow["state"]) =>
@@ -208,14 +210,14 @@ export const mediaUrl = {
   sheet: (imdbId: string, key: string, n: number) => `/media/${imdbId}/${key}/trickplay/${n}`,
 };
 
-// The signed-in user's positions and marks, refreshed by the caller when
-// playback ends. A failed fetch reads as nothing watched so nothing waits on it.
+// The signed-in user's positions and marks, fetched by the caller: on mount
+// and when playback ends (App.tsx). A failed fetch reads as nothing watched
+// so nothing waits on it.
 export const useWatch = (): [WatchState | undefined, () => void] => {
   const [state, setState] = useState<WatchState | undefined>(undefined);
   const refresh = useCallback(() => {
     void api.watch.get().then((r) => setState(r.ok ? r.data : { rows: [], next: {}, hidden: {} }));
   }, []);
-  useEffect(refresh, [refresh]);
   return [state, refresh];
 };
 

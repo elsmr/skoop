@@ -854,22 +854,28 @@
           "properties": {
             "download_dir": {
               "type": "string",
-              "description": "Where the daemon's own torrent engine writes downloads."
+              "description": "Where the daemon's own torrent engine writes downloads. Default: ~/Downloads ($SKOOP_HOME/downloads in Docker). Put it on the library's filesystem for hardlink handoff."
             },
             "listen_port": {
               "type": "number",
-              "description": "TCP/uTP port for incoming peers. Random when unset."
+              "description": "TCP/uTP port for incoming peers. Unset: picked at random once and kept in the data dir; UPnP/NAT-PMP asks the router to forward it."
+            },
+            "download_kbs": {
+              "type": "number",
+              "description": "Download cap in kB/s. Unset: unlimited."
+            },
+            "upload_kbs": {
+              "type": "number",
+              "description": "Upload cap in kB/s. Unset: unlimited."
             }
           },
-          "required": [
-            "download_dir"
-          ],
+          "required": [],
           "additionalProperties": false
         }
       },
       "required": [],
       "additionalProperties": false,
-      "description": "Torrent clients. The first configured one is used unless --client says otherwise. `builtin` runs inside the skoop daemon; no other software needed.",
+      "description": "Torrent clients. `builtin` (an engine inside the skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
       "default": {}
     },
     "players": {

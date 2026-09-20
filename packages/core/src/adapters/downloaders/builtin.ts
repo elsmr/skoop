@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
@@ -8,7 +8,7 @@ import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type
 import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
-export type BuiltinCfg = { download_dir: string; listen_port?: number };
+export type BuiltinCfg = { download_dir: string; listen_port?: number; download_kbs?: number; upload_kbs?: number };
 
 const SCOPE = "builtin";
 const MIB = 1024 * 1024;
@@ -42,6 +42,7 @@ export type Engine = {
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   remove(key: string, deleteData: boolean): RA<void>;
+  pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
   // Polls for downloaded/seeded edges. The first poll only takes a baseline:
   // whatever was already finished at startup is the reconcile pass's job.
@@ -49,24 +50,46 @@ export type Engine = {
   stop(): Promise<void>;
 };
 
-type Entry = { id: number | undefined; seedRatio: number; release: Release };
+// `paused` lives here: rqbit's stats do not say whether a torrent is live.
+type Entry = { id: number | undefined; seedRatio: number; release: Release; paused?: boolean };
 
 // Loaded here, not at the top: the native binding needs a recent glibc, and
 // every CLI command imports this module whether or not the engine is used.
-export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
-  attemptAsync(SCOPE, import("rqbit-napi"))
-    .andThen(({ RqbitSession }) =>
-      attemptAsync(
-        SCOPE,
-        RqbitSession.create(cfg.download_dir, {
-          listenPort: cfg.listen_port,
-          fastresume: true,
-          disableDhtPersistence: false,
-          dhtConfigFilename: dhtFile,
-        }),
+// Like qBittorrent: a random port chosen once and kept, so a router rule
+// made for it stays valid across restarts.
+const peerPort = (file: string): Promise<number> =>
+  Bun.file(file)
+    .text()
+    .then((t) => Number.parseInt(t, 10))
+    .then((n) => (Number.isInteger(n) && n > 1024 && n < 65536 ? n : Promise.reject(new Error("no saved port"))))
+    .catch(async () => {
+      const n = 49152 + Math.floor(Math.random() * (65535 - 49152));
+      await Bun.write(file, `${n}\n`);
+      return n;
+    });
+
+export const engine = (cfg: BuiltinCfg, stateDir: string): RA<Engine> =>
+  attemptAsync(SCOPE, mkdir(cfg.download_dir, { recursive: true }))
+    .andThen(() =>
+      attemptAsync(SCOPE, cfg.listen_port ? Promise.resolve(cfg.listen_port) : peerPort(join(stateDir, "peer-port"))),
+    )
+    .andThen((listenPort) =>
+      attemptAsync(SCOPE, import("rqbit-napi")).andThen(({ RqbitSession }) =>
+        attemptAsync(
+          SCOPE,
+          RqbitSession.create(cfg.download_dir, {
+            listenPort,
+            enableUpnp: true,
+            fastresume: true,
+            disableDhtPersistence: false,
+            dhtConfigFilename: join(stateDir, "dht.json"),
+          }),
+        ),
       ),
     )
     .map((session) => {
+      if (cfg.download_kbs || cfg.upload_kbs)
+        session.updateLimits(cfg.download_kbs && cfg.download_kbs * 1000, cfg.upload_kbs && cfg.upload_kbs * 1000);
       const entries = new Map<string, Entry>();
 
       const toTorrent = (key: string, e: Entry, s: TorrentStats, files: string[]): Torrent => {
@@ -81,6 +104,7 @@ export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
           ratio,
           downloaded: s.finished,
           seeded: s.finished && ratio >= e.seedRatio,
+          paused: e.paused,
           downloadDir: cfg.download_dir,
           files,
         };
@@ -150,6 +174,14 @@ export const engine = (cfg: BuiltinCfg, dhtFile: string): RA<Engine> =>
             ? okAsync(gone())
             : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(gone);
         },
+        pause: (key, paused) => {
+          const e = entries.get(key);
+          if (e?.id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
+          const id = e.id;
+          return attemptAsync(SCOPE, paused ? session.pauseTorrent(id) : session.startTorrent(id)).map(() => {
+            entries.set(key, { ...e, paused });
+          });
+        },
         test: () =>
           Promise.resolve(session.getSessionStats()).then(
             (s) =>
@@ -182,6 +214,7 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   add: eng.add,
   list: eng.list,
   remove: eng.remove,
+  pause: eng.pause,
   hook: () => hook,
   downloadDir: () => okAsync(cfg.download_dir),
   test: () => toCheck(SCOPE, fromSafe(eng.test()), (d) => d),

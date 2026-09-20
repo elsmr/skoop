@@ -95,6 +95,7 @@ export const Torrent = v.object({
   ratio: v.number(),
   downloaded: v.boolean(),
   seeded: v.boolean(),
+  paused: v.optional(v.boolean()),
   downloadDir: v.string(),
   files: v.array(v.string()),
 });
@@ -119,7 +120,8 @@ export const GROUPS = ["setup", "find", "download", "library", "media"] as const
 export type Group = (typeof GROUPS)[number];
 
 // "warn" is truthy on purpose: it never fails doctor/init, only colors differently.
-export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: Group };
+// `required`: `get` cannot work until this passes; everything else is optional.
+export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: Group; required?: boolean };
 
 // Merged view over all configured `Metadata` providers, cached in `items`.
 export type MetadataService = {
@@ -152,6 +154,8 @@ export type Downloader = {
   add(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   remove(clientId: string, deleteData: boolean): RA<void>;
+  // Absent where the process cannot reach the client's transfer state (the CLI's half of builtin).
+  pause?(clientId: string, paused: boolean): RA<void>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;

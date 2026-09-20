@@ -22,29 +22,39 @@ const writable = (dir: string) =>
 const dirCheck = (name: string, dir: string, minFreeGb: number): RA<Check> =>
   fromSafe(writable(dir)).andThen((ok) =>
     !ok
-      ? okAsync({ name, ok: false, detail: `${dir} not writable or missing` })
+      ? okAsync({ name, ok: false, detail: `${dir} not writable or missing`, required: true })
       : freeBytes(dir).map((free) => ({
           name,
           ok: free === undefined || free >= minFreeGb * 1e9,
           detail: `${dir} · ${free === undefined ? "free space unknown" : `${gb(free)} free`}`,
+          required: true,
         })),
   );
 
-const hardlinkCheck = (config: Config): RA<Check[]> => {
-  const dl = config.clients.transmission?.download_dir;
-  if (config.handoff.strategy !== "hardlink" || !dl) return okAsync([]);
-  return sameFilesystem(dl, config.library.movies)
-    .orElse(() => okAsync(false))
-    .map((same) => [
-      {
-        name: "hardlink",
-        ok: same || "warn",
-        detail: same
-          ? "download dir and library share a filesystem"
-          : "different filesystems: imports will copy (2x disk until seeded)",
-      },
-    ]);
-};
+const hardlinkCheck = (config: Config): RA<Check[]> =>
+  config.handoff.strategy !== "hardlink"
+    ? okAsync([])
+    : fromSafe(
+        Promise.all(
+          buildAdapters(config).downloaders.map((d) =>
+            d
+              .downloadDir()
+              .andThen((dl) => sameFilesystem(dl, config.library.movies).map((same) => ({ dl, same })))
+              .match(
+                ({ dl, same }): Check[] => [
+                  {
+                    name: `hardlink (${d.name})`,
+                    ok: same || "warn",
+                    detail: same
+                      ? `${dl} shares a filesystem with the library`
+                      : `${dl} is on another filesystem than the library: imports will copy (2x disk until seeded)`,
+                  },
+                ],
+                () => [],
+              ),
+          ),
+        ),
+      ).map((xs) => xs.flat());
 
 // `daemonUp`: without one, hooks ping into the void — a warning, not a pass.
 const hookChecks = (config: Config, daemonUp: boolean): RA<Check[]> =>
@@ -111,8 +121,9 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
         {
           name: "indexers",
           ok: false,
-          detail: "none configured: add one in the web app (Settings › Indexers) or [indexers.custom.*] in config.toml",
+          detail: "none configured: add one in the web app (Settings › Indexers) or [indexers.*] in config.toml",
           group: "find",
+          required: true,
         },
       ];
   // A follow wanting something for weeks with nothing found is usually a
