@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import android.os.Build
 import androidx.compose.foundation.border
@@ -34,10 +34,10 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import dev.skoop.tv.net.Daemon
-import dev.skoop.tv.net.DeviceAuthorization
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.Poll
+import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.DeviceAuthorization
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.Poll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

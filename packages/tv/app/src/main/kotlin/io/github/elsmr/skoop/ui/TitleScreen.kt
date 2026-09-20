@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,15 +40,15 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.skoop.tv.net.Daemon
-import dev.skoop.tv.net.Episode
-import dev.skoop.tv.net.ItemDetail
-import dev.skoop.tv.net.LibraryRow
-import dev.skoop.tv.net.MediaFile
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.WatchState
-import dev.skoop.tv.net.runtime
-import dev.skoop.tv.net.targetKey
+import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.Episode
+import io.github.elsmr.skoop.net.ItemDetail
+import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.MediaFile
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.net.runtime
+import io.github.elsmr.skoop.net.targetKey
 
 fun clock(seconds: Double): String {
   val s = seconds.toInt(); val h = s / 3600; val m = s % 3600 / 60; val sec = s % 60
@@ -197,7 +197,7 @@ private fun SeasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 // Seasons.tsx's episode line: number, name, aired; on disk plays, missing is dimmed.
 @Composable
-private fun EpisodeRow(e: Episode, onDisk: Boolean, mark: dev.skoop.tv.net.WatchView?, watched: Boolean, onPlay: () -> Unit) {
+private fun EpisodeRow(e: Episode, onDisk: Boolean, mark: io.github.elsmr.skoop.net.WatchView?, watched: Boolean, onPlay: () -> Unit) {
   Surface(
     onClick = onPlay,
     enabled = onDisk,

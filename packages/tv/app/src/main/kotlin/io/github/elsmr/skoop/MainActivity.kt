@@ -1,4 +1,4 @@
-package dev.skoop.tv
+package io.github.elsmr.skoop
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,15 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
-import dev.skoop.tv.net.LibraryRow
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.WatchState
-import dev.skoop.tv.ui.ConnectScreen
-import dev.skoop.tv.ui.HomeScreen
-import dev.skoop.tv.ui.LocalDaemon
-import dev.skoop.tv.ui.PlayerScreen
-import dev.skoop.tv.ui.SkoopTheme
-import dev.skoop.tv.ui.TitleScreen
+import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.ui.ConnectScreen
+import io.github.elsmr.skoop.ui.HomeScreen
+import io.github.elsmr.skoop.ui.LocalDaemon
+import io.github.elsmr.skoop.ui.PlayerScreen
+import io.github.elsmr.skoop.ui.SkoopTheme
+import io.github.elsmr.skoop.ui.TitleScreen
 
 sealed interface Screen {
   data object Connect : Screen

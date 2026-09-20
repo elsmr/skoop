@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,11 +38,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.skoop.tv.net.Daemon
-import dev.skoop.tv.net.LibraryRow
-import dev.skoop.tv.net.Outcome
-import dev.skoop.tv.net.WatchState
-import dev.skoop.tv.net.continueWatching
+import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.net.continueWatching
 
 enum class Tab(val label: String) { All("All"), Movie("Movies"), Show("Shows") }
 

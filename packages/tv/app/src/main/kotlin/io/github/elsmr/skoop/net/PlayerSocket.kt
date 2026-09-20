@@ -1,4 +1,4 @@
-package dev.skoop.tv.net
+package io.github.elsmr.skoop.net
 
 import android.os.Handler
 import android.os.Looper

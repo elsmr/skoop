@@ -1,4 +1,4 @@
-package dev.skoop.tv.ui
+package io.github.elsmr.skoop.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -37,10 +37,10 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import dev.skoop.tv.net.LibraryRow
-import dev.skoop.tv.net.WatchState
-import dev.skoop.tv.net.runtime
-import dev.skoop.tv.net.targetKey
+import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.net.runtime
+import io.github.elsmr.skoop.net.targetKey
 
 // TitleCard.tsx for a remote: the poster scales up on focus with the ring
 // glow, the ratings strip slides in over the bottom gradient, the caption

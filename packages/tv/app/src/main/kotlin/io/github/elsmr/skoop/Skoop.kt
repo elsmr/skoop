@@ -1,4 +1,4 @@
-package dev.skoop.tv
+package io.github.elsmr.skoop
 
 import android.app.Application
 import android.os.Build
@@ -8,9 +8,9 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
-import dev.skoop.tv.net.Daemon
-import dev.skoop.tv.net.PlayerSocket
-import dev.skoop.tv.player.probeCaps
+import io.github.elsmr.skoop.net.Daemon
+import io.github.elsmr.skoop.net.PlayerSocket
+import io.github.elsmr.skoop.player.probeCaps
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject

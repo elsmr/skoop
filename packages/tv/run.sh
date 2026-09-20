@@ -13,4 +13,4 @@ cd "$(dirname "$0")"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 ./gradlew :app:installDebug -q
-"$ANDROID_HOME/platform-tools/adb" shell am start -n dev.skoop.tv/.MainActivity >/dev/null
+"$ANDROID_HOME/platform-tools/adb" shell am start -n io.github.elsmr.skoop/.MainActivity >/dev/null

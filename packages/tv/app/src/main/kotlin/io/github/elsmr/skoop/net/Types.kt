@@ -1,4 +1,4 @@
-package dev.skoop.tv.net
+package io.github.elsmr.skoop.net
 
 import kotlinx.serialization.Serializable
 
