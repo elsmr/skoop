@@ -92,6 +92,7 @@ import dev.skoop.tv.net.MediaFile
 import dev.skoop.tv.net.Outcome
 import dev.skoop.tv.net.Skip
 import dev.skoop.tv.net.SubtitleTrack
+import dev.skoop.tv.net.iso3
 import dev.skoop.tv.net.language
 import dev.skoop.tv.player.Caps
 import dev.skoop.tv.player.Cue
@@ -189,7 +190,9 @@ fun PlayerScreen(daemon: Daemon, imdbId: String, key: String, startAt: Double, t
           else -> Source.Direct
         }
         audioIdx = audio?.index
-        // The first text track in the viewer's language would go here; none until they pick.
+        // useSubtitles.ts: the first non-forced track in the viewer's languages is on from the start.
+        val locales = context.resources.configuration.locales
+        subId = (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) }.firstNotNullOfOrNull { w -> f.subtitles.firstOrNull { !it.forced && it.lang?.let(::iso3) == w } }?.id
       }
       is Outcome.Err -> error = r.message
     }

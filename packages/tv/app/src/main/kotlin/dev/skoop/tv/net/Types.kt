@@ -113,6 +113,9 @@ data class SubtitleTrack(
 
 fun language(code: String): String = java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code }).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
 
+// Tracks are tagged en, eng or en-US; the device says en-US. All compare as ISO 639-2.
+fun iso3(code: String): String = runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.ifEmpty { null } ?: code.lowercase()
+
 @Serializable
 data class Skip(val kind: String, val start: Double, val end: Double? = null, val confirmed: Boolean)
 
