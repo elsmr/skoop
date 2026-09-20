@@ -1,4 +1,4 @@
-import { Loader2, Monitor, RotateCcw, Square } from "lucide-react";
+import { ChevronDown, Loader2, Monitor, RotateCcw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import type { MediaFile } from "@/api";
@@ -95,27 +95,43 @@ export const Remote = ({
     idle: `Stopped on ${name}`,
   }[cast.phase];
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-8 px-6 py-20 animate-in fade-in-0 duration-300">
-      <div className="w-36 sm:w-44">
+    // A phone on its side has no room for the poster; the rest fits without scrolling.
+    <div className="flex h-full flex-col items-center gap-8 overflow-y-auto px-6 py-16 animate-in fade-in-0 duration-300 [&>*]:shrink-0 justify-center-safe [@media(max-height:480px)]:gap-4 [@media(max-height:480px)]:py-6">
+      <div className="w-36 sm:w-44 [@media(max-height:480px)]:hidden">
         <Poster imdbId={imdbId} title={title} src={item?.poster} className="shadow-2xl shadow-black/70" />
       </div>
       <div className="max-w-xl text-center">
         <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">{title}</h1>
         {label && <p className="mt-1 text-white/70">{label}</p>}
-        <p className="mt-4 flex h-5 items-center justify-center gap-2 text-sm text-white/60" aria-live="polite">
-          {busy && <Loader2 className="size-4 animate-spin" />}
-          <AnimatePresence mode="wait" initial={false}>
-            <m.span
-              key={status}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.15, ease: "easeOut" }}
-            >
-              {status}
-            </m.span>
-          </AnimatePresence>
-        </p>
+        {/* Where it plays is also where to change that. */}
+        <div className="mt-3 flex justify-center">
+          <PlayOnMenu
+            cast={cast}
+            remote={airplay}
+            trigger={
+              <button
+                type="button"
+                aria-label="Play on"
+                className="flex h-8 items-center gap-2 rounded-md px-3 text-sm text-white/60 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-1 focus-visible:ring-white/60"
+              >
+                {busy && <Loader2 className="size-4 animate-spin" />}
+                <AnimatePresence mode="wait" initial={false}>
+                  <m.span
+                    key={status}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    aria-live="polite"
+                  >
+                    {status}
+                  </m.span>
+                </AnimatePresence>
+                <ChevronDown className="size-3.5 opacity-70" />
+              </button>
+            }
+          />
+        </div>
         {idle && cast.session?.reason && <p className="mt-1 text-sm text-white/50">{cast.session.reason}</p>}
       </div>
       <div className="w-full max-w-xl space-y-3">
@@ -133,7 +149,7 @@ export const Remote = ({
           <span className="text-white/50">{clock(duration)}</span>
         </div>
         {idle ? (
-          <div className="flex justify-center gap-2 pt-2 animate-in fade-in-0 duration-300">
+          <div className="flex justify-center gap-2 pt-2">
             {tv && (
               <Button variant="secondary" size="sm" onClick={() => cast.start(tv.id)}>
                 <RotateCcw className="size-4" /> Play again on {tv.name}
@@ -144,7 +160,7 @@ export const Remote = ({
             </Button>
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-4 pt-2 animate-in fade-in-0 duration-300">
+          <div className="flex items-center justify-center gap-4 pt-2">
             <Skip by={-10} onClick={() => onSkip(-10)} className={className} />
             <Tip label={paused ? "Play" : "Pause"} keys={["Space", "k"]}>
               <Button
@@ -160,8 +176,8 @@ export const Remote = ({
             <Skip by={10} onClick={() => onSkip(10)} className={className} />
           </div>
         )}
-        <div className="flex items-center justify-center gap-1 pt-2">
-          {file.subtitles.length > 0 && (
+        {file.subtitles.length > 0 && (
+          <div className="flex justify-center pt-2">
             <SubtitleMenu
               file={file}
               subs={subs}
@@ -170,14 +186,8 @@ export const Remote = ({
               tv={cast.session && cast.device ? { device: cast.device, set: cast.subtitles } : undefined}
               className={className}
             />
-          )}
-          <PlayOnMenu cast={cast} remote={airplay} className={className} />
-          {!idle && (
-            <Button size="sm" variant="ghost" className={className} onClick={cast.stop}>
-              <Square className="size-4 fill-current" /> Stop casting
-            </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

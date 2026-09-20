@@ -51,6 +51,7 @@ export type {
   HealthReport,
   TrackersView,
   DownloadsView,
+  QualityView,
   LibraryView,
   DirsView,
   UserView,

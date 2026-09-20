@@ -240,50 +240,51 @@ export const TitleCard = memo(
               )}
             </div>
 
-            {p && (
-              <div
-                aria-hidden
-                className="absolute inset-x-0 bottom-0 rounded-b-lg bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 text-[11px] text-white/80 tabular-nums"
-              >
-                {p.kind === "download"
-                  ? `${p.count > 1 ? `${p.count} downloading` : "downloading"}${p.rate ? ` · ${mbs(p.rate)}` : ""}`
-                  : p.count > 1
-                    ? `indexing ${p.count} files`
-                    : "indexing for playback"}
-              </div>
-            )}
+            {/* Clipped here rather than by the poster: the poster is its own compositing layer,
+                and an overlay edge that has to land on exactly the same pixel row leaves a
+                hairline of poster showing at fractional sizes. Overshoot by 1px and clip. */}
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
+              {p && (
+                <div className="absolute -inset-x-px -bottom-px bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 text-[11px] text-white/80 tabular-nums">
+                  {p.kind === "download"
+                    ? `${p.count > 1 ? `${p.count} downloading` : "downloading"}${p.rate ? ` · ${mbs(p.rate)}` : ""}`
+                    : p.count > 1
+                      ? `indexing ${p.count} files`
+                      : "indexing for playback"}
+                </div>
+              )}
 
-            {!p && (ratings.length > 0 || key) && (
-              <div
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute inset-x-0 bottom-0 flex h-14 translate-y-1 items-end gap-3 rounded-b-lg bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2.5 pb-2 text-[11px] font-medium text-white group-focus-within:translate-y-0 group-hover:translate-y-0",
-                  REVEAL,
-                )}
-              >
-                {ratings.map((s) => (
-                  <span key={s} className="flex items-center gap-1">
-                    {s === "imdb" ? (
-                      <ImdbSquare className="h-3.5" />
-                    ) : s === "rottenTomatoes" ? (
-                      <RtMark className="h-3.5" score={r?.rottenTomatoes} />
-                    ) : (
-                      <TmdbMark className="h-3.5" />
-                    )}
-                    <span className="tabular-nums">{s === "rottenTomatoes" ? `${r?.[s]}%` : r?.[s]?.toFixed(1)}</span>
-                  </span>
-                ))}
-              </div>
-            )}
+              {!p && (ratings.length > 0 || key) && (
+                <div
+                  className={cn(
+                    "absolute -inset-x-px -bottom-px flex h-14 translate-y-1 items-end gap-3 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2.5 pb-2 text-[11px] font-medium text-white group-focus-within:translate-y-0 group-hover:translate-y-0",
+                    REVEAL,
+                  )}
+                >
+                  {ratings.map((s) => (
+                    <span key={s} className="flex items-center gap-1">
+                      {s === "imdb" ? (
+                        <ImdbSquare className="h-3.5" />
+                      ) : s === "rottenTomatoes" ? (
+                        <RtMark className="h-3.5" score={r?.rottenTomatoes} />
+                      ) : (
+                        <TmdbMark className="h-3.5" />
+                      )}
+                      <span className="tabular-nums">{s === "rottenTomatoes" ? `${r?.[s]}%` : r?.[s]?.toFixed(1)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
 
-            {mark?.duration && (
-              <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-b-lg bg-white/30">
-                <span
-                  className="block h-full bg-primary"
-                  style={{ width: `${(100 * mark.position) / mark.duration}%` }}
-                />
-              </span>
-            )}
+              {mark?.duration && (
+                <span className="absolute -inset-x-px -bottom-px h-[3px] bg-white/30">
+                  <span
+                    className="block h-full bg-primary"
+                    style={{ width: `${(100 * mark.position) / mark.duration}%` }}
+                  />
+                </span>
+              )}
+            </div>
           </div>
           <div aria-hidden className="mt-2 px-0.5">
             <div className="truncate text-sm font-medium leading-tight">{t.title}</div>
@@ -343,7 +344,7 @@ export const TitleCard = memo(
                 )}
                 {resume && (
                   <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { hidden: true }))}>
-                    <EyeOff aria-hidden className="size-4" /> Remove from Continue watching
+                    <EyeOff aria-hidden className="size-4" /> Hide
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>

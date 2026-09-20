@@ -24,7 +24,7 @@ const SOURCES = ["remux", "bluray", "web", "hdtv", "dvd"] as const;
 const CODECS = ["x265", "x264", "av1"] as const;
 
 // One layer of a quality profile; see core/quality.ts for semantics.
-const profile = v.partial(
+export const ProfileLayer = v.partial(
   v.strictObject({
     label: doc(v.string(), "Name shown where a profile is chosen (web UI); defaults to the key."),
     base: doc(v.string(), "Profile this one starts from: uhd (default), hd, compact, or another of yours."),
@@ -128,7 +128,7 @@ export const LIBRARY_DEFAULTS = { movies: "/media/Movies", shows: "/media/Shows"
 const Raw = v.strictObject({
   library: doc(
     v.strictObject({
-      movies: doc(v.string(), "Root folder for movies; one subfolder per film."),
+      movies: doc(v.string(), "Root folder for movies; one subfolder per movie."),
       shows: doc(v.string(), "Root folder for shows; one subfolder per show, seasons below."),
     }),
     "Where the organized media lives. skoop never writes outside these two roots.",
@@ -169,16 +169,16 @@ const Raw = v.strictObject({
         profile: v.optional(
           doc(v.string(), "Default quality profile: uhd (built in, default), hd, compact, or one from [profiles]."),
         ),
-        ...profile.entries,
-        movie: v.optional(doc(profile, "Tweaks applied to movies only."), {}),
-        episode: v.optional(doc(profile, "Tweaks applied to episodes and season packs only."), {}),
+        ...ProfileLayer.entries,
+        movie: v.optional(doc(ProfileLayer, "Tweaks applied to movies only."), {}),
+        episode: v.optional(doc(ProfileLayer, "Tweaks applied to episodes and season packs only."), {}),
       }),
       "Which release to pick. Keys here tweak the chosen profile for everything.",
     ),
     {},
   ),
   profiles: doc(
-    optionalRecord(profile),
+    optionalRecord(ProfileLayer),
     "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --profile, or [titles].",
   ),
   titles: doc(
@@ -487,7 +487,7 @@ export const localUrl = (listen: string) => {
 };
 
 export type Config = v.InferOutput<typeof ConfigSchema>;
-export type ProfileLayer = v.InferOutput<typeof profile>;
+export type ProfileLayer = v.InferOutput<typeof ProfileLayer>;
 
 const xdg = (envVar: string, fallback: string) => process.env[envVar] ?? join(homedir(), fallback);
 

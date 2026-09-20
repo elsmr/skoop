@@ -4,6 +4,7 @@ import {
   Loader2,
   Maximize,
   Minimize,
+  PictureInPicture2,
   Play,
   Rewind,
   RotateCcw,
@@ -29,22 +30,14 @@ import {
 import type { MediaItem } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { gb, langCode, lastAired } from "@/model";
+import { lastAired } from "@/model";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
 import { PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
-import { clock } from "@/player/labels";
+import { clock, defaultAudio } from "@/player/labels";
 import { AudioMenu, PlayOnMenu, SubtitleMenu } from "@/player/Menus";
 import { feed, native } from "@/player/hls";
+import { Mini } from "@/player/Mini";
 import { Remote } from "@/player/Remote";
 import { useCast } from "@/player/useCast";
 import { useRemote } from "@/player/useRemote";
@@ -64,6 +57,9 @@ type Props = {
   // Subtitle and audio languages to prefer, ISO 639-1, in order of preference.
   languages: string[];
   audioLanguages: string[];
+  // Tracks the opener picked; otherwise the language preferences decide.
+  audio?: number;
+  sub?: string | null;
   // Subtitle styling is edited from the player and saved with the rest.
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
@@ -71,6 +67,15 @@ type Props = {
   // Called every few seconds of playback and on pause, so the position can outlive the page.
   onProgress?: (seconds: number) => void;
   onClose: () => void;
+  // Folded into a corner: the picture (or a remote row) and little else.
+  // `onExpand` is the way back, `onDismiss` ends it. `onPip` reports the
+  // browser's own picture-in-picture, which stands in for the corner.
+  mini?: boolean;
+  onExpand?: () => void;
+  onDismiss?: () => void;
+  onPip?: (on: boolean) => void;
+  // Whether leaving keeps playing; off, the unmount stops the TV as well.
+  keep?: boolean;
   // The episode after this one, when there is one on disk; offered in the credits.
   nextUp?: { key: string; title: string; play: () => void };
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
@@ -108,11 +113,18 @@ export const Player = ({
   links,
   languages,
   audioLanguages,
+  audio,
+  sub: initialSub,
   prefs,
   onPrefs,
   start: startAt = 0,
   onProgress,
   onClose,
+  mini = false,
+  onExpand,
+  onDismiss,
+  onPip,
+  keep = true,
   nextUp: next,
   indexing,
   onIndex,
@@ -129,17 +141,14 @@ export const Player = ({
   }, []);
   const shell = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
-  useEffect(() => page.current?.focus(), []);
+  // The full player owns the keyboard; the corner must not take focus from the page under it.
+  useEffect(() => {
+    if (!mini) page.current?.focus();
+  }, [mini]);
   const engine = useRef<ReturnType<typeof feed> | undefined>(undefined);
   const viewer = useRef(Math.random().toString(36).slice(2, 10));
-  // The best-ranked track in the viewer's languages, else the file's default.
-  const [audioIdx, setAudioIdx] = useState(
-    () =>
-      audioLanguages.map((l) => file.audio.findIndex((a) => langCode(a.lang) === l)).find((i) => i >= 0) ??
-      Math.max(
-        0,
-        file.audio.findIndex((a) => a.default),
-      ),
+  const [audioIdx, setAudioIdx] = useState(() =>
+    audio !== undefined && audio < file.audio.length ? audio : defaultAudio(file, audioLanguages),
   );
   const [source, setSource] = useState<Source>(() => {
     const p = plan(file, audioIdx);
@@ -148,7 +157,7 @@ export const Player = ({
   });
   // Direct play runs on the file's own timeline; the remux lifts it.
   const lift = source.mode === "hls" ? (file.offset ?? 0) : 0;
-  const subs = useSubtitles(el, imdbId, file, languages, lift);
+  const subs = useSubtitles(el, imdbId, file, languages, lift, initialSub);
   // Chromecast in Chrome, AirPlay in WebKit: the browser's own picker, and
   // the <video> keeps proxying play, pause and seek to the TV.
   const remote = useRemote(el, source.mode);
@@ -210,7 +219,6 @@ export const Player = ({
   const [full, setFull] = useState(false);
   const [idle, setIdle] = useState(false);
   const [flash, setFlash] = useState<Flash>();
-  const [confirmDownload, setConfirmDownload] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const resumeAt = useRef(startAt);
   const attached = useRef(false);
@@ -412,6 +420,86 @@ export const Player = ({
     document.addEventListener("fullscreenchange", onFull);
     return () => document.removeEventListener("fullscreenchange", onFull);
   }, []);
+
+  // The browser's own floating window. Entering it from the full player
+  // leaves the page, as the corner would; the window is the corner then.
+  // The overlay cannot follow, so the browser draws the track meanwhile.
+  const [pip, setPip] = useState(false);
+  const canPip = !casting && el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
+  const enterPip = () => void el?.requestPictureInPicture().catch(() => undefined);
+  useEffect(() => {
+    if (!el) return;
+    const enter = () => {
+      setPip(true);
+      onPip?.(true);
+      subs.present(true);
+      if (!mini) onClose();
+    };
+    const leave = () => {
+      setPip(false);
+      onPip?.(false);
+      subs.present(false);
+    };
+    el.addEventListener("enterpictureinpicture", enter);
+    el.addEventListener("leavepictureinpicture", leave);
+    return () => {
+      el.removeEventListener("enterpictureinpicture", enter);
+      el.removeEventListener("leavepictureinpicture", leave);
+    };
+  }, [el, mini]);
+
+  // What the OS shows for this playback (Now Playing, lock screen, the
+  // picture-in-picture window's buttons, hardware keys) and what those do.
+  // Handlers read the latest closures through a ref, so they are set once.
+  const actions = useRef({ toggle, skip, seek, next: next ? playNext : undefined, paused });
+  actions.current = { toggle, skip, seek, next: next ? playNext : undefined, paused };
+  useEffect(() => {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    ms.metadata = new MediaMetadata({
+      title,
+      artist: label ?? "",
+      artwork: item?.poster ? [{ src: item.poster }] : [],
+    });
+  }, [title, label, item?.poster]);
+  useEffect(() => {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    const a = actions;
+    const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      ["play", () => a.current.paused && a.current.toggle()],
+      ["pause", () => !a.current.paused && a.current.toggle()],
+      ["seekbackward", (d) => a.current.skip(-(d.seekOffset ?? 10))],
+      ["seekforward", (d) => a.current.skip(d.seekOffset ?? 10)],
+      ["seekto", (d) => d.seekTime !== undefined && a.current.seek(d.seekTime)],
+      ["nexttrack", next ? () => a.current.next?.() : null],
+    ];
+    // A browser that lacks an action throws on it; the rest still register.
+    for (const [action, h] of handlers)
+      try {
+        ms.setActionHandler(action, h);
+      } catch {
+        /* not supported */
+      }
+    return () => {
+      for (const [action] of handlers)
+        try {
+          ms.setActionHandler(action, null);
+        } catch {
+          /* not supported */
+        }
+    };
+  }, [next !== undefined]);
+  useEffect(() => {
+    const ms = navigator.mediaSession;
+    if (!ms?.setPositionState || !Number.isFinite(duration) || duration <= 0) return;
+    try {
+      ms.setPositionState({ duration, playbackRate: rate, position: Math.min(time, duration) });
+      ms.playbackState = paused ? "paused" : "playing";
+    } catch {
+      /* a position past the duration during a source swap */
+    }
+  }, [Math.floor(time), duration, rate, paused]);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(undefined), 700);
@@ -442,14 +530,14 @@ export const Player = ({
     else if (attached.current) report(video.current?.currentTime ?? time);
   }, [tick, paused]);
   // Closing mid-episode is the position that matters most; the last tick
-  // may be nine seconds stale. Closing the remote stops the TV, which stays
-  // connected for the next cast.
+  // may be nine seconds stale. Without the corner, closing the remote stops
+  // the TV too, which stays connected for the next cast.
   const latest = useRef({ time, casting, duration, leave: cast.leave });
   latest.current = { time, casting, duration, leave: cast.leave };
   useEffect(
     () => () => {
       const { time: t, casting: c, duration: d, leave } = latest.current;
-      leave();
+      if (!keep) leave();
       const at = c ? t : (video.current?.currentTime ?? t);
       if (at > 0)
         void api.watch.report(
@@ -471,18 +559,19 @@ export const Player = ({
     )
       return;
     const v = video.current;
+    // Volume, mute and full screen are the <video>'s; while the TV plays they have nothing to act on.
+    const local: Record<string, () => void> = casting
+      ? {}
+      : { ArrowUp: () => setVol(volume + 0.05), ArrowDown: () => setVol(volume - 0.05), m: mute, f: fullscreen };
     const handlers: Record<string, () => void> = {
-      Escape: () => (document.fullscreenElement ? void document.exitFullscreen() : onClose()),
+      ...local,
+      Escape: () => (mini ? onDismiss?.() : document.fullscreenElement ? void document.exitFullscreen() : onClose()),
       " ": toggle,
       k: toggle,
       j: () => skip(-10),
       l: () => skip(10),
       ArrowLeft: () => skip(-5),
       ArrowRight: () => skip(5),
-      ArrowUp: () => setVol(volume + 0.05),
-      ArrowDown: () => setVol(volume - 0.05),
-      m: mute,
-      f: fullscreen,
       c: subs.cycle,
       s: () => intro?.end !== undefined && seek(intro.end),
       n: () => offer && playNext(),
@@ -533,12 +622,19 @@ export const Player = ({
       aria-label={`${title}${label ? ` ${label}` : ""}`}
       tabIndex={-1}
       ref={page}
-      className="fixed inset-0 z-50 h-dvh w-screen bg-black text-white outline-none [--ring:oklch(1_0_0/60%)]"
+      className={cn(
+        "bg-black text-white outline-none [--ring:oklch(1_0_0/60%)]",
+        mini ? "relative w-full" : "absolute inset-0",
+      )}
       onKeyDown={onKey}
     >
       <div
         ref={shell}
-        className={cn("relative h-full w-full bg-black", idle && !paused && !casting && "cursor-none")}
+        className={cn(
+          "relative w-full bg-black",
+          mini && !casting ? "aspect-video" : "h-full",
+          idle && !paused && !casting && !mini && "cursor-none",
+        )}
         onMouseMove={wake}
         onTouchStart={wake}
       >
@@ -630,7 +726,27 @@ export const Player = ({
           />
         )}
 
-        {casting && !unplayable && !preparing && (
+        {mini && (
+          <Mini
+            imdbId={imdbId}
+            title={title}
+            label={label}
+            poster={item?.poster}
+            tv={casting ? ((cast.device ?? cast.starting)?.name ?? "TV") : undefined}
+            paused={paused}
+            waiting={waiting}
+            time={time}
+            duration={duration}
+            pip={canPip && !pip}
+            onToggle={toggle}
+            onStop={cast.stop}
+            onPip={enterPip}
+            onExpand={() => onExpand?.()}
+            onDismiss={() => onDismiss?.()}
+          />
+        )}
+
+        {!mini && casting && !unplayable && !preparing && (
           <Remote
             imdbId={imdbId}
             file={file}
@@ -654,7 +770,7 @@ export const Player = ({
           />
         )}
 
-        {(blocked || (paused && !waiting && !unplayable && !preparing)) && !casting && (
+        {!mini && (blocked || (paused && !waiting && !unplayable && !preparing)) && !casting && (
           <Button
             variant="glass"
             onClick={toggle}
@@ -666,7 +782,7 @@ export const Player = ({
         )}
 
         <AnimatePresence>
-          {flash && !casting && (
+          {flash && !casting && !mini && (
             <m.div
               key={flash.key}
               initial={skipping ? { opacity: 0 } : { opacity: 0.9, scale: 0.8 }}
@@ -696,7 +812,7 @@ export const Player = ({
           )}
         </AnimatePresence>
 
-        {!unplayable && !preparing && (
+        {!unplayable && !preparing && !mini && (
           <canvas
             ref={subs.canvas}
             aria-hidden
@@ -704,7 +820,7 @@ export const Player = ({
             className={cn("subtitles pointer-events-none absolute inset-0 h-full w-full", onTv && "hidden")}
           />
         )}
-        {!unplayable && !preparing && (
+        {!unplayable && !preparing && !mini && (
           <div
             ref={subs.overlay}
             aria-live="off"
@@ -718,36 +834,38 @@ export const Player = ({
           />
         )}
 
-        {!casting && remote.state !== "none" && remote.state !== "available" && (
+        {!mini && !casting && remote.state !== "none" && remote.state !== "available" && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
             <Tv className="size-10" />
             <p>{remote.state === "connected" ? "Playing on TV" : "Connecting…"}</p>
           </div>
         )}
 
-        {waiting && !casting && !unplayable && !preparing && !flash && !blocked && (
+        {!mini && waiting && !casting && !unplayable && !preparing && !flash && !blocked && (
           <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />
         )}
 
-        <div
-          className={cn(
-            "absolute inset-x-0 top-0 flex items-start gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12 transition-[opacity,translate] duration-300 ease-out",
-            idle && !paused && "-translate-y-2 opacity-0",
-          )}
-        >
-          {casting ? (
-            <div className="flex-1" />
-          ) : (
-            <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
-          )}
-          <Tip label="Close" keys={["Esc"]} side="bottom">
-            <Button size="icon-sm" variant="ghost" className={controls} onClick={onClose} aria-label="Close player">
-              <X className="size-5" />
-            </Button>
-          </Tip>
-        </div>
+        {!mini && (
+          <div
+            className={cn(
+              "absolute inset-x-0 top-0 flex items-start gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12 transition-[opacity,translate] duration-300 ease-out",
+              idle && !paused && "-translate-y-2 opacity-0",
+            )}
+          >
+            {casting ? (
+              <div className="flex-1" />
+            ) : (
+              <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
+            )}
+            <Tip label={keep ? "Close, keep playing" : "Close"} keys={["Esc"]} side="bottom">
+              <Button size="icon-sm" variant="ghost" className={controls} onClick={onClose} aria-label="Close player">
+                <X className="size-5" />
+              </Button>
+            </Tip>
+          </div>
+        )}
 
-        {!unplayable && !preparing && !casting && (
+        {!mini && !unplayable && !preparing && !casting && (
           <div
             className={cn(
               "absolute inset-x-0 bottom-0 space-y-1 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3 transition-[opacity,translate] duration-300 ease-out",
@@ -801,37 +919,19 @@ export const Player = ({
                 {(cast.devices.length > 0 || remote.state !== "none") && (
                   <PlayOnMenu cast={cast} remote={remote} className={controls} />
                 )}
-                <Tip label="Download file">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className={controls}
-                    onClick={() => setConfirmDownload(true)}
-                    aria-label="Download file"
-                  >
-                    <Download className="size-5" />
-                  </Button>
-                </Tip>
-                <Dialog open={confirmDownload} onOpenChange={setConfirmDownload}>
-                  <DialogContent className="dark text-foreground">
-                    <DialogHeader>
-                      <DialogTitle>Download this file?</DialogTitle>
-                      <DialogDescription className="break-all">
-                        {file.name} · {gb(file.size)}
-                      </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                      <DialogClose asChild>
-                        <Button variant="outline">Cancel</Button>
-                      </DialogClose>
-                      <Button asChild>
-                        <a href={mediaUrl.file(imdbId, file.key, true)} onClick={() => setConfirmDownload(false)}>
-                          <Download /> Download {gb(file.size)}
-                        </a>
-                      </Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
+                {canPip && (
+                  <Tip label="Picture in picture">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className={controls}
+                      onClick={enterPip}
+                      aria-label="Picture in picture"
+                    >
+                      <PictureInPicture2 className="size-5" />
+                    </Button>
+                  </Tip>
+                )}
                 <Tip label={full ? "Exit full screen" : "Full screen"} keys={["f"]}>
                   <Button
                     size="icon-sm"
@@ -849,7 +949,7 @@ export const Player = ({
         )}
 
         {/* After the controls, so it sits above their gradient, not under it. */}
-        {(intro || offer) && !unplayable && !preparing && (
+        {!mini && (intro || offer) && !unplayable && !preparing && (
           <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
             {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
             {offer && next && (
@@ -891,13 +991,20 @@ const isFile = (s: unknown, key: string): s is MediaFile => {
 export const PlayerPage = ({
   imdbId,
   fileKey,
+  hint,
   languages,
   audioLanguages,
+  audio,
+  sub,
   prefs,
   onPrefs,
   start,
   onProgress,
   onClose,
+  mini,
+  onExpand,
+  onDismiss,
+  onPip,
   onPlay,
   indexing,
   cast,
@@ -906,10 +1013,20 @@ export const PlayerPage = ({
 }: {
   imdbId: string;
   fileKey: string;
+  // The file already in hand, when the opener could not put it in history.state.
+  hint?: MediaFile;
+  // See Player: the corner, and the way in and out of it.
+  mini?: boolean;
+  onExpand?: () => void;
+  onDismiss?: () => void;
+  onPip?: (on: boolean) => void;
   // Another file of the same title, from the credits of this one.
   onPlay: (file: MediaFile) => void;
   languages: string[];
   audioLanguages: string[];
+  // From ?a= and ?s=, when the title page picked tracks.
+  audio?: number;
+  sub?: string | null;
   prefs: Prefs;
   onPrefs: (patch: Partial<Prefs>) => void;
   // From ?t=; without it the daemon's saved position, once `watch` has loaded.
@@ -924,7 +1041,7 @@ export const PlayerPage = ({
 }) => {
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
   const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
-    const hinted: unknown = window.history.state;
+    const hinted: unknown = hint ?? window.history.state;
     return isFile(hinted, fileKey) ? [hinted] : undefined;
   });
   const [links, setLinks] = useState<PlayLink[] | undefined>(undefined);
@@ -958,10 +1075,11 @@ export const PlayerPage = ({
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
   if (files && !file)
     return (
-      <main className="fixed inset-0 z-50 grid place-items-center bg-black p-8 text-center text-white">
+      <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
         <div className="space-y-4">
           <p className="text-white/80">
-            Nothing to play for {fileKey} of {detail?.item.title ?? imdbId}.
+            Nothing to play for {fileKey}
+            {detail ? ` of ${detail.item.title}` : ""}.
           </p>
           <Button variant="secondary" size="sm" onClick={onClose}>
             Back to the title
@@ -970,7 +1088,7 @@ export const PlayerPage = ({
       </main>
     );
   if (!file || (start === undefined && watch === undefined))
-    return <main className="fixed inset-0 z-50 bg-black" aria-busy />;
+    return <main className="absolute inset-0 bg-black" aria-busy />;
   const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
   // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
   const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
@@ -984,7 +1102,7 @@ export const PlayerPage = ({
     <Player
       key={String(file.indexed)}
       imdbId={imdbId}
-      title={detail?.item.title ?? imdbId}
+      title={detail?.item.title ?? ""}
       label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
       item={detail?.item}
       lastAired={lastAired(detail)}
@@ -992,11 +1110,18 @@ export const PlayerPage = ({
       links={links}
       languages={languages}
       audioLanguages={audioLanguages}
+      audio={audio}
+      sub={sub}
       prefs={prefs}
       onPrefs={onPrefs}
       start={start ?? saved}
       onProgress={onProgress}
       onClose={onClose}
+      mini={mini}
+      onExpand={onExpand}
+      onDismiss={onDismiss}
+      onPip={onPip}
+      keep={prefs.miniPlayer ?? true}
       nextUp={next}
       indexing={indexing.find((x) => x.imdbId === imdbId && x.name === file.name)}
       onIndex={onIndex}

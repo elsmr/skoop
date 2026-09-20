@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
+import { ProfileLayer } from "../config";
 import { attempt, type R } from "../result";
 import type { Db } from "./index";
 import { type IndexerRow, type IndexerSpec, indexers, settings } from "./schema";
@@ -78,3 +79,14 @@ export const DownloadsOverlay = v.object({
 });
 export type DownloadsOverlay = v.InferOutput<typeof DownloadsOverlay>;
 export const DOWNLOADS_KEY = "downloads";
+
+// Quality profiles and the default set from the web app; same shapes as
+// [profiles.*] and quality.profile. Ids are file-name safe so a profile can
+// be typed on the CLI (`get --profile <id>`) as well.
+export const PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const QualityOverlay = v.object({
+  profile: v.optional(v.string()),
+  profiles: v.record(v.pipe(v.string(), v.regex(PROFILE_ID, "profile id")), ProfileLayer),
+});
+export type QualityOverlay = v.InferOutput<typeof QualityOverlay>;
+export const QUALITY_KEY = "quality";

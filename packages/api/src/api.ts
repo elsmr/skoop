@@ -45,6 +45,11 @@ import {
   Trackers,
   LIBRARY_KEY,
   LibraryOverlay,
+  QUALITY_KEY,
+  QualityOverlay,
+  qualityView,
+  namedProfile,
+  BUILTIN,
   updateUser,
   USER_NAME,
   USER_NAME_MAX,
@@ -377,6 +382,7 @@ const IndexerBody = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.
 const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
 const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
 const TrackersBody = v.object({ trackers: Trackers });
+const QualityBody = QualityOverlay;
 const DownloadsBody = v.object({ ...DownloadsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
 const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
 const LibraryBody = v.partial(
@@ -676,6 +682,23 @@ export const api = ({
     }));
 
   const libraryView_ = (): RA<T.LibraryView> => lift(libraryView(config, db));
+
+  const qualityView_ = (): RA<T.QualityView> => lift(qualityView(config, db));
+  // The whole web overlay at once. Ids taken by a builtin or config.toml are
+  // refused rather than silently hidden; the default has to resolve against
+  // what will be in force, so a `base` loop or a deleted default fails here.
+  const saveQuality = (p: v.InferOutput<typeof QualityBody>): RA<T.QualityView> => {
+    if (p.profile !== undefined && config.quality.profile !== undefined)
+      return errAsync(bad("the default profile comes from config.toml; edit it there"));
+    const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.profiles);
+    if (taken) return errAsync(bad(`'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`));
+    const all = { ...p.profiles, ...config.profiles };
+    const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
+      (id) => !namedProfile(id, all),
+    );
+    if (unresolved) return errAsync(bad(`'${unresolved}' does not resolve: unknown name or a base loop`));
+    return lift(putSetting(db, QUALITY_KEY, p)).andThen(qualityView_);
+  };
 
   const downloadsView_ = (): RA<T.DownloadsView> => lift(downloadsView(config, db));
   const lockedDownloads = () =>
@@ -1444,6 +1467,10 @@ export const api = ({
             .andThen(downloadsView_),
         ),
       ),
+    },
+    "/api/settings/quality": {
+      GET: auth_.guard("settings:read", () => respond(qualityView_())),
+      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, QualityBody).andThen(saveQuality))),
     },
     "/api/settings/library": {
       GET: auth_.guard("settings:read", () => respond(libraryView_())),

@@ -464,6 +464,19 @@ export const GeneralTab = ({ prefs, onChange, players, me, onMe }: Props & Omit<
           </div>
         )}
       </div>
+      {(prefs.player ?? "builtin") === "builtin" && (
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm">{msg.mini_player_title()}</div>
+            <p className="text-xs text-muted-foreground">{msg.mini_player_hint()}</p>
+          </div>
+          <Switch
+            label={msg.mini_player_title()}
+            checked={prefs.miniPlayer ?? true}
+            onChange={(v) => onChange({ miniPlayer: v })}
+          />
+        </div>
+      )}
     </Tier>
     <Tier label={msg.your_account()}>
       <LanguageTags

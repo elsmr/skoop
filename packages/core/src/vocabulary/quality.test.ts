@@ -81,6 +81,7 @@ test("layers: named profile ← [quality] keys ← per-kind; bitrate merges per 
   expect(namedProfile("small", user)?.bitrate["1080p"]).toEqual({ min: 2, max: 10 });
   expect(namedProfile("small", user)?.bitrate["720p"]).toEqual(hd.bitrate["720p"]);
   expect(namedProfile("nope", user)).toBeUndefined();
+  expect(namedProfile("a", { a: { base: "b" }, b: { base: "a" } })).toBeUndefined();
 
   const picked = resolveProfile({ profile: "hd", min_seeders: 20, episode: { min_seeders: 1 } }, user, "episode");
   expect(picked.name).toBe("hd");

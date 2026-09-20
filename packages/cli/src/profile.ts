@@ -1,6 +1,7 @@
 import {
   attemptAsync,
   BUILTIN,
+  effectiveQuality,
   errAsync,
   isImdbId,
   type MediaItem,
@@ -29,9 +30,14 @@ const describe = (p: Profile) =>
     `reject       ${p.reject.join(" ")}`,
   ].join("\n");
 
+// Web-saved profiles count as much as [profiles] in config.toml.
+const quality = (ctx: Ctx) =>
+  effectiveQuality(ctx.config, ctx.db).unwrapOr({ quality: ctx.config.quality, profiles: ctx.config.profiles });
+
 const listProfiles = (ctx: Ctx): number => {
-  const names = [...Object.keys(BUILTIN), ...Object.keys(ctx.config.profiles)];
-  const active = ctx.config.quality.profile ?? "uhd";
+  const { quality: q, profiles } = quality(ctx);
+  const names = [...Object.keys(BUILTIN), ...Object.keys(profiles)];
+  const active = q.profile ?? "uhd";
   print(ctx.json, { active, profiles: names, titles: ctx.config.titles }, () =>
     [
       ...names.map((n) => `${n === active ? c.green("●") : c.dim("○")} ${n}${BUILTIN[n] ? c.dim("  builtin") : ""}`),
@@ -44,7 +50,7 @@ const listProfiles = (ctx: Ctx): number => {
 };
 
 const showProfile = (ctx: Ctx, name: string): number => {
-  const p = namedProfile(name, ctx.config.profiles);
+  const p = namedProfile(name, quality(ctx).profiles);
   if (!p) {
     console.error(`unknown profile '${name}'`);
     return EXIT.failure;
@@ -65,7 +71,7 @@ const setTitle = (toml: string, imdbId: string, profile: string | undefined): st
 };
 
 const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number> => {
-  if (profile && !namedProfile(profile, ctx.config.profiles))
+  if (profile && !namedProfile(profile, quality(ctx).profiles))
     return errAsync(usage(`unknown profile '${profile}' (builtin: ${Object.keys(BUILTIN).join(", ")})`));
   return attemptAsync("profile", Bun.file(paths.configFile).text())
     .andThen((toml) => attemptAsync("profile", Bun.write(paths.configFile, setTitle(toml, item.imdbId, profile))))
@@ -105,7 +111,7 @@ export const profile: Command = {
     }
     const [first, ...rest] = args;
     if (first === undefined) return okAsync(listProfiles(ctx));
-    if (rest.length === 0 && namedProfile(first, ctx.config.profiles)) return okAsync(showProfile(ctx, first));
+    if (rest.length === 0 && namedProfile(first, quality(ctx).profiles)) return okAsync(showProfile(ctx, first));
     const name = rest.at(-1);
     if (name === undefined)
       return errAsync(usage(`unknown profile '${first}'; to pin a title: skoop profile <title> <profile>`));

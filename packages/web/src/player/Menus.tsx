@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { percent } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
-import { trackLabel } from "@/player/subtitles";
+import { preferred, trackLabel } from "@/player/subtitles";
 import type { Cast } from "@/player/useCast";
 import type { Remote } from "@/player/useRemote";
 import type { useSubtitles } from "@/player/useSubtitles";
@@ -113,26 +113,34 @@ const Back = ({ label, onSelect }: { label: string; onSelect: () => void }) => (
   </DropdownMenuItem>
 );
 
+// `trigger` replaces the player's icon button, for a page that shows the
+// chosen track as text.
 export const AudioMenu = ({
   file,
   audioIdx,
   onPick,
   className,
+  trigger,
 }: {
   file: MediaFile;
   audioIdx: number;
   onPick: (i: number) => void;
   className?: string;
+  trigger?: React.ReactNode;
 }) => (
   <DropdownMenu>
-    <Tip label={msg.audio_track()}>
-      <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.audio_track()}>
-          <AudioLines className="size-5" />
-        </Button>
-      </DropdownMenuTrigger>
-    </Tip>
-    <DropdownMenuContent align="end">
+    {trigger ? (
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+    ) : (
+      <Tip label={msg.audio_track()}>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.audio_track()}>
+            <AudioLines className="size-5" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tip>
+    )}
+    <DropdownMenuContent align={trigger ? "start" : "end"}>
       <DropdownMenuLabel>{msg.audio()}</DropdownMenuLabel>
       {file.audio.map((a, i) => (
         <Choice key={a.index} label={audioLabel(a)} on={i === audioIdx} onSelect={() => onPick(i)} />
@@ -143,19 +151,34 @@ export const AudioMenu = ({
 
 // Where playback goes, the way a music app lists its speakers: this browser,
 // each Cast device the daemon sees, and Safari's own AirPlay picker.
-export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Remote; className?: string }) => {
+// `trigger` replaces the icon button: the remote opens it from its status line.
+export const PlayOnMenu = ({
+  cast,
+  remote,
+  className,
+  trigger,
+}: {
+  cast: Cast;
+  remote: Remote;
+  className?: string;
+  trigger?: React.ReactNode;
+}) => {
   const tv = cast.device ?? cast.starting;
   const onTv = tv !== undefined || remote.state === "connected";
   return (
     <DropdownMenu>
-      <Tip label={tv ? msg.playing_on({ name: tv.name }) : msg.play_on_menu()}>
-        <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.play_on_menu()}>
-            <TvMinimal className="size-5" />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tip>
-      <DropdownMenuContent align="end" className="min-w-56">
+      {trigger ? (
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      ) : (
+        <Tip label={msg.play_on_menu()}>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.play_on_menu()}>
+              <TvMinimal className="size-5" />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tip>
+      )}
+      <DropdownMenuContent align={trigger ? "center" : "end"} className="min-w-56">
         <DropdownMenuLabel>{msg.play_on_menu()}</DropdownMenuLabel>
         <Choice
           label={{ name: msg.this_computer() }}
@@ -183,6 +206,69 @@ export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Re
             />
           </>
         )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+// Off, the offered tracks, and the way to the rest.
+const SubtitleTracks = ({
+  file,
+  sub,
+  offered,
+  all,
+  onPick,
+  onShowAll,
+}: {
+  file: MediaFile;
+  sub: string | undefined;
+  offered: MediaFile["subtitles"];
+  all: boolean;
+  onPick: (id: string | undefined) => void;
+  onShowAll: () => void;
+}) => (
+  <>
+    <DropdownMenuLabel>{msg.subtitles()}</DropdownMenuLabel>
+    <Choice label={{ name: msg.off() }} on={sub === undefined} onSelect={() => onPick(undefined)} />
+    {offered.map((s) => (
+      <Choice key={s.id} label={trackLabel(s, offered)} on={sub === s.id} onSelect={() => onPick(s.id)} />
+    ))}
+    {!all && offered.length < file.subtitles.length && (
+      <DropdownMenuItem onSelect={(e) => (e.preventDefault(), onShowAll())}>
+        {msg.all_languages({ count: file.subtitles.length })}
+      </DropdownMenuItem>
+    )}
+  </>
+);
+
+// The track list alone, for picking before playback starts.
+export const SubtitleTrackMenu = ({
+  file,
+  languages,
+  sub,
+  onPick,
+  trigger,
+}: {
+  file: MediaFile;
+  languages: string[];
+  sub: string | undefined;
+  onPick: (id: string | undefined) => void;
+  trigger: React.ReactNode;
+}) => {
+  const wanted = preferred(file, languages);
+  const [all, setAll] = useState(wanted.length === 0);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+        <SubtitleTracks
+          file={file}
+          sub={sub}
+          offered={all ? file.subtitles : wanted}
+          all={all}
+          onPick={onPick}
+          onShowAll={() => setAll(true)}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -311,21 +397,14 @@ export const SubtitleMenu = ({
         >
           {page === "tracks" && (
             <>
-              <DropdownMenuLabel>{msg.subtitles()}</DropdownMenuLabel>
-              <Choice label={{ name: msg.off() }} on={subs.sub === undefined} onSelect={() => subs.setSub(undefined)} />
-              {subs.offered.map((s) => (
-                <Choice
-                  key={s.id}
-                  label={trackLabel(s, subs.offered)}
-                  on={subs.sub === s.id}
-                  onSelect={() => subs.setSub(s.id)}
-                />
-              ))}
-              {!subs.all && subs.offered.length < file.subtitles.length && (
-                <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.showAll())}>
-                  {msg.all_languages({ count: file.subtitles.length })}
-                </DropdownMenuItem>
-              )}
+              <SubtitleTracks
+                file={file}
+                sub={subs.sub}
+                offered={subs.offered}
+                all={subs.all}
+                onPick={subs.setSub}
+                onShowAll={subs.showAll}
+              />
               <DropdownMenuSeparator />
               <Row label={msg.style()} value={presetName} onSelect={() => go("style")} />
               {subs.sub !== undefined && (

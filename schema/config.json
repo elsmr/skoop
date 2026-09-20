@@ -9,7 +9,7 @@
       "properties": {
         "movies": {
           "type": "string",
-          "description": "Root folder for movies; one subfolder per film."
+          "description": "Root folder for movies; one subfolder per movie."
         },
         "shows": {
           "type": "string",

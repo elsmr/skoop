@@ -368,6 +368,84 @@ export const until = async <T>(fn: () => Promise<T | undefined>, ms = 30_000, ev
 };
 
 // `bin`: what runs the daemon when not the binary under test (dev mode).
+// A TV app on /ws/player, as the Android one behaves: says hello, takes the
+// media channel's commands and answers each with a MEDIA_STATUS, and moves
+// the clock while it plays. Nothing is fetched; the remote is what it is for.
+// The daemon under `bun --watch` restarts on edits, so it comes back on its own.
+export const tv = (d: { url: string; bearer: () => string }, name = "Living room") => {
+  type Status = { mediaSessionId: number; playerState: string; currentTime: number; contentId?: string };
+  const state: { s?: Status; since: number; ws?: WebSocket; closed: boolean } = { since: Date.now(), closed: false };
+  const now = (): Status | undefined =>
+    state.s && state.s.playerState === "PLAYING"
+      ? { ...state.s, currentTime: state.s.currentTime + (Date.now() - state.since) / 1000 }
+      : state.s;
+  const set = (s: Status | undefined) => {
+    state.s = s;
+    state.since = Date.now();
+  };
+  const report = (requestId: unknown, s: Status | undefined, idleReason?: string) =>
+    state.ws?.send(
+      JSON.stringify({
+        type: "MEDIA_STATUS",
+        requestId,
+        status: s
+          ? [{ ...s, media: s.contentId ? { contentId: s.contentId, duration: 7200 } : undefined, idleReason }]
+          : [],
+      }),
+    );
+  const receive = (m: Record<string, unknown>) => {
+    const s = now();
+    const id = (s?.mediaSessionId ?? 0) + 1;
+    if (m.type === "LOAD") {
+      const media = typeof m.media === "object" && m.media !== null ? { ...m.media } : {};
+      const contentId = typeof media.contentId === "string" ? media.contentId : "";
+      set({ mediaSessionId: id, playerState: "BUFFERING", currentTime: Number(m.currentTime ?? 0), contentId });
+      report(m.requestId, state.s);
+      setTimeout(() => {
+        if (state.s?.mediaSessionId !== id) return;
+        set({ ...state.s, playerState: "PLAYING" });
+        report(undefined, state.s);
+      }, 1_500);
+    } else if (m.type === "PLAY" || m.type === "PAUSE") {
+      if (s) set({ ...s, playerState: m.type === "PLAY" ? "PLAYING" : "PAUSED" });
+      report(m.requestId, state.s);
+    } else if (m.type === "SEEK") {
+      if (s) set({ ...s, currentTime: Number(m.currentTime ?? 0) });
+      report(m.requestId, state.s);
+    } else if (m.type === "STOP") {
+      report(m.requestId, s && { ...s, playerState: "IDLE", currentTime: 0, contentId: undefined }, "CANCELLED");
+      set(undefined);
+    } else if (m.type === "GET_STATUS") report(m.requestId, s);
+  };
+  const connect = () => {
+    if (state.closed) return;
+    const ws = new WebSocket(`${d.url.replace(/^http/, "ws")}/ws/player`, {
+      // @ts-expect-error Bun's WebSocket takes headers; the DOM lib's signature is the one tsc sees.
+      headers: { authorization: `Bearer ${d.bearer()}` },
+    });
+    state.ws = ws;
+    // The daemon drops a socket silent for a minute; the real app's status reports keep it talking.
+    const heartbeat = setInterval(() => report(undefined, now()), 20_000);
+    ws.addEventListener("open", () =>
+      ws.send(JSON.stringify({ type: "hello", name, model: "Fake TV", caps: { codecs: ["h264", "aac"], hdr: false } })),
+    );
+    ws.addEventListener("message", (e) => receive(JSON.parse(String(e.data))));
+    ws.addEventListener("close", (e) => {
+      clearInterval(heartbeat);
+      if (state.closed) return;
+      console.log(`tv: ${name} disconnected (${e.code}${e.reason ? ` ${e.reason}` : ""}), reconnecting`);
+      setTimeout(connect, 2_000);
+    });
+  };
+  connect();
+  return {
+    close: () => {
+      state.closed = true;
+      state.ws?.close();
+    },
+  };
+};
+
 export const daemon = async (h: Home, bin = BIN) => {
   const p = Bun.spawn([...bin, "daemon"], {
     env: { ...inherited, ...h.env },
@@ -415,6 +493,7 @@ export const daemon = async (h: Home, bin = BIN) => {
     url,
     up,
     setupCode,
+    bearer: () => auth.bearer,
     api: <T>(path: string, init: RequestInit = {}): Promise<T> =>
       fetch(url + path, { ...init, headers: { authorization: `Bearer ${auth.bearer}`, ...init.headers } }).then((r) =>
         r.json(),

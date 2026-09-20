@@ -1,6 +1,7 @@
 import {
   BUILTIN,
   confident,
+  effectiveQuality,
   emit,
   type Episode,
   err,
@@ -177,9 +178,10 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
     return errAsync(
       fail("get", `${summary} (--follow to wait for one, --explain to see why, --profile hd or --pick to relax)`),
     );
-  const profiles = [...Object.keys(BUILTIN), ...Object.keys(ctx.config.profiles)].filter(
-    (p) => p !== flag(ctx, "profile"),
-  );
+  const profiles = [
+    ...Object.keys(BUILTIN),
+    ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr(ctx.config).profiles),
+  ].filter((p) => p !== flag(ctx, "profile"));
   return pick<"wait" | "profile" | "pick" | "quit">(`${summary}. What now?`, [
     { value: "wait", label: "Wait for one", hint: "follow it; the daemon grabs the first acceptable release" },
     { value: "profile", label: "Try another quality profile" },

@@ -1,6 +1,7 @@
 import { Volume1, Volume2, VolumeX } from "lucide-react";
 import * as m from "motion/react-m";
 import { HoverCard } from "radix-ui";
+import { m as msg } from "@/paraglide/messages";
 import { useState } from "react";
 import type { MediaFile } from "@/api";
 import type { MediaItem } from "@skoop/api";
@@ -107,7 +108,7 @@ export const TitleInfo = ({
   const meta =
     item &&
     [
-      item.kind === "show" ? "Series" : "Film",
+      item.kind === "show" ? msg.show() : msg.movie(),
       years(item, lastAired),
       runtime(item.runtimeMin),
       language(item.language),

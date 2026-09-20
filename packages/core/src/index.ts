@@ -34,6 +34,7 @@ export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
 export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
 export { activeDownloaders, downloadsView, type DownloadsView } from "./flow/downloads";
 export { effectiveLibrary, libraryView, type LibrarySource, type LibraryView } from "./flow/library";
+export { effectiveQuality, qualityView, type QualitySource, type QualityView } from "./flow/quality";
 export { indexerFrom } from "./adapters";
 export {
   deleteFollow,

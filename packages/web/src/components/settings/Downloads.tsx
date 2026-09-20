@@ -6,6 +6,7 @@ import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PathInput } from "./PathInput";
+import { QualitySection } from "./Quality";
 import { Field, selectClass } from "./Settings";
 
 type External = NonNullable<DownloadsView["external"]>;
@@ -133,6 +134,8 @@ export const DownloadsTab = () => {
           </Button>
         </div>
       )}
+      <h3 className="border-t pt-6 text-base font-medium">Quality</h3>
+      <QualitySection />
     </div>
   );
 };

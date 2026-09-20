@@ -237,7 +237,7 @@ One screen: your library as a poster wall with year, runtime and IMDb/Rotten Tom
 Downloads in flight sit in it as dimmed cards with a progress ring and become the real card
 when they import. Click a title: *Play* opens it in your Jellyfin/Plex, *Download* picks the
 release under a quality profile you can switch right there, *Auto-download* covers new
-episodes (or a season, or a film once a good release exists), episodes show as on disk /
+episodes (or a season, or a movie once a good release exists), episodes show as on disk /
 downloading / missing / not aired, and the title's downloads are listed with why anything
 failed. The Downloads panel (top right) is `status` for the web. ⌘K searches your library and
 the metadata providers in one box; `?` lists every shortcut.

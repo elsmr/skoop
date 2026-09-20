@@ -19,6 +19,10 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
   // Seconds added to a track's cue times; cues already on the track are
   // shifted in place, later windows arrive shifted.
   const offsets = new Map<string, number>();
+  // While the browser shows the picture somewhere the overlay is not (its
+  // own picture-in-picture window), it draws the on track itself.
+  const shown: { id: string | undefined; native: boolean } = { id: undefined, native: false };
+  const on = () => (shown.native ? "showing" : "hidden");
   const add = (trackId: string, track: TextTrack, list: (Cue | BitmapCue)[]) => {
     const shift = offsets.get(trackId) ?? 0;
     for (const c of list) {
@@ -62,13 +66,20 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
         c.endTime = Math.max(0, c.endTime + delta);
       }
     },
+    present: (native: boolean) => {
+      shown.native = native;
+      const t = shown.id === undefined ? undefined : tracks.get(shown.id);
+      if (t) t.mode = on();
+      if (native) onActive([]);
+    },
     show: (id: string | undefined) => {
-      for (const [k, t] of tracks) t.mode = k === id ? "hidden" : "disabled";
+      shown.id = id;
+      for (const [k, t] of tracks) t.mode = k === id ? on() : "disabled";
       if (id === undefined) return onActive([]);
       const meta = file.subtitles.find((s) => s.id === id);
       if (!tracks.has(id)) {
         const t = v.addTextTrack("subtitles", asText(trackLabel(meta)), meta?.lang);
-        t.mode = "hidden";
+        t.mode = on();
         t.addEventListener("cuechange", () => {
           if (t.mode === "hidden")
             onActive(
@@ -131,4 +142,5 @@ export const preferred = (file: MediaFile, languages: string[]) =>
     .map((x) => x.s);
 // The track that is on when nothing was picked: the first non-forced one in
 // the viewer's languages.
-export const defaultSub = (file: MediaFile, languages: string[]) => preferred(file, languages).find((s) => !s.forced)?.id;
+export const defaultSub = (file: MediaFile, languages: string[]) =>
+  preferred(file, languages).find((s) => !s.forced)?.id;

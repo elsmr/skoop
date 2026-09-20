@@ -13,6 +13,7 @@ import type {
   FollowRequest,
   Deleted,
   DownloadsView,
+  QualityView,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -44,6 +45,10 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
 
+// The web's part of QualityView, sent back whole.
+export type ProfileLayer = NonNullable<QualityView["profiles"][number]["layer"]>;
+export type QualityOverlay = { profile?: string; profiles: Record<string, ProfileLayer> };
+
 export type {
   AddRequest,
   AddResult,
@@ -55,6 +60,7 @@ export type {
   Check,
   Deleted,
   DownloadsView,
+  QualityView,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -166,6 +172,10 @@ export const api = {
     set: (external: NonNullable<DownloadsView["external"]>) =>
       call<DownloadsView>("/api/settings/downloads", json(external, "PUT")),
     clear: () => call<DownloadsView>("/api/settings/downloads", { method: "DELETE" }),
+  },
+  quality: {
+    get: () => call<QualityView>("/api/settings/quality"),
+    set: (overlay: QualityOverlay) => call<QualityView>("/api/settings/quality", json(overlay, "PUT")),
   },
   roots: {
     get: () => call<LibraryView>("/api/settings/library"),

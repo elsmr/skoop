@@ -120,6 +120,7 @@ export const useSubtitles = (
     showAll: () => setAll(true),
     cycle,
     tick,
+    present: (native: boolean) => engine.current?.present(native),
     overlay,
     canvas,
     hdr,

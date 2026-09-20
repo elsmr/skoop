@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 const MAIN = resolve(import.meta.dir, "../packages/cli/src/main.ts");
 // The harness reads SKOOP_BIN at import time, hence the dynamic import.
 process.env.SKOOP_BIN ??= `bun ${MAIN}`;
-const { daemon, EXTRAS, fakes, home, MOVIE, ROOT, seeder, SHOW, skoop } = await import("./harness");
+const { daemon, EXTRAS, fakes, home, MOVIE, ROOT, seeder, SHOW, skoop, tv } = await import("./harness");
 
 export const USER = { name: "dev", password: "dev-password" };
 const WEB_PORT = Number(process.env.PORT ?? 5173);
@@ -26,6 +26,9 @@ if (!d.up) {
   process.exit(1);
 }
 await d.claim(USER.name, USER.password);
+// A TV to cast to: the remote view and the cast paths have somewhere to go.
+await d.asUser(USER.name, USER.password);
+const livingRoom = tv(d);
 
 // Left out of the library so Add has something to find. (The apostrophe
 // title would not match its release anyway: vocabulary/match.ts norm() keeps
@@ -70,6 +73,7 @@ console.log(`
 
 const stop = async () => {
   hmr.kill();
+  livingRoom.close();
   await d.stop();
   await seed.stop();
   fake.stop();

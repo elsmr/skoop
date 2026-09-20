@@ -424,6 +424,28 @@ test("trackers: with none in config the web list is in force; an empty PUT clear
   expect(reset.trackers).toEqual([]);
 });
 
+test("quality: web profiles join the builtins; taken ids, base loops and a vanished default are refused", async () => {
+  type View = { default: { name: string; source: string }; profiles: { id: string; source: string }[] };
+  const initial: View = await (await fetch(url("/api/settings/quality"))).json();
+  expect(initial.default).toEqual({ name: "uhd", source: "default" });
+  expect(initial.profiles.map((p) => p.id)).toEqual(["uhd", "hd", "compact"]);
+  const put = (body: unknown) => fetch(url("/api/settings/quality"), json("PUT", body));
+  expect((await put({ profiles: { hd: {} } })).status).toBe(400);
+  expect((await put({ profiles: { "Bad Id": {} } })).status).toBe(400);
+  expect((await put({ profiles: { a: { base: "b" }, b: { base: "a" } } })).status).toBe(400);
+  expect((await put({ profile: "nope", profiles: {} })).status).toBe(400);
+  const saved: View = await (await put({ profile: "tv", profiles: { tv: { base: "hd", codecs: ["x265"] } } })).json();
+  expect(saved.default).toEqual({ name: "tv", source: "web" });
+  expect(saved.profiles.at(-1)).toMatchObject({ id: "tv", source: "web", layer: { base: "hd" } });
+  const detail: { profiles: { options: { id: string }[]; default: string } } = await (
+    await fetch(url("/api/items/tt0000001"))
+  ).json();
+  expect(detail.profiles.default).toBe("tv");
+  expect(detail.profiles.options.map((o) => o.id)).toContain("tv");
+  expect((await put({ profile: "tv", profiles: {} })).status).toBe(400);
+  expect((await put({ profiles: {} })).status).toBe(200);
+});
+
 test("downloads: an unreachable client is refused, not saved", async () => {
   const initial = await (await fetch(url("/api/settings/downloads"))).json();
   expect(initial).toEqual({ source: "builtin" });

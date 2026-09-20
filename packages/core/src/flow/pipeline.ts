@@ -50,6 +50,7 @@ import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { effectiveLibrary } from "./library";
+import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./downloads";
 import { derivedOf } from "../plan/trickplay";
 import {
@@ -68,7 +69,7 @@ import { releasableAt, type Scope, scopeText } from "../plan/scope";
 import { type Applied, applyPlan, planImport, type Strategy } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
-import { BUILTIN, BUILTIN_LABELS, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
+import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
 import { findReleases, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
 import { wantMinutes } from "../plan/wants";
@@ -146,21 +147,22 @@ export const pipeline = (
   const roots = () => [lib.movies, lib.shows];
 
   // `flag` is --profile; a title pinned in [titles] wins over it.
-  const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> => {
-    const kind = w.item.kind === "movie" ? "movie" : "episode";
-    const picked = resolveProfile(config.quality, config.profiles, kind, {
-      title: config.titles[w.item.imdbId]?.profile,
-      flag,
+  const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> =>
+    effectiveQuality(config, db).andThen(({ quality, profiles }) => {
+      const kind = w.item.kind === "movie" ? "movie" : "episode";
+      const picked = resolveProfile(quality, profiles, kind, {
+        title: config.titles[w.item.imdbId]?.profile,
+        flag,
+      });
+      return picked.profile
+        ? ok({ name: picked.name, profile: picked.profile })
+        : err(
+            fail(
+              "quality",
+              `unknown profile '${picked.name}' (builtin: ${Object.keys(BUILTIN).join(", ")}; yours: ${Object.keys(profiles).join(", ") || "none"})`,
+            ),
+          );
     });
-    return picked.profile
-      ? ok({ name: picked.name, profile: picked.profile })
-      : err(
-          fail(
-            "quality",
-            `unknown profile '${picked.name}' (builtin: ${Object.keys(BUILTIN).join(", ")}; yours: ${Object.keys(config.profiles).join(", ") || "none"})`,
-          ),
-        );
-  };
 
   const downloaders = () => activeDownloaders(config, db, adapters.downloaders);
   const downloader = (name?: string): RA<Downloader> =>
@@ -717,21 +719,15 @@ export const pipeline = (
     });
 
   // Profiles a user may pick from, with their labels, and the one a want gets by default.
-  const profiles = (w: Want): { options: { id: string; label: string }[]; default: string } => ({
-    options: [
-      ...Object.keys(BUILTIN).map((id) => ({
-        id,
-        label: BUILTIN_LABELS[id] ?? id,
-      })),
-      ...Object.entries(config.profiles).map(([id, p]) => ({
-        id,
-        label: p.label ?? id,
-      })),
-    ],
-    default: profileFor(w)
-      .map((p) => p.name)
-      .unwrapOr(config.quality.profile ?? "uhd"),
-  });
+  const profiles = (w: Want): { options: { id: string; label: string }[]; default: string } => {
+    const view = qualityView(config, db).unwrapOr({ default: { name: DEFAULT_PROFILE }, profiles: [] });
+    return {
+      options: view.profiles.map(({ id, label }) => ({ id, label })),
+      default: profileFor(w)
+        .map((p) => p.name)
+        .unwrapOr(view.default.name),
+    };
+  };
 
   return {
     meta,

@@ -64,7 +64,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { cap, gb, isActive, language, lastAired, list, percent, runtime, today, years } from "@/model";
-import { asText, audioLabel, channels, clock, codecName, uniq } from "@/player/labels";
+import { asText, audioLabel, channels, clock, codecName, defaultAudio, uniq } from "@/player/labels";
+import { AudioMenu, SubtitleTrackMenu } from "@/player/Menus";
+import { defaultSub, trackLabel } from "@/player/subtitles";
+import type { PlayOpts } from "@/routes";
 import type {
   EpisodeView,
   Follow,
@@ -119,13 +122,20 @@ type Props = {
   customPlayer?: string;
   // Rating sources to show; unset = all.
   ratings?: RatingSource[];
+  // Subtitle and audio languages to prefer, ISO 639-1, in order; what the
+  // track pickers start on.
+  languages: string[];
+  audioLanguages: string[];
   watch?: WatchState;
   onWatch: () => void;
   // Cast devices the daemon sees; `onPlay` with one opens the player as its remote.
   cast?: CastState;
-  onPlay: (file: MediaFile, o?: { at?: number; on?: string }) => void;
+  onPlay: (file: MediaFile, o?: PlayOpts) => void;
   onClose: () => void;
 };
+
+// What the player will open with; the viewer changes it here before pressing Play.
+type Picks = Pick<PlayOpts, "audio" | "sub">;
 
 // Players configured as loopback live on the same box as the daemon; from
 // another machine that address is this page's host.
@@ -385,7 +395,7 @@ const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
       )}
       {v?.hdr && <Chip tip={HDR[v.hdr]}>{v.hdr === "dv" ? "Dolby Vision" : "HDR"}</Chip>}
       {a && <Audio a={a} />}
-      {subs.length > 0 && <Chip tip={msg.subtitles_list({ list: list(subs) })}>CC</Chip>}
+      {subs.length > 0 && <Chip tip={msg.subtitles_list({ list: some(subs, 8) })}>CC</Chip>}
     </ul>
   );
 };
@@ -406,6 +416,54 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
       <dd className="break-words">{children}</dd>
     </div>
   ) : null;
+
+// A value that opens a menu, drawn as text with a caret so it sits in a
+// definition list or a sentence.
+const PickTrigger = ({ label, ...rest }: { label: string } & React.ComponentProps<"button">) => (
+  <button
+    type="button"
+    {...rest}
+    className="inline-flex max-w-full items-center gap-0.5 rounded-sm text-left underline decoration-muted-foreground/40 decoration-dotted underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-1 focus-visible:ring-ring"
+  >
+    <span className="truncate">{label}</span>
+    <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+  </button>
+);
+// The audio track Play will start with; a menu only when the file offers a choice.
+const AudioPick = ({ file, audio, onPick }: { file: MediaFile; audio: number; onPick: (i: number) => void }) => {
+  const label = file.audio[audio] && asText(audioLabel(file.audio[audio]));
+  if (!label) return null;
+  return file.audio.length > 1 ? (
+    <AudioMenu file={file} audioIdx={audio} onPick={onPick} trigger={<PickTrigger label={label} />} />
+  ) : (
+    <>{label}</>
+  );
+};
+// The subtitle track Play will start with; "Off" is always a choice, so any
+// track at all makes it a menu.
+const SubPick = ({
+  file,
+  languages,
+  sub,
+  onPick,
+}: {
+  file: MediaFile;
+  languages: string[];
+  sub: string | undefined;
+  onPick: (id: string | undefined) => void;
+}) => {
+  if (file.subtitles.length === 0) return null;
+  const track = file.subtitles.find((s) => s.id === sub);
+  return (
+    <SubtitleTrackMenu
+      file={file}
+      languages={languages}
+      sub={track?.id}
+      onPick={onPick}
+      trigger={<PickTrigger label={track ? trackLabel(track, file.subtitles).name : msg.off()} />}
+    />
+  );
+};
 
 // Where the copy on disk stands, in the viewer's words: one line per thing
 // the daemon prepares. Only enrichers the daemon runs get a line, so a setup
@@ -615,11 +673,14 @@ const Split = ({
   menu,
   variant = "default",
   label,
+  hint,
 }: {
   main: React.ReactNode;
   menu?: React.ReactNode;
   variant?: "default" | "secondary";
   label: string;
+  // Short text on the menu half, for when the menu's current choice should show.
+  hint?: string;
 }) => (
   <div className="flex">
     {main}
@@ -635,6 +696,7 @@ const Split = ({
             )}
             aria-label={label}
           >
+            {hint && <span className="hidden max-w-28 truncate text-xs font-normal opacity-80 sm:inline">{hint}</span>}
             <ChevronDown className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -691,6 +753,9 @@ const NextUp = ({
   file,
   play,
   mark,
+  languages,
+  picks,
+  onPick,
   onRestart,
   onMark,
   onDelete,
@@ -700,13 +765,15 @@ const NextUp = ({
   file: MediaFile;
   play: PlayOption[];
   mark?: WatchView;
+  languages: string[];
+  picks: { audio: number; sub: string | undefined };
+  onPick: (p: Picks) => void;
   onRestart: () => void;
   onMark?: (watched: boolean) => void;
   onDelete: () => void;
 }) => {
   const partway = mark && !mark.watched && mark.position > 0 ? mark : undefined;
   const first = play[0];
-  const audio = uniq(file.audio.map((a) => language(a.lang) ?? a.title));
   const subs = uniq(file.subtitles.map((s) => language(s.lang) ?? s.title));
   const still = (
     <span className="relative block aspect-video w-full overflow-hidden rounded-lg bg-muted sm:w-64">
@@ -793,13 +860,30 @@ const NextUp = ({
             </DropdownMenu>
           </div>
           <Facts f={file} subs={subs} />
-          <p className="mt-2 text-xs text-muted-foreground">
-            {uniq([
-              audio.length ? msg.audio_list({ list: some(audio, 4) }) : undefined,
-              subs.length ? msg.subtitles_list({ list: some(subs, 6) }) : undefined,
-              uniq([file.container.toUpperCase(), gb(file.size) || undefined]).join(" "),
-            ]).join(" · ")}
-          </p>
+          <dl className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {file.audio.length > 0 && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <dt>{msg.audio()}</dt>
+                <dd className="min-w-0 text-foreground">
+                  <AudioPick file={file} audio={picks.audio} onPick={(audio) => onPick({ audio })} />
+                </dd>
+              </div>
+            )}
+            {file.subtitles.length > 0 && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <dt>{msg.subtitles()}</dt>
+                <dd className="min-w-0 text-foreground">
+                  <SubPick
+                    file={file}
+                    languages={languages}
+                    sub={picks.sub}
+                    onPick={(sub) => onPick({ sub: sub ?? null })}
+                  />
+                </dd>
+              </div>
+            )}
+            <div>{uniq([file.container.toUpperCase(), gb(file.size) || undefined]).join(" ")}</div>
+          </dl>
         </div>
       </div>
     </section>
@@ -820,6 +904,8 @@ export const TitlePage = ({
   player,
   customPlayer,
   ratings,
+  languages,
+  audioLanguages,
   watch,
   onWatch,
   cast,
@@ -838,6 +924,8 @@ export const TitlePage = ({
   const [files, setFiles] = useState<MediaFile[] | undefined>(undefined);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Tracks chosen on this page, for the file they were chosen on.
+  const [picked, setPicked] = useState<({ key: string } & Picks) | undefined>(undefined);
 
   const load = useCallback(() => {
     void api.item(imdbId).then((r) => {
@@ -871,7 +959,7 @@ export const TitlePage = ({
 
   const item = detail?.item;
   const kind = item?.kind ?? seed?.kind ?? "movie";
-  const title = item?.title ?? seed?.title ?? imdbId;
+  const title = item?.title ?? seed?.title ?? "";
   const year = item ? years(item, lastAired(detail)) : seed?.year;
   const jobs: JobRow[] = (snap?.jobs ?? []).filter((j) => j.imdbId === imdbId);
   const follows: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
@@ -892,6 +980,14 @@ export const TitlePage = ({
     files?.find((f) => f.key === watch?.next[imdbId]) ??
     (files ?? []).toSorted((a, b) => b.key.localeCompare(a.key))[0];
   const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
+  const chosen: Picks = picked && picked.key === target?.key ? { audio: picked.audio, sub: picked.sub } : {};
+  const picks = target
+    ? {
+        audio: chosen.audio ?? defaultAudio(target, audioLanguages),
+        sub: chosen.sub === undefined ? defaultSub(target, languages) : (chosen.sub ?? undefined),
+      }
+    : undefined;
+  const pick = (p: Picks) => target && setPicked({ key: target.key, ...chosen, ...p });
   const play = playOptions({
     player,
     customPlayer,
@@ -899,7 +995,7 @@ export const TitlePage = ({
     devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
     partway: partway !== undefined,
-    open: (castTo) => target && onPlay(target, { on: castTo }),
+    open: (castTo) => target && onPlay(target, { on: castTo, ...chosen }),
   });
   const mark = async (key: string, watched: boolean) => {
     const r = await api.watch.report(imdbId, key, { watched });
@@ -1037,9 +1133,11 @@ export const TitlePage = ({
   const canAuto = !follow && (kind === "show" || (!owned && !notOut));
   const canDelete = owned || active;
   const hasMore = canWatched || canReplace || canAuto || follow !== undefined || canDelete;
-  const audioLangs = target ? uniq(target.audio.map((a) => asText(audioLabel(a)))) : [];
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
-  const released = item?.released;
+  // The first day it was out anywhere.
+  const released = [item?.released?.theatrical, item?.released?.digital, item?.released?.physical]
+    .filter((d): d is string => d !== undefined)
+    .toSorted()[0];
   const lines =
     owned && files?.length
       ? health({
@@ -1096,7 +1194,7 @@ export const TitlePage = ({
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {!nextEp && <PlayButton play={play} partway={partway} />}
                 {!nextEp && partway && first?.id === "builtin" && target && (
-                  <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0 })}>
+                  <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0, ...chosen })}>
                     <RotateCcw className="size-4" /> {msg.from_the_beginning()}
                   </Button>
                 )}
@@ -1104,6 +1202,7 @@ export const TitlePage = ({
                 {grab && (
                   <Split
                     label={msg.quality_profile()}
+                    hint={profileLabel}
                     variant={secondary}
                     main={
                       <Button
@@ -1114,8 +1213,7 @@ export const TitlePage = ({
                         onClick={() => void add({})}
                       >
                         {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-                        {kind === "movie" ? grabLabel : msg.download_n_episodes({ count: missing })}
-                        {profileLabel && <span className="text-xs font-normal opacity-70">{profileLabel}</span>}
+                        {grabLabel}
                       </Button>
                     }
                     menu={
@@ -1240,14 +1338,17 @@ export const TitlePage = ({
 
             <div className="col-span-2 md:mt-8">
               <m.div {...enter} transition={{ duration: 0.3, delay: 0.18 }} className="space-y-6">
-                {nextEp && target && (
+                {nextEp && target && picks && (
                   <NextUp
                     imdbId={imdbId}
                     ep={nextEp}
                     file={target}
                     play={play}
                     mark={marks.find((r) => r.key === target.key)}
-                    onRestart={() => onPlay(target, { at: 0 })}
+                    languages={languages}
+                    picks={picks}
+                    onPick={pick}
+                    onRestart={() => onPlay(target, { at: 0, ...chosen })}
                     onMark={watch ? (w) => void mark(target.key, w) : undefined}
                     onDelete={() => void removeEpisode(target.key)}
                   />
@@ -1281,13 +1382,15 @@ export const TitlePage = ({
                       >
                         {cands.data ? (
                           <>
-                            <div className="mb-2 text-xs text-muted-foreground">
-                              {profileLabel} ·{" "}
-                              {msg.k_of_n_acceptable({
-                                k: cands.data.candidates.filter((c) => !c.rejected).length,
-                                n: cands.data.candidates.length,
-                              })}
-                            </div>
+                            {cands.data.candidates.length > 0 && (
+                              <div className="mb-2 text-xs text-muted-foreground">
+                                {profileLabel} ·{" "}
+                                {msg.k_of_n_acceptable({
+                                  k: cands.data.candidates.filter((c) => !c.rejected).length,
+                                  n: cands.data.candidates.length,
+                                })}
+                              </div>
+                            )}
                             <CandidateList
                               c={cands.data}
                               busy={busy}
@@ -1343,21 +1446,24 @@ export const TitlePage = ({
           >
             <Row label={msg.cast()}>{item?.cast && some(item.cast, 6)}</Row>
             <Row label={msg.language()}>{language(item?.language)}</Row>
-            {kind === "movie" && (
-              <Row label={msg.released()}>
-                {uniq([
-                  released?.theatrical && msg.in_theatres({ date: date(released.theatrical) }),
-                  released?.digital && msg.digital({ date: date(released.digital) }),
-                ]).join(" · ") || undefined}
-              </Row>
-            )}
-            {kind === "movie" && target && (
+            {kind === "movie" && <Row label={msg.released()}>{released && date(released)}</Row>}
+            {kind === "movie" && target && picks && (
               <>
-                <div className="col-span-full pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground md:border-t md:pt-3">
-                  {msg.your_copy()}
-                </div>
-                <Row label={msg.audio()}>{some(audioLangs, 4) || undefined}</Row>
-                <Row label={msg.subtitles()}>{some(subLangs, 6) || undefined}</Row>
+                {target.audio.length > 0 && (
+                  <Row label={msg.audio()}>
+                    <AudioPick file={target} audio={picks.audio} onPick={(audio) => pick({ audio })} />
+                  </Row>
+                )}
+                {target.subtitles.length > 0 && (
+                  <Row label={msg.subtitles()}>
+                    <SubPick
+                      file={target}
+                      languages={languages}
+                      sub={picks.sub}
+                      onPick={(sub) => pick({ sub: sub ?? null })}
+                    />
+                  </Row>
+                )}
                 <Row label={msg.file()}>
                   {uniq([target.container.toUpperCase(), gb(target.size) || undefined]).join(" · ")}
                 </Row>

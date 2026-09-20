@@ -6,6 +6,7 @@ import { m as msg } from "@/paraglide/messages";
 // names joined with "+", then the key as the browser reports it.
 export type ShortcutId =
   | "search"
+  | "filter"
   | "add"
   | "activity"
   | "settings"
@@ -19,7 +20,8 @@ export type ShortcutId =
 export type Shortcut = { id: ShortcutId; keys: string[]; label: () => string; group: "find" | "go" | "act" };
 
 export const SHORTCUTS: Shortcut[] = [
-  { id: "search", keys: ["Meta+k", "Control+k", "/"], label: msg.search_your_library, group: "find" },
+  { id: "search", keys: ["Meta+k", "Control+k"], label: msg.search_your_library, group: "find" },
+  { id: "filter", keys: ["Meta+f", "Control+f", "/"], label: msg.filter_by_title, group: "find" },
   { id: "add", keys: ["a"], label: msg.add_a_movie_or_show, group: "find" },
   { id: "activity", keys: ["d"], label: msg.activity, group: "go" },
   { id: "settings", keys: [","], label: msg.settings, group: "go" },

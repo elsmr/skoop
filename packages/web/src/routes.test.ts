@@ -51,3 +51,9 @@ test("play path: whole seconds, 0 meaning from the beginning, absent meaning res
   expect(playPath("tt1", "movie", { at: 61.9 })).toBe("/title/tt1/play/movie?t=61");
   expect(playPath("tt1", "movie", { on: "tv 1" })).toBe("/title/tt1/play/movie?on=tv+1");
 });
+
+test("play path: picked tracks travel as a and s, null s meaning subtitles off", () => {
+  expect(playPath("tt1", "movie", { audio: 1, sub: "e4" })).toBe("/title/tt1/play/movie?a=1&s=e4");
+  expect(playPath("tt1", "movie", { sub: null })).toBe("/title/tt1/play/movie?s=");
+  expect(playPath("tt1", "movie", { audio: 0 })).toBe("/title/tt1/play/movie?a=0");
+});

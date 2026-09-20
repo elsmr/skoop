@@ -25,6 +25,7 @@ import type {
 export type {
   Check,
   DownloadsView,
+  QualityView,
   Enrichment,
   EnrichmentRun,
   EnrichRequest,

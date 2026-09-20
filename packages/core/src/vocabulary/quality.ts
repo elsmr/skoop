@@ -129,14 +129,20 @@ export const layer = (base: Profile, over: ProfileInput | undefined): Profile =>
     : base;
 
 // A named profile: builtin, or a user profile layered on its `base`
-// (default: the default builtin). Unknown names fall back to the default.
-export const namedProfile = (name: string, user: Record<string, ProfileInput>): Profile | undefined => {
+// (default: the default builtin, also for a `base` that names nothing). A
+// `base` chain that loops back is unknown.
+export const namedProfile = (
+  name: string,
+  user: Record<string, ProfileInput>,
+  seen: ReadonlySet<string> = new Set(),
+): Profile | undefined => {
   const builtin = BUILTIN[name];
   if (builtin) return builtin;
   const u = user[name];
-  if (!u) return undefined;
-  const base = (u.base && u.base !== name ? namedProfile(u.base, user) : undefined) ?? UHD;
-  return layer(base, u);
+  if (!u || seen.has(name)) return undefined;
+  if (!u.base || !(u.base in user || u.base in BUILTIN)) return layer(UHD, u);
+  const base = namedProfile(u.base, user, new Set([...seen, name]));
+  return base ? layer(base, u) : undefined;
 };
 
 export type QualityConfig = ProfileInput & {

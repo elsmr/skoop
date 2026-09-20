@@ -16,7 +16,7 @@ import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
-import { useLive, useWatch } from "@/api";
+import { type MediaFile, useLive, useWatch } from "@/api";
 import { logout } from "@/auth";
 import { ActivatePage } from "@/components/Activate";
 import { ActivitySheet } from "@/components/Activity";
@@ -136,7 +136,7 @@ const GRID =
 // Same box as the real section: the All tab has a visible group heading, the others hide it.
 const Skeleton = ({ heading }: { heading: boolean }) => (
   <div aria-hidden>
-    {heading && <div className="shimmer mb-3 h-5 w-20 rounded" />}
+    {heading && <div className="shimmer mb-4 h-7 w-24 rounded" />}
     <div className={GRID}>
       {Array.from({ length: 12 }, (_, i) => (
         <div key={i}>
@@ -191,12 +191,45 @@ export const App = () => {
   }, [draft]);
 
   const [searching, setSearching] = useState(false);
+  // The filter bar is an edge case: tucked above the grid, pulled in by
+  // scrolling up at the top or by ⌘F, and pinned while anything is set so a
+  // narrowed list always shows its cause.
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterFocus, setFilterFocus] = useState(0);
+  const filterRef = useRef<HTMLInputElement>(null);
+  const filterPinned = q !== "" || sort !== "title" || activeFilterCount(f) > 0;
+  const showFilter = filterOpen || filterPinned;
+  useEffect(() => {
+    if (filterFocus > 0) filterRef.current?.focus();
+  }, [filterFocus]);
+  useEffect(() => {
+    if (!onLibrary) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0 && window.scrollY === 0) setFilterOpen(true);
+      else if (e.deltaY > 0 && document.activeElement !== filterRef.current) setFilterOpen(false);
+    };
+    const touch = { y: 0 };
+    const onTouchStart = (e: TouchEvent) => {
+      touch.y = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (window.scrollY === 0 && (e.touches[0]?.clientY ?? 0) - touch.y > 40) setFilterOpen(true);
+    };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+    };
+  }, [onLibrary]);
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
   const adding = path === ADD;
   const activating = path === ACTIVATE;
-  const addParams = new URLSearchParams(search);
-  const addKind: Tab = addParams.get("kind") === "movie" ? "movie" : addParams.get("kind") === "show" ? "show" : "all";
+  const params = new URLSearchParams(search);
+  const addKind: Tab = params.get("kind") === "movie" ? "movie" : params.get("kind") === "show" ? "show" : "all";
   const openAdd = (query = "") => {
     setSearching(false);
     navigate(addPath({ q: query }));
@@ -265,6 +298,25 @@ export const App = () => {
   useEffect(() => {
     if (!playRoute) setPlayerOver(titleRoute ? "title" : "library");
   }, [playRoute !== null, titleRoute !== null]);
+  // What plays. On its route it is the route; off it, what the route last
+  // named, kept while the corner (or the browser's own floating window)
+  // shows it. `search` is the opener's word (?t= ?a= ?s= ?on=), read on
+  // mount only, so it is frozen with the file rather than followed.
+  const [kept, setKept] = useState<{ imdbId: string; key: string; search: string; hint?: MediaFile }>();
+  const [pip, setPip] = useState(false);
+  useEffect(() => {
+    if (playRoute) setKept({ imdbId: playRoute.imdbId, key: playRoute.key, search });
+  }, [playRoute?.imdbId, playRoute?.key]);
+  const now = playRoute
+    ? { imdbId: playRoute.imdbId, key: playRoute.key, search: kept?.key === playRoute.key ? kept.search : search }
+    : (prefs.miniPlayer ?? true) || pip
+      ? kept
+      : undefined;
+  // Unmounted is forgotten: the next visit to the same file reads its own search.
+  useEffect(() => {
+    if (!now && kept) setKept(undefined);
+  }, [now === undefined]);
+  const playParams = new URLSearchParams(now?.search);
   const titleId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
   const known = titles.find((t) => t.imdbId === titleId);
   // `back` is where the title was opened from when that is not the library (Add, with its query).
@@ -279,6 +331,11 @@ export const App = () => {
         ? {}
         : {
             search: () => setSearching((s) => !s),
+            filter: () => {
+              if (!onLibrary) navigate(libUrl);
+              setFilterOpen(true);
+              setFilterFocus((c) => c + 1);
+            },
             add: () => openAdd(),
             activity: openActivity,
             settings: () => navigate(SETTINGS),
@@ -329,9 +386,14 @@ export const App = () => {
       <div inert={page || undefined}>
         <header className="sticky top-0 z-30 border-b bg-background/55 glass">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
-            <h1 className="flex items-center gap-2 text-2xl text-primary">
-              <Logo aria-hidden className="size-8" />
-              <Wordmark />
+            <h1 className="text-2xl text-primary">
+              <Link
+                href={HOME}
+                className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <Logo aria-hidden className="size-8" />
+                <Wordmark />
+              </Link>
             </h1>
             <nav
               aria-label={msg.library()}
@@ -463,7 +525,19 @@ export const App = () => {
 
           <Setup refreshKey={onSettings} />
 
-          <div role="group" aria-label={msg.filter_and_sort()} className="mb-6 flex flex-wrap items-center gap-2">
+          <m.div
+            role="group"
+            aria-label={msg.filter_and_sort()}
+            inert={showFilter ? undefined : true}
+            initial={false}
+            animate={{
+              height: showFilter ? "auto" : 0,
+              marginBottom: showFilter ? 24 : 0,
+              opacity: showFilter ? 1 : 0,
+            }}
+            transition={{ type: "spring", stiffness: 500, damping: 40 }}
+            className="flex flex-wrap items-center gap-2 overflow-hidden"
+          >
             <div className="relative">
               <label htmlFor="filter" className="sr-only">
                 {msg.filter_by_title()}
@@ -473,6 +547,12 @@ export const App = () => {
                 type="search"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || draft !== "") return;
+                  e.currentTarget.blur();
+                  setFilterOpen(false);
+                }}
+                ref={filterRef}
                 placeholder={msg.filter()}
                 className="h-8 w-44 bg-input/20 pl-8 text-sm md:w-60"
               />
@@ -503,7 +583,7 @@ export const App = () => {
             <span className="ml-auto text-xs tabular-nums text-muted-foreground" aria-live="polite">
               {loading ? "" : msg.n_titles({ count: shown.length })}
             </span>
-          </div>
+          </m.div>
 
           {loading ? (
             <Skeleton heading={tab === "all"} />
@@ -523,10 +603,10 @@ export const App = () => {
             </p>
           ) : (
             <LayoutGroup>
-              <div className="space-y-10">
+              <div className="space-y-12">
                 {resume.length > 0 && (
                   <section aria-labelledby="h-resume">
-                    <h2 id="h-resume" className="mb-3 text-sm font-medium text-muted-foreground">
+                    <h2 id="h-resume" className="mb-4 text-lg font-semibold tracking-tight">
                       {msg.continue_watching()}
                     </h2>
                     <ul className={GRID} onKeyDown={gridKeyNav}>
@@ -550,9 +630,12 @@ export const App = () => {
                   <section key={g.kind} aria-labelledby={`h-${g.kind}`}>
                     <h2
                       id={`h-${g.kind}`}
-                      className={cn("mb-3 text-sm font-medium text-muted-foreground", tab !== "all" && "sr-only")}
+                      className={cn("mb-4 text-lg font-semibold tracking-tight", tab !== "all" && "sr-only")}
                     >
-                      {KIND_LABEL[g.kind]()} <span className="tabular-nums">{g.items.length}</span>
+                      {KIND_LABEL[g.kind]()}{" "}
+                      <span className="ml-1 text-sm font-normal tabular-nums text-muted-foreground">
+                        {g.items.length}
+                      </span>
                     </h2>
                     <m.ul layout className={GRID} onKeyDown={gridKeyNav}>
                       <AnimatePresence mode="popLayout" initial={false}>
@@ -589,6 +672,8 @@ export const App = () => {
               player={prefs.player}
               customPlayer={prefs.customPlayer}
               ratings={me?.ratings}
+              languages={languages}
+              audioLanguages={me?.audio ?? browserLanguages()}
               watch={watch}
               onWatch={refreshWatch}
               cast={live.cast}
@@ -599,12 +684,12 @@ export const App = () => {
         )}
         {adding && (
           <Page key="add">
-            <AddPage q={addParams.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
+            <AddPage q={params.get("q") ?? ""} kind={addKind} onClose={() => navigate(libUrl)} />
           </Page>
         )}
         {activating && (
           <Page key="activate">
-            <ActivatePage code={addParams.get("code") ?? ""} onClose={() => navigate(libUrl)} />
+            <ActivatePage code={params.get("code") ?? ""} onClose={() => navigate(libUrl)} />
           </Page>
         )}
         {prefsOpen && (
@@ -623,36 +708,65 @@ export const App = () => {
         )}
       </AnimatePresence>
 
-      {playRoute && (
+      {now && (
         // Fades in once and stays black across the chunk load, the file fetch,
         // the player mounting and the next episode; the library underneath
-        // never shows through.
-        <div className="fixed inset-0 z-50 bg-black animate-in fade-in-0 duration-300">
-          <Suspense fallback={<main className="fixed inset-0 z-50 bg-black" aria-busy />}>
+        // never shows through. Off its route the same box shrinks into a
+        // corner (the same <video>, still playing), or to nothing while the
+        // browser's own floating window shows it.
+        <m.div
+          layout
+          transition={{ type: "spring", stiffness: 400, damping: 40 }}
+          role={playRoute ? undefined : "region"}
+          aria-label={playRoute ? undefined : "Mini player"}
+          drag={playRoute || pip ? false : "y"}
+          dragConstraints={{ top: 0, bottom: 0 }}
+          dragElastic={{ top: 0, bottom: 0.6 }}
+          onDragEnd={(_, info) => info.offset.y > 80 && setKept(undefined)}
+          className={cn(
+            "fixed z-50 bg-black animate-in fade-in-0 duration-300",
+            playRoute
+              ? "inset-0"
+              : pip
+                ? "right-4 bottom-4 size-px overflow-hidden opacity-0 pointer-events-none"
+                : "right-4 bottom-4 w-[min(20rem,100vw-2rem)] overflow-hidden shadow-2xl shadow-black/60 ring-1 ring-white/10",
+          )}
+          style={{ borderRadius: playRoute ? 0 : 12 }}
+        >
+          <Suspense fallback={<main className="absolute inset-0 bg-black" aria-busy />}>
             <PlayerPage
-              key={`${playRoute.imdbId}/${playRoute.key}`}
-              imdbId={playRoute.imdbId}
-              fileKey={playRoute.key}
+              key={`${now.imdbId}/${now.key}`}
+              imdbId={now.imdbId}
+              fileKey={now.key}
+              hint={now.hint}
               languages={languages}
               audioLanguages={me?.audio ?? browserLanguages()}
               prefs={prefs}
               onPrefs={setPrefs}
-              start={new URLSearchParams(search).has("t") ? Number(new URLSearchParams(search).get("t")) : undefined}
+              start={playParams.has("t") ? Number(playParams.get("t")) : undefined}
+              audio={playParams.has("a") ? Number(playParams.get("a")) : undefined}
+              sub={playParams.has("s") ? playParams.get("s") || null : undefined}
               indexing={live.snapshot?.indexing ?? []}
               cast={live.cast}
               watch={watch}
-              castTo={new URLSearchParams(search).get("on") ?? undefined}
+              castTo={playParams.get("on") ?? undefined}
+              mini={!playRoute}
+              onPip={setPip}
+              onExpand={() => navigate(playPath(now.imdbId, now.key))}
+              onDismiss={() => setKept(undefined)}
               onProgress={(t) =>
-                navigate(playPath(playRoute.imdbId, playRoute.key, { at: t }), {
-                  replace: true,
-                  state: window.history.state,
-                })
+                playRoute &&
+                navigate(playPath(now.imdbId, now.key, { at: t }), { replace: true, state: window.history.state })
               }
-              onClose={() => navigate(playerOver === "title" ? titlePath(playRoute.imdbId) : libUrl)}
-              onPlay={(file) => navigate(playPath(playRoute.imdbId, file.key), { replace: true, state: file })}
+              onClose={() => navigate(playerOver === "title" ? titlePath(now.imdbId) : libUrl)}
+              onPlay={(file) =>
+                playRoute
+                  ? navigate(playPath(now.imdbId, file.key), { replace: true, state: file })
+                  : setKept({ imdbId: now.imdbId, key: file.key, search: "", hint: file })
+              }
             />
           </Suspense>
-        </div>
+        </m.div>
       )}
 
       <ActivitySheet
