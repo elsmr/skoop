@@ -312,33 +312,12 @@ quality upgrades.
 bun install
 bun run dev:stack         # the whole thing from source, reloading on edit: fake providers, a throwaway
                           # home with a small fictional library, sign in as dev / dev-password on :5173
-bun run check             # oxlint + oxfmt + tsc + unit tests, every package
-bun run e2e               # builds the binary, then drives it against the same fakes (needs ffmpeg, Chromium, glibc ≥ 2.38)
+bun run check             # lint, format, types, unit tests
+bun run e2e               # builds the binary, then drives it against the same fakes
 ```
 
-Nothing above reaches a real provider. `dev:docker` runs the stack on the image's Debian and ffmpeg
-instead of your machine's; `e2e:docker` does the same for the suite. `bun run dev <command>` runs
-the CLI alone against `packages/cli/.dev`; `dev:web` runs the UI alone against a daemon of your
-choosing (`SKOOP_DAEMON=`). Releases: `packaging/release.sh [version]`, four binaries and
-`SHA256SUMS`; the `release` workflow runs the same script and publishes only when asked.
-
-A Bun workspace. `packages/core` is the library; `packages/cli` is the binary and the only thing
-that talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is
-the React UI, bundled into static files the binary embeds. Inside core, directories are layers, and
-oxlint refuses imports that point the wrong way:
-
-```
-result · types · config   shared by everyone
-vocabulary/               pure: parse, match, naming, quality
-plan/                     pure + filesystem: import, organize, library, search, wants, scope, subtitles, trickplay, disk
-db/                       bun:sqlite; schema.ts (drizzle, the source for migrations and row types); knows only result and types
-adapters/                 one file per provider or external binary (ffprobe, ffmpeg); may use vocabulary and plan, never db or flow
-flow/                     metadata, enrich, follow, pipeline — where db, plan and adapters meet
-index.ts                  the public surface cli and api import
-```
-
-Errors are values (`neverthrow`); `throw` only exists inside `result.ts`. Anything that arrives as
-bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before it gets a type.
+Nothing above reaches a real provider. How it fits together, the layer rules, testing and
+releases: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Legal
 

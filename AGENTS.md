@@ -1,8 +1,7 @@
 # Working in this repo
 
-Skoop is a Bun monorepo: `packages/core` (domain, adapters, planning), `api` (HTTP + OAuth),
-`cli` (the `skoop` binary and daemon), `web` (React UI), `cast`, `subtitles`, `receiver`, `tv`
-(Android). `README.md` explains what it does; this file is how to change it and prove the change.
+`README.md` is what it does, `CONTRIBUTING.md` is how it is built. This file is the part an
+agent needs first: how to prove a change against the running thing.
 
 ## Verify against the real thing
 
@@ -46,23 +45,21 @@ bun run e2e                # builds, then the binary against the fakes; what CI 
 `e2e` tests the **built** binary — a green run says nothing about uncommitted source unless it
 rebuilt. `dev:stack` is source; `e2e` is the artefact. Don't confuse the two.
 
-## Conventions the linter enforces, and some it can't
+## Conventions
+
+`CONTRIBUTING.md` has the architecture, the layer rules and the commit format; read it once.
+The ones that bite agents most:
 
 - Failures are values: `return err(...)`, or wrap in `attempt(...)` / `attemptAsync(...)`. `throw`
-  is a lint error (`lint/no-throw.js`). `neverthrow` Result types throughout `core` and `api`.
-- No type assertions, no `!`, no `any`, no param reassignment. `const` only.
-- Outbound HTTP goes through `adapters/http.ts` (`request`, `getJson`, `getText`) or, for images,
-  `adapters/images.ts`. That is what makes the fakes work; a bare `fetch` in an adapter reaches the
-  internet from tests.
-- Comments say why, not what. Tests are named for the behaviour, not the function.
-- Commits: `scope: what changed, as a sentence` — `web: header — All is Home; …`,
-  `images: a title's poster is fetched with its metadata`. Scopes are package names or `dev`,
-  `db`, `init`, `tv`.
+  is a lint error. No type assertions, no `!`, no `any`, no param reassignment.
+- Outbound HTTP goes through `adapters/http.ts` or `adapters/images.ts`. A bare `fetch` in an
+  adapter bypasses the fakes and reaches the internet from `dev:stack` and `e2e`.
+- Comments say why, not what. Tests are named for the behaviour.
+- Commits: `scope: what changed, as a sentence`; scopes are package names or `dev`, `db`, `docs`.
 
-## Layout worth knowing
+## Where things are
 
 - `packages/core/src/plan/` decides what to download (wants → releases → picks); `flow/` runs it.
 - `packages/core/src/vocabulary/` parses and matches release names; most title-matching bugs land here.
 - `packages/web/src/routes.ts` is the URL scheme; `keys.ts` is the single table of shortcuts.
 - `e2e/harness.ts` is the only place fake upstreams are defined; `e2e/dev.ts` seeds the dev library from it.
-- `packaging/` is release-only; `plans/` is design notes, not spec.
