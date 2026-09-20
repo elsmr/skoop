@@ -1,5 +1,11 @@
+import { watch } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { compileMessages } from "./i18n";
 import index from "./index.html";
+
+// --hot reloads this file, not the messages; recompiling on edit is what lets HMR pick them up.
+await compileMessages();
+watch("messages", () => void compileMessages());
 
 // HMR for the UI; everything else goes to a running daemon
 // (SKOOP_HOME=.dev SKOOP_DAEMON__ORIGINS='["http://localhost:5173"]' bun run dev daemon,

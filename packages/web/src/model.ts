@@ -14,6 +14,8 @@ import type {
 } from "@skoop/api";
 import type { JobRow } from "@skoop/api";
 import { useSyncExternalStore } from "react";
+import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 
 // One card. The library is the spine; jobs and follows attach to the title
 // they are about, and a title only known from a job or a follow (not yet on
@@ -109,10 +111,10 @@ export const RESOLUTIONS: { id: Resolution; label: string }[] = [
   { id: "480p", label: "SD" },
 ];
 export const isResolution = (v: string): v is Resolution => RESOLUTIONS.some((x) => x.id === v);
-export const SIZES: { id: SizeBucket; label: string; test: (gb: number) => boolean }[] = [
-  { id: "small", label: "Under 2 GB", test: (g) => g < 2 },
-  { id: "medium", label: "2–8 GB", test: (g) => g >= 2 && g <= 8 },
-  { id: "large", label: "Over 8 GB", test: (g) => g > 8 },
+export const SIZES: { id: SizeBucket; label: () => string; test: (gb: number) => boolean }[] = [
+  { id: "small", label: msg.size_small, test: (g) => g < 2 },
+  { id: "medium", label: msg.size_medium, test: (g) => g >= 2 && g <= 8 },
+  { id: "large", label: msg.size_large, test: (g) => g > 8 },
 ];
 export const isSize = (v: string | null): v is SizeBucket => SIZES.some((x) => x.id === v);
 // Genres and languages present in the library, for the filter menus.
@@ -175,10 +177,10 @@ export const today = () => new Date().toISOString().slice(0, 10);
 
 export const unreleased = (t: Title, day = today()) =>
   !t.onDisk && t.follows.some((f) => f.releasableAt !== null && f.releasableAt !== undefined && f.releasableAt > day);
-export const RUNTIMES: { id: Runtime; label: string; test: (min: number) => boolean }[] = [
-  { id: "short", label: "Under 90 min", test: (m) => m < 90 },
-  { id: "medium", label: "90–150 min", test: (m) => m >= 90 && m <= 150 },
-  { id: "long", label: "Over 150 min", test: (m) => m > 150 },
+export const RUNTIMES: { id: Runtime; label: () => string; test: (min: number) => boolean }[] = [
+  { id: "short", label: msg.runtime_short, test: (m) => m < 90 },
+  { id: "medium", label: msg.runtime_medium, test: (m) => m >= 90 && m <= 150 },
+  { id: "long", label: msg.runtime_long, test: (m) => m > 150 },
 ];
 export const isRuntime = (v: string): v is Runtime => RUNTIMES.some((x) => x.id === v);
 export const isShowStatus = (v: string): v is ShowStatus => v === "continuing" || v === "ended";
@@ -476,24 +478,32 @@ export const lastAired = (detail: Pick<ItemDetail, "seasons"> | undefined) =>
     .toSorted()
     .at(-1);
 
-// "1h 48m", "48m". Temporal does the carry; browsers without it get the arithmetic.
-export const runtime = (min: number | undefined) => {
-  if (min === undefined) return undefined;
-  const d =
-    typeof Temporal === "undefined"
-      ? { hours: Math.floor(min / 60), minutes: min % 60 }
-      : Temporal.Duration.from({ minutes: min }).round({ largestUnit: "hours" });
-  return [d.hours ? `${d.hours}h` : "", d.minutes ? `${d.minutes}m` : ""].filter(Boolean).join(" ") || "0m";
-};
+// "1h 48m", "48m", "2h". Intl.DurationFormat is Baseline 2025; older browsers get the English shape.
+export const duration = (d: { hours?: number; minutes?: number; seconds?: number }) =>
+  typeof Intl.DurationFormat === "function"
+    ? new Intl.DurationFormat(getLocale(), { style: "narrow" }).format(d)
+    : [d.hours ? `${d.hours}h` : "", d.minutes ? `${d.minutes}m` : "", d.seconds ? `${d.seconds}s` : ""]
+        .filter(Boolean)
+        .join(" ");
+export const runtime = (min: number | undefined) =>
+  min === undefined
+    ? undefined
+    : min === 0
+      ? duration({ minutes: 0 })
+      : duration({ hours: Math.floor(min / 60), minutes: min % 60 });
 
-export const gb = (bytes: number | undefined) => (bytes ? `${(bytes / 1e9).toFixed(1)} GB` : "");
-export const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
+const unit = (u: string) =>
+  new Intl.NumberFormat(getLocale(), { style: "unit", unit: u, minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const gb = (bytes: number | undefined) => (bytes ? unit("gigabyte").format(bytes / 1e9) : "");
+export const mbs = (bps: number | undefined) => (bps ? unit("megabyte-per-second").format(bps / 1e6) : "");
+export const list = (xs: string[]) => new Intl.ListFormat(getLocale(), { type: "unit" }).format(xs);
+export const percent = (ratio: number) => new Intl.NumberFormat(getLocale(), { style: "percent" }).format(ratio);
 // "40s", "12m", "2h 20m": a time left, coarse on purpose.
 export const left = (s: number) => {
-  if (s < 90) return `${Math.round(s)}s`;
+  if (s < 90) return duration({ seconds: Math.round(s) });
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m`;
-  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+  if (m < 60) return duration({ minutes: m });
+  return duration({ hours: Math.floor(m / 60), minutes: m % 60 });
 };
 export const eta = (j: JobRow) => {
   const t = j.torrent;
@@ -502,10 +512,11 @@ export const eta = (j: JobRow) => {
 };
 export const ago = (ts: string, now = Date.now()) => {
   const s = Math.max(0, (now - utc(ts)) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < DAY / 1000) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto", style: "narrow" });
+  if (s < 60) return rtf.format(0, "second");
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (s < DAY / 1000) return rtf.format(-Math.floor(s / 3600), "hour");
+  return rtf.format(-Math.floor(s / 86400), "day");
 };
 
 // ffprobe reports ISO 639-2 bibliographic codes, which Intl does not know;

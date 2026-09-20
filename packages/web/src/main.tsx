@@ -4,8 +4,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { LOGIN, login, ready } from "./auth";
 import { Login } from "./components/Login";
+import { getLocale } from "./paraglide/runtime";
 
 const root = document.getElementById("root");
+document.documentElement.lang = getLocale();
 
 // /login and /claim are the authorization server's pages and render with no
 // token. When they finish they either return to the /oauth/authorize URL that

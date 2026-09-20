@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun --hot dev.ts",
     "build": "bun build.ts",
-    "typecheck": "bunx tsc --noEmit -p ."
+    "typecheck": "bun i18n.ts && bunx tsc --noEmit -p ."
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -25,6 +25,8 @@
     "wouter": "^3.11.0"
   },
   "devDependencies": {
+    "@inlang/paraglide-js": "^2.25.4",
+    "@inlang/plugin-message-format": "^4.4.4",
     "@skoop/api": "workspace:*",
     "@skoop/subtitles": "workspace:*",
     "@types/react": "^19.0.0",

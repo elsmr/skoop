@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
+import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
@@ -61,7 +63,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { cap, gb, isActive, language, lastAired, runtime, today, years } from "@/model";
+import { cap, gb, isActive, language, lastAired, list, percent, runtime, today, years } from "@/model";
 import { asText, audioLabel, channels, clock, codecName, uniq } from "@/player/labels";
 import type {
   EpisodeView,
@@ -146,26 +148,26 @@ const playOptions = (o: {
 }): PlayOption[] => {
   const fileUrl = (f: { imdbId: string; key: string }) =>
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
-  const verb = o.partway ? "Resume" : "Play";
+  const on = o.partway ? msg.resume_on : msg.play_on;
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: `${verb} on Skoop`, run: () => o.open() }] : []),
+    ...(o.file ? [{ id: "builtin", label: on({ name: "Skoop" }), run: () => o.open() }] : []),
     ...(o.file
       ? o.devices.map((d) => ({
           id: `cast:${d.id}`,
-          label: `${verb} on ${d.name}`,
+          label: on({ name: d.name }),
           run: () => o.open(d.id),
         }))
       : []),
     ...o.links.map((l) => ({
       id: l.player,
-      label: `Play on ${cap(l.player)}`,
+      label: msg.play_on({ name: cap(l.player) }),
       href: reachable(l.url),
     })),
     ...(o.file && o.customPlayer?.includes("{url}")
       ? [
           {
             id: "custom",
-            label: "Open in your app",
+            label: msg.open_in_your_app(),
             href: o.customPlayer.replace("{url}", encodeURIComponent(fileUrl(o.file))),
           },
         ]
@@ -179,29 +181,29 @@ const s00 = (n: number) => `S${String(n).padStart(2, "0")}`;
 
 // Human words for a follow scope (core: plan/scope.ts).
 export const scopeWords = (scope: string) => {
-  if (scope === "*") return "when a good release appears";
-  if (scope === "new") return "new episodes as they air";
-  if (scope === "all") return "every episode, past and future";
+  if (scope === "*") return msg.scope_any();
+  if (scope === "new") return msg.scope_new();
+  if (scope === "all") return msg.scope_all();
   const from = scope.match(/^from:S(\d+)$/);
-  if (from) return `season ${Number(from[1])} onward`;
+  if (from) return msg.scope_from({ n: Number(from[1]) });
   const one = scope.match(/^S(\d+)$/);
-  if (one) return `season ${Number(one[1])} until complete`;
+  if (one) return msg.scope_one({ n: Number(one[1]) });
   return scope;
 };
 
 // What POST /api/jobs did, as toasts.
 export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
   for (const j of r.jobs)
-    toast.success(`Downloading ${j.release.title}`, {
-      description: `sent to ${j.client}`,
+    toast.success(msg.downloading_release({ title: j.release.title }), {
+      description: msg.sent_to({ client: j.client }),
     });
   for (const s of r.skipped)
-    toast(s.want === "movie" ? "Not added" : `${s.want} not added`, {
+    toast(s.want === "movie" ? msg.not_added() : msg.key_not_added({ key: s.want }), {
       description: s.reason,
       action:
         /indexers/.test(s.reason) && can("settings:write")
           ? {
-              label: "Indexers",
+              label: msg.indexers(),
               onClick: () => navigate(settingsPath("indexers")),
             }
           : undefined,
@@ -230,25 +232,25 @@ export const AutoDialog = ({
   const choices: Choice[] = [
     {
       scope: "new",
-      title: "New episodes as they air",
-      hint: "From today on. Nothing you are missing today is fetched.",
+      title: msg.auto_new(),
+      hint: msg.auto_new_hint(),
     },
     {
       scope: "all",
-      title: "Everything",
-      hint: "Every aired episode you do not have, and every new one.",
+      title: msg.auto_all(),
+      hint: msg.auto_all_hint(),
     },
     ...(season !== undefined
       ? [
           {
             scope: `from:${s00(season)}`,
-            title: `Season ${season} onward`,
-            hint: "Missing episodes from that season, then everything after.",
+            title: msg.auto_from({ n: season }),
+            hint: msg.auto_from_hint(),
           },
           {
             scope: s00(season),
-            title: `Only season ${season}`,
-            hint: "Until that season is complete on disk, then stops.",
+            title: msg.auto_one({ n: season }),
+            hint: msg.auto_one_hint(),
           },
         ]
       : []),
@@ -257,10 +259,8 @@ export const AutoDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Auto-download</DialogTitle>
-          <DialogDescription>
-            Skoop checks for matching releases on its own and sends them to your client. Pick what it should cover.
-          </DialogDescription>
+          <DialogTitle>{msg.auto_download()}</DialogTitle>
+          <DialogDescription>{msg.auto_download_description()}</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           {choices.map((c) => (
@@ -283,7 +283,7 @@ export const AutoDialog = ({
           ))}
           {seasons.length > 1 && (
             <div className="flex items-center gap-2 pl-1 pt-1 text-xs text-muted-foreground">
-              Season for the last two:
+              {msg.season_for_last_two()}
               <select
                 value={season}
                 onChange={(e) => {
@@ -304,10 +304,10 @@ export const AutoDialog = ({
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {msg.cancel()}
           </Button>
           <Button onClick={() => onPick(scope)}>
-            <Rss className="size-4" /> Turn on
+            <Rss className="size-4" /> {msg.turn_on()}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -374,7 +374,7 @@ const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
   const res = resolution(v);
   const a = bestAudio(f);
   return (
-    <ul className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label="Your copy">
+    <ul className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label={msg.your_copy()}>
       {v && res && (
         <Chip tip={uniq([v.width && v.height ? `${v.width}×${v.height}` : res, codecName(v.codec)]).join(" · ")}>
           {res === "4K" ? "4K" : res === "SD" ? "SD" : "HD"}
@@ -382,19 +382,19 @@ const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
       )}
       {v?.hdr && <Chip tip={HDR[v.hdr]}>{v.hdr === "dv" ? "Dolby Vision" : "HDR"}</Chip>}
       {a && <Audio a={a} />}
-      {subs.length > 0 && <Chip tip={`Subtitles: ${subs.join(", ")}`}>CC</Chip>}
+      {subs.length > 0 && <Chip tip={msg.subtitles_list({ list: list(subs) })}>CC</Chip>}
     </ul>
   );
 };
 const date = (d: string) =>
-  new Date(`${d}T00:00`).toLocaleDateString(undefined, {
+  new Date(`${d}T00:00`).toLocaleDateString(getLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
   });
 // Up to `max` names, then how many more.
 const some = (xs: string[], max: number) =>
-  xs.length > max ? `${xs.slice(0, max).join(", ")}, +${xs.length - max} more` : xs.join(", ");
+  xs.length > max ? msg.list_and_more({ list: list(xs.slice(0, max)), count: xs.length - max }) : list(xs);
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) =>
   children ? (
@@ -426,7 +426,7 @@ const health = (o: {
   subs?: SubsSummary;
 }): Line[] => {
   const n = o.files.length;
-  const of = (k: number) => (n === 1 ? undefined : `${k} of ${n}`);
+  const of = (k: number) => (n === 1 ? undefined : msg.k_of_n({ k, n }));
   const queued = (enricher: string) => o.pending.filter((p) => p.enricher === enricher).length;
   const indexed = o.files.filter((f) => f.indexed).length;
   const failed = o.indexing.filter((i) => i.state === "failed");
@@ -440,43 +440,46 @@ const health = (o: {
   const missing = o.wanted.map(language).filter((l): l is string => l !== undefined && !langs.includes(l));
   const timed = tracks.filter((t) => t.timing).length;
   const gaps = o.item
-    ? [!o.item.poster && "poster", !o.item.overview && "description", !o.item.cast?.length && "cast"].filter(
-        (x): x is string => typeof x === "string",
-      )
+    ? uniq([
+        o.item.poster ? undefined : msg.gap_poster(),
+        o.item.overview ? undefined : msg.gap_description(),
+        o.item.cast?.length ? undefined : msg.gap_cast(),
+      ])
     : [];
   return [
     {
-      label: "Play in the browser",
+      label: msg.play_in_browser(),
       essential: true,
       ...(failed.length
         ? {
             status: "bad" as const,
-            detail: `${failed.length === n ? "Couldn't be prepared" : `${failed.length} of ${n} couldn't be prepared`} · use another player`,
+            detail:
+              failed.length === n
+                ? msg.not_prepared_use_another()
+                : msg.k_of_n_not_prepared_use_another({ k: failed.length, n }),
             tip: uniq(failed.map((f) => f.error)).join("\n"),
           }
         : indexed === n
-          ? { status: "ready" as const, detail: "Ready" }
+          ? { status: "ready" as const, detail: msg.ready() }
           : {
               status: "busy" as const,
-              detail: uniq(["Preparing", ratio !== undefined ? `${Math.round(ratio * 100)}%` : of(indexed)]).join(
-                " · ",
-              ),
+              detail: uniq([msg.preparing(), ratio !== undefined ? percent(ratio) : of(indexed)]).join(" · "),
             }),
     },
     ...(o.enrichers.has("trickplay")
       ? [
           {
-            label: "Preview thumbnails",
+            label: msg.preview_thumbnails(),
             ...(previews === n
-              ? { status: "ready" as const, detail: "Ready" }
+              ? { status: "ready" as const, detail: msg.ready() }
               : queued("trickplay")
                 ? {
                     status: "busy" as const,
-                    detail: uniq(["Preparing", of(previews)]).join(" · "),
+                    detail: uniq([msg.preparing(), of(previews)]).join(" · "),
                   }
                 : {
                     status: "off" as const,
-                    detail: uniq(["Not prepared", of(previews)]).join(" · "),
+                    detail: uniq([msg.not_prepared(), of(previews)]).join(" · "),
                   }),
           },
         ]
@@ -484,15 +487,19 @@ const health = (o: {
     ...(o.enrichers.has("skips")
       ? [
           {
-            label: "Skip intro & credits",
+            label: msg.skip_intro_credits(),
             ...(skipped === 0
               ? queued("skips")
-                ? { status: "busy" as const, detail: "Looking" }
-                : { status: "off" as const, detail: "None found" }
+                ? { status: "busy" as const, detail: msg.looking() }
+                : { status: "off" as const, detail: msg.none_found() }
               : {
                   status: "ready" as const,
                   detail: uniq([
-                    kinds.includes("intro") && kinds.includes("credits") ? "Intro and credits" : cap(kinds[0] ?? ""),
+                    kinds.includes("intro") && kinds.includes("credits")
+                      ? msg.intro_and_credits()
+                      : kinds[0] === "intro"
+                        ? msg.intro()
+                        : msg.credits(),
                     of(skipped),
                   ]).join(" · "),
                 }),
@@ -500,48 +507,54 @@ const health = (o: {
         ]
       : []),
     {
-      label: "Subtitles",
+      label: msg.subtitles(),
       ...(langs.length === 0
         ? o.subs?.pending
-          ? { status: "busy" as const, detail: "Looking" }
+          ? { status: "busy" as const, detail: msg.looking() }
           : {
               status: "off" as const,
-              detail: o.wanted.length ? "None found" : "None",
+              detail: o.wanted.length ? msg.none_found() : msg.none(),
             }
         : {
             status: o.subs?.pending ? ("busy" as const) : ("ready" as const),
             detail: uniq([
-              langs.join(", "),
-              o.subs?.pending ? `looking for ${missing.join(", ") || "more"}` : undefined,
-              !o.subs?.pending && o.subs?.failed && missing.length ? `no ${missing.join(", ")} found` : undefined,
+              list(langs),
+              o.subs?.pending
+                ? missing.length
+                  ? msg.looking_for({ list: list(missing) })
+                  : msg.looking_for_more()
+                : undefined,
+              !o.subs?.pending && o.subs?.failed && missing.length
+                ? msg.no_langs_found({ list: list(missing) })
+                : undefined,
             ]).join(" · "),
           }),
     },
     ...(o.enrichers.has("subtitle_timing") && tracks.length
       ? [
           {
-            label: "Subtitle timing",
+            label: msg.subtitle_timing(),
             ...(timed === tracks.length
               ? {
                   status: "ready" as const,
-                  detail: "Checked against the dialogue",
+                  detail: msg.checked_against_dialogue(),
                 }
               : {
                   status: queued("subtitle_timing") ? ("busy" as const) : ("off" as const),
-                  detail: timed ? `${timed} of ${tracks.length} checked` : "Not checked",
+                  detail: timed ? msg.k_of_n_checked({ k: timed, n: tracks.length }) : msg.not_checked(),
                 }),
           },
         ]
       : []),
     {
-      label: "Details",
+      label: msg.details(),
       ...(!o.item
-        ? { status: "busy" as const, detail: "Looking up" }
+        ? { status: "busy" as const, detail: msg.looking_up() }
         : gaps.length
-          ? { status: "off" as const, detail: `No ${gaps.join(", ")} yet` }
+          ? { status: "off" as const, detail: msg.no_x_yet({ list: list(gaps) }) }
           : {
               status: "ready" as const,
-              detail: "Poster, description and cast",
+              detail: msg.poster_description_cast(),
             }),
     },
   ];
@@ -564,17 +577,17 @@ const Health = ({ lines }: { lines: Line[] }) => {
   const essential = busy.some((l) => l.essential);
   const overall: Status = bad ? "bad" : essential ? "busy" : "ready";
   const summary = bad
-    ? `${bad} problem${bad === 1 ? "" : "s"}`
+    ? msg.problems({ count: bad })
     : essential
-      ? "Getting ready to play"
+      ? msg.getting_ready_to_play()
       : busy.length
-        ? `Ready to play · ${busy.map((l) => l.label.toLowerCase()).join(", ")} in progress`
-        : "Ready to play";
+        ? msg.ready_to_play_in_progress({ list: list(busy.map((l) => l.label.toLowerCase())) })
+        : msg.ready_to_play();
   return (
     <details className="group border-t pt-3">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
         <StatusIcon s={overall} className="size-3.5" />
-        <span>Playback features</span>
+        <span>{msg.playback_features()}</span>
         <span className="truncate">· {summary}</span>
         <ChevronDown className="ml-auto size-3.5 shrink-0 transition-transform group-open:rotate-180" />
       </summary>
@@ -635,10 +648,10 @@ const PlayButton = ({ play, partway }: { play: PlayOption[]; partway?: WatchView
   const first = play[0];
   if (!first) return null;
   // The button says where only when it isn't ours; the menu names every option.
-  const label = first.id === "builtin" ? (partway ? "Resume" : "Play") : first.label;
+  const label = first.id === "builtin" ? (partway ? msg.resume() : msg.play()) : first.label;
   return (
     <Split
-      label="Choose a player"
+      label={msg.choose_a_player()}
       main={
         <Button
           size="sm"
@@ -654,7 +667,9 @@ const PlayButton = ({ play, partway }: { play: PlayOption[]; partway?: WatchView
             <>
               <Play className="size-4 fill-current" /> {label}
               {partway && first.id === "builtin" && (
-                <span className="text-xs font-normal opacity-70">from {clock(partway.position)}</span>
+                <span className="text-xs font-normal opacity-70">
+                  {msg.from_time({ time: clock(partway.position) })}
+                </span>
               )}
             </>
           )}
@@ -710,7 +725,7 @@ const NextUp = ({
     </span>
   );
   return (
-    <section aria-label="Next up" className="rounded-xl border bg-card/40 p-4 sm:p-5">
+    <section aria-label={msg.next_up()} className="rounded-xl border bg-card/40 p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:gap-5">
         {first?.run ? (
           <button
@@ -731,10 +746,10 @@ const NextUp = ({
           still
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Next up</div>
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.next_up()}</div>
           <h2 className="mt-1 text-lg leading-tight font-semibold">
             <span className="font-mono text-sm font-normal text-muted-foreground">{ep.key}</span>{" "}
-            {ep.title ?? "Untitled"}
+            {ep.title ?? msg.untitled()}
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {ep.aired && <span>{date(ep.aired)}</span>}
@@ -746,30 +761,30 @@ const NextUp = ({
             <PlayButton play={play} partway={partway} />
             {partway && first?.id === "builtin" && (
               <Button size="sm" variant="ghost" onClick={onRestart}>
-                <RotateCcw className="size-4" /> From the beginning
+                <RotateCcw className="size-4" /> {msg.from_the_beginning()}
               </Button>
             )}
             {onMark && (
               <Button size="sm" variant="ghost" onClick={() => onMark(!mark?.watched)}>
-                <Check className="size-4" /> {mark?.watched ? "Mark unwatched" : "Mark watched"}
+                <Check className="size-4" /> {mark?.watched ? msg.mark_unwatched() : msg.mark_watched()}
               </Button>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" variant="ghost" aria-label={`More for ${ep.key}`}>
+                <Button size="icon-sm" variant="ghost" aria-label={msg.more_for({ key: ep.key })}>
                   <MoreHorizontal className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="min-w-56">
                 <DropdownMenuItem asChild>
                   <a href={mediaUrl.file(imdbId, file.key, true)}>
-                    <Download className="size-4" /> Download file
+                    <Download className="size-4" /> {msg.download_file()}
                     <span className="ml-auto tabular-nums text-muted-foreground">{gb(file.size)}</span>
                   </a>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                  <Trash2 className="size-4" /> Delete episode
+                  <Trash2 className="size-4" /> {msg.delete_episode()}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -777,8 +792,8 @@ const NextUp = ({
           <Facts f={file} subs={subs} />
           <p className="mt-2 text-xs text-muted-foreground">
             {uniq([
-              audio.length ? `Audio: ${some(audio, 4)}` : undefined,
-              subs.length ? `Subtitles: ${some(subs, 6)}` : undefined,
+              audio.length ? msg.audio_list({ list: some(audio, 4) }) : undefined,
+              subs.length ? msg.subtitles_list({ list: some(subs, 6) }) : undefined,
               uniq([file.container.toUpperCase(), gb(file.size) || undefined]).join(" "),
             ]).join(" · ")}
           </p>
@@ -920,10 +935,7 @@ export const TitlePage = ({
   };
   const removeEpisode = async (key: string) => {
     const r = await api.deleteEpisode(imdbId, key);
-    if (r.ok)
-      toast(`Deleted ${key}`, {
-        description: `${r.data.removed.length} file${r.data.removed.length === 1 ? "" : "s"}`,
-      });
+    if (r.ok) toast(msg.deleted({ name: key }), { description: msg.files_count({ count: r.data.removed.length }) });
     else toast.error(r.error.message);
     load();
   };
@@ -963,8 +975,11 @@ export const TitlePage = ({
     setConfirmDelete(false);
     const r = await api.deleteTitle(imdbId);
     if (!r.ok) return toast.error(r.error.message);
-    toast(`Deleted ${title}`, {
-      description: `${r.data.folder ? "folder removed" : "no folder"}${r.data.abandoned ? ` · ${r.data.abandoned} download${r.data.abandoned === 1 ? "" : "s"} stopped` : ""}`,
+    toast(msg.deleted({ name: title }), {
+      description: uniq([
+        r.data.folder ? msg.folder_removed() : msg.no_folder(),
+        r.data.abandoned ? msg.downloads_stopped({ count: r.data.abandoned }) : undefined,
+      ]).join(" · "),
     });
     load();
   };
@@ -973,7 +988,7 @@ export const TitlePage = ({
     setChoosing(false);
     const r = await api.follow({ imdbId, scope });
     if (!r.ok) return toast.error(r.error.message);
-    toast.success("Auto-download on", { description: scopeWords(scope) });
+    toast.success(msg.auto_download_on(), { description: scopeWords(scope) });
   };
   const setAuto = async (state: Follow["state"]) => {
     if (!follow) return;
@@ -984,25 +999,27 @@ export const TitlePage = ({
     if (!follow) return;
     const r = await api.unfollow(follow.id);
     if (!r.ok) toast.error(r.error.message);
-    else toast("Auto-download off");
+    else toast(msg.auto_download_off());
   };
 
   // Picking a quality keeps the menu open: the download is the next click.
   const profileMenu = (
     <>
-      <DropdownMenuLabel>Quality profile</DropdownMenuLabel>
+      <DropdownMenuLabel>{msg.quality_profile()}</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={chosenProfile} onValueChange={setProfile}>
         {detail?.profiles.options.map((o) => (
           <DropdownMenuRadioItem key={o.id} value={o.id} onSelect={(e) => e.preventDefault()}>
             {o.label}
-            {o.id === detail.profiles.default && <span className="ml-auto text-xs text-muted-foreground">default</span>}
+            {o.id === detail.profiles.default && (
+              <span className="ml-auto text-xs text-muted-foreground">{msg.default_profile()}</span>
+            )}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
     </>
   );
   const secondary = first ? "secondary" : "default";
-  const grabLabel = kind === "movie" ? (active ? "Downloading" : "Download") : "Download missing";
+  const grabLabel = kind === "movie" ? (active ? msg.downloading() : msg.download()) : msg.download_missing();
   const grab = (kind === "movie" && !owned && !notOut) || (kind === "show" && missing > 0);
   // Everything that is not playing or fetching lives behind ⋯.
   const canWatched = owned && watch !== undefined;
@@ -1030,7 +1047,7 @@ export const TitlePage = ({
     <>
       <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4" tabIndex={-1}>
         <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-          <ArrowLeft aria-hidden className="size-4" /> Library
+          <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
         </Button>
 
         <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
@@ -1050,7 +1067,7 @@ export const TitlePage = ({
                 {title} {year && <span className="font-normal text-muted-foreground">({year})</span>}
               </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span>{kind === "show" ? "Show" : "Movie"}</span>
+                <span>{kind === "show" ? msg.show() : msg.movie()}</span>
                 {item?.runtimeMin && (
                   <>
                     <span aria-hidden>·</span>
@@ -1060,7 +1077,7 @@ export const TitlePage = ({
                 {item?.genres && item.genres.length > 0 && (
                   <>
                     <span aria-hidden>·</span>
-                    <span>{item.genres.join(", ")}</span>
+                    <span>{list(item.genres)}</span>
                   </>
                 )}
               </div>
@@ -1070,7 +1087,7 @@ export const TitlePage = ({
                 {!nextEp && <PlayButton play={play} partway={partway} />}
                 {!nextEp && partway && first?.id === "builtin" && target && (
                   <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0 })}>
-                    <RotateCcw className="size-4" /> From the beginning
+                    <RotateCcw className="size-4" /> {msg.from_the_beginning()}
                   </Button>
                 )}
 
@@ -1091,11 +1108,11 @@ export const TitlePage = ({
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => void add({})}>
                         <Download className="size-4" />
-                        {kind === "movie" ? "Download" : `Download ${missing} episode${missing === 1 ? "" : "s"}`}
+                        {kind === "movie" ? msg.download() : msg.download_n_episodes({ count: missing })}
                       </DropdownMenuItem>
                       {kind === "movie" && (
                         <DropdownMenuItem onClick={() => void showCandidates()}>
-                          Choose the release yourself…
+                          {msg.choose_release_yourself()}
                         </DropdownMenuItem>
                       )}
                     </DropdownMenuContent>
@@ -1104,14 +1121,14 @@ export const TitlePage = ({
 
                 {kind === "movie" && !follow && !owned && notOut && (
                   <Button size="sm" variant={first ? "secondary" : "default"} onClick={() => void startAuto("*")}>
-                    <Rss className="size-4" /> Download when available
+                    <Rss className="size-4" /> {msg.download_when_available()}
                   </Button>
                 )}
 
                 {hasMore && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button size="icon-sm" variant="outline" aria-label="More actions">
+                      <Button size="icon-sm" variant="outline" aria-label={msg.more_actions()}>
                         <MoreHorizontal className="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -1121,18 +1138,22 @@ export const TitlePage = ({
                           onClick={() => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched))}
                         >
                           <Check className="size-4" />
-                          {allWatched ? "Mark unwatched" : kind === "movie" ? "Mark watched" : "Mark all watched"}
+                          {allWatched
+                            ? msg.mark_unwatched()
+                            : kind === "movie"
+                              ? msg.mark_watched()
+                              : msg.mark_all_watched()}
                         </DropdownMenuItem>
                       )}
                       {canReplace && (
                         <DropdownMenuItem onClick={() => void showCandidates()}>
-                          <Repeat className="size-4" /> Replace with another release…
+                          <Repeat className="size-4" /> {msg.replace_with_another_release()}
                         </DropdownMenuItem>
                       )}
                       {canReplace && target && (
                         <DropdownMenuItem asChild>
                           <a href={mediaUrl.file(imdbId, target.key, true)}>
-                            <Download className="size-4" /> Download file
+                            <Download className="size-4" /> {msg.download_file()}
                             <span className="ml-auto tabular-nums text-muted-foreground">{gb(target.size)}</span>
                           </a>
                         </DropdownMenuItem>
@@ -1140,34 +1161,34 @@ export const TitlePage = ({
                       {(canWatched || canReplace) && (canAuto || follow || canDelete) && <DropdownMenuSeparator />}
                       {canAuto && kind === "show" && (
                         <DropdownMenuItem onClick={() => setChoosing(true)}>
-                          <Rss className="size-4" /> Auto-download…
+                          <Rss className="size-4" /> {msg.auto_download_ellipsis()}
                         </DropdownMenuItem>
                       )}
                       {canAuto && kind === "movie" && (
                         <DropdownMenuItem onClick={() => void startAuto("*")}>
-                          <Rss className="size-4" /> Download when a better release appears
+                          <Rss className="size-4" /> {msg.download_when_better()}
                         </DropdownMenuItem>
                       )}
                       {follow &&
                         (follow.state === "active" ? (
                           <DropdownMenuItem onClick={() => void setAuto("paused")}>
-                            <Pause className="size-4" /> Pause auto-download
+                            <Pause className="size-4" /> {msg.pause_auto_download()}
                           </DropdownMenuItem>
                         ) : (
                           <DropdownMenuItem onClick={() => void setAuto("active")}>
-                            <Play className="size-4" /> Resume auto-download
+                            <Play className="size-4" /> {msg.resume_auto_download()}
                           </DropdownMenuItem>
                         ))}
                       {follow && (
                         <DropdownMenuItem onClick={() => void stopAuto()}>
-                          <X className="size-4" /> Stop auto-download
+                          <X className="size-4" /> {msg.stop_auto_download()}
                         </DropdownMenuItem>
                       )}
                       {canDelete && (
                         <>
                           {(canWatched || canReplace || canAuto || follow) && <DropdownMenuSeparator />}
                           <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                            <Trash2 className="size-4" /> Delete from library
+                            <Trash2 className="size-4" /> {msg.delete_from_library()}
                           </DropdownMenuItem>
                         </>
                       )}
@@ -1177,7 +1198,7 @@ export const TitlePage = ({
               </div>
               {links === undefined && owned && (
                 <div className="sr-only" aria-live="polite">
-                  Looking up players
+                  {msg.looking_up_players()}
                 </div>
               )}
               {follow && (
@@ -1188,16 +1209,15 @@ export const TitlePage = ({
                     <Pause className="size-3.5" />
                   )}
                   {follow.state === "active"
-                    ? `Auto-downloading ${scopeWords(follow.scope)}`
+                    ? msg.auto_downloading({ scope: scopeWords(follow.scope) })
                     : follow.state === "paused"
-                      ? `Auto-download paused · ${scopeWords(follow.scope)}`
-                      : "Auto-download finished"}
+                      ? msg.auto_download_paused({ scope: scopeWords(follow.scope) })
+                      : msg.auto_download_finished()}
                 </p>
               )}
               {notOut && follow && (
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Not out yet — anything listed now would be a cam. Skoop starts looking on{" "}
-                  {follow.releasableAt && date(follow.releasableAt)}.
+                  {msg.not_out_yet({ date: follow.releasableAt ? date(follow.releasableAt) : "" })}
                 </p>
               )}
               {kind === "movie" && target && <Facts f={target} subs={subLangs} />}
@@ -1247,8 +1267,11 @@ export const TitlePage = ({
                         {cands.data ? (
                           <>
                             <div className="mb-2 text-xs text-muted-foreground">
-                              {profileLabel} · {cands.data.candidates.filter((c) => !c.rejected).length} of{" "}
-                              {cands.data.candidates.length} acceptable
+                              {profileLabel} ·{" "}
+                              {msg.k_of_n_acceptable({
+                                k: cands.data.candidates.filter((c) => !c.rejected).length,
+                                n: cands.data.candidates.length,
+                              })}
                             </div>
                             <CandidateList
                               c={cands.data}
@@ -1303,24 +1326,24 @@ export const TitlePage = ({
             transition={{ duration: 0.3, delay: 0.18 }}
             className="col-span-2 grid grid-cols-2 gap-4 sm:grid-cols-3 md:col-span-1 md:col-start-1 md:grid-cols-1 md:gap-3"
           >
-            <Row label="Cast">{item?.cast && some(item.cast, 6)}</Row>
-            <Row label="Language">{language(item?.language)}</Row>
+            <Row label={msg.cast()}>{item?.cast && some(item.cast, 6)}</Row>
+            <Row label={msg.language()}>{language(item?.language)}</Row>
             {kind === "movie" && (
-              <Row label="Released">
+              <Row label={msg.released()}>
                 {uniq([
-                  released?.theatrical && `${date(released.theatrical)} in theatres`,
-                  released?.digital && `${date(released.digital)} digital`,
+                  released?.theatrical && msg.in_theatres({ date: date(released.theatrical) }),
+                  released?.digital && msg.digital({ date: date(released.digital) }),
                 ]).join(" · ") || undefined}
               </Row>
             )}
             {kind === "movie" && target && (
               <>
                 <div className="col-span-full pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground md:border-t md:pt-3">
-                  Your copy
+                  {msg.your_copy()}
                 </div>
-                <Row label="Audio">{some(audioLangs, 4) || undefined}</Row>
-                <Row label="Subtitles">{some(subLangs, 6) || undefined}</Row>
-                <Row label="File">
+                <Row label={msg.audio()}>{some(audioLangs, 4) || undefined}</Row>
+                <Row label={msg.subtitles()}>{some(subLangs, 6) || undefined}</Row>
+                <Row label={msg.file()}>
                   {uniq([target.container.toUpperCase(), gb(target.size) || undefined]).join(" · ")}
                 </Row>
               </>
@@ -1332,19 +1355,15 @@ export const TitlePage = ({
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete {title}?</DialogTitle>
-            <DialogDescription>
-              Removes the folder from your library
-              {active ? ", stops its downloads and deletes their data" : ""}, and tells your player. Auto-download
-              settings stay.
-            </DialogDescription>
+            <DialogTitle>{msg.delete_title_q({ title })}</DialogTitle>
+            <DialogDescription>{active ? msg.delete_description_active() : msg.delete_description()}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              Cancel
+              {msg.cancel()}
             </Button>
             <Button variant="destructive" onClick={() => void remove()}>
-              <Trash2 className="size-4" /> Delete
+              <Trash2 className="size-4" /> {msg.delete()}
             </Button>
           </DialogFooter>
         </DialogContent>

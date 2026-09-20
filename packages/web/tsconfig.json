@@ -6,5 +6,5 @@
     "types": ["bun-types", "react", "react-dom"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "dev.ts", "build.ts"]
+  "include": ["src", "dev.ts", "build.ts", "i18n.ts"]
 }

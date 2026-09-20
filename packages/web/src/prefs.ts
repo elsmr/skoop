@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type UserPrefs } from "@/api";
-import { browserLanguages } from "@/model";
+import { browserLanguages, percent } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import {
   applySubtitles,
   DEFAULT_SUBTITLES,
@@ -18,11 +19,11 @@ export { DEFAULT_SUBTITLES, DEFAULT_SUBTITLES_HDR, presetStyle, sameStyle, type 
 export type Option<V> = { value: V; label: string };
 export const SUBTITLE_OPTIONS = {
   preset: [
-    { value: "default", label: "Default" },
-    { value: "large", label: "Large" },
-    { value: "outline", label: "Outline" },
-    { value: "boxed", label: "Boxed" },
-    { value: "classic", label: "Classic" },
+    { value: "default", label: msg.preset_default() },
+    { value: "large", label: msg.preset_large() },
+    { value: "outline", label: msg.outline() },
+    { value: "boxed", label: msg.preset_boxed() },
+    { value: "classic", label: msg.preset_classic() },
   ] satisfies Option<string>[],
   size: [
     { value: 0.8, label: "S" },
@@ -31,23 +32,23 @@ export const SUBTITLE_OPTIONS = {
     { value: 1.5, label: "XL" },
   ] satisfies Option<number>[],
   color: [
-    { value: "#ffffff", label: "White" },
-    { value: "#e6e6e6", label: "Soft white" },
-    { value: "#cfcfcf", label: "Grey" },
-    { value: "#f3e5c3", label: "Warm" },
-    { value: "#ffe45c", label: "Yellow" },
+    { value: "#ffffff", label: msg.white() },
+    { value: "#e6e6e6", label: msg.soft_white() },
+    { value: "#cfcfcf", label: msg.grey() },
+    { value: "#f3e5c3", label: msg.warm() },
+    { value: "#ffe45c", label: msg.yellow() },
   ] satisfies Option<string>[],
   edge: [
-    { value: "shadow", label: "Shadow" },
-    { value: "outline", label: "Outline" },
-    { value: "none", label: "None" },
+    { value: "shadow", label: msg.shadow() },
+    { value: "outline", label: msg.outline() },
+    { value: "none", label: msg.none() },
   ] satisfies Option<SubtitleStyle["edge"]>[],
   background: [
-    { value: "none", label: "None" },
-    { value: "dim", label: "Dim" },
-    { value: "solid", label: "Solid" },
+    { value: "none", label: msg.none() },
+    { value: "dim", label: msg.dim() },
+    { value: "solid", label: msg.solid() },
   ] satisfies Option<SubtitleStyle["background"]>[],
-  opacity: [1, 0.9, 0.85, 0.75, 0.6, 0.5].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })),
+  opacity: [1, 0.9, 0.85, 0.75, 0.6, 0.5].map((v) => ({ value: v, label: percent(v) })),
 };
 // The preset a style equals, if any.
 export const presetOf = (s: SubtitleStyle, hdr: boolean) =>

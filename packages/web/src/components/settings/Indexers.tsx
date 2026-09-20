@@ -6,6 +6,7 @@ import { Tip } from "@/components/Shortcuts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { m as msg } from "@/paraglide/messages";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Empty, Field, Row, selectClass, Switch } from "./Settings";
 
@@ -89,13 +90,12 @@ const specOf = (d: Draft): IndexerSpec =>
       };
 // What the daemon would refuse, said before the round trip.
 const problem = (d: Draft): string | undefined => {
-  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return "Name: letters, digits, - and _ only";
-  if (!/^https?:\/\//.test(d.url)) return "URL must start with http:// or https://";
-  if (d.kind === "torznab") return d.apiKey.trim() ? undefined : "Torznab needs an API key";
-  if (!d.url.includes("{query}")) return "URL needs {query} where the search term goes";
-  if (!d.movie && !d.show) return "Pick at least one of movies, shows";
-  if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json")
-    return "JSON needs one of hash, magnet or link to know what to download";
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return msg.ix_bad_name();
+  if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
+  if (d.kind === "torznab") return d.apiKey.trim() ? undefined : msg.ix_needs_api_key();
+  if (!d.url.includes("{query}")) return msg.ix_needs_query();
+  if (!d.movie && !d.show) return msg.ix_needs_kind();
+  if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
   return undefined;
 };
 
@@ -155,15 +155,14 @@ const Editor = ({
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
-          <SheetTitle>{initial.isNew ? "Add indexer" : `Edit ${initial.name}`}</SheetTitle>
+          <SheetTitle>{initial.isNew ? msg.add_indexer() : msg.edit_name({ name: initial.name })}</SheetTitle>
           <SheetDescription>
-            Any site with a search API that returns JSON or RSS, or a Torznab endpoint (Jackett, Prowlarr). Same fields
-            as <code>[indexers.custom.*]</code> in config.toml.
+            {msg.ix_description()} {msg.same_fields_as()} <code>[indexers.custom.*]</code> {msg.in_config_toml()}
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4 pb-6">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Name" htmlFor="ix-name">
+            <Field label={msg.name()} htmlFor="ix-name">
               <Input
                 id="ix-name"
                 value={d.name}
@@ -172,14 +171,14 @@ const Editor = ({
                 onChange={(e) => set("name", e.target.value)}
               />
             </Field>
-            <Field label="Kind" htmlFor="ix-kind">
+            <Field label={msg.kind()} htmlFor="ix-kind">
               <select
                 id="ix-kind"
                 value={d.kind}
                 onChange={(e) => set("kind", e.target.value === "torznab" ? "torznab" : "custom")}
                 className={selectClass}
               >
-                <option value="custom">JSON / RSS site</option>
+                <option value="custom">{msg.json_rss_site()}</option>
                 <option value="torznab">Torznab</option>
               </select>
             </Field>
@@ -188,22 +187,17 @@ const Editor = ({
             <>
               {text(
                 "url",
-                "URL",
-                "The indexer's Torznab endpoint.",
+                msg.url(),
+                msg.ix_torznab_url_hint(),
                 "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab",
               )}
-              {text("apiKey", "API key", "From Jackett or Prowlarr.")}
+              {text("apiKey", msg.api_key(), msg.ix_api_key_hint())}
             </>
           ) : (
             <>
-              {text(
-                "url",
-                "Search URL",
-                "{query} is replaced by the search term, {cat} by the category for the kind.",
-                "https://halden.example/search?q={query}&cat={cat}",
-              )}
+              {text("url", msg.search_url(), msg.ix_search_url_hint(), "https://halden.example/search?q={query}&cat={cat}")}
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Format" htmlFor="ix-format">
+                <Field label={msg.format()} htmlFor="ix-format">
                   <select
                     id="ix-format"
                     value={d.format}
@@ -214,49 +208,53 @@ const Editor = ({
                     <option value="rss">RSS</option>
                   </select>
                 </Field>
-                <Field label="Searched for">
+                <Field label={msg.searched_for()}>
                   <div className="flex h-9 items-center gap-4 text-sm">
                     <label className="flex items-center gap-1.5">
                       <input type="checkbox" checked={d.movie} onChange={(e) => set("movie", e.target.checked)} />
-                      Movies
+                      {msg.movies()}
                     </label>
                     <label className="flex items-center gap-1.5">
                       <input type="checkbox" checked={d.show} onChange={(e) => set("show", e.target.checked)} />
-                      Shows
+                      {msg.shows()}
                     </label>
                   </div>
                 </Field>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {text("catMovie", "Category: movies", "Fills {cat} for movie searches.", "207")}
-                {text("catShow", "Category: shows", "Fills {cat} for show searches.", "208")}
+                {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "207")}
+                {text("catShow", msg.category_shows(), msg.ix_cat_shows_hint(), "208")}
               </div>
               <fieldset className="space-y-3 rounded-lg border p-3">
                 <legend className="px-1 text-xs text-muted-foreground">
-                  Fields — {d.format === "json" ? "dot paths into each item" : "element names in each <item>"}
+                  {d.format === "json" ? msg.ix_fields_json() : msg.ix_fields_rss()}
                 </legend>
-                {d.format === "json" &&
-                  text(
-                    "items",
-                    "Items",
-                    "Path to the result array; leave empty when the body is the array.",
-                    "results",
-                  )}
-                {text("title", "Title", d.format === "json" ? "Default: title" : "Default: <title>", "name")}
+                {d.format === "json" && text("items", msg.items(), msg.ix_items_hint(), "results")}
+                {text(
+                  "title",
+                  msg.title(),
+                  msg.default_value({ value: d.format === "json" ? "title" : "<title>" }),
+                  "name",
+                )}
                 <div className="grid grid-cols-2 gap-3">
-                  {text("hash", "Info hash", "At least one of hash, magnet, link.", "info_hash")}
-                  {text("magnet", "Magnet", d.format === "rss" ? "Default: <link> when it is a magnet" : "", "magnet")}
+                  {text("hash", msg.info_hash(), msg.ix_hash_hint(), "info_hash")}
+                  {text("magnet", msg.magnet(), d.format === "rss" ? msg.ix_magnet_rss_hint() : "", "magnet")}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  {text("link", ".torrent URL", d.format === "rss" ? "Default: <enclosure>" : "", "download")}
+                  {text(
+                    "link",
+                    msg.torrent_url(),
+                    d.format === "rss" ? msg.default_value({ value: "<enclosure>" }) : "",
+                    "download",
+                  )}
                   {text(
                     "size",
-                    "Size",
-                    d.format === "rss" ? "Default: <size> or enclosure length" : "Bytes or '1.5 GiB'",
+                    msg.size(),
+                    d.format === "rss" ? msg.ix_size_rss_hint() : msg.ix_size_json_hint(),
                     "size",
                   )}
                 </div>
-                {text("seeders", "Seeders", d.format === "rss" ? "Default: torznab seeders attribute" : "", "seeders")}
+                {text("seeders", msg.seeders(), d.format === "rss" ? msg.ix_seeders_rss_hint() : "", "seeders")}
               </fieldset>
             </>
           )}
@@ -267,11 +265,11 @@ const Editor = ({
             <div className="flex shrink-0 gap-2">
               <Button variant="outline" size="sm" disabled={!!bad || busy !== undefined} onClick={() => void test()}>
                 {busy === "test" ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />}
-                Test
+                {msg.test()}
               </Button>
               <Button size="sm" disabled={!!bad || busy !== undefined} onClick={() => void save()}>
                 {busy === "save" && <Loader2 className="size-4 animate-spin" />}
-                Save
+                {msg.save()}
               </Button>
             </div>
           </div>
@@ -308,7 +306,7 @@ export const IndexersTab = () => {
       return r;
     });
   const remove = (x: IndexerView) => {
-    if (!confirm(`Remove indexer ${x.name}?`)) return;
+    if (!confirm(msg.remove_indexer_q({ name: x.name }))) return;
     void act(x.name, async () => {
       const r = await api.indexers.remove(x.name);
       if (r.ok) setList((l) => l?.filter((y) => y.name !== x.name));
@@ -318,17 +316,16 @@ export const IndexersTab = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Searches run against every enabled indexer.</p>
+        <p className="text-sm text-muted-foreground">{msg.ix_intro()}</p>
         <Button size="sm" onClick={() => setEditing({ ...BLANK, isNew: true })}>
-          <Plus className="size-4" /> Add
+          <Plus className="size-4" /> {msg.add()}
         </Button>
       </div>
       {!list ? (
         <div className="shimmer h-24 rounded-lg" />
       ) : list.length === 0 ? (
         <Empty>
-          No indexers yet, so searches find nothing. Add one here, or an <code>[indexers.custom.*]</code> table in
-          config.toml.
+          {msg.ix_empty()} <code>[indexers.custom.*]</code> {msg.table_in_config_toml()}
         </Empty>
       ) : (
         <ul className="divide-y rounded-lg border">
@@ -349,16 +346,16 @@ export const IndexersTab = () => {
                 size="icon"
                 variant="ghost"
                 className="size-8"
-                aria-label={`Test ${x.name}`}
+                aria-label={msg.test_name({ name: x.name })}
                 disabled={busy !== undefined}
                 onClick={() => void test(x)}
               >
                 {busy === x.name ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />}
               </Button>
               {x.source === "config" ? (
-                <Tip label="Set in config.toml; edit it there">
+                <Tip label={msg.set_in_config_toml()}>
                   <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
-                    <Lock aria-label={`${x.name} is set in config.toml`} className="size-4" />
+                    <Lock aria-label={msg.name_set_in_config_toml({ name: x.name })} className="size-4" />
                   </span>
                 </Tip>
               ) : (
@@ -367,7 +364,7 @@ export const IndexersTab = () => {
                     size="icon"
                     variant="ghost"
                     className="size-8"
-                    aria-label={`Edit ${x.name}`}
+                    aria-label={msg.edit_name({ name: x.name })}
                     onClick={() => setEditing({ ...draftOf(x), isNew: false })}
                   >
                     <Pencil className="size-4" />
@@ -376,7 +373,7 @@ export const IndexersTab = () => {
                     size="icon"
                     variant="ghost"
                     className="size-8 text-muted-foreground hover:text-destructive"
-                    aria-label={`Remove ${x.name}`}
+                    aria-label={msg.remove_name({ name: x.name })}
                     disabled={busy !== undefined}
                     onClick={() => remove(x)}
                   >
@@ -385,7 +382,7 @@ export const IndexersTab = () => {
                   <Switch
                     checked={x.enabled}
                     disabled={busy !== undefined}
-                    label={`${x.name} enabled`}
+                    label={msg.name_enabled({ name: x.name })}
                     onChange={() => void toggle(x)}
                   />
                 </>

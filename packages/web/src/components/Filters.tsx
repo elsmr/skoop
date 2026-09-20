@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { m as msg } from "@/paraglide/messages";
 import {
   activeFilterCount,
   type facets,
@@ -83,24 +84,24 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
           variant="outline"
           size="sm"
           className={cn("h-8 gap-1.5 text-xs font-normal text-muted-foreground", n > 0 && "text-foreground")}
-          aria-label={`Filters${n ? `, ${n} active` : ""}`}
+          aria-label={n ? msg.filters_active({ count: n }) : msg.filters()}
         >
           <ListFilter aria-hidden className="size-3.5" />
-          Filters
+          {msg.filters()}
           {n > 0 && <span className="tabular-nums">{n}</span>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        {flag("active", "Downloading")}
-        {flag("following", "Auto-downloading")}
-        {flag("noSubs", "Missing subtitles")}
-        {flag("playable", "Plays in this browser")}
+        {flag("active", msg.downloading())}
+        {flag("following", msg.filter_auto_downloading())}
+        {flag("noSubs", msg.missing_subtitles())}
+        {flag("playable", msg.plays_in_this_browser())}
         <DropdownMenuSeparator />
         {tab !== "movie" && (
-          <Sub label="Shows" on={f.status.length > 0 || f.missing || f.complete || f.fresh}>
-            {flag("missing", "Missing episodes")}
-            {flag("complete", "Complete")}
-            {flag("fresh", "New episode this week")}
+          <Sub label={msg.shows()} on={f.status.length > 0 || f.missing || f.complete || f.fresh}>
+            {flag("missing", msg.missing_episodes())}
+            {flag("complete", msg.complete())}
+            {flag("fresh", msg.new_episode_this_week())}
             <DropdownMenuSeparator />
             {(["continuing", "ended"] as const).map((s) => (
               <DropdownMenuCheckboxItem
@@ -109,25 +110,25 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
                 onCheckedChange={() => setF({ ...f, status: toggled(f.status, s) })}
                 onSelect={(e) => e.preventDefault()}
               >
-                {s === "continuing" ? "Still running" : "Ended"}
+                {s === "continuing" ? msg.still_running() : msg.ended()}
               </DropdownMenuCheckboxItem>
             ))}
           </Sub>
         )}
         {tab !== "show" && (
-          <Sub label="Movies" on={f.unreleased || f.unrated || f.extras}>
-            {flag("unreleased", "Not out yet")}
-            {flag("unrated", "Unrated")}
-            {flag("extras", "Has extras")}
+          <Sub label={msg.movies()} on={f.unreleased || f.unrated || f.extras}>
+            {flag("unreleased", msg.not_out_yet_short())}
+            {flag("unrated", msg.unrated())}
+            {flag("extras", msg.has_extras())}
           </Sub>
         )}
-        <Sub label="Year" on={f.years.from !== undefined || f.years.to !== undefined}>
+        <Sub label={msg.year()} on={f.years.from !== undefined || f.years.to !== undefined}>
           <div className="flex items-center gap-2 px-2 py-1.5" onKeyDown={(e) => e.stopPropagation()}>
             <Input
               type="number"
               inputMode="numeric"
-              placeholder="from"
-              aria-label="From year"
+              placeholder={msg.year_from()}
+              aria-label={msg.from_year()}
               className="h-7 text-xs"
               value={f.years.from ?? ""}
               onChange={(e) => setYear("from", e.target.value)}
@@ -136,25 +137,25 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
             <Input
               type="number"
               inputMode="numeric"
-              placeholder="to"
-              aria-label="To year"
+              placeholder={msg.year_to()}
+              aria-label={msg.to_year()}
               className="h-7 text-xs"
               value={f.years.to ?? ""}
               onChange={(e) => setYear("to", e.target.value)}
             />
           </div>
         </Sub>
-        <Sub label="Rating" on={f.imdb !== undefined || f.rt !== undefined}>
+        <Sub label={msg.rating()} on={f.imdb !== undefined || f.rt !== undefined}>
           <DropdownMenuRadioGroup
             value={String(f.imdb ?? "")}
             onValueChange={(v) => setF({ ...f, imdb: v ? Number(v) : undefined })}
           >
             <DropdownMenuRadioItem value="" onSelect={(e) => e.preventDefault()}>
-              Any IMDb
+              {msg.any_imdb()}
             </DropdownMenuRadioItem>
             {IMDB_MIN.map((min) => (
               <DropdownMenuRadioItem key={min} value={String(min)} onSelect={(e) => e.preventDefault()}>
-                IMDb {min}+
+                {msg.imdb_min({ min })}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -164,16 +165,16 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
             onValueChange={(v) => setF({ ...f, rt: v ? Number(v) : undefined })}
           >
             <DropdownMenuRadioItem value="" onSelect={(e) => e.preventDefault()}>
-              Any Rotten Tomatoes
+              {msg.any_rt()}
             </DropdownMenuRadioItem>
             {RT_MIN.map((min) => (
               <DropdownMenuRadioItem key={min} value={String(min)} onSelect={(e) => e.preventDefault()}>
-                Rotten Tomatoes {min}%+
+                {msg.rt_min({ min })}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
         </Sub>
-        <Sub label="Runtime" on={f.runtime.length > 0}>
+        <Sub label={msg.runtime()} on={f.runtime.length > 0}>
           {RUNTIMES.map((r) => (
             <DropdownMenuCheckboxItem
               key={r.id}
@@ -181,12 +182,12 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
               onCheckedChange={() => setF({ ...f, runtime: toggled(f.runtime, r.id) })}
               onSelect={(e) => e.preventDefault()}
             >
-              {r.label}
+              {r.label()}
             </DropdownMenuCheckboxItem>
           ))}
         </Sub>
         {facet.genres.length > 0 && (
-          <Sub label="Genre" on={f.genres.length > 0} scroll>
+          <Sub label={msg.genre()} on={f.genres.length > 0} scroll>
             {facet.genres.map((g) => (
               <DropdownMenuCheckboxItem
                 key={g}
@@ -200,13 +201,13 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
           </Sub>
         )}
         {facet.languages.length > 1 && (
-          <Sub label="Language" on={f.language !== undefined} scroll>
+          <Sub label={msg.language()} on={f.language !== undefined} scroll>
             <DropdownMenuRadioGroup
               value={f.language ?? ""}
               onValueChange={(v) => setF({ ...f, language: v || undefined })}
             >
               <DropdownMenuRadioItem value="" onSelect={(e) => e.preventDefault()}>
-                Any
+                {msg.any()}
               </DropdownMenuRadioItem>
               {facet.languages.map((l) => (
                 <DropdownMenuRadioItem key={l} value={l} onSelect={(e) => e.preventDefault()}>
@@ -216,7 +217,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
             </DropdownMenuRadioGroup>
           </Sub>
         )}
-        <Sub label="Video" on={f.resolution.length > 0 || f.hdr}>
+        <Sub label={msg.video()} on={f.resolution.length > 0 || f.hdr}>
           {RESOLUTIONS.map((r) => (
             <DropdownMenuCheckboxItem
               key={r.id}
@@ -230,21 +231,21 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
           <DropdownMenuSeparator />
           {flag("hdr", "HDR")}
         </Sub>
-        <Sub label="Audio & subtitles" on={f.dolby || f.embeddedSubs}>
-          {flag("dolby", "Dolby / DTS audio")}
-          {flag("embeddedSubs", "Subtitles only inside the file")}
+        <Sub label={msg.audio_and_subtitles()} on={f.dolby || f.embeddedSubs}>
+          {flag("dolby", msg.dolby_dts_audio())}
+          {flag("embeddedSubs", msg.subtitles_only_inside_file())}
         </Sub>
-        <Sub label="Size" on={f.size !== undefined}>
+        <Sub label={msg.size()} on={f.size !== undefined}>
           <DropdownMenuRadioGroup
             value={f.size ?? ""}
             onValueChange={(v) => setF({ ...f, size: isSize(v) ? v : undefined })}
           >
             <DropdownMenuRadioItem value="" onSelect={(e) => e.preventDefault()}>
-              Any
+              {msg.any()}
             </DropdownMenuRadioItem>
             {SIZES.map((s) => (
               <DropdownMenuRadioItem key={s.id} value={s.id} onSelect={(e) => e.preventDefault()}>
-                {s.label}
+                {s.label()}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -252,7 +253,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
         {n > 0 && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setF(NO_FILTERS)}>Clear filters</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setF(NO_FILTERS)}>{msg.clear_filters()}</DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>

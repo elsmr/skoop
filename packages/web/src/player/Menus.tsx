@@ -24,6 +24,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { percent } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
 import { trackLabel } from "@/player/subtitles";
 import type { Cast } from "@/player/useCast";
@@ -123,15 +125,15 @@ export const AudioMenu = ({
   className?: string;
 }) => (
   <DropdownMenu>
-    <Tip label="Audio track">
+    <Tip label={msg.audio_track()}>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" variant="ghost" className={className} aria-label="Audio track">
+        <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.audio_track()}>
           <AudioLines className="size-5" />
         </Button>
       </DropdownMenuTrigger>
     </Tip>
     <DropdownMenuContent align="end">
-      <DropdownMenuLabel>Audio</DropdownMenuLabel>
+      <DropdownMenuLabel>{msg.audio()}</DropdownMenuLabel>
       {file.audio.map((a, i) => (
         <Choice key={a.index} label={audioLabel(a)} on={i === audioIdx} onSelect={() => onPick(i)} />
       ))}
@@ -146,17 +148,17 @@ export const PlayOnMenu = ({ cast, remote, className }: { cast: Cast; remote: Re
   const onTv = tv !== undefined || remote.state === "connected";
   return (
     <DropdownMenu>
-      <Tip label={tv ? `Playing on ${tv.name}` : "Play on"}>
+      <Tip label={tv ? msg.playing_on({ name: tv.name }) : msg.play_on_menu()}>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" className={className} aria-label="Play on">
+          <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.play_on_menu()}>
             <TvMinimal className="size-5" />
           </Button>
         </DropdownMenuTrigger>
       </Tip>
       <DropdownMenuContent align="end" className="min-w-56">
-        <DropdownMenuLabel>Play on</DropdownMenuLabel>
+        <DropdownMenuLabel>{msg.play_on_menu()}</DropdownMenuLabel>
         <Choice
-          label={{ name: "This computer" }}
+          label={{ name: msg.this_computer() }}
           icon={<Monitor />}
           on={!onTv}
           onSelect={() => tv && (cast.session?.state === "idle" ? cast.dismiss() : cast.stop())}
@@ -201,23 +203,22 @@ const DEPTH: Record<Page, number> = {
   edge: 2,
   background: 2,
 };
-const TITLE: Record<Exclude<Page, "tracks" | "offset">, string> = {
-  style: "Style",
-  preset: "Preset",
-  size: "Size",
-  color: "Colour",
-  opacity: "Brightness",
-  edge: "Edge",
-  background: "Background",
+const TITLE: Record<Exclude<Page, "tracks" | "offset">, () => string> = {
+  style: msg.style,
+  preset: msg.preset,
+  size: msg.size,
+  color: msg.colour,
+  opacity: msg.brightness,
+  edge: msg.edge,
+  background: msg.background,
 };
 
-const pct = (n: number) => `${Math.round(n * 100)}%`;
 // Seconds the cues are moved by; positive shows them later.
 const OFFSET_STEP = 0.1;
 const signed = (s: number) => `${s > 0 ? "+" : s < 0 ? "\u2212" : ""}${Math.abs(s).toFixed(1)} s`;
 // Until the viewer nudges it, the track runs as the daemon timed it.
 const timing = ({ offset, manual }: { offset: number; manual: number }) =>
-  manual !== 0 ? signed(offset) : offset === 0 ? "auto" : `${signed(offset)} · auto`;
+  manual !== 0 ? signed(offset) : offset === 0 ? msg.auto() : `${signed(offset)} · ${msg.auto()}`;
 // The ratios the daemon tries, named by the framerates behind them.
 const FPS: [number, string][] = [
   [23.976 / 24, "24 → 23.976 fps"],
@@ -271,7 +272,7 @@ export const SubtitleMenu = ({
     tv ? tv.set(hdr ? { styleHdr: s } : { style: s }) : onPrefs(hdr ? { subtitlesHdr: s } : { subtitles: s });
   const set = <K extends keyof SubtitleStyle>(k: K, v: SubtitleStyle[K]) => setStyle({ ...style, [k]: v });
   const preset = presetOf(style, hdr);
-  const presetName = preset ? labelOf(SUBTITLE_OPTIONS.preset, preset, "Custom") : "Custom";
+  const presetName = preset ? labelOf(SUBTITLE_OPTIONS.preset, preset, msg.custom()) : msg.custom();
 
   const radios = <K extends keyof SubtitleStyle>(k: K, options: Option<SubtitleStyle[K]>[], swatch?: boolean) =>
     options.map((o) => (
@@ -288,13 +289,13 @@ export const SubtitleMenu = ({
   const page = nav.page;
   return (
     <DropdownMenu onOpenChange={(open) => !open && setNav({ page: "tracks", dir: 1 })}>
-      <Tip label="Subtitles" keys={["c"]}>
+      <Tip label={msg.subtitles()} keys={["c"]}>
         <DropdownMenuTrigger asChild>
           <Button
             size="icon-sm"
             variant="ghost"
             className={cn(className, subs.sub !== undefined && "underline decoration-2 underline-offset-4")}
-            aria-label="Subtitles"
+            aria-label={msg.subtitles()}
           >
             <Captions className="size-5" />
           </Button>
@@ -310,8 +311,8 @@ export const SubtitleMenu = ({
         >
           {page === "tracks" && (
             <>
-              <DropdownMenuLabel>Subtitles</DropdownMenuLabel>
-              <Choice label={{ name: "Off" }} on={subs.sub === undefined} onSelect={() => subs.setSub(undefined)} />
+              <DropdownMenuLabel>{msg.subtitles()}</DropdownMenuLabel>
+              <Choice label={{ name: msg.off() }} on={subs.sub === undefined} onSelect={() => subs.setSub(undefined)} />
               {subs.offered.map((s) => (
                 <Choice
                   key={s.id}
@@ -322,32 +323,36 @@ export const SubtitleMenu = ({
               ))}
               {!subs.all && subs.offered.length < file.subtitles.length && (
                 <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.showAll())}>
-                  All languages ({file.subtitles.length})
+                  {msg.all_languages({ count: file.subtitles.length })}
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <Row label="Style" value={presetName} onSelect={() => go("style")} />
-              {subs.sub !== undefined && <Row label="Timing" value={timing(subs)} onSelect={() => go("offset")} />}
+              <Row label={msg.style()} value={presetName} onSelect={() => go("style")} />
+              {subs.sub !== undefined && (
+                <Row label={msg.timing()} value={timing(subs)} onSelect={() => go("offset")} />
+              )}
             </>
           )}
           {page === "offset" && (
             <>
-              <Back label={`Timing · ${timing(subs)}`} onSelect={() => go("tracks")} />
+              <Back label={`${msg.timing()} · ${timing(subs)}`} onSelect={() => go("tracks")} />
               <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual - OFFSET_STEP))}>
                 <Minus />
-                Show earlier
+                {msg.show_earlier()}
                 <span className="ml-auto pl-4 text-xs text-muted-foreground">−{Math.round(OFFSET_STEP * 1000)} ms</span>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual + OFFSET_STEP))}>
                 <Plus />
-                Show later
+                {msg.show_later()}
                 <span className="ml-auto pl-4 text-xs text-muted-foreground">+{Math.round(OFFSET_STEP * 1000)} ms</span>
               </DropdownMenuItem>
               {(subs.auto !== 0 || subs.rate !== 1) && (
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
                   {[
                     subs.rate !== 1 ? rateLabel(subs.rate) : undefined,
-                    subs.manual !== 0 ? `auto ${signed(subs.auto)} · you ${signed(subs.manual)}` : undefined,
+                    subs.manual !== 0
+                      ? msg.timing_auto_you({ auto: signed(subs.auto), you: signed(subs.manual) })
+                      : undefined,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -355,42 +360,42 @@ export const SubtitleMenu = ({
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={subs.manual === 0} onSelect={() => subs.setManual(0)}>
-                {subs.auto !== 0 || subs.rate !== 1 ? "Reset to auto" : "Reset"}
+                {subs.auto !== 0 || subs.rate !== 1 ? msg.reset_to_auto() : msg.reset()}
               </DropdownMenuItem>
             </>
           )}
           {page === "style" && (
             <>
-              <Back label={hdr ? "Style · HDR" : "Style"} onSelect={() => go("tracks")} />
-              <Row label="Preset" value={presetName} onSelect={() => go("preset")} />
+              <Back label={hdr ? `${msg.style()} · HDR` : msg.style()} onSelect={() => go("tracks")} />
+              <Row label={msg.preset()} value={presetName} onSelect={() => go("preset")} />
               <DropdownMenuSeparator />
               <Row
-                label="Size"
-                value={labelOf(SUBTITLE_OPTIONS.size, style.size, pct(style.size))}
+                label={msg.size()}
+                value={labelOf(SUBTITLE_OPTIONS.size, style.size, percent(style.size))}
                 onSelect={() => go("size")}
               />
               <Row
-                label="Colour"
+                label={msg.colour()}
                 value={labelOf(SUBTITLE_OPTIONS.color, style.color, style.color)}
                 swatch={style.color}
                 onSelect={() => go("color")}
               />
               <Row
-                label="Edge"
+                label={msg.edge()}
                 value={labelOf(SUBTITLE_OPTIONS.edge, style.edge, style.edge)}
                 onSelect={() => go("edge")}
               />
               <Row
-                label="Background"
+                label={msg.background()}
                 value={labelOf(SUBTITLE_OPTIONS.background, style.background, style.background)}
                 onSelect={() => go("background")}
               />
-              <Row label="Brightness" value={pct(style.opacity)} onSelect={() => go("opacity")} />
+              <Row label={msg.brightness()} value={percent(style.opacity)} onSelect={() => go("opacity")} />
             </>
           )}
           {page !== "tracks" && page !== "style" && page !== "offset" && (
             <>
-              <Back label={TITLE[page]} onSelect={() => go("style")} />
+              <Back label={TITLE[page]()} onSelect={() => go("style")} />
               {page === "preset" &&
                 SUBTITLE_OPTIONS.preset.map((p) => (
                   <Choice
