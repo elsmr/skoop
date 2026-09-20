@@ -50,4 +50,5 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.okhttp)
   implementation(libs.haze)
+  implementation(libs.cast.tv)
 }

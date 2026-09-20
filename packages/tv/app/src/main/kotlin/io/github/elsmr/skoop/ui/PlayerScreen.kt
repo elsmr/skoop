@@ -88,12 +88,12 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import io.github.elsmr.skoop.net.Controls
+import io.github.elsmr.skoop.cast.Controls
+import io.github.elsmr.skoop.cast.MediaStatus
+import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
 import io.github.elsmr.skoop.net.MediaFile
-import io.github.elsmr.skoop.net.MediaStatus
 import io.github.elsmr.skoop.net.Outcome
-import io.github.elsmr.skoop.net.PlayerSocket
 import io.github.elsmr.skoop.net.Skip
 import io.github.elsmr.skoop.net.SubtitleTrack
 import io.github.elsmr.skoop.net.iso3
@@ -135,7 +135,7 @@ private const val WINDOW = 600
 // choices; either way the daemon hears what plays, so a phone can take over.
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
+fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String, startAt: Double, title: String, onExit: () -> Unit, onNext: ((String) -> Unit)? = null, url: String? = null, subtitle: String? = null) {
   val context = LocalContext.current
   val view = LocalView.current
   val scope = rememberCoroutineScope()
@@ -195,7 +195,7 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
     val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
     player.seekTo((clamped * 1000).toLong())
     position = clamped
-    socket.report(status())
+    receiver.report(status())
   }
   val toggle = { if (player.isPlaying) player.pause() else player.play(); wake() }
   val controls = remember {
@@ -212,8 +212,8 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
     }
   }
   DisposableEffect(Unit) {
-    socket.attach(controls)
-    onDispose { socket.detach(controls) }
+    receiver.attach(controls)
+    onDispose { receiver.detach(controls) }
   }
 
   // The file: what it holds decides how it is played.
@@ -282,13 +282,13 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
       override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING
         if (state == Player.STATE_ENDED) {
-          socket.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
+          receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
           scope.launch { daemon.markWatched(imdbId, key) }
           val n = nextKey
           if (n != null && onNext != null && !nextCancelled) onNext(n) else onExit()
-        } else socket.report(status())
+        } else receiver.report(status())
       }
-      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; socket.report(status()) }
+      override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING; receiver.report(status()) }
       override fun onPlayerError(e: PlaybackException) {
         // The box disowned a codec it claimed: the remux gets one more try before giving up.
         val decoder = e.errorCode in setOf(
@@ -301,8 +301,8 @@ fun PlayerScreen(daemon: Daemon, socket: PlayerSocket, imdbId: String, key: Stri
         if (source == Source.Direct && decoder) { position = player.currentPosition / 1000.0; source = Source.Hls(audioIdx, aac = true) }
         else {
           error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
-          socket.error(e.errorCodeName, e.message ?: "")
-          socket.report(status().copy(state = "IDLE", idleReason = "ERROR"))
+          receiver.error(e.errorCodeName, e.message ?: "")
+          receiver.report(status().copy(state = "IDLE", idleReason = "ERROR"))
         }
       }
     }
