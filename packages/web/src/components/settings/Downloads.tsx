@@ -54,10 +54,6 @@ export const DownloadsTab = () => {
   };
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Skoop's own engine is always there and needs nothing. An external client, when set, takes every new download
-        instead; skoop imports from it as it finishes.
-      </p>
       <Field label="Client" htmlFor="dl-kind">
         <div className="flex items-center gap-2">
           <select
@@ -70,7 +66,7 @@ export const DownloadsTab = () => {
             }}
             className={selectClass}
           >
-            <option value="builtin">Builtin (skoop's engine)</option>
+            <option value="builtin">Builtin (Skoop's engine)</option>
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
           </select>

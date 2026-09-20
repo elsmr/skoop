@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { api, prefetchItem, type Res } from "@/api";
-import { ImdbSquare, RtMark, shows, TmdbMark } from "@/components/Marks";
+import { ImdbSquare, onPoster, RtMark, TmdbMark } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { Ring } from "@/components/Ring";
 import {
@@ -158,12 +158,7 @@ export const TitleCard = memo(
       .filter(Boolean)
       .join(", ");
     const r = t.item?.ratings;
-    const ratings = {
-      imdb: shows(show, "imdb") ? r?.imdb : undefined,
-      rottenTomatoes: shows(show, "rottenTomatoes") ? r?.rottenTomatoes : undefined,
-      tmdb: shows(show, "tmdb") ? r?.tmdb : undefined,
-    };
-    const hasRatings = Object.values(ratings).some((x) => x !== undefined);
+    const ratings = onPoster(show, r);
     return (
       <m.li
         layout
@@ -258,7 +253,7 @@ export const TitleCard = memo(
               </div>
             )}
 
-            {!p && (hasRatings || key) && (
+            {!p && (ratings.length > 0 || key) && (
               <div
                 aria-hidden
                 className={cn(
@@ -266,24 +261,18 @@ export const TitleCard = memo(
                   REVEAL,
                 )}
               >
-                {ratings.imdb !== undefined && (
-                  <span className="flex items-center gap-1">
-                    <ImdbSquare className="h-3.5" />
-                    <span className="tabular-nums">{ratings.imdb.toFixed(1)}</span>
+                {ratings.map((s) => (
+                  <span key={s} className="flex items-center gap-1">
+                    {s === "imdb" ? (
+                      <ImdbSquare className="h-3.5" />
+                    ) : s === "rottenTomatoes" ? (
+                      <RtMark className="h-3.5" score={r?.rottenTomatoes} />
+                    ) : (
+                      <TmdbMark className="h-3.5" />
+                    )}
+                    <span className="tabular-nums">{s === "rottenTomatoes" ? `${r?.[s]}%` : r?.[s]?.toFixed(1)}</span>
                   </span>
-                )}
-                {ratings.rottenTomatoes !== undefined && (
-                  <span className="flex items-center gap-1">
-                    <RtMark className="h-3.5" score={ratings.rottenTomatoes} />
-                    <span className="tabular-nums">{ratings.rottenTomatoes}%</span>
-                  </span>
-                )}
-                {ratings.tmdb !== undefined && (
-                  <span className="flex items-center gap-1">
-                    <TmdbMark className="h-3.5" />
-                    <span className="tabular-nums">{ratings.tmdb.toFixed(1)}</span>
-                  </span>
-                )}
+                ))}
               </div>
             )}
 

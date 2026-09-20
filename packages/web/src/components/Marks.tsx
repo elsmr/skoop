@@ -88,8 +88,14 @@ export const MarkLink = ({ href, label, children, value, className }: LinkProps)
   </a>
 );
 
+export const RATING_SOURCES: RatingSource[] = ["imdb", "rottenTomatoes", "tmdb"];
+
 // The user's pick of rating sources; unset shows every one.
 export const shows = (show: RatingSource[] | undefined, s: RatingSource) => show === undefined || show.includes(s);
+
+// A poster has room for two: the first of the user's picks the title has a score for.
+export const onPoster = (show: RatingSource[] | undefined, r: MediaItem["ratings"]) =>
+  (show ?? RATING_SOURCES).filter((s) => r?.[s] !== undefined).slice(0, 2);
 
 type RatingsProps = { item: MediaItem; show?: RatingSource[]; className?: string };
 

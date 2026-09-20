@@ -102,7 +102,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               if (code.length === 8) void look();
             }}
           >
-            <p className="text-sm text-muted-foreground">Open skoop on the TV and type the code it shows.</p>
+            <p className="text-sm text-muted-foreground">Open Skoop on the TV and type the code it shows.</p>
             <label htmlFor="activate-code" className="sr-only">
               Code from the TV
             </label>

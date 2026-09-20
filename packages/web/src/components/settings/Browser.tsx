@@ -1,7 +1,8 @@
 import { ChevronDown, Monitor, Moon, Sun, X } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { Reorder } from "motion/react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { RatingSource, UserPrefs } from "@/api";
-import { ImdbSquare, RtMark, TmdbMark } from "@/components/Marks";
+import { ImdbSquare, RATING_SOURCES, RtMark, TmdbMark } from "@/components/Marks";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -34,12 +35,68 @@ const Tier = ({ label, children }: { label: "This screen" | "Your account"; chil
   </section>
 );
 
-const RATINGS: { id: RatingSource; label: string; mark: ReactNode }[] = [
-  { id: "imdb", label: "IMDb", mark: <ImdbSquare className="h-3.5" /> },
-  { id: "rottenTomatoes", label: "Rotten Tomatoes", mark: <RtMark className="h-3.5" /> },
-  { id: "tmdb", label: "TMDB", mark: <TmdbMark className="h-3.5" /> },
-];
-const ALL_RATINGS = RATINGS.map((r) => r.id);
+const RATINGS: Record<RatingSource, { label: string; mark: ReactNode }> = {
+  imdb: { label: "IMDb", mark: <ImdbSquare className="h-3.5" /> },
+  rottenTomatoes: { label: "Rotten Tomatoes", mark: <RtMark className="h-3.5" /> },
+  tmdb: { label: "TMDB", mark: <TmdbMark className="h-3.5" /> },
+};
+
+// One bar: the sources that are on, in the order posters and title pages use
+// them, then the ones that are off, greyed at the tail. Drag reorders what is
+// on; a click flips a source. The order is held here during a drag and saved
+// once on drop, since every save is a request.
+const RatingsOrder = ({ me, onMe }: Pick<MeProps, "me" | "onMe">) => {
+  const on = me?.ratings ?? RATING_SOURCES;
+  const settled = [...on, ...RATING_SOURCES.filter((s) => !on.includes(s))];
+  const [dragging, setDragging] = useState<RatingSource[]>();
+  // The browser fires a click after a drag that ends over the same button.
+  const dragged = useRef(false);
+  const order = dragging ?? settled;
+  const posterSlots = Math.min(2, on.length);
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm">Ratings</legend>
+      <Reorder.Group axis="x" values={order} onReorder={setDragging} className="flex gap-1 rounded-lg bg-muted p-1">
+        {order.map((id, i) => {
+          const active = on.includes(id);
+          return (
+            <Reorder.Item
+              key={id}
+              value={id}
+              dragListener={active}
+              onDragStart={() => (dragged.current = true)}
+              onDragEnd={() => {
+                if (dragging) onMe({ ratings: dragging.filter((s) => on.includes(s)) });
+                setDragging(undefined);
+              }}
+              className={cn("flex flex-1", i === posterSlots - 1 && posterSlots < order.length && "mr-2 border-r pr-2")}
+            >
+              <button
+                type="button"
+                aria-pressed={active}
+                disabled={me === undefined}
+                onClick={() => {
+                  if (dragged.current) return void (dragged.current = false);
+                  onMe({ ratings: active ? on.filter((s) => s !== id) : [...on, id] });
+                }}
+                className={cn(
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+                  active && "cursor-grab bg-background text-foreground shadow-sm active:cursor-grabbing",
+                  !active && "[&_svg]:grayscale [&_svg]:opacity-50",
+                )}
+              >
+                {RATINGS[id].mark} {RATINGS[id].label}
+              </button>
+            </Reorder.Item>
+          );
+        })}
+      </Reorder.Group>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        Drag to reorder. Posters show the first two; title pages show all that are on.
+      </p>
+    </fieldset>
+  );
+};
 
 const THEMES: { id: Theme; label: string; Icon: typeof Sun }[] = [
   { id: "system", label: "System", Icon: Monitor },
@@ -225,16 +282,23 @@ const SubtitleStyleForm = ({
   return (
     <fieldset className="space-y-2">
       <legend className="sr-only">Style</legend>
-      <div
-        className="subtitles sub-preview flex h-44 items-end justify-center rounded-md pb-5"
-        data-hdr={range === "hdr" ? "" : undefined}
-      >
+      {/* The switch sits beside the preview, not inside it: .subtitles sets
+          opacity, shadow and stroke that would bleed into the buttons. */}
+      <div className="relative">
+        <div
+          className="subtitles sub-preview flex h-44 items-end justify-center rounded-md pb-5"
+          data-hdr={range === "hdr" ? "" : undefined}
+        >
+          <div aria-hidden className="relative z-10">
+            Yippee-ki-yay.
+          </div>
+        </div>
         <Tooltip>
           <TooltipTrigger asChild>
             <div
               role="radiogroup"
               aria-label="Picture"
-              className="absolute right-2 top-2 z-10 grid grid-cols-2 gap-0.5 rounded-md bg-black/40 p-0.5 backdrop-blur-sm"
+              className="absolute right-2 top-2 grid grid-cols-2 gap-0.5 rounded-md bg-black/40 p-0.5 text-white backdrop-blur-sm"
             >
               {(
                 [
@@ -249,8 +313,8 @@ const SubtitleStyleForm = ({
                   aria-checked={range === id}
                   onClick={() => setRange(id)}
                   className={cn(
-                    "rounded px-2 py-0.5 text-[11px] font-medium text-white/60 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-white",
-                    range === id && "bg-white/90 text-black",
+                    "rounded px-2 py-0.5 text-[11px] font-medium text-white/80 outline-none transition-colors hover:text-white focus-visible:ring-1 focus-visible:ring-white",
+                    range === id && "bg-white/90 text-black hover:text-black",
                   )}
                 >
                   {label}
@@ -262,9 +326,6 @@ const SubtitleStyleForm = ({
             HDR applies when an HDR film plays on an HDR screen, where bright white glares.
           </TooltipContent>
         </Tooltip>
-        <div aria-hidden className="relative z-10">
-          Yippee-ki-yay.
-        </div>
       </div>
       <div role="radiogroup" aria-label="Preset" className="grid grid-cols-5 gap-1 rounded-lg bg-muted p-1">
         {SUBTITLE_OPTIONS.preset.map((p) => (
@@ -403,37 +464,7 @@ export const GeneralTab = ({ prefs, onChange, players, me, onMe }: Props & Omit<
         value={me?.audio ?? browserLanguages()}
         onChange={(v) => onMe({ audio: v })}
       />
-      <fieldset>
-        <legend className="mb-2 text-sm">Ratings</legend>
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-          {RATINGS.map(({ id, label, mark }) => {
-            const shown = me?.ratings ?? ALL_RATINGS;
-            const on = shown.includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={on}
-                disabled={me === undefined}
-                onClick={() =>
-                  onMe({
-                    ratings: on
-                      ? shown.filter((s) => s !== id)
-                      : ALL_RATINGS.filter((s) => s === id || shown.includes(s)),
-                  })
-                }
-                className={cn(
-                  "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-                  on && "bg-background text-foreground shadow-sm",
-                  !on && "[&_svg]:grayscale [&_svg]:opacity-50",
-                )}
-              >
-                {mark} {label}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      <RatingsOrder me={me} onMe={onMe} />
     </Tier>
   </div>
 );

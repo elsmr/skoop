@@ -94,7 +94,7 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
         onKeyDown={(e) => (mod.current = e.metaKey || e.ctrlKey)}
         onKeyUp={(e) => (mod.current = e.metaKey || e.ctrlKey)}
       />
-      <CommandList>
+      <CommandList className="max-h-[70vh]">
         {needle && local.length === 0 && commands.length === 0 && <CommandEmpty>Not in your library.</CommandEmpty>}
         {pickUp.length > 0 && (
           <CommandGroup heading="Continue watching">

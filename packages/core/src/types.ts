@@ -226,7 +226,8 @@ export type SubtitleQuery = Target & { languages: string[]; hash?: string };
 // subtitles for the hard of hearing (SDH) rather than plain ones. Unset
 // follows the config default. `audio`: audio languages the player prefers,
 // in order; the daemon does not act on it, it only keeps it for the user.
-// `ratings`: which rating sources the web app shows; unset shows all.
+// `ratings`: which rating sources the web app shows, in order of preference;
+// posters get the first two a title has. Unset shows all.
 const Languages = v.array(v.pipe(v.string(), v.regex(/^[a-z]{2}$/)));
 const RATING_SOURCES = ["imdb", "rottenTomatoes", "tmdb"] as const;
 export type RatingSource = (typeof RATING_SOURCES)[number];
