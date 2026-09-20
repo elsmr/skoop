@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { cap } from "@/model";
+import { m as msg } from "@/paraglide/messages";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -86,7 +87,7 @@ const CodeInput = ({
       </div>
       <input
         className="absolute inset-0 size-full cursor-text opacity-0"
-        aria-label="Setup code"
+        aria-label={msg.setup_code()}
         value={value}
         onChange={(e) => onChange(normalizeCode(e.target.value))}
         maxLength={CODE_LENGTH + 1}
@@ -108,12 +109,12 @@ const CodeInput = ({
 // Every place the setup code turns up. A popover rather than a tooltip so a
 // tap opens it too; hover is wired by hand because Radix popovers only click.
 const codeSources = [
-  ["Server", <code>skoop claim</code>],
-  ["Docker", <code>docker exec -it skoop skoop claim</code>],
+  [msg.code_source_server, <code>skoop claim</code>],
+  [msg.code_source_docker, <code>docker exec -it skoop skoop claim</code>],
   [
-    "Logs",
+    msg.code_source_logs,
     <>
-      <code>skoop service logs</code> or <code>docker logs skoop</code>
+      <code>skoop service logs</code> {msg.or()} <code>docker logs skoop</code>
     </>,
   ],
 ] as const;
@@ -142,7 +143,7 @@ const WhereElse = () => {
           onPointerLeave={leave}
           className="inline-flex items-center gap-1.5 rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
         >
-          <CircleHelp className="size-4" /> Where do I find this code?
+          <CircleHelp className="size-4" /> {msg.where_is_the_code()}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -158,12 +159,12 @@ const WhereElse = () => {
           className="z-50 origin-(--radix-popover-content-transform-origin) animate-in rounded-md border border-white/10 bg-neutral-900 px-3 py-2 text-xs text-neutral-50 fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           <p className="mb-2 max-w-64 text-neutral-400">
-            Two ways to get it: run <code>skoop claim</code> on the server, or read it from the logs.
+            {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             {codeSources.map(([where, how]) => (
-              <div key={where} className="contents">
-                <dt className="text-neutral-400">{where}</dt>
+              <div key={where()} className="contents">
+                <dt className="text-neutral-400">{where()}</dt>
                 <dd>{how}</dd>
               </div>
             ))}
@@ -207,8 +208,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   useEffect(() => {
     void fetch("/oauth/status")
       .then((r): Promise<unknown> => r.json())
-      .then((x) => (isStatus(x) ? setStatus(x) : setError("Unexpected reply from the daemon")))
-      .catch(() => setError("Daemon not reachable"));
+      .then((x) => (isStatus(x) ? setStatus(x) : setError(msg.unexpected_reply())))
+      .catch(() => setError(msg.daemon_not_reachable()));
   }, []);
 
   const claim = status?.claimable ?? false;
@@ -277,12 +278,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     setError(cap(err.message));
   };
 
-  const heading = claim ? (step === "code" ? "Claim this Skoop" : "Create the owner account") : "Welcome back";
-  const lede = claim
-    ? step === "code"
-      ? "This is a fresh Skoop install. Enter the setup code to become its owner."
-      : "The owner manages downloads, settings and everyone else’s access."
-    : "Sign in to your library.";
+  const heading = claim ? (step === "code" ? msg.claim_this_skoop() : msg.create_owner_account()) : msg.welcome_back();
+  const lede = claim ? (step === "code" ? msg.claim_lede() : msg.owner_lede()) : msg.sign_in_lede();
 
   const codeStep = (
     <>
@@ -292,12 +289,12 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       <m.div variants={rise} transition={row(1)} className="h-5 text-center text-sm text-muted-foreground">
         {verdict === "checking" && (
           <span className="inline-flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin" /> Checking the code…
+            <Loader2 className="size-4 animate-spin" /> {msg.checking_the_code()}
           </span>
         )}
         {verdict === "ok" && (
           <span className="inline-flex items-center gap-2 text-success">
-            <Check className="size-4" /> That’s the one
+            <Check className="size-4" /> {msg.thats_the_one()}
           </span>
         )}
         {verdict === "typing" && (error ? <span className="text-destructive">{error}</span> : <WhereElse />)}
@@ -309,8 +306,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       <m.div variants={rise} transition={row(0)}>
         <Input
           className={field}
-          aria-label="Name"
-          placeholder="Name"
+          aria-label={msg.name()}
+          placeholder={msg.name()}
           value={name}
           onChange={(e) => setName(e.target.value)}
           autoComplete="username"
@@ -321,9 +318,9 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       <m.div variants={rise} transition={row(1)}>
         <Input
           className={field}
-          aria-label="Password"
+          aria-label={msg.password()}
           type="password"
-          placeholder={claim ? "Password, 8 characters or more" : "Password"}
+          placeholder={claim ? msg.password_min_8() : msg.password()}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete={claim ? "new-password" : "current-password"}
@@ -334,7 +331,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       <m.div variants={rise} transition={row(2)}>
         <Button type="submit" size="lg" className="h-11 w-full text-base" disabled={busy}>
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {claim ? "Create owner account" : "Sign in"}
+          {claim ? msg.create_owner_account_button() : msg.sign_in()}
         </Button>
       </m.div>
     </>
