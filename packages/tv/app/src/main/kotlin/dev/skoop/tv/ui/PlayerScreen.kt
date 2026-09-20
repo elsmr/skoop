@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -494,7 +495,8 @@ private fun Scrubber(
       Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
     }
     Box(Modifier.align(Alignment.CenterStart).offset(x = x - 7.dp).size(14.dp).scale(thumb).clip(CircleShape).background(Color.White))
-    if (scrubbing && sheetFor != null) Preview(sheetFor(position), daemon, Modifier.align(Alignment.BottomStart).offset(x = x - 80.dp, y = (-24).dp))
+    // The sheet cell is taller than this 28 dp box; unbounded, it keeps its shape and hangs above the track.
+    if (scrubbing && sheetFor != null) Preview(sheetFor(position), daemon, Modifier.align(Alignment.BottomStart).offset(x = x - 80.dp, y = (-24).dp).wrapContentHeight(Alignment.Bottom, unbounded = true))
   }
 }
 
