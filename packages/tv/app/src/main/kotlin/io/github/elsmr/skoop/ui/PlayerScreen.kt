@@ -2,13 +2,8 @@ package io.github.elsmr.skoop.ui
 
 import android.view.KeyEvent
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +28,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -451,15 +447,14 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
       }
     }
 
-    // Top: title, from-black/70 to transparent.
-    AnimatedVisibility(shown || paused, enter = fadeIn() + slideInVertically { -it / 4 }, exit = fadeOut() + slideOutVertically { -it / 4 }, modifier = Modifier.align(Alignment.TopStart)) {
-      Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent)).padding(start = PageX, end = PageX, top = 20.dp, bottom = 48.dp), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-          Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          if (key != "movie") Text(key, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
-        }
-        Text(stringResource(R.string.back_to_close), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))
+    // Top: title and the close button, from-black/70 to transparent. Composed
+    // while hidden, like the bar, so the focused X keeps the remote's keys.
+    Row(Modifier.align(Alignment.TopStart).graphicsLayer { alpha = bar; translationY = -size.height / 4 * (1 - bar) }.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent)).padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp), verticalAlignment = Alignment.Top) {
+      Column(Modifier.weight(1f).padding(top = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (key != "movie") Text(key, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
       }
+      IconChip(Icons.Filled.Close, stringResource(R.string.close_player), onClick = onExit)
     }
 
     // Skip intro / Next up sit above the bar, bottom right, in glass.
