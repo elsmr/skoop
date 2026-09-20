@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
           // player knows where to resume; refreshed on the way back.
           var rows by remember { mutableStateOf<List<LibraryRow>>(emptyList()) }
           var watch by remember { mutableStateOf<WatchState?>(null) }
+          var opened by remember { mutableStateOf<String?>(null) }
           val top = stack.last()
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
           // A cast from the phone: the player opens on top, or takes over the one already playing.
@@ -80,7 +81,10 @@ class MainActivity : ComponentActivity() {
                 Screen.Connect -> ConnectScreen(daemon, onSignedIn = { stack.clear(); stack.add(Screen.Home) })
                 Screen.Home -> HomeScreen(
                   daemon,
-                  onOpen = { id -> stack.add(Screen.Title(id)) },
+                  known = rows,
+                  knownWatch = watch,
+                  focus = opened,
+                  onOpen = { id -> opened = id; stack.add(Screen.Title(id)) },
                   onLoaded = { r, w -> rows = r; watch = w },
                   onSignedOut = { daemon.forget(); stack.clear(); stack.add(Screen.Connect) },
                 )

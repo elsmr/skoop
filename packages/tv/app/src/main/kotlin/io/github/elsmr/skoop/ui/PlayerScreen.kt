@@ -1,6 +1,7 @@
 package io.github.elsmr.skoop.ui
 
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -225,6 +226,16 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
     receiver.report(status())
   }
   val toggle = { if (player.isPlaying) player.pause() else player.play(); wake() }
+  // Back climbs out of a menu page, then hides the chrome, then leaves. Registered as a
+  // back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK to the view tree.
+  val back = {
+    when {
+      menu != null -> { page = when (page) { "tracks" -> { menu = null; "tracks" }; "style", "offset" -> "tracks"; else -> "style" }; wake() }
+      shown && !paused -> shown = false
+      else -> onExit()
+    }
+  }
+  BackHandler(onBack = back)
   val controls = remember {
     // Inside the object the names above would resolve to its own members.
     val jump = seekTo
@@ -445,15 +456,10 @@ fun PlayerScreen(daemon: Daemon, receiver: Receiver, imdbId: String, key: String
           else -> false
         }
         if (media) return@onPreviewKeyEvent true
-        if (menu != null) {
-          if (e.key == Key.Back || e.key == Key.Escape) {
-            page = when (page) { "tracks" -> { menu = null; "tracks" }; "style", "offset" -> "tracks"; else -> "style" }
-            wake(); return@onPreviewKeyEvent true
-          }
-          wake(); return@onPreviewKeyEvent false
-        }
+        if (e.key == Key.Escape) { back(); return@onPreviewKeyEvent true }
+        if (menu != null) { wake(); return@onPreviewKeyEvent false }
         when (e.key) {
-          Key.Back, Key.Escape -> { if (shown && !paused) { shown = false } else onExit(); true }
+          Key.Back -> false
           else -> {
             // While the chrome is hidden the whole remote drives the film; shown, the focused control does.
             if (!shown) {

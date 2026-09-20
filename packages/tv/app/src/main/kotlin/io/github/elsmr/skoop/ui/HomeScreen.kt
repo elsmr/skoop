@@ -50,11 +50,13 @@ import io.github.elsmr.skoop.net.continueWatching
 enum class Tab(@StringRes val label: Int) { All(R.string.all), Movie(R.string.movies), Show(R.string.shows) }
 
 // The library as a poster wall under a glass header, with Continue
-// watching as a row above it when there is something to pick up.
+// watching as a row above it when there is something to pick up. `known`
+// is what the last visit loaded, so the wall paints before the refresh;
+// `focus` is the title the viewer just came back from, which takes the remote.
 @Composable
-fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<LibraryRow>, WatchState?) -> Unit, onSignedOut: () -> Unit) {
-  var rows by remember { mutableStateOf<List<LibraryRow>?>(null) }
-  var watch by remember { mutableStateOf<WatchState?>(null) }
+fun HomeScreen(daemon: Daemon, known: List<LibraryRow>, knownWatch: WatchState?, focus: String?, onOpen: (String) -> Unit, onLoaded: (List<LibraryRow>, WatchState?) -> Unit, onSignedOut: () -> Unit) {
+  var rows by remember { mutableStateOf(known.takeIf { it.isNotEmpty() }) }
+  var watch by remember { mutableStateOf(knownWatch) }
   var error by remember { mutableStateOf<String?>(null) }
   var tab by rememberSaveable { mutableStateOf(Tab.All) }
   val haze = remember { HazeState() }
@@ -76,12 +78,17 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
   val shown = when (tab) { Tab.All -> all; Tab.Movie -> all.filter { it.kind == "movie" }; Tab.Show -> all.filter { it.kind == "show" } }
   val resume = remember(all, watch) { continueWatching(all, watch) }
   val grid = rememberLazyGridState()
-  // The wall is where the remote lands: the first card takes focus once there
-  // is one, and DOWN from the header always goes to it.
+  // The wall is where the remote lands: the card just left, else the first one,
+  // takes focus once there is one; DOWN from the header always goes to the first.
   val first = remember { FocusRequester() }
+  val back = remember { FocusRequester() }
   var landed by remember { mutableStateOf(false) }
+  val lead = if (resume.isNotEmpty() && tab == Tab.All) 1 else 0
   LaunchedEffect(shown.isNotEmpty(), resume.isNotEmpty()) {
-    if (!landed && (shown.isNotEmpty() || resume.isNotEmpty())) { landed = runCatching { first.requestFocus() }.isSuccess }
+    if (landed || (shown.isEmpty() && resume.isEmpty())) return@LaunchedEffect
+    val at = shown.indexOfFirst { it.imdbId == focus }
+    if (at >= 0) grid.scrollToItem(at + lead)
+    landed = (at >= 0 && runCatching { back.requestFocus() }.isSuccess) || runCatching { first.requestFocus() }.isSuccess
   }
 
   Box(Modifier.fillMaxSize()) {
@@ -108,8 +115,7 @@ fun HomeScreen(daemon: Daemon, onOpen: (String) -> Unit, onLoaded: (List<Library
         }
       }
       items(shown.size, key = { shown[it].imdbId }) { i ->
-        val lead = i == 0 && (resume.isEmpty() || tab != Tab.All)
-        TitleCard(shown[i], watch, onOpen = { onOpen(shown[i].imdbId) }, focusRequester = first.takeIf { lead })
+        TitleCard(shown[i], watch, onOpen = { onOpen(shown[i].imdbId) }, focusRequester = if (i == 0 && lead == 0) first else back.takeIf { shown[i].imdbId == focus })
       }
       if (rows != null && shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
         Text(error ?: stringResource(R.string.nothing_here_yet), style = MaterialTheme.typography.bodyLarge, color = Palette.mutedForeground)
