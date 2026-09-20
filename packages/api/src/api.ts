@@ -1263,7 +1263,7 @@ export const api = ({
       PUT: auth_.guard("watch", (req: BunRequest<"/media/:imdb/:key/subs/:id/offset">) =>
         respond(
           ResultAsync.combine([target(req.params), lift(parse("api", SubId)(req.params.id)), body(req, Nudge)]).andThen(
-            ([[id, key], sub, { seconds }]) => files.nudge(id, key, sub, seconds),
+            ([[id, key], sub, nudge]) => files.nudge(id, key, sub, nudge.seconds),
           ),
         ),
       ),

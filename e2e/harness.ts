@@ -335,7 +335,8 @@ const DIST = join(ROOT, "packages/cli/dist/skoop");
 const { SKOOP_BIN, ...inherited } = process.env;
 const BIN = SKOOP_BIN ? SKOOP_BIN.split(" ") : [DIST];
 if (!existsSync(BIN[0] ?? "") && Bun.which(BIN[0] ?? "") === null) {
-  throw new Error(`${BIN[0]}: not found; run \`bun run build\` or set SKOOP_BIN`);
+  console.error(`${BIN[0]}: not found; run \`bun run build\` or set SKOOP_BIN`);
+  process.exit(1);
 }
 
 export type Run = { code: number; stdout: string; stderr: string; json: <T = unknown>() => T };

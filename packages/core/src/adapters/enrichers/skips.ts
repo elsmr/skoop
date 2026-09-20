@@ -145,8 +145,25 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
     spawn(
       niced([
         ffmpeg,
-        ...["-v", "error", "-ss", String(from), "-t", String(len), "-i", path],
-        ...["-map", "0:a:0", "-ac", "1", "-ar", "11025", "-f", "chromaprint", "-fp_format", "raw", "-"],
+        "-v",
+        "error",
+        "-ss",
+        String(from),
+        "-t",
+        String(len),
+        "-i",
+        path,
+        "-map",
+        "0:a:0",
+        "-ac",
+        "1",
+        "-ar",
+        "11025",
+        "-f",
+        "chromaprint",
+        "-fp_format",
+        "raw",
+        "-",
       ]),
     ).andThen(({ out, log, code }) =>
       code === 0
@@ -160,8 +177,23 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
     return spawn(
       niced([
         ffmpeg,
-        ...["-v", "info", "-skip_frame", "nokey", "-ss", String(from), "-t", String(slack * 2), "-i", path],
-        ...["-map", "0:v:0", "-vf", "scale=160:-2,blackdetect=d=0:pix_th=0.10", "-f", "null", "-"],
+        "-v",
+        "info",
+        "-skip_frame",
+        "nokey",
+        "-ss",
+        String(from),
+        "-t",
+        String(slack * 2),
+        "-i",
+        path,
+        "-map",
+        "0:v:0",
+        "-vf",
+        "scale=160:-2,blackdetect=d=0:pix_th=0.10",
+        "-f",
+        "null",
+        "-",
       ]),
     ).map(({ log }) => blackRuns(log, from));
   };

@@ -64,13 +64,8 @@
   "poster_description_cast": "Poster, description and cast",
   "problems": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "{count} problem",
         "n=other": "{count} problems"
@@ -95,13 +90,8 @@
   "deleted": "Deleted {name}",
   "files_count": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "{count} file",
         "n=other": "{count} files"
@@ -112,13 +102,8 @@
   "no_folder": "no folder",
   "downloads_stopped": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "{count} download stopped",
         "n=other": "{count} downloads stopped"
@@ -137,13 +122,8 @@
   "movie": "Movie",
   "download_n_episodes": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "Download {count} episode",
         "n=other": "Download {count} episodes"
@@ -425,13 +405,8 @@
   "sort_by": "Sort by",
   "n_titles": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "{count} title",
         "n=other": "{count} titles"
@@ -544,13 +519,8 @@
   "check_them_in": "Check them in",
   "searched_n_indexers": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "Searched {count} indexer; try another quality profile, or follow the title to wait for a release.",
         "n=other": "Searched {count} indexers; try another quality profile, or follow the title to wait for a release."
@@ -661,13 +631,8 @@
   "indexing_n_files": "indexing {count} files",
   "n_seasons": [
     {
-      "declarations": [
-        "input count",
-        "local n = count: plural"
-      ],
-      "selectors": [
-        "n"
-      ],
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
       "match": {
         "n=one": "{count} season",
         "n=other": "{count} seasons"
