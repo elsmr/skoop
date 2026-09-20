@@ -37,6 +37,8 @@ type Live = {
 
 // skoop's namespace on its own receiver: caps in, subtitles out.
 const NS = "urn:x-cast:skoop";
+// What the Android app calls itself in the box's mDNS record while it is in front (Receiver.kt setStatusText).
+const RUNNING = "skoop";
 // A query is a multicast packet: cheap, but not for every page load.
 const ASK_EVERY_MS = 5_000;
 // Position drifts from the last report; a poll keeps the slider honest.
@@ -153,8 +155,11 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, sty
   const discovery = discover(
     (found) => {
       const before = devices.get(found.id);
-      devices.set(found.id, { ...before, ...found, until: Date.now() + found.ttl * 1000 });
+      const now = { ...before, ...found, until: Date.now() + found.ttl * 1000 };
+      devices.set(found.id, now);
       if (!before || !("until" in before) || before.name !== found.name || before.host !== found.host) announce();
+      // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
+      if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log);
     },
     (e) => log(fail("cast", `discovery: ${e.message}`, e)),
   );

@@ -8,6 +8,8 @@ export type Found = {
   model: string;
   // Speakers and speaker groups answer the same query; only a screen can show a film.
   video: boolean;
+  // The status text of the receiver app in front, while one is.
+  running?: string;
   ttl: number;
 };
 
@@ -122,6 +124,7 @@ export const parseResponse = (b: Uint8Array): Found[] => {
         port,
         model: t.md ?? "",
         video: (Number(t.ca ?? 0) & 1) === 1,
+        ...(t.st === "1" && t.rs ? { running: t.rs } : {}),
         ttl,
       },
     ];
