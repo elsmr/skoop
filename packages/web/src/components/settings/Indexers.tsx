@@ -167,6 +167,7 @@ const Editor = ({
                 id="ix-name"
                 value={d.name}
                 disabled={!initial.isNew}
+                // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
                 placeholder="halden"
                 onChange={(e) => set("name", e.target.value)}
               />

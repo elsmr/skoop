@@ -153,11 +153,11 @@ export const Remote = ({
           <div className="flex justify-center gap-2 pt-2">
             {tv && (
               <Button variant="secondary" size="sm" onClick={() => cast.start(tv.id)}>
-                <RotateCcw className="size-4" /> Play again on {tv.name}
+                <RotateCcw className="size-4" /> {msg.play_again_on({ name: tv.name })}
               </Button>
             )}
             <Button variant="secondary" size="sm" onClick={cast.dismiss}>
-              <Monitor className="size-4" /> Play here
+              <Monitor className="size-4" /> {msg.play_here()}
             </Button>
           </div>
         ) : (

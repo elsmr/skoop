@@ -1,6 +1,7 @@
 {
   "name": "skoop-workspace",
   "private": true,
+  "type": "module",
   "workspaces": [
     "packages/*",
     "e2e"

@@ -3,6 +3,7 @@ import { Folder, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Popover } from "radix-ui";
 import { api } from "@/api";
+import { m as msg } from "@/paraglide/messages";
 import { CommandItem, CommandList } from "@/components/ui/command";
 
 // An absolute folder path, with the daemon's matching folders offered as it
@@ -86,7 +87,7 @@ export const PathInput = ({
       </Popover.Root>
       {!readOnly && absolute && !exists && (
         <p className="mt-1 flex items-center gap-1 text-xs text-warning">
-          <TriangleAlert className="size-3" /> Doesn't exist yet; saving creates it
+          <TriangleAlert className="size-3" /> {msg.path_will_be_created()}
         </p>
       )}
     </CommandPrimitive>

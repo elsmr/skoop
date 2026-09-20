@@ -8,11 +8,11 @@ import { m as msg } from "@/paraglide/messages";
 
 const Mark = ({ ok }: { ok: Check["ok"] }) =>
   ok === true ? (
-    <CheckCircle2 aria-label="ok" className="size-4 shrink-0 text-success" />
+    <CheckCircle2 aria-label={msg.check_ok()} className="size-4 shrink-0 text-success" />
   ) : ok === "warn" ? (
-    <TriangleAlert aria-label="warning" className="size-4 shrink-0 text-warning" />
+    <TriangleAlert aria-label={msg.check_warning()} className="size-4 shrink-0 text-warning" />
   ) : (
-    <CircleAlert aria-label="failed" className="size-4 shrink-0 text-destructive" />
+    <CircleAlert aria-label={msg.state_failed()} className="size-4 shrink-0 text-destructive" />
   );
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,7 +98,7 @@ export const SystemTab = () => {
                   {c.detail}
                   {c.required && c.ok === false ? (
                     <span className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
-                      needed for downloads
+                      {msg.needed_for_downloads()}
                     </span>
                   ) : null}
                 </span>

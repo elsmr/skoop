@@ -678,5 +678,12 @@
   "reset_progress": "Reset progress",
   "hide": "Hide",
   "opens_in_new_tab_value": "{label}: {value}, opens in a new tab",
-  "opens_in_new_tab": "{label}, opens in a new tab"
+  "opens_in_new_tab": "{label}, opens in a new tab",
+  "skip_to_library": "Skip to library",
+  "check_ok": "ok",
+  "check_warning": "warning",
+  "needed_for_downloads": "needed for downloads",
+  "play_again_on": "Play again on {name}",
+  "play_here": "Play here",
+  "path_will_be_created": "Doesn't exist yet; saving creates it"
 }

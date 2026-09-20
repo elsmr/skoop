@@ -76,7 +76,7 @@ export const NextUp = ({
         onClick={onCancel}
         className="shrink-0 text-white/70 hover:bg-white/15 hover:text-white"
       >
-        Cancel
+        {msg.cancel()}
       </Button>
     </div>
   );

@@ -14,6 +14,7 @@
   },
   "rules": {
     "skoop/no-throw": "error",
+    "skoop/no-jsx-literals": "error",
     "typescript/consistent-type-assertions": [
       "error",
       {

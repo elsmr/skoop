@@ -115,6 +115,7 @@ export const Ratings = ({ item, show, className }: RatingsProps) => {
       {shows(show, "rottenTomatoes") && r?.rottenTomatoes !== undefined && (
         <MarkLink
           href={`https://www.rottentomatoes.com/search?search=${encodeURIComponent(item.title)}`}
+          // oxlint-disable-next-line skoop/no-jsx-literals -- a name
           label="Rotten Tomatoes"
           value={`${r.rottenTomatoes}%`}
         >
