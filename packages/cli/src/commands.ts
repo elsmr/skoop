@@ -4,6 +4,7 @@ import { doctor } from "./doctor";
 import { enrich } from "./enrich";
 import { follow } from "./follow";
 import { get } from "./get";
+import { import_ } from "./import";
 import { init } from "./init";
 import { hook, process_, rm } from "./jobs";
 import type { Command } from "./main";
@@ -24,6 +25,7 @@ export const commands: Command[] = [
   service,
   rm,
   organize,
+  import_,
   enrich,
   hook,
   doctor,

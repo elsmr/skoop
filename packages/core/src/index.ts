@@ -132,6 +132,7 @@ export {
   Kind,
   MediaInfo,
   MediaItem,
+  Player,
   Skip,
   Skips,
   Stream,

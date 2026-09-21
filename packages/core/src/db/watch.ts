@@ -73,6 +73,40 @@ export const putProgress = (
       .get();
   });
 
+// Rows brought over from another player. Anything the user already did in
+// skoop wins, so an existing row is left alone. Returns how many landed.
+export const importProgress = (
+  db: Db,
+  userId: number,
+  rows: readonly {
+    imdbId: ImdbId;
+    key: string;
+    position: number;
+    duration?: number;
+    watched: boolean;
+    updatedAt?: Temporal.Instant;
+  }[],
+): R<number> =>
+  attempt(SCOPE, () => {
+    if (rows.length === 0) return 0;
+    return db
+      .insert(watch)
+      .values(
+        rows.map((r) => ({
+          userId,
+          imdbId: r.imdbId,
+          key: r.key,
+          position: r.position,
+          duration: r.duration ?? null,
+          watched: r.watched,
+          updatedAt: r.updatedAt ?? now(),
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ key: watch.key })
+      .all().length;
+  });
+
 // A manual mark. Unwatched is the absence of a row.
 export const setWatched = (
   db: Db,
