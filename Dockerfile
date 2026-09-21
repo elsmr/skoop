@@ -1,52 +1,79 @@
+# syntax=docker/dockerfile:1
 # The build stage runs on the host's architecture and cross-compiles for the
 # target's, so an arm64 image is not a QEMU-emulated `bun install`.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS build
 ARG TARGETARCH
 WORKDIR /src
-COPY package.json bun.lock ./
-COPY packages/cli/package.json packages/cli/
-COPY packages/core/package.json packages/core/
-COPY packages/api/package.json packages/api/
-COPY packages/cast/package.json packages/cast/
-COPY packages/subtitles/package.json packages/subtitles/
-COPY packages/receiver/package.json packages/receiver/
-COPY packages/web/package.json packages/web/
+COPY --parents package.json bun.lock bunfig.toml packages/*/package.json ./
 RUN bun install --frozen-lockfile
 COPY packages packages
 RUN bun run --cwd packages/web build \
   && cd packages/cli \
   && bun build --compile --minify --target="bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" src/main.ts --outfile /skoop
 
-FROM debian:trixie-slim AS runtime
-# ffmpeg drives streaming, trickplay, embedded subtitles and poster encoding;
-# the grep fails the build if Debian's package ever loses its AV1 encoders.
-# The Intel VAAPI driver is for trickplay on the GPU (enrich.trickplay.hwaccel_device,
-# run with --device /dev/dri); idle otherwise, and amd64-only in Debian.
+# ffmpeg drives streaming, trickplay, embedded subtitles, poster encoding and
+# skip detection. Debian's build drags in 400 MB of codecs and X; this one
+# links only what the code asks for (encoders libx264 / libsvtav1 / ac3 /
+# mjpeg, png, the chromaprint muxer, dav1d) plus the three hardware decode paths
+# (cuda via ffnvcodec, PTX for scale_cuda via clang; vaapi for Intel and AMD).
+# Built natively per target platform: a cross-compiled ffmpeg is not worth
+# the configure gymnastics for a stage that is cached.
+FROM debian:trixie-slim AS ffmpeg
+ARG FFMPEG_VERSION=9.0.2
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg \
-    $([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver) \
-  && rm -rf /var/lib/apt/lists/* \
-  && ffmpeg -hide_banner -encoders | grep -qE 'libaom-av1|libsvtav1'
+  && apt-get install -y --no-install-recommends \
+    build-essential clang nasm pkg-config curl ca-certificates xz-utils zlib1g-dev \
+    libx264-dev libsvtav1enc-dev libdav1d-dev libchromaprint-dev libva-dev libdrm-dev libffmpeg-nvenc-dev \
+    libva2 libva-drm2 libdrm2 mesa-va-drivers \
+    $([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver libigdgmm12) \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /ffmpeg
+RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar -xJ --strip-components=1 \
+  && ./configure --prefix=/usr --libdir="/usr/lib/$(gcc -print-multiarch)" \
+    --enable-gpl --enable-shared --disable-static --disable-doc --disable-ffplay --disable-debug \
+    --enable-libx264 --enable-libsvtav1 --enable-libdav1d --enable-chromaprint \
+    --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda-llvm \
+    --disable-sdl2 --disable-xlib --disable-libxcb --disable-vulkan --disable-opencl \
+  && make -j"$(nproc)" install \
+  && ffmpeg -hide_banner -encoders | grep -q ' libx264 ' \
+  && ffmpeg -hide_banner -encoders | grep -q ' libsvtav1 ' \
+  && ffmpeg -hide_banner -encoders | grep -q ' png ' \
+  && ffmpeg -hide_banner -muxers | grep -q ' chromaprint ' \
+  && ffmpeg -hide_banner -hwaccels | grep -qx vaapi \
+  && ffmpeg -hide_banner -hwaccels | grep -qx cuda \
+  && ffmpeg -hide_banner -filters | grep -q ' scale_cuda '
+# The runtime closure for a distroless final stage: both binaries, every
+# library ldd resolves for them and for the VAAPI drivers (dlopen'd, so ldd
+# has to be asked about them too), and the drivers themselves. libc, libm,
+# libstdc++ and libgcc_s stay out: the base image ships them and mixing two
+# glibcs is how a loader crashes. ldd reports /lib/…, a symlink to /usr/lib
+# here and in the base image, so paths are rewritten rather than laid over
+# that symlink. Mesa's *_drv_video.so are symlinks into one libgallium, hence
+# the readlink.
+RUN T="$(gcc -print-multiarch)" && mkdir /out \
+  && { ldd /usr/bin/ffmpeg /usr/bin/ffprobe /usr/lib/"$T"/dri/*_drv_video.so | awk '/=> \//{sub("^/lib/", "/usr/lib/", $3); print $3}'; \
+       readlink -f /usr/lib/"$T"/dri/*_drv_video.so; } \
+    | sort -u | grep -vE '/(libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s)\.so' \
+    | xargs cp -L --parents -t /out \
+  && cp -a --parents /usr/bin/ffmpeg /usr/bin/ffprobe /usr/lib/"$T"/dri/*_drv_video.so /out
 
-# `bun run dev:docker`: the dev stack (e2e/dev.ts) from source on this
-# runtime, sources synced in by compose watch. Not the default target.
-FROM runtime AS dev
+# `bun run dev:docker`: the dev stack (e2e/dev.ts) from source on the image's
+# ffmpeg, sources synced in by compose watch. Debian because bun install and
+# compose watch need a shell. Not the default target.
+FROM debian:trixie-slim AS dev
+COPY --from=ffmpeg /out /
 COPY --from=oven/bun:1.4-slim /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
-COPY package.json bun.lock ./
-COPY e2e/package.json e2e/
-COPY packages/cli/package.json packages/cli/
-COPY packages/core/package.json packages/core/
-COPY packages/api/package.json packages/api/
-COPY packages/cast/package.json packages/cast/
-COPY packages/subtitles/package.json packages/subtitles/
-COPY packages/receiver/package.json packages/receiver/
-COPY packages/web/package.json packages/web/
+COPY --parents package.json bun.lock bunfig.toml e2e/package.json packages/*/package.json ./
 RUN bun install --frozen-lockfile
 COPY . .
 CMD ["bun", "e2e/dev.ts"]
 
-FROM runtime
+# glibc 2.41, libstdc++, CA certificates, tzdata, a writable /tmp (the
+# embedded rqbit addon is extracted there) and nothing else: no shell, no
+# package manager. Same glibc as the ffmpeg stage, so its .so files fit.
+FROM gcr.io/distroless/cc-debian13
+COPY --from=ffmpeg /out /
 COPY --from=build /skoop /usr/local/bin/skoop
 ENV SKOOP_HOME=/config
 # A container's loopback is unreachable; bind everywhere like every other self-hosted image.
