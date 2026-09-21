@@ -173,6 +173,39 @@ export type Player = {
   test(): Promise<Check>;
 };
 
+// Migration-time reads of a player's own state. Each is its own trait so an
+// adapter implements only what its API exposes; the importer asks per
+// capability with the guards. Skoop is the source of truth afterwards —
+// none of this is polled.
+export namespace Player {
+  export type Libraries = {
+    // Roots the player serves, by skoop's kinds. Several of one kind is
+    // allowed; the import picks the root and organizes the rest into it.
+    libraries(): RA<{ kind: Kind; paths: string[] }[]>;
+  };
+  export type Users = {
+    users(): RA<{ id: string; name: string; admin: boolean }[]>;
+  };
+  // One row per title or episode the user touched. `key` matches `watch.key`
+  // ("movie" or "S01E02"); seconds. Titles the player has no IMDb id for are
+  // skipped, not guessed.
+  export type ProgressRow = {
+    imdbId: ImdbId;
+    key: string;
+    position: number;
+    duration?: number;
+    watched: boolean;
+    updatedAt?: Temporal.Instant;
+  };
+  export type Progress = {
+    progress(userId: string): RA<ProgressRow[]>;
+  };
+
+  export const hasLibraries = <T extends object>(p: T): p is T & Libraries => "libraries" in p;
+  export const hasUsers = <T extends object>(p: T): p is T & Users => "users" in p;
+  export const hasProgress = <T extends object>(p: T): p is T & Progress => "progress" in p;
+}
+
 // One library file to transform after import. `originalName` is the file's
 // name inside the torrent and `releaseName` the torrent's; both survive the
 // rename so providers can be matched against the actual release. `languages`
