@@ -33,7 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -320,5 +320,6 @@ private fun Step(n: Int, text: String) {
 fun Spinner(modifier: Modifier = Modifier) {
   val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
   val a by t.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(900, easing = androidx.compose.animation.core.LinearEasing)), label = "a")
-  Box(modifier.size(28.dp).rotate(a).border(3.dp, androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f))), androidx.compose.foundation.shape.CircleShape))
+  // Read in the layer, not in composition: the ring spins without recomposing every frame.
+  Box(modifier.size(28.dp).graphicsLayer { rotationZ = a }.border(3.dp, androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f))), androidx.compose.foundation.shape.CircleShape))
 }

@@ -1,7 +1,5 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -70,8 +68,6 @@ private val shapes = Shapes(
   large = RoundedCornerShape(14.dp),
   extraLarge = RoundedCornerShape(20.dp),
 )
-
-val GentleSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
 
 // The one daemon this app talks to, for anything that needs an absolute URL.
 val LocalDaemon = staticCompositionLocalOf<Daemon> { error("no daemon") }
