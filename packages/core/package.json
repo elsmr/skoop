@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./test": "./src/test.ts"
+    "./test": "./src/test.ts",
+    "./backoff": "./src/backoff.ts"
   },
   "scripts": {
     "schema": "bun scripts/schema.ts",

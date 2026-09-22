@@ -1,5 +1,6 @@
 export { buildAdapters, externalDownloader } from "./adapters";
 export * from "./auth";
+export { backoff, type Backoff } from "./backoff";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, isDaemonError } from "./adapters/daemon";

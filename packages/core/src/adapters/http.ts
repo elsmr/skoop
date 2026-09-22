@@ -1,5 +1,6 @@
 import { ResultAsync } from "neverthrow";
 import * as v from "valibot";
+import { backoff } from "../backoff";
 import { attemptAsync, err, errAsync, type Failure, failure, fromSafe, ok, parse, type RA } from "../result";
 
 const UA = "skoop/0.1 (+https://github.com/elsmr/skoop)";
@@ -21,8 +22,6 @@ const retryAfterMs = (res: Response): number | undefined => {
   const at = Date.parse(h);
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 };
-
-const backoff = (attempt: number, r: Retry) => Math.min(r.maxMs, r.baseMs * 2 ** attempt * (0.5 + Math.random()));
 
 // Network errors and timeouts carry no `http`; only real responses do.
 type HttpFailure = Failure & { http?: { status: number; retryAfterMs?: number } };
