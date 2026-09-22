@@ -96,8 +96,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.cast.Controls
 import io.github.elsmr.skoop.cast.MediaStatus
@@ -201,7 +199,6 @@ fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String,
   var nextCancelled by remember { mutableStateOf(false) }
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
   var given by remember { mutableStateOf(url) }
-  val haze = remember { HazeState() }
   val scrubber = remember { FocusRequester() }
 
   val player = remember {
@@ -498,13 +495,13 @@ fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String,
   ) {
     // PlayerSurface itself takes whatever size it is given; the video's own
     // ratio letterboxes it, as <video> does in the browser.
-    // Glass blurs what Compose draws, and a SurfaceView is a hole in that: the
-    // chrome over the picture is tint and border, not frost. A TextureView would
+    // A SurfaceView is a hole in what Compose draws, so nothing here can frost
+    // the picture: the chrome over it is tint and border. A TextureView would
     // frost it at the price of tunneling, frame timing and HDR output
     // (https://developer.android.com/media/media3/ui/surface), and the box's
     // compositor blur (FLAG_BLUR_BEHIND) is off on the Google TV Streamer.
     val presentation = rememberPresentationState(player)
-    Box(Modifier.fillMaxSize().hazeSource(haze), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
       PlayerSurface(player, surfaceType = SURFACE_TYPE_SURFACE_VIEW, modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp))
       if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Color.Black))
     }
@@ -523,9 +520,9 @@ fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String,
       SkoopButton(stringResource(R.string.back), onClick = onExit, primary = false, modifier = Modifier.focusRequester(scrubber))
     }
 
-    // Paused: the web's big glass play button, drawn only — CENTER is the button on a remote.
+    // Paused: the web's big play button, drawn only — CENTER is the button on a remote.
     if (paused && !buffering && !preparing && error == null) {
-      Box(Modifier.align(Alignment.Center).size(80.dp).clip(CircleShape).glass(haze, Color.Black.copy(alpha = 0.4f), 10.dp).border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+      Box(Modifier.align(Alignment.Center).size(80.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
       }
     }
@@ -540,13 +537,13 @@ fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String,
       IconChip(Icons.Filled.Close, stringResource(R.string.close_player), onClick = onExit)
     }
 
-    // Skip intro / Next up sit above the bar, bottom right, in glass.
+    // Skip intro / Next up sit above the bar, bottom right.
     if (intro != null && error == null) {
-      GlassChip(stringResource(R.string.skip_intro), SkipIcon, haze, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      GlassChip(stringResource(R.string.skip_intro), SkipIcon, onClick = { seekTo(intro.end!!); skippedIntro = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
     if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
       val secs = if (credits.confirmed) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30) else null
-      NextUp(episodeName(nextKey!!), secs, paused, haze, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
+      NextUp(episodeName(nextKey!!), secs, paused, onPlay = { onNext(nextKey!!) }, onCancel = { nextCancelled = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp))
     }
 
     // Bottom: scrubber and controls, from-black/80 to transparent.
@@ -613,7 +610,7 @@ fun PlayerScreen(daemon: Daemon, live: Live, receiver: Receiver, imdbId: String,
           scope.launch { daemon.put("/media/$imdbId/$key/subs/$id/offset", """{"seconds":$rounded}""") }
         },
       )
-      Menu(rows, page, haze, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
+      Menu(rows, page, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
     }
   }
 
@@ -726,7 +723,7 @@ private fun TextChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 // button.tsx variant="glass": border-white/10 bg-black/40 glass-sm, black/65 when hovered.
 @Composable
-private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, haze: HazeState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
   Surface(
@@ -738,7 +735,7 @@ private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.I
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
-    Row(Modifier.glass(haze, Color.Black.copy(alpha = if (focused) 0.65f else 0.4f), 10.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.background(Color.Black.copy(alpha = if (focused) 0.65f else 0.4f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(label, style = MaterialTheme.typography.labelLarge)
     }
   }
@@ -746,7 +743,7 @@ private fun GlassChip(label: String, icon: androidx.compose.ui.graphics.vector.I
 
 // The card in the credits: what plays next, and in how long. The clock holds while paused.
 @Composable
-private fun NextUp(name: String, seconds: Int?, paused: Boolean, haze: HazeState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+private fun NextUp(name: String, seconds: Int?, paused: Boolean, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
   var left by remember(seconds != null) { mutableStateOf(seconds) }
   LaunchedEffect(left, paused) {
     val l = left ?: return@LaunchedEffect
@@ -754,7 +751,7 @@ private fun NextUp(name: String, seconds: Int?, paused: Boolean, haze: HazeState
     if (l <= 0) { onPlay(); return@LaunchedEffect }
     delay(1000); left = l - 1
   }
-  Column(modifier.clip(MaterialTheme.shapes.medium).glass(haze, Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.medium).padding(12.dp)) {
+  Column(modifier.clip(MaterialTheme.shapes.medium).background(Color.Black.copy(alpha = 0.4f)).border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.medium).padding(12.dp)) {
     Text(stringResource(R.string.next_episode), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
     Text(name + (left?.let { "  ·  ${stringResource(R.string.in_seconds, it)}" } ?: ""), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(10.dp))
@@ -874,13 +871,13 @@ private fun subtitleRows(
 // check on the left and bg-accent when focused. A new page lands focus on its first
 // row (the chosen one on a list of choices) so the arrows keep working.
 @Composable
-private fun Menu(rows: List<MenuRow>, page: String, haze: HazeState, modifier: Modifier = Modifier) {
+private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifier) {
   val first = remember { FocusRequester() }
   LaunchedEffect(page) { runCatching { first.requestFocus() } }
   val target = rows.indexOfFirst { it is MenuRow.Choice && it.on }.takeIf { it >= 0 } ?: rows.indexOfFirst { it !is MenuRow.Label && it !is MenuRow.Separator }
   val muted = Palette.mutedForeground
   // Focus stays inside, as in a popover: past the last row the arrows do nothing, BACK leaves.
-  Column(modifier.width(320.dp).focusProperties { onExit = { cancelFocusChange() } }.focusGroup().clip(MaterialTheme.shapes.small).glass(haze, Palette.card.copy(alpha = 0.8f)).border(1.dp, Palette.border, MaterialTheme.shapes.small).padding(4.dp)) {
+  Column(modifier.width(320.dp).focusProperties { onExit = { cancelFocusChange() } }.focusGroup().clip(MaterialTheme.shapes.small).background(Palette.card.copy(alpha = 0.8f)).border(1.dp, Palette.border, MaterialTheme.shapes.small).padding(4.dp)) {
     rows.forEachIndexed { i, row ->
       val focus = if (i == target) Modifier.focusRequester(first) else Modifier
       when (row) {
