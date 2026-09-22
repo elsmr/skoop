@@ -144,17 +144,28 @@ for i in $(seq 1 12); do $ADB shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6;
 $ADB shell dumpsys gfxinfo io.github.elsmr.skoop framestats > /tmp/fs.txt   # ---PROFILEDATA--- rows: one frame each
 ```
 
-Read `IntendedVsync→FrameCompleted` for the frame, `AnimationStart→PerformTraversalsStart` for
-Compose on the UI thread, `SyncQueued→SyncStart` for the UI thread waiting on RenderThread,
-`IssueDrawCommandsStart→SwapBuffers` for the GPU. On the emulator the last two are the host GPU,
-not the box. Suspects switch off at runtime without a rebuild — compare runs with and without:
+`framestats` keeps the last ~120 frames, so that is the tail of the walk. Read
+`IntendedVsync→FrameCompleted` for the frame, `AnimationStart→PerformTraversalsStart` for Compose
+on the UI thread, `SwapBuffers→GpuCompleted` for the GPU. On the emulator the GPU column is the host,
+not the box. What the box taught, so it is not re-measured:
 
-```sh
-$ADB shell setprop debug.skoop.perf nohaze,noposter,noscale   # any subset; '""' clears. Restart the app.
-```
+- The UI is 1080p: `wm size` shows `Override size: 1920x1080` under a 3840×2160 panel. That is
+  the framework's `config_maxUiWidth`, not a setting; `wm size 3840x2160` is clamped back. Every
+  app on the box draws at 1080p; only a SurfaceView reaches the panel at 4K.
+- GPU time is not a workload metric here: the PowerVR governor stretches light frames to ~9–12 ms
+  and the same config reads 12 ms one run and 24 ms the next. Rank by dropped frames (gaps of
+  2–5 vsyncs between `IntendedVsync`s) and the `Janky frames` line, over three interleaved runs.
+- The header blur (Haze) and the focus scale cost nothing measurable. Posters cost ~2.5 ms of GPU.
+- The hitches were JIT: a sideloaded APK's baseline profile is never compiled at install
+  (`dumpsys package dexopt` says `status=verify`), so `run.sh` runs `cmd package compile -m speed`.
+  Check that first when frames drop; `cmd package compile --reset` brings the slow build back.
+- A poster that opens a hardware codec (AVIF → `c2.mtk.av1.decoder`) costs 100–170 ms each,
+  serialised. `dumpsys media.metrics | grep 'mime=image/'` after a walk must be empty; if not,
+  the daemon is serving a format the TV did not ask for.
 
-`nohaze` swaps the header blur for a tint, `noposter` leaves the gradient placeholders, `noscale`
-drops the focus scale. `ui/Perf.kt` reads it; delete it once the box has decided.
+For what is inside a slow frame: `atrace --async_start -a io.github.elsmr.skoop gfx view dalvik
+sched` around the walk, then `--async_stop` to a file. `Compose:*` sections show what composed;
+`sched_switch` lines with `prev_state=R` for the UI thread are preemption, not app work.
 
 ## Things that bit
 
