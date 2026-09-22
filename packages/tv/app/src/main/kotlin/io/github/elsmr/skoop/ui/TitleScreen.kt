@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,8 +48,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Episode
 import io.github.elsmr.skoop.net.ItemDetail
@@ -89,7 +88,6 @@ fun TitleScreen(
   var error by remember { mutableStateOf<String?>(null) }
   var menu by remember { mutableStateOf<Episode?>(null) }
   var titleMenu by remember { mutableStateOf(false) }
-  val haze = remember { HazeState() }
   val play = remember { FocusRequester() }
   val scope = rememberCoroutineScope()
 
@@ -125,7 +123,11 @@ fun TitleScreen(
   LaunchedEffect(target) { if (target != null) runCatching { play.requestFocus() } }
 
   Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().hazeSource(haze).padding(start = PageX, end = PageX, top = BarHeight + 28.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = PageX, end = PageX, top = PageY)) {
+      // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
+      // already says the title once. -ml-2 there; the pill's own padding here.
+      BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp))
+      Spacer(Modifier.height(16.dp))
       Row {
         Poster(imdbId, title, item?.poster?.let(daemon::url), Modifier.width(176.dp))
         Spacer(Modifier.width(28.dp))
@@ -217,12 +219,6 @@ fun TitleScreen(
         }
       }
     }
-    GlassBar(haze, Modifier.align(Alignment.TopStart)) {
-      BackButton(stringResource(R.string.library), onBack)
-      Spacer(Modifier.width(12.dp))
-      Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-
     if (titleMenu) ActionSheet(
       title = title,
       subtitle = null,

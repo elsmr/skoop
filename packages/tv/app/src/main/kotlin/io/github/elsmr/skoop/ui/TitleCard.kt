@@ -1,24 +1,16 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +37,9 @@ import io.github.elsmr.skoop.net.progressOf
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.targetKey
 
-// TitleCard.tsx for a remote: the poster scales up on focus, the ratings
-// strip slides in over the bottom gradient, the caption sits beneath.
+// TitleCard.tsx for a remote: the poster scales up on focus, the caption
+// sits beneath. No ratings here — from the sofa they only crowd the wall;
+// the title page has them.
 // Progress along the bottom edge when the file is partway; a download or
 // an index in flight as a strip over the poster. A long press is the ⋯ menu.
 @Composable
@@ -54,8 +47,6 @@ fun TitleCard(
   t: LibraryRow,
   watch: WatchState?,
   snap: Snapshot = Snapshot(),
-  // Rating sources to show, in order; null = IMDb and RT.
-  ratingsOrder: List<String>? = null,
   onOpen: () -> Unit,
   onMenu: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
@@ -65,13 +56,8 @@ fun TitleCard(
   episodeTitle: String? = null,
 ) {
   val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
   val key = targetKey(t, watch)
   val mark = watch?.partway(t.imdbId, key)
-  val r = t.item?.ratings
-  val ratings = (ratingsOrder ?: listOf("imdb", "rottenTomatoes")).filter { s ->
-    when (s) { "imdb" -> r?.imdb != null; "rottenTomatoes" -> r?.rottenTomatoes != null; "tmdb" -> r?.tmdb != null; else -> false }
-  }
   val progress = remember(t.imdbId, snap) { progressOf(t, snap) }
 
   // Only the Surface's own scale marks focus: anything on this Column would
@@ -101,31 +87,6 @@ fun TitleCard(
               color = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White.copy(alpha = 0.85f),
               maxLines = 1,
             )
-          }
-        }
-        // Ratings: from-black/85 via-black/50 to transparent, revealed on focus.
-        androidx.compose.animation.AnimatedVisibility(
-          visible = focused && ratings.isNotEmpty() && progress == null,
-          enter = fadeIn() + slideInVertically { it / 4 },
-          exit = fadeOut() + slideOutVertically { it / 4 },
-          modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
-        ) {
-          Row(
-            Modifier
-              .fillMaxWidth()
-              .height(40.dp)
-              .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.85f)))
-              .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.Bottom,
-          ) {
-            ratings.forEachIndexed { i, s ->
-              if (i > 0) Spacer(Modifier.width(12.dp))
-              when (s) {
-                "imdb" -> { ImdbMark(14.dp); Spacer(Modifier.width(5.dp)); Text("%.1f".format(r?.imdb), style = MaterialTheme.typography.labelSmall, color = Color.White) }
-                "rottenTomatoes" -> { RtMark(r?.rottenTomatoes ?: 0.0, 14.dp); Spacer(Modifier.width(5.dp)); Text("${r?.rottenTomatoes?.toInt()}%", style = MaterialTheme.typography.labelSmall, color = Color.White) }
-                else -> { TmdbMark(14.dp); Spacer(Modifier.width(5.dp)); Text("%.1f".format(r?.tmdb), style = MaterialTheme.typography.labelSmall, color = Color.White) }
-              }
-            }
           }
         }
         if (mark?.duration != null) {

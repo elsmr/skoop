@@ -79,7 +79,6 @@ fun HomeScreen(live: Live, onOpen: (String) -> Unit, onSettings: () -> Unit) {
   val rows by live.rows.collectAsStateWithLifecycle()
   val watch by live.watch.collectAsStateWithLifecycle()
   val snap by live.snapshot.collectAsStateWithLifecycle()
-  val prefs by live.prefs.collectAsStateWithLifecycle()
   val error by live.error.collectAsStateWithLifecycle()
   var tab by rememberSaveable { mutableStateOf(Tab.All) }
   var q by rememberSaveable { mutableStateOf("") }
@@ -113,27 +112,27 @@ fun HomeScreen(live: Live, onOpen: (String) -> Unit, onSettings: () -> Unit) {
     }
   }
   val card: @Composable (LibraryRow, Boolean, FocusRequester?, Modifier) -> Unit = { t, inResume, fr, m ->
-    TitleCard(t, watch, snap, prefs.ratings, onOpen = { onOpen(t.imdbId) }, onMenu = { menuFor = t to inResume }, modifier = m, focusRequester = fr, resume = inResume, episodeTitle = episodeTitles[t.imdbId + targetKey(t, watch)])
+    TitleCard(t, watch, snap, onOpen = { onOpen(t.imdbId) }, onMenu = { menuFor = t to inResume }, modifier = m, focusRequester = fr, resume = inResume, episodeTitle = episodeTitles[t.imdbId + targetKey(t, watch)])
   }
 
   Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
-      columns = GridCells.Adaptive(122.dp),
+      columns = GridCells.Adaptive(CardWidth),
       state = grid,
-      contentPadding = PaddingValues(start = PageX, end = PageX, top = BarHeight + 20.dp, bottom = PageY),
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
+      contentPadding = PaddingValues(start = PageX, end = PageX, top = BarHeight + 24.dp, bottom = PageY),
+      horizontalArrangement = Arrangement.spacedBy(20.dp),
+      verticalArrangement = Arrangement.spacedBy(28.dp),
       modifier = Modifier.fillMaxSize().hazeSource(haze).focusGroup().focusRestorer(first),
     ) {
       if (resume.isNotEmpty()) {
         item(span = { GridItemSpan(maxLineSpan) }) {
           Column {
             Heading(stringResource(R.string.continue_watching), null)
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.focusRestorer()) {
-              items(resume.size, key = { "cw-" + resume[it].imdbId }) { i -> card(resume[i], true, first.takeIf { i == 0 }, Modifier.width(122.dp)) }
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.focusRestorer()) {
+              items(resume.size, key = { "cw-" + resume[it].imdbId }) { i -> card(resume[i], true, first.takeIf { i == 0 }, Modifier.width(CardWidth)) }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
           }
         }
       }
@@ -201,9 +200,13 @@ fun HomeScreen(live: Live, onOpen: (String) -> Unit, onSettings: () -> Unit) {
   }
 }
 
+// Five across at 1080p: App.tsx's minmax(11rem) is 176 px at 1×; at TV
+// density that is a wall of four, and 150 dp is where a title still fits its line.
+private val CardWidth = 150.dp
+
 @Composable
 private fun Heading(text: String, count: Int?) {
-  Row(verticalAlignment = Alignment.Bottom) {
+  Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = Palette.mutedForeground)
     if (count != null) { Spacer(Modifier.width(8.dp)); Text("$count", style = MaterialTheme.typography.labelMedium, color = Palette.mutedForeground.copy(alpha = 0.7f)) }
   }
