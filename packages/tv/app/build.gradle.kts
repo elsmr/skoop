@@ -15,7 +15,7 @@ android {
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
     targetSdk = 37
-    versionCode = 1
+    versionCode = 2
     versionName = "0.1.0"
   }
 
@@ -53,6 +53,7 @@ dependencies {
   implementation(libs.coil.okhttp)
   implementation(libs.haze)
   implementation(libs.cast.tv)
+  implementation(libs.tvprovider)
 }
 
 ktfmt {

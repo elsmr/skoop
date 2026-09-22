@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -77,6 +79,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -91,6 +94,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.composables.icons.lucide.AudioLines
+import com.composables.icons.lucide.Captions
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
@@ -186,6 +191,7 @@ fun PlayerScreen(
   var error by remember { mutableStateOf<String?>(null) }
   var position by remember { mutableStateOf(startAt) }
   var duration by remember { mutableStateOf(0.0) }
+  var buffered by remember { mutableStateOf(0.0) }
   var paused by remember { mutableStateOf(false) }
   var buffering by remember { mutableStateOf(true) }
   var shown by remember { mutableStateOf(true) }
@@ -206,7 +212,6 @@ fun PlayerScreen(
   val deviceLanguages = remember(locales) { (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) } }
   val languages = userPrefs.languages?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
   val audioLanguages = userPrefs.audio?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
-  var rate by remember { mutableStateOf(1f) }
   // Episode names, for the header and Next up; a film has none.
   var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
   LaunchedEffect(imdbId) {
@@ -243,8 +248,17 @@ fun PlayerScreen(
           spec.withAdditionalHeaders(mapOf("Authorization" to "Bearer $token"))
         else spec
       }
+    // The default load control stops reading once its byte budget is full, which a
+    // 4K remux fills in a few seconds; count time, and keep two minutes ahead when
+    // the link allows. Playback resumes with five seconds in hand, not two.
+    val buffers =
+      DefaultLoadControl.Builder()
+        .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
     ExoPlayer.Builder(context, renderers)
       .setTrackSelector(selector)
+      .setLoadControl(buffers)
       .setMediaSourceFactory(DefaultMediaSourceFactory(signed))
       .setAudioAttributes(AudioAttributes.DEFAULT, true)
       .setHandleAudioBecomingNoisy(true)
@@ -441,7 +455,6 @@ fun PlayerScreen(
         }
       }
     player.setMediaItem(item, (at * 1000).toLong())
-    player.setPlaybackSpeed(rate)
     player.prepare()
     player.playWhenReady = true
     f.duration?.let { duration = it }
@@ -500,12 +513,16 @@ fun PlayerScreen(
     }
   }
 
+  // HOME or the screensaver takes the screen away; the film should not carry on behind it.
+  LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+
   // Position, idle timer, subtitle windows and the token: one clock.
   LaunchedEffect(player) {
     var tick = -1
     var fresh = 0L
     while (true) {
       if (player.playbackState != Player.STATE_IDLE && scrub == null) position = player.currentPosition / 1000.0
+      buffered = player.bufferedPosition / 1000.0
       if (player.duration > 0) duration = player.duration / 1000.0
       if (shown && !paused && menu == null && System.currentTimeMillis() - lastInput > IDLE_MS) shown = false
       val t = (position / 10).toInt()
@@ -831,6 +848,7 @@ fun PlayerScreen(
       ) {
         Scrubber(
           position = scrub ?: position,
+          buffered = buffered,
           duration = duration,
           scrubbing = scrub != null,
           sheetFor =
@@ -874,28 +892,12 @@ fun PlayerScreen(
             style = MaterialTheme.typography.labelMedium,
             color = Color.White.copy(alpha = 0.5f),
           )
-          if (rate != 1f)
-            Text(
-              "  ${speedLabel(rate)}",
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.6f),
-            )
           Spacer(Modifier.weight(1f))
-          TextChip(
-            stringResource(R.string.speed) + " · " + speedLabel(rate),
-            selected = menu == "speed",
-            onClick = {
-              menu = if (menu == "speed") null else "speed"
-              page = "tracks"
-              wake()
-            },
-          )
-          Spacer(Modifier.width(6.dp))
+          // Menus.tsx: the audio and subtitle menus open from the web's icon buttons.
           if ((f?.audio?.size ?: 0) > 1)
-            TextChip(
-              stringResource(R.string.audio) +
-                " · " +
-                (f!!.audio.firstOrNull { it.index == audioIdx }?.let { audioLabel(it).first } ?: ""),
+            IconChip(
+              Lucide.AudioLines,
+              stringResource(R.string.audio),
               selected = menu == "audio",
               onClick = {
                 menu = if (menu == "audio") null else "audio"
@@ -905,10 +907,9 @@ fun PlayerScreen(
             )
           if (!f?.subtitles.isNullOrEmpty()) {
             Spacer(Modifier.width(6.dp))
-            TextChip(
-              stringResource(R.string.subtitles) +
-                " · " +
-                (track?.let { trackLabel(it, f.subtitles).first } ?: stringResource(R.string.off)),
+            IconChip(
+              Lucide.Captions,
+              stringResource(R.string.subtitles),
               selected = menu == "subs",
               onClick = {
                 menu = if (menu == "subs") null else "subs"
@@ -925,16 +926,7 @@ fun PlayerScreen(
     // the track list, the style summary, one list per attribute, the timing nudge.
     if (menu != null && f != null) {
       val rows: List<MenuRow> =
-        if (menu == "speed")
-          listOf(MenuRow.Label(stringResource(R.string.speed))) +
-            SPEEDS.map { v ->
-              MenuRow.Choice(speedLabel(v), on = v == rate) {
-                rate = v
-                player.setPlaybackSpeed(v)
-                menu = null
-              }
-            }
-        else if (menu == "audio")
+        if (menu == "audio")
           listOf(MenuRow.Label(stringResource(R.string.audio))) +
             f.audio.map { a ->
               val (name, detail) = audioLabel(a)
@@ -1015,6 +1007,7 @@ private suspend fun report(
 @Composable
 private fun Scrubber(
   position: Double,
+  buffered: Double,
   duration: Double,
   scrubbing: Boolean,
   sheetFor: ((Double) -> Triple<String, io.github.elsmr.skoop.net.Trickplay, Int>)?,
@@ -1036,6 +1029,7 @@ private fun Scrubber(
     }
   }
   val frac = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
+  val ahead = if (duration > 0) (buffered / duration).toFloat().coerceIn(0f, 1f) else 0f
   BoxWithConstraints(
     modifier.fillMaxWidth().height(28.dp).focusable(interactionSource = interaction).onPreviewKeyEvent { e ->
       if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1068,6 +1062,10 @@ private fun Scrubber(
         val top = (size.height - h) / 2
         val r = CornerRadius(h / 2)
         drawRoundRect(Color.White.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
+        // Controls.tsx --b: what is already fetched, a shade lighter than the track.
+        clipRect(right = size.width * ahead) {
+          drawRoundRect(Color.White.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
+        }
         clipRect(right = size.width * frac) { drawRoundRect(Color.White, Offset(0f, top), Size(size.width, h), r) }
       }
     )
@@ -1136,15 +1134,16 @@ private fun IconChip(
   label: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  selected: Boolean = false,
 ) {
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(CircleShape),
     colors =
       ClickableSurfaceDefaults.colors(
-        containerColor = Color.Transparent,
+        containerColor = if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent,
         focusedContainerColor = Color.White.copy(alpha = 0.1f),
-        contentColor = Color.White.copy(alpha = 0.7f),
+        contentColor = if (selected) Color.White else Color.White.copy(alpha = 0.7f),
         focusedContentColor = Color.White,
       ),
     border = ClickableSurfaceDefaults.border(focusedBorder = Ring),
@@ -1154,29 +1153,6 @@ private fun IconChip(
     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
       Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
     }
-  }
-}
-
-@Composable
-private fun TextChip(label: String, selected: Boolean, onClick: () -> Unit) {
-  Surface(
-    onClick = onClick,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent,
-        focusedContainerColor = Color.White.copy(alpha = 0.1f),
-        contentColor = Color.White.copy(alpha = 0.7f),
-        focusedContentColor = Color.White,
-      ),
-    border = ClickableSurfaceDefaults.border(focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small)),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-  ) {
-    Text(
-      label,
-      style = MaterialTheme.typography.labelMedium,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-    )
   }
 }
 
@@ -1366,12 +1342,6 @@ private sealed interface MenuRow {
     val run: () -> Unit,
   ) : MenuRow
 }
-
-// Player.tsx `<` / `>`: quarter steps between 0.25× and 2×, the ones anyone uses.
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-
-private fun speedLabel(v: Float) =
-  (if (v == v.toInt().toFloat()) "${v.toInt()}" else "%.2f".format(java.util.Locale.ROOT, v).trimEnd('0')) + "×"
 
 private const val OFFSET_STEP = 0.1
 

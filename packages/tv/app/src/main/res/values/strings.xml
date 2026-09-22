@@ -89,16 +89,12 @@
   <string name="signing_out">Signing out…</string>
   <string name="sign_out_q">Sign out of this TV?</string>
   <string name="sign_out_hint">Your place in what you watch stays with your account.</string>
-  <string name="title">Title</string>
-  <string name="sort_year">Year, newest</string>
   <string name="recently_added">Recently added</string>
-  <string name="sort_imdb">IMDb rating</string>
-  <string name="sort_rt">RT score</string>
-  <string name="unwatched">Unwatched</string>
+  <string name="top_rated">Top rated</string>
+  <string name="all_movies">All movies</string>
+  <string name="all_shows">All shows</string>
   <string name="filter_by_title">Filter by title</string>
   <string name="search">Search</string>
-  <string name="sort">Sort</string>
-  <string name="filter">Filter</string>
   <string name="nothing_matches">Nothing matches.</string>
   <string name="mark_watched">Mark watched</string>
   <string name="mark_all_watched">Mark all watched</string>
@@ -118,7 +114,6 @@
   <string name="percent_watched">%1$d%% watched</string>
   <string name="missing">missing</string>
   <string name="not_aired">not aired</string>
-  <string name="speed">Speed</string>
   <string name="in_seconds">in %1$ds</string>
   <plurals name="n_seasons">
     <item quantity="one">%1$d season</item>

@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
   android:width="108dp" android:height="108dp" android:viewportWidth="64" android:viewportHeight="64">
-  <!-- 0.75 of the 64-unit mark is 62dp of the 108dp canvas: inside the 66dp the launcher mask keeps. The shift centres the tilted, stroked shape. -->
-  <group android:translateX="-1" android:translateY="-2.2" android:scaleX="0.75" android:scaleY="0.75" android:rotation="-12" android:pivotX="32" android:pivotY="32">
+  <!-- logo.svg. The launcher keeps a 66dp circle of the 108dp canvas: 19.5 of these 64 units around (32,32).
+       The tilted, stroked mark with its trail fits a circle of r 31.15 around (26.96, 33.07); 0.6 and the
+       shift put that circle on the mask's. The trail's 35% and the eyes are pre-blended over ic_background (black, as the app and the splash),
+       which a vector cannot mask. -->
+  <group android:translateX="3.02" android:translateY="-0.64" android:scaleX="0.6" android:scaleY="0.6" android:rotation="-12" android:pivotX="32" android:pivotY="32">
+    <path android:fillColor="#41010e" android:strokeColor="#41010e" android:strokeWidth="10" android:strokeLineJoin="round"
+      android:pathData="M10,12Q7,32 10,52Q28,46 44,34Q46,32 44,30Q28,18 10,12Z" />
     <path android:fillColor="#ba0329" android:strokeColor="#ba0329" android:strokeWidth="10" android:strokeLineJoin="round"
       android:pathData="M18,12Q15,32 18,52Q36,46 52,34Q54,32 52,30Q36,18 18,12Z" />
-    <path android:fillColor="#111111" android:pathData="M19.3,30C19.3,27.4 21.4,25.3 24,25.3C26.6,25.3 28.7,27.4 28.7,30C28.7,31.6 26.3,31.6 26.3,30C26.3,28.7 25.3,27.7 24,27.7C22.7,27.7 21.7,28.7 21.7,30C21.7,31.6 19.3,31.6 19.3,30Z" />
-    <path android:fillColor="#111111" android:pathData="M31.3,30C31.3,27.4 33.4,25.3 36,25.3C38.6,25.3 40.7,27.4 40.7,30C40.7,31.6 38.3,31.6 38.3,30C38.3,28.7 37.3,27.7 36,27.7C34.7,27.7 33.7,28.7 33.7,30C33.7,31.6 31.3,31.6 31.3,30Z" />
+    <path android:fillColor="#41010e" android:pathData="M19.3,30C19.3,27.4 21.4,25.3 24,25.3C26.6,25.3 28.7,27.4 28.7,30C28.7,31.6 26.3,31.6 26.3,30C26.3,28.7 25.3,27.7 24,27.7C22.7,27.7 21.7,28.7 21.7,30C21.7,31.6 19.3,31.6 19.3,30Z" />
+    <path android:fillColor="#41010e" android:pathData="M31.3,30C31.3,27.4 33.4,25.3 36,25.3C38.6,25.3 40.7,27.4 40.7,30C40.7,31.6 38.3,31.6 38.3,30C38.3,28.7 37.3,27.7 36,27.7C34.7,27.7 33.7,28.7 33.7,30C33.7,31.6 31.3,31.6 31.3,30Z" />
   </group>
 </vector>

@@ -17,12 +17,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -32,16 +34,14 @@ import io.github.elsmr.skoop.ui.ConnectScreen
 import io.github.elsmr.skoop.ui.HomeScreen
 import io.github.elsmr.skoop.ui.LocalDaemon
 import io.github.elsmr.skoop.ui.PlayerScreen
-import io.github.elsmr.skoop.ui.SettingsScreen
 import io.github.elsmr.skoop.ui.SkoopTheme
 import io.github.elsmr.skoop.ui.TitleScreen
+import kotlinx.coroutines.launch
 
 sealed interface Screen {
   data object Connect : Screen
 
   data object Home : Screen
-
-  data object Settings : Screen
 
   data class Title(val imdbId: String) : Screen
 
@@ -57,9 +57,13 @@ sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
+  // A card in the home screen's Continue watching row, waiting to be opened once the UI is up.
+  private val asked = mutableStateOf<Pair<String, String>?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val splash = installSplashScreen()
     super.onCreate(savedInstanceState)
+    asked.value = WatchNext.target(intent)
     val app = application as Skoop
     val daemon = app.daemon
     val live = app.live
@@ -87,6 +91,8 @@ class MainActivity : ComponentActivity() {
             stack.clear()
             stack.add(Screen.Connect)
             live.signedOut.value = false
+            lifecycleScope.launch { WatchNext.sync(this@MainActivity, daemon, emptyList(), null) }
+            Unit
           }
           // The stream runs while the app is on screen and a session exists; a 401 with nothing to refresh ends it.
           val session = top != Screen.Connect
@@ -106,6 +112,20 @@ class MainActivity : ComponentActivity() {
           }
           // Where things stand changes most while a film plays; ask again on the way back.
           LaunchedEffect(top) { if (top !is Screen.Player && session) live.refreshWatch() }
+          // The home screen's row follows the daemon's Continue watching.
+          LaunchedEffect(rows, watch) {
+            val known = rows ?: return@LaunchedEffect
+            if (session) WatchNext.sync(this@MainActivity, daemon, known, watch)
+          }
+          val deep by asked
+          LaunchedEffect(deep) {
+            val (id, key) = deep ?: return@LaunchedEffect
+            asked.value = null
+            if (session) {
+              val screen = Screen.Player(id, key, null)
+              if (stack.last() is Screen.Player) stack[stack.lastIndex] = screen else stack.add(screen)
+            }
+          }
           Surface(
             Modifier.fillMaxSize(),
             colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
@@ -130,14 +150,9 @@ class MainActivity : ComponentActivity() {
                 Screen.Home ->
                   HomeScreen(
                     live,
-                    onOpen = { id -> stack.add(Screen.Title(id)) },
-                    onSettings = { stack.add(Screen.Settings) },
-                  )
-                Screen.Settings ->
-                  SettingsScreen(
                     daemon,
                     app.device,
-                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onOpen = { id -> stack.add(Screen.Title(id)) },
                     onSignedOut = toConnect,
                   )
                 is Screen.Title ->
@@ -173,6 +188,7 @@ class MainActivity : ComponentActivity() {
   // A sender that loads while launching hands the LOAD over in the intent.
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    WatchNext.target(intent)?.let { asked.value = it }
     CastReceiverContext.getInstance().mediaManager.onNewIntent(intent)
   }
 

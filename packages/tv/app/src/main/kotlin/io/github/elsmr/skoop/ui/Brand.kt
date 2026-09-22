@@ -6,22 +6,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import kotlin.math.pow
 
-// Logo.tsx: the scoop, tilted 12°, with the closed eyes cut out of it. Same
-// paths as ic_foreground.xml; the eyes are cleared in an offscreen layer
-// because a Canvas has no mask.
+// logo.svg: the scoop, tilted 12°, its trail at 35% behind it, the closed
+// eyes cut out of the body alone so the trail shows through them. Same paths
+// as ic_foreground.xml. Each part draws in its own layer: the trail so fill
+// and stroke share one opacity, the body so the eyes can be cleared out of it
+// (a Canvas has no mask).
 private const val SCOOP = "M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z"
 
 private fun eye(cx: Float) =
@@ -35,12 +38,25 @@ fun Logo(size: Dp, modifier: Modifier = Modifier, color: Color = Color(0xFFBA032
   val eyes = remember {
     PathParser().parsePathString(eye(24f) + eye(36f)).toPath().apply { fillType = PathFillType.NonZero }
   }
-  Canvas(modifier.size(size).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+  val trail = remember { Paint().apply { alpha = 0.35f } }
+  val body = remember { Paint() }
+  Canvas(modifier.size(size)) {
     scale(this.size.width / 64f, Offset.Zero) {
       rotate(-12f, Offset(32f, 32f)) {
+        val canvas = drawContext.canvas
+        // In the tilted 64-unit frame; the clip trims it, so oversize is free.
+        val bounds = Rect(-32f, -32f, 96f, 96f)
+        canvas.saveLayer(bounds, trail)
+        translate(left = -8f) {
+          drawPath(scoop, color)
+          drawPath(scoop, color, style = Stroke(width = 10f, join = StrokeJoin.Round))
+        }
+        canvas.restore()
+        canvas.saveLayer(bounds, body)
         drawPath(scoop, color)
         drawPath(scoop, color, style = Stroke(width = 10f, join = StrokeJoin.Round))
         drawPath(eyes, Color.Black, blendMode = BlendMode.Clear)
+        canvas.restore()
       }
     }
   }

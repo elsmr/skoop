@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,8 +25,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.Lucide
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Daemon
 import io.github.elsmr.skoop.net.Device
@@ -36,21 +33,13 @@ import kotlinx.coroutines.launch
 // Who this TV is, where it looks, and the way out. Everything about how
 // things look (subtitle style) lives in the player, where the effect shows.
 @Composable
-fun SettingsScreen(daemon: Daemon, device: Device, onBack: () -> Unit, onSignedOut: () -> Unit) {
-  val haze = remember { HazeState() }
+fun SettingsScreen(daemon: Daemon, device: Device, onSignedOut: () -> Unit, entry: FocusRequester) {
   val scope = rememberCoroutineScope()
   var busy by remember { mutableStateOf(false) }
   var confirm by remember { mutableStateOf(false) }
-  val first = remember { FocusRequester() }
-  LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
   Box(Modifier.fillMaxSize()) {
-    Column(
-      Modifier.fillMaxSize()
-        .hazeSource(haze)
-        .padding(start = PageX, end = PageX, top = BarHeight + 28.dp)
-        .widthIn(max = 640.dp)
-    ) {
+    Column(Modifier.fillMaxSize().padding(start = PageX, end = PageX, top = 20.dp).widthIn(max = 640.dp)) {
       Fact(stringResource(R.string.signed_in_as_label), daemon.userName ?: "—")
       Fact(stringResource(R.string.daemon_label), daemon.base ?: "—")
       Fact(
@@ -69,13 +58,8 @@ fun SettingsScreen(daemon: Daemon, device: Device, onBack: () -> Unit, onSignedO
         icon = Lucide.LogOut,
         primary = false,
         onClick = { if (!busy) confirm = true },
-        modifier = Modifier.focusRequester(first),
+        modifier = Modifier.focusRequester(entry),
       )
-    }
-    GlassBar(haze, Modifier.align(Alignment.TopStart)) {
-      BackButton(stringResource(R.string.library), onBack)
-      Spacer(Modifier.width(12.dp))
-      Text(stringResource(R.string.settings), style = MaterialTheme.typography.labelLarge)
     }
     if (confirm)
       ActionSheet(

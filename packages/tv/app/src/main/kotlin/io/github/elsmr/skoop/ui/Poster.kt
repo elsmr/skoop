@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,11 +26,21 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 
+// What is still on its way is drawn without colour; the card says why on focus.
+private val Grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
 // Poster.tsx: a gradient from the id, the title on it only when there is no
 // poster to show — laying out that text for every card was a third of the
 // cost of composing a grid line — and the real poster over it once loaded.
 @Composable
-fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Modifier) {
+fun Poster(
+  imdbId: String,
+  title: String,
+  src: String?,
+  modifier: Modifier = Modifier,
+  ratio: Float = 2f / 3f,
+  muted: Boolean = false,
+) {
   val (h1, h2) = remember(imdbId) { hues(imdbId) }
   var failed by remember(src) { mutableStateOf(false) }
   val gradient =
@@ -39,7 +51,7 @@ fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Mod
         end = Offset(300f, 900f),
       )
     }
-  Box(modifier.aspectRatio(2f / 3f).clip(MaterialTheme.shapes.medium).background(gradient)) {
+  Box(modifier.aspectRatio(ratio).clip(MaterialTheme.shapes.medium).background(gradient)) {
     if (src == null || failed)
       Text(
         title,
@@ -55,6 +67,7 @@ fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Mod
         contentDescription = null,
         contentScale = ContentScale.Crop,
         onError = { failed = true },
+        colorFilter = if (muted) Grey else null,
         modifier = Modifier.fillMaxSize(),
       )
   }

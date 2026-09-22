@@ -39,9 +39,11 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
 // 10-foot layout: the web's max-width page becomes overscan-safe margins.
+// 48 dp is the 5% side margin; the top runs tighter than 5% (27 dp) so the
+// bar sits where a panel's actual overscan ends rather than a CRT's.
 val PageX = 48.dp
-val PageY = 27.dp
-val BarHeight = 48.dp
+val PageY = 20.dp
+val BarHeight = 40.dp
 
 // index.css @utility glass: blur(20px) saturate(1.6) behind a tint (Haze has no
 // saturate). Android reads a blur radius as σ ≈ 0.58·r, and the wall's posters
@@ -64,6 +66,8 @@ fun Modifier.glass(
 
 // The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
 val Accent = Color.White.copy(alpha = 0.12f)
+// The web's raised segment (bg-muted); lifted past #1B1B1B, which vanished on a TV's black.
+val Raised = Color.White.copy(alpha = 0.2f)
 
 @Composable
 fun GlassBar(state: HazeState, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {

@@ -13,6 +13,7 @@ lifecycle = "2.11.0"
 haze = "1.7.3"
 castTv = "21.1.1"
 splashscreen = "1.2.0"
+tvprovider = "1.1.0-alpha01"
 ktfmt = "0.27.0"
 lucide = "2.2.1"
 
@@ -36,6 +37,7 @@ serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-jso
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 coil-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+tvprovider = { module = "androidx.tvprovider:tvprovider", version.ref = "tvprovider" }
 cast-tv = { module = "com.google.android.gms:play-services-cast-tv", version.ref = "castTv" }
 
 [plugins]
