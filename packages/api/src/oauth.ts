@@ -78,7 +78,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import * as v from "valibot";
-import type { DeviceView, OAuthStatus } from "./types";
+import type { DeviceAsk, DeviceView, OAuthStatus } from "./types";
 
 // `origin` is the daemon's address the caller came through: the issuer of
 // any token minted for them, and where a TV that connected fetches from.
@@ -93,6 +93,8 @@ export type OAuthDeps = {
   cliSecret: string;
   // Where the current setup code is mirrored for `skoop claim`; see core paths.setupCode.
   setupFile?: string;
+  // A TV asked for a code; the web app turns this into a prompt.
+  onDevicePending?: (d: DeviceAsk) => void;
   log: (f: Failure) => void;
 };
 
@@ -454,7 +456,7 @@ const json = (status: number, body: unknown, headers?: Record<string, string>) =
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
 
-export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: OAuthDeps) => {
+export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevicePending, log }: OAuthDeps) => {
   const take = unwrap(log);
   const jwt = new JwtService({ key });
   // The library stamps access tokens `typ: at+jwt` only with `oidc` on, yet
@@ -723,16 +725,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, log }: O
         const deviceCode = secret();
         const userCode = setupCode();
         const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
-        take(
-          insertDeviceCode(db, {
-            deviceCode,
-            userCode,
-            clientId: CLIENTS.tv.id,
-            scope,
-            expiresAt,
-            device: deviceOf(raw.body),
-          }),
-        );
+        const device = deviceOf(raw.body);
+        take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt, device }));
+        onDevicePending?.({ code: userCode.slice(0, 6), ...(device ? { device } : {}) });
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
           device_code: deviceCode,

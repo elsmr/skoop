@@ -122,6 +122,11 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(await times(init, s1)).toEqual(pts(3, 4, 5));
   expect(spawned).toEqual([undefined]);
 
+  // Asked again for the segment it just served (a player resuming a lost
+  // connection), the run stands and the bytes are the same ones.
+  expect((await runs.segment("a", t, 1))._unsafeUnwrap()).toBe(s1);
+  expect(spawned).toEqual([undefined]);
+
   // A jump: new run asked for just past segment 3's keyframe (fftools seeks
   // ~130 ms early on Matroska with B-frames), landing on it, not the one before.
   const s3 = (await runs.segment("a", t, 3))._unsafeUnwrap();

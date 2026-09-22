@@ -483,11 +483,11 @@ export const api = ({
   auth,
   version = "dev",
 }: ApiDeps) => {
-  const auth_ = oauth({ db, config, ...auth, log });
   const raw = channel();
   const localize = localizer(pictures);
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
+  const auth_ = oauth({ db, config, ...auth, log, onDevicePending: (d) => sse.publish("device", d) });
   const probes = probeCache(ffprobe(), cacheFile, log);
   const state: { health: T.Health } = {
     health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
@@ -1324,7 +1324,8 @@ export const api = ({
               if (name === "master.m3u8") return files.master(id, key, o);
               if (name === "index.m3u8") return files.playlist(id, key, o);
               if (name === "init.mp4") return files.init(id, key, o);
-              return files.segment(id, key, o, Number.parseInt(name, 10), req.signal);
+              const from = Number(/^bytes=(\d+)-$/.exec(req.headers.get("range") ?? "")?.[1] ?? 0);
+              return files.segment(id, key, o, Number.parseInt(name, 10), req.signal, from);
             }),
           ),
         { query: true },

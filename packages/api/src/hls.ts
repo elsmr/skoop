@@ -27,7 +27,15 @@ type Proc = Bun.Subprocess<"ignore", "pipe", "pipe">;
 // that segment.
 type Run = { cursor: number; carry?: Fragment; gen: AsyncGenerator<Box>; proc: Proc };
 // A viewer's place on one file, surviving the runs it kills and restarts.
-type Slot = { chain: Promise<unknown>; run?: Run; timer?: ReturnType<typeof setTimeout> };
+// `last` is the segment most recently handed out: a player that loses the
+// connection mid-segment asks for it again from the byte it reached, and two
+// runs never remux the same segment to the same bytes.
+type Slot = {
+  chain: Promise<unknown>;
+  run?: Run;
+  timer?: ReturnType<typeof setTimeout>;
+  last?: { n: number; bytes: Uint8Array<ArrayBuffer> };
+};
 
 const concat = (parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -128,12 +136,15 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     const seg = t.layout.segments[n];
     if (!seg) return err(fail("not-found", `no segment ${n}`));
     if (signal?.aborted) return err(fail(SCOPE, `segment ${n} request aborted`));
+    if (slot.last?.n === n) return ok(slot.last.bytes);
     if (slot.run?.cursor !== n) {
       stop(slot.run);
       slot.run = start(t, n);
     }
     const run = slot.run;
-    return guard(slot, run, `segment ${n}`, signal, () => collect(t, run, seg, n));
+    const r = await guard(slot, run, `segment ${n}`, signal, () => collect(t, run, seg, n));
+    if (r.isOk()) slot.last = { n, bytes: r.value };
+    return r;
   };
 
   // A viewer that gives up on a request has seeked away, and a run that

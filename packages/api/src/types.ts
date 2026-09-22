@@ -271,6 +271,10 @@ export type ApiError = {
 // `device` is what the TV said about itself, unverified; shown so the person
 // approving can tell their own box from a stranger's.
 export type DeviceView = { client: string; code: string; device?: Device };
+// SSE `device`: a TV has just asked for a code. `code` is the first six of
+// its eight symbols — enough to prefill /activate, the last two still have
+// to be read off the TV screen.
+export type DeviceAsk = { code: string; device?: Device };
 // GET /api/me/devices: one per TV signed in as this user. `lastActive` is the
 // last token refresh (ISO instant); `family` is what DELETE takes.
 export type DeviceSessionView = { family: string; device: Device | null; lastActive: string };

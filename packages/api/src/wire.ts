@@ -18,6 +18,7 @@ export type {
   ApiError,
   OAuthStatus,
   DeviceSessionView,
+  DeviceAsk,
   DeviceView,
   Grant,
   SubsSummary,

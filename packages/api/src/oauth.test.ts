@@ -5,13 +5,15 @@ import { join } from "node:path";
 import { cliSecret, DEVICE_GRANT, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
+import type { DeviceAsk } from "./types";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") } }));
 const db = unwrap(openDb(":memory:"));
 const key = unwrap(await signingKey(join(root, "oauth.pem")));
 const secret = unwrap(await cliSecret(join(root, "cli.secret")));
-const o = oauth({ db, config, key, cliSecret: secret, log: () => {} });
+const asks: DeviceAsk[] = [];
+const o = oauth({ db, config, key, cliSecret: secret, log: () => {}, onDevicePending: (d) => asks.push(d) });
 const guarded = {
   "/api/thing": {
     GET: o.guard("jobs:write", () => Response.json({ ok: true })),
@@ -405,12 +407,20 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
 });
 
 test("device code: the TV polls, a signed-in person types the code, tokens follow the role", async () => {
-  const asked = await form("/oauth/device_authorization", { client_id: "skoop-tv" });
+  const asked = await form("/oauth/device_authorization", {
+    client_id: "skoop-tv",
+    device_id: "tv-1",
+    device_name: "Living room",
+  });
   expect(asked.status).toBe(200);
   const dev: { device_code: string; user_code: string; verification_uri: string; interval: number } =
     await asked.json();
   expect(dev.user_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   expect(dev.verification_uri).toBe(`${origin}/activate`);
+  expect(asks.at(-1)).toEqual({
+    code: dev.user_code.replace("-", "").slice(0, 6),
+    device: { id: "tv-1", name: "Living room" },
+  });
   expect((await form("/oauth/device_authorization", { client_id: "skoop-web" })).status).toBe(401);
 
   const poll = () =>
@@ -427,7 +437,11 @@ test("device code: the TV polls, a signed-in person types the code, tokens follo
   const typed = dev.user_code.toLowerCase().replace("-", " ");
   const look = await fetch(`${origin}/oauth/device?code=${encodeURIComponent(typed)}`, { headers: cookie() });
   expect(look.status).toBe(200);
-  expect(await look.json()).toEqual({ client: "skoop tv", code: dev.user_code });
+  expect(await look.json()).toEqual({
+    client: "skoop tv",
+    code: dev.user_code,
+    device: { id: "tv-1", name: "Living room" },
+  });
   expect((await fetch(`${origin}/oauth/device?code=ZZZZ-ZZZZ`, { headers: cookie() })).status).toBe(404);
   expect((await post("/oauth/device", { code: typed, approve: true }, { "sec-fetch-site": "cross-site" })).status).toBe(
     403,

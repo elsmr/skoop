@@ -318,7 +318,12 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(new TextDecoder("latin1").decode(await init.bytes()).slice(4, 8)).toBe("ftyp");
     const seg = await fetch(url("/media/tt0000002/movie/hls/2.m4s?s=a&aac"));
     expect(seg.status).toBe(200);
-    expect(new TextDecoder("latin1").decode(await seg.bytes()).slice(4, 8)).toBe("moof");
+    const whole = await seg.bytes();
+    expect(new TextDecoder("latin1").decode(whole).slice(4, 8)).toBe("moof");
+    const tail = await fetch(url("/media/tt0000002/movie/hls/2.m4s?s=a&aac"), { headers: { range: "bytes=100-" } });
+    expect(tail.status).toBe(206);
+    expect(tail.headers.get("content-range")).toBe(`bytes 100-${whole.length - 1}/${whole.length}`);
+    expect(await tail.bytes()).toEqual(whole.subarray(100));
     expect((await fetch(url("/media/tt0000002/movie/hls/3.m4s?s=a"))).status).toBe(404);
     expect((await fetch(url("/media/tt0000002/movie/hls/evil.txt?s=a"))).status).toBe(400);
 

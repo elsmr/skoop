@@ -434,8 +434,18 @@ export const media = (
     spawn(ffmpeg ?? "ffmpeg", remuxArgs(t.f, t.layout.offset, o)),
   );
 
-  const mp4 = (bytes: Uint8Array<ArrayBuffer>) =>
-    new Response(bytes, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
+  // `from` is a player resuming a segment it lost mid-way (Media3 does; browsers do not).
+  const mp4 = (bytes: Uint8Array<ArrayBuffer>, from = 0) =>
+    from > 0 && from < bytes.length
+      ? new Response(bytes.subarray(from), {
+          status: 206,
+          headers: {
+            "Content-Type": "video/mp4",
+            "Cache-Control": "no-store",
+            "Content-Range": `bytes ${from}-${bytes.length - 1}/${bytes.length}`,
+          },
+        })
+      : new Response(bytes, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
 
   // A file the HLS runs can remux, keyed for reuse across requests.
   const target = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions) =>
@@ -460,7 +470,9 @@ export const media = (
     o: HlsOptions,
     n: number,
     signal: AbortSignal,
-  ): RA<Response> => target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n, signal).map(mp4));
+    from = 0,
+  ): RA<Response> =>
+    target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n, signal).map((bytes) => mp4(bytes, from)));
 
   // ffmpeg tied to a request (killed when the client goes away) or to an HLS
   // run (killed by it); stderr logged when it dies on its own.
