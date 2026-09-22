@@ -13,7 +13,7 @@ RUN bun run --cwd packages/web build \
 
 # ffmpeg drives streaming, trickplay, embedded subtitles, poster encoding and
 # skip detection. Debian's build drags in 400 MB of codecs and X; this one
-# links only what the code asks for (encoders libx264 / libsvtav1 / ac3 /
+# links only what the code asks for (encoders libx264 / libsvtav1 / libwebp / ac3 /
 # mjpeg, png, the chromaprint muxer, dav1d) plus the three hardware decode paths
 # (cuda via ffnvcodec, PTX for scale_cuda via clang; vaapi for Intel and AMD).
 # Built natively per target platform: a cross-compiled ffmpeg is not worth
@@ -23,7 +23,7 @@ ARG FFMPEG_VERSION=9.0.2
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     build-essential clang nasm pkg-config curl ca-certificates xz-utils zlib1g-dev \
-    libx264-dev libsvtav1enc-dev libdav1d-dev libchromaprint-dev libva-dev libdrm-dev libffmpeg-nvenc-dev \
+    libx264-dev libsvtav1enc-dev libdav1d-dev libwebp-dev libchromaprint-dev libva-dev libdrm-dev libffmpeg-nvenc-dev \
     libva2 libva-drm2 libdrm2 mesa-va-drivers \
     $([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver libigdgmm12) \
   && rm -rf /var/lib/apt/lists/*
@@ -31,12 +31,13 @@ WORKDIR /ffmpeg
 RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar -xJ --strip-components=1 \
   && ./configure --prefix=/usr --libdir="/usr/lib/$(gcc -print-multiarch)" \
     --enable-gpl --enable-shared --disable-static --disable-doc --disable-ffplay --disable-debug \
-    --enable-libx264 --enable-libsvtav1 --enable-libdav1d --enable-chromaprint \
+    --enable-libx264 --enable-libsvtav1 --enable-libdav1d --enable-libwebp --enable-chromaprint \
     --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda-llvm \
     --disable-sdl2 --disable-xlib --disable-libxcb --disable-vulkan --disable-opencl \
   && make -j"$(nproc)" install \
   && ffmpeg -hide_banner -encoders | grep -q ' libx264 ' \
   && ffmpeg -hide_banner -encoders | grep -q ' libsvtav1 ' \
+  && ffmpeg -hide_banner -encoders | grep -q ' libwebp ' \
   && ffmpeg -hide_banner -encoders | grep -q ' png ' \
   && ffmpeg -hide_banner -muxers | grep -q ' chromaprint ' \
   && ffmpeg -hide_banner -hwaccels | grep -qx vaapi \

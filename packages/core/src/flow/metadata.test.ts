@@ -91,26 +91,26 @@ test("get without a kind: asked as a movie, then as what an untyped provider say
   expect(asked).toEqual(["show"]);
 });
 
-test("cached: the poster is fetched before the row is written, and survives a refresh", async () => {
+test("cached: images are stored before the row is written, with the previous row to compare against on a refresh", async () => {
   const db = openDb(":memory:")._unsafeUnwrap();
-  const fetched: string[] = [];
+  const seen: (string | undefined)[] = [];
   const store: Images = {
-    poster: (i) => {
-      if (i.poster) fetched.push(i.poster);
-      return okAsync(i.poster ? { ...i, posterFile: `${i.imdbId}-abcdef01.avif` } : i);
+    store: (i, prev) => {
+      seen.push(prev?.poster);
+      return okAsync({ ...i, poster: i.poster ? `${i.imdbId}-abcdef01` : undefined });
     },
-    posterPath: () => errAsync(fail("not-found", "")),
+    complete: () => Promise.resolve(true),
+    path: () => errAsync(fail("not-found", "")),
     cache: () => undefined,
     cachedPath: () => errAsync(fail("not-found", "")),
   };
   const svc = metadataService([provider("p1", [item("tt1", { poster: "https://image.tmdb.org/p.jpg" })])]);
 
   const c = cached(db, svc, () => {}, store);
-  expect(await c.get(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
-  expect(await c.fresh(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
-  expect(fetched).toHaveLength(2);
+  expect(await c.get(tt1)).toBeOk(expect.objectContaining({ poster: "tt1-abcdef01" }));
+  expect(await c.fresh(tt1)).toBeOk(expect.objectContaining({ poster: "tt1-abcdef01" }));
+  expect(seen).toEqual([undefined, "tt1-abcdef01"]);
 
-  // Without a store the file name from the previous row is kept.
-  expect(await cached(db, svc).fresh(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
-  expect(await c.poster(tt1)).toBeOk(expect.objectContaining({ posterFile: "tt1-abcdef01.avif" }));
+  // Without a store the provider URL is what gets saved.
+  expect(await cached(db, svc).fresh(tt1)).toBeOk(expect.objectContaining({ poster: "https://image.tmdb.org/p.jpg" }));
 });

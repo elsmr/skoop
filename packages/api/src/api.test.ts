@@ -93,8 +93,11 @@ test("images: behind auth, a stored poster or a registered cache key, nothing el
   expect((await globalThis.fetch(url(`/images/cache/${key}`))).status).toBe(401);
   expect((await fetch(url(`/images/cache/${"0".repeat(64)}`))).status).toBe(404);
   expect((await fetch(url("/images/cache/..%2F..%2Fetc%2Fpasswd"))).status).toBe(404);
-  expect((await fetch(url("/images/posters/tt1-00000000.avif"))).status).toBe(404);
-  expect((await fetch(url("/images/posters/tt1-00000000.avif.tmp"))).status).toBe(404);
+  for (const store of ["posters", "backdrops", "thumbs"]) {
+    expect((await fetch(url(`/images/${store}/tt1-00000000`))).status).toBe(404);
+    expect((await fetch(url(`/images/${store}/tt1-00000000.jpg`))).status).toBe(404);
+    expect((await fetch(url(`/images/${store}/..%2Fx`))).status).toBe(404);
+  }
   expect(pictures.cache("https://evil.example/x.png")).toBeUndefined();
 });
 

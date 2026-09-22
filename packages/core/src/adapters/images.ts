@@ -15,152 +15,238 @@ const allowed = (url: string): boolean => {
   return protocol === "https:" && HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 };
 
-// Two stores under one directory. A title's poster is fetched when its
-// metadata is, named by the title so it can be found without the provider
-// URL, and kept for as long as the title is. Everything else the UI shows
-// (search hits, episode stills) is fetched on first request into a bounded
-// cache that drops its oldest files.
+// Two stores under one directory. A title's poster and backdrop are fetched
+// when its metadata is, named by the title so they can be found without the
+// provider URL, and kept for as long as the title is; the backdrop is also
+// written small, for a landscape card. Everything else the UI shows (search
+// hits, episode stills) is fetched on first request into a bounded cache that
+// drops its oldest files.
+//
+// Every image is encoded here in each format a client might name in Accept:
+// AVIF first, WebP when the encoder is built in, and JPEG for the rest —
+// Android TV decodes AVIF through a MediaCodec session per image, hundreds of
+// milliseconds each, and asks for JPEG instead. A stored name is the stem;
+// the route picks the file.
 export const POSTERS = "posters";
+export const BACKDROPS = "backdrops";
+export const THUMBS = "thumbs";
 export const CACHE = "cache";
-const POSTER_NAME = /^tt\d+-[0-9a-f]{8}\.(avif|webp|jpg|png)$/;
+export type Store = typeof POSTERS | typeof BACKDROPS | typeof THUMBS;
+const NAME = /^tt\d+-[0-9a-f]{8}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
-const EXT: Record<string, string> = {
-  "image/avif": "avif",
-  "image/webp": "webp",
-  "image/jpeg": "jpg",
-  "image/png": "png",
-};
+// Longest edge each store fits inside; a smaller source is never upscaled.
+const FIT: Record<Store, [number, number]> = { posters: [500, 750], backdrops: [1920, 1080], thumbs: [800, 450] };
 
-const ENCODERS: [string, string[]][] = [
-  ["libaom-av1", ["-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "6", "-crf", "30"]],
-  ["libsvtav1", ["-c:v", "libsvtav1", "-preset", "8", "-crf", "35"]],
-];
-// Poster heights are odd as often as not; libsvtav1 refuses odd 4:2:0 dimensions.
-const encoderArgs = (codec: string[], out: string) => [
-  ..."-hide_banner -loglevel error -y -i pipe:0 -frames:v 1".split(" "),
-  ..."-vf scale=ceil(iw/2)*2:ceil(ih/2)*2 -pix_fmt yuv420p".split(" "),
-  ...codec,
-  "-f",
-  "avif",
-  out,
-];
+const TYPES: Record<string, string> = { "image/avif": "avif", "image/webp": "webp", "image/jpeg": "jpg" };
+// What is served when the client named nothing we have: the originals before the AVIF.
+const FALLBACK = ["webp", "jpg", "avif"];
 
-const detectEncoder = async (ffmpeg: string): Promise<string[] | undefined> => {
+const AVIF_ENCODERS: [string, string[]][] = [
+  ["libaom-av1", ["-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "6", "-crf", "26"]],
+  ["libsvtav1", ["-c:v", "libsvtav1", "-preset", "8", "-crf", "30"]],
+];
+type Codecs = { avif?: string[]; webp: boolean };
+const detectCodecs = async (ffmpeg: string): Promise<Codecs> => {
   const proc = Bun.spawn([ffmpeg, "-hide_banner", "-encoders"], { stdout: "pipe", stderr: "ignore" });
   const listed = await new Response(proc.stdout).text();
-  return ENCODERS.find(([name]) => listed.includes(` ${name} `))?.[1];
+  return {
+    avif: AVIF_ENCODERS.find(([name]) => listed.includes(` ${name} `))?.[1],
+    webp: listed.includes(" libwebp "),
+  };
+};
+const produced = (c: Codecs): string[] => ["jpg", ...(c.webp ? ["webp"] : []), ...(c.avif ? ["avif"] : [])];
+
+// One ffmpeg run decodes the source once and writes every format at one
+// size. Even dimensions because libsvtav1 refuses odd 4:2:0 frames.
+const outputs = (c: Codecs, [w, h]: [number, number], stem: string): string[] => {
+  const fit = [
+    "-vf",
+    `scale=w='min(${w},iw)':h='min(${h},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+  ];
+  const frame = ["-frames:v", "1", ...fit];
+  return [
+    ...frame,
+    "-pix_fmt",
+    "yuvj420p",
+    "-c:v",
+    "mjpeg",
+    "-q:v",
+    "3",
+    "-f",
+    "image2",
+    `${stem}.jpg.tmp`,
+    ...(c.webp ? [...frame, "-c:v", "libwebp", "-quality", "82", "-f", "webp", `${stem}.webp.tmp`] : []),
+    ...(c.avif ? [...frame, "-pix_fmt", "yuv420p", ...c.avif, "-f", "avif", `${stem}.avif.tmp`] : []),
+  ];
 };
 
 export type ImagesConfig = { cache_mb: number };
 
 export type Images = {
-  // The item with `posterFile` naming its poster under posters/. Fetched and
-  // encoded when the provider URL is new to this title; a failure is logged
-  // and leaves the item as it was.
-  poster(item: MediaItem): RA<MediaItem>;
-  // Where a poster file is on disk; not-found for a name that is not one.
-  posterPath(name: string): RA<string>;
+  // The item with its provider `poster` and `backdrop` URLs replaced by the
+  // names of the files stored here. `prev` is the row already saved: its
+  // files are kept when the provider still points at the same image, and
+  // replaced otherwise. A failure is logged and leaves prev's name in place.
+  store(item: MediaItem, prev?: MediaItem): RA<MediaItem>;
+  // Whether the item's images are stored: a name for each URL the providers
+  // gave, and its files on disk in every format this host encodes. False
+  // asks for a provider round-trip, which stores what is missing.
+  complete(item: MediaItem): Promise<boolean>;
+  // Where a stored image is on disk, in the format best for a client that
+  // accepts `types` (MIME types named in Accept); not-found for a name that is not one.
+  path(store: Store, name: string, types?: ReadonlySet<string>): RA<string>;
   // Registers a URL for lazy fetching and starts it; the cache key, or
   // undefined for a host that is not proxied.
   cache(url: string): string | undefined;
-  // Where the cache file for a key is on disk, once fetched.
-  cachedPath(key: string): RA<string>;
+  // Where the cache file for a key is on disk, once fetched, as for path.
+  cachedPath(key: string, types?: ReadonlySet<string>): RA<string>;
 };
 
-// `ffmpeg: null` means store what the provider sends, unencoded.
 export const images = (
   dir: string,
   config: ImagesConfig,
   log: (f: Failure) => void,
   ffmpeg = Bun.which("ffmpeg"),
 ): Images => {
-  const encoder: Promise<string[] | undefined> = ffmpeg ? detectEncoder(ffmpeg) : Promise.resolve(undefined);
+  const codecs: Promise<Codecs> = ffmpeg ? detectCodecs(ffmpeg) : Promise.resolve({ webp: false });
   const hash = (url: string) => createHash("sha256").update(url).digest("hex");
   const missing = (what: string) => fail("not-found", what);
-
   const exists = (path: string) => Bun.file(path).exists();
-  const onDisk = async (stem: string): Promise<string | undefined> => {
-    for (const ext of Object.values(EXT)) if (await exists(`${stem}.${ext}`)) return `${stem}.${ext}`;
+
+  // The file to serve: what the client named, in our order of preference,
+  // then the fallbacks — an image stored before every format was kept may
+  // have only some.
+  const variant = async (stem: string, types: ReadonlySet<string>): Promise<string | undefined> => {
+    const named = Object.entries(TYPES).flatMap(([type, ext]) => (types.has(type) ? [ext] : []));
+    for (const ext of [...named, ...FALLBACK]) if (await exists(`${stem}.${ext}`)) return `${stem}.${ext}`;
     return undefined;
   };
+  const whole = async (stem: string): Promise<boolean> => {
+    const have = await Promise.all(produced(await codecs).map((ext) => exists(`${stem}.${ext}`)));
+    return have.every(Boolean);
+  };
+  const remove = (stem: string): Promise<void> =>
+    Promise.all(Object.values(TYPES).map((ext) => rm(`${stem}.${ext}`, { force: true }))).then(() => undefined);
 
-  const upstream = (url: string): RA<{ bytes: Uint8Array; ext: string }> =>
+  const upstream = (url: string): RA<Uint8Array> =>
     attemptAsync(
       SCOPE,
       fetch(fakeable(url), {
-        headers: { Accept: "image/webp,image/*" },
+        headers: { Accept: "image/*" },
         signal: AbortSignal.timeout(20_000),
         // A redirect could leave the allow-listed hosts.
         redirect: "error",
       }),
-    ).andThen((res) => {
-      const ext = EXT[res.headers.get("content-type")?.split(";")[0]?.trim() ?? ""];
-      return res.ok && ext
-        ? attemptAsync(SCOPE, res.bytes()).map((bytes) => ({ bytes, ext }))
-        : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`));
-    });
-
-  const encode = (bin: string, codec: string[], bytes: Uint8Array, out: string): RA<void> =>
-    attemptAsync(
-      SCOPE,
-      (async () => {
-        const proc = Bun.spawn([bin, ...encoderArgs(codec, out)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
-        proc.stdin.write(bytes);
-        await proc.stdin.end();
-        return Promise.all([new Response(proc.stderr).text(), proc.exited]);
-      })(),
-    ).andThen(([errText, code]) =>
-      code === 0 ? okAsync(undefined) : errAsync(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
+    ).andThen((res) =>
+      res.ok && res.headers.get("content-type")?.startsWith("image/")
+        ? attemptAsync(SCOPE, res.bytes())
+        : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`)),
     );
 
-  // Fetches `url` to `<stem>.<ext>`, written under a temp name and renamed so
-  // a half-written file is never served. The final path.
-  const store = (url: string, stem: string): RA<string> =>
-    attemptAsync(SCOPE, Promise.all([mkdir(join(stem, ".."), { recursive: true }), encoder]))
-      .andThen(([, codec]) => upstream(url).map(({ bytes, ext }) => ({ bytes, ext, codec })))
-      .andThen(({ bytes, ext, codec }) => {
-        const final = `${stem}.${ffmpeg && codec ? "avif" : ext}`;
-        const tmp = `${final}.${process.pid}.tmp`;
-        const write: RA<unknown> =
-          ffmpeg && codec ? encode(ffmpeg, codec, bytes, tmp) : attemptAsync(SCOPE, Bun.write(tmp, bytes));
-        return write
-          .andThen(() => attemptAsync(SCOPE, rename(tmp, final)))
-          .map(() => final)
-          .orTee(() => void rm(tmp, { force: true }));
-      });
+  // Encodes `bytes` to every format at each of `sizes`, one stem per size.
+  // Written under temp names and renamed together, so a half-written file is
+  // never served and a failed run leaves nothing behind.
+  const encode = (bytes: Uint8Array, sizes: [Store, string][]): RA<void> => {
+    if (!ffmpeg) return errAsync(fail(SCOPE, "ffmpeg is needed to store images"));
+    const bin = ffmpeg;
+    return attemptAsync(SCOPE, codecs)
+      .andThen((c) => {
+        const args = sizes.flatMap(([kind, stem]) => outputs(c, FIT[kind], stem));
+        const files = sizes.flatMap(([, stem]) => produced(c).map((ext) => `${stem}.${ext}`));
+        return attemptAsync(
+          SCOPE,
+          (async () => {
+            const proc = Bun.spawn([bin, "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0", ...args], {
+              stdin: "pipe",
+              stdout: "ignore",
+              stderr: "pipe",
+            });
+            proc.stdin.write(bytes);
+            await proc.stdin.end();
+            return Promise.all([new Response(proc.stderr).text(), proc.exited]);
+          })(),
+        )
+          .andThen(([errText, code]) =>
+            code === 0 ? okAsync(undefined) : errAsync(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
+          )
+          .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => rename(`${f}.tmp`, f)))))
+          .orTee(() => void Promise.all(files.map((f) => rm(`${f}.tmp`, { force: true }))));
+      })
+      .andThen(() => okAsync(undefined));
+  };
 
-  // ---- posters ---------------------------------------------------------------
+  // ---- posters and backdrops -------------------------------------------------
 
-  const posterDir = join(dir, POSTERS);
-  const poster = (item: MediaItem): RA<MediaItem> => {
-    if (!item.poster || !allowed(item.poster)) return okAsync(item);
-    const stem = `${item.imdbId}-${hash(item.poster).slice(0, 8)}`;
-    const current = item.posterFile?.startsWith(`${stem}.`) ? exists(join(posterDir, item.posterFile)) : false;
-    return attemptAsync(SCOPE, Promise.resolve(current))
-      .andThen((have) =>
-        have
-          ? okAsync(item)
-          : store(item.poster ?? "", join(posterDir, stem))
-              .andThen((path) => {
-                const old = item.posterFile ? rm(join(posterDir, item.posterFile), { force: true }) : Promise.resolve();
-                return attemptAsync(
+  const stores: Record<Store, string> = {
+    posters: join(dir, POSTERS),
+    backdrops: join(dir, BACKDROPS),
+    thumbs: join(dir, THUMBS),
+  };
+  // A backdrop is written full size and as a thumb; both share the name.
+  const sized = (kind: Store, stem: string): [Store, string][] =>
+    kind === "backdrops"
+      ? [
+          ["backdrops", join(stores.backdrops, stem)],
+          ["thumbs", join(stores.thumbs, stem)],
+        ]
+      : [[kind, join(stores[kind], stem)]];
+  const isStored = (name: string) => NAME.test(name);
+
+  // One image of an item: the stored name to record. A value that is already
+  // a stored name (a row saved by this daemon) or an unusable URL keeps what
+  // prev had; a URL whose hash matches prev's name and whose files are all
+  // there is current.
+  const one = (
+    kind: Store,
+    imdbId: string,
+    url: string | undefined,
+    prev: string | undefined,
+  ): RA<string | undefined> => {
+    if (url === undefined || isStored(url) || !allowed(url)) return okAsync(prev);
+    const stem = `${imdbId}-${hash(url).slice(0, 8)}`;
+    return attemptAsync(SCOPE, prev === stem ? whole(join(stores[kind], stem)) : Promise.resolve(false))
+      .andThen((current) =>
+        current
+          ? okAsync(stem)
+          : attemptAsync(SCOPE, Promise.all(Object.values(stores).map((d) => mkdir(d, { recursive: true }))))
+              .andThen(() => upstream(url))
+              .andThen((bytes) => encode(bytes, sized(kind, stem)))
+              .andThen(() =>
+                attemptAsync(
                   SCOPE,
-                  old.catch(() => undefined),
-                ).map(() => path);
-              })
-              .map((path) => ({ ...item, posterFile: path.slice(posterDir.length + 1) })),
+                  prev && prev !== stem
+                    ? Promise.all(sized(kind, prev).map(([, p]) => remove(p))).catch(() => undefined)
+                    : Promise.resolve(undefined),
+                ),
+              )
+              .map(() => stem),
       )
       .orElse((f) => {
         log(f);
-        return okAsync(item);
+        return okAsync(prev);
       });
   };
-  const posterPath = (name: string): RA<string> => {
-    if (!POSTER_NAME.test(name)) return errAsync(missing(`not a poster: ${name}`));
-    const path = join(posterDir, name);
-    return attemptAsync(SCOPE, exists(path)).andThen((ok) =>
-      ok ? okAsync(path) : errAsync(missing(`no poster ${name}`)),
+
+  const store = (item: MediaItem, prev?: MediaItem): RA<MediaItem> =>
+    one("posters", item.imdbId, item.poster, prev?.poster).andThen((poster) =>
+      one("backdrops", item.imdbId, item.backdrop, prev?.backdrop).map((backdrop) => ({ ...item, poster, backdrop })),
+    );
+
+  const complete = async (item: MediaItem): Promise<boolean> => {
+    const named: [Store, string | undefined][] = [
+      ["posters", item.poster],
+      ["backdrops", item.backdrop],
+    ];
+    if (named.some(([, name]) => name !== undefined && !isStored(name))) return false;
+    const checks = named.flatMap(([s, name]) => (name ? sized(s, name).map(([, p]) => whole(p)) : []));
+    return (await Promise.all(checks)).every(Boolean);
+  };
+
+  const path = (kind: Store, name: string, types: ReadonlySet<string> = new Set()): RA<string> => {
+    if (!isStored(name)) return errAsync(missing(`not a stored image: ${name}`));
+    return attemptAsync(SCOPE, variant(join(stores[kind], name), types)).andThen((p) =>
+      p ? okAsync(p) : errAsync(missing(`no ${kind} ${name}`)),
     );
   };
 
@@ -169,7 +255,7 @@ export const images = (
   const cacheDir = join(dir, CACHE);
   const known = new Map<string, string>();
   // Concurrent misses on one key share a single fetch+encode.
-  const inflight = new Map<string, RA<string>>();
+  const inflight = new Map<string, RA<void>>();
 
   // Oldest files go first until the cache fits; best-effort, after each write.
   const evict = async (): Promise<void> => {
@@ -195,21 +281,27 @@ export const images = (
     await Promise.all(doomed.names.map((n) => rm(join(cacheDir, n), { force: true })));
   };
 
-  const cachedPath = (key: string): RA<string> => {
+  // Stills and search hits are fetched at their provider size; the poster fit is generous enough for both.
+  const cachedPath = (key: string, types: ReadonlySet<string> = new Set()): RA<string> => {
     if (!HASH.test(key)) return errAsync(missing(`not a cache key: ${key}`));
     const stem = join(cacheDir, key);
-    return attemptAsync(SCOPE, onDisk(stem)).andThen((hit) => {
-      if (hit) return okAsync(hit);
+    const pick = () =>
+      attemptAsync(SCOPE, variant(stem, types)).andThen((hit) =>
+        hit ? okAsync(hit) : errAsync(missing(`unknown image ${key}`)),
+      );
+    return pick().orElse((miss) => {
       const url = known.get(key);
-      if (!url) return errAsync(missing(`unknown image ${key}`));
+      if (!url) return errAsync(miss);
       const pending =
         inflight.get(key) ??
-        store(url, stem)
+        attemptAsync(SCOPE, mkdir(cacheDir, { recursive: true }))
+          .andThen(() => upstream(url))
+          .andThen((bytes) => encode(bytes, [["posters", stem]]))
           .andTee(() => void evict())
           .andTee(() => inflight.delete(key))
           .orTee(() => inflight.delete(key));
       inflight.set(key, pending);
-      return pending;
+      return pending.andThen(pick);
     });
   };
   const queue = { tail: Promise.resolve() };
@@ -223,5 +315,5 @@ export const images = (
     return key;
   };
 
-  return { poster, posterPath, cache, cachedPath };
+  return { store, complete, path, cache, cachedPath };
 };

@@ -19,9 +19,12 @@ import {
   externalDownloader,
   fromSafe,
   getSetting,
+  IMAGE_BACKDROPS,
   IMAGE_CACHE,
   IMAGE_POSTERS,
+  IMAGE_THUMBS,
   type Images,
+  type ImageStore,
   libraryView,
   deleteFollow,
   deleteIndexer,
@@ -244,18 +247,32 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 // when the file behind its key is replaced, so it revalidates daily (a 304).
 const IMAGE_HEADERS = "private, max-age=31536000, immutable, no-transform";
 const SHEET_CACHE = "private, max-age=86400, no-transform";
+// The image types a client names in Accept, which pick the stored variant it
+// gets (images.ts). `image/*` is a promise about nothing in particular.
+const acceptedImages = (req: Request): Set<string> =>
+  new Set(
+    (req.headers.get("accept") ?? "")
+      .split(",")
+      .map((part) => part.split(";")[0]?.trim() ?? "")
+      .filter((type) => type.startsWith("image/") && !type.endsWith("/*")),
+  );
 
 // Images live outside /api: they are files, named by what they are.
 const IMAGES = "/images";
+// A stored image's name, as images.ts writes them; anything else in an image field is a provider URL.
+const STORED_NAME = /^tt\d+-[0-9a-f]{8}$/;
 // Rewrites every image reference a payload carries to a path on this origin,
-// so the browser only ever talks to here. A `posterFile` names a stored
-// poster; any other `poster` or `still` URL goes through the lazy cache,
-// which drops what is not one of the providers'. Runs on SSE payloads too.
+// so the browser only ever talks to here. A stored `poster` or `backdrop`
+// names a file (the backdrop also has a `thumb`); a provider URL there, or in
+// `still`, goes through the lazy cache, which drops what is not one of the
+// providers'. Runs on SSE payloads too.
 const localizer = (pictures: Images) => {
   const cached = (url: unknown) => {
     const key = typeof url === "string" ? pictures.cache(url) : undefined;
     return key ? `${IMAGES}/${IMAGE_CACHE}/${key}` : undefined;
   };
+  const stored = (store: ImageStore, name: unknown) =>
+    typeof name === "string" && STORED_NAME.test(name) ? `${IMAGES}/${store}/${name}` : undefined;
   const localize = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(localize);
     if (value === null || typeof value !== "object") return value;
@@ -263,14 +280,18 @@ const localizer = (pictures: Images) => {
     // themselves and have no own enumerable keys to rebuild from.
     const proto: unknown = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return value;
-    const stored =
-      "posterFile" in value && typeof value.posterFile === "string"
-        ? `${IMAGES}/${IMAGE_POSTERS}/${value.posterFile}`
-        : undefined;
-    const rest = Object.entries(value)
-      .filter(([k]) => k !== "posterFile" && !(k === "poster" && stored))
-      .map(([k, x]) => (k === "poster" || k === "still" ? [k, cached(x)] : [k, localize(x)]));
-    return Object.fromEntries(stored ? [...rest, ["poster", stored]] : rest);
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([k, x]): [string, unknown][] => {
+        if (k === "poster") return [[k, stored(IMAGE_POSTERS, x) ?? cached(x)]];
+        if (k === "backdrop") {
+          const thumb = stored(IMAGE_THUMBS, x);
+          const pair: [string, unknown][] = thumb ? [["thumb", thumb]] : [];
+          return [[k, stored(IMAGE_BACKDROPS, x) ?? cached(x)], ...pair];
+        }
+        if (k === "still") return [[k, cached(x)]];
+        return [[k, localize(x)]];
+      }),
+    );
   };
   return localize;
 };
@@ -323,9 +344,9 @@ const compressed = (routes: Routes): Routes => {
   return Object.fromEntries(Object.entries(routes).map(([path, value]) => [path, one(value)]));
 };
 // A file the client is entitled to, or not-found when it is not on disk.
-const served = (req: Request, path: string, cache: string, what: string): RA<Response> =>
-  attemptAsync("api", fileResponse(req, path, { "Cache-Control": cache })).andThen((r) =>
-    r ? okAsync(r) : errAsync(missing(`no such ${what}`)),
+const served = (req: Request, path: string, cache: string, what: string, vary?: string): RA<Response> =>
+  attemptAsync("api", fileResponse(req, path, { "Cache-Control": cache, ...(vary ? { Vary: vary } : {}) })).andThen(
+    (r) => (r ? okAsync(r) : errAsync(missing(`no such ${what}`))),
   );
 
 // A signed-in household's app, not a site: nothing here is for a search index.
@@ -862,45 +883,31 @@ export const api = ({
         ),
     );
 
-  // Titles imported outside skoop have no `items` row, and rows cached
-  // before posters existed have no poster: both are re-read from the
-  // providers once per daemon lifetime, in the background, and the new
-  // listing announced over SSE.
+  // Titles imported outside skoop have no `items` row; rows cached before a
+  // field existed lack it; images stored before a format was encoded here
+  // lack files. All are re-read from the providers once per daemon lifetime,
+  // in the background, and the new listing announced over SSE.
   const refreshed = new Set<MediaItem["imdbId"]>();
   const refresh = (rows: T.LibraryRow[]) => {
     const scored = config.metadata.omdb !== undefined || config.metadata.mdblist !== undefined;
-    const stale = (r: T.LibraryRow) =>
+    const stale = async (r: T.LibraryRow) =>
       r.item === undefined ||
       r.item.poster === undefined ||
       r.item.ratings === undefined ||
       r.item.genres === undefined ||
       r.item.cast === undefined ||
-      (scored && (r.item.ratings.rottenTomatoes === undefined || r.item.ratings.imdb === undefined));
-    const todo = rows.filter((r) => stale(r) && !refreshed.has(r.imdbId));
-    if (todo.length === 0) return;
-    for (const r of todo) refreshed.add(r.imdbId);
-    void traverse(todo, (r) => pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log(f), okAsync(undefined)))).andThen(
-      () => library().map((fresh) => sse.publish("library", fresh)),
-    );
-  };
-
-  // A title saved before its poster was (an older row, or a fetch that
-  // failed) gets it now, once per process; no provider round-trip. One
-  // `refresh` is fetching gets its poster there.
-  const postered = new Set<MediaItem["imdbId"]>();
-  const backfillPosters = (rows: T.LibraryRow[]) => {
-    const todo = rows.filter(
-      (r) =>
-        r.item?.poster !== undefined &&
-        r.item.posterFile === undefined &&
-        !postered.has(r.imdbId) &&
-        !refreshed.has(r.imdbId),
-    );
-    if (todo.length === 0) return;
-    for (const r of todo) postered.add(r.imdbId);
-    void traverse(todo, (r) => pl.meta.poster(r.imdbId).orElse((f) => (log(f), okAsync(undefined)))).andThen(() =>
-      library().map((fresh) => sse.publish("library", fresh)),
-    );
+      (scored && (r.item.ratings.rottenTomatoes === undefined || r.item.ratings.imdb === undefined)) ||
+      !(await pictures.complete(r.item));
+    void (async () => {
+      const fresh = rows.filter((r) => !refreshed.has(r.imdbId));
+      const flags = await Promise.all(fresh.map(stale));
+      const todo = fresh.filter((_, i) => flags[i]);
+      if (todo.length === 0) return;
+      for (const r of todo) refreshed.add(r.imdbId);
+      await traverse(todo, (r) => pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log(f), okAsync(undefined)))).andThen(
+        () => library().map((all) => sse.publish("library", all)),
+      );
+    })();
   };
 
   // Enrichment rows carry the title they belong to, so their state joins by
@@ -955,10 +962,12 @@ export const api = ({
           const f = fs.find((x) => x.key === key);
           return f ? okAsync(f) : errAsync(missing(`no ${key} for ${imdbId}`));
         }),
-    poster: (imdbId) =>
-      imdbOf(imdbId)
+    poster: (imdbId) => {
+      const name = imdbOf(imdbId)
         .andThen((id) => getItem(db, id))
-        .unwrapOr(undefined)?.poster,
+        .unwrapOr(undefined)?.poster;
+      return name && STORED_NAME.test(name) ? `${IMAGES}/${IMAGE_POSTERS}/${name}` : undefined;
+    },
     publish: (s) => sse.publish("cast", s),
     watched: () => sse.size() > 0,
     // The TV app browses for this; `url` is only there when a proxy fronts the daemon,
@@ -1193,20 +1202,33 @@ export const api = ({
       ),
     },
     "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
-    [`${IMAGES}/${IMAGE_POSTERS}/:name`]: {
-      GET: auth_.guard("library:read", (req: BunRequest<`${typeof IMAGES}/${typeof IMAGE_POSTERS}/:name`>) =>
-        pictures
-          .posterPath(req.params.name)
-          .andThen((path) => served(req, path, IMAGE_HEADERS, "image"))
-          .match((r) => r, failure),
-      ),
-    },
+    // Images take the media scope and a query token too: a Cast receiver
+    // shows the poster from a URL it cannot add a header to.
+    ...Object.fromEntries(
+      ([IMAGE_POSTERS, IMAGE_BACKDROPS, IMAGE_THUMBS] as const).map((store) => [
+        `${IMAGES}/${store}/:name`,
+        {
+          GET: auth_.guard(
+            "media:read",
+            (req: BunRequest<`${typeof IMAGES}/${typeof store}/:name`>) =>
+              pictures
+                .path(store, req.params.name, acceptedImages(req))
+                .andThen((path) => served(req, path, IMAGE_HEADERS, "image", "Accept"))
+                .match((r) => r, failure),
+            { query: true },
+          ),
+        },
+      ]),
+    ),
     [`${IMAGES}/${IMAGE_CACHE}/:key`]: {
-      GET: auth_.guard("library:read", (req: BunRequest<`${typeof IMAGES}/${typeof IMAGE_CACHE}/:key`>) =>
-        pictures
-          .cachedPath(req.params.key)
-          .andThen((path) => served(req, path, IMAGE_HEADERS, "image"))
-          .match((r) => r, failure),
+      GET: auth_.guard(
+        "media:read",
+        (req: BunRequest<`${typeof IMAGES}/${typeof IMAGE_CACHE}/:key`>) =>
+          pictures
+            .cachedPath(req.params.key, acceptedImages(req))
+            .andThen((path) => served(req, path, IMAGE_HEADERS, "image", "Accept"))
+            .match((r) => r, failure),
+        { query: true },
       ),
     },
     // The builtin torrent engine lives in this process; other processes'
@@ -1389,7 +1411,6 @@ export const api = ({
         respond(
           library().andTee((rows) => {
             refresh(rows);
-            backfillPosters(rows);
             if (!scanned.started) {
               scanned.started = true;
               void scan.run();

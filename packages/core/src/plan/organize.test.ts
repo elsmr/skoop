@@ -13,7 +13,6 @@ const meta: MetadataService = {
   search: () => okAsync([movie]),
   get: () => okAsync(movie),
   fresh: () => okAsync(movie),
-  poster: () => okAsync(movie),
   episodes: () => okAsync([]),
 };
 

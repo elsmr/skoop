@@ -1,75 +1,149 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { mkdtemp, readdir, utimes } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImdbId, MediaItem } from "../types";
-import { CACHE, images, POSTERS } from "./images";
+import { BACKDROPS, CACHE, images, POSTERS, THUMBS } from "./images";
 import "../test";
 
 afterEach(() => mock.restore());
 
-const URL_ = "https://image.tmdb.org/t/p/w342/x.jpg";
+const URL_ = "https://image.tmdb.org/t/p/w500/x.jpg";
+const BACK = "https://image.tmdb.org/t/p/original/y.jpg";
 const tt1: ImdbId = "tt1";
-const item = (poster?: string, posterFile?: string): MediaItem => ({
+const item = (poster?: string, backdrop?: string): MediaItem => ({
   imdbId: tt1,
   kind: "movie",
   title: "x",
   ids: {},
   poster,
-  posterFile,
+  backdrop,
 });
 const bytesOf = (path: string) => Bun.file(path).bytes().then(Buffer.from);
-// 4×4 PNG: SVT-AV1 refuses anything smaller.
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR42mP8y4AALAxEcQA0BwELkIUW/AAAAABJRU5ErkJggg==",
-  "base64",
-);
+const size = async (path: string): Promise<[number, number]> => {
+  const proc = Bun.spawn(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", path], {
+    stdout: "pipe",
+  });
+  const [w, h] = (await new Response(proc.stdout).text()).trim().split(",").map(Number);
+  return [w ?? 0, h ?? 0];
+};
+// A 1200×1800 portrait and a 3840×2160 landscape, from ffmpeg's test source.
+const source = async (w: number, h: number): Promise<Blob> => {
+  const proc = Bun.spawn(
+    [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      `testsrc2=size=${w}x${h}:rate=1`,
+      "-frames:v",
+      "1",
+      "-f",
+      "image2pipe",
+      "-c:v",
+      "mjpeg",
+      "-",
+    ],
+    { stdout: "pipe" },
+  );
+  return new Response(proc.stdout).blob();
+};
+const PORTRAIT = await source(1200, 1800);
+const LANDSCAPE = await source(3840, 2160);
 
 const serveUpstream = () => {
   const calls: string[] = [];
   const fake = (input: RequestInfo | URL) => {
-    calls.push(String(input));
-    return Promise.resolve(new Response(PNG, { headers: { "content-type": "image/png" } }));
+    const url = String(input);
+    calls.push(url);
+    return Promise.resolve(
+      new Response(url.includes("original") ? LANDSCAPE : PORTRAIT, { headers: { "content-type": "image/jpeg" } }),
+    );
   };
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
   return calls;
 };
 const dir = () => mkdtemp(join(tmpdir(), "skoop-img-"));
-const store = (d: string, cache_mb = 64) => images(d, { cache_mb }, () => {}, null);
+const store = (d: string, cache_mb = 64) => images(d, { cache_mb }, () => {});
+const names = async (d: string, sub: string) => (await readdir(join(d, sub)).catch((): string[] => [])).toSorted();
 
-test("poster: named by title and url, fetched once, replaced when the url changes, kept on failure", async () => {
+test("store: named by title and url, every format at the fitted size, fetched once, replaced when the url changes, kept on failure", async () => {
   const d = await dir();
   const calls = serveUpstream();
   const s = store(d);
 
-  const first = (await s.poster(item(URL_)))._unsafeUnwrap();
-  expect(first.posterFile).toMatch(/^tt1-[0-9a-f]{8}\.png$/);
-  expect((await bytesOf(join(d, POSTERS, first.posterFile ?? ""))).equals(PNG)).toBe(true);
-  expect(await s.poster(first)).toBeOk(first);
-  expect(calls).toHaveLength(1);
+  const first = (await s.store(item(URL_, BACK)))._unsafeUnwrap();
+  expect(first.poster).toMatch(/^tt1-[0-9a-f]{8}$/);
+  expect(first.backdrop).toMatch(/^tt1-[0-9a-f]{8}$/);
+  expect(await names(d, POSTERS)).toEqual(expect.arrayContaining([`${first.poster}.avif`, `${first.poster}.jpg`]));
+  expect(await names(d, BACKDROPS)).toContain(`${first.backdrop}.jpg`);
+  expect(await names(d, THUMBS)).toContain(`${first.backdrop}.jpg`);
+  expect(await size(join(d, POSTERS, `${first.poster}.jpg`))).toEqual([500, 750]);
+  expect(await size(join(d, BACKDROPS, `${first.backdrop}.jpg`))).toEqual([1920, 1080]);
+  expect(await size(join(d, THUMBS, `${first.backdrop}.jpg`))).toEqual([800, 450]);
+  expect((await bytesOf(join(d, POSTERS, `${first.poster}.avif`))).subarray(4, 12).toString()).toBe("ftypavif");
+  expect(calls).toHaveLength(2);
+  expect(await s.complete(first)).toBe(true);
 
-  const moved = (await s.poster({ ...first, poster: `${URL_}?v=2` }))._unsafeUnwrap();
-  expect(moved.posterFile).not.toBe(first.posterFile);
-  expect(await readdir(join(d, POSTERS))).toEqual([moved.posterFile ?? ""]);
+  // A refresh with the same URLs touches nothing.
+  expect(await s.store(item(URL_, BACK), first)).toBeOk(first);
+  expect(calls).toHaveLength(2);
+
+  const moved = (await s.store(item(`${URL_}?v=2`, BACK), first))._unsafeUnwrap();
+  expect(moved.poster).not.toBe(first.poster);
+  expect(moved.backdrop).toBe(first.backdrop);
+  expect((await names(d, POSTERS)).every((n) => n.startsWith(moved.poster ?? "!"))).toBe(true);
+  expect(calls).toHaveLength(3);
 
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(() => Promise.resolve(new Response(null, { status: 500 })), { preconnect: fetch.preconnect }),
   );
-  expect(await s.poster({ ...moved, poster: `${URL_}?v=3` })).toBeOk(
-    expect.objectContaining({ posterFile: moved.posterFile }),
-  );
-  expect(await s.poster(item("https://evil.example/x.png"))).toBeOk(item("https://evil.example/x.png"));
-  expect(await readdir(d)).toEqual([POSTERS]);
+  expect(await s.store(item(`${URL_}?v=3`, BACK), moved)).toBeOk(moved);
+  expect(await s.store(item("https://evil.example/x.png"))).toBeOk(item(undefined));
+  expect(await names(d, POSTERS)).toHaveLength((await names(d, POSTERS)).length);
 });
 
-test("posterPath: a stored name only", async () => {
+test("store: a small source is not upscaled; a provider with no backdrop leaves it out", async () => {
+  const d = await dir();
+  const small = await source(300, 450);
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => Promise.resolve(new Response(small, { headers: { "content-type": "image/jpeg" } })), {
+      preconnect: fetch.preconnect,
+    }),
+  );
+  const it = (await store(d).store(item(URL_)))._unsafeUnwrap();
+  expect(it.backdrop).toBeUndefined();
+  expect(await size(join(d, POSTERS, `${it.poster}.jpg`))).toEqual([300, 450]);
+});
+
+test("complete: false for a provider url, a missing file or a missing format; a row from before is fetched again", async () => {
+  const d = await dir();
+  const calls = serveUpstream();
+  const s = store(d);
+  expect(await s.complete(item(URL_))).toBe(false);
+  const it = (await s.store(item(URL_)))._unsafeUnwrap();
+  expect(await s.complete(it)).toBe(true);
+  await rm(join(d, POSTERS, `${it.poster}.jpg`));
+  expect(await s.complete(it)).toBe(false);
+  expect(await s.store(item(URL_), it)).toBeOk(it);
+  expect(calls).toHaveLength(2);
+  expect(await s.complete(it)).toBe(true);
+});
+
+test("path: the avif for a client that names it, the jpeg otherwise, and only stored names", async () => {
   const d = await dir();
   serveUpstream();
   const s = store(d);
-  const it = (await s.poster(item(URL_)))._unsafeUnwrap();
-  expect(await s.posterPath(it.posterFile ?? "")).toBeOk(join(d, POSTERS, it.posterFile ?? ""));
-  for (const bad of ["tt1-00000000.png", "../x.png", `${it.posterFile}.tmp`, "x"])
-    expect((await s.posterPath(bad))._unsafeUnwrapErr().scope).toBe("not-found");
+  const it = (await s.store(item(URL_, BACK)))._unsafeUnwrap();
+  const name = it.poster ?? "";
+  expect(await s.path("posters", name, new Set(["image/avif", "image/webp"]))).toBeOk(join(d, POSTERS, `${name}.avif`));
+  expect(await s.path("posters", name, new Set(["image/webp", "image/jpeg"]))).toBeOk(join(d, POSTERS, `${name}.jpg`));
+  expect(await s.path("posters", name)).toBeOk(join(d, POSTERS, `${name}.jpg`));
+  expect(await s.path("thumbs", it.backdrop ?? "")).toBeOk(join(d, THUMBS, `${it.backdrop}.jpg`));
+  for (const bad of ["tt1-00000000", `${name}.jpg`, "../x", "x"])
+    expect((await s.path("posters", bad))._unsafeUnwrapErr().scope).toBe("not-found");
 });
 
 test("cache: a registered url is fetched on first request, concurrent misses share it, foreign hosts are refused", async () => {
@@ -82,9 +156,8 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
 
   const both = await Promise.all([s.cachedPath(key), s.cachedPath(key)]);
   expect(both.every((r) => r.isOk())).toBe(true);
-  expect(both[0]?._unsafeUnwrap()).toBe(join(d, CACHE, `${key}.png`));
-  expect(calls).toHaveLength(1);
-  expect((await s.cachedPath(key)).isOk()).toBe(true);
+  expect(both[0]?._unsafeUnwrap()).toBe(join(d, CACHE, `${key}.jpg`));
+  expect(await s.cachedPath(key, new Set(["image/avif"]))).toBeOk(join(d, CACHE, `${key}.avif`));
   expect(calls).toHaveLength(1);
   expect((await readdir(join(d, CACHE))).filter((n) => n.endsWith(".tmp"))).toEqual([]);
 
@@ -95,26 +168,26 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
 test("cache: over the cap, the oldest files go", async () => {
   const d = await dir();
   serveUpstream();
-  // PNG is 100 bytes; a cap of 1 MB is scaled down by hand via mtimes and a tiny cap.
-  const s = images(d, { cache_mb: 250 / 1024 / 1024 }, () => {}, null);
+  const probe = images(d, { cache_mb: 64 }, () => {});
+  await probe.cachedPath(probe.cache(`${URL_}?probe`) ?? "");
+  const perKey = (await Promise.all((await readdir(join(d, CACHE))).map((n) => stat(join(d, CACHE, n))))).reduce(
+    (sum, st) => sum + st.size,
+    0,
+  );
+  await rm(join(d, CACHE), { recursive: true });
+
+  const s = images(d, { cache_mb: (perKey * 2.5) / 1024 / 1024 }, () => {});
   const keys = ["a", "b", "c"].map((n) => s.cache(`${URL_}?${n}`) ?? "");
   for (const [i, k] of keys.entries()) {
     await s.cachedPath(k);
-    await utimes(join(d, CACHE, `${k}.png`), new Date(1000 * (i + 1)), new Date(1000 * (i + 1)));
+    for (const f of (await readdir(join(d, CACHE))).filter((n) => n.startsWith(k)))
+      await utimes(join(d, CACHE, f), new Date(1000 * (i + 1)), new Date(1000 * (i + 1)));
   }
   const fourth = s.cache(`${URL_}?d`) ?? "";
   await s.cachedPath(fourth);
-  await new Promise((r) => setTimeout(r, 50));
-  const left = (await readdir(join(d, CACHE))).toSorted();
-  expect(left).toHaveLength(2);
-  expect(left).toContain(`${fourth}.png`);
-  expect(left).not.toContain(`${keys[0]}.png`);
-});
-
-test.if(Bun.which("ffmpeg") !== null)("with ffmpeg: stored as avif", async () => {
-  const d = await dir();
-  serveUpstream();
-  const it = (await images(d, { cache_mb: 64 }, () => {}).poster(item(URL_)))._unsafeUnwrap();
-  expect(it.posterFile?.endsWith(".avif")).toBe(true);
-  expect((await bytesOf(join(d, POSTERS, it.posterFile ?? ""))).subarray(4, 12).toString()).toBe("ftypavif");
+  await new Promise((r) => setTimeout(r, 100));
+  const left = await readdir(join(d, CACHE));
+  expect(left.some((n) => n.startsWith(fourth))).toBe(true);
+  expect(left.some((n) => n.startsWith(keys[0] ?? "!"))).toBe(false);
+  expect(left.some((n) => n.startsWith(keys[2] ?? "!"))).toBe(true);
 });

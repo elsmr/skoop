@@ -34,10 +34,11 @@ export const MediaItem = v.object({
   overview: v.optional(v.string()),
   // The one-liner under the title; only some providers have it.
   tagline: v.optional(v.string()),
-  // Absolute URL to a portrait poster, when a provider has one.
+  // The portrait poster and the landscape backdrop. A provider hands these
+  // over as absolute URLs; the row is saved with the names of our copies
+  // (adapters/images.ts), so a stored item never carries a provider URL.
   poster: v.optional(v.string()),
-  // Our copy of it, a file name under the images directory (adapters/images.ts).
-  posterFile: v.optional(v.string()),
+  backdrop: v.optional(v.string()),
   // Provider genre names, normalised (vocabulary/parse.ts genres); original language, ISO 639-1.
   genres: v.optional(v.array(v.string())),
   language: v.optional(v.string()),
@@ -132,8 +133,6 @@ export type MetadataService = {
   get(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
   // Bypasses the items cache: status and release dates move.
   fresh(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
-  // The cached item with its poster fetched, for one that was saved without.
-  poster(imdbId: ImdbId): RA<MediaItem | undefined>;
   episodes(imdbId: ImdbId): RA<Episode[]>;
 };
 

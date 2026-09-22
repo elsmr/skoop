@@ -17,6 +17,7 @@ const Hit = v.object({
   first_air_date: v.optional(v.string()),
   overview: v.optional(v.string()),
   poster_path: v.nullish(v.string()),
+  backdrop_path: v.nullish(v.string()),
   vote_average: v.optional(v.number()),
 });
 type Hit = v.InferOutput<typeof Hit>;
@@ -109,7 +110,9 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
     runtimeMin: d.runtime ?? d.episode_run_time?.[0],
     overview: d.overview,
     tagline: d.tagline || undefined,
-    poster: d.poster_path ? `https://image.tmdb.org/t/p/w342${d.poster_path}` : undefined,
+    poster: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : undefined,
+    // `original` is the only size at or above 1920; images.ts scales it down.
+    backdrop: d.backdrop_path ? `https://image.tmdb.org/t/p/original${d.backdrop_path}` : undefined,
     ratings: d.vote_average ? { tmdb: Math.round(d.vote_average * 10) / 10 } : undefined,
     genres: genres((d.genres ?? []).map((g) => g.name)),
     language: d.original_language,

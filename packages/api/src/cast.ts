@@ -18,7 +18,7 @@ export type CastDeps = {
   // The receiver app to launch: skoop's, Google's (DEFAULT_MEDIA_RECEIVER) or the user's own.
   appId: () => string;
   file: (imdbId: string, key: string) => RA<T.MediaFile>;
-  // The provider's poster URL, public; the TV fetches it directly.
+  // The poster's path on this daemon, for the receiver to fetch with the media token.
   poster: (imdbId: string) => string | undefined;
   publish: (state: T.CastState) => void;
   // Whether anyone is listening; discovery is only kept fresh while they are.
@@ -323,6 +323,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
           )
           .andThen(([f, fitted]) => {
             const path = pathOf(fitted);
+            const image = poster(asked.imdbId);
             const cur = live.get(id);
             if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, userId, fitted, f } });
             update(id, {
@@ -337,7 +338,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
               contentType: fitted.hls ? "application/x-mpegURL" : "video/mp4",
               title: o.title,
               subtitle: o.label,
-              image: poster(asked.imdbId),
+              image: image ? `${via}${image}?access_token=${fitted.query.get("access_token") ?? ""}` : undefined,
               start: o.start,
               customData: {
                 track: trackOf(via, fitted, f, o.subtitle),

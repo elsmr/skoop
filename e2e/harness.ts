@@ -11,8 +11,9 @@ const today = Temporal.Now.plainDateISO("UTC");
 const daysAgo = (n: number) => `${today.subtract({ days: n }).toString()}T00:00:00.000Z`;
 
 // The catalogue the fake Cinemeta knows: invented titles, ids below any real
-// IMDb id. Posters point at an allow-listed host the fake answers for.
+// IMDb id. Posters and backgrounds point at an allow-listed host the fake answers for.
 const poster = (id: string) => `https://images.metahub.space/poster/medium/${id}/img`;
+const background = (id: string) => `https://images.metahub.space/background/medium/${id}/img`;
 export const MOVIE = {
   imdb_id: "tt0000001",
   type: "movie",
@@ -23,6 +24,7 @@ export const MOVIE = {
   imdbRating: "7.4",
   genres: ["Drama"],
   poster: poster("tt0000001"),
+  background: background("tt0000001"),
 };
 export const SHOW = {
   imdb_id: "tt0000002",
@@ -34,6 +36,7 @@ export const SHOW = {
   imdbRating: "8.1",
   genres: ["Drama"],
   poster: poster("tt0000002"),
+  background: background("tt0000002"),
   videos: [
     { season: 1, episode: 1, name: "Pilot", released: daysAgo(400) },
     { season: 1, episode: 2, name: "Static", released: daysAgo(393) },
@@ -140,10 +143,10 @@ export const EXTRAS = [
 ].map((m) => ({ ...m, poster: poster(m.imdb_id) }));
 const CATALOGUE = [MOVIE, SHOW, ...TWINS, ...EXTRAS];
 
-// A flat colour per title, 2:3 like a poster; the daemon re-encodes it to avif.
+// A flat colour per title, 2:3 like a poster or 16:9 like a background; the daemon encodes it.
 const posterPng = (() => {
   const cache = new Map<string, Promise<Buffer>>();
-  return (id: string) => {
+  return (id: string, size = "300x450") => {
     const hue = (Number(id.slice(2)) * 47) % 360;
     const hex = [0, 8, 4]
       .map((n) => {
@@ -154,11 +157,11 @@ const posterPng = (() => {
       })
       .join("");
     const png =
-      cache.get(id) ??
-      Bun.$`ffmpeg -v error -f lavfi -i color=c=0x${hex}:s=300x450 -frames:v 1 -f image2 -c:v png pipe:1`
+      cache.get(id + size) ??
+      Bun.$`ffmpeg -v error -f lavfi -i color=c=0x${hex}:s=${size} -frames:v 1 -f image2 -c:v png pipe:1`
         .quiet()
         .then((r) => r.stdout);
-    cache.set(id, png);
+    cache.set(id + size, png);
     return png;
   };
 })();
@@ -219,8 +222,8 @@ export const fakes = () => {
         const bytes = torrents.get(rest[0] ?? "");
         return bytes ? new Response(Buffer.from(bytes)) : new Response("no such torrent", { status: 404 });
       }
-      if (head === "poster") {
-        return posterPng(rest[1] ?? "").then(
+      if (head === "poster" || head === "background") {
+        return posterPng(rest[1] ?? "", head === "poster" ? "300x450" : "1280x720").then(
           (png) => new Response(Buffer.from(png), { headers: { "content-type": "image/png" } }),
         );
       }

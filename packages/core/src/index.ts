@@ -3,7 +3,15 @@ export * from "./auth";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, isDaemonError } from "./adapters/daemon";
-export { CACHE as IMAGE_CACHE, type Images, images, POSTERS as IMAGE_POSTERS } from "./adapters/images";
+export {
+  BACKDROPS as IMAGE_BACKDROPS,
+  CACHE as IMAGE_CACHE,
+  type Images,
+  images,
+  type Store as ImageStore,
+  POSTERS as IMAGE_POSTERS,
+  THUMBS as IMAGE_THUMBS,
+} from "./adapters/images";
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
