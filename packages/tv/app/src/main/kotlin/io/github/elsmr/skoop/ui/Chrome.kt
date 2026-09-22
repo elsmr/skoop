@@ -54,15 +54,13 @@ fun Modifier.glass(
   tint: Color = Palette.background.copy(alpha = 0.55f),
   radius: Dp = 36.dp,
 ): Modifier =
-  if ("nohaze" in Perf) background(tint)
-  else
-    hazeEffect(state) {
-      blurRadius = radius
-      tints = listOf(HazeTint(tint))
-      noiseFactor = 0f
-      // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
-      inputScale = HazeInputScale.Auto
-    }
+  hazeEffect(state) {
+    blurRadius = radius
+    tints = listOf(HazeTint(tint))
+    noiseFactor = 0f
+    // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
+    inputScale = HazeInputScale.Auto
+  }
 
 // The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
 val Accent = Color.White.copy(alpha = 0.12f)

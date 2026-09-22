@@ -58,7 +58,7 @@ fun TitleCard(
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
     colors =
       ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = if ("noscale" in Perf) 1f else 1.06f),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
     modifier =
       modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
   ) {
@@ -66,7 +66,7 @@ fun TitleCard(
       Poster(
         t.imdbId,
         t.title,
-        t.item?.poster?.let(LocalDaemon.current::url).takeIf { "noposter" !in Perf },
+        t.item?.poster?.let(LocalDaemon.current::url),
         Modifier.fillMaxWidth(),
       )
       // What is still on its way, over the bottom gradient, always shown.

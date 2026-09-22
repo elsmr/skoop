@@ -150,11 +150,7 @@ fun HomeScreen(live: Live, onOpen: (String) -> Unit, onSettings: () -> Unit) {
       contentPadding = PaddingValues(horizontal = PageX, vertical = PageY),
       horizontalArrangement = Arrangement.spacedBy(20.dp),
       verticalArrangement = Arrangement.spacedBy(28.dp),
-      modifier =
-        Modifier.fillMaxSize()
-          .then(if ("nohaze" in Perf) Modifier else Modifier.hazeSource(haze))
-          .focusGroup()
-          .focusRestorer(first),
+      modifier = Modifier.fillMaxSize().hazeSource(haze).focusGroup().focusRestorer(first),
     ) {
       item(span = { GridItemSpan(maxLineSpan) }, key = "bar") {
         // Logo left, Settings right, Search and the tabs in the middle; DOWN always lands on the wall.
