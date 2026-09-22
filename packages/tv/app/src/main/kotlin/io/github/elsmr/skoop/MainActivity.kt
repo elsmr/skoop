@@ -87,6 +87,9 @@ class MainActivity : ComponentActivity() {
           val signedOut by live.signedOut.collectAsStateWithLifecycle()
           val lifecycle = LocalLifecycleOwner.current.lifecycle
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
+          // A screen leaves only if it is still on top: the player's end and a close
+          // pressed in the same moment would otherwise pop twice and empty the stack.
+          val leave = { screen: Screen -> if (stack.lastOrNull() == screen) stack.removeAt(stack.lastIndex) }
           val toConnect = {
             stack.clear()
             stack.add(Screen.Connect)
@@ -160,7 +163,7 @@ class MainActivity : ComponentActivity() {
                     live,
                     imdbId = screen.imdbId,
                     onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
-                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onBack = { leave(screen) },
                   )
                 is Screen.Player ->
                   PlayerScreen(
@@ -173,7 +176,7 @@ class MainActivity : ComponentActivity() {
                     title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
                     url = screen.url,
                     subtitle = screen.subtitle,
-                    onExit = { stack.removeAt(stack.lastIndex) },
+                    onExit = { leave(screen) },
                     onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
                   )
               }

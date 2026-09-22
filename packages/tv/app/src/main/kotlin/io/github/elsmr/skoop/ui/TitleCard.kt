@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,15 +20,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,8 +65,10 @@ val CardWidth = 190.dp
 val CardGap = 24.dp
 private const val GROW = 1.06f
 private val Caption = 40.dp
-// The ring sits 3 dp inside the card, so its radius is 3 dp more than the card's to stay concentric.
-private val Ring = RoundedCornerShape(13.dp)
+private val RingGap = 3.dp
+private val RingStroke = 3.dp
+// MaterialTheme.shapes.medium, which the Poster clips to; the ring's radius follows it.
+private val CardRadius = 10.dp
 
 // The Android TV home's landscape tile: the backdrop, dimmed until focused, then
 // grown from its left edge — the row scrolls it flush with the margin, so the
@@ -89,12 +94,16 @@ fun TitleCard(
   val item = t.item
   val art = (item?.thumb ?: item?.backdrop ?: item?.poster)?.let(LocalDaemon.current::url)
 
+  // All read in the draw phase, never in composition: a pulse read here would
+  // recompose every card on screen on every frame.
   val scale by animateFloatAsState(if (focused) GROW else 1f, label = "grow")
   val dim by animateFloatAsState(if (focused) 0f else 0.3f, label = "dim")
   val text by animateFloatAsState(if (focused) 1f else 0f, tween(250), label = "caption")
-  val pulse by
-    rememberInfiniteTransition(label = "ring")
-      .animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+  val pulse =
+    if (focused)
+      rememberInfiniteTransition(label = "ring")
+        .animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+    else null
 
   Column(modifier.width(CardWidth).zIndex(if (focused) 1f else 0f)) {
     Surface(
@@ -104,26 +113,22 @@ fun TitleCard(
       shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
       colors =
         ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-      border =
-        ClickableSurfaceDefaults.border(
-          focusedBorder =
-            Border(
-              BorderStroke(3.dp, Color.White.copy(alpha = pulse)),
-              inset = 3.dp,
-              shape = Ring,
-            )
-        ),
+      border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
       scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
       modifier =
-        Modifier.fillMaxWidth().graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-          transformOrigin = TransformOrigin(0f, 0.5f)
-        },
+        Modifier.fillMaxWidth()
+          .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0.5f)
+          }
+          // The layer after the ring keeps the card's own drawing cached while the ring redraws.
+          .then(if (pulse != null) Modifier.ring { pulse.value }.graphicsLayer() else Modifier),
     ) {
       Box {
         Poster(t.imdbId, t.title, art, Modifier.fillMaxWidth(), ratio = 16f / 9f, muted = progress != null)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim + if (progress != null) 0.35f else 0f)))
+        val extra = if (progress != null) 0.35f else 0f
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = dim + extra)) })
         if (progress != null) {
           val (icon, label) =
             when (progress) {
@@ -135,7 +140,7 @@ fun TitleCard(
               Progress.IndexingFailed -> Lucide.TriangleAlert to stringResource(R.string.processing_failed)
             }
           val tint = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White
-          Pill(Modifier.align(Alignment.TopStart).padding(8.dp).alpha(text)) {
+          Pill(Modifier.align(Alignment.TopStart).padding(8.dp).graphicsLayer { alpha = text }) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(5.dp))
             Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
@@ -155,7 +160,7 @@ fun TitleCard(
       }
     }
     // The caption's slot is always there so a row never changes height as focus moves along it.
-    Column(Modifier.height(Caption).padding(top = 10.dp).alpha(text)) {
+    Column(Modifier.height(Caption).padding(top = 10.dp).graphicsLayer { alpha = text }) {
       Text(
         t.title,
         style = MaterialTheme.typography.labelLarge,
@@ -181,6 +186,20 @@ fun TitleCard(
       }
     }
   }
+}
+
+// The focus ring: a stroke just outside the card, its radius grown by the same
+// distance so it stays concentric with the card's corners.
+private fun Modifier.ring(alpha: () -> Float) = drawWithContent {
+  drawContent()
+  val out = RingGap.toPx() + RingStroke.toPx() / 2
+  drawRoundRect(
+    Color.White.copy(alpha = alpha()),
+    topLeft = Offset(-out, -out),
+    size = Size(size.width + 2 * out, size.height + 2 * out),
+    cornerRadius = CornerRadius(CardRadius.toPx() + out),
+    style = Stroke(RingStroke.toPx()),
+  )
 }
 
 @Composable
