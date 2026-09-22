@@ -42,6 +42,9 @@ bun run check              # oxlint + oxfmt --check + tsc for every package + un
 bun run e2e                # builds, then the binary against the fakes; what CI runs
 ```
 
+`packages/tv` is Kotlin, which none of that sees: `cd packages/tv && ./gradlew ktfmtCheck lintDebug`
+(`ktfmtFormat` to fix). Same JDK/SDK setup as `packages/tv/run.sh`.
+
 `e2e` tests the **built** binary — a green run says nothing about uncommitted source unless it
 rebuilt. `dev:stack` is source; `e2e` is the artefact. Don't confuse the two.
 
