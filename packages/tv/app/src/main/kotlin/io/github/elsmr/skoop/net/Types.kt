@@ -16,7 +16,8 @@ data class MediaItem(
   val overview: String? = null,
   val tagline: String? = null,
   val poster: String? = null,
-  // The landscape art: the full backdrop and the daemon's 800×450 cut of it, when it has one.
+  // The landscape art: the full backdrop, and at 800×450 the titled art when a
+  // provider had one, else a cut of the backdrop.
   val backdrop: String? = null,
   val thumb: String? = null,
   val genres: List<String>? = null,

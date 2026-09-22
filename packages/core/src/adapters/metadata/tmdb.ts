@@ -34,6 +34,9 @@ const Detail = v.object({
   genres: v.optional(v.array(v.object({ name: v.string() }))),
   original_language: v.optional(v.string()),
   credits: v.optional(v.object({ cast: v.array(v.object({ name: v.string() })) })),
+  images: v.optional(
+    v.object({ backdrops: v.array(v.object({ file_path: v.string(), iso_639_1: v.nullish(v.string()) })) }),
+  ),
   release_dates: v.optional(
     v.object({
       results: v.array(v.object({ release_dates: v.array(v.object({ type: v.number(), release_date: v.string() })) })),
@@ -97,10 +100,15 @@ const status = (d: Detail): MediaItem["status"] =>
         ? "continuing"
         : undefined;
 
+// TMDB tags a backdrop with a language only when the title is lettered into
+// it; the textless ones are `null`. Sorted by votes, so the first is the best.
+const titled = (d: Detail) => d.images?.backdrops.find((b) => b.iso_639_1 === "en")?.file_path;
+
 const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
   const imdb = d.external_ids?.imdb_id ?? d.imdb_id;
   if (!imdb || !isImdbId(imdb)) return undefined;
   const date = d.release_date ?? d.first_air_date;
+  const lettered = titled(d);
   return {
     ...(kind === "show" ? { status: status(d) } : { released: released(d) }),
     imdbId: imdb,
@@ -113,6 +121,7 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
     poster: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : undefined,
     // `original` is the only size at or above 1920; images.ts scales it down.
     backdrop: d.backdrop_path ? `https://image.tmdb.org/t/p/original${d.backdrop_path}` : undefined,
+    thumb: lettered ? `https://image.tmdb.org/t/p/w1280${lettered}` : undefined,
     ratings: d.vote_average ? { tmdb: Math.round(d.vote_average * 10) / 10 } : undefined,
     genres: genres((d.genres ?? []).map((g) => g.name)),
     language: d.original_language,
@@ -142,7 +151,9 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
 
   const detail = (kind: Kind, id: number) =>
     get(`${PATH[kind]}/${id}`, Detail, {
-      append_to_response: kind === "movie" ? "external_ids,release_dates,credits" : "external_ids,credits",
+      append_to_response:
+        kind === "movie" ? "external_ids,release_dates,credits,images" : "external_ids,credits,images",
+      include_image_language: "en,null",
     });
 
   // Search hits lack IMDb ids; each candidate costs one detail call.

@@ -10,14 +10,16 @@ afterEach(() => mock.restore());
 
 const URL_ = "https://image.tmdb.org/t/p/w500/x.jpg";
 const BACK = "https://image.tmdb.org/t/p/original/y.jpg";
+const TITLED = "https://image.tmdb.org/t/p/w1280/z.jpg";
 const tt1: ImdbId = "tt1";
-const item = (poster?: string, backdrop?: string): MediaItem => ({
+const item = (poster?: string, backdrop?: string, thumb?: string): MediaItem => ({
   imdbId: tt1,
   kind: "movie",
   title: "x",
   ids: {},
   poster,
   backdrop,
+  thumb,
 });
 const bytesOf = (path: string) => Bun.file(path).bytes().then(Buffer.from);
 const size = async (path: string): Promise<[number, number]> => {
@@ -59,7 +61,9 @@ const serveUpstream = () => {
     const url = String(input);
     calls.push(url);
     return Promise.resolve(
-      new Response(url.includes("original") ? LANDSCAPE : PORTRAIT, { headers: { "content-type": "image/jpeg" } }),
+      new Response(url.includes("original") || url.includes("w1280") ? LANDSCAPE : PORTRAIT, {
+        headers: { "content-type": "image/jpeg" },
+      }),
     );
   };
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
@@ -103,6 +107,21 @@ test("store: named by title and url, every format at the fitted size, fetched on
   expect(await s.store(item(`${URL_}?v=3`, BACK), moved)).toBeOk(moved);
   expect(await s.store(item("https://evil.example/x.png"))).toBeOk(item(undefined));
   expect(await names(d, POSTERS)).toHaveLength((await names(d, POSTERS)).length);
+});
+
+test("store: a titled thumb lands in the thumbs store beside the backdrop's cut, at the card size", async () => {
+  const d = await dir();
+  const calls = serveUpstream();
+  const s = store(d);
+  const it = (await s.store(item(URL_, BACK, TITLED)))._unsafeUnwrap();
+  expect(it.thumb).toMatch(/^tt1-[0-9a-f]{8}$/);
+  expect(it.thumb).not.toBe(it.backdrop);
+  expect(await names(d, THUMBS)).toEqual(expect.arrayContaining([`${it.thumb}.jpg`, `${it.backdrop}.jpg`]));
+  expect(await size(join(d, THUMBS, `${it.thumb}.jpg`))).toEqual([800, 450]);
+  expect(await names(d, BACKDROPS)).not.toContain(`${it.thumb}.jpg`);
+  expect(calls).toHaveLength(3);
+  expect(await s.complete(it)).toBe(true);
+  expect(await s.complete({ ...it, thumb: TITLED })).toBe(false);
 });
 
 test("store: a small source is not upscaled; a provider with no backdrop leaves it out", async () => {

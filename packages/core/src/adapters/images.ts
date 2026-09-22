@@ -15,10 +15,11 @@ const allowed = (url: string): boolean => {
   return protocol === "https:" && HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
 };
 
-// Two stores under one directory. A title's poster and backdrop are fetched
-// when its metadata is, named by the title so they can be found without the
-// provider URL, and kept for as long as the title is; the backdrop is also
-// written small, for a landscape card. Everything else the UI shows (search
+// Two stores under one directory. A title's poster, backdrop and thumb are
+// fetched when its metadata is, named by the title so they can be found
+// without the provider URL, and kept for as long as the title is; the
+// backdrop is also written small, the landscape card's fallback when the
+// providers had no titled thumb. Everything else the UI shows (search
 // hits, episode stills) is fetched on first request into a bounded cache that
 // drops its oldest files.
 //
@@ -84,8 +85,8 @@ const outputs = (c: Codecs, [w, h]: [number, number], stem: string): string[] =>
 export type ImagesConfig = { cache_mb: number };
 
 export type Images = {
-  // The item with its provider `poster` and `backdrop` URLs replaced by the
-  // names of the files stored here. `prev` is the row already saved: its
+  // The item with its provider `poster`, `backdrop` and `thumb` URLs replaced
+  // by the names of the files stored here. `prev` is the row already saved: its
   // files are kept when the provider still points at the same image, and
   // replaced otherwise. A failure is logged and leaves prev's name in place.
   store(item: MediaItem, prev?: MediaItem): RA<MediaItem>;
@@ -230,13 +231,16 @@ export const images = (
 
   const store = (item: MediaItem, prev?: MediaItem): RA<MediaItem> =>
     one("posters", item.imdbId, item.poster, prev?.poster).andThen((poster) =>
-      one("backdrops", item.imdbId, item.backdrop, prev?.backdrop).map((backdrop) => ({ ...item, poster, backdrop })),
+      one("backdrops", item.imdbId, item.backdrop, prev?.backdrop).andThen((backdrop) =>
+        one("thumbs", item.imdbId, item.thumb, prev?.thumb).map((thumb) => ({ ...item, poster, backdrop, thumb })),
+      ),
     );
 
   const complete = async (item: MediaItem): Promise<boolean> => {
     const named: [Store, string | undefined][] = [
       ["posters", item.poster],
       ["backdrops", item.backdrop],
+      ["thumbs", item.thumb],
     ];
     if (named.some(([, name]) => name !== undefined && !isStored(name))) return false;
     const checks = named.flatMap(([s, name]) => (name ? sized(s, name).map(([, p]) => whole(p)) : []));

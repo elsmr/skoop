@@ -39,6 +39,9 @@ export const MediaItem = v.object({
   // (adapters/images.ts), so a stored item never carries a provider URL.
   poster: v.optional(v.string()),
   backdrop: v.optional(v.string()),
+  // Landscape art with the title lettered into it, for a card that carries
+  // no caption; the backdrop is the textless one.
+  thumb: v.optional(v.string()),
   // Provider genre names, normalised (vocabulary/parse.ts genres); original language, ISO 639-1.
   genres: v.optional(v.array(v.string())),
   language: v.optional(v.string()),

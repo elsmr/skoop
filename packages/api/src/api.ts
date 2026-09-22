@@ -262,9 +262,9 @@ const IMAGES = "/images";
 // A stored image's name, as images.ts writes them; anything else in an image field is a provider URL.
 const STORED_NAME = /^tt\d+-[0-9a-f]{8}$/;
 // Rewrites every image reference a payload carries to a path on this origin,
-// so the browser only ever talks to here. A stored `poster` or `backdrop`
-// names a file (the backdrop also has a `thumb`); a provider URL there, or in
-// `still`, goes through the lazy cache, which drops what is not one of the
+// so the browser only ever talks to here. A stored `poster`, `backdrop` or
+// `thumb` names a file; a backdrop's small cut stands in as `thumb` for a
+// title without one. A provider URL there, or in `still`, goes through the lazy cache, which drops what is not one of the
 // providers'. Runs on SSE payloads too.
 const localizer = (pictures: Images) => {
   const cached = (url: unknown) => {
@@ -282,9 +282,10 @@ const localizer = (pictures: Images) => {
     if (proto !== Object.prototype && proto !== null) return value;
     return Object.fromEntries(
       Object.entries(value).flatMap(([k, x]): [string, unknown][] => {
-        if (k === "poster") return [[k, stored(IMAGE_POSTERS, x) ?? cached(x)]];
+        if (k === "poster" || k === "thumb")
+          return [[k, stored(k === "poster" ? IMAGE_POSTERS : IMAGE_THUMBS, x) ?? cached(x)]];
         if (k === "backdrop") {
-          const thumb = stored(IMAGE_THUMBS, x);
+          const thumb = "thumb" in value && value.thumb !== undefined ? undefined : stored(IMAGE_THUMBS, x);
           const pair: [string, unknown][] = thumb ? [["thumb", thumb]] : [];
           return [[k, stored(IMAGE_BACKDROPS, x) ?? cached(x)], ...pair];
         }
@@ -893,6 +894,7 @@ export const api = ({
     const stale = async (r: T.LibraryRow) =>
       r.item === undefined ||
       r.item.poster === undefined ||
+      (config.metadata.tmdb !== undefined && r.item.thumb === undefined) ||
       r.item.ratings === undefined ||
       r.item.genres === undefined ||
       r.item.cast === undefined ||
