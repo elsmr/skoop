@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
+import { toast } from "sonner";
 import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -229,6 +230,20 @@ export const App = () => {
   const adding = path === ADD;
   const activating = path === ACTIVATE;
   const params = new URLSearchParams(search);
+  // A TV asked for a code: offer to finish it here. The daemon sends six of
+  // the eight symbols; the last two are read off the TV, so the prompt alone
+  // cannot sign anything in. On /activate already, the code just lands.
+  useEffect(() => {
+    const d = live.device;
+    if (!d) return;
+    const to = `${ACTIVATE}?code=${d.code}`;
+    if (activating) return navigate(to, { replace: true });
+    toast(msg.tv_wants_to_sign_in({ name: d.device?.name ?? msg.a_tv() }), {
+      description: d.device?.model,
+      duration: 60_000,
+      action: { label: msg.sign_in(), onClick: () => navigate(to) },
+    });
+  }, [live.device]);
   const addKind: Tab = params.get("kind") === "movie" ? "movie" : params.get("kind") === "show" ? "show" : "all";
   const openAdd = (query = "") => {
     setSearching(false);

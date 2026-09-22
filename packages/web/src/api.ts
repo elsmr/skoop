@@ -36,6 +36,7 @@ import type {
   DirsView,
   RatingSource,
   DeviceSessionView,
+  DeviceAsk,
   UserPrefs,
   UserView,
   WatchMark,
@@ -43,6 +44,7 @@ import type {
   WatchState,
   WatchView,
 } from "@skoop/api";
+import { backoff } from "@skoop/core/backoff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
 import { m as msg } from "@/paraglide/messages";
@@ -283,6 +285,8 @@ export type Live = {
   snapshot?: Snapshot;
   library?: LibraryRow[];
   cast?: CastState;
+  // The last TV that asked to sign in; a prompt, not state, so it is never re-fetched.
+  device?: DeviceAsk;
   connected: boolean;
   error?: ApiError;
 };
@@ -291,10 +295,11 @@ export type Live = {
 // every change (and every few seconds while downloading) and the library
 // listing when a background metadata refresh lands; the initial state is a
 // plain fetch so the page renders before the stream settles. When the
-// stream drops, poll until it is back.
+// stream drops, poll until it is back, less and less often.
+const RETRY = { baseMs: 2_000, maxMs: 30_000 };
 export const useLive = (): Live => {
   const [live, setLive] = useState<Live>({ connected: false });
-  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const load = () => {
@@ -308,15 +313,20 @@ export const useLive = (): Live => {
     // The cookie authenticates the stream. A 401 (the cookie lapsed while
     // the tab slept) ends the browser's own reconnection, so the stream is
     // reopened once the session is renewed.
-    const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined };
+    const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined, fails: 0 };
     const es = { current: undefined as EventSource | undefined, closed: false, opened: false };
+    const poll = () => {
+      load();
+      timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
+    };
     const connect = () => {
       if (es.closed) return;
       const next = new EventSource("/events");
       es.current = next;
       next.addEventListener("open", () => {
-        clearInterval(timer.current);
+        clearTimeout(timer.current);
         timer.current = undefined;
+        lost.fails = 0;
         clearTimeout(lost.t);
         setLive((l) => ({ ...l, connected: true }));
         // A reconnect may have missed pushes; the first open has nothing to catch up on.
@@ -332,20 +342,23 @@ export const useLive = (): Live => {
       next.addEventListener("cast", (e: MessageEvent<string>) =>
         setLive((l) => ({ ...l, cast: JSON.parse(e.data) as CastState })),
       );
+      next.addEventListener("device", (e: MessageEvent<string>) =>
+        setLive((l) => ({ ...l, device: JSON.parse(e.data) as DeviceAsk })),
+      );
       // Only a lasting outage is worth an icon.
       next.addEventListener("error", () => {
         clearTimeout(lost.t);
         lost.t = setTimeout(() => setLive((l) => ({ ...l, connected: false })), 3_000);
-        if (timer.current === undefined) timer.current = setInterval(load, 5_000);
+        if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
         if (next.readyState === EventSource.CLOSED)
-          setTimeout(() => void session().then((ok) => (ok ? connect() : login())), 3_000);
+          setTimeout(() => void session().then((ok) => (ok ? connect() : login())), backoff(lost.fails, RETRY));
       });
     };
     connect();
     return () => {
       es.closed = true;
       es.current?.close();
-      clearInterval(timer.current);
+      clearTimeout(timer.current);
       clearTimeout(lost.t);
     };
   }, []);

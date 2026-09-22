@@ -1,7 +1,9 @@
 import { ArrowLeft, Check, Loader2, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { login } from "@/auth";
 import { CODE_LENGTH, CodeCells, CodeInput, normalizeCode, type Verdict } from "@/components/CodeInput";
+import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
@@ -30,6 +32,15 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   const [name, setName] = useState("");
   const [shakes, setShakes] = useState(0);
   const verdict: Verdict = busy ? "checking" : error && step.kind === "typing" ? "bad" : "typing";
+  // A prompt from the daemon lands a partial code while the page is open;
+  // a decision in progress is left alone.
+  useEffect(() => {
+    const next = normalizeCode(initial);
+    if (!next || step.kind === "found") return;
+    setCode(next);
+    setError(undefined);
+    setStep({ kind: "typing" });
+  }, [initial]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) onClose();
@@ -100,7 +111,11 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       <main id="main" className="mx-auto max-w-md px-4 pb-16 pt-10 sm:px-6" tabIndex={-1}>
         {step.kind === "typing" && (
           <div className="space-y-6">
-            <p className="text-sm text-muted-foreground">{msg.activate_intro()}</p>
+            <p className="text-sm text-muted-foreground">
+              {initial && normalizeCode(initial).length < CODE_LENGTH
+                ? msg.finish_code_from_tv()
+                : msg.activate_intro()}
+            </p>
             <CodeInput
               value={code}
               verdict={verdict}
@@ -109,6 +124,11 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               label={msg.code_from_the_tv()}
               onSubmit={() => void look()}
             />
+            <p className="text-sm text-muted-foreground">
+              <Link href={settingsPath("devices")} className="underline underline-offset-2">
+                {msg.tvs_signed_in_as_you()}
+              </Link>
+            </p>
           </div>
         )}
         {step.kind === "found" && (
@@ -153,9 +173,18 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
           <div className="space-y-4 text-center">
             <Check aria-hidden className="mx-auto size-8 text-primary" />
             <p className="text-sm">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
-            <Button variant="outline" onClick={onClose}>
-              {msg.back_to_the_library()}
-            </Button>
+            <div className="flex justify-center gap-2">
+              {step.approved && (
+                <Button asChild>
+                  <Link href={settingsPath("devices")}>
+                    <Tv aria-hidden className="size-4" /> {msg.devices()}
+                  </Link>
+                </Button>
+              )}
+              <Button variant="outline" onClick={onClose}>
+                {msg.back_to_the_library()}
+              </Button>
+            </div>
           </div>
         )}
         {error && (

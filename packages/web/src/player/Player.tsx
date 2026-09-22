@@ -773,16 +773,19 @@ export const Player = ({
           />
         )}
 
-        {!mini && (blocked || (paused && !waiting && !unplayable && !preparing)) && !casting && (
-          <Button
-            variant="glass"
-            onClick={toggle}
-            aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
-            className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
-          >
-            <Play className="size-10 fill-current" />
-          </Button>
-        )}
+        {!mini &&
+          (blocked || (paused && !waiting && !unplayable && !preparing)) &&
+          !casting &&
+          flash?.icon !== "pause" && (
+            <Button
+              variant="glass"
+              onClick={toggle}
+              aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
+              className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            >
+              <Play className="size-10 fill-current" />
+            </Button>
+          )}
 
         <AnimatePresence>
           {flash && !casting && !mini && (
