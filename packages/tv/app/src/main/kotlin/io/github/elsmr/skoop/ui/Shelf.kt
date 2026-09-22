@@ -3,11 +3,9 @@ package io.github.elsmr.skoop.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -16,19 +14,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,8 +44,7 @@ data class Shelf(val title: String, val items: List<LibraryRow>, val resume: Boo
 
 // Where a focused row's heading comes to rest, measured from the top of the
 // page, and the block above each card the vertical scroll has to account for.
-// The anchor leaves the row above showing the lower half of its cards; the nav
-// has scrolled away by then, so nothing sits over them.
+// The anchor leaves the row above showing the lower half of its cards.
 private val Anchor = 124.dp
 private val HeadingBlock = 36.dp
 private val RowPad = 10.dp
@@ -61,55 +59,59 @@ private fun pin(to: Float) =
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - to
   }
 
-// `onScroll` reports how far the top of the content has gone, in px (Int.MAX_VALUE
-// once the first row is off the top); the nav rides away on it.
+// The home's one scrolling surface. The nav is its first item, so it rides away
+// with the rows and is back whenever the top is, and so the remote's UP and DOWN
+// find everything by where it sits: a list is a focus group whose bounds are
+// what the focus search sees, and a nav floating over it would be inside them.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Shelves(
-  shelves: List<Shelf>,
-  modifier: Modifier = Modifier,
-  first: FocusRequester? = null,
-  onScroll: (Int) -> Unit = {},
-  card: @Composable (LibraryRow, Shelf, FocusRequester?) -> Unit,
-) {
+fun HomeColumn(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
   val density = LocalDensity.current
   val column = remember { pin(with(density) { (Anchor + HeadingBlock + RowPad).toPx() }) }
-  val row = remember { pin(with(density) { PageX.toPx() }) }
-  val state = rememberLazyListState()
-  LaunchedEffect(state) {
-    snapshotFlow { if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset else Int.MAX_VALUE }
-      .collect(onScroll)
-  }
   CompositionLocalProvider(LocalBringIntoViewSpec provides column) {
     LazyColumn(
-      state = state,
-      contentPadding = PaddingValues(top = Anchor, bottom = 400.dp),
+      contentPadding = PaddingValues(bottom = 400.dp),
       verticalArrangement = Arrangement.spacedBy(ShelfGap),
-      // No restorer here: nested inside the rows' own, it swallows a DOWN from the
-      // nav. The rows remember their card; the column lets the nearest row win.
-      modifier = modifier.fillMaxSize().focusGroup(),
-    ) {
-      shelves.forEachIndexed { i, s -> item(key = s.title) { ShelfRow(s, row, first.takeIf { i == 0 }, card) } }
-    }
+      modifier = modifier.fillMaxSize(),
+      content = content,
+    )
   }
 }
 
+// Rows keyed by page as well as title, so a page change replaces them — and fades — rather
+// than swapping the cards under a heading that stayed. `landing` takes the remote at launch.
+fun LazyListScope.shelves(
+  shelves: List<Shelf>,
+  kind: String,
+  landing: FocusRequester?,
+  card: @Composable (LibraryRow, Shelf, Modifier) -> Unit,
+) {
+  shelves.forEachIndexed { i, s ->
+    item(key = "$kind/${s.title}") { ShelfRow(s, Modifier.animateItem(), landing.takeIf { i == 0 }, card) }
+  }
+}
+
+// Each row remembers its card: coming back from another row or the nav lands on
+// it, and on the first card before there is one, where the row is scrolled to anyway.
+// Not focusRestorer: it forgets once the column has disposed the row (its memory is
+// cleared on detach, before the item's state is saved). The index in saveable state
+// survives that, as the row's scroll position does.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShelfRow(
   s: Shelf,
-  spec: BringIntoViewSpec,
-  first: FocusRequester?,
-  card: @Composable (LibraryRow, Shelf, FocusRequester?) -> Unit,
+  modifier: Modifier,
+  landing: FocusRequester?,
+  card: @Composable (LibraryRow, Shelf, Modifier) -> Unit,
 ) {
+  val density = LocalDensity.current
+  val spec = remember { pin(with(density) { PageX.toPx() }) }
   var active by remember { mutableStateOf(false) }
-  // A row's focused card always sits at the left margin, so UP and DOWN land on
-  // it by geometry alone; no focusRestorer, which swallowed a DOWN from the nav.
-  // `first` follows the card the row is on, for the nav's own DOWN.
-  var at by remember { mutableIntStateOf(0) }
+  var at by rememberSaveable { mutableIntStateOf(0) }
+  val keep = remember { FocusRequester() }
   val grow by animateFloatAsState(if (active) 1.2f else 1f, label = "heading")
   val tone by animateColorAsState(if (active) Palette.foreground else Palette.mutedForeground, label = "tone")
-  Column(Modifier.onFocusChanged { active = it.hasFocus }) {
+  Column(modifier.onFocusChanged { active = it.hasFocus }) {
     Text(
       s.title,
       style = MaterialTheme.typography.titleLarge,
@@ -134,11 +136,19 @@ private fun ShelfRow(
             bottom = RowPad,
           ),
         horizontalArrangement = Arrangement.spacedBy(CardGap),
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+          Modifier.fillMaxWidth()
+            .then(if (landing != null) Modifier.focusRequester(landing) else Modifier)
+            .focusProperties { onEnter = { keep.requestFocus() } },
       ) {
-        val keep = at.coerceIn(0, s.items.lastIndex)
+        val kept = at.coerceIn(0, s.items.lastIndex)
         items(s.items.size, key = { s.items[it].imdbId }) { i ->
-          Box(Modifier.onFocusChanged { if (it.hasFocus) at = i }) { card(s.items[i], s, first.takeIf { i == keep }) }
+          card(
+            s.items[i],
+            s,
+            Modifier.onFocusChanged { if (it.hasFocus) at = i }
+              .then(if (i == kept) Modifier.focusRequester(keep) else Modifier),
+          )
         }
       }
     }

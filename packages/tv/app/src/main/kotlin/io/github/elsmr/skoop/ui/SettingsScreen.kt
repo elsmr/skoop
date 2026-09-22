@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -17,8 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -33,13 +31,13 @@ import kotlinx.coroutines.launch
 // Who this TV is, where it looks, and the way out. Everything about how
 // things look (subtitle style) lives in the player, where the effect shows.
 @Composable
-fun SettingsScreen(daemon: Daemon, device: Device, onSignedOut: () -> Unit, entry: FocusRequester) {
+fun SettingsScreen(daemon: Daemon, device: Device, onSignedOut: () -> Unit) {
   val scope = rememberCoroutineScope()
   var busy by remember { mutableStateOf(false) }
   var confirm by remember { mutableStateOf(false) }
 
-  Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(start = PageX, end = PageX, top = 20.dp).widthIn(max = 640.dp)) {
+  Box(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(start = PageX, end = PageX, top = 20.dp).widthIn(max = 640.dp)) {
       Fact(stringResource(R.string.signed_in_as_label), daemon.userName ?: "—")
       Fact(stringResource(R.string.daemon_label), daemon.base ?: "—")
       Fact(
@@ -58,7 +56,6 @@ fun SettingsScreen(daemon: Daemon, device: Device, onSignedOut: () -> Unit, entr
         icon = Lucide.LogOut,
         primary = false,
         onClick = { if (!busy) confirm = true },
-        modifier = Modifier.focusRequester(entry),
       )
     }
     if (confirm)

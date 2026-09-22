@@ -21,15 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -41,9 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.LoaderCircle
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.TriangleAlert
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.LibraryRow
 import io.github.elsmr.skoop.net.Progress
@@ -56,16 +59,19 @@ import io.github.elsmr.skoop.net.targetKey
 // Four and a bit across at 960 dp between the overscan margins, so the fifth
 // card is visibly cut off and reads as "there is more".
 val CardWidth = 190.dp
-val CardGap = 16.dp
-private const val GROW = 1.08f
+val CardGap = 24.dp
+private const val GROW = 1.06f
 private val Caption = 40.dp
+// The ring sits 3 dp inside the card, so its radius is 3 dp more than the card's to stay concentric.
+private val Ring = RoundedCornerShape(13.dp)
 
 // The Android TV home's landscape tile: the backdrop, dimmed until focused, then
 // grown from its left edge — the row scrolls it flush with the margin, so the
 // edge is what must hold still — behind a slow white pulse, with the title and
 // facts fading in underneath. Only the active card carries text; on a wall of
 // them the captions would be the wall. Progress along the bottom edge when the
-// file is partway; a download or an index in flight as a strip. Long press is the ⋯ menu.
+// file is partway; what is still on its way is greyed out, and says so in a pill
+// when focused. Long press is the ⋯ menu.
 @Composable
 fun TitleCard(
   t: LibraryRow,
@@ -74,7 +80,6 @@ fun TitleCard(
   onOpen: () -> Unit,
   onMenu: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
-  focusRequester: FocusRequester? = null,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
@@ -105,42 +110,35 @@ fun TitleCard(
             Border(
               BorderStroke(3.dp, Color.White.copy(alpha = pulse)),
               inset = 3.dp,
-              shape = MaterialTheme.shapes.medium,
+              shape = Ring,
             )
         ),
       scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
       modifier =
-        Modifier.fillMaxWidth()
-          .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin(0f, 0.5f)
-          }
-          .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        Modifier.fillMaxWidth().graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+          transformOrigin = TransformOrigin(0f, 0.5f)
+        },
     ) {
       Box {
-        Poster(t.imdbId, t.title, art, Modifier.fillMaxWidth(), ratio = 16f / 9f)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        Poster(t.imdbId, t.title, art, Modifier.fillMaxWidth(), ratio = 16f / 9f, muted = progress != null)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim + if (progress != null) 0.35f else 0f)))
         if (progress != null) {
-          Box(
-            Modifier.align(Alignment.BottomStart)
-              .fillMaxWidth()
-              .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)))
-              .padding(horizontal = 8.dp, vertical = 6.dp)
-          ) {
-            Text(
-              when (progress) {
-                is Progress.Download ->
-                  stringResource(R.string.downloading) + " · " + "${(progress.ratio * 100).toInt()}%"
-                is Progress.Indexing ->
-                  stringResource(R.string.indexing_for_playback) +
-                    (progress.ratio?.let { " · ${(it * 100).toInt()}%" } ?: "")
-                Progress.IndexingFailed -> stringResource(R.string.indexing_failed)
-              },
-              style = MaterialTheme.typography.labelSmall,
-              color = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White.copy(alpha = 0.85f),
-              maxLines = 1,
-            )
+          val (icon, label) =
+            when (progress) {
+              is Progress.Download ->
+                Lucide.Download to stringResource(R.string.downloading) + " ${(progress.ratio * 100).toInt()}%"
+              is Progress.Indexing ->
+                Lucide.LoaderCircle to
+                  stringResource(R.string.processing) + (progress.ratio?.let { " ${(it * 100).toInt()}%" } ?: "")
+              Progress.IndexingFailed -> Lucide.TriangleAlert to stringResource(R.string.processing_failed)
+            }
+          val tint = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White
+          Pill(Modifier.align(Alignment.TopStart).padding(8.dp).alpha(text)) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
           }
         }
         if (mark?.duration != null) {

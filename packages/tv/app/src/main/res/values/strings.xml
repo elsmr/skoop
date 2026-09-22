@@ -102,8 +102,9 @@
   <string name="reset_progress">Reset progress</string>
   <string name="hide">Hide from Continue watching</string>
   <string name="nothing_to_do">Nothing to do here.</string>
-  <string name="downloading">downloading</string>
-  <string name="indexing_for_playback">indexing for playback</string>
+  <string name="downloading">Downloading</string>
+  <string name="processing">Processing</string>
+  <string name="processing_failed">Couldn\'t process</string>
   <string name="indexing_failed">indexing failed</string>
   <string name="season_n">Season %1$d</string>
   <string name="next_up">Next up</string>

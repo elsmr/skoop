@@ -2,55 +2,40 @@ package io.github.elsmr.skoop.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +62,7 @@ import io.github.elsmr.skoop.net.targetKey
 import io.github.elsmr.skoop.net.view
 import kotlinx.coroutines.launch
 
-// The pages, in the order they sit in the nav; a page change slides in from the side it is on.
+// The pages, in the order they sit in the nav.
 enum class Page(@StringRes val label: Int, val kind: String? = null) {
   Search(R.string.search),
   Home(R.string.home, "all"),
@@ -87,9 +72,9 @@ enum class Page(@StringRes val label: Int, val kind: String? = null) {
 }
 
 // The Android TV home, for skoop's library: a nav of pages across the top that
-// switches on focus, and under it rows of landscape cards. The nav scrolls away
-// with the rows and is back whenever a page's top is. What is shown comes from
-// `live`, so a download that finishes appears on its own.
+// switches on focus, and under it rows of landscape cards, all one scrolling
+// column. What is shown comes from `live`, so a download that finishes appears
+// on its own.
 @Composable
 fun HomeScreen(live: Live, daemon: Daemon, device: Device, onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
   val rows by live.rows.collectAsStateWithLifecycle()
@@ -99,75 +84,52 @@ fun HomeScreen(live: Live, daemon: Daemon, device: Device, onOpen: (String) -> U
   var page by rememberSaveable { mutableStateOf(Page.Home) }
   var q by rememberSaveable { mutableStateOf("") }
   var menuFor by remember { mutableStateOf<Pair<LibraryRow, Boolean>?>(null) }
-  var scrolled by remember { mutableIntStateOf(0) }
   val scope = rememberCoroutineScope()
   val all = rows ?: emptyList()
 
-  // Where DOWN from the nav lands on each page: the first card, the search field,
-  // the sign-out button. The first card also takes the remote once there is one;
-  // after that focus goes where the viewer put it.
-  val entry = remember { FocusRequester() }
+  // The first row takes the remote once there is one; after that focus goes where
+  // the viewer put it. The row is composed a frame after the data lands, hence the wait.
+  val landing = remember { FocusRequester() }
   var landed by remember { mutableStateOf(false) }
   LaunchedEffect(all.isNotEmpty()) {
-    if (!landed && all.isNotEmpty()) landed = runCatching { entry.requestFocus() }.isSuccess
-  }
-  val card: @Composable (LibraryRow, Boolean, FocusRequester?) -> Unit = { t, inResume, fr ->
-    TitleCard(
-      t,
-      watch,
-      snap,
-      onOpen = { onOpen(t.imdbId) },
-      onMenu = { menuFor = t to inResume },
-      focusRequester = fr,
-    )
-  }
-
-  Box(Modifier.fillMaxSize()) {
-    AnimatedContent(
-      targetState = page,
-      transitionSpec = {
-        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-        (fadeIn(tween(220)) + slideInHorizontally(tween(320)) { dir * it / 12 }) togetherWith
-          (fadeOut(tween(180)) + slideOutHorizontally(tween(320)) { -dir * it / 12 })
-      },
-      label = "page",
-      modifier = Modifier.fillMaxSize(),
-    ) { p ->
-      when (p) {
-        Page.Home,
-        Page.Movies,
-        Page.Shows -> {
-          val kind = p.kind ?: "all"
-          val shelves = shelvesFor(all, watch, kind)
-          if (rows != null && shelves.isEmpty()) {
-            LaunchedEffect(Unit) { scrolled = 0 }
-            Empty(error ?: stringResource(R.string.nothing_here_yet), Modifier.padding(top = NavHeight))
-          } else Shelves(shelves, first = entry, onScroll = { scrolled = it }) { t, s, fr -> card(t, s.resume, fr) }
-        }
-        Page.Search -> {
-          LaunchedEffect(Unit) { scrolled = 0 }
-          SearchPage(all, watch, q, onQuery = { q = it }, entry, Modifier.padding(top = NavHeight)) { t ->
-            card(t, false, null)
-          }
-        }
-        Page.Settings -> {
-          LaunchedEffect(Unit) { scrolled = 0 }
-          Box(Modifier.padding(top = NavHeight)) { SettingsScreen(daemon, device, onSignedOut, entry) }
-        }
+    if (landed || all.isEmpty()) return@LaunchedEffect
+    repeat(5) {
+      withFrameNanos {}
+      if (runCatching { landing.requestFocus() }.getOrDefault(false)) {
+        landed = true
+        return@LaunchedEffect
       }
     }
-    val navPx = with(LocalDensity.current) { NavHeight.roundToPx() }
-    val lift = scrolled.coerceAtMost(navPx)
-    Nav(
-      page,
-      onPage = { page = it },
-      down = entry,
-      modifier =
-        Modifier.graphicsLayer {
-          translationY = -lift.toFloat()
-          alpha = 1f - lift.toFloat() / navPx
-        },
-    )
+  }
+  val card: @Composable (LibraryRow, Boolean, Modifier) -> Unit = { t, inResume, m ->
+    TitleCard(t, watch, snap, onOpen = { onOpen(t.imdbId) }, onMenu = { menuFor = t to inResume }, modifier = m)
+  }
+
+  val kind = page.kind ?: "all"
+  val shelves = shelvesFor(all, watch, kind)
+  val found = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
+  HomeColumn {
+    item(key = "nav") { Nav(page, onPage = { page = it }) }
+    when (page) {
+      Page.Home,
+      Page.Movies,
+      Page.Shows ->
+        if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet)) }
+        else shelves(shelves, kind, landing) { t, s, m -> card(t, s.resume, m) }
+      Page.Search -> {
+        item(key = "search") {
+          SearchField(q, onChange = { q = it }, Modifier.padding(horizontal = PageX).width(360.dp))
+        }
+        if (found.isEmpty()) item { Empty(stringResource(R.string.nothing_matches)) }
+        else
+          items(found.chunked(4), key = { it.first().imdbId }) { line ->
+            Row(Modifier.padding(horizontal = PageX), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
+              line.forEach { card(it, false, Modifier) }
+            }
+          }
+      }
+      Page.Settings -> item(key = "settings") { SettingsScreen(daemon, device, onSignedOut) }
+    }
   }
 
   menuFor?.let { (t, inResume) ->
@@ -242,8 +204,6 @@ private fun shelvesFor(all: List<LibraryRow>, watch: WatchState?, kind: String):
     .filter { it.items.isNotEmpty() }
 }
 
-private val NavHeight = PageY * 2 + BarHeight
-
 @Composable
 private fun Empty(text: String, modifier: Modifier = Modifier) =
   Text(
@@ -256,20 +216,15 @@ private fun Empty(text: String, modifier: Modifier = Modifier) =
 // Logo at the left, Search and the pages as one group in the centre, Settings at
 // the right. A pill switches the page as it takes focus, as the Android TV home
 // does; coming up from a page lands on that page's pill, not the nearest one.
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Nav(page: Page, onPage: (Page) -> Unit, down: FocusRequester, modifier: Modifier = Modifier) {
+private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifier) {
   val pills = remember { Page.entries.associateWith { FocusRequester() } }
   Row(
     modifier
       .fillMaxWidth()
       .padding(horizontal = PageX, vertical = PageY)
       .height(BarHeight)
-      // DOWN is told where to go: the default search does not find its way into the rows.
-      .focusProperties {
-        enter = { pills.getValue(page) }
-        this.down = down
-      }
+      .focusProperties { onEnter = { pills.getValue(page).requestFocus() } }
       .focusGroup(),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -314,35 +269,6 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, down: FocusRequester, modifi
   }
 }
 
-// A title field and, under it, everything that matches, A–Z, four across.
-@Composable
-private fun SearchPage(
-  all: List<LibraryRow>,
-  watch: WatchState?,
-  q: String,
-  onQuery: (String) -> Unit,
-  entry: FocusRequester,
-  modifier: Modifier = Modifier,
-  card: @Composable (LibraryRow) -> Unit,
-) {
-  val shown = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
-  Column(modifier.fillMaxSize()) {
-    SearchField(q, onQuery, Modifier.padding(horizontal = PageX).width(360.dp), pill = entry)
-    Spacer(Modifier.height(20.dp))
-    if (shown.isEmpty()) Empty(stringResource(R.string.nothing_matches))
-    else
-      LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
-        contentPadding = PaddingValues(start = PageX, end = PageX, top = 12.dp, bottom = 200.dp),
-        horizontalArrangement = Arrangement.spacedBy(CardGap),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().focusGroup().focusRestorer(),
-      ) {
-        items(shown.size, key = { shown[it].imdbId }) { i -> card(shown[i]) }
-      }
-  }
-}
-
 // The web's title filter as a remote wants it: a pill until pressed, then a
 // field with the keyboard up; Search or BACK closes it with the text kept, and
 // the filter applies as it is typed.
@@ -351,10 +277,10 @@ private fun SearchField(
   value: String,
   onChange: (String) -> Unit,
   modifier: Modifier = Modifier,
-  pill: FocusRequester,
 ) {
   var editing by remember { mutableStateOf(false) }
   val field = remember { FocusRequester() }
+  val pill = remember { FocusRequester() }
   var opened by remember { mutableStateOf(false) }
   BackHandler(editing) { editing = false }
   LaunchedEffect(editing) {
@@ -466,7 +392,7 @@ fun IconPill(
       ClickableSurfaceDefaults.colors(
         containerColor = if (selected) Raised else Color.Transparent,
         focusedContainerColor = Palette.foreground,
-        contentColor = Palette.foreground,
+        contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
         focusedContentColor = Palette.background,
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
