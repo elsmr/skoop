@@ -14,7 +14,7 @@ const out = await Bun.build({
   outdir: "./dist",
   minify: true,
   splitting: true,
-  sourcemap: "none",
+  sourcemap: "linked",
   define: { "process.env.NODE_ENV": '"production"' },
   // The app routes client-side; asset links must not depend on the page's path.
   publicPath: "/",
@@ -25,12 +25,21 @@ if (!out.success) {
   for (const log of out.logs) console.error(log);
   process.exit(1);
 }
+// The maps ride in the binary too, so they carry names and positions but
+// not the sources themselves: stack traces read, at a quarter of the size.
+const maps = out.outputs.filter((o) => o.path.endsWith(".map"));
+await Promise.all(
+  maps.map(async (o) => {
+    const { sourcesContent: _, ...map }: { sourcesContent?: string[] } = JSON.parse(await o.text());
+    await writeFile(o.path, JSON.stringify(map));
+  }),
+);
 // Precompressed siblings; the daemon serves whichever the browser accepts
 // (api.ts asset). Brotli at its best setting is slow but runs once, here.
-const text = out.outputs.filter((o) => /\.(js|css)$/.test(o.path));
+const text = out.outputs.filter((o) => /\.(js|css|map)$/.test(o.path));
 await Promise.all(
   text.map(async (o) => {
-    const bytes = new Uint8Array(await o.arrayBuffer());
+    const bytes = new Uint8Array(await Bun.file(o.path).arrayBuffer());
     await writeFile(`${o.path}.br`, brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
     await writeFile(`${o.path}.gz`, gzipSync(bytes, { level: 9 }));
   }),

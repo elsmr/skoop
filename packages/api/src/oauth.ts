@@ -134,7 +134,7 @@ const asUser = (u: User): OAuthUser => ({ id: u.id, name: u.name, role: u.role }
 // daemon's own Host header otherwise. Issuer, redirect URIs and cookie flags
 // all follow from it. Forwarded headers are only read when `origins` is set,
 // where a forgery can at most pick one of the operator's own.
-const originOf = (req: Request, forwarded: boolean): string => {
+export const originOf = (req: Request, forwarded: boolean): string => {
   const url = new URL(req.url, "http://localhost");
   if (!forwarded) return url.origin;
   // Either header may arrive alone: a TLS-terminating proxy that keeps Host

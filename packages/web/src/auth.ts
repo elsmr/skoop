@@ -10,6 +10,7 @@ import type { Grant } from "@skoop/api";
 
 const CLIENT = "skoop-web";
 const PKCE_KEY = "skoop.pkce";
+const SESSION_KEY = "skoop.session";
 const SCOPE = [
   "openid",
   "profile",
@@ -49,6 +50,27 @@ const isPkce = (x: unknown): x is Pkce =>
   "nonce" in x &&
   typeof x.nonce === "string";
 type Token = { value: string; until: number };
+// What the page knows about the access cookie it cannot read: when it lapses
+// and what it grants. Kept across loads so a reload inside the token's
+// lifetime renders without first asking the daemon.
+type Remembered = { until: number; scope: string };
+const isRemembered = (x: unknown): x is Remembered =>
+  typeof x === "object" &&
+  x !== null &&
+  "until" in x &&
+  typeof x.until === "number" &&
+  "scope" in x &&
+  typeof x.scope === "string";
+const remembered = (): Remembered | undefined => {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
+    return isRemembered(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const remember = (r: Remembered | undefined) =>
+  r ? localStorage.setItem(SESSION_KEY, JSON.stringify(r)) : localStorage.removeItem(SESSION_KEY);
 
 const state: {
   media?: Token;
@@ -108,6 +130,11 @@ const schedule = (expiresIn: number) => {
   clearTimeout(state.timer);
   state.timer = setTimeout(() => void session(), Math.max(expiresIn - 60, 5) * 1000);
 };
+const granted = (issued: Issued) => {
+  state.granted = issued.scope;
+  schedule(issued.expires_in);
+  remember({ until: Date.now() + issued.expires_in * 1000, scope: issued.scope });
+};
 
 // The redirect_uri landing: exchanges the code, then restores the path the
 // user was on. Returns false if this is not a callback or it failed.
@@ -128,8 +155,7 @@ const callback = async (): Promise<string | undefined> => {
     code_verifier: verifier,
   });
   if (!issued) return undefined;
-  state.granted = issued.scope;
-  schedule(issued.expires_in);
+  granted(issued);
   return returnTo.startsWith("/") && returnTo !== CALLBACK ? returnTo : "/";
 };
 
@@ -139,10 +165,8 @@ export const session = (): Promise<boolean> => {
   if (state.refreshing) return state.refreshing;
   state.refreshing = (async () => {
     const issued = await tokenRequest({ grant_type: "refresh_token" });
-    if (issued) {
-      state.granted = issued.scope;
-      schedule(issued.expires_in);
-    }
+    if (issued) granted(issued);
+    else remember(undefined);
     return issued !== undefined;
   })().finally(() => {
     state.refreshing = undefined;
@@ -176,11 +200,18 @@ export const authFetch = async (input: string, init: RequestInit = {}): Promise<
 };
 
 // Run once before the app renders: finish a callback, or make sure the
-// cookies are live. Resolves to the path to show. The media token is only
-// needed once the user plays something, so it primes off the critical path.
+// cookies are live. Resolves to the path to show. A session remembered with
+// time to spare is taken as live, which keeps a round trip off the first
+// paint; if the cookie is gone after all, the first 401 refreshes or logs in.
+// The media token is only needed once the user plays something, so it primes
+// off the critical path.
 export const ready = async (): Promise<string> => {
   const back = await callback();
-  if (back === undefined && !(await session())) return login();
+  const kept = back === undefined ? remembered() : undefined;
+  if (kept && kept.until - Date.now() > 60_000) {
+    state.granted = kept.scope;
+    schedule((kept.until - Date.now()) / 1000);
+  } else if (back === undefined && !(await session())) return login();
   void mediaToken();
   return back ?? location.pathname + location.search;
 };
@@ -188,6 +219,7 @@ export const ready = async (): Promise<string> => {
 export const logout = async () => {
   clearTimeout(state.timer);
   state.media = undefined;
+  remember(undefined);
   // Revokes the refresh token and clears every cookie, including the login session.
   await fetch("/oauth/logout", { method: "POST" }).catch(() => undefined);
   location.assign(LOGIN);

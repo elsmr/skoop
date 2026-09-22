@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Skoop: your library, playing anywhere." />
+    <meta name="theme-color" content="#ffffff" />
     <title>Skoop</title>
     <link rel="icon" href="./src/logo.svg" />
     <script>
@@ -11,7 +14,10 @@
       try {
         var t = JSON.parse(localStorage.getItem("skoop.prefs") || "{}").theme;
         var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-        if (dark) document.documentElement.classList.add("dark");
+        if (dark) {
+          document.documentElement.classList.add("dark");
+          document.querySelector('meta[name="theme-color"]').content = "#040404";
+        }
       } catch (e) {}
     </script>
     <link rel="stylesheet" href="./src/index.css" />

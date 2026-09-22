@@ -113,7 +113,7 @@ import {
 import * as v from "valibot";
 import { type HlsOptions, media } from "./media";
 import { caster } from "./cast";
-import { type Caller, oauth, type OAuthDeps } from "./oauth";
+import { type Caller, oauth, type OAuthDeps, originOf } from "./oauth";
 import { probeCache, scanner } from "./scan";
 import { channel } from "./sse";
 import type * as T from "./types";
@@ -328,16 +328,30 @@ const served = (req: Request, path: string, cache: string, what: string): RA<Res
     r ? okAsync(r) : errAsync(missing(`no such ${what}`)),
   );
 
+// A signed-in household's app, not a site: nothing here is for a search index.
+const NO_ROBOTS = { "X-Robots-Tag": "noindex, nofollow" };
+const ROBOTS_TXT = "User-agent: *\nDisallow: /\n";
+// A year, the least HSTS preload lists accept; no `preload` since that is a
+// one-way door for the domain and this is one host on it.
+const HSTS = "max-age=31536000; includeSubDomains";
+
 // Headers on the page. The policy names what the app is known to do: the
 // theme snippet inline in index.html (by hash), hls.js's worker and
 // MediaSource behind blob: URLs, subtitle bitmaps drawn to blob: and data:,
-// and sonner's injected <style>. Everything else is this origin only.
+// and sonner's injected <style>. Everything else is this origin only. The
+// stylesheet is announced in a Link header so a proxy that speaks Early
+// Hints (103) can have the browser fetch it before this response arrives.
 const pageHeaders = (indexHtml: string): Record<string, string> => {
   const inline = indexHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   const hash = inline ? ` 'sha256-${createHash("sha256").update(inline).digest("base64")}'` : "";
+  // The built tag carries `crossorigin`; the hint must match it or the fetch is not reused.
+  const css = indexHtml.match(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/)?.[1];
   return {
+    ...NO_ROBOTS,
+    ...(css ? { Link: `<${css}>; rel=preload; as=style; crossorigin` } : {}),
     "Cache-Control": "no-cache",
     "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Opener-Policy": "same-origin",
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -1022,6 +1036,12 @@ export const api = ({
         )
       : undefined;
   const headersOfPage = pageHeaders(web?.["index.html"]?.bytes.toString() ?? "");
+  // Only over TLS: HSTS on a plain-http origin is ignored, and a LAN address
+  // reached both ways must not be told to stop answering on http.
+  const hsts = (req: Request): Record<string, string> =>
+    originOf(req, config.daemon.origins !== undefined).startsWith("https:")
+      ? { "Strict-Transport-Security": HSTS }
+      : {};
   const serve = (req: Request, name: string, headers: Record<string, string>) => {
     const file = web?.[name];
     if (!file) return undefined;
@@ -1033,7 +1053,7 @@ export const api = ({
     const type = web?.[name]?.type;
     if (!type) return undefined;
     // Asset names carry a content hash, so they can be cached forever.
-    const headers = { "Cache-Control": IMMUTABLE, Vary: "Accept-Encoding" };
+    const headers = { ...NO_ROBOTS, "Cache-Control": IMMUTABLE, Vary: "Accept-Encoding" };
     const encoded = ENCODINGS.filter(([enc]) => acceptsEncoding(req, enc))
       .map(([enc, ext]) => serve(req, name + ext, { ...headers, "Content-Encoding": enc, "Content-Type": type }))
       .find((r) => r);
@@ -1042,7 +1062,10 @@ export const api = ({
   const fallback = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
     const { pathname } = urlOf(req);
     if (web !== undefined && req.method === "GET") {
-      const found = extname(pathname) === "" ? serve(req, "index.html", headersOfPage) : asset(req, pathname.slice(1));
+      const found =
+        extname(pathname) === ""
+          ? serve(req, "index.html", { ...headersOfPage, ...hsts(req) })
+          : asset(req, pathname.slice(1));
       if (found) return found;
     }
     log(fail("http", `404 ${req.method} ${pathname} from ${server.requestIP(req)?.address}`));
@@ -1051,6 +1074,14 @@ export const api = ({
 
   const routes = {
     "/health": () => Response.json(state.health),
+    "/robots.txt": () =>
+      new Response(ROBOTS_TXT, {
+        headers: {
+          ...NO_ROBOTS,
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
+        },
+      }),
     "/hooks/:client/:torrent/:event": { POST: hook },
     "/api/status": { GET: auth_.guard("library:read", () => respond(snapshot())) },
     "/api/jobs": {

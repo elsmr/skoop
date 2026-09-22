@@ -111,9 +111,14 @@ const legacyAudio = (): string[] | undefined => {
 
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
-// index.html runs the same rule inline before paint, so the first frame is right.
-export const applyTheme = (t: Theme) =>
-  document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && dark().matches));
+// index.html runs the same rule inline before paint, so the first frame is
+// right. The browser chrome's colour (theme-color) is --background of the
+// active theme, index.css.
+export const applyTheme = (t: Theme) => {
+  const isDark = t === "dark" || (t === "system" && dark().matches);
+  document.documentElement.classList.toggle("dark", isDark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#040404" : "#ffffff");
+};
 
 export const usePrefs = () => {
   const [prefs, setState] = useState<Prefs>(read);
