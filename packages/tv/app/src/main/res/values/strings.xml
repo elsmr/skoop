@@ -48,7 +48,6 @@
   <string name="next_episode">Next episode</string>
   <string name="play_now">Play now</string>
   <string name="home">Home</string>
-  <string name="all">All</string>
   <string name="movies">Movies</string>
   <string name="shows">Shows</string>
   <string name="continue_watching">Continue watching</string>
@@ -97,6 +96,9 @@
   <string name="sort_rt">RT score</string>
   <string name="unwatched">Unwatched</string>
   <string name="filter_by_title">Filter by title</string>
+  <string name="search">Search</string>
+  <string name="sort">Sort</string>
+  <string name="filter">Filter</string>
   <string name="nothing_matches">Nothing matches.</string>
   <string name="mark_watched">Mark watched</string>
   <string name="mark_all_watched">Mark all watched</string>
@@ -121,9 +123,5 @@
   <plurals name="n_seasons">
     <item quantity="one">%1$d season</item>
     <item quantity="other">%1$d seasons</item>
-  </plurals>
-  <plurals name="n_titles">
-    <item quantity="one">%1$d title</item>
-    <item quantity="other">%1$d titles</item>
   </plurals>
 </resources>

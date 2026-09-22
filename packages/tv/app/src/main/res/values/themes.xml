@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The launcher icon on the app's black until the wall can paint (MainActivity keeps it); then the platform theme Compose draws over. -->
+  <style name="Theme.Skoop.Splash" parent="Theme.SplashScreen">
+    <item name="windowSplashScreenBackground">@android:color/black</item>
+    <item name="windowSplashScreenAnimatedIcon">@drawable/ic_foreground</item>
+    <item name="postSplashScreenTheme">@android:style/Theme.DeviceDefault.NoActionBar</item>
+  </style>
+</resources>

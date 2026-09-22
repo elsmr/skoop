@@ -31,22 +31,31 @@ import coil3.compose.AsyncImage
 fun Poster(imdbId: String, title: String, src: String?, modifier: Modifier = Modifier) {
   val (h1, h2) = remember(imdbId) { hues(imdbId) }
   var failed by remember(src) { mutableStateOf(false) }
-  val gradient = remember(imdbId) {
-    Brush.linearGradient(
-      listOf(oklch(0.35f, 0.06f, h1.toFloat()), oklch(0.18f, 0.04f, h2.toFloat())),
-      start = Offset(0f, 0f),
-      end = Offset(300f, 900f),
-    )
-  }
+  val gradient =
+    remember(imdbId) {
+      Brush.linearGradient(
+        listOf(oklch(0.35f, 0.06f, h1.toFloat()), oklch(0.18f, 0.04f, h2.toFloat())),
+        start = Offset(0f, 0f),
+        end = Offset(300f, 900f),
+      )
+    }
   Box(modifier.aspectRatio(2f / 3f).clip(MaterialTheme.shapes.medium).background(gradient)) {
-    if (src == null || failed) Text(
-      title,
-      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
-      color = Palette.foreground.copy(alpha = 0.8f),
-      maxLines = 4,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-    )
-    if (src != null) AsyncImage(model = src, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
+    if (src == null || failed)
+      Text(
+        title,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
+        color = Palette.foreground.copy(alpha = 0.8f),
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+      )
+    if (src != null)
+      AsyncImage(
+        model = src,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        onError = { failed = true },
+        modifier = Modifier.fillMaxSize(),
+      )
   }
 }

@@ -1,5 +1,7 @@
 #!/bin/sh
 # Build, install and start the app on whatever adb sees (the `tv` AVD, or a box over Wi-Fi).
+# The release build, as shipped: R8 and the libraries' baseline profiles make it a different
+# app from the debug one on a TV box. `run.sh --debug` for the debuggable build.
 # Toolchain: brew install openjdk@17 android-commandlinetools; sdkmanager platform/build-tools/emulator (see plans/tv-app.md).
 #
 # A Google TV box over Wi-Fi (once per box; adb is not on PATH, use $ANDROID_HOME/platform-tools/adb):
@@ -12,7 +14,8 @@ set -e
 cd "$(dirname "$0")"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
-./gradlew :app:assembleDebug -q
+if [ "$1" = "--debug" ]; then variant=debug; task=assembleDebug; else variant=release; task=assembleRelease; fi
+./gradlew ":app:$task" -q
 # The Cast stack launches only apps Play installed (INSTALLER_NOT_WHITELISTED otherwise); -i names Play as the installer.
-"$ANDROID_HOME/platform-tools/adb" install -r -i com.android.vending app/build/outputs/apk/debug/app-debug.apk >/dev/null
+"$ANDROID_HOME/platform-tools/adb" install -r -i com.android.vending "app/build/outputs/apk/$variant/app-$variant.apk" >/dev/null
 "$ANDROID_HOME/platform-tools/adb" shell am start -n io.github.elsmr.skoop/.MainActivity >/dev/null

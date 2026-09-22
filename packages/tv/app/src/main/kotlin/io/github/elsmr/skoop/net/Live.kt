@@ -19,12 +19,16 @@ class Live(val daemon: Daemon) {
 
   private fun <T> take(r: Outcome<T>, into: (T) -> Unit) {
     when (r) {
-      is Outcome.Ok -> { error.value = null; into(r.value) }
+      is Outcome.Ok -> {
+        error.value = null
+        into(r.value)
+      }
       is Outcome.Err -> if (r.status == 401 && !daemon.signedIn) signedOut.value = true else error.value = r.message
     }
   }
 
   suspend fun refreshWatch() = take(daemon.watch()) { watch.value = it }
+
   suspend fun refreshPrefs() = take(daemon.prefs()) { prefs.value = it }
 
   suspend fun load() = coroutineScope {
@@ -42,7 +46,10 @@ class Live(val daemon: Daemon) {
     daemon.events(
       onLibrary = { rows.value = it },
       onStatus = { snapshot.value = it },
-      onOpen = { if (opened) launch { load() }; opened = true },
+      onOpen = {
+        if (opened) launch { load() }
+        opened = true
+      },
     )
   }
 }

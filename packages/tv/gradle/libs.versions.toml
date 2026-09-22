@@ -12,15 +12,19 @@ coreKtx = "1.19.0"
 lifecycle = "2.11.0"
 haze = "1.7.3"
 castTv = "21.1.1"
+splashscreen = "1.2.0"
+ktfmt = "0.27.0"
+lucide = "2.2.1"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
-compose-material-icons = { module = "androidx.compose.material:material-icons-core" }
+lucide = { module = "com.composables:icons-lucide-cmp", version.ref = "lucide" }
 compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 tv-material = { module = "androidx.tv:tv-material", version.ref = "tvMaterial" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
@@ -38,3 +42,4 @@ cast-tv = { module = "com.google.android.gms:play-services-cast-tv", version.ref
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ktfmt = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt" }

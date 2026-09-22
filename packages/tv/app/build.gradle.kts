@@ -2,6 +2,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.ktfmt)
 }
 
 android {
@@ -22,23 +23,24 @@ android {
     release {
       isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Installable from run.sh; a store upload re-signs anyway.
+      signingConfig = signingConfigs.getByName("debug")
     }
   }
 
   buildFeatures { compose = true }
 }
 
-kotlin {
-  jvmToolchain(17)
-}
+kotlin { jvmToolchain(17) }
 
 dependencies {
   implementation(platform(libs.compose.bom))
   implementation(libs.compose.ui)
   implementation(libs.compose.foundation)
-  implementation(libs.compose.material.icons)
+  implementation(libs.lucide)
   implementation(libs.tv.material)
   implementation(libs.core.ktx)
+  implementation(libs.core.splashscreen)
   implementation(libs.activity.compose)
   implementation(libs.lifecycle.runtime.compose)
   implementation(libs.media3.exoplayer)
@@ -51,4 +53,9 @@ dependencies {
   implementation(libs.coil.okhttp)
   implementation(libs.haze)
   implementation(libs.cast.tv)
+}
+
+ktfmt {
+  googleStyle()
+  maxWidth = 120
 }

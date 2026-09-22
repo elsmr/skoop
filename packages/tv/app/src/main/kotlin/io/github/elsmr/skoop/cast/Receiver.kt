@@ -20,7 +20,6 @@ import com.google.android.gms.tasks.Tasks
 import io.github.elsmr.skoop.player.Caps
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -30,18 +29,36 @@ import kotlinx.serialization.json.put
 
 // What the daemon asked this TV to play: the URL it minted (token and remux
 // already decided there) and the page's subtitle pick, null for none.
-data class Load(val imdbId: String, val key: String, val url: String, val start: Double, val title: String?, val subtitle: String?)
+data class Load(
+  val imdbId: String,
+  val key: String,
+  val url: String,
+  val start: Double,
+  val title: String?,
+  val subtitle: String?,
+)
 
 // The Cast media channel's status, in seconds; an idle reason marks the end of a session.
-data class MediaStatus(val state: String, val currentTime: Double, val duration: Double?, val contentId: String, val idleReason: String? = null)
+data class MediaStatus(
+  val state: String,
+  val currentTime: Double,
+  val duration: Double?,
+  val contentId: String,
+  val idleReason: String? = null,
+)
 
 // The player screen while it is up: the daemon's commands land here.
 interface Controls {
   fun play()
+
   fun pause()
+
   fun seekTo(seconds: Double)
+
   fun stop()
+
   fun subtitles(id: String?)
+
   fun status(): MediaStatus
 }
 
@@ -70,37 +87,71 @@ class Receiver(context: Context, private val caps: Caps) {
   var onLoad: ((Load) -> Unit)? = null
     set(fn) {
       field = fn
-      pending?.let { pending = null; fn?.invoke(it) }
+      pending?.let {
+        pending = null
+        fn?.invoke(it)
+      }
     }
 
   init {
-    session.setCallback(object : MediaSessionCompat.Callback() {
-      override fun onPlay() { controls?.play() }
-      override fun onPause() { controls?.pause() }
-      override fun onSeekTo(pos: Long) { controls?.seekTo(pos / 1000.0) }
-      override fun onStop() { controls?.let { report(it.status().copy(state = "IDLE", idleReason = "CANCELLED")); it.stop() } }
-    })
+    session.setCallback(
+      object : MediaSessionCompat.Callback() {
+        override fun onPlay() {
+          controls?.play()
+        }
+
+        override fun onPause() {
+          controls?.pause()
+        }
+
+        override fun onSeekTo(pos: Long) {
+          controls?.seekTo(pos / 1000.0)
+        }
+
+        override fun onStop() {
+          controls?.let {
+            report(it.status().copy(state = "IDLE", idleReason = "CANCELLED"))
+            it.stop()
+          }
+        }
+      }
+    )
     session.isActive = true
     media.setSessionCompatToken(session.sessionToken)
-    media.setMediaLoadCommandCallback(object : MediaLoadCommandCallback() {
-      override fun onLoad(senderId: String?, request: MediaLoadRequestData): Task<MediaLoadRequestData> {
-        val load = asLoad(request)
-          ?: return Tasks.forException(MediaException(MediaError.Builder().setDetailedErrorCode(MediaError.DetailedErrorCode.LOAD_FAILED).setReason(MediaError.ERROR_REASON_INVALID_REQUEST).build()))
-        media.setDataFromLoad(request)
-        val fn = onLoad
-        if (fn == null) pending = load else fn(load)
-        return Tasks.forResult(request)
+    media.setMediaLoadCommandCallback(
+      object : MediaLoadCommandCallback() {
+        override fun onLoad(senderId: String?, request: MediaLoadRequestData): Task<MediaLoadRequestData> {
+          val load =
+            asLoad(request)
+              ?: return Tasks.forException(
+                MediaException(
+                  MediaError.Builder()
+                    .setDetailedErrorCode(MediaError.DetailedErrorCode.LOAD_FAILED)
+                    .setReason(MediaError.ERROR_REASON_INVALID_REQUEST)
+                    .build()
+                )
+              )
+          media.setDataFromLoad(request)
+          val fn = onLoad
+          if (fn == null) pending = load else fn(load)
+          return Tasks.forResult(request)
+        }
       }
-    })
+    )
     cast.setMessageReceivedListener(NS) { _, _, message ->
-      val frame = runCatching { Json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return@setMessageReceivedListener
+      val frame =
+        runCatching { Json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return@setMessageReceivedListener
       if (frame["type"]?.jsonPrimitive?.content == "subtitles" && "track" in frame)
-        controls?.subtitles(frame["track"]?.let { if (it is JsonNull) null else subtitleId(it.jsonObject["url"]?.jsonPrimitive?.content) })
+        controls?.subtitles(
+          frame["track"]?.let { if (it is JsonNull) null else subtitleId(it.jsonObject["url"]?.jsonPrimitive?.content) }
+        )
     }
     // The daemon waits for the caps right after it connects; they decide file or remux.
-    cast.registerEventCallback(object : CastReceiverContext.EventCallback() {
-      override fun onSenderConnected(info: SenderInfo) = cast.sendMessage(NS, info.senderId, capsFrame.toString())
-    })
+    cast.registerEventCallback(
+      object : CastReceiverContext.EventCallback() {
+        override fun onSenderConnected(info: SenderInfo) = cast.sendMessage(NS, info.senderId, capsFrame.toString())
+      }
+    )
   }
 
   private val capsFrame = buildJsonObject {
@@ -118,10 +169,15 @@ class Receiver(context: Context, private val caps: Caps) {
     val s = c.status()
     media.setDataFromLoad(
       MediaLoadRequestData.Builder()
-        .setMediaInfo(MediaInfo.Builder(s.contentId).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED).setContentType("video/mp4").build())
+        .setMediaInfo(
+          MediaInfo.Builder(s.contentId)
+            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType("video/mp4")
+            .build()
+        )
         .setCurrentTime((s.currentTime * 1000).toLong())
         .setAutoplay(true)
-        .build(),
+        .build()
     )
     media.mediaStatusModifier.setIdleReason(null)
     report(s)
@@ -142,31 +198,43 @@ class Receiver(context: Context, private val caps: Caps) {
         "CANCELLED" -> CastStatus.IDLE_REASON_CANCELED
         "ERROR" -> CastStatus.IDLE_REASON_ERROR
         else -> null
-      },
+      }
     )
     session.setMetadata(
       MediaMetadataCompat.Builder()
         .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, s.contentId)
         .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, ((s.duration ?: 0.0) * 1000).toLong())
-        .build(),
+        .build()
     )
-    val state = when (s.state) {
-      "PLAYING" -> PlaybackStateCompat.STATE_PLAYING
-      "PAUSED" -> PlaybackStateCompat.STATE_PAUSED
-      "BUFFERING" -> PlaybackStateCompat.STATE_BUFFERING
-      else -> PlaybackStateCompat.STATE_STOPPED
-    }
+    val state =
+      when (s.state) {
+        "PLAYING" -> PlaybackStateCompat.STATE_PLAYING
+        "PAUSED" -> PlaybackStateCompat.STATE_PAUSED
+        "BUFFERING" -> PlaybackStateCompat.STATE_BUFFERING
+        else -> PlaybackStateCompat.STATE_STOPPED
+      }
     session.setPlaybackState(
       PlaybackStateCompat.Builder()
-        .setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SEEK_TO or PlaybackStateCompat.ACTION_STOP)
+        .setActions(
+          PlaybackStateCompat.ACTION_PLAY or
+            PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+            PlaybackStateCompat.ACTION_SEEK_TO or
+            PlaybackStateCompat.ACTION_STOP
+        )
         .setState(state, (s.currentTime * 1000).toLong(), if (state == PlaybackStateCompat.STATE_PLAYING) 1f else 0f)
-        .build(),
+        .build()
     )
   }
 
   // The media channel only says IDLE/ERROR; this carries what went wrong.
   fun error(code: String, reason: String) {
-    val frame = buildJsonObject { put("type", "error"); put("code", code); put("reason", reason) }.toString()
+    val frame = buildJsonObject {
+      put("type", "error")
+      put("code", code)
+      put("reason", reason)
+    }
+      .toString()
     cast.senders.forEach { cast.sendMessage(NS, it.senderId, frame) }
   }
 

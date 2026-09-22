@@ -4,8 +4,7 @@ import kotlinx.serialization.Serializable
 
 // Mirrors of @skoop/api's wire types, the fields this app reads. Unknown keys are ignored.
 
-@Serializable
-data class Ratings(val imdb: Double? = null, val rottenTomatoes: Double? = null, val tmdb: Double? = null)
+@Serializable data class Ratings(val imdb: Double? = null, val rottenTomatoes: Double? = null, val tmdb: Double? = null)
 
 @Serializable
 data class MediaItem(
@@ -53,17 +52,21 @@ data class UserPrefs(
 )
 
 // The parts of the daemon's snapshot the wall shows: what is downloading and what is not yet playable.
-@Serializable
-data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
+@Serializable data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
 
 @Serializable
 data class JobRow(val imdbId: String, val episodeKey: String? = null, val state: String, val torrent: Torrent? = null)
 
 @Serializable
-data class Indexing(val imdbId: String, val episodeKey: String? = null, val state: String, val ratio: Double? = null, val error: String? = null)
+data class Indexing(
+  val imdbId: String,
+  val episodeKey: String? = null,
+  val state: String,
+  val ratio: Double? = null,
+  val error: String? = null,
+)
 
-@Serializable
-data class Snapshot(val jobs: List<JobRow> = emptyList(), val indexing: List<Indexing> = emptyList())
+@Serializable data class Snapshot(val jobs: List<JobRow> = emptyList(), val indexing: List<Indexing> = emptyList())
 
 @Serializable
 data class LibraryRow(
@@ -75,25 +78,33 @@ data class LibraryRow(
   val media: MediaSummary? = null,
   val episodes: EpisodeStats? = null,
 ) {
-  val title: String get() = item?.title ?: folder.substringBefore(" [imdbid-").replace(Regex(" \\(\\d{4}\\)$"), "")
-  val year: Int? get() = item?.year ?: Regex("\\((\\d{4})\\)").find(folder)?.groupValues?.get(1)?.toInt()
+  val title: String
+    get() = item?.title ?: folder.substringBefore(" [imdbid-").replace(Regex(" \\(\\d{4}\\)$"), "")
+
+  val year: Int?
+    get() = item?.year ?: Regex("\\((\\d{4})\\)").find(folder)?.groupValues?.get(1)?.toInt()
+
   // Files probed and on disk; a folder alone is not playable.
-  val onDisk: Boolean get() = (media?.files ?: 0) > 0
+  val onDisk: Boolean
+    get() = (media?.files ?: 0) > 0
+
   // model.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
-  val years: String? get() {
-    val from = year ?: return null
-    if (kind != "show") return from.toString()
-    if (item?.status == "continuing") return "$from–"
-    val end = episodes?.latestAired?.take(4)?.toIntOrNull()
-    return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
-  }
+  val years: String?
+    get() {
+      val from = year ?: return null
+      if (kind != "show") return from.toString()
+      if (item?.status == "continuing") return "$from–"
+      val end = episodes?.latestAired?.take(4)?.toIntOrNull()
+      return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
+    }
+
   // model.ts sortKey: a leading article does not decide the shelf order.
-  val sortKey: String get() = title.replace(Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE), "").lowercase()
+  val sortKey: String
+    get() = title.replace(Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE), "").lowercase()
 }
 
 // What the TV says about itself when it asks to sign in; the web shows it to whoever approves.
-@Serializable
-data class Device(val id: String, val name: String, val model: String? = null)
+@Serializable data class Device(val id: String, val name: String, val model: String? = null)
 
 @Serializable
 data class Episode(
@@ -109,11 +120,9 @@ data class Episode(
   val overview: String? = null,
 )
 
-@Serializable
-data class Season(val season: Int, val episodes: List<Episode>)
+@Serializable data class Season(val season: Int, val episodes: List<Episode>)
 
-@Serializable
-data class ItemDetail(val item: MediaItem, val owned: Boolean, val seasons: List<Season>)
+@Serializable data class ItemDetail(val item: MediaItem, val owned: Boolean, val seasons: List<Season>)
 
 @Serializable
 data class Stream(
@@ -146,16 +155,18 @@ data class SubtitleTrack(
   val timing: Timing? = null,
 )
 
-fun language(code: String): String = java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code }).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
+fun language(code: String): String =
+  java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code })
+    .getDisplayLanguage(java.util.Locale.ENGLISH)
+    .ifEmpty { code }
 
 // Tracks are tagged en, eng or en-US; the device says en-US. All compare as ISO 639-2.
-fun iso3(code: String): String = runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.ifEmpty { null } ?: code.lowercase()
+fun iso3(code: String): String =
+  runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.ifEmpty { null } ?: code.lowercase()
 
-@Serializable
-data class Skip(val kind: String, val start: Double, val end: Double? = null, val confirmed: Boolean)
+@Serializable data class Skip(val kind: String, val start: Double, val end: Double? = null, val confirmed: Boolean)
 
-@Serializable
-data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
+@Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
 
 @Serializable
 data class MediaFile(
@@ -190,8 +201,9 @@ data class WatchState(
   val next: Map<String, String> = emptyMap(),
   val hidden: Map<String, String> = emptyMap(),
 ) {
-  fun partway(imdbId: String, key: String?): WatchView? =
-    rows.firstOrNull { it.imdbId == imdbId && it.key == key && !it.watched && it.position > 0 }
+  fun partway(imdbId: String, key: String?): WatchView? = rows.firstOrNull {
+    it.imdbId == imdbId && it.key == key && !it.watched && it.position > 0
+  }
 }
 
 // The file a title's card opens: a movie, or the show's next episode (else its latest on disk).
@@ -219,13 +231,21 @@ fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60} h ${it % 
 
 // ---- the wall's view of the library (model.ts view / progress) ---------------
 
-enum class Sort { Title, Year, Added, Imdb, Rt }
+enum class Sort {
+  Title,
+  Year,
+  Added,
+  Imdb,
+  Rt,
+}
 
 // The state of a title's files that shows on its card: a download in flight,
 // or files still waiting on their keyframe index (or that failed to get it).
 sealed interface Progress {
   data class Download(val ratio: Double, val count: Int) : Progress
+
   data class Indexing(val ratio: Double?, val count: Int) : Progress
+
   data object IndexingFailed : Progress
 }
 
@@ -247,7 +267,14 @@ fun unwatched(t: LibraryRow, watch: WatchState?): Boolean =
 
 data class Quick(val unwatched: Boolean = false, val uhd: Boolean = false, val hdr: Boolean = false)
 
-fun view(rows: List<LibraryRow>, tab: String, q: String, sort: Sort, quick: Quick, watch: WatchState?): List<LibraryRow> {
+fun view(
+  rows: List<LibraryRow>,
+  tab: String,
+  q: String,
+  sort: Sort,
+  quick: Quick,
+  watch: WatchState?,
+): List<LibraryRow> {
   val needle = q.trim().lowercase()
   val kept = rows.filter { t ->
     (tab == "all" || t.kind == tab) &&
@@ -262,6 +289,7 @@ fun view(rows: List<LibraryRow>, tab: String, q: String, sort: Sort, quick: Quic
     Sort.Year -> kept.sortedWith(compareByDescending<LibraryRow> { it.year ?: 0 }.then(byTitle))
     Sort.Added -> kept.sortedWith(compareByDescending<LibraryRow> { it.addedAt ?: "" }.then(byTitle))
     Sort.Imdb -> kept.sortedWith(compareByDescending<LibraryRow> { it.item?.ratings?.imdb ?: -1.0 }.then(byTitle))
-    Sort.Rt -> kept.sortedWith(compareByDescending<LibraryRow> { it.item?.ratings?.rottenTomatoes ?: -1.0 }.then(byTitle))
+    Sort.Rt ->
+      kept.sortedWith(compareByDescending<LibraryRow> { it.item?.ratings?.rottenTomatoes ?: -1.0 }.then(byTitle))
   }
 }

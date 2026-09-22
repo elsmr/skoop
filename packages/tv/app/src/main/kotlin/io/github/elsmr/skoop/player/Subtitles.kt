@@ -10,33 +10,59 @@ import androidx.core.content.edit
 // ffmpeg's `sup` muxer writes it, and the style presets.
 
 data class Frame(val x: Int, val y: Int, val w: Int, val h: Int, val bitmap: Bitmap)
+
 data class BitmapCue(val screenW: Int, val screenH: Int, val frames: List<Frame>)
+
 data class Cue(val start: Double, val end: Double, val text: String? = null, val bitmap: BitmapCue? = null)
 
 const val PGS = "hdmv_pgs_subtitle"
 
-enum class Edge { Shadow, Outline, None }
-enum class Backdrop { None, Dim, Solid }
-data class SubtitleStyle(val size: Float, val color: Color, val opacity: Float, val edge: Edge, val background: Backdrop)
+enum class Edge {
+  Shadow,
+  Outline,
+  None,
+}
+
+enum class Backdrop {
+  None,
+  Dim,
+  Solid,
+}
+
+data class SubtitleStyle(
+  val size: Float,
+  val color: Color,
+  val opacity: Float,
+  val edge: Edge,
+  val background: Backdrop,
+)
 
 // style.ts: never pure white by default, and dimmer still for an HDR picture on an
 // HDR screen, where SDR white sits far above the picture's average level and glares.
 val DEFAULT_SUBTITLES = SubtitleStyle(1f, Color(0xFFE6E6E6), 1f, Edge.Shadow, Backdrop.None)
 val DEFAULT_SUBTITLES_HDR = SubtitleStyle(1f, Color(0xFFCFCFCF), 0.85f, Edge.Shadow, Backdrop.None)
 // Presets are deltas over the range's default, so on HDR they keep its colour and opacity.
-val SUBTITLE_PRESETS: List<Pair<String, (SubtitleStyle) -> SubtitleStyle>> = listOf(
-  "default" to { it },
-  "large" to { it.copy(size = 1.25f) },
-  "outline" to { it.copy(edge = Edge.Outline) },
-  "boxed" to { it.copy(edge = Edge.None, background = Backdrop.Dim) },
-  "classic" to { it.copy(color = Color(0xFFFFE45C)) },
-)
-fun presetStyle(name: String, hdr: Boolean): SubtitleStyle = (SUBTITLE_PRESETS.firstOrNull { it.first == name }?.second ?: { it })(if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES)
-fun presetOf(style: SubtitleStyle, hdr: Boolean): String? = SUBTITLE_PRESETS.firstOrNull { presetStyle(it.first, hdr) == style }?.first
+val SUBTITLE_PRESETS: List<Pair<String, (SubtitleStyle) -> SubtitleStyle>> =
+  listOf(
+    "default" to { it },
+    "large" to { it.copy(size = 1.25f) },
+    "outline" to { it.copy(edge = Edge.Outline) },
+    "boxed" to { it.copy(edge = Edge.None, background = Backdrop.Dim) },
+    "classic" to { it.copy(color = Color(0xFFFFE45C)) },
+  )
+
+fun presetStyle(name: String, hdr: Boolean): SubtitleStyle =
+  (SUBTITLE_PRESETS.firstOrNull { it.first == name }?.second ?: { it })(
+    if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES
+  )
+
+fun presetOf(style: SubtitleStyle, hdr: Boolean): String? =
+  SUBTITLE_PRESETS.firstOrNull { presetStyle(it.first, hdr) == style }?.first
 
 // prefs.ts SUBTITLE_OPTIONS: what the style menu offers.
 val SUBTITLE_SIZES = listOf(0.8f to "S", 1f to "M", 1.25f to "L", 1.5f to "XL")
-val SUBTITLE_COLORS = listOf(Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFCFCFCF), Color(0xFFF3E5C3), Color(0xFFFFE45C))
+val SUBTITLE_COLORS =
+  listOf(Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFCFCFCF), Color(0xFFF3E5C3), Color(0xFFFFE45C))
 val SUBTITLE_OPACITIES = listOf(1f, 0.9f, 0.85f, 0.75f, 0.6f, 0.5f)
 
 // The viewer's style for each range, kept on the device as the web keeps its in
@@ -49,12 +75,21 @@ fun loadSubtitleStyle(prefs: SharedPreferences, hdr: Boolean): SubtitleStyle {
     color = if (prefs.contains(k + "color")) Color(prefs.getInt(k + "color", 0)) else d.color,
     opacity = prefs.getFloat(k + "opacity", d.opacity).takeIf { it in 0.5f..1f } ?: d.opacity,
     edge = prefs.getString(k + "edge", null)?.let { n -> Edge.entries.firstOrNull { it.name == n } } ?: d.edge,
-    background = prefs.getString(k + "background", null)?.let { n -> Backdrop.entries.firstOrNull { it.name == n } } ?: d.background,
+    background =
+      prefs.getString(k + "background", null)?.let { n -> Backdrop.entries.firstOrNull { it.name == n } }
+        ?: d.background,
   )
 }
+
 fun saveSubtitleStyle(prefs: SharedPreferences, hdr: Boolean, s: SubtitleStyle) {
   val k = if (hdr) "hdr." else "sdr."
-  prefs.edit { putFloat(k + "size", s.size); putInt(k + "color", s.color.toArgb()); putFloat(k + "opacity", s.opacity); putString(k + "edge", s.edge.name); putString(k + "background", s.background.name) }
+  prefs.edit {
+    putFloat(k + "size", s.size)
+    putInt(k + "color", s.color.toArgb())
+    putFloat(k + "opacity", s.opacity)
+    putString(k + "edge", s.edge.name)
+    putString(k + "background", s.background.name)
+  }
 }
 
 // "1:23:45", "23:45" or "90" to seconds; null when it is not a time.
@@ -69,7 +104,11 @@ fun parseVtt(text: String): List<Cue> =
     val lines = block.split("\n").filter { it.isNotBlank() }
     val i = lines.indexOfFirst { it.contains("-->") }
     if (i < 0) return@mapNotNull null
-    val (a, b) = lines[i].split("-->").map { it.trim().split(Regex("\\s+")).first() }.let { (it.getOrElse(0) { "" }) to it.getOrElse(1) { "" } }
+    val (a, b) =
+      lines[i]
+        .split("-->")
+        .map { it.trim().split(Regex("\\s+")).first() }
+        .let { (it.getOrElse(0) { "" }) to it.getOrElse(1) { "" } }
     Cue(unclock(a) ?: 0.0, unclock(b) ?: 0.0, text = lines.drop(i + 1).joinToString("\n"))
   }
 
@@ -80,7 +119,9 @@ private const val END = 0x80
 // A cue still on screen when the window ends gets its end from the next window's clear, which this window never sees.
 private const val OPEN_END = 8.0
 
-private fun u16(b: ByteArray, o: Int) = ((b.getOrElse(o) { 0 }.toInt() and 0xff) shl 8) or (b.getOrElse(o + 1) { 0 }.toInt() and 0xff)
+private fun u16(b: ByteArray, o: Int) =
+  ((b.getOrElse(o) { 0 }.toInt() and 0xff) shl 8) or (b.getOrElse(o + 1) { 0 }.toInt() and 0xff)
+
 private fun u32(b: ByteArray, o: Int) = u16(b, o).toLong() * 65536 + u16(b, o + 2)
 
 // BT.709 limited range, what Blu-ray authors against; packed ARGB.
@@ -89,21 +130,30 @@ private fun argb(y: Int, cr: Int, cb: Int, a: Int): Int {
   val pr = (cr - 128) * 255f / 224f
   val pb = (cb - 128) * 255f / 224f
   fun c(v: Float) = v.toInt().coerceIn(0, 255)
-  return (a.coerceIn(0, 255) shl 24) or (c(l + 1.5748f * pr) shl 16) or (c(l - 0.1873f * pb - 0.4681f * pr) shl 8) or c(l + 1.8556f * pb)
+  return (a.coerceIn(0, 255) shl 24) or
+    (c(l + 1.5748f * pr) shl 16) or
+    (c(l - 0.1873f * pb - 0.4681f * pr) shl 8) or
+    c(l + 1.8556f * pb)
 }
 
 // Runs: a non-zero byte is one pixel of that colour; zero introduces a run whose second byte says
 // how long (6 or 14 bits) and whether a colour follows (else transparent). Zero-zero ends the line.
 private fun decode(rle: ByteArray, w: Int, h: Int, palette: IntArray): Bitmap {
   val px = IntArray(w * h)
-  var i = 0; var x = 0; var y = 0
+  var i = 0
+  var x = 0
+  var y = 0
   while (i < rle.size && y < h) {
     val b = rle[i++].toInt() and 0xff
     var color = b
     var len = 1
     if (b == 0) {
       val f = rle.getOrElse(i++) { 0 }.toInt() and 0xff
-      if (f == 0) { x = 0; y++; continue }
+      if (f == 0) {
+        x = 0
+        y++
+        continue
+      }
       val long = f and 0x40 != 0
       val coloured = f and 0x80 != 0
       len = if (long) ((f and 0x3f) shl 8) or (rle.getOrElse(i) { 0 }.toInt() and 0xff) else f and 0x3f
@@ -111,13 +161,24 @@ private fun decode(rle: ByteArray, w: Int, h: Int, palette: IntArray): Bitmap {
       i += (if (long) 1 else 0) + (if (coloured) 1 else 0)
     }
     var k = 0
-    while (k < len && x < w) { px[y * w + x] = palette[color]; k++; x++ }
+    while (k < len && x < w) {
+      px[y * w + x] = palette[color]
+      k++
+      x++
+    }
   }
   return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
 
 private class Obj(val w: Int, val h: Int, val rle: MutableList<ByteArray>)
-private class Set(val start: Double, val screenW: Int, val screenH: Int, val palette: Int, val objs: List<Triple<Int, Int, Int>>)
+
+private class Set(
+  val start: Double,
+  val screenW: Int,
+  val screenH: Int,
+  val palette: Int,
+  val objs: List<Triple<Int, Int, Int>>,
+)
 
 fun parseSup(bytes: ByteArray): List<Cue> {
   val palettes = HashMap<Int, IntArray>()
@@ -151,24 +212,32 @@ fun parseSup(bytes: ByteArray): List<Cue> {
         val palette = palettes.getOrPut(id) { IntArray(256) }
         var o = 2
         while (o + 5 <= s.size) {
-          palette[s[o].toInt() and 0xff] = argb(s[o + 1].toInt() and 0xff, s[o + 2].toInt() and 0xff, s[o + 3].toInt() and 0xff, s[o + 4].toInt() and 0xff)
+          palette[s[o].toInt() and 0xff] =
+            argb(
+              s[o + 1].toInt() and 0xff,
+              s[o + 2].toInt() and 0xff,
+              s[o + 3].toInt() and 0xff,
+              s[o + 4].toInt() and 0xff,
+            )
           o += 5
         }
       }
       ODS -> {
         val id = u16(s, 0)
-        if ((s.getOrElse(3) { 0 }.toInt() and 0x80) != 0) objects[id] = Obj(u16(s, 7), u16(s, 9), mutableListOf(s.copyOfRange(11, s.size)))
+        if ((s.getOrElse(3) { 0 }.toInt() and 0x80) != 0)
+          objects[id] = Obj(u16(s, 7), u16(s, 9), mutableListOf(s.copyOfRange(11, s.size)))
         else objects[id]?.rle?.add(s.copyOfRange(4, s.size))
       }
       END -> {
         val cur = set
         if (cur != null && cur.objs.isNotEmpty()) {
           val palette = palettes[cur.palette] ?: IntArray(256)
-          val frames = cur.objs.mapNotNull { (id, x, y) ->
-            val obj = objects[id] ?: return@mapNotNull null
-            val rle = if (obj.rle.size == 1) obj.rle[0] else obj.rle.fold(ByteArray(0)) { acc, part -> acc + part }
-            Frame(x, y, obj.w, obj.h, decode(rle, obj.w, obj.h, palette))
-          }
+          val frames =
+            cur.objs.mapNotNull { (id, x, y) ->
+              val obj = objects[id] ?: return@mapNotNull null
+              val rle = if (obj.rle.size == 1) obj.rle[0] else obj.rle.fold(ByteArray(0)) { acc, part -> acc + part }
+              Frame(x, y, obj.w, obj.h, decode(rle, obj.w, obj.h, palette))
+            }
           cues += Cue(cur.start, cur.start + OPEN_END, bitmap = BitmapCue(cur.screenW, cur.screenH, frames))
           openIndex = cues.lastIndex
           set = null

@@ -2,6 +2,7 @@ package io.github.elsmr.skoop
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,8 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
@@ -36,19 +38,40 @@ import io.github.elsmr.skoop.ui.TitleScreen
 
 sealed interface Screen {
   data object Connect : Screen
+
   data object Home : Screen
+
   data object Settings : Screen
+
   data class Title(val imdbId: String) : Screen
+
   // `url` is set when the daemon cast this here: it plays as given, with the page's subtitle pick.
-  data class Player(val imdbId: String, val key: String, val at: Double?, val url: String? = null, val subtitle: String? = null, val title: String? = null) : Screen
+  data class Player(
+    val imdbId: String,
+    val key: String,
+    val at: Double?,
+    val url: String? = null,
+    val subtitle: String? = null,
+    val title: String? = null,
+  ) : Screen
 }
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    val splash = installSplashScreen()
     super.onCreate(savedInstanceState)
     val app = application as Skoop
     val daemon = app.daemon
     val live = app.live
+    // The system splash stays up until the wall has something to show, so
+    // Home never paints empty; a daemon that does not answer lets it go anyway.
+    val opened = SystemClock.uptimeMillis()
+    splash.setKeepOnScreenCondition {
+      daemon.signedIn &&
+        live.rows.value == null &&
+        live.error.value == null &&
+        SystemClock.uptimeMillis() - opened < 4_000
+    }
     val receiver = app.receiver
     setContent {
       SkoopTheme {
@@ -60,11 +83,20 @@ class MainActivity : ComponentActivity() {
           val signedOut by live.signedOut.collectAsStateWithLifecycle()
           val lifecycle = LocalLifecycleOwner.current.lifecycle
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
-          val toConnect = { stack.clear(); stack.add(Screen.Connect); live.signedOut.value = false }
+          val toConnect = {
+            stack.clear()
+            stack.add(Screen.Connect)
+            live.signedOut.value = false
+          }
           // The stream runs while the app is on screen and a session exists; a 401 with nothing to refresh ends it.
           val session = top != Screen.Connect
           LaunchedEffect(session) { if (session) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { live.run() } }
-          LaunchedEffect(signedOut) { if (signedOut) { daemon.forget(); toConnect() } }
+          LaunchedEffect(signedOut) {
+            if (signedOut) {
+              daemon.forget()
+              toConnect()
+            }
+          }
           // A cast from the phone: the player opens on top, or takes over the one already playing.
           LaunchedEffect(Unit) {
             receiver.onLoad = { l ->
@@ -74,35 +106,61 @@ class MainActivity : ComponentActivity() {
           }
           // Where things stand changes most while a film plays; ask again on the way back.
           LaunchedEffect(top) { if (top !is Screen.Player && session) live.refreshWatch() }
-          Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background)) {
+          Surface(
+            Modifier.fillMaxSize(),
+            colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+          ) {
             AnimatedContent(
               targetState = top,
-              transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.98f)) },
+              transitionSpec = {
+                (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.98f))
+              },
               label = "screen",
             ) { screen ->
               when (screen) {
-                Screen.Connect -> ConnectScreen(daemon, app.device, onSignedIn = { stack.clear(); stack.add(Screen.Home) })
-                Screen.Home -> HomeScreen(live, onOpen = { id -> stack.add(Screen.Title(id)) }, onSettings = { stack.add(Screen.Settings) })
-                Screen.Settings -> SettingsScreen(daemon, app.device, onBack = { stack.removeAt(stack.lastIndex) }, onSignedOut = toConnect)
-                is Screen.Title -> TitleScreen(
-                  live,
-                  imdbId = screen.imdbId,
-                  onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
-                  onBack = { stack.removeAt(stack.lastIndex) },
-                )
-                is Screen.Player -> PlayerScreen(
-                  daemon,
-                  live,
-                  receiver,
-                  imdbId = screen.imdbId,
-                  key = screen.key,
-                  startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
-                  title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
-                  url = screen.url,
-                  subtitle = screen.subtitle,
-                  onExit = { stack.removeAt(stack.lastIndex) },
-                  onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
-                )
+                Screen.Connect ->
+                  ConnectScreen(
+                    daemon,
+                    app.device,
+                    onSignedIn = {
+                      stack.clear()
+                      stack.add(Screen.Home)
+                    },
+                  )
+                Screen.Home ->
+                  HomeScreen(
+                    live,
+                    onOpen = { id -> stack.add(Screen.Title(id)) },
+                    onSettings = { stack.add(Screen.Settings) },
+                  )
+                Screen.Settings ->
+                  SettingsScreen(
+                    daemon,
+                    app.device,
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onSignedOut = toConnect,
+                  )
+                is Screen.Title ->
+                  TitleScreen(
+                    live,
+                    imdbId = screen.imdbId,
+                    onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                  )
+                is Screen.Player ->
+                  PlayerScreen(
+                    daemon,
+                    live,
+                    receiver,
+                    imdbId = screen.imdbId,
+                    key = screen.key,
+                    startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
+                    title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
+                    url = screen.url,
+                    subtitle = screen.subtitle,
+                    onExit = { stack.removeAt(stack.lastIndex) },
+                    onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
+                  )
               }
             }
           }

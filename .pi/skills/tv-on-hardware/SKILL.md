@@ -31,8 +31,13 @@ Gradle from an agent shell: run it in the background and poll, a long foreground
 the shell before.
 
 ```sh
-cd packages/tv && (./gradlew :app:assembleDebug --console=plain > /tmp/gradle.log 2>&1; echo exit=$? >> /tmp/gradle.log) & sleep 120; tail -2 /tmp/gradle.log
+cd packages/tv && (./gradlew :app:assembleRelease --console=plain > /tmp/gradle.log 2>&1; echo exit=$? >> /tmp/gradle.log) & sleep 180; tail -2 /tmp/gradle.log
 ```
+
+Build and judge **release**. It is R8-minified with the libraries' baseline profiles and signed with
+the debug key so it installs; the debug build is 2–3× slower per frame in Compose and JIT-warms as
+you use it, so anything about smoothness measured on it is about the debug build, not the app.
+`assembleDebug` only for a debugger or `run-as`.
 
 ## Connect
 
@@ -44,7 +49,7 @@ debugging screen — ask the owner for it, once. `adb devices` must list the box
 ## Install
 
 ```sh
-$ADB install -r -i com.android.vending packages/tv/app/build/outputs/apk/debug/app-debug.apk
+$ADB install -r -i com.android.vending packages/tv/app/build/outputs/apk/release/app-release.apk
 ```
 
 `-i com.android.vending` is not optional: the Cast stack refuses to launch a sideloaded package
@@ -127,6 +132,29 @@ appType ANDROID_TV`; `packages/cast/src/device.ts` `launch` matches either id.
 Daemon side: `ssh skoop-host 'docker logs skoop --since 5m 2>&1 | grep -i cast'` — `tv error …`
 is what the app sent on `urn:x-cast:skoop`; `the device did not start 41EBC311` means the LAUNCH
 reply named no app we recognise.
+
+## Measure smoothness
+
+Numbers, not impressions, and only on the release build. Frames per stage, over a scripted walk
+down the wall:
+
+```sh
+$ADB shell dumpsys gfxinfo io.github.elsmr.skoop reset >/dev/null
+for i in $(seq 1 12); do $ADB shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.6; done
+$ADB shell dumpsys gfxinfo io.github.elsmr.skoop framestats > /tmp/fs.txt   # ---PROFILEDATA--- rows: one frame each
+```
+
+Read `IntendedVsync→FrameCompleted` for the frame, `AnimationStart→PerformTraversalsStart` for
+Compose on the UI thread, `SyncQueued→SyncStart` for the UI thread waiting on RenderThread,
+`IssueDrawCommandsStart→SwapBuffers` for the GPU. On the emulator the last two are the host GPU,
+not the box. Suspects switch off at runtime without a rebuild — compare runs with and without:
+
+```sh
+$ADB shell setprop debug.skoop.perf nohaze,noposter,noscale   # any subset; '""' clears. Restart the app.
+```
+
+`nohaze` swaps the header blur for a tint, `noposter` leaves the gradient placeholders, `noscale`
+drops the focus scale. `ui/Perf.kt` reads it; delete it once the box has decided.
 
 ## Things that bit
 

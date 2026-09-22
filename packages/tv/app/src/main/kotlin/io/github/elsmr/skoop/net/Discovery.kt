@@ -25,37 +25,62 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
   val lock = Any()
 
   fun resolveNext() {
-    val next = synchronized(lock) {
-      if (resolving) return
-      queue.removeFirstOrNull()?.also { resolving = true }
-    } ?: return
+    val next =
+      synchronized(lock) {
+        if (resolving) return
+        queue.removeFirstOrNull()?.also { resolving = true }
+      } ?: return
     @Suppress("DEPRECATION")
-    nsd.resolveService(next, object : NsdManager.ResolveListener {
-      override fun onResolveFailed(info: NsdServiceInfo, code: Int) { synchronized(lock) { resolving = false }; resolveNext() }
-      override fun onServiceResolved(info: NsdServiceInfo) {
-        val host = info.host?.hostAddress
-        if (host != null) {
-          val txt = info.attributes.mapValues { it.value?.decodeToString() ?: "" }
-          val name = txt["name"]?.takeIf { it.isNotBlank() } ?: info.serviceName
-          val d = FoundDaemon(name, host, txt["url"]?.takeIf { it.isNotBlank() } ?: "http://$host:${info.port}")
-          trySend(synchronized(lock) { found[info.serviceName] = d; found.values.toList() })
+    nsd.resolveService(
+      next,
+      object : NsdManager.ResolveListener {
+        override fun onResolveFailed(info: NsdServiceInfo, code: Int) {
+          synchronized(lock) { resolving = false }
+          resolveNext()
         }
-        synchronized(lock) { resolving = false }
-        resolveNext()
-      }
-    })
+
+        override fun onServiceResolved(info: NsdServiceInfo) {
+          val host = info.host?.hostAddress
+          if (host != null) {
+            val txt = info.attributes.mapValues { it.value?.decodeToString() ?: "" }
+            val name = txt["name"]?.takeIf { it.isNotBlank() } ?: info.serviceName
+            val d = FoundDaemon(name, host, txt["url"]?.takeIf { it.isNotBlank() } ?: "http://$host:${info.port}")
+            trySend(
+              synchronized(lock) {
+                found[info.serviceName] = d
+                found.values.toList()
+              }
+            )
+          }
+          synchronized(lock) { resolving = false }
+          resolveNext()
+        }
+      },
+    )
   }
 
-  val listener = object : NsdManager.DiscoveryListener {
-    override fun onDiscoveryStarted(type: String) {}
-    override fun onDiscoveryStopped(type: String) {}
-    override fun onStartDiscoveryFailed(type: String, code: Int) { close() }
-    override fun onStopDiscoveryFailed(type: String, code: Int) {}
-    override fun onServiceFound(info: NsdServiceInfo) { synchronized(lock) { queue.addLast(info) }; resolveNext() }
-    override fun onServiceLost(info: NsdServiceInfo) {
-      synchronized(lock) { if (found.remove(info.serviceName) != null) found.values.toList() else null }?.let { trySend(it) }
+  val listener =
+    object : NsdManager.DiscoveryListener {
+      override fun onDiscoveryStarted(type: String) {}
+
+      override fun onDiscoveryStopped(type: String) {}
+
+      override fun onStartDiscoveryFailed(type: String, code: Int) {
+        close()
+      }
+
+      override fun onStopDiscoveryFailed(type: String, code: Int) {}
+
+      override fun onServiceFound(info: NsdServiceInfo) {
+        synchronized(lock) { queue.addLast(info) }
+        resolveNext()
+      }
+
+      override fun onServiceLost(info: NsdServiceInfo) {
+        synchronized(lock) { if (found.remove(info.serviceName) != null) found.values.toList() else null }
+          ?.let { trySend(it) }
+      }
     }
-  }
   trySend(emptyList())
   nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, listener)
   awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }

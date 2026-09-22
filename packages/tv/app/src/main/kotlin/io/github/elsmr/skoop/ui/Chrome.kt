@@ -15,17 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -33,6 +31,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Lucide
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -44,17 +44,25 @@ val PageY = 27.dp
 val BarHeight = 48.dp
 
 // index.css @utility glass: blur(20px) saturate(1.6) behind a tint (Haze has no
-// saturate). `glass-sm` halves the blur for buttons and badges, where 20px would
-// turn the small backdrop into one flat colour. The sticky headers are
+// saturate). Android reads a blur radius as σ ≈ 0.58·r, and the wall's posters
+// are twice the web's in pixels, so 36 dp is what reads as the web's 20px.
+// `glass-sm` halves it for buttons and badges, where the full blur would turn
+// the small backdrop into one flat colour. The sticky headers are
 // bg-background/55 glass with a hairline border below.
-fun Modifier.glass(state: HazeState, tint: Color = Palette.background.copy(alpha = 0.55f), radius: Dp = 20.dp): Modifier =
-  hazeEffect(state) {
-    blurRadius = radius
-    tints = listOf(HazeTint(tint))
-    noiseFactor = 0f
-    // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
-    inputScale = HazeInputScale.Auto
-  }
+fun Modifier.glass(
+  state: HazeState,
+  tint: Color = Palette.background.copy(alpha = 0.55f),
+  radius: Dp = 36.dp,
+): Modifier =
+  if ("nohaze" in Perf) background(tint)
+  else
+    hazeEffect(state) {
+      blurRadius = radius
+      tints = listOf(HazeTint(tint))
+      noiseFactor = 0f
+      // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
+      inputScale = HazeInputScale.Auto
+    }
 
 // The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
 val Accent = Color.White.copy(alpha = 0.12f)
@@ -86,12 +94,13 @@ fun GhostButton(
     onClick = onClick,
     interactionSource = interaction,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors = ClickableSurfaceDefaults.colors(
-      containerColor = Color.Transparent,
-      focusedContainerColor = Accent,
-      contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
-      focusedContentColor = Palette.foreground,
-    ),
+    colors =
+      ClickableSurfaceDefaults.colors(
+        containerColor = Color.Transparent,
+        focusedContainerColor = Accent,
+        contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
+        focusedContentColor = Palette.foreground,
+      ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
@@ -107,7 +116,7 @@ fun GhostButton(
 
 @Composable
 fun BackButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
-  GhostButton(label, onClick, modifier, icon = Icons.AutoMirrored.Filled.ArrowBack)
+  GhostButton(label, onClick, modifier, icon = Lucide.ArrowLeft)
 
 // Primary/secondary buttons as the web draws them: crimson fill, or the muted surface.
 @Composable
@@ -122,12 +131,13 @@ fun SkoopButton(
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors = ClickableSurfaceDefaults.colors(
-      containerColor = if (primary) Palette.primary else Palette.accent,
-      focusedContainerColor = if (primary) Palette.primary else Palette.muted,
-      contentColor = Palette.foreground,
-      focusedContentColor = Palette.foreground,
-    ),
+    colors =
+      ClickableSurfaceDefaults.colors(
+        containerColor = if (primary) Palette.primary else Palette.accent,
+        focusedContainerColor = if (primary) Palette.primary else Palette.muted,
+        contentColor = Palette.foreground,
+        focusedContentColor = Palette.foreground,
+      ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
@@ -170,27 +180,50 @@ fun ActionSheet(title: String, subtitle: String?, actions: List<Pair<String, () 
   androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(
-      Modifier
-        .width(360.dp)
+      Modifier.width(360.dp)
         .background(Palette.card, MaterialTheme.shapes.medium)
         .border(1.dp, Palette.border, MaterialTheme.shapes.medium)
-        .padding(8.dp),
+        .padding(8.dp)
     ) {
       Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
+        Text(
+          title,
+          style = MaterialTheme.typography.titleMedium,
+          maxLines = 1,
+          overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        if (subtitle != null)
+          Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
       }
       Spacer(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.border))
       actions.forEachIndexed { i, (label, run) ->
         Surface(
           onClick = run,
           shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-          colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Accent, contentColor = Palette.foreground, focusedContentColor = Palette.foreground),
+          colors =
+            ClickableSurfaceDefaults.colors(
+              containerColor = Color.Transparent,
+              focusedContainerColor = Accent,
+              contentColor = Palette.foreground,
+              focusedContentColor = Palette.foreground,
+            ),
           scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
           modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-        ) { Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) }
+        ) {
+          Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+          )
+        }
       }
-      if (actions.isEmpty()) Text(stringResource(io.github.elsmr.skoop.R.string.nothing_to_do), style = MaterialTheme.typography.bodyMedium, color = Palette.mutedForeground, modifier = Modifier.padding(10.dp))
+      if (actions.isEmpty())
+        Text(
+          stringResource(io.github.elsmr.skoop.R.string.nothing_to_do),
+          style = MaterialTheme.typography.bodyMedium,
+          color = Palette.mutedForeground,
+          modifier = Modifier.padding(10.dp),
+        )
     }
   }
 }
