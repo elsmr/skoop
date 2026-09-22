@@ -270,12 +270,6 @@ private fun AddressStep(busy: Boolean, error: String?, onConnect: (String) -> Un
   val go = { if (host.isNotBlank()) onConnect(scheme + host.trim().removePrefix("https://").removePrefix("http://")) }
   Column {
     Text(stringResource(R.string.where_is_skoop), style = MaterialTheme.typography.titleLarge)
-    Spacer(Modifier.height(6.dp))
-    Text(
-      stringResource(R.string.address_hint),
-      style = MaterialTheme.typography.bodyMedium,
-      color = Palette.mutedForeground,
-    )
     Spacer(Modifier.height(16.dp))
     Row(
       Modifier.widthIn(max = 560.dp).fillMaxWidth().border(1.dp, Palette.border, MaterialTheme.shapes.medium),
@@ -297,8 +291,6 @@ private fun AddressStep(busy: Boolean, error: String?, onConnect: (String) -> Un
       ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
           Text(scheme, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace))
-          Spacer(Modifier.width(6.dp))
-          Text("⇅", style = MaterialTheme.typography.labelSmall)
         }
       }
       BasicTextField(

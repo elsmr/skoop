@@ -98,10 +98,7 @@ import com.composables.icons.lucide.AudioLines
 import com.composables.icons.lucide.Captions
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Pause
-import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.SkipForward
-import com.composables.icons.lucide.X
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.cast.Controls
 import io.github.elsmr.skoop.cast.MediaStatus
@@ -115,16 +112,21 @@ import io.github.elsmr.skoop.net.Skip
 import io.github.elsmr.skoop.net.SubtitleTrack
 import io.github.elsmr.skoop.net.iso3
 import io.github.elsmr.skoop.net.language
+import io.github.elsmr.skoop.player.BACKDROP_NAMES
 import io.github.elsmr.skoop.player.Backdrop
+import io.github.elsmr.skoop.player.COLOUR_NAMES
 import io.github.elsmr.skoop.player.Cue
+import io.github.elsmr.skoop.player.EDGE_NAMES
 import io.github.elsmr.skoop.player.Edge
 import io.github.elsmr.skoop.player.PGS
+import io.github.elsmr.skoop.player.PRESET_NAMES
 import io.github.elsmr.skoop.player.SUBTITLE_COLORS
 import io.github.elsmr.skoop.player.SUBTITLE_OPACITIES
 import io.github.elsmr.skoop.player.SUBTITLE_PRESETS
 import io.github.elsmr.skoop.player.SUBTITLE_SIZES
 import io.github.elsmr.skoop.player.SubtitleOverlay
 import io.github.elsmr.skoop.player.SubtitleStyle
+import io.github.elsmr.skoop.player.loadPlayback
 import io.github.elsmr.skoop.player.loadSubtitleStyle
 import io.github.elsmr.skoop.player.parseSup
 import io.github.elsmr.skoop.player.parseVtt
@@ -207,6 +209,7 @@ fun PlayerScreen(
   val stylePrefs = remember { context.getSharedPreferences("subtitles", android.content.Context.MODE_PRIVATE) }
   var styleSdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, false)) }
   var styleHdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, true)) }
+  val playback = remember { loadPlayback(stylePrefs) }
   // The viewer's languages: the account's (Settings on the web), else the device's, best first.
   val locales = LocalConfiguration.current.locales
   val deviceLanguages = remember(locales) { (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) } }
@@ -231,6 +234,8 @@ fun PlayerScreen(
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
   var given by remember { mutableStateOf(url) }
   val scrubber = remember { FocusRequester() }
+  // Player.tsx `viewer`: tells the daemon this player's remux apart from another on the same file.
+  val viewer = remember { java.util.UUID.randomUUID().toString().take(8) }
 
   val player = remember {
     val selector =
@@ -239,7 +244,9 @@ fun PlayerScreen(
     // Every request to the daemon carries the current bearer; the token is kept fresh below. A cast
     // URL is minted for the address the daemon reaches the TV by, with its own token; a bearer for
     // another origin on top of it is refused.
-    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    // The daemon remuxes a whole segment before its first byte goes out, so a heavy one can sit
+    // past Media3's 8 s default; a retry means fetching the segment again.
+    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setReadTimeoutMs(30_000)
     val signed =
       ResolvingDataSource.Factory(http) { spec ->
         val token = daemon.bearerNow()
@@ -390,7 +397,8 @@ fun PlayerScreen(
         // useSubtitles.ts: the first non-forced track in the viewer's languages is on from
         // the start, and the menu offers only those languages until asked for all.
         val wanted = preferred(f, languages)
-        subId = if (cast != null) subtitle else wanted.firstOrNull { !it.forced }?.id
+        subId =
+          if (cast != null) subtitle else if (playback.subtitlesOn) wanted.firstOrNull { !it.forced }?.id else null
         allSubs = wanted.isEmpty()
       }
       is Outcome.Err -> error = r.message
@@ -447,7 +455,9 @@ fun PlayerScreen(
             .build()
         s !is Source.Hls -> MediaItem.fromUri(daemon.url("/media/$imdbId/$key/file"))
         else -> {
-          val q = listOfNotNull(s.audio?.let { "audio=$it" }, if (s.aac) "aac" else null, "notext").joinToString("&")
+          val q =
+            listOfNotNull("s=$viewer", s.audio?.let { "audio=$it" }, if (s.aac) "aac" else null, "notext")
+              .joinToString("&")
           MediaItem.Builder()
             .setUri(daemon.url("/media/$imdbId/$key/hls/master.m3u8?$q"))
             .setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -469,7 +479,7 @@ fun PlayerScreen(
             receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
             scope.launch { daemon.markWatched(imdbId, key) }
             val n = nextKey
-            if (n != null && onNext != null && !nextCancelled) onNext(n) else onExit()
+            if (n != null && onNext != null && !nextCancelled && playback.autoplay) onNext(n) else onExit()
           } else receiver.report(status())
         }
 
@@ -602,6 +612,14 @@ fun PlayerScreen(
   val f = file
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { !skippedIntro }
   val credits = f?.let { creditsAt(it.skips, position) }
+  // Only an intro the daemon is sure of is jumped unasked; a guess still offers the chip.
+  LaunchedEffect(intro?.start) {
+    val i = intro ?: return@LaunchedEffect
+    if (playback.autoSkip && i.confirmed && error == null) {
+      seekTo(i.end!!)
+      skippedIntro = true
+    }
+  }
 
   // Key events reach the handler below only through a focused descendant, so the
   // bar stays composed while hidden and a closing menu hands focus back.
@@ -771,12 +789,11 @@ fun PlayerScreen(
           .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(Lucide.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+        Icon(PlayFilled, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
       }
     }
 
-    // Top: title and the close button, from-black/70 to transparent. Composed
-    // while hidden, like the bar, so the focused X keeps the remote's keys.
+    // Top: the title, from-black/70 to transparent. No close button: BACK leaves.
     Row(
       Modifier.align(Alignment.TopStart)
         .graphicsLayer {
@@ -805,7 +822,6 @@ fun PlayerScreen(
             overflow = TextOverflow.Ellipsis,
           )
       }
-      IconChip(Lucide.X, stringResource(R.string.close_player), onClick = onExit)
     }
 
     // Skip intro / Next up sit above the bar, bottom right.
@@ -822,7 +838,9 @@ fun PlayerScreen(
       )
     }
     if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
-      val secs = if (credits.confirmed) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30) else null
+      val secs =
+        if (credits.confirmed && playback.autoplay) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30)
+        else null
       NextUp(
         episodeName(nextKey!!),
         secs,
@@ -872,12 +890,13 @@ fun PlayerScreen(
             scrub = null
           },
           onToggle = toggle,
+          onUp = { if (!paused) shown = false },
           modifier = Modifier.focusRequester(scrubber),
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconChip(
-            if (paused) Lucide.Play else Lucide.Pause,
+            if (paused) PlayFilled else PauseFilled,
             stringResource(if (paused) R.string.play else R.string.pause),
             onClick = toggle,
           )
@@ -1015,6 +1034,7 @@ private fun Scrubber(
   onStep: (Double) -> Unit,
   onCommit: () -> Unit,
   onToggle: () -> Unit,
+  onUp: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -1047,6 +1067,11 @@ private fun Scrubber(
         Key.DirectionCenter,
         Key.Enter -> {
           if (scrubbing) onCommit() else onToggle()
+          true
+        }
+        // The scrubber is the top of the bar; UP off it puts the film back on its own.
+        Key.DirectionUp -> {
+          onUp()
           true
         }
         else -> false
@@ -1239,7 +1264,7 @@ private fun NextUp(
     )
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      SkoopButton(stringResource(R.string.play_now), onClick = onPlay, icon = Lucide.Play)
+      SkoopButton(stringResource(R.string.play_now), onClick = onPlay, icon = PlayFilled)
       GhostButton(stringResource(R.string.cancel), onClick = onCancel, muted = false)
     }
   }
@@ -1385,27 +1410,10 @@ private fun subtitleRows(
   setManual: (Double) -> Unit,
 ): List<MenuRow> {
   val preset = presetOf(style, hdr)
-  val presetNames =
-    mapOf(
-        "default" to R.string.preset_default,
-        "large" to R.string.preset_large,
-        "outline" to R.string.outline,
-        "boxed" to R.string.preset_boxed,
-        "classic" to R.string.preset_classic,
-      )
-      .mapValues { stringResource(it.value) }
-  val colourNames =
-    SUBTITLE_COLORS.zip(listOf(R.string.white, R.string.soft_white, R.string.grey, R.string.warm, R.string.yellow))
-      .toMap()
-      .mapValues { stringResource(it.value) }
-  val edgeNames =
-    mapOf(Edge.Shadow to R.string.shadow, Edge.Outline to R.string.outline, Edge.None to R.string.none).mapValues {
-      stringResource(it.value)
-    }
-  val backdropNames =
-    mapOf(Backdrop.None to R.string.none, Backdrop.Dim to R.string.dim, Backdrop.Solid to R.string.solid).mapValues {
-      stringResource(it.value)
-    }
+  val presetNames = PRESET_NAMES.mapValues { stringResource(it.value) }
+  val colourNames = COLOUR_NAMES.mapValues { stringResource(it.value) }
+  val edgeNames = EDGE_NAMES.mapValues { stringResource(it.value) }
+  val backdropNames = BACKDROP_NAMES.mapValues { stringResource(it.value) }
   val presetName = preset?.let { presetNames.getValue(it) } ?: stringResource(R.string.custom)
   // Until the viewer nudges it, the track runs as the daemon timed it.
   val offset = Math.round((auto + manual) * 1000) / 1000.0
@@ -1676,7 +1684,7 @@ private fun stroked(name: String, d: String) =
     }
     .build()
 
-private val ChevronRight = stroked("chevron-right", "m9 18 6-6-6-6")
+val ChevronRight = stroked("chevron-right", "m9 18 6-6-6-6")
 private val ChevronLeft = stroked("chevron-left", "m15 18-6-6 6-6")
 private val PlusIcon = stroked("plus", "M5 12h14M12 5v14")
 private val MinusIcon = stroked("minus", "M5 12h14")

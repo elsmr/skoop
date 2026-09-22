@@ -7,11 +7,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -31,6 +35,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import com.google.android.gms.cast.tv.CastReceiverContext
 import io.github.elsmr.skoop.ui.ConnectScreen
+import io.github.elsmr.skoop.ui.Hero
+import io.github.elsmr.skoop.ui.HeroZoom
 import io.github.elsmr.skoop.ui.HomeScreen
 import io.github.elsmr.skoop.ui.LocalDaemon
 import io.github.elsmr.skoop.ui.PlayerScreen
@@ -82,6 +88,7 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(LocalDaemon provides daemon) {
           val stack = remember { mutableStateListOf<Screen>(if (daemon.signedIn) Screen.Home else Screen.Connect) }
           val top = stack.last()
+          var hero by remember { mutableStateOf<Hero?>(null) }
           val rows by live.rows.collectAsStateWithLifecycle()
           val watch by live.watch.collectAsStateWithLifecycle()
           val signedOut by live.signedOut.collectAsStateWithLifecycle()
@@ -133,53 +140,63 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxSize(),
             colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
           ) {
-            AnimatedContent(
-              targetState = top,
-              transitionSpec = {
-                (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.98f))
-              },
-              label = "screen",
-            ) { screen ->
-              when (screen) {
-                Screen.Connect ->
-                  ConnectScreen(
-                    daemon,
-                    app.device,
-                    onSignedIn = {
-                      stack.clear()
-                      stack.add(Screen.Home)
-                    },
-                  )
-                Screen.Home ->
-                  HomeScreen(
-                    live,
-                    daemon,
-                    app.device,
-                    onOpen = { id -> stack.add(Screen.Title(id)) },
-                    onSignedOut = toConnect,
-                  )
-                is Screen.Title ->
-                  TitleScreen(
-                    live,
-                    imdbId = screen.imdbId,
-                    onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
-                    onBack = { leave(screen) },
-                  )
-                is Screen.Player ->
-                  PlayerScreen(
-                    daemon,
-                    live,
-                    receiver,
-                    imdbId = screen.imdbId,
-                    key = screen.key,
-                    startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
-                    title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
-                    url = screen.url,
-                    subtitle = screen.subtitle,
-                    onExit = { leave(screen) },
-                    onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
-                  )
+            Box {
+              AnimatedContent(
+                targetState = top,
+                transitionSpec = {
+                  // A title page rises in under the card's zoom, once the zoom has cleared the way.
+                  if (targetState is Screen.Title && initialState == Screen.Home)
+                    (fadeIn(tween(350, delayMillis = 120)) +
+                      slideInVertically(tween(450, delayMillis = 120)) { it / 24 }) togetherWith fadeOut(tween(200))
+                  else
+                    (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.98f))
+                },
+                label = "screen",
+              ) { screen ->
+                when (screen) {
+                  Screen.Connect ->
+                    ConnectScreen(
+                      daemon,
+                      app.device,
+                      onSignedIn = {
+                        stack.clear()
+                        stack.add(Screen.Home)
+                      },
+                    )
+                  Screen.Home ->
+                    HomeScreen(
+                      live,
+                      app.device,
+                      onOpen = { h ->
+                        hero = h
+                        stack.add(Screen.Title(h.imdbId))
+                      },
+                      onSignedOut = toConnect,
+                    )
+                  is Screen.Title ->
+                    TitleScreen(
+                      live,
+                      imdbId = screen.imdbId,
+                      onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
+                      onBack = { leave(screen) },
+                    )
+                  is Screen.Player ->
+                    PlayerScreen(
+                      daemon,
+                      live,
+                      receiver,
+                      imdbId = screen.imdbId,
+                      key = screen.key,
+                      startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
+                      title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
+                      url = screen.url,
+                      subtitle = screen.subtitle,
+                      onExit = { leave(screen) },
+                      onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
+                    )
+                }
               }
+              hero?.let { HeroZoom(it) { hero = null } }
             }
           }
         }

@@ -31,6 +31,8 @@ class Live(val daemon: Daemon) {
 
   suspend fun refreshPrefs() = take(daemon.prefs()) { prefs.value = it }
 
+  suspend fun setPrefs(patch: String) = take(daemon.setPrefs(patch)) { prefs.value = it }
+
   suspend fun load() = coroutineScope {
     launch { take(daemon.library()) { rows.value = it } }
     launch { refreshWatch() }

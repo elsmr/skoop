@@ -55,7 +55,8 @@ data class UserPrefs(
   val ratings: List<String>? = null,
 )
 
-// The parts of the daemon's snapshot the wall shows: what is downloading and what is not yet playable.
+// The parts of the daemon's snapshot the app reads: what is downloading, what is not yet
+// playable, and whether the daemon fetches SDH subtitles for those who never said.
 @Serializable data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
 
 @Serializable
@@ -70,7 +71,12 @@ data class Indexing(
   val error: String? = null,
 )
 
-@Serializable data class Snapshot(val jobs: List<JobRow> = emptyList(), val indexing: List<Indexing> = emptyList())
+@Serializable
+data class Snapshot(
+  val jobs: List<JobRow> = emptyList(),
+  val indexing: List<Indexing> = emptyList(),
+  val sdh: Boolean = false,
+)
 
 @Serializable
 data class LibraryRow(

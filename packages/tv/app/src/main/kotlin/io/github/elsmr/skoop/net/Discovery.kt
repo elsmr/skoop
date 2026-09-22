@@ -7,9 +7,9 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
-// A daemon seen on the LAN. `url` is where to connect: what the daemon
-// advertised when a proxy fronts it, else its own address and port.
-data class FoundDaemon(val name: String, val host: String, val url: String)
+// A daemon seen on the LAN. `url` is its address on this network, not the
+// advertised origin: a proxy hostname may not resolve from the TV.
+data class FoundDaemon(val name: String, val url: String)
 
 private const val SERVICE = "_skoop._tcp."
 
@@ -44,7 +44,7 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
           if (host != null) {
             val txt = info.attributes.mapValues { it.value?.decodeToString() ?: "" }
             val name = txt["name"]?.takeIf { it.isNotBlank() } ?: info.serviceName
-            val d = FoundDaemon(name, host, txt["url"]?.takeIf { it.isNotBlank() } ?: "http://$host:${info.port}")
+            val d = FoundDaemon(name, "http://$host:${info.port}")
             trySend(
               synchronized(lock) {
                 found[info.serviceName] = d

@@ -37,32 +37,33 @@ object Palette {
   val border = Color.White.copy(alpha = 0.10f)
 }
 
-val Inter =
-  FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-  )
 val Fredoka = FontFamily(Font(R.font.fredoka, FontWeight.Bold))
 
-// A 1080p TV is xhdpi (1 sp = 2 px), so the web's pixel sizes carry over as
-// sp and come out at the couch scale Google's TV guidance asks for.
+// The system face (Roboto on Android TV), so text sits next to the launcher's without
+// a change of voice. A 1080p TV is xhdpi (1 sp = 2 px), so the web's pixel sizes carry
+// over as sp and come out at the couch scale Google's TV guidance asks for; tracking and
+// leading follow Material 3's per size, which is what Roboto is cut for.
 // No colour here: text takes the surface's content colour, so a focused pill can invert.
-private val base = TextStyle(fontFamily = Inter)
+private val base = TextStyle(fontFamily = FontFamily.Default)
 private val type =
   Typography(
-    displayLarge = base.copy(fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp),
-    displaySmall = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-    headlineMedium = base.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
-    headlineSmall = base.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium),
-    titleLarge = base.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium),
-    titleMedium = base.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = base.copy(fontSize = 15.sp),
-    bodyMedium = base.copy(fontSize = 13.sp),
-    bodySmall = base.copy(fontSize = 12.sp),
-    labelLarge = base.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-    labelMedium = base.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-    labelSmall = base.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+    displayLarge =
+      base.copy(fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp, lineHeight = 52.sp),
+    displaySmall = base.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp),
+    headlineMedium = base.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 32.sp),
+    headlineSmall = base.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp),
+    titleLarge = base.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 24.sp),
+    titleMedium =
+      base.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.15.sp, lineHeight = 22.sp),
+    bodyLarge = base.copy(fontSize = 15.sp, letterSpacing = 0.5.sp, lineHeight = 22.sp),
+    bodyMedium = base.copy(fontSize = 13.sp, letterSpacing = 0.25.sp, lineHeight = 20.sp),
+    bodySmall = base.copy(fontSize = 12.sp, letterSpacing = 0.4.sp, lineHeight = 16.sp),
+    labelLarge =
+      base.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, lineHeight = 20.sp),
+    labelMedium =
+      base.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, lineHeight = 16.sp),
+    labelSmall =
+      base.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, lineHeight = 16.sp),
   )
 
 // --radius: 0.625rem; sm/md/lg/xl step by 2px as the web does.

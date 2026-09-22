@@ -2,6 +2,7 @@ package io.github.elsmr.skoop.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -50,7 +52,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
 import io.github.elsmr.skoop.R
-import io.github.elsmr.skoop.net.Daemon
 import io.github.elsmr.skoop.net.Device
 import io.github.elsmr.skoop.net.LibraryRow
 import io.github.elsmr.skoop.net.Live
@@ -76,11 +77,12 @@ enum class Page(@StringRes val label: Int, val kind: String? = null) {
 // column. What is shown comes from `live`, so a download that finishes appears
 // on its own.
 @Composable
-fun HomeScreen(live: Live, daemon: Daemon, device: Device, onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
+fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: () -> Unit) {
   val rows by live.rows.collectAsStateWithLifecycle()
   val watch by live.watch.collectAsStateWithLifecycle()
   val snap by live.snapshot.collectAsStateWithLifecycle()
   val error by live.error.collectAsStateWithLifecycle()
+  val prefs by live.prefs.collectAsStateWithLifecycle()
   var page by rememberSaveable { mutableStateOf(Page.Home) }
   var q by rememberSaveable { mutableStateOf("") }
   var menuFor by remember { mutableStateOf<Pair<LibraryRow, Boolean>?>(null) }
@@ -102,13 +104,24 @@ fun HomeScreen(live: Live, daemon: Daemon, device: Device, onOpen: (String) -> U
     }
   }
   val card: @Composable (LibraryRow, Boolean, Modifier) -> Unit = { t, inResume, m ->
-    TitleCard(t, watch, snap, onOpen = { onOpen(t.imdbId) }, onMenu = { menuFor = t to inResume }, modifier = m)
+    TitleCard(
+      t,
+      watch,
+      snap,
+      prefs.ratings,
+      onOpen = onOpen,
+      onMenu = { menuFor = t to inResume },
+      modifier = m,
+      caption = page != Page.Search,
+      resume = inResume,
+    )
   }
 
   val kind = page.kind ?: "all"
   val shelves = shelvesFor(all, watch, kind)
   val found = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
-  HomeColumn {
+  // The grid spaces its own rows.
+  HomeColumn(gap = if (page == Page.Search) 0.dp else ShelfGap, pin = page != Page.Settings) {
     item(key = "nav") { Nav(page, onPage = { page = it }) }
     when (page) {
       Page.Home,
@@ -118,17 +131,24 @@ fun HomeScreen(live: Live, daemon: Daemon, device: Device, onOpen: (String) -> U
         else shelves(shelves, kind, landing) { t, s, m -> card(t, s.resume, m) }
       Page.Search -> {
         item(key = "search") {
-          SearchField(q, onChange = { q = it }, Modifier.padding(horizontal = PageX).width(360.dp))
+          SearchField(
+            q,
+            onChange = { q = it },
+            Modifier.padding(start = PageX, end = PageX, top = ShelfGap, bottom = ShelfGap).fillMaxWidth(),
+          )
         }
         if (found.isEmpty()) item { Empty(stringResource(R.string.nothing_matches)) }
         else
           items(found.chunked(4), key = { it.first().imdbId }) { line ->
-            Row(Modifier.padding(horizontal = PageX), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
+            Row(
+              Modifier.padding(start = PageX, end = PageX, bottom = CardGap),
+              horizontalArrangement = Arrangement.spacedBy(CardGap),
+            ) {
               line.forEach { card(it, false, Modifier) }
             }
           }
       }
-      Page.Settings -> item(key = "settings") { SettingsScreen(daemon, device, onSignedOut) }
+      Page.Settings -> item(key = "settings") { SettingsScreen(live, device, onSignedOut) }
     }
   }
 
@@ -219,6 +239,8 @@ private fun Empty(text: String, modifier: Modifier = Modifier) =
 @Composable
 private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifier) {
   val pills = remember { Page.entries.associateWith { FocusRequester() } }
+  var browsing by remember { mutableStateOf(false) }
+  val grow by animateFloatAsState(if (browsing) 1.1f else 1f, label = "nav")
   Row(
     modifier
       .fillMaxWidth()
@@ -230,29 +252,38 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
   ) {
     Logo(32.dp)
     Spacer(Modifier.weight(1f))
-    IconPill(
-      Lucide.Search,
-      stringResource(R.string.search),
-      onClick = { onPage(Page.Search) },
-      selected = page == Page.Search,
-      // Nothing focusable sits beyond the ends of the row; without this LEFT would drop into the page.
-      modifier =
-        Modifier.focusRequester(pills.getValue(Page.Search))
-          .onFocusChanged { if (it.isFocused) onPage(Page.Search) }
-          .focusProperties { left = FocusRequester.Cancel },
-    )
-    Spacer(Modifier.width(8.dp))
-    Page.entries
-      .filter { it.kind != null }
-      .forEach { p ->
-        TabPill(
-          stringResource(p.label),
-          selected = page == p,
-          onClick = { onPage(p) },
-          modifier = Modifier.focusRequester(pills.getValue(p)).onFocusChanged { if (it.isFocused) onPage(p) },
-        )
-        Spacer(Modifier.width(4.dp))
-      }
+    Row(
+      Modifier.onFocusChanged { browsing = it.hasFocus }
+        .graphicsLayer {
+          scaleX = grow
+          scaleY = grow
+        },
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconPill(
+        Lucide.Search,
+        stringResource(R.string.search),
+        onClick = { onPage(Page.Search) },
+        selected = page == Page.Search,
+        // Nothing focusable sits beyond the ends of the row; without this LEFT would drop into the page.
+        modifier =
+          Modifier.focusRequester(pills.getValue(Page.Search))
+            .onFocusChanged { if (it.isFocused) onPage(Page.Search) }
+            .focusProperties { left = FocusRequester.Cancel },
+      )
+      Spacer(Modifier.width(8.dp))
+      Page.entries
+        .filter { it.kind != null }
+        .forEach { p ->
+          TabPill(
+            stringResource(p.label),
+            selected = page == p,
+            onClick = { onPage(p) },
+            modifier = Modifier.focusRequester(pills.getValue(p)).onFocusChanged { if (it.isFocused) onPage(p) },
+          )
+          Spacer(Modifier.width(4.dp))
+        }
+    }
     Spacer(Modifier.weight(1f))
     IconPill(
       Lucide.Settings,
@@ -272,6 +303,8 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
 // The web's title filter as a remote wants it: a pill until pressed, then a
 // field with the keyboard up; Search or BACK closes it with the text kept, and
 // the filter applies as it is typed.
+private val FieldHeight = 44.dp
+
 @Composable
 private fun SearchField(
   value: String,
@@ -290,7 +323,9 @@ private fun SearchField(
     } else if (opened) runCatching { pill.requestFocus() }
   }
   Row(
-    modifier.height(32.dp).border(1.dp, if (editing) Palette.ring else Palette.border, MaterialTheme.shapes.small),
+    modifier
+      .height(FieldHeight)
+      .border(1.dp, if (editing) Palette.ring else Palette.border, MaterialTheme.shapes.small),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (editing) {
@@ -298,18 +333,18 @@ private fun SearchField(
         Lucide.Search,
         contentDescription = null,
         tint = Palette.mutedForeground,
-        modifier = Modifier.padding(start = 8.dp).size(14.dp),
+        modifier = Modifier.padding(start = 12.dp).size(18.dp),
       )
-      Spacer(Modifier.width(6.dp))
+      Spacer(Modifier.width(8.dp))
       BasicTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        textStyle = MaterialTheme.typography.labelLarge.copy(color = Palette.foreground),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.foreground),
         cursorBrush = SolidColor(Palette.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { editing = false }),
-        modifier = Modifier.weight(1f).padding(end = 8.dp).focusRequester(field),
+        modifier = Modifier.weight(1f).padding(end = 12.dp).focusRequester(field),
       )
     } else
       Surface(
@@ -326,14 +361,14 @@ private fun SearchField(
         modifier = Modifier.fillMaxWidth().focusRequester(pill),
       ) {
         Row(
-          Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp),
+          Modifier.fillMaxWidth().height(FieldHeight).padding(horizontal = 12.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(14.dp))
-          Spacer(Modifier.width(6.dp))
+          Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
           Text(
             value.ifEmpty { stringResource(R.string.filter_by_title) },
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )

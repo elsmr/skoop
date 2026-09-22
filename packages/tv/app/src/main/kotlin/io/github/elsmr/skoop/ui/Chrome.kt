@@ -17,12 +17,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,6 +43,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
@@ -157,6 +169,30 @@ fun SkoopButton(
   }
 }
 
+// lucide's play and pause as the web draws them in the player (`fill-current`): the
+// 2-unit stroke with its round joins, filled in the same colour.
+private fun filled(name: String, vararg d: String) =
+  ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+    .apply {
+      for (path in d) addPath(
+        PathParser().parsePathString(path).toNodes(),
+        fill = SolidColor(Color.White),
+        stroke = SolidColor(Color.White),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+      )
+    }
+    .build()
+
+val PlayFilled = filled("play", "M6 3 L20 12 L6 21 Z")
+val PauseFilled =
+  filled(
+    "pause",
+    "M7 4 h2 a1 1 0 0 1 1 1 v14 a1 1 0 0 1 -1 1 h-2 a1 1 0 0 1 -1 -1 v-14 a1 1 0 0 1 1 -1 Z",
+    "M15 4 h2 a1 1 0 0 1 1 1 v14 a1 1 0 0 1 -1 1 h-2 a1 1 0 0 1 -1 -1 v-14 a1 1 0 0 1 1 -1 Z",
+  )
+
 // The web's pill badge over a poster: bg-black/55 glass, small white text.
 @Composable
 fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
@@ -176,13 +212,33 @@ fun Centered(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> 
 
 // dropdown-menu.tsx for a remote: the card's ⋯ menu as a small centred sheet.
 // A Dialog holds focus and takes BACK, so the wall behind it stays put.
+// The long press that opened it is still held: Surface fires onLongClick on the
+// key-down repeat and onClick on any key-up, so the release would land on the
+// first action and run it. Key-ups are ignored until the sheet has seen a key-down.
 @Composable
-fun ActionSheet(title: String, subtitle: String?, actions: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+fun ActionSheet(
+  title: String,
+  subtitle: String?,
+  actions: List<Pair<String, () -> Unit>>,
+  onDismiss: () -> Unit,
+  checked: String? = null,
+) {
   val first = remember { androidx.compose.ui.focus.FocusRequester() }
+  var pressed by remember { mutableStateOf(false) }
   androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(
-      Modifier.width(360.dp)
+      Modifier.onPreviewKeyEvent {
+          when {
+            it.key != Key.DirectionCenter && it.key != Key.Enter && it.key != Key.NumPadEnter -> false
+            it.type == KeyEventType.KeyDown -> {
+              pressed = true
+              false
+            }
+            else -> !pressed
+          }
+        }
+        .width(360.dp)
         .background(Palette.card, MaterialTheme.shapes.medium)
         .border(1.dp, Palette.border, MaterialTheme.shapes.medium)
         .padding(8.dp)
@@ -210,13 +266,23 @@ fun ActionSheet(title: String, subtitle: String?, actions: List<Pair<String, () 
               focusedContentColor = Palette.foreground,
             ),
           scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-          modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+          modifier =
+            Modifier.fillMaxWidth()
+              .then(if (label == checked || (checked == null && i == 0)) Modifier.focusRequester(first) else Modifier),
         ) {
-          Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-          )
+          Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (checked != null) {
+              Box(Modifier.width(16.dp).height(16.dp), contentAlignment = Alignment.Center) {
+                if (label == checked)
+                  Icon(Lucide.Check, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
+              }
+              Spacer(Modifier.width(8.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge)
+          }
         }
       }
       if (actions.isEmpty())

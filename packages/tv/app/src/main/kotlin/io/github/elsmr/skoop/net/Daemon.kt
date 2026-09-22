@@ -310,6 +310,10 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
 
   suspend fun prefs(): Outcome<UserPrefs> = get("/api/me/prefs") { json.decodeFromString(it) }
 
+  // A patch: keys absent from it keep their value; the reply is the whole record.
+  suspend fun setPrefs(patch: String): Outcome<UserPrefs> =
+    send("PATCH", "/api/me/prefs", patch) { json.decodeFromString(it) }
+
   suspend fun status(): Outcome<Snapshot> = get("/api/status") { json.decodeFromString(it) }
 
   // The daemon's push stream, as the web's EventSource: `status` carries the snapshot,

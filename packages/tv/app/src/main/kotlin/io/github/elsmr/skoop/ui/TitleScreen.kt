@@ -46,7 +46,6 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Episode
@@ -200,7 +199,7 @@ fun TitleScreen(
             if (target != null) {
               SkoopButton(
                 label = stringResource(if (partway != null) R.string.resume else R.string.play),
-                icon = Lucide.Play,
+                icon = PlayFilled,
                 onClick = { onPlay(target, null) },
                 modifier = Modifier.focusRequester(play),
                 trailing = {
@@ -344,7 +343,7 @@ fun TitleScreen(
 @Composable
 private fun RatingsRow(r: Ratings?, order: List<String>?) {
   val shown =
-    (order ?: listOf("imdb", "rottenTomatoes", "tmdb")).filter { s ->
+    (order ?: RATING_SOURCES).filter { s ->
       when (s) {
         "imdb" -> r?.imdb != null
         "rottenTomatoes" -> r?.rottenTomatoes != null

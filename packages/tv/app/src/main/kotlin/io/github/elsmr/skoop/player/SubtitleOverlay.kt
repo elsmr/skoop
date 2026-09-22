@@ -29,21 +29,26 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.em
 import androidx.tv.material3.Text
-import io.github.elsmr.skoop.ui.Inter
 
 // subtitles.css: size tracks the smaller side — clamp(15px, 3.6vmin + 4px, 60px) — times
 // the viewer's scale; weight 500, line-height 1.3; the box and the edge from the style.
+// `screen` is that side when the overlay sits in a preview smaller than the picture.
 @Composable
-fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, modifier: Modifier = Modifier) {
+fun SubtitleOverlay(
+  active: List<Cue>,
+  style: SubtitleStyle,
+  raised: Boolean,
+  modifier: Modifier = Modifier,
+  screen: Dp? = null,
+) {
   BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
-    val wPx = with(density) { maxWidth.toPx() }
-    val hPx = with(density) { maxHeight.toPx() }
-    val vmin = minOf(wPx, hPx) / 100f
+    val vmin = with(density) { (screen ?: minOf(maxWidth, maxHeight)).toPx() } / 100f
     val px = (3.6f * vmin + 4f * density.density).coerceIn(15f * density.density, 60f * density.density) * style.size
     val fontSize = with(density) { px.toSp() }
     val bitmaps = active.mapNotNull { it.bitmap }
@@ -73,7 +78,6 @@ fun SubtitleOverlay(active: List<Cue>, style: SubtitleStyle, raised: Boolean, mo
     if (lines.isNotEmpty()) {
       val base =
         TextStyle(
-          fontFamily = Inter,
           fontSize = fontSize,
           fontWeight = FontWeight.Medium,
           lineHeight = 1.3.em,

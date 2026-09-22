@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
+import io.github.elsmr.skoop.R
 
 // Kotlin port of @skoop/subtitles: the cue model, WebVTT, Blu-ray PGS as
 // ffmpeg's `sup` muxer writes it, and the style presets.
@@ -65,6 +66,22 @@ val SUBTITLE_COLORS =
   listOf(Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFCFCFCF), Color(0xFFF3E5C3), Color(0xFFFFE45C))
 val SUBTITLE_OPACITIES = listOf(1f, 0.9f, 0.85f, 0.75f, 0.6f, 0.5f)
 
+// What the player's menu and Settings call each choice.
+val PRESET_NAMES =
+  mapOf(
+    "default" to R.string.preset_default,
+    "large" to R.string.preset_large,
+    "outline" to R.string.outline,
+    "boxed" to R.string.preset_boxed,
+    "classic" to R.string.preset_classic,
+  )
+val COLOUR_NAMES =
+  SUBTITLE_COLORS.zip(listOf(R.string.white, R.string.soft_white, R.string.grey, R.string.warm, R.string.yellow))
+    .toMap()
+val EDGE_NAMES = mapOf(Edge.Shadow to R.string.shadow, Edge.Outline to R.string.outline, Edge.None to R.string.none)
+val BACKDROP_NAMES =
+  mapOf(Backdrop.None to R.string.none, Backdrop.Dim to R.string.dim, Backdrop.Solid to R.string.solid)
+
 // The viewer's style for each range, kept on the device as the web keeps its in
 // localStorage: what looks right differs per screen. Absent keys take the default.
 fun loadSubtitleStyle(prefs: SharedPreferences, hdr: Boolean): SubtitleStyle {
@@ -90,6 +107,24 @@ fun saveSubtitleStyle(prefs: SharedPreferences, hdr: Boolean, s: SubtitleStyle) 
     putString(k + "edge", s.edge.name)
     putString(k + "background", s.background.name)
   }
+}
+
+// How this TV plays, kept beside the style: whether the credits run into the next episode,
+// whether a confirmed intro is jumped without asking, and whether a track in the viewer's
+// languages is on from the start.
+data class Playback(val autoplay: Boolean = true, val autoSkip: Boolean = false, val subtitlesOn: Boolean = true)
+
+fun loadPlayback(prefs: SharedPreferences) =
+  Playback(
+    autoplay = prefs.getBoolean("autoplay", true),
+    autoSkip = prefs.getBoolean("autoSkip", false),
+    subtitlesOn = prefs.getBoolean("subtitlesOn", true),
+  )
+
+fun savePlayback(prefs: SharedPreferences, p: Playback) = prefs.edit {
+  putBoolean("autoplay", p.autoplay)
+  putBoolean("autoSkip", p.autoSkip)
+  putBoolean("subtitlesOn", p.subtitlesOn)
 }
 
 // "1:23:45", "23:45" or "90" to seconds; null when it is not a time.

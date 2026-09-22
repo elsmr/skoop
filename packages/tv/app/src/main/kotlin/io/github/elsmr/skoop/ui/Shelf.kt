@@ -2,6 +2,7 @@ package io.github.elsmr.skoop.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -44,34 +46,49 @@ data class Shelf(val title: String, val items: List<LibraryRow>, val resume: Boo
 
 // Where a focused row's heading comes to rest, measured from the top of the
 // page, and the block above each card the vertical scroll has to account for.
-// The anchor leaves the row above showing the lower half of its cards.
-private val Anchor = 124.dp
+// The anchor leaves the row above showing the lower third of its cards.
+private val Anchor = 104.dp
 private val HeadingBlock = 36.dp
-private val RowPad = 10.dp
-private val ShelfGap = 20.dp
+// Room above the cards for the focused ring; growth goes down, into the caption slot.
+private val RowPad = 6.dp
+val ShelfGap = 12.dp
+// The heading follows the card by a beat, so the eye lands on the card first.
+private const val HeadingLag = 40
 
 // The scroll a focused card asks for: flush with the left margin, so the cards
 // before it slip into the margin and stay a sliver visible; and its row's heading
 // at the anchor. Default bring-into-view would only nudge the card just inside
 // the edge, and an animateScrollToItem on focus fights it for the same frame.
-private fun pin(to: Float) =
+// `slot` is the item's unscaled extent: the bounds come in scaled, and a card growing
+// about its centre would otherwise tug the row along as it grows.
+private fun pin(to: Float, slot: Float = 0f) =
   object : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - to
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+      offset + (if (slot > 0f) (size - slot) / 2 else 0f) - to
   }
 
 // The home's one scrolling surface. The nav is its first item, so it rides away
 // with the rows and is back whenever the top is, and so the remote's UP and DOWN
 // find everything by where it sits: a list is a focus group whose bounds are
 // what the focus search sees, and a nav floating over it would be inside them.
+// `pin` off leaves plain bring-into-view, for a page that is one item sized to the screen.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeColumn(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+fun HomeColumn(
+  modifier: Modifier = Modifier,
+  gap: Dp = ShelfGap,
+  pin: Boolean = true,
+  content: LazyListScope.() -> Unit,
+) {
   val density = LocalDensity.current
-  val column = remember { pin(with(density) { (Anchor + HeadingBlock + RowPad).toPx() }) }
+  val column =
+    remember(pin) {
+      if (pin) pin(with(density) { (Anchor + HeadingBlock + RowPad).toPx() }) else object : BringIntoViewSpec {}
+    }
   CompositionLocalProvider(LocalBringIntoViewSpec provides column) {
     LazyColumn(
       contentPadding = PaddingValues(bottom = 400.dp),
-      verticalArrangement = Arrangement.spacedBy(ShelfGap),
+      verticalArrangement = Arrangement.spacedBy(gap),
       modifier = modifier.fillMaxSize(),
       content = content,
     )
@@ -105,12 +122,17 @@ private fun ShelfRow(
   card: @Composable (LibraryRow, Shelf, Modifier) -> Unit,
 ) {
   val density = LocalDensity.current
-  val spec = remember { pin(with(density) { PageX.toPx() }) }
+  val spec = remember { with(density) { pin(PageX.toPx(), CardWidth.toPx()) } }
   var active by remember { mutableStateOf(false) }
   var at by rememberSaveable { mutableIntStateOf(0) }
   val keep = remember { FocusRequester() }
-  val grow by animateFloatAsState(if (active) 1.2f else 1f, label = "heading")
-  val tone by animateColorAsState(if (active) Palette.foreground else Palette.mutedForeground, label = "tone")
+  val grow by animateFloatAsState(if (active) 1.35f else 1f, tween(delayMillis = HeadingLag), label = "heading")
+  val tone by
+    animateColorAsState(
+      if (active) Palette.foreground else Palette.mutedForeground,
+      tween(delayMillis = HeadingLag),
+      label = "tone",
+    )
   Column(modifier.onFocusChanged { active = it.hasFocus }) {
     Text(
       s.title,
@@ -126,14 +148,13 @@ private fun ShelfRow(
     Spacer(Modifier.height(8.dp))
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
       LazyRow(
-        // The vertical padding is room for the focused card's growth and ring, which the
-        // row clips otherwise; the end padding lets the last card come to the margin too.
+        // The top padding is room for the focused ring, which the row clips otherwise;
+        // the end padding lets the last card come to the margin too.
         contentPadding =
           PaddingValues(
             start = PageX,
             end = LocalConfiguration.current.screenWidthDp.dp - PageX - CardWidth,
             top = RowPad,
-            bottom = RowPad,
           ),
         horizontalArrangement = Arrangement.spacedBy(CardGap),
         modifier =
