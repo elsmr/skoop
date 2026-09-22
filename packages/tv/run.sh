@@ -18,4 +18,7 @@ if [ "$1" = "--debug" ]; then variant=debug; task=assembleDebug; else variant=re
 ./gradlew ":app:$task" -q
 # The Cast stack launches only apps Play installed (INSTALLER_NOT_WHITELISTED otherwise); -i names Play as the installer.
 "$ANDROID_HOME/platform-tools/adb" install -r -i com.android.vending "app/build/outputs/apk/$variant/app-$variant.apk" >/dev/null
+# A sideload never gets Play's install-time compile: the box would run the app interpreted and
+# JIT it while you scroll, dropping a frame per row, until the nightly dexopt. ~10 s.
+"$ANDROID_HOME/platform-tools/adb" shell cmd package compile -m speed -f io.github.elsmr.skoop >/dev/null
 "$ANDROID_HOME/platform-tools/adb" shell am start -n io.github.elsmr.skoop/.MainActivity >/dev/null
