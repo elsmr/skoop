@@ -71,8 +71,6 @@ private val shapes = Shapes(
   extraLarge = RoundedCornerShape(20.dp),
 )
 
-// Card hover/focus spring from TitleCard.tsx: stiffness 380, damping 32, mass 0.8.
-val CardSpring = spring<Float>(dampingRatio = 0.83f, stiffness = 380f)
 val GentleSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
 
 // The one daemon this app talks to, for anything that needs an absolute URL.

@@ -1,6 +1,5 @@
 package io.github.elsmr.skoop.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -27,7 +26,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,7 +66,6 @@ fun TitleCard(
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
-  val lift by animateFloatAsState(if (focused) -4f else 0f, CardSpring, label = "lift")
   val key = targetKey(t, watch)
   val mark = watch?.partway(t.imdbId, key)
   val r = t.item?.ratings
@@ -77,7 +74,9 @@ fun TitleCard(
   }
   val progress = remember(t.imdbId, snap) { progressOf(t, snap) }
 
-  Column(modifier.graphicsLayer { translationY = lift }) {
+  // Only the Surface's own scale marks focus: anything on this Column would
+  // move the focus rect and make the row's neighbours look "below" to DOWN.
+  Column(modifier) {
     Surface(
       onClick = onOpen,
       onLongClick = onMenu,
