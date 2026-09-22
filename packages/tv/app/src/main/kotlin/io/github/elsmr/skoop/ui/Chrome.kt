@@ -33,6 +33,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -51,6 +52,8 @@ fun Modifier.glass(state: HazeState, tint: Color = Palette.background.copy(alpha
     blurRadius = radius
     tints = listOf(HazeTint(tint))
     noiseFactor = 0f
+    // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
+    inputScale = HazeInputScale.Auto
   }
 
 // The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
