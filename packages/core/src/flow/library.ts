@@ -7,9 +7,9 @@ import type { R } from "../result";
 // env are the operator's word; the web app only gets a say while the file
 // still holds what `init --yes` wrote ("default").
 export type LibrarySource = "env" | "config" | "web" | "default";
-export type LibraryView = Record<"movies" | "shows", { path: string; source: LibrarySource }>;
+export type LibraryView = Record<"movies" | "series", { path: string; source: LibrarySource }>;
 
-const KEYS = ["movies", "shows"] as const;
+const KEYS = ["movies", "series"] as const;
 const envVar = (key: (typeof KEYS)[number]) => `SKOOP_LIBRARY__${key.toUpperCase()}`;
 
 export const libraryView = (config: Config, db: Db, env: NodeJS.ProcessEnv = process.env): R<LibraryView> =>
@@ -21,10 +21,10 @@ export const libraryView = (config: Config, db: Db, env: NodeJS.ProcessEnv = pro
       const web = saved?.[key];
       return web ? { path: web, source: "web" } : { path: fromConfig, source: "default" };
     };
-    return { movies: one("movies"), shows: one("shows") };
+    return { movies: one("movies"), series: one("series") };
   });
 
 // Read on every use (a cheap point query), so a change in the web app
 // applies to the next import, scan or check without a restart.
 export const effectiveLibrary = (config: Config, db: Db): R<Config["library"]> =>
-  libraryView(config, db).map((view) => ({ movies: view.movies.path, shows: view.shows.path }));
+  libraryView(config, db).map((view) => ({ movies: view.movies.path, series: view.series.path }));

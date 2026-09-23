@@ -41,7 +41,7 @@ const toItem = (s: Show): MediaItem | undefined => {
   if (!imdb || !isImdbId(imdb)) return undefined;
   return {
     imdbId: imdb,
-    kind: "show",
+    kind: "series",
     title: s.name,
     year: s.premiered ? Number(s.premiered.slice(0, 4)) : undefined,
     runtimeMin: s.runtime ?? s.averageRuntime ?? undefined,
@@ -66,7 +66,7 @@ const byImdb = (id: ImdbId) => getJson("tvmaze", `${BASE}/lookup/shows?${qs({ im
 
 export const tvmaze: Metadata = {
   name: "tvmaze",
-  kinds: ["show"],
+  kinds: ["series"],
   search: (query, kind) =>
     kind === "movie"
       ? okAsync([])

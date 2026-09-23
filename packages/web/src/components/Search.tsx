@@ -33,7 +33,7 @@ type Props = {
 const HEADING = { go: msg.go_to, act: msg.help } as const;
 
 const Kind = ({ kind }: { kind: Title["kind"] }) =>
-  kind === "show" ? (
+  kind === "series" ? (
     <Tv className="size-3.5 text-muted-foreground" />
   ) : (
     <Film className="size-3.5 text-muted-foreground" />
@@ -169,7 +169,7 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
           <CommandItem value="add" onSelect={() => onAdd(q.trim())} className="gap-3 py-2">
             <Plus className="size-3.5 text-muted-foreground" />
             <span className="flex-1 truncate text-sm">
-              {needle ? msg.add_query({ query: q.trim() }) : msg.add_a_movie_or_show_ellipsis()}
+              {needle ? msg.add_query({ query: q.trim() }) : msg.add_a_movie_or_series_ellipsis()}
             </span>
             {!needle && <Kbd>{hint("add")}</Kbd>}
           </CommandItem>

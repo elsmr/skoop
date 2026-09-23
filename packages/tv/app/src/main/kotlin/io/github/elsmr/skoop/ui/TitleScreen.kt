@@ -254,7 +254,7 @@ fun TitleScreen(
               Text(
                 dots(
                   listOfNotNull(
-                      stringResource(if (kind == "show") R.string.show else R.string.movie),
+                      stringResource(if (kind == "series") R.string.series else R.string.movie),
                       meta?.status,
                       runtime(meta?.runtimeMin),
                       meta?.genres?.take(3)?.joinToString(", "),
@@ -302,7 +302,7 @@ fun TitleScreen(
               // Without Next up between, DOWN from the buttons would take the full-width episode rows over the tabs.
               Row(
                 Modifier.focusProperties {
-                  if (kind == "show" && seasons.isNotEmpty() && nextCard == null) down = seasonTabs
+                  if (kind == "series" && seasons.isNotEmpty() && nextCard == null) down = seasonTabs
                 },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -352,7 +352,7 @@ fun TitleScreen(
           }
         }
       }
-      if (kind == "show" && seasons.isNotEmpty()) {
+      if (kind == "series" && seasons.isNotEmpty()) {
         if (nextCard != null)
           item(key = "next") {
             NextUp(nextCard, daemon::url, Modifier.padding(top = 32.dp)) { onPlay(nextCard.key, null) }

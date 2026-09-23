@@ -53,7 +53,7 @@ test("a show asked for as a movie is Cinemeta's stub: not found under that kind,
     ),
   );
   expect((await cinemeta.get("tt0944947", "movie"))._unsafeUnwrap()).toBeUndefined();
-  const show = (await cinemeta.get("tt0944947", "show"))._unsafeUnwrap();
-  expect(show).toMatchObject({ imdbId: "tt0944947", kind: "show", title: "Game of Thrones", year: 2011 });
+  const show = (await cinemeta.get("tt0944947", "series"))._unsafeUnwrap();
+  expect(show).toMatchObject({ imdbId: "tt0944947", kind: "series", title: "Game of Thrones", year: 2011 });
   expect(calls).toEqual(["/meta/movie/tt0944947.json", "/meta/series/tt0944947.json"]);
 });

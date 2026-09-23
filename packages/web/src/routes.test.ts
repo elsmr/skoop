@@ -34,8 +34,8 @@ test("library state round-trips through the URL", () => {
 
 test("defaults produce a bare path and unknown values fall back", () => {
   expect(libraryPath(parseLibrary("/", ""))).toBe("/");
-  expect(parseLibrary("/shows", "sort=bogus&from=1800&imdb=11&runtime=epic").sort).toBe("title");
-  expect(parseLibrary("/shows", "sort=bogus&from=1800&imdb=11&runtime=epic&res=8k&size=huge").f).toEqual({
+  expect(parseLibrary("/series", "sort=bogus&from=1800&imdb=11&runtime=epic").sort).toBe("title");
+  expect(parseLibrary("/series", "sort=bogus&from=1800&imdb=11&runtime=epic&res=8k&size=huge").f).toEqual({
     ...NO_FILTERS,
     language: undefined,
     imdb: undefined,

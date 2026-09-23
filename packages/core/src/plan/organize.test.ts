@@ -20,11 +20,11 @@ const setup = async () => {
   const root = await mkdtemp(join(tmpdir(), "skoop-"));
   const lib = {
     movies: join(root, "Movies"),
-    shows: join(root, "Shows"),
+    series: join(root, "Shows"),
     templates: templatesFrom({ preset: "jellyfin" }),
   };
   await mkdir(lib.movies, { recursive: true });
-  await mkdir(lib.shows, { recursive: true });
+  await mkdir(lib.series, { recursive: true });
   return { root, lib };
 };
 

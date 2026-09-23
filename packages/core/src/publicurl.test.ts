@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { parseConfig, publicUrl } from "./index";
 
 const cfg = (daemon: Record<string, unknown>) =>
-  parseConfig({ library: { movies: "/m", shows: "/s" }, daemon })._unsafeUnwrap();
+  parseConfig({ library: { movies: "/m", series: "/s" }, daemon })._unsafeUnwrap();
 
 test("publicUrl: first origin wins, an explicit listen host is kept, 0.0.0.0 becomes a reachable address", () => {
   expect(publicUrl(cfg({ origins: ["https://skoop.example.com/", "http://10.0.0.2:5700"] }))).toBe(

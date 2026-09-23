@@ -186,7 +186,7 @@ const add = (ctx: Ctx): RA<number> => {
   const kind = flag(ctx, "kind");
   if (!query && !id) return errAsync(usage("give a title or --imdb"));
   if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
-  if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or show, got ${kind}`));
+  if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or series, got ${kind}`));
   const pl = pipelineOf(ctx);
   const q = splitQuery(query);
   const item = id
@@ -198,7 +198,11 @@ const add = (ctx: Ctx): RA<number> => {
     )
     .andThen(([i, eps]) => resolveScope(ctx, i, eps).map((scope) => ({ i, scope })))
     .andThen(({ i, scope }) =>
-      i.kind === "show" && i.status === "ended" && scope.kind !== "season" && scope.kind !== "episode" && !ctx.flags.yes
+      i.kind === "series" &&
+      i.status === "ended" &&
+      scope.kind !== "season" &&
+      scope.kind !== "episode" &&
+      !ctx.flags.yes
         ? (isTty() ? confirm(`${i.title} has ended; follow anyway?`, false) : okAsync(false)).andThen((go) =>
             go ? okAsync({ i, scope }) : errAsync(fail("follow", `${i.title} has ended; use get for the backlog`)),
           )
@@ -274,19 +278,19 @@ const check: Command = {
 
 export const follow: Command = {
   name: "follow",
-  summary: "keep wanting a show or movie as it airs or comes out; list, pause, remove follows",
+  summary: "keep wanting a series or movie as it airs or comes out; list, pause, remove follows",
   args: "<title>",
   description:
-    "A follow is `download` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Shows default to new episodes only; --from, --all or --season widen that. A show that has ended is a `download`, not a follow.",
+    "A follow is `download` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Series default to new episodes only; --from, --all or --season widen that. A series that has ended is a `download`, not a follow.",
   subcommands: [ls, rm, pause, resume, check],
   options: {
-    season: { type: "string", description: "follow one season (shows)" },
+    season: { type: "string", description: "follow one season (series)" },
     episode: { type: "string", description: "one episode; needs --season" },
     from: { type: "string", description: "everything from this season on" },
     all: { type: "boolean", default: false, description: "every missing episode, past and future" },
     new: { type: "boolean", default: false, description: "new episodes only (the default when not asked)" },
     imdb: { type: "string", description: "skip the search: follow exactly this IMDb id" },
-    kind: { type: "string", description: "movie | show" },
+    kind: { type: "string", description: "movie | series" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
     quality: { type: "string", description: "pin a quality profile to this follow" },
     client: { type: "string", description: "pin a torrent client to this follow" },

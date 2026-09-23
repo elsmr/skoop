@@ -553,7 +553,7 @@ const QualityBody = QualityOverlay;
 const ClientsBody = v.object({ ...ClientsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
 const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
 const LibraryBody = v.partial(
-  v.object({ movies: v.pipe(Absolute, v.transform(resolve)), shows: v.pipe(Absolute, v.transform(resolve)) }),
+  v.object({ movies: v.pipe(Absolute, v.transform(resolve)), series: v.pipe(Absolute, v.transform(resolve)) }),
 );
 // Kept as typed: a trailing slash means "inside this folder".
 const DirsQuery = v.object({ path: Absolute });
@@ -928,7 +928,7 @@ export const api = ({
   // same writability test doctor runs. Locked roots say where to edit instead.
   const saveLibrary = (p: v.InferOutput<typeof LibraryBody>): RA<T.LibraryView> =>
     libraryView_().andThen((view) => {
-      const keys = (["movies", "shows"] as const).filter((k) => p[k] !== undefined);
+      const keys = (["movies", "series"] as const).filter((k) => p[k] !== undefined);
       const locked = keys.find((k) => view[k].source === "env" || view[k].source === "config");
       if (locked)
         return errAsync(
@@ -936,10 +936,10 @@ export const api = ({
             `${locked} comes from ${view[locked].source === "env" ? `SKOOP_LIBRARY__${locked.toUpperCase()}` : "config.toml"}; edit it there`,
           ),
         );
-      const next = { movies: p.movies ?? view.movies.path, shows: p.shows ?? view.shows.path };
+      const next = { movies: p.movies ?? view.movies.path, series: p.series ?? view.series.path };
       const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
-      if (inside(next.movies, next.shows) || inside(next.shows, next.movies))
-        return errAsync(bad("movies and shows need separate folders, not one inside the other", "roots_nested"));
+      if (inside(next.movies, next.series) || inside(next.series, next.movies))
+        return errAsync(bad("movies and series need separate folders, not one inside the other", "roots_nested"));
       const usable = (dir: string) =>
         attemptAsync(
           "api",

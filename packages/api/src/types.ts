@@ -187,7 +187,7 @@ export type TrackersView = { trackers: string[]; source: "config" | "web" };
 
 // Where each library root is in force from. Only "web" and "default" can be
 // changed here; env and config.toml are edited where they live.
-export type LibraryView = Record<"movies" | "shows", { path: string; source: "env" | "config" | "web" | "default" }>;
+export type LibraryView = Record<"movies" | "series", { path: string; source: "env" | "config" | "web" | "default" }>;
 // Subfolders matching what was typed so far, for the path picker.
 export type DirsView = { exists: boolean; dirs: string[] };
 
@@ -222,7 +222,7 @@ export type MediaSummary = {
   dolby: boolean;
   subs: "none" | "sidecar" | "embedded" | "both";
 };
-// Shows: aired episodes (to today) against what is on disk. `firstOwned` is
+// Series: aired episodes (to today) against what is on disk. `firstOwned` is
 // the lowest-numbered episode key on disk, what "play" on the card opens
 // before anything is watched.
 export type EpisodeStats = {
@@ -245,7 +245,7 @@ export type LibraryRow = LibraryEntry & {
 // Where the caller stands in each file they have touched: partway
 // (`position` seconds in) or `watched`. Per user, so it is not part of the
 // shared library listing. `next` is, per show, the episode to offer next
-// (core nextUp): only for shows with something watched. `hidden` is, per
+// (core nextUp): only for series with something watched. `hidden` is, per
 // title taken off Continue watching, when; it applies until a row of that
 // title is newer.
 export type WatchView = {

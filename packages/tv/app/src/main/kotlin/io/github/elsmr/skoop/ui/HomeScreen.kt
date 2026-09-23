@@ -92,7 +92,7 @@ enum class Page(@StringRes val label: Int, val kind: String? = null) {
   Search(R.string.search),
   Home(R.string.home, "all"),
   Movies(R.string.movies, "movie"),
-  Shows(R.string.shows, "show"),
+  Series(R.string.series, "series"),
   Settings(R.string.settings),
 }
 
@@ -232,7 +232,7 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
     when (shown) {
       Page.Home,
       Page.Movies,
-      Page.Shows ->
+      Page.Series ->
         if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet), paged) }
         else
           shelves(shelves, kind, landing, last, onLast = { last = it }, paged, settling, inRows = !inNav) { t, s, m ->
@@ -275,7 +275,7 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
   menuFor?.let { (t, inResume) ->
     val key = targetKey(t, watch)
     val row = watch?.rows?.firstOrNull { it.imdbId == t.imdbId && it.key == key }
-    val series = t.kind == "show" && !inResume
+    val series = t.kind == "series" && !inResume
     val anyWatched = watch?.rows?.any { it.imdbId == t.imdbId && it.watched } == true
     val seriesDone = anyWatched && watch?.next?.get(t.imdbId) == null
     val act = { block: suspend () -> Unit ->
@@ -329,11 +329,11 @@ private fun shelvesFor(all: List<LibraryRow>, watch: WatchState?, kind: String):
   val tail =
     when (kind) {
       "movie" -> listOf(Shelf(stringResource(R.string.all_movies), az.filter { it.kind == "movie" }))
-      "show" -> listOf(Shelf(stringResource(R.string.all_shows), az.filter { it.kind == "show" }))
+      "series" -> listOf(Shelf(stringResource(R.string.all_series), az.filter { it.kind == "series" }))
       else ->
         listOf(
           Shelf(stringResource(R.string.movies), az.filter { it.kind == "movie" }),
-          Shelf(stringResource(R.string.shows), az.filter { it.kind == "show" }),
+          Shelf(stringResource(R.string.series), az.filter { it.kind == "series" }),
         )
     }
   return (listOf(
@@ -367,7 +367,7 @@ private fun Nav(page: Page, shown: Page, onPage: (Page) -> Unit, modifier: Modif
   // the right, keeps its own; heading there the shape runs to the group's end and fades.
   val slots = remember { mutableStateMapOf<Page, Rect>() }
   val slot = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
-  val target = slots[if (shown == Page.Settings) Page.Shows else shown]
+  val target = slots[if (shown == Page.Settings) Page.Series else shown]
   LaunchedEffect(target) {
     val to = target ?: return@LaunchedEffect
     if (slot.value == Rect.Zero) slot.snapTo(to) else slot.animateTo(to, glide())

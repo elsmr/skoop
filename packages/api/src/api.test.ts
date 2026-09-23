@@ -25,7 +25,7 @@ const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
 // Only the essential enricher: these tests watch the keyframe index land.
 const config = unwrap(
   parseConfig({
-    library: { movies: join(root, "m"), shows: join(root, "s") },
+    library: { movies: join(root, "m"), series: join(root, "s") },
     enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
   }),
 );
@@ -529,7 +529,7 @@ test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carr
 });
 
 test("watch: reports become progress or done, marks cover a season, next follows what is on disk", async () => {
-  unwrap(upsertItem(db, { imdbId: "tt0000009", kind: "show", title: "Serial", year: 2019, ids: {} }));
+  unwrap(upsertItem(db, { imdbId: "tt0000009", kind: "series", title: "Serial", year: 2019, ids: {} }));
   const season = join(root, "s", "Serial (2019) [imdbid-tt0000009]", "Season 01");
   mkdirSync(season, { recursive: true });
   for (const n of [1, 2, 3]) writeFileSync(join(season, `Serial S01E0${n}.mkv`), "");

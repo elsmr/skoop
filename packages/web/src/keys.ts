@@ -13,7 +13,7 @@ export type ShortcutId =
   | "help"
   | "tab.all"
   | "tab.movie"
-  | "tab.show"
+  | "tab.series"
   | "toggle.active"
   | "toggle.following";
 
@@ -22,12 +22,12 @@ export type Shortcut = { id: ShortcutId; keys: string[]; label: () => string; gr
 export const SHORTCUTS: Shortcut[] = [
   { id: "search", keys: ["Meta+k", "Control+k"], label: msg.search_your_library, group: "find" },
   { id: "filter", keys: ["Meta+f", "Control+f", "/"], label: msg.filter_by_title, group: "find" },
-  { id: "add", keys: ["a"], label: msg.add_a_movie_or_show, group: "find" },
+  { id: "add", keys: ["a"], label: msg.add_a_movie_or_series, group: "find" },
   { id: "activity", keys: ["d"], label: msg.activity, group: "go" },
   { id: "settings", keys: [","], label: msg.settings, group: "go" },
   { id: "tab.all", keys: ["1"], label: msg.home, group: "go" },
   { id: "tab.movie", keys: ["2"], label: msg.movies, group: "go" },
-  { id: "tab.show", keys: ["3"], label: msg.shows, group: "go" },
+  { id: "tab.series", keys: ["3"], label: msg.series, group: "go" },
   { id: "toggle.active", keys: ["4"], label: msg.filter_downloading_toggle, group: "go" },
   { id: "toggle.following", keys: ["5"], label: msg.filter_auto_downloading_toggle, group: "go" },
   { id: "help", keys: ["?"], label: msg.keyboard_shortcuts, group: "act" },

@@ -18,7 +18,7 @@ const setup = () => {
   expect(
     upsertItem(db, {
       imdbId: "tt0000002",
-      kind: "show",
+      kind: "series",
       title: "Quiet Signal",
       year: 2020,
       ids: {},
@@ -104,7 +104,7 @@ test("targetOf: episode from the file name, season from the download key as fall
   };
   const item = {
     imdbId: "tt0000002" as const,
-    kind: "show" as const,
+    kind: "series" as const,
     title: "Q",
     ids: {},
   };

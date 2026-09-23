@@ -338,7 +338,7 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
         return okAsync<Outcome>({ status: "skipped", note: "too short to have an intro" });
       const own = merge([...known, ...fromChapters(chapters)]);
       const fromSiblings: RA<Shared | "alone" | undefined> =
-        t.item.kind === "show" && missing(own).length ? shared(t, duration) : okAsync(undefined);
+        t.item.kind === "series" && missing(own).length ? shared(t, duration) : okAsync(undefined);
       return fromSiblings.andThen((sh) => {
         const found = merge([...own, ...(sh && sh !== "alone" ? sh.mine : [])]);
         const hints = cfg.crowd && missing(found).length ? crowd(t, missing(found)) : okAsync<Skip[]>([]);

@@ -17,7 +17,7 @@ const movie: SubtitleQuery = {
 };
 const episode: SubtitleQuery = {
   ...movie,
-  item: { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", ids: {} },
+  item: { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", ids: {} },
   season: 2,
   episode: 3,
   hash: undefined,

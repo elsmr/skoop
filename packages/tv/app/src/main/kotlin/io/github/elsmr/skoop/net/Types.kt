@@ -107,7 +107,7 @@ data class LibraryRow(
   val years: String?
     get() {
       val from = year ?: return null
-      if (kind != "show") return from.toString()
+      if (kind != "series") return from.toString()
       if (item?.status == "continuing") return "$from–"
       val end = episodes?.latestAired?.take(4)?.toIntOrNull()
       return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()

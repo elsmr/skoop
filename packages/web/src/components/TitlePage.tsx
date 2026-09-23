@@ -100,7 +100,7 @@ export const seedOf = (t: Seed): Seed => ({
 export const asSeed = (s: unknown): Seed | undefined => {
   if (typeof s !== "object" || s === null) return undefined;
   const o: Record<string, unknown> = { ...s };
-  return typeof o.title === "string" && (o.kind === "movie" || o.kind === "show")
+  return typeof o.title === "string" && (o.kind === "movie" || o.kind === "series")
     ? {
         title: o.title,
         kind: o.kind,
@@ -1012,10 +1012,10 @@ export const TitlePage = ({
   // Unwatched is the offer only once nothing is left to watch.
   const allWatched = (files?.length ?? 0) > 0 && (files ?? []).every((f) => watchedKeys.has(f.key));
   const first = play[0];
-  // Shows play from the Next up card; the header keeps Play only when there
+  // Series play from the Next up card; the header keeps Play only when there
   // is no file to build that card from.
   const nextEp =
-    kind === "show" && target
+    kind === "series" && target
       ? detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === target.key)
       : undefined;
   const episodePlay = (key: string): PlayOption[] => {
@@ -1124,13 +1124,13 @@ export const TitlePage = ({
   );
   const secondary = first ? "secondary" : "default";
   const grabLabel = kind === "movie" ? (active ? msg.downloading() : msg.download()) : msg.download_missing();
-  const grab = (kind === "movie" && !owned && !notOut) || (kind === "show" && missing > 0);
+  const grab = (kind === "movie" && !owned && !notOut) || (kind === "series" && missing > 0);
   // The list has come back and nothing in it passes the profile.
   const noFit = cands?.data !== undefined && cands.data.candidates.every((c) => c.rejected);
   // Everything that is not playing or fetching lives behind ⋯.
   const canWatched = owned && watch !== undefined;
   const canReplace = kind === "movie" && owned;
-  const canAuto = !follow && (kind === "show" || (!owned && !notOut));
+  const canAuto = !follow && (kind === "series" || (!owned && !notOut));
   const canDelete = owned || active;
   const hasMore = canWatched || canReplace || canAuto || follow !== undefined || canDelete;
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
@@ -1175,7 +1175,7 @@ export const TitlePage = ({
                 {title} {year && <span className="font-normal text-muted-foreground">({year})</span>}
               </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span>{kind === "show" ? msg.show() : msg.movie()}</span>
+                <span>{kind === "series" ? msg.series() : msg.movie()}</span>
                 {item?.runtimeMin && (
                   <>
                     <span aria-hidden>·</span>
@@ -1272,7 +1272,7 @@ export const TitlePage = ({
                         </DropdownMenuItem>
                       )}
                       {(canWatched || canReplace) && (canAuto || follow || canDelete) && <DropdownMenuSeparator />}
-                      {canAuto && kind === "show" && (
+                      {canAuto && kind === "series" && (
                         <DropdownMenuItem onClick={() => setChoosing(true)}>
                           <Rss className="size-4" /> {msg.auto_download_ellipsis()}
                         </DropdownMenuItem>
@@ -1406,7 +1406,7 @@ export const TitlePage = ({
                 )}
               </m.div>
 
-              {kind === "show" && (
+              {kind === "series" && (
                 <m.div {...enter} transition={{ duration: 0.3, delay: 0.22 }} className="mt-8">
                   {detail ? (
                     <Seasons

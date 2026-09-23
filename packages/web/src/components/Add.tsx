@@ -19,13 +19,13 @@ type Props = { q: string; kind: Tab; onClose: () => void };
 const KINDS: { id: Tab; label: () => string }[] = [
   { id: "all", label: msg.all },
   { id: "movie", label: msg.movies },
-  { id: "show", label: msg.shows },
+  { id: "series", label: msg.series },
 ];
 
 const meta = (h: SearchHit) =>
   [
-    h.kind === "show" ? msg.show() : msg.movie(),
-    h.kind === "show" && h.status ? h.status : undefined,
+    h.kind === "series" ? msg.series() : msg.movie(),
+    h.kind === "series" && h.status ? h.status : undefined,
     runtime(h.runtimeMin),
     h.genres && list(h.genres.slice(0, 2)),
   ]
@@ -34,7 +34,7 @@ const meta = (h: SearchHit) =>
 
 // One result. The row opens the title page, which owns every way of getting
 // the title; a movie also gets the one-click default grab right here, since
-// that is what most adds are. Shows don't: which seasons is the question.
+// that is what most adds are. Series don't: which seasons is the question.
 const Hit = ({
   h,
   back,
@@ -178,11 +178,11 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
       </div>
 
       <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-6 sm:px-6" tabIndex={-1}>
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{msg.add_a_movie_or_show()}</h1>
+        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{msg.add_a_movie_or_series()}</h1>
 
         <div className="relative mt-4">
           <label htmlFor="add-q" className="sr-only">
-            {msg.find_a_movie_or_show()}
+            {msg.find_a_movie_or_series()}
           </label>
           <Input
             ref={input}

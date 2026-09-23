@@ -4,7 +4,7 @@ import { buildAdapters } from "./adapters";
 import { applyEnv, parseConfig, paths } from "./config";
 import { unwrap } from "./test";
 
-const minimal = { library: { movies: "/m", shows: "/s" } };
+const minimal = { library: { movies: "/m", series: "/s" } };
 
 test("defaults fill in", () => {
   const c = unwrap(parseConfig(minimal));
@@ -29,7 +29,7 @@ test("env overrides nest on double underscore and coerce", () => {
 test("invalid config reports dotted paths", () => {
   const r = parseConfig({ library: { movies: "/m" }, handoff: { strategy: "nope" } });
   expect(r).toBeErr(
-    expect.objectContaining({ message: expect.stringMatching(/library.shows.*\n.*handoff.strategy/s) }),
+    expect.objectContaining({ message: expect.stringMatching(/library.series.*\n.*handoff.strategy/s) }),
   );
 });
 
@@ -49,7 +49,7 @@ test("every [enrich.<name>] block builds the enricher of that name", () => {
 
 test("builtin client is always present, last, downloading to ~/Downloads", () => {
   const c = parseConfig({
-    library: { movies: "/srv/media/Movies", shows: "/srv/media/Series" },
+    library: { movies: "/srv/media/Movies", series: "/srv/media/Series" },
     clients: { transmission: { url: "http://127.0.0.1:9091" } },
   });
   expect(c.isOk() && c.value.clients.builtin.download_dir).toBe(paths.downloads);

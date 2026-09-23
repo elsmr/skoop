@@ -40,7 +40,7 @@ const UserItem = v.object({
 type UserItem = v.InferOutput<typeof UserItem>;
 const UserItems = v.object({ Items: v.array(UserItem) });
 
-const KIND_OF: Record<string, Kind> = { movies: "movie", tvshows: "show" };
+const KIND_OF: Record<string, Kind> = { movies: "movie", tvshows: "series" };
 const TICKS_PER_SECOND = 10_000_000;
 
 const imdbOf = (ids: Record<string, string> | undefined): ImdbId | undefined => {

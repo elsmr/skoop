@@ -124,7 +124,7 @@ export const Ratings = ({ item, show, className }: RatingsProps) => {
       )}
       {shows(show, "tmdb") && item.ids.tmdb !== undefined && (
         <MarkLink
-          href={`https://www.themoviedb.org/${item.kind === "show" ? "tv" : "movie"}/${item.ids.tmdb}`}
+          href={`https://www.themoviedb.org/${item.kind === "series" ? "tv" : "movie"}/${item.ids.tmdb}`}
           label="TMDB"
           value={r?.tmdb?.toFixed(1)}
         >

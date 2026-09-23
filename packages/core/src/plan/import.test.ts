@@ -7,9 +7,9 @@ import { applyPlan, planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 import "../test";
 
-const lib = { movies: "/lib/Movies", shows: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
+const lib = { movies: "/lib/Movies", series: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
-const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 
 test("movie: main video + matching subtitle, junk dropped", () => {
   const plan = planImport(lib, movie, "Harbor.Lights.2017.1080p.WEB-GRP", [

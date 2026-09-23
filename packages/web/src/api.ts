@@ -213,7 +213,7 @@ export const api = {
   },
   roots: {
     get: () => call<LibraryView>("/api/settings/library"),
-    set: (patch: Partial<Record<"movies" | "shows", string>>) =>
+    set: (patch: Partial<Record<"movies" | "series", string>>) =>
       call<LibraryView>("/api/settings/library", json(patch, "PUT")),
     dirs: (path: string) => call<DirsView>(`/api/settings/library/dirs?path=${encodeURIComponent(path)}`),
   },

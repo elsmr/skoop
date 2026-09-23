@@ -6,10 +6,10 @@ import { getJson, qs } from "../http";
 import { genres, LANGUAGES } from "../../vocabulary/parse";
 
 const BASE = "https://www.omdbapi.com/";
-const TYPE: Record<Kind, string> = { movie: "movie", show: "series" };
+const TYPE: Record<Kind, string> = { movie: "movie", series: "series" };
 const KIND = new Map<string, Kind>([
   ["movie", "movie"],
-  ["series", "show"],
+  ["series", "series"],
 ]);
 
 const Body = v.object({ Response: v.string(), Error: v.optional(v.string()) });
@@ -112,7 +112,7 @@ export const omdb = (cfg: { api_key: string }): Metadata => {
 
   return {
     name: "omdb",
-    kinds: ["movie", "show"],
+    kinds: ["movie", "series"],
     search: (query, kind) =>
       get(SearchBody, { s: query, type: kind ? TYPE[kind] : undefined }).map((b) =>
         present((b.Search ?? []).map(toItem)),

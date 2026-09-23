@@ -92,9 +92,9 @@ const PlayerPage = lazy(() => import("@/player/Player").then((mod) => ({ default
 const TABS: { id: Tab; label: () => string }[] = [
   { id: "all", label: msg.home },
   { id: "movie", label: msg.movies },
-  { id: "show", label: msg.shows },
+  { id: "series", label: msg.series },
 ];
-const KIND_LABEL: Record<Title["kind"], () => string> = { movie: msg.movies, show: msg.shows };
+const KIND_LABEL: Record<Title["kind"], () => string> = { movie: msg.movies, series: msg.series };
 
 // The tray stays put; only the arrow moves while something is downloading.
 const ActivityIcon = ({ active }: { active: boolean }) => (
@@ -245,7 +245,7 @@ export const App = () => {
       action: { label: msg.sign_in(), onClick: () => navigate(to) },
     });
   }, [live.device]);
-  const addKind: Tab = params.get("kind") === "movie" ? "movie" : params.get("kind") === "show" ? "show" : "all";
+  const addKind: Tab = params.get("kind") === "movie" ? "movie" : params.get("kind") === "series" ? "series" : "all";
   const openAdd = (query = "") => {
     setSearching(false);
     navigate(addPath({ q: query }));
@@ -273,7 +273,7 @@ export const App = () => {
   const groups = useMemo(
     () =>
       tab === "all"
-        ? (["movie", "show"] as const)
+        ? (["movie", "series"] as const)
             .map((k) => ({ kind: k, items: shown.filter((t) => t.kind === k) }))
             .filter((g) => g.items.length)
         : [{ kind: tab, items: shown }],
@@ -305,7 +305,7 @@ export const App = () => {
     openTitle(j.imdbId, {
       title: j.item?.title ?? j.imdbId,
       year: j.item?.year,
-      kind: j.item?.kind ?? (j.episodeKey === null ? "movie" : "show"),
+      kind: j.item?.kind ?? (j.episodeKey === null ? "movie" : "series"),
       poster: j.item?.poster,
     });
   // The player sits over whatever it was opened from, the title page or a
@@ -358,7 +358,7 @@ export const App = () => {
             help: () => setHelp((h) => !h),
             "tab.all": () => setTab("all"),
             "tab.movie": () => setTab("movie"),
-            "tab.show": () => setTab("show"),
+            "tab.series": () => setTab("series"),
             "toggle.active": () => toggle("active"),
             "toggle.following": () => toggle("following"),
           },
@@ -452,13 +452,13 @@ export const App = () => {
                   <SearchIcon aria-hidden className="size-4" />
                 </Button>
               </Tip>
-              <Tip label={msg.add_a_movie_or_show()} keys={["a"]} side="bottom">
+              <Tip label={msg.add_a_movie_or_series()} keys={["a"]} side="bottom">
                 <Button
                   size="icon"
                   className="size-8"
                   onClick={() => openAdd()}
                   aria-keyshortcuts="A"
-                  aria-label={msg.add_a_movie_or_show()}
+                  aria-label={msg.add_a_movie_or_series()}
                 >
                   <Plus aria-hidden className="size-4" />
                 </Button>

@@ -41,7 +41,7 @@ export type Title = {
   indexing: Indexing[];
 };
 
-export type Tab = "all" | "movie" | "show";
+export type Tab = "all" | "movie" | "series";
 export type Sort = "title" | "year" | "added" | "imdb" | "rt";
 export const SORTS: { id: Sort; label: () => string }[] = [
   { id: "title", label: msg.title },
@@ -66,7 +66,7 @@ export type Filters = {
   runtime: Runtime[];
   genres: string[];
   language?: string;
-  // Shows
+  // Series
   status: ShowStatus[];
   missing: boolean;
   complete: boolean;
@@ -291,8 +291,11 @@ export const merge = (
   };
   for (const download of snap?.downloads ?? [])
     if (isActive(download) || isRecentFailure(download, h))
-      attach(download.imdbId, download.item, download.episodeKey === null ? "movie" : "show").downloads.push(download);
-  for (const f of snap?.follows ?? []) attach(f.imdbId, undefined, f.scope === "*" ? "movie" : "show").follows.push(f);
+      attach(download.imdbId, download.item, download.episodeKey === null ? "movie" : "series").downloads.push(
+        download,
+      );
+  for (const f of snap?.follows ?? [])
+    attach(f.imdbId, undefined, f.scope === "*" ? "movie" : "series").follows.push(f);
   for (const x of snap?.indexing ?? []) byId.get(x.imdbId)?.indexing.push(x);
   const was = new Map(prev.map((t) => [t.imdbId, t]));
   return [...byId.values()].map((t) => {
@@ -301,7 +304,7 @@ export const merge = (
   });
 };
 
-// What the card's ring shows: a download in flight, else files being
+// What the card's ring series: a download in flight, else files being
 // indexed. Indexing has a ratio only while the slow path runs; queued or on
 // the fast path it is indeterminate.
 export type Progress =
@@ -366,7 +369,7 @@ export const view = (titles: Title[], tab: Tab, f: Filters, sort: Sort, q: strin
     .filter(
       (t) =>
         f.status.length === 0 ||
-        t.kind !== "show" ||
+        t.kind !== "series" ||
         (t.item?.status !== undefined && f.status.includes(t.item.status)),
     )
     .filter((t) => f.genres.length === 0 || (t.item?.genres ?? []).some((g) => f.genres.includes(g)))
@@ -464,7 +467,7 @@ export const counts = (titles: Title[]) => ({
 
 // "2008–2013" for a show that ended, "2008–" while it runs; a bare year otherwise.
 export const years = (item: Pick<MediaItem, "kind" | "year" | "status">, lastAired?: string) => {
-  if (item.year === undefined || item.kind !== "show") return item.year;
+  if (item.year === undefined || item.kind !== "series") return item.year;
   if (item.status === "continuing") return `${item.year}–`;
   const end = lastAired?.slice(0, 4);
   return item.status === "ended" && end && Number(end) !== item.year ? `${item.year}–${end}` : item.year;

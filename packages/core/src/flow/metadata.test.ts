@@ -17,7 +17,7 @@ const item = (id: ImdbId, extra: Partial<MediaItem> = {}): MediaItem => ({
 
 const provider = (name: string, results: MediaItem[], failSearch = false): Metadata => ({
   name,
-  kinds: ["movie", "show"],
+  kinds: ["movie", "series"],
   search: () => (failSearch ? errAsync(fail(name, "down")) : okAsync(results)),
   get: () => okAsync(results[0]),
   episodes: () => okAsync([]),
@@ -76,19 +76,19 @@ test("get without a kind: asked as a movie, then as what an untyped provider say
     ...provider("typed", []),
     get: (id, kind) => {
       asked.push(kind);
-      return okAsync(kind === "show" ? item(id, { kind: "show", poster: "p" }) : undefined);
+      return okAsync(kind === "series" ? item(id, { kind: "series", poster: "p" }) : undefined);
     },
   };
   const untyped: Metadata = {
     ...provider("untyped", []),
-    get: (id) => okAsync(item(id, { kind: "show", year: 2011 })),
+    get: (id) => okAsync(item(id, { kind: "series", year: 2011 })),
   };
   const svc = metadataService([typed, untyped]);
-  expect(await svc.get("tt1")).toBeOk(expect.objectContaining({ kind: "show", year: 2011, poster: "p" }));
-  expect(asked).toEqual(["movie", "show"]);
+  expect(await svc.get("tt1")).toBeOk(expect.objectContaining({ kind: "series", year: 2011, poster: "p" }));
+  expect(asked).toEqual(["movie", "series"]);
   asked.length = 0;
-  expect(await svc.get("tt1", "show")).toBeOk(expect.objectContaining({ poster: "p" }));
-  expect(asked).toEqual(["show"]);
+  expect(await svc.get("tt1", "series")).toBeOk(expect.objectContaining({ poster: "p" }));
+  expect(asked).toEqual(["series"]);
 });
 
 test("cached: images are stored before the row is written, with the previous row to compare against on a refresh", async () => {

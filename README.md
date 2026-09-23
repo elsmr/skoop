@@ -40,7 +40,7 @@ skoop init
 
 Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`
 (add `--device /dev/dri` for an Intel/AMD GPU, `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility` for NVIDIA; see `[hwaccel]`).
-An empty `/config` gets a default `config.toml` on first start; set `SKOOP_LIBRARY__MOVIES` / `SKOOP_LIBRARY__SHOWS`
+An empty `/config` gets a default `config.toml` on first start; set `SKOOP_LIBRARY__MOVIES` / `SKOOP_LIBRARY__SERIES`
 (or edit the file), open the web UI, claim it, and add an indexer under Settings › Indexers — the
 library page lists whatever still blocks downloads until it is done.
 
@@ -48,7 +48,7 @@ library page lists whatever still blocks downloads until it is done.
 
 ```sh
 skoop init                       # library folders, an indexer, daemon + owner account, optional extras; tests each, writes config.toml
-skoop download "quiet signal"    # a show: prompts for seasons (or --season 1,2 / --yes for all)
+skoop download "quiet signal"    # a series: prompts for seasons (or --season 1,2 / --yes for all)
 skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
 skoop status                     # daemon, downloads in flight, recent results (-w: live)
 skoop library enrich /media      # subtitles, seek previews and keyframe indexes for what you already have
@@ -76,8 +76,8 @@ Every transition is compare-and-set in SQLite, so hooks, inotify and the reconci
 
 A **follow** is `download` that keeps running. The daemon re-checks it (hourly while something aired in the
 last two weeks, every `follow.check_hours` otherwise), grabs the first release the profile accepts, and
-marks it done when the scope is on disk (and, for open-ended scopes, the show has ended). Shows default
-to new episodes only (`--from 3`, `--all`, `--season 2` widen that); `download` offers to follow a show that
+marks it done when the scope is on disk (and, for open-ended scopes, the series has ended). Series default
+to new episodes only (`--from 3`, `--all`, `--season 2` widen that); `download` offers to follow a series that
 is still running. A movie is not searched before its digital or disc release date (falling back to
 `movie_wait_days` after the first release date when none is known), and movie releases must carry a
 source tag, so mislabelled low-quality releases are rejected.
@@ -101,7 +101,7 @@ says the same until it is fixed.
 ```toml
 [library]
 movies = "/media/Movies"
-shows = "/media/Shows"
+series = "/media/Series"
 
 [handoff]
 strategy = "hardlink"      # hardlink (falls back to copy across filesystems) | copy | move
@@ -110,8 +110,8 @@ seed_ratio = 1
 [naming]
 preset = "jellyfin"        # or plex; or your own:
 # movie   = "{title | clean} ({year})/{title | clean} ({year}).{ext}"
-# episode = "{show | clean}/Season {s00}/{show | clean} {s00e00}.{ext}"
-# fields: title show year imdb tmdb tvdb season s00 episode e00 s00e00 episodeTitle ext
+# episode = "{series | clean}/Season {s00}/{series | clean} {s00e00}.{ext}"
+# fields: title series year imdb tmdb tvdb season s00 episode e00 s00e00 episodeTitle ext
 # filters: clean upper lower title kebab pad2
 
 [quality]
@@ -143,8 +143,8 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # [indexers.custom.example]            # any site with a JSON or RSS search API, mapped by field
 # url = "https://indexer.example/search?q={query}&cat={cat}"   # {query}: the term; {cat}: from `cat` below
 # format = "json"                      # json | rss
-# kinds = ["movie", "show"]            # default both
-# cat = { movie = "201", show = "205" }
+# kinds = ["movie", "series"]          # default both
+# cat = { movie = "201", series = "205" }
 # items = "torrents"                   # json: dot path to the result array; omit when the body is the array
 # title = "name"                       # json: dot path in an item; rss: element name (default <title>)
 # hash = "infohash"                    # at least one of hash | magnet | link (a .torrent URL)

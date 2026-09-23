@@ -86,8 +86,8 @@ export const resolveItem = (
     );
   });
 
-// A show already in the library means "everything aired that I don't have";
-// a new show asks which seasons unless --yes takes them all.
+// A series already in the library means "everything aired that I don't have";
+// a new series asks which seasons unless --yes takes them all.
 const resolveSeasons = (
   ctx: Ctx,
   item: MediaItem,
@@ -274,9 +274,9 @@ const unreleased = (pl: Pipeline, ctx: Ctx, raw: MediaItem): RA<MediaItem | unde
     );
   });
 
-// After a show is fetched: keep it coming, unless it is over or already followed.
+// After a series is fetched: keep it coming, unless it is over or already followed.
 const offerFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem): RA<void> => {
-  if (item.kind !== "show" || item.status === "ended") return okAsync(undefined);
+  if (item.kind !== "series" || item.status === "ended") return okAsync(undefined);
   return lift(listFollows(ctx.db, { imdbId: item.imdbId, state: "active" })).andThen((existing) => {
     if (existing.length) return okAsync(undefined);
     const go = isTty() && ctx.flags.yes !== true ? confirm(`Follow ${item.title} for new episodes?`) : okAsync(false);
@@ -340,12 +340,12 @@ export const download: Command = {
   summary: "download a title once, best release first; list, show or abandon downloads",
   args: "<title> [year]",
   description:
-    "Resolves the title against metadata providers (prompts when ambiguous), searches all indexers, scores releases against your quality profile and adds the winner. Shows: fetch all seasons or pick some.",
+    "Resolves the title against metadata providers (prompts when ambiguous), searches all indexers, scores releases against your quality profile and adds the winner. Series: fetch all seasons or pick some.",
   options: {
-    season: { type: "string", description: "seasons to fetch, e.g. 1,2 (shows only)" },
+    season: { type: "string", description: "seasons to fetch, e.g. 1,2 (series only)" },
     episode: { type: "string", description: "a single episode; requires one --season" },
     imdb: { type: "string", description: "skip the search: fetch exactly this IMDb id" },
-    kind: { type: "string", description: "movie | show" },
+    kind: { type: "string", description: "movie | series" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
     pick: { type: "boolean", default: false, description: "choose the release yourself from the ranked list" },
     force: {
@@ -379,7 +379,7 @@ export const download: Command = {
     const kind = flag(ctx, "kind");
     if (!query && !id) return errAsync(usage(commandHelp(download), EXIT.ok));
     if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
-    if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or show, got ${kind}`));
+    if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or series, got ${kind}`));
     const pl = pipelineOf(ctx);
     const q = splitQuery(query);
     const item = id

@@ -9,7 +9,7 @@ import { tagOf } from "./subtitles";
 // Disk is the only source of truth for what the library holds: the
 // `[imdbid-…]` tag on a folder says what it is, the file names say which
 // episodes. No index to keep in sync.
-export type Roots = { movies: string; shows: string };
+export type Roots = { movies: string; series: string };
 
 export const imdbTag = (name: string) =>
   name
@@ -85,8 +85,8 @@ export type LibraryEntry = { imdbId: MediaItem["imdbId"]; kind: MediaItem["kind"
 // Every title the library holds, by the tag on its folder.
 export const libraryEntries = (roots: Roots): RA<LibraryEntry[]> =>
   ResultAsync.combine(
-    (["movie", "show"] as const).map((kind) => {
-      const root = kind === "movie" ? roots.movies : roots.shows;
+    (["movie", "series"] as const).map((kind) => {
+      const root = kind === "movie" ? roots.movies : roots.series;
       return attemptAsync("library", readdir(root))
         .orElse(() => okAsync([]))
         .andThen((names) =>
@@ -110,7 +110,7 @@ export const libraryIds = (roots: Roots): RA<Set<MediaItem["imdbId"]>> =>
 
 // The title's folder in the library, if it has one.
 export const folderOf = (roots: Roots, item: MediaItem): RA<string | undefined> => {
-  const root = item.kind === "movie" ? roots.movies : roots.shows;
+  const root = item.kind === "movie" ? roots.movies : roots.series;
   return attemptAsync("library", readdir(root))
     .orElse(() => okAsync([]))
     .map((names) => {
@@ -121,7 +121,7 @@ export const folderOf = (roots: Roots, item: MediaItem): RA<string | undefined> 
 
 // Episode keys ("S03E05") for a show, [MOVIE] for a present movie.
 export const owned = (roots: Roots, item: MediaItem): RA<Set<string>> => {
-  const root = item.kind === "movie" ? roots.movies : roots.shows;
+  const root = item.kind === "movie" ? roots.movies : roots.series;
   return attemptAsync("library", readdir(root))
     .orElse(() => okAsync([]))
     .andThen((names) => {

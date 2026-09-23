@@ -7,19 +7,19 @@ import { Button } from "@/components/ui/button";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 
-const NAME = { movies: msg.movies, shows: msg.shows };
+const NAME = { movies: msg.movies, series: msg.series };
 
-const KEYS = ["movies", "shows"] as const;
+const KEYS = ["movies", "series"] as const;
 const lockedBy = (key: (typeof KEYS)[number], source: LibraryView["movies"]["source"]) =>
   source === "env" ? `SKOOP_LIBRARY__${key.toUpperCase()}` : source === "config" ? "config.toml" : undefined;
 
 export const LibraryTab = () => {
   const [view, setView] = useState<LibraryView>();
-  const [draft, setDraft] = useState<Record<(typeof KEYS)[number], string>>({ movies: "", shows: "" });
+  const [draft, setDraft] = useState<Record<(typeof KEYS)[number], string>>({ movies: "", series: "" });
   const [busy, setBusy] = useState(false);
   const load = (v: LibraryView) => {
     setView(v);
-    setDraft({ movies: v.movies.path, shows: v.shows.path });
+    setDraft({ movies: v.movies.path, series: v.series.path });
   };
   useEffect(() => {
     void api.roots.get().then((r) => (r.ok ? load(r.data) : toast.error(r.error.message)));

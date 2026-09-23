@@ -4,7 +4,7 @@ import type { Episode, ImdbId, MediaItem } from "../types";
 const tt = (id: ImdbId) => id;
 import { planWants, wantMinutes } from "./wants";
 
-const show: MediaItem = { imdbId: tt("tt1"), kind: "show", title: "Quiet Signal", ids: {} };
+const show: MediaItem = { imdbId: tt("tt1"), kind: "series", title: "Quiet Signal", ids: {} };
 const movie: MediaItem = { imdbId: tt("tt2"), kind: "movie", title: "Harbor Lights", ids: {} };
 const today = Temporal.PlainDate.from("2026-09-13");
 

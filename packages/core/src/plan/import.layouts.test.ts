@@ -3,9 +3,9 @@ import type { MediaItem } from "../types";
 import { planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 
-const lib = { movies: "/lib/Movies", shows: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
+const lib = { movies: "/lib/Movies", series: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
-const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 
 const MOVIE = "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]";
 const SHOW = "/lib/Shows/Quiet Signal (2020) [imdbid-tt0000002]";

@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import type { RA } from "./result";
 
-export const KINDS = ["movie", "show"] as const;
+export const KINDS = ["movie", "series"] as const;
 export const Kind = v.picklist(KINDS);
 export type Kind = v.InferOutput<typeof Kind>;
 export const isKind = (s: string): s is Kind => KINDS.some((k) => k === s);
@@ -51,7 +51,7 @@ export const MediaItem = v.object({
   ratings: v.optional(
     v.object({ imdb: v.optional(v.number()), rottenTomatoes: v.optional(v.number()), tmdb: v.optional(v.number()) }),
   ),
-  // Shows: whether more episodes can come. Movies: when a real copy can
+  // Series: whether more episodes can come. Movies: when a real copy can
   // exist; anything before `digital ?? physical` is a cam.
   status: v.optional(v.picklist(["continuing", "ended"])),
   released: v.optional(

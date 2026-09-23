@@ -8,7 +8,7 @@ import { oauth } from "./oauth";
 import type { DeviceAsk } from "./types";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
-const config = unwrap(parseConfig({ library: { movies: join(root, "m"), shows: join(root, "s") } }));
+const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
 const db = unwrap(openDb(":memory:"));
 const key = unwrap(await signingKey(join(root, "oauth.pem")));
 const secret = unwrap(await cliSecret(join(root, "cli.secret")));
@@ -346,7 +346,7 @@ test("from its own page the web app gets cookies, not tokens", async () => {
 test("origins: unknown hosts refused, forwarded headers honoured and normalised", async () => {
   const listed = unwrap(
     parseConfig({
-      library: { movies: join(root, "m"), shows: join(root, "s") },
+      library: { movies: join(root, "m"), series: join(root, "s") },
       daemon: { origins: ["https://Skoop.Example.com:443/", "http://192.168.1.7:5700"] },
     }),
   );
@@ -383,7 +383,7 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
   if (!ip) return;
   const listed = unwrap(
     parseConfig({
-      library: { movies: join(root, "m"), shows: join(root, "s") },
+      library: { movies: join(root, "m"), series: join(root, "s") },
       daemon: { listen: "0.0.0.0:5700", origins: ["https://skoop.example.com"] },
     }),
   );

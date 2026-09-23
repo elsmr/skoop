@@ -6,10 +6,10 @@ import { getJson } from "../http";
 import { genres } from "../../vocabulary/parse";
 
 const BASE = "https://v3-cinemeta.strem.io";
-const TYPE: Record<Kind, string> = { movie: "movie", show: "series" };
+const TYPE: Record<Kind, string> = { movie: "movie", series: "series" };
 const KIND = new Map<string, Kind>([
   ["movie", "movie"],
-  ["series", "show"],
+  ["series", "series"],
 ]);
 
 // Cinemeta sends null, not absence, for anything it does not know.
@@ -101,14 +101,14 @@ const meta = (kind: Kind, id: ImdbId): RA<Meta | undefined> =>
 
 export const cinemeta: Metadata = {
   name: "cinemeta",
-  kinds: ["movie", "show"],
+  kinds: ["movie", "series"],
   search: (query, kind) =>
     kind
       ? search(query, kind)
-      : search(query, "movie").andThen((movies) => search(query, "show").map((shows) => [...movies, ...shows])),
+      : search(query, "movie").andThen((movies) => search(query, "series").map((series) => [...movies, ...series])),
   get: (id, kind) => meta(kind, id).map((m) => m && toItem(m)),
   episodes: (id) =>
-    meta("show", id).map((m) =>
+    meta("series", id).map((m) =>
       (m?.videos ?? [])
         .filter((vid) => vid.season > 0)
         .map((vid): Episode => ({

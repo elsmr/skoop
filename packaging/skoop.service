@@ -34,7 +34,7 @@ ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/skoop LIBRARY_MOVIES LIBRARY_SHOWS
+ReadWritePaths=/var/lib/skoop LIBRARY_MOVIES LIBRARY_SERIES
 ReadOnlyPaths=DOWNLOAD_DIR
 
 [Install]

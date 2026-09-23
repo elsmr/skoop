@@ -4,7 +4,7 @@ import { getText, qs } from "../http";
 import { parseSize, type RssItem, rssItems } from "../rss";
 
 // Newznab category ids, shared by Torznab: 2000 movies, 5000 TV.
-const CATS: Record<Kind, string> = { movie: "2000", show: "5000" };
+const CATS: Record<Kind, string> = { movie: "2000", series: "5000" };
 
 const toRelease = (name: string, i: RssItem): Release[] => {
   const magnet = i.attr("magneturl") ?? (i.link?.startsWith("magnet:") ? i.link : undefined);

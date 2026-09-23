@@ -43,6 +43,13 @@
       "when": 1790198387377,
       "tag": "0005_downloads",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1790198849583,
+      "tag": "0006_series",
+      "breakpoints": true
     }
   ]
 }

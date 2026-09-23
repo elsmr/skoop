@@ -11,7 +11,7 @@ import { activeDownloaders } from "./clients";
 import { activeIndexers } from "./indexers";
 import { effectiveLibrary } from "./library";
 
-// The live checks `skoop doctor` prints and Settings › System shows: every
+// The live checks `skoop doctor` prints and Settings › System series: every
 // configured integration is exercised once. What needs a terminal or a look
 // at the daemon from outside (service state, linger) stays in the cli.
 
@@ -149,7 +149,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
     .unwrapOr([]);
   const grouped = (group: Group, xs: Check[]): Check[] => xs.map((check) => ({ ...check, group }));
   return dirCheck("movies", library.movies, disk.min_free_gb)
-    .andThen((movies) => dirCheck("shows", library.shows, disk.min_free_gb).map((shows) => [movies, shows]))
+    .andThen((movies) => dirCheck("series", library.series, disk.min_free_gb).map((shows) => [movies, shows]))
     .andThen((dirs) => hardlinkCheck(config, library, downloaders).map((hl) => ({ dirs, hl })))
     .andThen((x) => hookChecks(config, daemonUp, downloaders).map((hooks) => ({ ...x, hooks })))
     .andThen(({ dirs, hl, hooks }) =>

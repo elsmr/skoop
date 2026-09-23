@@ -9,7 +9,7 @@ const movie: MediaItem = {
   year: 2017,
   ids: { tmdb: 42 },
 };
-const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 const jf = templatesFrom({ preset: "jellyfin" });
 
 test("jellyfin movie preset strips illegal characters", () => {

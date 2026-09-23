@@ -27,11 +27,12 @@ const libraries = (ctx: Ctx, player: Player.Libraries): RA<string[]> =>
   lift(effectiveLibrary(ctx.config, ctx.db)).andThen((lib) =>
     player.libraries().map((found) =>
       found.flatMap(({ kind, paths }) => {
-        const root = resolve(kind === "movie" ? lib.movies : lib.shows);
+        const root = resolve(kind === "movie" ? lib.movies : lib.series);
+        const what = kind === "movie" ? "movies" : "series";
         return paths.map((path) =>
           resolve(path) === root
-            ? `${mark.ok} ${path} is your ${kind}s root`
-            : `${mark.warn} ${path} holds ${kind}s in the player but is not your root; move its contents into ${root} and run skoop library organize`,
+            ? `${mark.ok} ${path} is your ${what} root`
+            : `${mark.warn} ${path} holds ${what} in the player but is not your root; move its contents into ${root} and run skoop library organize`,
         );
       }),
     ),

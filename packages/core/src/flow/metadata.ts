@@ -50,7 +50,7 @@ export const metadataService = (providers: Metadata[]): MetadataService => {
     kind
       ? as(imdbId, kind)
       : as(imdbId, "movie").andThen((item) =>
-          item === undefined ? as(imdbId, "show") : item.kind === "movie" ? okAsync(item) : as(imdbId, item.kind),
+          item === undefined ? as(imdbId, "series") : item.kind === "movie" ? okAsync(item) : as(imdbId, item.kind),
         );
   return {
     // Provider order is preserved in the merged list so the configured favourite
@@ -64,7 +64,7 @@ export const metadataService = (providers: Metadata[]): MetadataService => {
     fresh: get,
     episodes: (imdbId) =>
       providers
-        .filter((p) => supports(p, "show"))
+        .filter((p) => supports(p, "series"))
         .reduce<RA<Episode[]>>(
           (acc, p) =>
             acc.andThen((eps) =>

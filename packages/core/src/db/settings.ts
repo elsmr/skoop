@@ -65,7 +65,7 @@ export const Trackers = v.array(v.pipe(v.string(), v.regex(/^(udp|https?|wss?):\
 export const TRACKERS_KEY = "trackers";
 
 // Library roots set from the web app; either may be missing.
-export const LibraryOverlay = v.partial(v.object({ movies: v.string(), shows: v.string() }));
+export const LibraryOverlay = v.partial(v.object({ movies: v.string(), series: v.string() }));
 export type LibraryOverlay = v.InferOutput<typeof LibraryOverlay>;
 export const LIBRARY_KEY = "library";
 

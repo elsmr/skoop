@@ -186,7 +186,7 @@ const libOf = (ctx: Ctx) => ({
 export const organize: Command = {
   name: "organize",
   summary: "rename and move an existing library into the configured layout",
-  args: "[movies|shows]",
+  args: "[movies|series]",
   description:
     "Scans the library roots, matches every folder or loose file against metadata and proposes moves into the naming template. Confident matches are applied; in a terminal the rest are reviewed one by one (pick a candidate or type an IMDb id), and files that already exist in the library as a different version are yours to keep, replace or leave. Never overwrites without asking, never writes outside the library roots.",
   options: {
@@ -200,13 +200,13 @@ export const organize: Command = {
     const lib = libOf(ctx);
     const meta = metaOf(ctx);
     const only = ctx.positionals[0];
-    if (only !== undefined && only !== "movies" && only !== "shows")
-      return errAsync(usage(`expected movies or shows, got ${only}`));
-    const all: [string, Kind][] = [
-      [lib.movies, "movie"],
-      [lib.shows, "show"],
+    if (only !== undefined && only !== "movies" && only !== "series")
+      return errAsync(usage(`expected movies or series, got ${only}`));
+    const all: [string, Kind, string][] = [
+      [lib.movies, "movie", "movies"],
+      [lib.series, "series", "series"],
     ];
-    const roots = all.filter(([, kind]) => only === undefined || only === `${kind}s`);
+    const roots = all.filter(([, , name]) => only === undefined || only === name);
     const strategy = flag(ctx, "strategy") ?? "move";
     if (!isStrategy(strategy)) return errAsync(usage(`--strategy expects move, hardlink or copy, got ${strategy}`));
     const spin = isTty() ? clack.spinner() : undefined;

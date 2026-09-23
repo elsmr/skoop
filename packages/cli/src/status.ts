@@ -134,7 +134,7 @@ const processing = (ctx: Ctx, up: boolean): RA<RunView[]> => {
 const runLine = (r: RunView) =>
   `${mark.ask} ${r.label}  ${c.dim(`${r.kind} · ${progressLine(r)}${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.failed ? c.red(` · ${r.failed} failed`) : ""}`)}`;
 
-const libraryRoot = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).shows;
+const libraryRoot = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).series;
 
 const newestFirst = (rs: Row[]) =>
   rs.toSorted((a, b) => Temporal.Instant.compare(b.download.updatedAt, a.download.updatedAt));

@@ -56,7 +56,7 @@ export const toHit = (a: v.InferOutput<typeof Search>["data"][number]["attribute
 
 export const searchParams = (q: SubtitleQuery) => {
   const imdb = numericImdb(q.item.imdbId);
-  const episode = q.item.kind === "show";
+  const episode = q.item.kind === "series";
   return qs({
     ai_translated: "exclude",
     episode_number: episode ? q.episode : undefined,
@@ -118,8 +118,8 @@ export const opensubtitles = (cfg: { api_key: string; user: string; pass: string
   return {
     name: SCOPE,
     search: (q) =>
-      q.item.kind === "show" && (q.season === undefined || q.episode === undefined)
-        ? errAsync(fail(SCOPE, `cannot search a show without season and episode (${q.originalName})`))
+      q.item.kind === "series" && (q.season === undefined || q.episode === undefined)
+        ? errAsync(fail(SCOPE, `cannot search a series without season and episode (${q.originalName})`))
         : getJson(SCOPE, `https://${API}/api/v1/subtitles?${searchParams(q)}`, Search, { headers }).map((b) =>
             b.data.map((d) => toHit(d.attributes)).filter((h): h is SubtitleHit => h !== undefined),
           ),

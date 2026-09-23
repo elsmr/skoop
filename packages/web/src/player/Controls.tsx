@@ -108,7 +108,7 @@ export const TitleInfo = ({
   const meta =
     item &&
     [
-      item.kind === "show" ? msg.show() : msg.movie(),
+      item.kind === "series" ? msg.series() : msg.movie(),
       years(item, lastAired),
       runtime(item.runtimeMin),
       language(item.language),

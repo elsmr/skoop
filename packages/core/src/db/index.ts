@@ -10,6 +10,7 @@ import devices from "../../drizzle/0002_devices.sql" with { type: "text" };
 import posterNames from "../../drizzle/0003_poster_names.sql" with { type: "text" };
 import followQuality from "../../drizzle/0004_follow_quality.sql" with { type: "text" };
 import downloadsRename from "../../drizzle/0005_downloads.sql" with { type: "text" };
+import showsAreSeries from "../../drizzle/0006_series.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
@@ -36,7 +37,7 @@ const SCOPE = "db";
 // the compiled binary carries them. PRAGMA user_version counts how many ran.
 // Databases exist in the wild, so a schema change is a new step, never an
 // edit to one that has run.
-export const migrations = [init, deviceCodes, devices, posterNames, followQuality, downloadsRename];
+export const migrations = [init, deviceCodes, devices, posterNames, followQuality, downloadsRename, showsAreSeries];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
 // in-process and synchronous, each is short, but together they are a

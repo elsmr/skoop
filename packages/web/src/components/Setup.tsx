@@ -24,14 +24,14 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
         </Button>
       </li>
     );
-  const key = check.name === "movies" || check.name === "shows" ? check.name : undefined;
+  const key = check.name === "movies" || check.name === "series" ? check.name : undefined;
   const source = key ? library?.[key].source : undefined;
   const editable = source === "web" || source === "default";
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="min-w-0 flex-1">
         <strong className="font-medium">
-          {msg.kind_folder({ kind: key === "movies" ? msg.movies() : key === "shows" ? msg.shows() : check.name })}
+          {msg.kind_folder({ kind: key === "movies" ? msg.movies() : key === "series" ? msg.series() : check.name })}
         </strong>
         <span className="text-muted-foreground">
           {" "}

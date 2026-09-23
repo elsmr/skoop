@@ -289,7 +289,7 @@ const freePort = () => {
 export type Home = {
   dir: string;
   movies: string;
-  shows: string;
+  series: string;
   downloads: string;
   listen: string;
   env: Record<string, string>;
@@ -300,16 +300,16 @@ export type Home = {
 export const home = async (fake: string, origins: string[] = []): Promise<Home> => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-home-"));
   const movies = join(dir, "Movies");
-  const shows = join(dir, "Shows");
+  const series = join(dir, "Series");
   const downloads = join(dir, "downloads");
-  await Promise.all([movies, shows, downloads].map((d) => mkdir(d)));
+  await Promise.all([movies, series, downloads].map((d) => mkdir(d)));
   const listen = `127.0.0.1:${freePort()}`;
   await writeFile(
     join(dir, "config.toml"),
     [
       "[library]",
       `movies = ${JSON.stringify(movies)}`,
-      `shows = ${JSON.stringify(shows)}`,
+      `series = ${JSON.stringify(series)}`,
       "[handoff]",
       'strategy = "hardlink"',
       "seed_ratio = 0",
@@ -333,7 +333,7 @@ export const home = async (fake: string, origins: string[] = []): Promise<Home> 
       "",
     ].join("\n"),
   );
-  return { dir, movies, shows, downloads, listen, env: { SKOOP_HOME: dir, SKOOP_E2E_UPSTREAM: fake, NO_COLOR: "1" } };
+  return { dir, movies, series, downloads, listen, env: { SKOOP_HOME: dir, SKOOP_E2E_UPSTREAM: fake, NO_COLOR: "1" } };
 };
 
 // The binary under test: `bun run e2e` builds it first. SKOOP_BIN overrides

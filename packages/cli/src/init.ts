@@ -35,7 +35,7 @@ type Table = Record<string, string>;
 
 // Values as typed; the TOML they render into is validated before it is written.
 type Draft = {
-  library: { movies: string; shows: string };
+  library: { movies: string; series: string };
   indexers: { custom: Record<string, Table>; torznab: Record<string, Table> };
   clients: Record<string, Record<string, string>>;
   players: Record<string, Record<string, string>>;
@@ -56,7 +56,7 @@ const DEFAULTS: Draft = {
   claim: false,
 };
 
-type Guess = { movies?: string; shows?: string };
+type Guess = { movies?: string; series?: string };
 
 const ROOTS = [
   "/srv/media",
@@ -74,7 +74,7 @@ const guessIn = (root: string): RA<Guess | undefined> =>
       const find = (re: RegExp) => names.find((n) => re.test(n));
       const movies = find(/^movies?$/i);
       const shows = find(/^(tv|tvshows?|shows?|series)$/i);
-      return movies || shows ? { movies: movies && join(root, movies), shows: shows && join(root, shows) } : undefined;
+      return movies || shows ? { movies: movies && join(root, movies), series: shows && join(root, shows) } : undefined;
     });
 
 // First root with a recognisable layout wins.
@@ -113,7 +113,7 @@ const tested = <T>(check: Check, keep: T, retry: () => RA<T>, skip: T): RA<T> =>
 
 const askLibrary = (guess: Guess) =>
   dir("Movies directory", guess.movies).andThen((movies) =>
-    dir("Shows directory", guess.shows).map((shows) => ({ movies, shows })),
+    dir("Series directory", guess.series).map((series) => ({ movies, series })),
   );
 
 const validName = (v: string) => (/^[a-z0-9][a-z0-9_-]*$/i.test(v) ? undefined : "letters, digits, - and _ only");
@@ -216,7 +216,7 @@ const askIndexers = (acc: Draft["indexers"] = DEFAULTS.indexers): RA<Draft["inde
 // ---- optional --------------------------------------------------------------
 
 const testClient = (name: string, cfg: { url: string; user?: string; pass?: string }): RA<Check> =>
-  parseConfig({ library: { movies: "/", shows: "/" }, clients: { [name]: cfg } }).asyncAndThen((config) => {
+  parseConfig({ library: { movies: "/", series: "/" }, clients: { [name]: cfg } }).asyncAndThen((config) => {
     const [client] = buildAdapters(config).downloaders;
     return client ? fromSafe(client.test()) : errAsync(fail("init", `unknown client ${name}`));
   });
@@ -319,7 +319,7 @@ const render = (d: Draft): string =>
     "",
     "[library]                         # two writable folders; skoop never writes outside them",
     `movies = ${JSON.stringify(d.library.movies)}`,
-    `shows = ${JSON.stringify(d.library.shows)}`,
+    `series = ${JSON.stringify(d.library.series)}`,
     "",
     "[indexers]                        # where releases are searched; `skoop download` finds nothing without one.",
     "                                  # The web app (Settings › Indexers) can add more without editing this file.",
@@ -335,8 +335,8 @@ const render = (d: Draft): string =>
     "# [indexers.custom.example]",
     '# url = "https://indexer.example/search?q={query}&cat={cat}"   # {query} is the term; {cat} comes from `cat`',
     '# format = "json"                 # json | rss',
-    '# kinds = ["movie", "show"]       # default both',
-    '# cat = { movie = "201", show = "205" }',
+    '# kinds = ["movie", "series"]       # default both',
+    '# cat = { movie = "201", series = "205" }',
     '# items = "torrents"              # json: dot path to the result array; omit when the body is the array',
     '# title = "name"                  # json: dot path in an item; rss: element name (default title)',
     '# hash = "infohash"               # or magnet = "..." / link = "..." (a .torrent URL); at least one',
@@ -457,7 +457,7 @@ export const writeDefaults = (): RA<Config> =>
   guessLibrary().andThen((g) =>
     writeConfig({
       ...DEFAULTS,
-      library: { movies: g.movies ?? DEFAULTS.library.movies, shows: g.shows ?? DEFAULTS.library.shows },
+      library: { movies: g.movies ?? DEFAULTS.library.movies, series: g.series ?? DEFAULTS.library.series },
     }),
   );
 

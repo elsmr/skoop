@@ -126,7 +126,7 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
     );
 
   const countEpisodes = (item: MediaItem): RA<T.EpisodeStats | undefined> =>
-    item.kind !== "show"
+    item.kind !== "series"
       ? okAsync(undefined)
       : pl.meta.episodes(item.imdbId).andThen((eps) =>
           filesOf(pl.lib, item).map((fs) => {

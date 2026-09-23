@@ -17,8 +17,8 @@ import {
 
 export type LibraryState = { tab: Tab; f: Filters; sort: Sort; q: string };
 
-const TABS: Tab[] = ["all", "movie", "show"];
-const TAB_PATH: Record<Tab, string> = { all: "/", movie: "/movies", show: "/shows" };
+const TABS: Tab[] = ["all", "movie", "series"];
+const TAB_PATH: Record<Tab, string> = { all: "/", movie: "/movies", series: "/series" };
 
 export const tabOf = (path: string): Tab | undefined => TABS.find((t) => TAB_PATH[t] === path);
 

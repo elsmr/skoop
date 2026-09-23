@@ -11,14 +11,14 @@
           "type": "string",
           "description": "Root folder for movies; one subfolder per movie."
         },
-        "shows": {
+        "series": {
           "type": "string",
-          "description": "Root folder for shows; one subfolder per show, seasons below."
+          "description": "Root folder for series; one subfolder per series, seasons below."
         }
       },
       "required": [
         "movies",
-        "shows"
+        "series"
       ],
       "additionalProperties": false,
       "description": "Where the organized media lives. skoop never writes outside these two roots."
@@ -699,14 +699,14 @@
                 "items": {
                   "enum": [
                     "movie",
-                    "show"
+                    "series"
                   ],
                   "type": "string"
                 },
                 "description": "What this site is searched for.",
                 "default": [
                   "movie",
-                  "show"
+                  "series"
                 ]
               },
               "cat": {
@@ -715,7 +715,7 @@
                   "movie": {
                     "type": "string"
                   },
-                  "show": {
+                  "series": {
                     "type": "string"
                   }
                 },

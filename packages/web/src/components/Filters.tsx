@@ -98,7 +98,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
         {flag("playable", msg.plays_in_this_browser())}
         <DropdownMenuSeparator />
         {tab !== "movie" && (
-          <Sub label={msg.shows()} on={f.status.length > 0 || f.missing || f.complete || f.fresh}>
+          <Sub label={msg.series()} on={f.status.length > 0 || f.missing || f.complete || f.fresh}>
             {flag("missing", msg.missing_episodes())}
             {flag("complete", msg.complete())}
             {flag("fresh", msg.new_episode_this_week())}
@@ -115,7 +115,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
             ))}
           </Sub>
         )}
-        {tab !== "show" && (
+        {tab !== "series" && (
           <Sub label={msg.movies()} on={f.unreleased || f.unrated || f.extras}>
             {flag("unreleased", msg.not_out_yet_short())}
             {flag("unrated", msg.unrated())}

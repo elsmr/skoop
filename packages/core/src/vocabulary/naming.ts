@@ -5,11 +5,11 @@ import type { MediaItem } from "../types";
 export const PRESETS = {
   jellyfin: {
     movie: "{title | clean} ({year}) [imdbid-{imdb}]/{title | clean} ({year}).{ext}",
-    episode: "{show | clean} ({year}) [imdbid-{imdb}]/Season {s00}/{show | clean} {s00e00}.{ext}",
+    episode: "{series | clean} ({year}) [imdbid-{imdb}]/Season {s00}/{series | clean} {s00e00}.{ext}",
   },
   plex: {
     movie: "{title | clean} ({year}) {imdb-{imdb}}/{title | clean} ({year}).{ext}",
-    episode: "{show | clean} ({year}) {imdb-{imdb}}/Season {s00}/{show | clean} - {s00e00}.{ext}",
+    episode: "{series | clean} ({year}) {imdb-{imdb}}/Season {s00}/{series | clean} - {s00e00}.{ext}",
   },
 } as const;
 
@@ -58,7 +58,7 @@ const movieData = ({ item, ext }: MovieFields) => ({
 
 const episodeData = (f: EpisodeFields) => ({
   ...movieData(f),
-  show: f.item.title,
+  series: f.item.title,
   season: f.season,
   s00: pad(f.season),
   s00e00: episodeCode(f.season, f.episodes),
@@ -90,7 +90,7 @@ export const templatesFrom = (naming: {
 export const validateTemplate = (template: string, kind: "movie" | "episode") => {
   const sample: MediaItem = {
     imdbId: "tt0000001",
-    kind: kind === "movie" ? "movie" : "show",
+    kind: kind === "movie" ? "movie" : "series",
     title: "Sample",
     year: 2000,
     ids: {},

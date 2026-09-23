@@ -97,7 +97,7 @@ export const TitleCard = memo(
     // In the grid a show's menu marks the whole series; only Continue watching
     // stands for one episode. With something watched and nothing offered next,
     // the user is through everything on disk.
-    const series = t.kind === "show" && !resume;
+    const series = t.kind === "series" && !resume;
     const anyWatched = watch?.rows.some((r) => r.imdbId === t.imdbId && r.watched) ?? false;
     const seriesDone = anyWatched && watch?.next[t.imdbId] === undefined;
     // Episode names live only in the title's detail, so a Continue watching
@@ -155,7 +155,7 @@ export const TitleCard = memo(
       [
         t.title,
         String(t.year ?? ""),
-        t.kind === "show" ? msg.show() : msg.movie(),
+        t.kind === "series" ? msg.series() : msg.movie(),
         state,
         mark?.duration ? msg.percent_watched({ percent: percent(mark.position / mark.duration) }) : "",
         failed.length ? msg.n_failed({ count: failed.length }) : "",

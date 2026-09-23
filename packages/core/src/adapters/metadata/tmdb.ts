@@ -6,7 +6,7 @@ import { getJson, qs } from "../http";
 import { genres } from "../../vocabulary/parse";
 
 const BASE = "https://api.themoviedb.org/3";
-const PATH: Record<Kind, string> = { movie: "movie", show: "tv" };
+const PATH: Record<Kind, string> = { movie: "movie", series: "tv" };
 
 const Hit = v.object({
   id: v.number(),
@@ -71,7 +71,7 @@ const auth = (key: string): { headers: Record<string, string>; query: Record<str
     : { headers: {}, query: { api_key: key } };
 
 const kindOf = (h: Hit, fallback: Kind): Kind =>
-  h.media_type === "tv" || h.first_air_date ? "show" : h.media_type === "movie" ? "movie" : fallback;
+  h.media_type === "tv" || h.first_air_date ? "series" : h.media_type === "movie" ? "movie" : fallback;
 
 // Earliest date of the given release types across all countries. TMDB types:
 // 1 premiere, 2 limited theatrical, 3 theatrical, 4 digital, 5 physical, 6 TV.
@@ -110,7 +110,7 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
   const date = d.release_date ?? d.first_air_date;
   const lettered = titled(d);
   return {
-    ...(kind === "show" ? { status: status(d) } : { released: released(d) }),
+    ...(kind === "series" ? { status: status(d) } : { released: released(d) }),
     imdbId: imdb,
     kind,
     title: d.title ?? d.name ?? "",
@@ -167,7 +167,7 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
     get(`find/${id}`, Found, { external_source: "imdb_id" }).map((r): Located | undefined => {
       const movie = r.movie_results[0];
       const tv = r.tv_results[0];
-      return movie ? { kind: "movie", id: movie.id } : tv ? { kind: "show", id: tv.id } : undefined;
+      return movie ? { kind: "movie", id: movie.id } : tv ? { kind: "series", id: tv.id } : undefined;
     });
 
   const seasons = (d: Detail) =>
@@ -180,7 +180,7 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
 
   return {
     name: "tmdb",
-    kinds: ["movie", "show"],
+    kinds: ["movie", "series"],
     search: (query, kind) =>
       get(kind ? `search/${PATH[kind]}` : "search/multi", Results, { query, include_adult: "false" }).andThen((r) =>
         resolve(
@@ -194,7 +194,7 @@ export const tmdb = (cfg: { api_key: string }): Metadata => {
       ),
     episodes: (id) =>
       locate(id).andThen((loc) =>
-        loc?.kind === "show" ? detail("show", loc.id).andThen(seasons) : okAsync<Episode[]>([]),
+        loc?.kind === "series" ? detail("series", loc.id).andThen(seasons) : okAsync<Episode[]>([]),
       ),
     test: () => toCheck("tmdb", get("configuration", v.unknown()), () => "key ok"),
   };

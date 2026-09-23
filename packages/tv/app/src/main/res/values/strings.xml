@@ -48,12 +48,11 @@
   <string name="next_episode">Next episode</string>
   <string name="home">Home</string>
   <string name="movies">Movies</string>
-  <string name="shows">Shows</string>
+  <string name="series">Series</string>
   <string name="continue_watching">Continue watching</string>
   <string name="time_left">%1$s left</string>
   <string name="nothing_here_yet">Nothing here yet.</string>
   <string name="loading">Loading…</string>
-  <string name="show">Show</string>
   <string name="movie">Movie</string>
   <string name="resume">Resume</string>
   <string name="from_the_beginning">From the beginning</string>
@@ -67,7 +66,7 @@
   <string name="step_type">Type the code above</string>
   <string name="waiting">Waiting…</string>
   <string name="welcome">Welcome to skoop</string>
-  <string name="welcome_hint">Your films and shows, on this screen.</string>
+  <string name="welcome_hint">Your films and series, on this screen.</string>
   <string name="looking_for_skoop">Looking for skoop on your network…</string>
   <string name="none_found_on_network">No skoop found on this network</string>
   <string name="found_on_network">Found on your network</string>
@@ -106,7 +105,7 @@
   <string name="recently_added">Recently added</string>
   <string name="top_rated">Top rated</string>
   <string name="all_movies">All movies</string>
-  <string name="all_shows">All shows</string>
+  <string name="all_series">All series</string>
   <string name="filter_by_title">Filter by title</string>
   <string name="search">Search</string>
   <string name="nothing_matches">Nothing matches.</string>

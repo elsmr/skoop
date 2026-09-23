@@ -5,7 +5,7 @@ import { BUILTINS } from "../vocabulary/quality";
 import { findReleases, matches } from "./search";
 
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
-const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", year: 2020, ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 const rel = (title: string): Release => ({ indexer: "t", title });
 
 test("movie matches title+year, rejects other years, episodes and other titles", () => {

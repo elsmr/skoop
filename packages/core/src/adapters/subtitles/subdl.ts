@@ -55,7 +55,7 @@ export const toHit = (item: v.InferOutput<typeof Item>, episode: number | undefi
 };
 
 export const searchParams = (apiKey: string, q: SubtitleQuery) => {
-  const tv = q.item.kind === "show";
+  const tv = q.item.kind === "series";
   return qs({
     api_key: apiKey,
     imdb_id: q.item.imdbId,

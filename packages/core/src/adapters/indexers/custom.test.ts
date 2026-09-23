@@ -20,7 +20,7 @@ afterEach(() => {
 const base: CustomIndexer = {
   url: "https://indexer.example/s?q={query}&c={cat}",
   format: "json",
-  kinds: ["movie", "show"],
+  kinds: ["movie", "series"],
   trackers: [],
 };
 
@@ -57,7 +57,7 @@ test("json: paths, bare hash becomes a magnet, cat and query substituted", async
 
 test("json: top-level array with a magnet field", async () => {
   serve(JSON.stringify([{ title: "A", magnet: "magnet:?xt=urn:btih:abc" }]));
-  const rs = (await custom("x", { ...base, magnet: "magnet" }).search("a", "show"))._unsafeUnwrap();
+  const rs = (await custom("x", { ...base, magnet: "magnet" }).search("a", "series"))._unsafeUnwrap();
   expect(rs.map((r) => r.magnet)).toEqual(["magnet:?xt=urn:btih:abc"]);
 });
 
@@ -83,7 +83,7 @@ test("rss: standard elements by default, named elements when mapped", async () =
 
 test("kinds outside the list are not searched", async () => {
   serve("[]");
-  const rs = (await custom("x", { ...base, kinds: ["movie"] }).search("a", "show"))._unsafeUnwrap();
+  const rs = (await custom("x", { ...base, kinds: ["movie"] }).search("a", "series"))._unsafeUnwrap();
   expect(rs).toEqual([]);
   expect(seen).toEqual([]);
 });

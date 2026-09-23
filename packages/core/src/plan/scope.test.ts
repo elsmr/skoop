@@ -3,7 +3,7 @@ import "../test";
 import type { Episode, MediaItem } from "../types";
 import { nextCheck, parseScope, planFollow, releasableAt, satisfied, scopeText } from "./scope";
 
-const show: MediaItem = { imdbId: "tt0000002", kind: "show", title: "Quiet Signal", ids: {} };
+const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", ids: {} };
 const day = Temporal.PlainDate.from;
 const days = (n: number) => Temporal.Duration.from({ days: n });
 const hours = (n: number) => Temporal.Duration.from({ hours: n });

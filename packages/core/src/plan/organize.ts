@@ -9,7 +9,7 @@ import { pickConfident, rankMatches } from "../vocabulary/match";
 import type { Templates } from "../vocabulary/naming";
 import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
 
-export type Library = { movies: string; shows: string; templates: Templates };
+export type Library = { movies: string; series: string; templates: Templates };
 
 // One unit of organizing: a top-level entry in a library root (a release
 // folder or a loose file) with the media files under it. `pinned` is an
@@ -217,7 +217,7 @@ export const apply = (
     const replaced = new Set(proposal.resolutions.filter((r) => r.keep === "this").map((r) => r.move.src));
     return resolve(proposal)
       .andThen(({ moves, dropped }) =>
-        applyPlan(strategy, { moves, skipped: proposal.skipped }, [lib.movies, lib.shows]).map((applied) => [
+        applyPlan(strategy, { moves, skipped: proposal.skipped }, [lib.movies, lib.series]).map((applied) => [
           ...dropped,
           ...applied.map((a): Applied => (replaced.has(a.src) ? { ...a, strategy: "replaced" } : a)),
         ]),

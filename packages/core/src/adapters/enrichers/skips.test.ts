@@ -9,7 +9,7 @@ import "../../test";
 
 const ffmpeg = Bun.which("ffmpeg") ?? "";
 const ffprobe = Bun.which("ffprobe") ?? "";
-const item = { imdbId: "tt0000002" as const, kind: "show" as const, title: "Quiet Signal", ids: {} };
+const item = { imdbId: "tt0000002" as const, kind: "series" as const, title: "Quiet Signal", ids: {} };
 const intro: Skip = { kind: "intro", start: 60, end: 72, source: "fingerprint", confirmed: true };
 const credits: Skip = { kind: "credits", start: 1200, source: "crowd", confirmed: true };
 

@@ -10,7 +10,7 @@ import { getJson, qs, statusOf } from "../http";
 const BASE = "https://api.mdblist.com";
 const KIND = new Map<string, Kind>([
   ["movie", "movie"],
-  ["show", "show"],
+  ["show", "series"],
 ]);
 
 const Rating = v.object({ source: v.string(), value: v.nullish(v.number()) });
@@ -53,7 +53,7 @@ export const mdblist = (cfg: { api_key: string }): Metadata => {
   const get = (id: ImdbId) => getJson("mdblist", `${BASE}/imdb/any/${id}/?${qs({ apikey: cfg.api_key })}`, Media);
   return {
     name: "mdblist",
-    kinds: ["movie", "show"],
+    kinds: ["movie", "series"],
     search: () => okAsync([]),
     get: (id) =>
       get(id)

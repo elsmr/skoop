@@ -264,7 +264,7 @@ fun TitleCard(
             if (facts.isNotEmpty()) Small(facts.joinToString(" · "), Modifier.alignByBaseline())
           } else {
             val fact =
-              if (t.kind == "show") t.episodes?.seasons?.let { pluralStringResource(R.plurals.n_seasons, it, it) }
+              if (t.kind == "series") t.episodes?.seasons?.let { pluralStringResource(R.plurals.n_seasons, it, it) }
               else runtime(item?.runtimeMin)
             if (fact != null) Small(fact, Modifier.alignByBaseline())
             // Marks.tsx onPoster: the first of the person's sources that has a score.

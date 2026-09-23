@@ -37,7 +37,7 @@ test("clearing hides what had settled by then, by id or by time", () => {
 });
 
 test("continue watching: partway movies and shows with a next episode, most recent first", () => {
-  const t = (imdbId: string, kind: "movie" | "show") =>
+  const t = (imdbId: string, kind: "movie" | "series") =>
     ({ imdbId, kind, onDisk: true, episodes: { firstOwned: "S01E01" } }) as unknown as Title;
   const watch: WatchState = {
     rows: [
@@ -48,7 +48,7 @@ test("continue watching: partway movies and shows with a next episode, most rece
     next: { s1: "S01E02" },
     hidden: {},
   };
-  const titles = [t("m1", "movie"), t("m2", "movie"), t("s1", "show"), t("s2", "show")];
+  const titles = [t("m1", "movie"), t("m2", "movie"), t("s1", "series"), t("s2", "series")];
   expect(continueWatching(titles, watch).map((x) => x.imdbId)).toEqual(["s1", "m1"]);
   expect(continueWatching(titles, undefined)).toEqual([]);
   // Hidden until touched after the hide.

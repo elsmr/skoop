@@ -197,7 +197,7 @@ const buildCtx = (config: Config, db: Db, p: Parsed): Ctx => ({
 const loadFor = (cmd: Command, p: Parsed): RA<Config> => {
   const file = typeof p.values.config === "string" ? p.values.config : paths.configFile;
   if (cmd.needsConfig === false)
-    return okAsync(undefined).andThen(() => parseConfig({ library: { movies: "", shows: "" } }));
+    return okAsync(undefined).andThen(() => parseConfig({ library: { movies: "", series: "" } }));
   const ready = cmd.bootstrap && file === paths.configFile ? cmd.bootstrap() : okAsync(undefined);
   return ready.andThen(() => loadConfig(file));
 };

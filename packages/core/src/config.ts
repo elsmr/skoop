@@ -86,10 +86,10 @@ const optionalRecord = <T extends v.GenericSchema>(s: T) => v.optional(v.record(
 export const CustomIndexerSchema = v.strictObject({
   url: doc(v.string(), "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."),
   format: doc(v.picklist(["json", "rss"]), "Response format."),
-  kinds: v.optional(doc(v.array(Kind), "What this site is searched for."), ["movie", "show"]),
+  kinds: v.optional(doc(v.array(Kind), "What this site is searched for."), ["movie", "series"]),
   cat: v.optional(
     doc(
-      v.strictObject({ movie: v.optional(v.string()), show: v.optional(v.string()) }),
+      v.strictObject({ movie: v.optional(v.string()), series: v.optional(v.string()) }),
       "Category id per kind, filled into {cat}.",
     ),
   ),
@@ -123,13 +123,13 @@ export const SCHEMA_URL = "https://raw.githubusercontent.com/elsmr/skoop/main/sc
 // What `skoop init --yes` (and the daemon, on first start) writes when it
 // finds no media folders. A [library] still at these values is treated as
 // unset, so the web app may point it elsewhere (flow/library.ts).
-export const LIBRARY_DEFAULTS = { movies: "/media/Movies", shows: "/media/Shows" };
+export const LIBRARY_DEFAULTS = { movies: "/media/Movies", series: "/media/Series" };
 
 const Raw = v.strictObject({
   library: doc(
     v.strictObject({
       movies: doc(v.string(), "Root folder for movies; one subfolder per movie."),
-      shows: doc(v.string(), "Root folder for shows; one subfolder per show, seasons below."),
+      series: doc(v.string(), "Root folder for series; one subfolder per series, seasons below."),
     }),
     "Where the organized media lives. skoop never writes outside these two roots.",
   ),

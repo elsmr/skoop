@@ -132,12 +132,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     get movies() {
       return effectiveLibrary(config, db).unwrapOr(config.library).movies;
     },
-    get shows() {
-      return effectiveLibrary(config, db).unwrapOr(config.library).shows;
+    get series() {
+      return effectiveLibrary(config, db).unwrapOr(config.library).series;
     },
     templates: templatesFrom(config.naming),
   };
-  const roots = () => [lib.movies, lib.shows];
+  const roots = () => [lib.movies, lib.series];
 
   // `flag` is --quality; a title pinned in [titles] wins over it.
   const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> =>

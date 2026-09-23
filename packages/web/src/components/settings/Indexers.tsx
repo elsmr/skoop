@@ -19,9 +19,9 @@ type Draft = {
   url: string;
   format: "json" | "rss";
   movie: boolean;
-  show: boolean;
+  series: boolean;
   catMovie: string;
-  catShow: string;
+  catSeries: string;
   items: string;
   title: string;
   hash: string;
@@ -37,9 +37,9 @@ const BLANK: Draft = {
   url: "",
   format: "json",
   movie: true,
-  show: true,
+  series: true,
   catMovie: "",
-  catShow: "",
+  catSeries: "",
   items: "",
   title: "",
   hash: "",
@@ -58,9 +58,9 @@ const draftOf = (x: IndexerView): Draft =>
         url: x.spec.url,
         format: x.spec.format,
         movie: x.spec.kinds.includes("movie"),
-        show: x.spec.kinds.includes("show"),
+        series: x.spec.kinds.includes("series"),
         catMovie: x.spec.cat?.movie ?? "",
-        catShow: x.spec.cat?.show ?? "",
+        catSeries: x.spec.cat?.series ?? "",
         items: x.spec.items ?? "",
         title: x.spec.title ?? "",
         hash: x.spec.hash ?? "",
@@ -77,8 +77,8 @@ const specOf = (d: Draft): IndexerSpec =>
         kind: "custom",
         url: d.url.trim(),
         format: d.format,
-        kinds: [...(d.movie ? (["movie"] as const) : []), ...(d.show ? (["show"] as const) : [])],
-        cat: opt(d.catMovie) || opt(d.catShow) ? { movie: opt(d.catMovie), show: opt(d.catShow) } : undefined,
+        kinds: [...(d.movie ? (["movie"] as const) : []), ...(d.series ? (["series"] as const) : [])],
+        cat: opt(d.catMovie) || opt(d.catSeries) ? { movie: opt(d.catMovie), series: opt(d.catSeries) } : undefined,
         trackers: [],
         items: opt(d.items),
         title: opt(d.title),
@@ -94,7 +94,7 @@ const problem = (d: Draft): string | undefined => {
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
   if (d.kind === "torznab") return d.apiKey.trim() ? undefined : msg.ix_needs_api_key();
   if (!d.url.includes("{query}")) return msg.ix_needs_query();
-  if (!d.movie && !d.show) return msg.ix_needs_kind();
+  if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
   return undefined;
 };
@@ -216,15 +216,15 @@ const Editor = ({
                       {msg.movies()}
                     </label>
                     <label className="flex items-center gap-1.5">
-                      <input type="checkbox" checked={d.show} onChange={(e) => set("show", e.target.checked)} />
-                      {msg.shows()}
+                      <input type="checkbox" checked={d.series} onChange={(e) => set("series", e.target.checked)} />
+                      {msg.series()}
                     </label>
                   </div>
                 </Field>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "207")}
-                {text("catShow", msg.category_shows(), msg.ix_cat_shows_hint(), "208")}
+                {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "208")}
               </div>
               <fieldset className="space-y-3 rounded-lg border p-3">
                 <legend className="px-1 text-xs text-muted-foreground">

@@ -38,7 +38,7 @@ const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[
 const EXTRAS_DIR =
   /\/(featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)\//i;
 
-type Library = { movies: string; shows: string; templates: Templates };
+type Library = { movies: string; series: string; templates: Templates };
 
 export type Episodes = { season: number; episodes: number[] };
 
@@ -100,7 +100,7 @@ export const planImport = (
     return ep
       ? ok(
           join(
-            lib.shows,
+            lib.series,
             episodeRelPath(lib.templates, { item, ext: extension, season: ep.season, episodes: ep.episodes }),
           ),
         )
@@ -109,7 +109,7 @@ export const planImport = (
 
   // The title's folder is whatever the template puts above the file; probe it
   // with a placeholder so extras can be placed even when no video is present.
-  const root = item.kind === "movie" ? lib.movies : lib.shows;
+  const root = item.kind === "movie" ? lib.movies : lib.series;
   const probe = target({ season: 1, episodes: [1] }, "mkv").unwrapOr(root);
   const itemRoot = join(root, relativeFirstSegment(root, probe));
   const hasFolder = itemRoot !== probe;
@@ -271,4 +271,4 @@ export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[]): RA<A
   return traverse(plan.moves, (m) => applyOne(strategy, m));
 };
 
-export const kindDir = (lib: Library, kind: Kind) => (kind === "movie" ? lib.movies : lib.shows);
+export const kindDir = (lib: Library, kind: Kind) => (kind === "movie" ? lib.movies : lib.series);
