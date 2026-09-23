@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -145,8 +144,6 @@ fun SkoopButton(
   primary: Boolean = true,
   icon: ImageVector? = null,
   trailing: (@Composable () -> Unit)? = null,
-  // A countdown running across the button, 0 to 1.
-  fill: Float? = null,
 ) {
   Surface(
     onClick = onClick,
@@ -165,13 +162,7 @@ fun SkoopButton(
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
-    Row(
-      Modifier.drawBehind {
-          if (fill != null) drawRect(Color.White.copy(alpha = 0.25f), size = size.copy(width = size.width * fill))
-        }
-        .padding(horizontal = 14.dp, vertical = 9.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
       if (icon != null) {
         Icon(icon, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
         Spacer(Modifier.width(8.dp))

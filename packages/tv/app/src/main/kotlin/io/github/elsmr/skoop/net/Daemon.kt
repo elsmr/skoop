@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.FormBody
@@ -252,19 +253,30 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   fun url(path: String): String = (base ?: "") + path
 
   // The JSON API as the signed-in user; one retry through a refresh on 401.
-  suspend fun <T> get(path: String, parse: (String) -> T): Outcome<T> = send("GET", path, null, parse)
+  suspend fun <T> get(path: String, parse: (String) -> T): Outcome<T> = send("GET", path, null, parse = parse)
 
-  suspend fun put(path: String, body: String): Outcome<Unit> = send("PUT", path, body) {}
+  suspend fun put(path: String, body: String, trace: String? = null): Outcome<Unit> = send("PUT", path, body, trace) {}
 
   suspend fun delete(path: String): Outcome<Unit> = send("DELETE", path, null) {}
 
-  private suspend fun <T> send(method: String, path: String, body: String?, parse: (String) -> T): Outcome<T> =
+  private suspend fun <T> send(
+    method: String,
+    path: String,
+    body: String?,
+    trace: String? = null,
+    parse: (String) -> T,
+  ): Outcome<T> =
     withContext(Dispatchers.IO) {
       val base = base ?: return@withContext Outcome.Err("no daemon address")
       val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
       val payload = body?.toRequestBody("application/json".toMediaType())
       val req =
-        Request.Builder().url("$base$path").method(method, payload).header("Authorization", "Bearer $token").build()
+        Request.Builder()
+          .url("$base$path")
+          .method(method, payload)
+          .header("Authorization", "Bearer $token")
+          .apply { if (trace != null) header("traceparent", trace) }
+          .build()
       val first = call(req) { Outcome.Ok(parse(it)) }
       if (first !is Outcome.Err || first.status != 401) return@withContext first
       val again = refresh() ?: return@withContext Outcome.Err("signed out", 401)
@@ -282,7 +294,14 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   suspend fun files(imdbId: String): Outcome<List<MediaFile>> =
     get("/api/items/$imdbId/files") { json.decodeFromString(it) }
 
-  suspend fun report(imdbId: String, key: String, position: Double, duration: Double?): Outcome<Unit> =
+  // `trace` puts the report in the playback's trace, beside the requests it made.
+  suspend fun report(
+    imdbId: String,
+    key: String,
+    position: Double,
+    duration: Double?,
+    trace: String? = null,
+  ): Outcome<Unit> =
     put(
       "/api/watch/$imdbId/$key",
       buildJsonObject {
@@ -290,13 +309,18 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
         if (duration != null) put("duration", duration)
       }
         .toString(),
+      trace,
     )
 
   // Asks for the keyframe index HLS needs; the file reads `indexed` once it is there.
-  suspend fun index(imdbId: String, key: String): Outcome<Unit> = send("POST", "/api/items/$imdbId/index/$key", "", {})
+  suspend fun index(imdbId: String, key: String): Outcome<Unit> = send("POST", "/api/items/$imdbId/index/$key", "") {}
 
-  suspend fun markWatched(imdbId: String, key: String): Outcome<Unit> =
-    put("/api/watch/$imdbId/$key", buildJsonObject { put("watched", true) }.toString())
+  // What the player saw, logged by the daemon inside the playback's trace (Player.tsx does the same).
+  suspend fun playback(imdbId: String, key: String, event: JsonObject, trace: String): Outcome<Unit> =
+    send("POST", "/api/playback/$imdbId/$key", event.toString(), trace) {}
+
+  suspend fun markWatched(imdbId: String, key: String, trace: String? = null): Outcome<Unit> =
+    put("/api/watch/$imdbId/$key", buildJsonObject { put("watched", true) }.toString(), trace)
 
   // One file: watched, or back to unwatched with its position cleared.
   suspend fun setWatched(imdbId: String, key: String, watched: Boolean): Outcome<Unit> =

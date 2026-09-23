@@ -1,5 +1,6 @@
 package io.github.elsmr.skoop.ui
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -89,6 +91,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.compose.PlayerSurface
@@ -141,10 +144,14 @@ import io.github.elsmr.skoop.player.presetOf
 import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.probeCaps
 import io.github.elsmr.skoop.player.saveSubtitleStyle
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // How the file reaches the player: as it is, or remuxed by the daemon into
 // HLS (video copied, Dolby Vision stripped to its base layer; audio to AAC
@@ -161,6 +168,23 @@ fun introAt(skips: List<Skip>, t: Double) = skips.firstOrNull {
 
 fun creditsAt(skips: List<Skip>, t: Double) = skips.firstOrNull {
   it.kind == "credits" && t >= it.start && (it.end == null || t < it.end)
+}
+
+// Player.tsx `attempt`: one try at playing the file, one trace. The daemon's spans for its requests
+// and the events it reports sit together; a fallback to the remux is a new attempt.
+private data class Attempt(
+  val trace: String,
+  val source: String,
+  val began: Long,
+  val framed: Boolean = false,
+  val stalledAt: Long? = null,
+  val seeking: Boolean = false,
+)
+
+// W3C traceparent, flagged sampled: the daemon follows the caller's choice.
+private fun traceparent(): String {
+  fun hex(n: Int) = Random.nextBytes(n).joinToString("") { "%02x".format(it) }
+  return "00-${hex(16)}-${hex(8)}-01"
 }
 
 private const val IDLE_MS = 3_000L
@@ -249,6 +273,8 @@ fun PlayerScreen(
   val nextChip = remember { FocusRequester() }
   // Player.tsx `viewer`: tells the daemon this player's remux apart from another on the same file.
   val viewer = remember { java.util.UUID.randomUUID().toString().take(8) }
+  var attempt by remember { mutableStateOf<Attempt?>(null) }
+  var videoDecoder by remember { mutableStateOf<String?>(null) }
 
   val player = remember {
     val selector =
@@ -261,7 +287,8 @@ fun PlayerScreen(
     // past Media3's 8 s default; a retry means fetching the segment again.
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setReadTimeoutMs(30_000)
     val signed =
-      ResolvingDataSource.Factory(http) { spec ->
+      ResolvingDataSource.Factory(http) { raw ->
+        val spec = attempt?.let { raw.withAdditionalHeaders(mapOf("traceparent" to it.trace)) } ?: raw
         val token = daemon.bearerNow()
         val base = daemon.base
         if (token != null && base != null && spec.uri.toString().startsWith(base))
@@ -284,6 +311,24 @@ fun PlayerScreen(
       .setHandleAudioBecomingNoisy(true)
       .build()
   }
+
+  fun tell(event: String, extra: JsonObjectBuilder.() -> Unit = {}) {
+    val a = attempt ?: return
+    val body = buildJsonObject {
+      put("event", event)
+      put("source", a.source)
+      put("position", player.currentPosition.coerceAtLeast(0) / 1000.0)
+      extra()
+    }
+    scope.launch { daemon.playback(imdbId, key, body, a.trace) }
+  }
+  // What the box is actually decoding, which is what a codec failure is about.
+  fun JsonObjectBuilder.decoding() {
+    player.videoFormat?.let { put("video", it.codecs ?: it.sampleMimeType ?: "?") }
+    player.audioFormat?.let { put("audio", it.codecs ?: it.sampleMimeType ?: "?") }
+    videoDecoder?.let { put("decoder", it) }
+  }
+  val since = { from: Long -> SystemClock.elapsedRealtime() - from }
 
   val wake = {
     lastInput = System.currentTimeMillis()
@@ -492,6 +537,12 @@ fun PlayerScreen(
             .build()
         }
       }
+    attempt = Attempt(traceparent(), if (s is Source.Hls) "hls" else "direct", SystemClock.elapsedRealtime())
+    tell("start") {
+      put("position", at)
+      f.video?.let { put("video", it.codec) }
+      f.audio.firstOrNull { it.index == (if (s is Source.Hls) s.audio else audioIdx) }?.let { put("audio", it.codec) }
+    }
     player.setMediaItem(item, (at * 1000).toLong())
     player.prepare()
     player.playWhenReady = true
@@ -502,6 +553,14 @@ fun PlayerScreen(
     val listener =
       object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+          attempt?.let { a ->
+            if (state == Player.STATE_BUFFERING && a.framed && a.stalledAt == null && !a.seeking)
+              attempt = a.copy(stalledAt = SystemClock.elapsedRealtime())
+            if (state == Player.STATE_READY) {
+              a.stalledAt?.let { at -> tell("stall") { put("ms", since(at)) } }
+              attempt = a.copy(stalledAt = null, seeking = false)
+            }
+          }
           buffering = state == Player.STATE_BUFFERING
           if (state == Player.STATE_ENDED) finish() else receiver.report(status())
         }
@@ -509,6 +568,24 @@ fun PlayerScreen(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
           paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING
           receiver.report(status())
+        }
+
+        override fun onPositionDiscontinuity(
+          old: Player.PositionInfo,
+          new: Player.PositionInfo,
+          reason: Int,
+        ) {
+          if (reason == Player.DISCONTINUITY_REASON_SEEK) attempt = attempt?.copy(seeking = true)
+        }
+
+        override fun onRenderedFirstFrame() {
+          val a = attempt ?: return
+          if (a.framed) return
+          attempt = a.copy(framed = true)
+          tell("first_frame") {
+            put("ms", since(a.began))
+            decoding()
+          }
         }
 
         override fun onPlayerError(e: PlaybackException) {
@@ -526,6 +603,12 @@ fun PlayerScreen(
                 PlaybackException.ERROR_CODE_TIMEOUT,
                 PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
               )
+          val failed = if (source == Source.Direct && decoder) "fallback" else "error"
+          tell(failed) {
+            put("code", e.errorCodeName)
+            put("message", (e.cause?.message ?: e.message ?: "").take(300))
+            decoding()
+          }
           if (source == Source.Direct && decoder) {
             receiver.error(e.errorCodeName, "${e.message ?: ""}; retrying remuxed")
             position = player.currentPosition / 1000.0
@@ -540,11 +623,24 @@ fun PlayerScreen(
           }
         }
       }
+    val analytics =
+      object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+          eventTime: AnalyticsListener.EventTime,
+          decoderName: String,
+          initializedTimestampMs: Long,
+          initializationDurationMs: Long,
+        ) {
+          videoDecoder = decoderName
+        }
+      }
     player.addListener(listener)
+    player.addAnalyticsListener(analytics)
     view.keepScreenOn = true
     onDispose {
       view.keepScreenOn = false
       player.removeListener(listener)
+      player.removeAnalyticsListener(analytics)
       player.release()
     }
   }
@@ -565,7 +661,7 @@ fun PlayerScreen(
       val t = (position / 10).toInt()
       if (t != tick && !paused && player.isPlaying) {
         tick = t
-        report(daemon, imdbId, key, file, position, duration)
+        report(daemon, imdbId, key, file, position, duration, attempt?.trace)
       }
       if (System.currentTimeMillis() - fresh > 300_000) {
         fresh = System.currentTimeMillis()
@@ -574,7 +670,9 @@ fun PlayerScreen(
       delay(250)
     }
   }
-  LaunchedEffect(paused) { if (paused && position > 0) report(daemon, imdbId, key, file, position, duration) }
+  LaunchedEffect(paused) {
+    if (paused && position > 0) report(daemon, imdbId, key, file, position, duration, attempt?.trace)
+  }
   DisposableEffect(Unit) {
     onDispose {
       val f = file
@@ -583,8 +681,8 @@ fun PlayerScreen(
       // scope is cancelled in this same pass, so the request outlives it on its own.
       if (at > 0)
         CoroutineScope(Dispatchers.IO).launch {
-          if (f != null && creditsAt(f.skips, at) != null) daemon.markWatched(imdbId, key)
-          else daemon.report(imdbId, key, at, duration.takeIf { it > 0 })
+          if (f != null && creditsAt(f.skips, at) != null) daemon.markWatched(imdbId, key, attempt?.trace)
+          else daemon.report(imdbId, key, at, duration.takeIf { it > 0 }, attempt?.trace)
         }
     }
   }
@@ -738,8 +836,12 @@ fun PlayerScreen(
         wake()
         return@onPreviewKeyEvent false
       }
-      // The card holds focus: OK plays what is next, left and right move between its buttons.
-      if (offer) return@onPreviewKeyEvent false
+      // Next episode holds focus: OK plays it, and the remote moves between it, Watch credits
+      // and the bar, which shows as soon as the remote moves.
+      if (offer) {
+        if (e.key != Key.DirectionCenter && e.key != Key.Enter) wake()
+        return@onPreviewKeyEvent false
+      }
       when (e.key) {
         Key.Back -> false
         else -> {
@@ -898,6 +1000,7 @@ fun PlayerScreen(
           paused && !ended,
           dismiss = stringResource(if (ended) R.string.cancel else R.string.watch_credits),
           focus = nextChip,
+          bar = scrubber,
           onPlay = { onNext!!(nextKey!!) },
           onCancel = { if (ended) onExit() else nextCancelled = true },
           modifier =
@@ -942,7 +1045,7 @@ fun PlayerScreen(
           },
           onToggle = toggle,
           onUp = { if (!paused) shown = false },
-          skipTo = skipChip.takeIf { skip != null },
+          chip = if (offer) nextChip else skipChip.takeIf { skip != null },
           modifier = Modifier.focusRequester(scrubber),
         )
         Spacer(Modifier.height(6.dp))
@@ -1078,9 +1181,10 @@ private suspend fun report(
   file: MediaFile?,
   position: Double,
   duration: Double,
+  trace: String?,
 ) {
-  if (file != null && creditsAt(file.skips, position) != null) daemon.markWatched(imdbId, key)
-  else daemon.report(imdbId, key, position, duration.takeIf { it > 0 })
+  if (file != null && creditsAt(file.skips, position) != null) daemon.markWatched(imdbId, key, trace)
+  else daemon.report(imdbId, key, position, duration.takeIf { it > 0 }, trace)
 }
 
 // index.css .slider: a 4px track that grows to 6px with a 14px thumb when focused;
@@ -1099,7 +1203,8 @@ private fun Scrubber(
   onToggle: () -> Unit,
   onUp: () -> Unit,
   modifier: Modifier = Modifier,
-  skipTo: FocusRequester? = null,
+  // Skip intro or Next episode, bottom right: RIGHT from rest and UP go there while it is up.
+  chip: FocusRequester? = null,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
@@ -1112,8 +1217,19 @@ private fun Scrubber(
       onCommit()
     }
   }
-  val frac = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
-  val ahead = if (duration > 0) (buffered / duration).toFloat().coerceIn(0f, 1f) else 0f
+  // The clock ticks every 250 ms; a linear tween of the same length makes the fill glide between ticks.
+  val frac by
+    animateFloatAsState(
+      if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f,
+      tween(250, easing = LinearEasing),
+      label = "frac",
+    )
+  val ahead by
+    animateFloatAsState(
+      if (duration > 0) (buffered / duration).toFloat().coerceIn(0f, 1f) else 0f,
+      tween(400, easing = EaseOutCubic),
+      label = "ahead",
+    )
   BoxWithConstraints(
     modifier.fillMaxWidth().height(28.dp).focusable(interactionSource = interaction).onPreviewKeyEvent { e ->
       if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1124,8 +1240,8 @@ private fun Scrubber(
           true
         }
         Key.DirectionRight -> {
-          // Mid-scrub RIGHT keeps stepping; from rest it goes to Skip intro when that is up.
-          if (skipTo != null && !scrubbing) runCatching { skipTo.requestFocus() }
+          // Mid-scrub RIGHT keeps stepping; from rest it goes to the chip when that is up.
+          if (chip != null && !scrubbing) runCatching { chip.requestFocus() }
           else {
             onStep(STEP)
             commitAt = System.currentTimeMillis()
@@ -1139,16 +1255,15 @@ private fun Scrubber(
         }
         // The scrubber is the top of the bar; UP off it puts the film back on its own.
         Key.DirectionUp -> {
-          onUp()
+          if (chip != null) runCatching { chip.requestFocus() } else onUp()
           true
         }
         else -> false
       }
     }
   ) {
-    val x = maxWidth * frac
-    // Track and thumb read their animations while drawing, so the focus
-    // transition costs redraws, not relayouts, under a playing film.
+    // Track, thumb and fill read their animations while drawing or placing, so the
+    // tweens cost redraws, not recompositions, under a playing film.
     Box(
       Modifier.align(Alignment.CenterStart).fillMaxWidth().height(6.dp).drawBehind {
         val h = track.dp.toPx()
@@ -1164,7 +1279,7 @@ private fun Scrubber(
     )
     Box(
       Modifier.align(Alignment.CenterStart)
-        .offset(x = x - 7.dp)
+        .offset { IntOffset((maxWidth * frac - 7.dp).roundToPx(), 0) }
         .size(14.dp)
         .graphicsLayer {
           scaleX = thumb
@@ -1180,7 +1295,9 @@ private fun Scrubber(
         daemon,
         Modifier.align(Alignment.BottomStart)
           // Pinned inside the track's ends near the start and end, so PageX stays between it and the screen edge.
-          .offset(x = (x - 80.dp).coerceIn(0.dp, maxWidth - 160.dp), y = (-24).dp)
+          .offset {
+            IntOffset((maxWidth * frac - 80.dp).coerceIn(0.dp, maxWidth - 160.dp).roundToPx(), (-24).dp.roundToPx())
+          }
           .wrapContentHeight(Alignment.Bottom, unbounded = true),
       )
   }
@@ -1292,7 +1409,8 @@ private fun GlassChip(
 }
 
 // Netflix's pair in the credits: Next episode fills as its clock runs, which holds while
-// paused; how many are left in the season only once that is few.
+// paused and stops for good once focus leaves it; how many are left in the season only
+// once that is few.
 @Composable
 private fun NextUp(
   seasonLeft: Int,
@@ -1300,46 +1418,112 @@ private fun NextUp(
   paused: Boolean,
   dismiss: String,
   focus: FocusRequester,
+  bar: FocusRequester,
   onPlay: () -> Unit,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var left by remember(seconds != null) { mutableStateOf(seconds) }
-  LaunchedEffect(left, paused) {
-    val l = left ?: return@LaunchedEffect
+  var remaining by remember(seconds != null) { mutableStateOf(seconds) }
+  // It takes focus as it appears, so only a loss after that is the viewer moving away.
+  var held by remember { mutableStateOf(false) }
+  LaunchedEffect(remaining, paused) {
+    val l = remaining ?: return@LaunchedEffect
     if (paused) return@LaunchedEffect
     if (l <= 0) {
       onPlay()
       return@LaunchedEffect
     }
     delay(1000)
-    left = l - 1
+    remaining = l - 1
   }
   // Aimed at the next tick while running, so the fill is full when the clock reaches zero.
   val fill by
     animateFloatAsState(
-      seconds?.let { s -> left?.let { l -> (s - l + if (paused) 0 else 1).toFloat() / s } } ?: 0f,
+      seconds?.let { s -> remaining?.let { l -> (s - l + if (paused) 0 else 1).toFloat() / s } } ?: 0f,
       tween(1000, easing = LinearEasing),
       label = "fill",
     )
-  Column(modifier, horizontalAlignment = Alignment.End) {
-    if (seasonLeft in 1..3) {
-      Text(
-        pluralStringResource(R.plurals.n_left_in_season, seasonLeft, seasonLeft),
-        style = MaterialTheme.typography.labelMedium,
-        color = Color.White.copy(alpha = 0.7f),
-      )
-      Spacer(Modifier.height(8.dp))
-    }
+  Column(modifier) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      SkoopButton(
+      CreditsButton(
         stringResource(R.string.next_episode),
         onClick = onPlay,
-        icon = PlayFilled,
+        primary = true,
         fill = fill.takeIf { seconds != null },
-        modifier = Modifier.focusRequester(focus),
+        modifier =
+          Modifier.focusRequester(focus)
+            .onFocusChanged { if (it.isFocused) held = true else if (held) remaining = null }
+            .focusProperties {
+              up = FocusRequester.Cancel
+              left = bar
+              down = bar
+            },
       )
-      SkoopButton(dismiss, onClick = onCancel, primary = false)
+      CreditsButton(
+        dismiss,
+        onClick = onCancel,
+        primary = false,
+        modifier =
+          Modifier.focusProperties {
+            up = FocusRequester.Cancel
+            right = FocusRequester.Cancel
+            down = bar
+          },
+      )
+    }
+    if (seasonLeft in 1..3) {
+      Spacer(Modifier.height(6.dp))
+      Text(
+        pluralStringResource(R.plurals.n_left_in_season, seasonLeft, seasonLeft),
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White.copy(alpha = 0.6f),
+        modifier = Modifier.padding(start = 2.dp),
+      )
+    }
+  }
+}
+
+// Next episode is white glass that the countdown fills; Watch credits is only its words
+// until it has focus, so it does not compete.
+@Composable
+private fun CreditsButton(
+  label: String,
+  onClick: () -> Unit,
+  primary: Boolean,
+  modifier: Modifier = Modifier,
+  fill: Float? = null,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
+  Surface(
+    onClick = onClick,
+    interactionSource = interaction,
+    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+    colors =
+      ClickableSurfaceDefaults.colors(
+        containerColor = Color.Transparent,
+        focusedContainerColor = Color.Transparent,
+        contentColor = Color.White.copy(alpha = if (primary) 1f else 0.6f),
+        focusedContentColor = Color.White,
+      ),
+    border = ClickableSurfaceDefaults.border(focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small)),
+    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    modifier = modifier,
+  ) {
+    val glass = if (primary) (if (focused) 0.28f else 0.18f) else if (focused) 0.12f else 0f
+    Row(
+      Modifier.background(Color.White.copy(alpha = glass))
+        .drawBehind {
+          if (fill != null) drawRect(Color.White.copy(alpha = 0.22f), size = size.copy(width = size.width * fill))
+        }
+        .padding(horizontal = if (primary) 12.dp else 10.dp, vertical = if (primary) 8.dp else 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (primary) {
+        Icon(PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+      }
+      Text(label, style = if (primary) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
     }
   }
 }

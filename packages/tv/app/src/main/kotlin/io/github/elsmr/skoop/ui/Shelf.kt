@@ -59,10 +59,10 @@ private val Anchor = PageY * 2 + BarHeight + FirstRowGap
 private val HeadingBlock = 32.dp
 // Room above the cards for the grown card and its ring, which the row clips otherwise.
 private val RowPad = 10.dp
-// A page change happens with the remote in the nav and the page at its top, where only the
-// first two rows' cards are on screen; the rest are composed once the change has settled,
-// so the frame that composes the page is not also paying for cards nobody sees.
-private const val AboveFold = 2
+// A page change happens with the remote in the nav and the page at its top, where the first
+// two rows' cards and the top of the third's are on screen; the rest are composed once the
+// change has settled, so the frame that composes the page is not also paying for cards nobody sees.
+private const val AboveFold = 3
 // A row the remote is not in hangs its heading this far down, nearer its own cards.
 private val HeadingDrop = 8.dp
 // The rows around the one the remote is in are drawn apart from it: the ones above ride up
