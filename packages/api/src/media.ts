@@ -10,6 +10,7 @@ import {
   type MediaFile as CoreFile,
   isSdh,
   log,
+  looks,
   type MediaInfo,
   type Stream,
   type MediaItem,
@@ -27,6 +28,7 @@ import {
   readTiming,
   readTrickplay,
   type Skip,
+  type TimingTrack,
   type TrickplayInfo,
   trickplayPaths,
 } from "@skoop/core";
@@ -100,7 +102,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     info?: MediaInfo;
     trickplay?: TrickplayInfo;
     skips?: Skip[];
-    timing?: Record<string, { offset: number; rate: number }>;
+    timing?: Record<string, TimingTrack>;
     manual?: Record<string, number>;
     indexed: boolean;
     offset?: number;
@@ -161,33 +163,48 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
 
   const view = (f: Located): T.MediaFile => {
     const streams = f.info?.streams ?? [];
-    const sidecars: T.SubtitleTrack[] = f.sidecars.flatMap((s, i) =>
+    // Each track with its timing.json key.
+    const sidecars = f.sidecars.flatMap((s, i): [T.SubtitleTrack, string][] =>
       TEXT_SIDECARS.has(extname(s.path).slice(1).toLowerCase())
         ? [
-            {
-              id: `s${i}`,
-              source: "sidecar",
-              codec: extname(s.path).slice(1).toLowerCase(),
-              lang: s.lang,
-              forced: s.flag === "forced",
-              sdh: s.flag === "sdh",
-              timing: timingOf(f, basename(s.path)),
-            },
+            [
+              {
+                id: `s${i}`,
+                source: "sidecar",
+                codec: extname(s.path).slice(1).toLowerCase(),
+                lang: s.lang,
+                forced: s.flag === "forced",
+                sdh: s.flag === "sdh",
+                timing: timingOf(f, basename(s.path)),
+              },
+              basename(s.path),
+            ],
           ]
         : [],
     );
-    const embedded: T.SubtitleTrack[] = streams
+    const embedded = streams
       .filter((s) => s.type === "subtitle" && PLAYABLE_CODECS.has(s.codec))
-      .map((s) => ({
-        id: `e${s.index}`,
-        source: "embedded",
-        codec: s.codec,
-        lang: s.lang,
-        title: s.title,
-        forced: s.forced,
-        sdh: isSdh(s),
-        timing: timingOf(f, `e${s.index}`),
-      }));
+      .map((s): [T.SubtitleTrack, string] => [
+        {
+          id: `e${s.index}`,
+          source: "embedded",
+          codec: s.codec,
+          lang: s.lang,
+          title: s.title,
+          forced: s.forced,
+          sdh: isSdh(s),
+          timing: timingOf(f, `e${s.index}`),
+        },
+        `e${s.index}`,
+      ]);
+    const keyed = [...sidecars, ...embedded];
+    const subtitles = keyed.map(([t, key]) => {
+      const guess = looks(
+        f.timing?.[key],
+        keyed.filter(([o]) => o.lang === t.lang).map(([, k]) => f.timing?.[k]),
+      );
+      return { ...t, forced: t.forced || guess.forced, sdh: t.sdh || (!t.forced && guess.sdh) };
+    });
     return {
       key: f.key,
       name: basename(f.path),
@@ -199,7 +216,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       offset: f.offset,
       video: streams.find((s) => s.type === "video"),
       audio: streams.filter((s) => s.type === "audio"),
-      subtitles: [...sidecars, ...embedded],
+      subtitles,
       trickplay: f.trickplay && { interval: f.trickplay.interval, cols: f.trickplay.cols, rows: f.trickplay.rows },
       skips: f.skips ?? [],
     };
