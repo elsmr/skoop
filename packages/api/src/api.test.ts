@@ -472,7 +472,12 @@ test("health lists the instance and local checks; ?remote adds the services", as
   expect(h.instance.pid).toBe(process.pid);
   expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
   expect(h.checks.map((c) => c.name)).not.toContain("cinemeta");
+  // The services' own answers do not matter here, only that they are asked.
+  const offline = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
+  process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
   const r: Report = await (await fetch(url("/api/health?remote"))).json();
+  delete process.env.SKOOP_E2E_UPSTREAM;
+  void offline.stop();
   expect(r.checks.map((c) => c.name)).toContain("cinemeta");
 });
 
