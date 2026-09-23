@@ -68,7 +68,7 @@ test("library wall shows the imported title", async () => {
   }, 60_000);
   expect(indexed).toBe(true);
   await page.goto(d.url);
-  await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, movie, in library/ }));
+  await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, Movie, In library/ }));
 });
 
 test("⌘K hands off to Add; a picked result lists candidates by profile and Download adds a job", async () => {
@@ -96,7 +96,7 @@ test("⌘K hands off to Add; a picked result lists candidates by profile and Dow
   await visible(page.getByRole("button", { name: "Downloading", exact: true }));
 
   await page.goto(d.url);
-  await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
+  await visible(page.getByRole("link", { name: /^Northern Lights, 2010, Movie, Downloading/ }));
 });
 
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {

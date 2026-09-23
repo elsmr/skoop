@@ -38,7 +38,7 @@ test("clearing hides what had settled by then, by id or by time", () => {
 
 test("continue watching: partway movies and shows with a next episode, most recent first", () => {
   const t = (imdbId: string, kind: "movie" | "show") =>
-    ({ imdbId, kind, onDisk: true, episodes: { latestOwned: "S01E03" } }) as unknown as Title;
+    ({ imdbId, kind, onDisk: true, episodes: { firstOwned: "S01E01" } }) as unknown as Title;
   const watch: WatchState = {
     rows: [
       { imdbId: "m1", key: "movie", position: 600, duration: 6000, watched: false, updatedAt: "2024-01-02" },

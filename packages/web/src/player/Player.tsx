@@ -79,7 +79,7 @@ type Props = {
   // Whether leaving keeps playing; off, the unmount stops the TV as well.
   keep?: boolean;
   // The episode after this one, when there is one on disk; offered in the credits.
-  nextUp?: { key: string; title: string; play: () => void };
+  nextUp?: { key: string; seasonLeft: number; play: () => void };
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
   indexing?: Indexing;
   onIndex?: () => void;
@@ -968,11 +968,15 @@ export const Player = ({
             {offer && next && (
               <NextUp
                 key={String(ended)}
-                title={next.title}
+                seasonLeft={next.seasonLeft}
                 seconds={ended ? 5 : credits?.confirmed ? 10 : undefined}
                 paused={paused && !ended}
+                dismiss={ended ? msg.cancel() : msg.watch_credits()}
                 onPlay={playNext}
-                onCancel={() => setDeclined(true)}
+                onCancel={() => {
+                  setDeclined(true);
+                  page.current?.focus();
+                }}
               />
             )}
           </div>
@@ -1106,10 +1110,9 @@ export const PlayerPage = ({
   const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
   // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
   const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
-  const afterEp = after && detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === after.key);
   const next = after && {
     key: after.key,
-    title: `${after.key}${afterEp?.title ? ` · ${afterEp.title}` : ""}`,
+    seasonLeft: all.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
     play: () => onPlay(after),
   };
   return (

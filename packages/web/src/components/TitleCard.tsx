@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { clock } from "@/player/labels";
 import {
+  cap,
   indexingFailed,
   isActive,
   isFailure,
@@ -148,13 +149,13 @@ export const TitleCard = memo(
           : following
             ? waiting
               ? msg.auto_download_from({ date: following.releasableAt ?? "" })
-              : msg.auto_download_on().toLowerCase()
+              : msg.auto_download_on()
             : "";
     const label = list(
       [
         t.title,
         String(t.year ?? ""),
-        t.kind === "show" ? msg.show().toLowerCase() : msg.movie().toLowerCase(),
+        t.kind === "show" ? msg.show() : msg.movie(),
         state,
         mark?.duration ? msg.percent_watched({ percent: percent(mark.position / mark.duration) }) : "",
         failed.length ? msg.n_failed({ count: failed.length }) : "",
@@ -204,7 +205,7 @@ export const TitleCard = memo(
                     tip={
                       waiting
                         ? msg.auto_download_from({ date: following.releasableAt ?? "" })
-                        : `${msg.auto_download().toLowerCase()} · ${scopeWords(following.scope)}`
+                        : `${msg.auto_download()} · ${cap(scopeWords(following.scope))}`
                     }
                   >
                     {waiting ? <Clock className="size-3" /> : <Rss className="size-3" />}
@@ -212,17 +213,17 @@ export const TitleCard = memo(
                   </Badge>
                 )}
                 {seeding > 0 && !p && (
-                  <Badge tip={`seeding ${seeding} · in your library`} className="text-success">
+                  <Badge tip={`Seeding ${seeding} · In your library`} className="text-success">
                     <ArrowUp className="size-3" />
                   </Badge>
                 )}
                 {failed.length > 0 && (
-                  <Badge tip={`${failed.length} failed · open for details`} className="text-destructive">
+                  <Badge tip={`${failed.length} failed · Open for details`} className="text-destructive">
                     <TriangleAlert className="size-3" />
                   </Badge>
                 )}
                 {indexingFailed(t) && (
-                  <Badge tip="indexing failed · cannot be played in the browser" className="text-destructive">
+                  <Badge tip="Indexing failed · Cannot be played in the browser" className="text-destructive">
                     <TriangleAlert className="size-3" />
                   </Badge>
                 )}

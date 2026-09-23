@@ -11,8 +11,6 @@ export const introAt = (skips: readonly Skip[], t: number) =>
 export const creditsAt = (skips: readonly Skip[], t: number) =>
   skips.find((s) => s.kind === "credits" && t >= s.start && (s.end === undefined || t < s.end));
 
-const glass = "border border-white/10 bg-black/40 glass";
-
 export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className?: string }) => (
   <Tip label={msg.skip_intro()} keys={["s"]} side="top">
     <Button
@@ -26,20 +24,24 @@ export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className
   </Tip>
 );
 
-// The card in the credits: what plays next, and in how long. The clock only
-// runs while playing, so pausing holds it; `seconds` undefined is a plain
-// offer with no clock (credits the daemon is not sure of).
+// Netflix's pair in the credits: Next episode fills as its clock runs, which
+// only runs while playing, so pausing holds it; `seconds` undefined is a plain
+// offer with no clock (credits the daemon is not sure of). It takes focus, so
+// Enter plays and Escape dismisses. How many are left in the season shows only
+// once that is few.
 export const NextUp = ({
-  title,
+  seasonLeft,
   seconds,
   paused,
+  dismiss,
   onPlay,
   onCancel,
   className,
 }: {
-  title: string;
+  seasonLeft: number;
   seconds?: number;
   paused: boolean;
+  dismiss: string;
   onPlay: () => void;
   onCancel: () => void;
   className?: string;
@@ -51,33 +53,39 @@ export const NextUp = ({
     const t = setTimeout(() => setLeft(left - 1), 1000);
     return () => clearTimeout(t);
   }, [left, paused]);
+  // Aimed at the next tick while running, so the fill is full when the clock reaches zero.
+  const fill = seconds === undefined || left === undefined ? undefined : (seconds - left + (paused ? 0 : 1)) / seconds;
   return (
     <div
-      role="dialog"
+      role="group"
       aria-label={msg.next_episode()}
-      className={cn(
-        "flex items-center gap-3 rounded-lg p-3 text-white animate-in fade-in-0 slide-in-from-bottom-2",
-        glass,
-        className,
-      )}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        onCancel();
+      }}
+      className={cn("flex flex-col items-end gap-2 animate-in fade-in-0 slide-in-from-bottom-2", className)}
     >
-      <div className="min-w-0">
-        <div className="text-[11px] font-medium tracking-[0.18em] text-white/50 uppercase">
-          {left === undefined ? msg.next() : msg.next_in({ s: left })}
+      {seasonLeft > 0 && seasonLeft <= 3 && (
+        <div className="text-xs text-white/70 [text-shadow:0_1px_2px_rgb(0_0_0/60%)]">
+          {msg.n_left_in_season({ count: seasonLeft })}
         </div>
-        <div className="truncate text-sm font-medium">{title}</div>
+      )}
+      <div className="flex items-center gap-2">
+        <Button size="sm" autoFocus onClick={onPlay} className="relative overflow-hidden">
+          {fill !== undefined && (
+            <span
+              aria-hidden
+              className="absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-1000 ease-linear"
+              style={{ width: `${Math.min(1, fill) * 100}%` }}
+            />
+          )}
+          <Play className="relative size-4 fill-current" /> <span className="relative">{msg.next_episode()}</span>
+        </Button>
+        <Button size="sm" variant="glass" onClick={onCancel}>
+          {dismiss}
+        </Button>
       </div>
-      <Button size="sm" onClick={onPlay} className="shrink-0">
-        <Play className="size-4 fill-current" /> {msg.play()}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={onCancel}
-        className="shrink-0 text-white/70 hover:bg-white/15 hover:text-white"
-      >
-        {msg.cancel()}
-      </Button>
     </div>
   );
 };

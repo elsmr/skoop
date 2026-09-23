@@ -642,7 +642,7 @@ const Health = ({ lines }: { lines: Line[] }) => {
     : essential
       ? msg.getting_ready_to_play()
       : busy.length
-        ? msg.ready_to_play_in_progress({ list: list(busy.map((l) => l.label.toLowerCase())) })
+        ? msg.ready_to_play_in_progress({ list: cap(list(busy.map((l) => l.label.toLowerCase()))) })
         : msg.ready_to_play();
   return (
     <details className="group border-t pt-3">
@@ -973,12 +973,12 @@ export const TitlePage = ({
     detail?.seasons
       .flatMap((s) => s.episodes)
       .filter((e) => !e.owned && !e.active && e.aired !== undefined && e.aired <= today()).length ?? 0;
-  // Where this user left off; else the movie, or the newest episode on disk
+  // Where this user left off; else the movie, or the first episode on disk
   // (keys sort as S01E02 strings).
   const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
   const target =
     files?.find((f) => f.key === watch?.next[imdbId]) ??
-    (files ?? []).toSorted((a, b) => b.key.localeCompare(a.key))[0];
+    (files ?? []).toSorted((a, b) => a.key.localeCompare(b.key))[0];
   const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
   const chosen: Picks = picked && picked.key === target?.key ? { audio: picked.audio, sub: picked.sub } : {};
   const picks = target
@@ -1092,7 +1092,7 @@ export const TitlePage = ({
     setChoosing(false);
     const r = await api.follow({ imdbId, scope });
     if (!r.ok) return toast.error(r.error.message);
-    toast.success(msg.auto_download_on(), { description: scopeWords(scope) });
+    toast.success(msg.auto_download_on(), { description: cap(scopeWords(scope)) });
   };
   const setAuto = async (state: Follow["state"]) => {
     if (!follow) return;

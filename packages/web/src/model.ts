@@ -137,9 +137,9 @@ export const playable = (m: MediaSummary | undefined) =>
   m.video.length > 0 &&
   m.video.every((c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "");
 // The file the card stands for: the movie, or where this user left off in
-// the show, else the newest episode on disk.
+// the show, else the first episode on disk.
 export const targetKey = (t: Title, watch?: WatchState) =>
-  !t.onDisk ? undefined : t.kind === "movie" ? "movie" : (watch?.next[t.imdbId] ?? t.episodes?.latestOwned);
+  !t.onDisk ? undefined : t.kind === "movie" ? "movie" : (watch?.next[t.imdbId] ?? t.episodes?.firstOwned);
 // The file the card's Play opens, when this browser can play it.
 export const playKey = (t: Title, watch?: WatchState) => (playable(t.media) ? targetKey(t, watch) : undefined);
 // This user's partway row for the file the card would play.
