@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -383,11 +383,14 @@ export const daemon = async (h: Home, bin = BIN) => {
     stderr: "pipe",
   });
   const out = { text: "" };
+  // Also on disk, so a dev stack's daemon can be tailed from another shell.
+  const logFile = join(h.dir, "daemon.log");
   const collect = (s: ReadableStream<Uint8Array>) =>
     s.pipeTo(
       new WritableStream({
         write: (c) => {
           out.text += new TextDecoder().decode(c);
+          appendFileSync(logFile, c);
         },
       }),
     );

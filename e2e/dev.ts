@@ -64,6 +64,7 @@ console.log(`
   web (HMR):  ${web}
   daemon:     ${d.url}
   home:       ${h.dir}
+  logs:       tail -f ${join(h.dir, "daemon.log")}
   sign in:    ${USER.name} / ${USER.password}
   cli:        SKOOP_HOME=${h.dir} SKOOP_E2E_UPSTREAM=${fake.url} bun ${MAIN} <cmd>
 `);
