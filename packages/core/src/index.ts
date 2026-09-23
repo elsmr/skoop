@@ -18,7 +18,7 @@ export { decodeSubtitle } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";
-export { nudgeTiming, readTiming, timingPath } from "./plan/timing";
+export { looks, nudgeTiming, readTiming, type Track as TimingTrack, timingPath } from "./plan/timing";
 export { subtitleProviders } from "./adapters/subtitles";
 export {
   CustomIndexerSchema,

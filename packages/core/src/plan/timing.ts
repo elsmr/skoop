@@ -21,7 +21,15 @@ export type Interval = [number, number];
 // Positive offset: show the subtitles later, matching the player's
 // convention. `rate` multiplies the track's own times first: 23.976/24 when
 // the track was timed for a 24 fps cut of a 23.976 fps file.
-export const Track = v.object({ offset: v.number(), rate: v.number(), confidence: v.number() });
+// `cues` and `sounds` (cues that describe a sound) say what kind of track it
+// is when its flags do not; see `looks`.
+export const Track = v.object({
+  offset: v.number(),
+  rate: v.number(),
+  confidence: v.number(),
+  cues: v.optional(v.number()),
+  sounds: v.optional(v.number()),
+});
 export type Track = v.InferOutput<typeof Track>;
 export const Timing = v.object({
   duration: v.number(),
@@ -106,6 +114,27 @@ export const cuesOf = (text: string): Interval[] => {
   const srt = [...text.matchAll(SRT_CUE)].map((m) => pair(m, (f) => f));
   const ass = [...text.matchAll(ASS_CUE)].map((m) => pair(m, (f) => `${f}0`));
   return [...srt, ...ass].filter(([s, e]) => e > s);
+};
+
+// "[door slams]", "(LAUGHING)": what an SDH track carries and a plain one does not.
+const SOUND = /\[[^\]\n]+\]|\([A-Z][A-Z .,'!?-]+\)/;
+export const soundsOf = (text: string): number =>
+  text
+    .split(/\r?\n\s*\r?\n|\r?\n(?=Dialogue:)/)
+    .filter((b) => (b.includes("-->") || b.trimStart().startsWith("Dialogue:")) && SOUND.test(b)).length;
+
+// Release groups often tag forced, full and SDH tracks all just "eng". A forced
+// track carries only the foreign lines, so far fewer cues than the fullest one
+// in its language; an SDH track describes sounds.
+const FORCED_SHARE = 0.2;
+const SDH_SHARE = 0.1;
+export const looks = (
+  t: Pick<Track, "cues" | "sounds"> | undefined,
+  sameLanguage: (Pick<Track, "cues"> | undefined)[],
+): { forced: boolean; sdh: boolean } => {
+  const most = Math.max(0, ...sameLanguage.map((s) => s?.cues ?? 0));
+  const forced = t?.cues !== undefined && t.cues < most * FORCED_SHARE;
+  return { forced, sdh: !forced && !!t?.cues && (t.sounds ?? 0) > t.cues * SDH_SHARE };
 };
 
 // In-place iterative radix-2 FFT; `re.length` must be a power of two. The

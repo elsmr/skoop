@@ -2,7 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { align, cuesOf, type Interval, nudgeTiming, readTiming, speechFrom, timingPath } from "./timing";
+import {
+  align,
+  cuesOf,
+  type Interval,
+  looks,
+  nudgeTiming,
+  readTiming,
+  soundsOf,
+  speechFrom,
+  timingPath,
+} from "./timing";
 
 // Dialogue-shaped: lines of 1–4 s with gaps of 0.3–6 s, seeded.
 const dialogue = (duration: number, seed: number): Interval[] => {
@@ -80,6 +90,42 @@ describe("cuesOf", () => {
     ]);
     expect(cuesOf("WEBVTT\n\n00:00:01.500 --> 00:00:03.000 line:10%\nHi\n")).toEqual([[1.5, 3]]);
     expect(cuesOf("[Events]\nDialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,Hi\n")).toEqual([[1.5, 3]]);
+  });
+});
+
+describe("soundsOf", () => {
+  test("counts cues that describe a sound, not ones that merely use brackets or parentheses", () => {
+    const srt = [
+      "1\n00:00:01,000 --> 00:00:02,000\n[David] And that is Elysium.",
+      "2\n00:00:03,000 --> 00:00:04,000\n(DOOR SLAMS)",
+      "3\n00:00:05,000 --> 00:00:06,000\nWhat (exactly) do you mean?",
+      "4\n00:00:07,000 --> 00:00:08,000\nIt's beautiful.",
+    ].join("\n\n");
+    expect(soundsOf(srt)).toBe(2);
+    expect(
+      soundsOf(
+        "[Events]\nDialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,[laughs]\nDialogue: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,Hi\n",
+      ),
+    ).toBe(1);
+  });
+});
+
+describe("looks", () => {
+  // Mythic Quest S04E10: three embedded tracks tagged only "eng".
+  const forced = { cues: 40, sounds: 0 };
+  const plain = { cues: 450, sounds: 0 };
+  const sdh = { cues: 498, sounds: 111 };
+  const all = [forced, plain, sdh];
+
+  test("tells forced, plain and SDH apart by what they hold", () => {
+    expect(looks(forced, all)).toEqual({ forced: true, sdh: false });
+    expect(looks(plain, all)).toEqual({ forced: false, sdh: false });
+    expect(looks(sdh, all)).toEqual({ forced: false, sdh: true });
+  });
+
+  test("guesses nothing about a track that was not counted", () => {
+    expect(looks(undefined, all)).toEqual({ forced: false, sdh: false });
+    expect(looks({ cues: undefined }, [{ cues: undefined }])).toEqual({ forced: false, sdh: false });
   });
 });
 

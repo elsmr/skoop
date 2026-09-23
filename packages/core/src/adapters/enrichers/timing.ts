@@ -7,6 +7,7 @@ import {
   align,
   cuesOf,
   readTiming,
+  soundsOf,
   speechFrom,
   TEXT_SIDECARS,
   TEXT_STREAMS,
@@ -125,8 +126,12 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
 
   const measure = (text: RA<string>, ref: Pick<Timing, "duration" | "speech">): RA<Track> =>
     text.map((t) => {
-      const a = align(ref.speech, cuesOf(t), ref.duration);
-      return a.confidence >= MIN_CONFIDENCE ? a : { offset: 0, rate: 1, confidence: a.confidence };
+      const cues = cuesOf(t);
+      const a = align(ref.speech, cues, ref.duration);
+      const kind = { cues: cues.length, sounds: soundsOf(t) };
+      return a.confidence >= MIN_CONFIDENCE
+        ? { ...a, ...kind }
+        : { offset: 0, rate: 1, confidence: a.confidence, ...kind };
     });
 
   const detect = (t: Target): RA<Outcome> =>
@@ -140,7 +145,8 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
         })),
       ];
       if (tracks.length === 0) return okAsync<Outcome>({ status: "retry", note: "no text subtitles yet" });
-      const pending = tracks.filter((x) => have?.tracks[x.key] === undefined);
+      // Timed before cues were counted: measured again, the speech is cached.
+      const pending = tracks.filter((x) => have?.tracks[x.key]?.cues === undefined);
       if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already timed" });
       if (p.audio === undefined) return okAsync<Outcome>({ status: "skipped", note: "no audio track" });
       const centre = hasCentre(p.audio.channel_layout);
