@@ -231,9 +231,11 @@ export const fakes = () => {
     },
   });
   const url = `http://127.0.0.1:${server.port}`;
-  // A torrent no peer has: stays at 0% for as long as a test needs.
+  // A torrent no peer has: stays at 0% for as long as a test needs. Not zeros:
+  // rqbit preallocates with zeros, and after a restart its check of that file
+  // would pass every piece.
   const stalled = (title: string): FakeRelease => {
-    const { bytes, infoHash } = torrentFor(`${title}.mkv`, new Uint8Array(1_000_000));
+    const { bytes, infoHash } = torrentFor(`${title}.mkv`, new Uint8Array(1_000_000).fill(0xa5));
     torrents.set(infoHash, bytes);
     return { title, infoHash, url: `${url}/torrents/${infoHash}`, sizeBytes: 3_000_000_000 };
   };
