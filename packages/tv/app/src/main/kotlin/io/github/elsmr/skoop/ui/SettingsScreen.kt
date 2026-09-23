@@ -290,8 +290,6 @@ private fun Preview(style: SubtitleStyle, hdr: Boolean, onRange: (Boolean) -> Un
       TabPill("HDR", selected = hdr, onClick = { onRange(true) })
     }
   }
-  Spacer(Modifier.height(6.dp))
-  Text(stringResource(R.string.hdr_hint), style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
 }
 
 @Composable

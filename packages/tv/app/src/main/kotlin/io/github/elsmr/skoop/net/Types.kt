@@ -43,7 +43,7 @@ data class EpisodeStats(
   val owned: Int,
   val seasons: Int,
   val latestAired: String? = null,
-  val latestOwned: String? = null,
+  val firstOwned: String? = null,
 )
 
 // GET /api/me/prefs: the person's choices, kept on the daemon so every screen agrees.
@@ -216,9 +216,9 @@ data class WatchState(
   }
 }
 
-// The file a title's card opens: a movie, or the show's next episode (else its latest on disk).
+// The file a title's card opens: a movie, or the show's next episode (else its first on disk).
 fun targetKey(t: LibraryRow, watch: WatchState?): String? =
-  if (!t.onDisk) null else if (t.kind == "movie") "movie" else watch?.next?.get(t.imdbId) ?: t.episodes?.latestOwned
+  if (!t.onDisk) null else if (t.kind == "movie") "movie" else watch?.next?.get(t.imdbId) ?: t.episodes?.firstOwned
 
 // Titles with something to pick up, most recently touched first (model.ts continueWatching).
 fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRow> {

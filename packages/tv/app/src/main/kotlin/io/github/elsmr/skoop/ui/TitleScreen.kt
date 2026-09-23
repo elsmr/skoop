@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +50,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,10 +63,17 @@ import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.composables.icons.lucide.ArrowDownToLine
+import com.composables.icons.lucide.CalendarClock
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.CircleAlert
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
@@ -75,6 +86,9 @@ import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Ratings
 import io.github.elsmr.skoop.net.WatchView
 import io.github.elsmr.skoop.net.runtime
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
 fun clock(seconds: Double): String {
@@ -91,6 +105,24 @@ private val Inset = 12.dp
 private val StillWidth = 224.dp
 // The widest the hero's prose runs, so its lines stay a comfortable read from the couch.
 private val Measure = 560.dp
+
+// A date as someone would say it: the days either side of today by name, the coming week by
+// weekday, anything else day and month, with the year only when it is not this one.
+@Composable
+private fun humanDate(date: LocalDate): String {
+  val today = LocalDate.now()
+  val locale = LocalConfiguration.current.locales[0]
+  return when (ChronoUnit.DAYS.between(today, date)) {
+    -1L -> stringResource(R.string.yesterday)
+    0L -> stringResource(R.string.today)
+    1L -> stringResource(R.string.tomorrow)
+    in 2L..6L -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale)
+    else -> {
+      val skeleton = if (date.year == today.year) "dMMM" else "dMMMy"
+      date.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)))
+    }
+  }
+}
 
 // "S01E04" → "S1 E4", as the web's episode labels read.
 fun episodeLabel(key: String): String =
@@ -139,7 +171,7 @@ fun TitleScreen(
   val episodes = detail?.seasons?.flatMap { it.episodes } ?: emptyList()
   val target =
     if (kind == "movie") (if ("movie" in owned) "movie" else null)
-    else watch?.next?.get(imdbId)?.takeIf { it in owned } ?: files.map { it.key }.filter { it != "movie" }.maxOrNull()
+    else watch?.next?.get(imdbId)?.takeIf { it in owned } ?: files.map { it.key }.filter { it != "movie" }.minOrNull()
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
   val nextCard = next?.takeIf { it.still != null || it.overview != null }
@@ -453,15 +485,33 @@ private fun RatingsRow(r: Ratings?, order: List<String>?) {
 }
 
 @Composable
-private fun Still(src: String?, modifier: Modifier = Modifier, badge: String? = null, progress: Float? = null) {
+private fun Still(
+  src: String?,
+  modifier: Modifier = Modifier,
+  badge: String? = null,
+  progress: Float? = null,
+  watched: Boolean = false,
+  muted: Boolean = false,
+) {
   Box(modifier.aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small).background(Palette.muted)) {
     if (src != null)
       AsyncImage(
         model = src,
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
+        colorFilter = if (muted) Grey else null,
+        modifier = Modifier.fillMaxSize().alpha(if (muted) 0.45f else 1f),
       )
+    if (watched)
+      Box(
+        Modifier.align(Alignment.TopEnd)
+          .padding(6.dp)
+          .size(20.dp)
+          .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(Lucide.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+      }
     if (badge != null)
       Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
         Text(badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
@@ -590,9 +640,9 @@ private fun Seasons(
 }
 
 // Seasons.tsx's episode line, drawn as Next up is: the still with its runtime and progress,
-// the number and name, what is known of it, and the overview; on disk plays, missing is
-// dimmed. Every row carries its overview, so the list keeps its height as focus moves down
-// it. A long press is the row's ⋯ menu.
+// the number and name, when it aired, and the overview, with its state at the end; on disk
+// plays, the rest is dimmed and drawn without colour. Every row carries its overview, so the
+// list keeps its height as focus moves down it. A long press is the row's ⋯ menu.
 @Composable
 private fun EpisodeRow(
   e: Episode,
@@ -620,12 +670,17 @@ private fun EpisodeRow(
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     modifier = Modifier.fillMaxWidth(),
   ) {
+    val date = e.aired?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val aired = date != null && !date.isAfter(LocalDate.now())
+    val left = mark?.duration?.let { runtime(((it - mark.position) / 60).toInt().coerceAtLeast(1)) }
     Row(Modifier.fillMaxWidth().padding(Inset), verticalAlignment = Alignment.CenterVertically) {
       Still(
         still,
-        Modifier.width(StillWidth).alpha(if (onDisk) 1f else 0.4f),
+        Modifier.width(StillWidth),
         badge = runtime(e.runtimeMin),
         progress = mark?.duration?.let { (mark.position / it).toFloat() },
+        watched = watched,
+        muted = !onDisk,
       )
       Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
@@ -648,26 +703,10 @@ private fun EpisodeRow(
             }
           }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-          dots(
-            listOfNotNull(
-                e.aired,
-                when {
-                  watched -> stringResource(R.string.watched)
-                  mark?.duration != null ->
-                    stringResource(R.string.percent_watched, (100 * mark.position / mark.duration).toInt())
-                  e.active -> stringResource(R.string.downloading)
-                  !onDisk && e.aired != null -> stringResource(R.string.missing)
-                  !onDisk -> stringResource(R.string.not_aired)
-                  else -> null
-                },
-              )
-              .joinToString("  ·  ")
-          ),
-          style = MaterialTheme.typography.bodySmall,
-          color = Palette.mutedForeground,
-        )
+        if (aired) {
+          Spacer(Modifier.height(4.dp))
+          Text(humanDate(date), style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
+        }
         if (e.overview != null) {
           Spacer(Modifier.height(8.dp))
           Text(
@@ -679,6 +718,28 @@ private fun EpisodeRow(
           )
         }
       }
+      when {
+        watched -> State(Lucide.CircleCheck, Palette.success, stringResource(R.string.watched))
+        left != null -> State(Lucide.Clock, Palette.mutedForeground, stringResource(R.string.time_left, left))
+        e.active -> State(Lucide.ArrowDownToLine, Palette.info, stringResource(R.string.downloading))
+        onDisk -> {}
+        aired -> State(Lucide.CircleAlert, Palette.warning.copy(alpha = 0.7f), stringResource(R.string.missing))
+        date == LocalDate.now().plusDays(1) ->
+          State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.airs_tomorrow))
+        date != null ->
+          State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.airs, humanDate(date)))
+        else -> State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.tba))
+      }
     }
+  }
+}
+
+// An episode's state at the end of its row: the icon carries the colour, the word stays quiet.
+@Composable
+private fun State(icon: ImageVector, tint: Color, label: String) {
+  Row(Modifier.padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(label, style = MaterialTheme.typography.labelMedium, color = Palette.mutedForeground, maxLines = 1)
   }
 }

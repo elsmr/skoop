@@ -27,7 +27,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 
 // What is still on its way is drawn without colour; the card says why on focus.
-private val Grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+val Grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 // Poster.tsx: a gradient from the id, the title on it only when there is no
 // poster to show — laying out that text for every card was a third of the

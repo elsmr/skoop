@@ -3,7 +3,10 @@ package io.github.elsmr.skoop.ui
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +51,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -190,6 +197,8 @@ fun PlayerScreen(
 
   var file by remember { mutableStateOf<MediaFile?>(null) }
   var nextKey by remember { mutableStateOf<String?>(null) }
+  // Episodes on disk after this one in its season.
+  var seasonLeft by remember { mutableStateOf(0) }
   var source by remember { mutableStateOf<Source?>(null) }
   var error by remember { mutableStateOf<String?>(null) }
   var position by remember { mutableStateOf(startAt) }
@@ -232,9 +241,12 @@ fun PlayerScreen(
   var skippedIntro by remember { mutableStateOf(false) }
   var preparing by remember { mutableStateOf(false) }
   var nextCancelled by remember { mutableStateOf(false) }
+  var ended by remember { mutableStateOf(false) }
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
   var given by remember { mutableStateOf(url) }
   val scrubber = remember { FocusRequester() }
+  val skipChip = remember { FocusRequester() }
+  val nextChip = remember { FocusRequester() }
   // Player.tsx `viewer`: tells the daemon this player's remux apart from another on the same file.
   val viewer = remember { java.util.UUID.randomUUID().toString().take(8) }
 
@@ -296,6 +308,7 @@ fun PlayerScreen(
     val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
     player.seekTo((clamped * 1000).toLong())
     position = clamped
+    ended = false
     receiver.report(status())
   }
   val toggle = {
@@ -324,6 +337,17 @@ fun PlayerScreen(
     }
   }
   BackHandler(onBack = back)
+  // The end of the file, reported by the player or reached by the clock: after a seek into the
+  // last second the Streamer's tunneled decoder plays on past it and never reports the end.
+  val finish = {
+    if (!ended) {
+      ended = true
+      player.pause()
+      receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
+      scope.launch { daemon.markWatched(imdbId, key) }
+      if (nextKey == null || onNext == null || nextCancelled || !playback.autoplay) onExit()
+    }
+  }
   val controls = remember {
     // Inside the object the names above would resolve to its own members.
     val jump = seekTo
@@ -372,6 +396,7 @@ fun PlayerScreen(
         }
         file = f
         nextKey = r.value.map { it.key }.filter { it > key && it != "movie" }.minOrNull()
+        seasonLeft = r.value.count { it.key > key && it.key.take(3) == key.take(3) }
         val video = f.video?.codec
         val cast = url?.let(android.net.Uri::parse)
         // labels.ts defaultAudio: the first of the viewer's languages with a track, else the file's default, else the
@@ -478,12 +503,7 @@ fun PlayerScreen(
       object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
           buffering = state == Player.STATE_BUFFERING
-          if (state == Player.STATE_ENDED) {
-            receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
-            scope.launch { daemon.markWatched(imdbId, key) }
-            val n = nextKey
-            if (n != null && onNext != null && !nextCancelled && playback.autoplay) onNext(n) else onExit()
-          } else receiver.report(status())
+          if (state == Player.STATE_ENDED) finish() else receiver.report(status())
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -511,7 +531,10 @@ fun PlayerScreen(
             position = player.currentPosition / 1000.0
             source = Source.Hls(audioIdx, aac = true)
           } else {
-            error = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+            error =
+              e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ').replaceFirstChar {
+                it.uppercase()
+              }
             receiver.error(e.errorCodeName, e.message ?: "")
             receiver.report(status().copy(state = "IDLE", idleReason = "ERROR"))
           }
@@ -537,6 +560,7 @@ fun PlayerScreen(
       if (player.playbackState != Player.STATE_IDLE && scrub == null) position = player.currentPosition / 1000.0
       buffered = player.bufferedPosition / 1000.0
       if (player.duration > 0) duration = player.duration / 1000.0
+      if (player.isPlaying && duration > 0 && position >= duration) finish()
       if (shown && !paused && menu == null && System.currentTimeMillis() - lastInput > IDLE_MS) shown = false
       val t = (position / 10).toInt()
       if (t != tick && !paused && player.isPlaying) {
@@ -615,6 +639,9 @@ fun PlayerScreen(
   val f = file
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { !skippedIntro }
   val credits = f?.let { creditsAt(it.skips, position) }
+  val offer = nextKey != null && onNext != null && !nextCancelled && error == null && (ended || credits != null)
+  // Registered after `back`, so it wins while the card is up.
+  BackHandler(enabled = offer) { if (ended) onExit() else nextCancelled = true }
   // Only an intro the daemon is sure of is jumped unasked; a guess still offers the chip.
   LaunchedEffect(intro?.start) {
     val i = intro ?: return@LaunchedEffect
@@ -623,10 +650,22 @@ fun PlayerScreen(
       skippedIntro = true
     }
   }
+  val skip: (() -> Unit)? =
+    intro
+      ?.end
+      ?.takeIf { error == null }
+      ?.let { end ->
+        {
+          seekTo(end)
+          skippedIntro = true
+        }
+      }
 
   // Key events reach the handler below only through a focused descendant, so the
   // bar stays composed while hidden and a closing menu hands focus back.
-  val bar by animateFloatAsState(if (shown || paused) 1f else 0f, label = "bar")
+  // The fade leads and the drift trails, so the chrome is legible before it settles.
+  val bar by animateFloatAsState(if (shown || paused) 1f else 0f, tween(160), label = "bar")
+  val drift by animateFloatAsState(if (shown || paused) 1f else 0f, tween(360, easing = EaseOutCubic), label = "drift")
   Box(
     Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
       if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -699,6 +738,8 @@ fun PlayerScreen(
         wake()
         return@onPreviewKeyEvent false
       }
+      // The card holds focus: OK plays what is next, left and right move between its buttons.
+      if (offer) return@onPreviewKeyEvent false
       when (e.key) {
         Key.Back -> false
         else -> {
@@ -711,13 +752,13 @@ fun PlayerScreen(
                 true
               }
               Key.DirectionRight -> {
-                seekTo(position + STEP)
+                if (skip != null) runCatching { skipChip.requestFocus() } else seekTo(position + STEP)
                 wake()
                 true
               }
               Key.DirectionCenter,
               Key.Enter -> {
-                toggle()
+                if (skip != null) skip() else toggle()
                 true
               }
               else -> {
@@ -799,16 +840,15 @@ fun PlayerScreen(
     // Top: the title, from-black/70 to transparent. No close button: BACK leaves.
     Row(
       Modifier.align(Alignment.TopStart)
-        .graphicsLayer {
-          alpha = bar
-          translationY = -size.height / 4 * (1 - bar)
-        }
+        .graphicsLayer { alpha = bar }
         .fillMaxWidth()
         .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent))
         .padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp),
       verticalAlignment = Alignment.Top,
     ) {
-      Column(Modifier.weight(1f).padding(top = 4.dp)) {
+      Column(
+        Modifier.weight(1f).padding(top = 4.dp).graphicsLayer { chromeDrift(drift, TransformOrigin(0f, 0f), -1) }
+      ) {
         Text(
           title,
           style = MaterialTheme.typography.titleLarge,
@@ -828,44 +868,52 @@ fun PlayerScreen(
     }
 
     // Skip intro / Next up sit above the bar, bottom right.
-    if (intro != null && error == null) {
+    if (skip != null) {
       GlassChip(
         stringResource(R.string.skip_intro),
         Lucide.SkipForward,
-        onClick = {
-          seekTo(intro.end!!)
-          skippedIntro = true
-        },
+        onClick = skip,
         modifier =
-          Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp),
+          Modifier.align(Alignment.BottomEnd)
+            .padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp)
+            .focusRequester(skipChip)
+            .focusProperties {
+              left = scrubber
+              down = scrubber
+            },
       )
     }
-    if (credits != null && nextKey != null && onNext != null && !nextCancelled && error == null) {
+    if (offer) {
       val secs =
-        if (credits.confirmed && playback.autoplay) ((credits.end ?: duration) - position).toInt().coerceIn(0, 30)
-        else null
-      NextUp(
-        episodeName(nextKey!!),
-        secs,
-        paused,
-        onPlay = { onNext(nextKey!!) },
-        onCancel = { nextCancelled = true },
-        modifier =
-          Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp),
-      )
+        when {
+          !playback.autoplay -> null
+          ended -> 5
+          credits?.confirmed == true -> 10
+          else -> null
+        }
+      key(ended) {
+        NextUp(
+          seasonLeft,
+          secs,
+          paused && !ended,
+          dismiss = stringResource(if (ended) R.string.cancel else R.string.watch_credits),
+          focus = nextChip,
+          onPlay = { onNext!!(nextKey!!) },
+          onCancel = { if (ended) onExit() else nextCancelled = true },
+          modifier =
+            Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = if (shown || paused) 96.dp else 40.dp),
+        )
+      }
     }
 
     // Bottom: scrubber and controls, from-black/80 to transparent.
-    Column(
-      Modifier.align(Alignment.BottomStart).graphicsLayer {
-        alpha = bar
-        translationY = size.height / 4 * (1 - bar)
-      }
-    ) {
+    // The gradient only fades; the controls inside it drift and scale, so no scaled edge shows.
+    Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = bar }) {
       Column(
         Modifier.fillMaxWidth()
           .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)))
           .padding(start = PageX, end = PageX, top = 48.dp, bottom = 14.dp)
+          .graphicsLayer { chromeDrift(drift, TransformOrigin(0.5f, 1f), 1) }
       ) {
         Scrubber(
           position = scrub ?: position,
@@ -894,6 +942,7 @@ fun PlayerScreen(
           },
           onToggle = toggle,
           onUp = { if (!paused) shown = false },
+          skipTo = skipChip.takeIf { skip != null },
           modifier = Modifier.focusRequester(scrubber),
         )
         Spacer(Modifier.height(6.dp))
@@ -1008,7 +1057,18 @@ fun PlayerScreen(
     }
   }
 
-  LaunchedEffect(error, file, menu) { if (file != null && menu == null) runCatching { scrubber.requestFocus() } }
+  // Next up, else Skip intro, takes focus while it is up, so OK acts on it; the scrubber gets it back.
+  LaunchedEffect(error, file, menu, skip != null, offer) {
+    if (file != null && menu == null)
+      runCatching { (if (offer) nextChip else if (skip != null) skipChip else scrubber).requestFocus() }
+  }
+}
+
+private fun GraphicsLayerScope.chromeDrift(t: Float, origin: TransformOrigin, direction: Int) {
+  translationY = direction * 12.dp.toPx() * (1 - t)
+  scaleX = 0.98f + 0.02f * t
+  scaleY = scaleX
+  transformOrigin = origin
 }
 
 private suspend fun report(
@@ -1039,6 +1099,7 @@ private fun Scrubber(
   onToggle: () -> Unit,
   onUp: () -> Unit,
   modifier: Modifier = Modifier,
+  skipTo: FocusRequester? = null,
 ) {
   val interaction = remember { MutableInteractionSource() }
   val focused by interaction.collectIsFocusedAsState()
@@ -1063,8 +1124,12 @@ private fun Scrubber(
           true
         }
         Key.DirectionRight -> {
-          onStep(STEP)
-          commitAt = System.currentTimeMillis()
+          // Mid-scrub RIGHT keeps stepping; from rest it goes to Skip intro when that is up.
+          if (skipTo != null && !scrubbing) runCatching { skipTo.requestFocus() }
+          else {
+            onStep(STEP)
+            commitAt = System.currentTimeMillis()
+          }
           true
         }
         Key.DirectionCenter,
@@ -1114,7 +1179,8 @@ private fun Scrubber(
         sheetFor(position),
         daemon,
         Modifier.align(Alignment.BottomStart)
-          .offset(x = x - 80.dp, y = (-24).dp)
+          // Pinned inside the track's ends near the start and end, so PageX stays between it and the screen edge.
+          .offset(x = (x - 80.dp).coerceIn(0.dp, maxWidth - 160.dp), y = (-24).dp)
           .wrapContentHeight(Alignment.Bottom, unbounded = true),
       )
   }
@@ -1225,12 +1291,15 @@ private fun GlassChip(
   }
 }
 
-// The card in the credits: what plays next, and in how long. The clock holds while paused.
+// Netflix's pair in the credits: Next episode fills as its clock runs, which holds while
+// paused; how many are left in the season only once that is few.
 @Composable
 private fun NextUp(
-  name: String,
+  seasonLeft: Int,
   seconds: Int?,
   paused: Boolean,
+  dismiss: String,
+  focus: FocusRequester,
   onPlay: () -> Unit,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier,
@@ -1246,29 +1315,31 @@ private fun NextUp(
     delay(1000)
     left = l - 1
   }
-  Column(
-    modifier
-      .clip(MaterialTheme.shapes.medium)
-      .background(Color.Black.copy(alpha = 0.4f))
-      .border(1.dp, Color.White.copy(alpha = 0.1f), MaterialTheme.shapes.medium)
-      .padding(12.dp)
-  ) {
-    Text(
-      stringResource(R.string.next_episode),
-      style = MaterialTheme.typography.labelSmall,
-      color = Color.White.copy(alpha = 0.6f),
+  // Aimed at the next tick while running, so the fill is full when the clock reaches zero.
+  val fill by
+    animateFloatAsState(
+      seconds?.let { s -> left?.let { l -> (s - l + if (paused) 0 else 1).toFloat() / s } } ?: 0f,
+      tween(1000, easing = LinearEasing),
+      label = "fill",
     )
-    Text(
-      dots(name + (left?.let { "  ·  ${stringResource(R.string.in_seconds, it)}" } ?: "")),
-      style = MaterialTheme.typography.titleMedium,
-      color = Color.White,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      SkoopButton(stringResource(R.string.play_now), onClick = onPlay, icon = PlayFilled)
-      GhostButton(stringResource(R.string.cancel), onClick = onCancel, muted = false)
+  Column(modifier, horizontalAlignment = Alignment.End) {
+    if (seasonLeft in 1..3) {
+      Text(
+        pluralStringResource(R.plurals.n_left_in_season, seasonLeft, seasonLeft),
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White.copy(alpha = 0.7f),
+      )
+      Spacer(Modifier.height(8.dp))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      SkoopButton(
+        stringResource(R.string.next_episode),
+        onClick = onPlay,
+        icon = PlayFilled,
+        fill = fill.takeIf { seconds != null },
+        modifier = Modifier.focusRequester(focus),
+      )
+      SkoopButton(dismiss, onClick = onCancel, primary = false)
     }
   }
 }

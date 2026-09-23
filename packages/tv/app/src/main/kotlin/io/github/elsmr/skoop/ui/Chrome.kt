@@ -1,5 +1,6 @@
 package io.github.elsmr.skoop.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -37,6 +39,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -133,6 +136,7 @@ fun BackButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
   GhostButton(label, onClick, modifier, icon = Lucide.ArrowLeft)
 
 // Primary/secondary buttons as the web draws them: crimson fill, or the muted surface.
+// Focus is a white ring, the web's focus-visible ring: no fill change reads on crimson or near-black.
 @Composable
 fun SkoopButton(
   label: String,
@@ -141,6 +145,8 @@ fun SkoopButton(
   primary: Boolean = true,
   icon: ImageVector? = null,
   trailing: (@Composable () -> Unit)? = null,
+  // A countdown running across the button, 0 to 1.
+  fill: Float? = null,
 ) {
   Surface(
     onClick = onClick,
@@ -148,14 +154,24 @@ fun SkoopButton(
     colors =
       ClickableSurfaceDefaults.colors(
         containerColor = if (primary) Palette.primary else Palette.accent,
-        focusedContainerColor = if (primary) Palette.primary else Palette.muted,
+        focusedContainerColor = if (primary) Palette.primary else Palette.accent,
         contentColor = Palette.foreground,
         focusedContentColor = Palette.foreground,
+      ),
+    border =
+      ClickableSurfaceDefaults.border(
+        focusedBorder = Border(BorderStroke(2.dp, Palette.foreground), shape = MaterialTheme.shapes.small)
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
-    Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      Modifier.drawBehind {
+          if (fill != null) drawRect(Color.White.copy(alpha = 0.25f), size = size.copy(width = size.width * fill))
+        }
+        .padding(horizontal = 14.dp, vertical = 9.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       if (icon != null) {
         Icon(icon, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
         Spacer(Modifier.width(8.dp))
