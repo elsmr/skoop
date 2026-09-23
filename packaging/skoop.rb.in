@@ -45,7 +45,7 @@ class Skoop < Formula
   def caveats
     <<~EOS
       skoop init                  writes ~/.config/skoop/config.toml
-      brew services start skoop   runs the daemon (instead of `skoop service install`)
+      brew services start skoop   runs the daemon (instead of `skoop daemon install`)
     EOS
   end
 

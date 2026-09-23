@@ -72,7 +72,7 @@ const hookChecks = (config: Config, daemonUp: boolean, downloaders: Downloader[]
                 ? {
                     name: "hooks",
                     ok: "warn",
-                    detail: `${d.name}: not installed — imports rely on inotify/reconcile; skoop init --hooks`,
+                    detail: `${d.name}: not installed — imports rely on inotify/reconcile; skoop daemon hooks`,
                   }
                 : s.problem
                   ? { name: "hooks", ok: false, detail: `${d.name}: ${s.problem}` }

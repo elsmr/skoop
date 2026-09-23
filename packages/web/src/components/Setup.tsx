@@ -9,7 +9,7 @@ import { m as msg } from "@/paraglide/messages";
 
 // What blocks downloads on a fresh install, for whoever can fix it. Reads the
 // daemon's local checks (no third-party calls) and goes away once they pass.
-// The web counterpart of the "needed before skoop get works" line in `init`.
+// The web counterpart of the "needed before skoop download works" line in `init`.
 const Row = ({ check, configFile, library }: { check: Check; configFile: string; library?: LibraryView }) => {
   const [, navigate] = useLocation();
   if (check.name === "indexers")

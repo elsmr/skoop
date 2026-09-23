@@ -179,11 +179,11 @@ const Raw = v.strictObject({
   ),
   profiles: doc(
     optionalRecord(ProfileLayer),
-    "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --profile, or [titles].",
+    "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --quality, or [titles].",
   ),
   titles: doc(
     optionalRecord(v.strictObject({ profile: doc(v.string(), "Profile name for this title.") })),
-    "Per-title profile pins, keyed by IMDb id (tt…). `skoop profile <title> <profile>` writes these.",
+    "Per-title profile pins, keyed by IMDb id (tt…). `skoop quality pin <title> <profile>` writes these.",
   ),
   disk: v.optional(
     v.strictObject({
@@ -288,7 +288,7 @@ const Raw = v.strictObject({
           60,
         ),
       }),
-      "Standing wants created by `skoop follow` or `get --follow`; the daemon re-checks them.",
+      "Standing wants created by `skoop follow`, or by `download` when asked; the daemon re-checks them.",
     ),
     {},
   ),
@@ -349,7 +349,7 @@ const Raw = v.strictObject({
           ),
         ),
       }),
-      "The background process registered by `skoop service install`.",
+      "The background process registered by `skoop daemon install`.",
     ),
     {},
   ),

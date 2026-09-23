@@ -104,7 +104,7 @@ export const summarize = (files: { file: MediaFile; size: number; info?: MediaIn
 };
 
 // One pass over the library: probe every file (cached), count episodes on
-// disk against what has aired. Runs in the background; `get` answers from
+// disk against what has aired. Runs in the background; `download` answers from
 // the last pass, `onProgress` fires as titles complete so the UI can fill in.
 export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: () => void) => {
   const media = new Map<string, T.MediaSummary>();

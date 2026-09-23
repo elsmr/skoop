@@ -75,9 +75,9 @@ export const metadataService = (providers: Metadata[]): MetadataService => {
   };
 };
 
-// Identity by IMDb id never changes, so `get` is served from the items table
+// Identity by IMDb id never changes, so `download` is served from the items table
 // once seen; `fresh` forces a provider round-trip. Search hits are not
-// cached: they can be partial (no runtime) and `get` must stay complete.
+// cached: they can be partial (no runtime) and `download` must stay complete.
 // Episodes are the one thing that grows, so they are not cached either.
 // The images travel with the item: stored before the row is written, kept
 // from the previous row when a provider round-trip finds them unchanged.

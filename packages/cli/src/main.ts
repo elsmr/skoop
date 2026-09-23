@@ -58,7 +58,6 @@ export type Option = {
 
 export type Command = {
   name: string;
-  aliases?: string[];
   summary: string;
   description?: string;
   args?: string;
@@ -71,7 +70,10 @@ export type Command = {
   // Runs before the config is read when none exists yet (the daemon writes
   // defaults so a fresh container does not crash-loop).
   bootstrap?: () => RA<void>;
-  run(ctx: Ctx): RA<number>;
+  // One level deep: `skoop daemon install`. The parent's run, when it has
+  // one, takes every line that names none of them.
+  subcommands?: Command[];
+  run?(ctx: Ctx): RA<number>;
 };
 
 // 0 ok · 1 failure · 2 usage · 3 a choice is needed (candidates printed)
@@ -87,7 +89,7 @@ export const usage = (message: string, code: number = EXIT.usage): Failure => ({
 const globalOptions: Record<string, Option> = {
   config: { type: "string", description: "config file (default: XDG or $SKOOP_HOME)" },
   json: { type: "boolean", default: false, description: "machine-readable output" },
-  verbose: { type: "boolean", short: "v", default: false, description: "log every provider call" },
+  verbose: { type: "boolean", short: "v", default: false, description: "debug logging to stderr" },
   help: { type: "boolean", short: "h", default: false, description: "show help" },
 };
 
@@ -97,29 +99,55 @@ const optionLines = (opts: Record<string, Option>) =>
     return `  ${syntax.padEnd(26)} ${o.description}${o.default !== undefined && o.default !== false ? ` [${o.default}]` : ""}`;
   });
 
+const globalLine = `global: ${Object.entries(globalOptions)
+  .map(([name, o]) => `--${name}${o.short ? `, -${o.short}` : ""}`)
+  .join(" · ")}  (skoop --help says what they do)`;
+
+const table = (rows: [string, string][], width: number) => rows.map(([n, s]) => `  ${n.padEnd(width)}  ${s}`);
+
 export const commandHelp = (c: Command) =>
   [
-    `usage: skoop ${c.name}${c.args ? ` ${c.args}` : ""} [options]`,
+    ...[
+      ...(c.run ? [`skoop ${c.name}${c.args ? ` ${c.args}` : ""} [options]`] : []),
+      ...(c.subcommands ? [`skoop ${c.name} <command> [options]`] : []),
+    ].map((line, i) => `${i === 0 ? "usage:" : "      "} ${line}`),
     "",
     c.description ?? c.summary,
+    ...(c.subcommands
+      ? [
+          "",
+          "commands:",
+          ...table(
+            c.subcommands.map((s) => [s.name, s.summary]),
+            Math.max(...c.subcommands.map((s) => s.name.length)),
+          ),
+        ]
+      : []),
     ...(c.options ? ["", "options:", ...optionLines(c.options)] : []),
+    ...(c.examples ? ["", "examples:", ...c.examples.map((e) => `  ${e}`)] : []),
+    "",
+    globalLine,
+  ].join("\n");
+
+export const overview = (commands: Command[]) => {
+  const width = Math.max(...commands.map((c) => c.name.length));
+  return [
+    "usage: skoop <command> [options]",
+    "",
+    ...table(
+      commands.map((c) => [c.name, c.summary]),
+      width,
+    ),
     "",
     "global:",
     ...optionLines(globalOptions),
-    ...(c.examples ? ["", "examples:", ...c.examples.map((e) => `  ${e}`)] : []),
-  ].join("\n");
-
-export const overview = (commands: Command[]) =>
-  [
-    "usage: skoop <command> [options]",
-    "",
-    ...commands.map((c) => `  ${c.name.padEnd(10)} ${c.summary}`),
     "",
     `run 'skoop <command> --help' for details, 'skoop help --json' for the full command tree`,
     `exit codes: ${Object.entries(EXIT)
       .map(([k, v]) => `${v} ${k}`)
       .join(" · ")}`,
   ].join("\n");
+};
 
 export const helpJson = (commands: Command[]) =>
   JSON.stringify(
@@ -182,22 +210,44 @@ const logTo = (cmd: Command, p: Parsed, telemetry: Telemetry) => {
   configureLog({ level: verbose ? "debug" : "info", sinks: [...screen, ...(telemetry.sink ? [telemetry.sink] : [])] });
 };
 
-const execute = (cmd: Command, p: Parsed): RA<number> =>
+type Run = NonNullable<Command["run"]>;
+
+// What a parsed line asks for: help, a usage error, or the command's run.
+const decide = (cmd: Command, p: Parsed): R<Run> => {
+  const [stray] = p.positionals;
+  if (p.values.help === true || (!cmd.run && stray === undefined)) return err(usage(commandHelp(cmd), EXIT.ok));
+  if (cmd.subcommands && !cmd.args && stray !== undefined)
+    return err(usage(`unknown command 'skoop ${cmd.name} ${stray}'\n\n${commandHelp(cmd)}`));
+  return cmd.run ? ok(cmd.run) : err(usage(commandHelp(cmd)));
+};
+
+const named = (cs: Command[], name: string | undefined) => cs.find((c) => c.name === name);
+
+// A subcommand comes back named in full, so help, spans and logs say `daemon install`.
+export const resolve = (commands: Command[], argv: string[]): { cmd: Command; rest: string[] } | undefined => {
+  const [name, ...rest] = argv;
+  const cmd = named(commands, name);
+  const sub = cmd?.subcommands && named(cmd.subcommands, rest[0]);
+  if (cmd && sub) return { cmd: { ...sub, name: `${cmd.name} ${sub.name}` }, rest: rest.slice(1) };
+  return cmd && { cmd, rest };
+};
+
+const execute = (cmd: Command, go: Run, p: Parsed): RA<number> =>
   loadFor(cmd, p)
     .andThen((config) => openDb(paths.db).map((db) => ({ config, db })))
     .andTee(({ config }) => {
       if (cmd.service && p.values.verbose !== true) configureLog({ level: config.daemon.log_level });
     })
     .andThen(({ config, db }) =>
-      // One trace per command, so everything `skoop get` did hangs together; the
+      // One trace per command, so everything `skoop download` did hangs together; the
       // daemon is the exception, its requests and passes are traces of their own.
       (cmd.service
-        ? cmd.run(buildCtx(config, db, p))
+        ? go(buildCtx(config, db, p))
         : inSpan(`skoop ${cmd.name}`, {}, () =>
             // The terminal gets it from main(); this is the line an operator finds later.
-            cmd
-              .run(buildCtx(config, db, p))
-              .orTee((f) => f.scope !== "usage" && log.with({ command: cmd.name }).failure(f, "error")),
+            go(buildCtx(config, db, p)).orTee(
+              (f) => f.scope !== "usage" && log.with({ command: cmd.name }).failure(f, "error"),
+            ),
           )
       )
         .andTee(() => db.$client.close())
@@ -213,13 +263,14 @@ export const run = (
   if (!name || name === "help" || name === "--help" || name === "-h")
     return errAsync(usage(rest.includes("--json") ? helpJson(commands) : overview(commands), EXIT.ok));
   if (name === "--version" || name === "-V" || name === "version") return errAsync(usage(VERSION, EXIT.ok));
-  const cmd = commands.find((c) => c.name === name || c.aliases?.includes(name));
-  if (!cmd) return errAsync(usage(`unknown command '${name}'\n\n${overview(commands)}`));
-  return parse(cmd, rest)
+  const found = resolve(commands, argv);
+  if (!found) return errAsync(usage(`unknown command '${name}'\n\n${overview(commands)}`));
+  const { cmd } = found;
+  return parse(cmd, found.rest)
     .mapErr((f) => usage(`${f.message}\n\n${commandHelp(cmd)}`))
-    .andThen((p): R<Parsed> => (p.values.help ? err(usage(commandHelp(cmd), EXIT.ok)) : ok(p)))
-    .andTee((p) => logTo(cmd, p, telemetry))
-    .asyncAndThen((p) => execute(cmd, p));
+    .andThen((p) => decide(cmd, p).map((go) => ({ p, go })))
+    .andTee(({ p }) => logTo(cmd, p, telemetry))
+    .asyncAndThen(({ p, go }) => execute(cmd, go, p));
 };
 
 const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "usage" ? f.cause : EXIT.failure);
@@ -227,7 +278,7 @@ const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "us
 if (import.meta.main) {
   const { commands } = await import("./commands");
   // The daemon is `skoop`; a command is `skoop-cli`, so its calls into the daemon read as one service calling another.
-  const service = commands.find((c) => c.name === Bun.argv[2] || c.aliases?.includes(Bun.argv[2] ?? ""))?.service;
+  const service = resolve(commands, Bun.argv.slice(2))?.cmd.service;
   const telemetry = startTelemetry({ name: service ? "skoop" : "skoop-cli", version: VERSION });
   const exit = (code: number) => void telemetry.shutdown().then(() => process.exit(code));
   // Whatever escaped a Result is a bug; one structured line says where, then the process goes.

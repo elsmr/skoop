@@ -23,7 +23,7 @@ const timed = async (f: () => Promise<unknown>) => {
   return performance.now() - t0;
 };
 const enrich = (only: string) => async () => {
-  const r = await skoop({ ...h, env }, "enrich", h.movies, "--only", only);
+  const r = await skoop({ ...h, env }, "library", "enrich", h.movies, "--only", only);
   expect(r.stderr).toBe("");
   expect(r.code).toBe(0);
 };

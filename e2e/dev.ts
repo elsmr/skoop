@@ -44,11 +44,11 @@ fake.releases.push(
 );
 
 for (const m of [MOVIE, ...movies]) {
-  const r = await skoop(h, "get", "--imdb", m.imdb_id, "--yes");
+  const r = await skoop(h, "download", "--imdb", m.imdb_id, "--yes");
   if (r.code !== 0) console.error(`get ${m.name}: ${r.stderr.trim()}`);
 }
 for (const s of [SHOW, meridian]) {
-  const r = await skoop(h, "get", "--imdb", s.imdb_id, "--season", "1", "--yes");
+  const r = await skoop(h, "download", "--imdb", s.imdb_id, "--season", "1", "--yes");
   if (r.code !== 0) console.error(`get ${s.name}: ${r.stderr.trim()}`);
 }
 await skoop(h, "follow", "--imdb", SHOW.imdb_id, "--season", "1");

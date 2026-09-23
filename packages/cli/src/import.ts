@@ -16,7 +16,7 @@ import {
   USER_NAME,
   USER_NAME_MAX,
 } from "@skoop/core";
-import { type Command, type Ctx, EXIT, usage } from "./main";
+import { type Command, type Ctx, EXIT } from "./main";
 import { c, mark } from "./style";
 
 const SCOPE = "import";
@@ -31,7 +31,7 @@ const libraries = (ctx: Ctx, player: Player.Libraries): RA<string[]> =>
         return paths.map((path) =>
           resolve(path) === root
             ? `${mark.ok} ${path} is your ${kind}s root`
-            : `${mark.warn} ${path} holds ${kind}s in the player but is not your root; move its contents into ${root} and run skoop organize`,
+            : `${mark.warn} ${path} holds ${kind}s in the player but is not your root; move its contents into ${root} and run skoop library organize`,
         );
       }),
     ),
@@ -84,16 +84,14 @@ const section = (title: string, lines: string[]) => [c.bold(title), ...lines.map
 
 export const import_: Command = {
   name: "import",
-  summary: "bring users and watch state over from your media player, once",
-  args: "player",
+  summary: "bring users and watch state over from Jellyfin, once",
   description:
     "Reads the configured player (Jellyfin) and copies what skoop can hold: its users become skoop users without a password (admins as managers, the rest as viewers), and each user's positions and watched marks land on the titles that are in your library. Rows a user already has in skoop are left alone, so running it again is safe. Library folders are compared with yours and reported, not changed.",
   options: {
     "dry-run": { type: "boolean", short: "n", default: false, description: "print what would happen, write nothing" },
   },
-  examples: ["skoop import player --dry-run", "skoop import player"],
+  examples: ["skoop library import --dry-run", "skoop library import"],
   run: (ctx) => {
-    if (ctx.positionals[0] !== "player") return errAsync(usage("expected: skoop import player"));
     const dry = ctx.flags["dry-run"] === true;
     const player = buildAdapters(ctx.config).players.find((p) => Player.hasUsers(p) || Player.hasLibraries(p));
     if (!player) return errAsync(fail(SCOPE, "no configured player can be imported from (Jellyfin can; Plex not yet)"));

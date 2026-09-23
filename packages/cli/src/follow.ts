@@ -30,13 +30,11 @@ import {
   updateFollow,
   wantKey,
 } from "@skoop/core";
-import { reportFollows, resolveItem, startFollow } from "./get";
-import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import { reportFollows, resolveItem, startFollow } from "./download";
+import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { confirm, isTty, pick } from "./prompt";
 import { ago } from "./style";
 import { c, imdb, mark, titled } from "./style";
-
-const ACTIONS = new Set(["ls", "rm", "pause", "resume", "check"]);
 
 const inTime = (ts: Temporal.Instant, now = Temporal.Now.instant()) => {
   const d = ts.since(now, { largestUnit: "hours" }).round({ smallestUnit: "minutes", roundingMode: "ceil" });
@@ -78,7 +76,7 @@ const describe = (
 export const followLine = (ctx: Ctx, f: Follow): string =>
   describe(f, getItem(ctx.db, f.imdbId).unwrapOr(undefined), ctx.config.follow);
 
-const ls = (ctx: Ctx): RA<number> =>
+const listAll = (ctx: Ctx): RA<number> =>
   lift(listFollows(ctx.db)).map((all) => {
     const shown = ctx.flags.all === true ? all : all.filter((f) => f.state !== "done");
     print(ctx.json, shown, () =>
@@ -107,7 +105,7 @@ const setState = (ctx: Ctx, raw: string | undefined, state: FollowState): RA<num
     return EXIT.ok;
   });
 
-const rm = (ctx: Ctx, raws: string[]): RA<number> => {
+const remove = (ctx: Ctx, raws: string[]): RA<number> => {
   const targets =
     ctx.flags.all === true
       ? listFollows(ctx.db)
@@ -131,7 +129,7 @@ const rm = (ctx: Ctx, raws: string[]): RA<number> => {
   });
 };
 
-const check = (ctx: Ctx, raw: string | undefined): RA<number> => {
+const checkNow = (ctx: Ctx, raw: string | undefined): RA<number> => {
   const pl = pipelineOf(ctx);
   const rows = raw === undefined ? listFollows(ctx.db, { state: "active" }) : target(ctx, raw).map((f) => [f]);
   return lift(rows)
@@ -219,10 +217,10 @@ const wantText = (w: { season?: number; episode?: number }) =>
   w.season === undefined ? "movie" : `${wantKey(w)}${w.episode === undefined ? " (pack)" : ""}`;
 
 const dryRun = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
-  pl.previewFollow(item, scope, flag(ctx, "profile")).map((p) => {
+  pl.previewFollow(item, scope, flag(ctx, "quality")).map((p) => {
     print(ctx.json, { item, scope, ...p }, () =>
       [
-        `would follow ${item.title} · ${scopeLabel(scope)}${flag(ctx, "profile") ? ` · ${flag(ctx, "profile")}` : ""}`,
+        `would follow ${item.title} · ${scopeLabel(scope)}${flag(ctx, "quality") ? ` · ${flag(ctx, "quality")}` : ""}`,
         ...p.plan.notes.map((n) => `  ${n}`),
         ...p.picks.map(({ want, best, total }) =>
           best
@@ -235,26 +233,62 @@ const dryRun = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<numbe
     return EXIT.ok;
   });
 
+const ls: Command = {
+  name: "ls",
+  summary: "what is followed, and when each is checked next",
+  options: { all: { type: "boolean", default: false, description: "include follows that are done" } },
+  examples: ["skoop follow ls", "skoop follow ls --all --json"],
+  run: listAll,
+};
+
+const rm: Command = {
+  name: "rm",
+  summary: "stop following; what is on disk stays",
+  args: "<id>...",
+  options: { all: { type: "boolean", default: false, description: "remove every follow" } },
+  examples: ["skoop follow rm 3", "skoop follow rm --all"],
+  run: (ctx) => remove(ctx, ctx.positionals),
+};
+
+const pause: Command = {
+  name: "pause",
+  summary: "stop checking a follow until resumed",
+  args: "<id>",
+  run: (ctx) => setState(ctx, ctx.positionals[0], "paused"),
+};
+
+const resume: Command = {
+  name: "resume",
+  summary: "check a paused follow again, starting now",
+  args: "<id>",
+  run: (ctx) => setState(ctx, ctx.positionals[0], "active"),
+};
+
+const check: Command = {
+  name: "check",
+  summary: "search now instead of waiting for the daemon: every active follow, or one",
+  args: "[id]",
+  examples: ["skoop follow check", "skoop follow check 3"],
+  run: (ctx) => checkNow(ctx, ctx.positionals[0]),
+};
+
 export const follow: Command = {
   name: "follow",
-  summary: "keep wanting a show or movie: new episodes as they air, a movie once it is out",
-  args: "<title> | ls | rm <id>... | pause <id> | resume <id> | check [id]",
+  summary: "keep wanting a show or movie as it airs or comes out; list, pause, remove follows",
+  args: "<title>",
   description:
-    "A follow is `get` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Shows default to new episodes only; --from, --all or --season widen that. A show that has ended is a `get`, not a follow.",
+    "A follow is `download` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Shows default to new episodes only; --from, --all or --season widen that. A show that has ended is a `download`, not a follow.",
+  subcommands: [ls, rm, pause, resume, check],
   options: {
     season: { type: "string", description: "follow one season (shows)" },
     episode: { type: "string", description: "one episode; needs --season" },
     from: { type: "string", description: "everything from this season on" },
-    all: {
-      type: "boolean",
-      default: false,
-      description: "every missing episode, past and future; with ls: include done; with rm: everything",
-    },
+    all: { type: "boolean", default: false, description: "every missing episode, past and future" },
     new: { type: "boolean", default: false, description: "new episodes only (the default when not asked)" },
     imdb: { type: "string", description: "skip the search: follow exactly this IMDb id" },
     kind: { type: "string", description: "movie | show" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
-    profile: { type: "string", description: "pin a quality profile to this follow" },
+    quality: { type: "string", description: "pin a quality profile to this follow" },
     client: { type: "string", description: "pin a torrent client to this follow" },
     "dry-run": {
       type: "boolean",
@@ -269,26 +303,9 @@ export const follow: Command = {
     "skoop follow 'quiet signal' --all --dry-run",
     "skoop follow 'harbor lights 2027'",
     "skoop follow ls",
-    "skoop follow check",
-    "skoop follow rm 3",
-    "skoop follow rm --all",
   ],
-  run: (ctx) => {
-    const [first, second, ...more] = ctx.positionals;
-    if (flag(ctx, "imdb")) return add(ctx);
-    if (first === undefined) return ls(ctx);
-    if (!ACTIONS.has(first)) return add(ctx);
-    switch (first) {
-      case "ls":
-        return ls(ctx);
-      case "rm":
-        return rm(ctx, second === undefined ? [] : [second, ...more]);
-      case "pause":
-        return setState(ctx, second, "paused");
-      case "resume":
-        return setState(ctx, second, "active");
-      default:
-        return check(ctx, second);
-    }
-  },
+  run: (ctx) =>
+    ctx.positionals.length === 0 && flag(ctx, "imdb") === undefined
+      ? errAsync(usage(commandHelp(follow), EXIT.ok))
+      : add(ctx),
 };

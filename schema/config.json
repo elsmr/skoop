@@ -561,7 +561,7 @@
         "additionalProperties": false
       },
       "default": {},
-      "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --profile, or [titles]."
+      "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --quality, or [titles]."
     },
     "titles": {
       "type": "object",
@@ -582,7 +582,7 @@
         "additionalProperties": false
       },
       "default": {},
-      "description": "Per-title profile pins, keyed by IMDb id (tt…). `skoop profile <title> <profile>` writes these."
+      "description": "Per-title profile pins, keyed by IMDb id (tt…). `skoop quality pin <title> <profile>` writes these."
     },
     "disk": {
       "type": "object",
@@ -1092,7 +1092,7 @@
       },
       "required": [],
       "additionalProperties": false,
-      "description": "Standing wants created by `skoop follow` or `get --follow`; the daemon re-checks them.",
+      "description": "Standing wants created by `skoop follow`, or by `download` when asked; the daemon re-checks them.",
       "default": {}
     },
     "images": {
@@ -1149,7 +1149,7 @@
       },
       "required": [],
       "additionalProperties": false,
-      "description": "The background process registered by `skoop service install`.",
+      "description": "The background process registered by `skoop daemon install`.",
       "default": {}
     },
     "auth": {

@@ -87,7 +87,7 @@ test("explicit episode: on disk or downloading is a note, otherwise one want", (
   expect(shape(planWants({ ...args, have: new Set() })).wants).toEqual([[1, 2]]);
 });
 
-test("--replace ignores disk and jobs", () => {
+test("--force ignores disk and jobs", () => {
   const p = planWants({
     item: show,
     episodes,

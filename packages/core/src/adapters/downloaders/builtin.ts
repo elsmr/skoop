@@ -225,7 +225,7 @@ export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
 // Every other process's half: the CLI reaches the engine through the daemon.
 export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
   const base = "/api/client/torrents";
-  const unreachable = `daemon at ${listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop service install)`;
+  const unreachable = `daemon at ${listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop daemon install)`;
   const { call } = daemonClient(SCOPE, listen, paths.cliSecret, unreachable);
   return {
     name: SCOPE,

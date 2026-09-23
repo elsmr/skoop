@@ -91,7 +91,7 @@ export const releasableAt = (item: MediaItem, wait: Temporal.Duration): Temporal
 
 export type Plan = WantPlan & { covered: Episode[]; missing: boolean };
 
-// The wants a follow produces right now, from the same facts `get` uses.
+// The wants a follow produces right now, from the same facts `download` uses.
 export const planFollow = (input: {
   scope: Scope;
   follow: { since: Temporal.PlainDate | null };

@@ -192,21 +192,21 @@ const inProcess = (ctx: Ctx, req: EnrichRequest): RA<number> => {
 
 export const enrich: Command = {
   name: "enrich",
-  summary: "fetch subtitles, seek previews and keyframe indexes for imported media, now",
+  summary: "subtitles, seek previews and keyframe indexes for media on disk, now",
   description:
-    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a job id, runs that job's rows; with a directory inside the library, queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on. When the daemon is up it does the work and this command follows along; otherwise the work happens here.",
-  args: "[job-id | dir]",
+    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a download id, runs that download's rows; with a directory inside the library, queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on. When the daemon is up it does the work and this command follows along; otherwise the work happens here.",
+  args: "[download-id | dir]",
   options: {
     force: { type: "boolean", default: false, description: "re-queue finished rows too" },
     only: { type: "string", description: "run one enricher (subtitles, trickplay, keyframes), not all" },
     "dry-run": { type: "boolean", short: "n", default: false, description: "list what would run, run nothing" },
   },
   examples: [
-    "skoop enrich",
-    "skoop enrich 12",
-    "skoop enrich /srv/media/Movies --dry-run",
-    "skoop enrich /srv/media/Series/Saltmarsh --force",
-    "skoop enrich /srv/media --only keyframes",
+    "skoop library enrich",
+    "skoop library enrich 12",
+    "skoop library enrich /srv/media/Movies --dry-run",
+    "skoop library enrich /srv/media/Series/Saltmarsh --force",
+    "skoop library enrich /srv/media --only keyframes",
   ],
   run: (ctx) => {
     const all = pipelineOf(ctx).enrichers.map((e) => e.name);

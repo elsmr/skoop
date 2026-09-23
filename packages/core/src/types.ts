@@ -126,7 +126,7 @@ export const GROUPS = ["setup", "find", "download", "library", "media"] as const
 export type Group = (typeof GROUPS)[number];
 
 // "warn" is truthy on purpose: it never fails doctor/init, only colors differently.
-// `required`: `get` cannot work until this passes; everything else is optional.
+// `required`: `download` cannot work until this passes; everything else is optional.
 export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: Group; required?: boolean };
 
 // Merged view over all configured `Metadata` providers, cached in `items`.
@@ -241,7 +241,7 @@ export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as con
 export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
 export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
 
-// What asked for a batch of enrichments: a job's import, `skoop enrich` (or
+// What asked for a batch of enrichments: a job's import, `skoop library enrich` (or
 // its API route), or the player meeting a file it cannot play yet.
 export const RUN_KINDS = ["import", "manual", "reindex"] as const;
 export type RunKind = (typeof RUN_KINDS)[number];

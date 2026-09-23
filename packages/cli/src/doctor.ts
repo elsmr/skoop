@@ -17,7 +17,7 @@ const daemonRow = (ctx: Ctx, h: Health | undefined, linger: string | undefined):
     : {
         name: "daemon",
         ok: "warn",
-        detail: `not running — imports wait for \`skoop daemon\`; register it: skoop service install`,
+        detail: `not running — imports wait for \`skoop daemon\`; register it: skoop daemon install`,
         group: "setup",
       };
 
@@ -61,7 +61,7 @@ export const reportChecks = (checks: Check[], json: boolean): number => {
         section(`${group} · ${summary(xs, false)}`, xs.map(row)).join("\n"),
       ),
       blocked.length
-        ? `${summary(checks)}\n${c.red(`needed before skoop get works: ${blocked.map((check) => check.name).join(", ")}`)}`
+        ? `${summary(checks)}\n${c.red(`needed before skoop download works: ${blocked.map((check) => check.name).join(", ")}`)}`
         : summary(checks),
     ].join("\n\n"),
   );

@@ -100,7 +100,7 @@ const only = <T extends string>(known: readonly T[], xs: string[] | undefined): 
   xs?.filter((x): x is T => known.some((k) => k === x));
 
 // Layers, most specific last: builtin ← named profile (and its `base`) ←
-// `[quality]` keys ← per-kind ← per-title / --profile. Each layer replaces
+// `[quality]` keys ← per-kind ← per-title / --quality. Each layer replaces
 // whole keys; `bitrate` merges per resolution.
 export const layer = (base: Profile, over: ProfileInput | undefined): Profile =>
   over
@@ -151,7 +151,7 @@ export type QualityConfig = ProfileInput & {
   episode?: ProfileInput;
 };
 
-// Which named profile applies (title pin > --profile > [quality].profile >
+// Which named profile applies (title pin > --quality > [quality].profile >
 // default), then the global `[quality]` and per-kind keys as tweaks on top.
 export const resolveProfile = (
   quality: QualityConfig,

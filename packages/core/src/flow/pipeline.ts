@@ -89,7 +89,7 @@ export type JobView = {
   subs: Enrichment[];
 };
 
-// What `skoop enrich` and POST /api/enrich ask for: a job's rows, every
+// What `skoop library enrich` and POST /api/enrich ask for: a job's rows, every
 // tagged video under a library directory, or everything pending; `only`
 // narrows to some enrichers, `force` re-queues rows already settled.
 export type EnrichRequest = { dir?: string; jobId?: number; only?: string[]; force?: boolean };
@@ -113,7 +113,7 @@ const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
 
 export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images) => {
   const uncached = cached(db, metadataService(adapters.metadata), images);
-  // Not persisted (episode lists grow), but within one process `get` asks for
+  // Not persisted (episode lists grow), but within one process `download` asks for
   // the same list once to plan seasons and once more per season to score.
   const episodeLists = new Map<ImdbId, RA<Episode[]>>();
   const meta: MetadataService = {
@@ -139,7 +139,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   };
   const roots = () => [lib.movies, lib.shows];
 
-  // `flag` is --profile; a title pinned in [titles] wins over it.
+  // `flag` is --quality; a title pinned in [titles] wins over it.
   const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> =>
     effectiveQuality(config, db).andThen(({ quality, profiles }) => {
       const kind = w.item.kind === "movie" ? "movie" : "episode";
@@ -268,7 +268,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ),
     );
 
-  // A span per job: one `get` can add a season's worth, and each job's later
+  // A span per job: one `download` can add a season's worth, and each job's later
   // traces are found by the id this span carries.
   const add = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
     inSpan(
@@ -424,7 +424,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       })),
     );
 
-  // Same path as `get`, minus the prompts: nothing acceptable is a reason to
+  // Same path as `download`, minus the prompts: nothing acceptable is a reason to
   // keep waiting, not an error; disk and client trouble are. `release` picks
   // a specific candidate (by info hash or title) instead of the top one;
   // `by` is recorded on the job.requested event.

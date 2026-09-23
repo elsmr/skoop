@@ -99,7 +99,7 @@ export const askOwner = (ctx: Ctx, given?: string): RA<string> => {
 
 export const claim: Command = {
   name: "claim",
-  summary: "take ownership of a fresh install: create the owner account, or show the setup code",
+  summary: "create the owner account of a fresh install, or show its setup code",
   args: "[name]",
   description:
     "A new install has no accounts. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. In Docker: docker exec -it <container> skoop claim.",

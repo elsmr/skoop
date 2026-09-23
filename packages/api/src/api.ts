@@ -735,7 +735,7 @@ export const api = ({
   const target = (p: { imdb: string; key: string }) =>
     ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);
 
-  // The facts `get` plans from, laid out for a season grid.
+  // The facts `download` plans from, laid out for a season grid.
   const itemDetail = (imdbId: MediaItem["imdbId"]): RA<T.ItemDetail> =>
     item(imdbId).andThen((i) =>
       pl.facts(i).map(({ episodes: eps, have, active }) => {
@@ -1319,7 +1319,7 @@ export const api = ({
         ),
       ),
     },
-    // `skoop enrich` when the daemon is up: the rows run here, so nothing
+    // `skoop library enrich` when the daemon is up: the rows run here, so nothing
     // races reconcile on one file. `dir` is checked against the library
     // roots in the pipeline; the response is what the snapshot will show.
     "/api/enrich": {

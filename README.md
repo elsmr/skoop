@@ -12,7 +12,7 @@ Search → download → clean → rename → in your library → your media serv
 </p>
 
 ```
-skoop get "harbor lights 2017"
+skoop download "harbor lights 2017"
 ✓ job 4: Harbor.Lights.2017.1080p.WEB-DL.DDP5.1.H.264-GRP → transmission
 # …download finishes…
 # → Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv
@@ -48,14 +48,14 @@ library page lists whatever still blocks downloads until it is done.
 
 ```sh
 skoop init                       # library folders, an indexer, daemon + owner account, optional extras; tests each, writes config.toml
-skoop get "quiet signal"         # a show: prompts for seasons (or --season 1,2 / --yes for all)
+skoop download "quiet signal"    # a show: prompts for seasons (or --season 1,2 / --yes for all)
 skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
 skoop status                     # daemon, jobs in flight, recent results (-w: live)
-skoop enrich /media/Movies       # subtitles, seek previews and keyframe indexes for what you already have
-skoop service install            # register the daemon (systemd user unit / launchd agent); init offers this
+skoop library enrich /media      # subtitles, seek previews and keyframe indexes for what you already have
+skoop daemon install             # register the daemon (systemd user unit / launchd agent); init offers this
 skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim); init offers this
-skoop organize --dry-run         # what would change in your existing library
-skoop organize                   # apply confident moves, review the rest (-y: no questions)
+skoop library organize --dry-run # what would change in your existing library
+skoop library organize           # apply confident moves, review the rest (-y: no questions)
 skoop doctor                     # every integration, live
 ```
 
@@ -74,10 +74,10 @@ daemon: client hook (curl) / inotify / reconcile timer ──▶ process ──�
 Job states: `downloading → imported → done`. `imported` means playable and still seeding.
 Every transition is compare-and-set in SQLite, so hooks, inotify and the reconcile pass can race safely.
 
-A **follow** is `get` that keeps running. The daemon re-checks it (hourly while something aired in the
+A **follow** is `download` that keeps running. The daemon re-checks it (hourly while something aired in the
 last two weeks, every `follow.check_hours` otherwise), grabs the first release the profile accepts, and
 marks it done when the scope is on disk (and, for open-ended scopes, the show has ended). Shows default
-to new episodes only (`--from 3`, `--all`, `--season 2` widen that); `get` offers to follow a show that
+to new episodes only (`--from 3`, `--all`, `--season 2` widen that); `download` offers to follow a show that
 is still running. A movie is not searched before its digital or disc release date (falling back to
 `movie_wait_days` after the first release date when none is known), and movie releases must carry a
 source tag, so mislabelled low-quality releases are rejected.
@@ -95,7 +95,7 @@ from the same validator the CLI uses (`bun run schema`). Any key:
 Only two things are required: the two `[library]` folders and at least one indexer (Cinemeta
 and TVmaze answer metadata without keys, the builtin engine downloads without a client). The
 daemon is needed for imports, follows and the web UI; everything else is optional. `doctor`
-marks what is still missing as *needed before skoop get works*, and the web UI's library page
+marks what is still missing as *needed before skoop download works*, and the web UI's library page
 says the same until it is fixed.
 
 ```toml
@@ -115,7 +115,7 @@ preset = "jellyfin"        # or plex; or your own:
 # filters: clean upper lower title kebab pad2
 
 [quality]
-profile = "uhd"                 # builtin: uhd | hd | compact — `skoop profile <name>` shows one
+profile = "uhd"                 # builtin: uhd | hd | compact — `skoop quality <name>` shows one
 # any profile key here tweaks it globally; [quality.movie] / [quality.episode] per kind:
 # resolutions = ["2160p", "1080p", "720p"]   ordered, best first; missing = rejected
 # hdr         = ["hdr", "dv+hdr", "sdr", "dv"]
@@ -127,7 +127,7 @@ profile = "uhd"                 # builtin: uhd | hd | compact — `skoop profile
 base = "uhd"
 audio = ["en", "nl"]
 
-[titles.tt0000002]              # per title: skoop profile "quiet signal" hd
+[titles.tt0000002]              # per title: skoop quality pin "quiet signal" hd
 profile = "hd"
 
 [disk]
@@ -186,7 +186,7 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 
 [enrich.keyframes]                     # keyframe index the web player streams MKVs from (HLS); read from the file's own
 # enabled = true                       # cues, else one ffprobe pass. On by default; the player asks for it on demand and
-                                       # `skoop enrich <dir> --only keyframes` does the backlog
+                                       # `skoop library enrich <dir> --only keyframes` does the backlog
 
 [enrich.skips]                         # where the intro and credits are: Skip intro in the player, Next episode in
 # enabled = true                       # the credits, and the episode counted as watched. Named chapters first, then
@@ -209,10 +209,10 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 
 ## Running as a service
 
-`skoop service install` writes a user-level unit (`~/.config/systemd/user` on Linux,
+`skoop daemon install` writes a user-level unit (`~/.config/systemd/user` on Linux,
 `~/Library/LaunchAgents` on macOS) pointing at this binary and starts `skoop daemon`.
-Nothing outside your home is touched, no root needed; `service uninstall` reverses it,
-`service status` / `service logs` show what it is doing (`logs` also finds a container named
+Nothing outside your home is touched, no root needed; `daemon uninstall` reverses it,
+`skoop status` / `daemon logs` show what it is doing (`logs` also finds a container named
 `skoop`, and renders the stored logfmt in colour on a terminal). On Linux run
 `loginctl enable-linger` once so it survives logout. `init` offers this step.
 
@@ -234,7 +234,7 @@ state, active streams and cast sessions.
 `packaging/skoop.service` remains as a hardened system-level template for a dedicated
 `skoop` user sharing your media group; Docker uses `daemon` as the entrypoint.
 
-Client hooks (`init --hooks`) make imports and seed cleanup instant. Each hook is a one-line
+Client hooks (`skoop daemon hooks`) make imports and seed cleanup instant. Each hook is a one-line
 `curl` to the daemon's loopback listener (`daemon.listen`, default `127.0.0.1:5700`), so it
 runs as the client's user or inside the client's container without access to your config or
 database — set `daemon.hook_url` when the client cannot reach `127.0.0.1`. Without hooks the

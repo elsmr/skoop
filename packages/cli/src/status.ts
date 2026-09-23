@@ -30,8 +30,8 @@ import {
 import * as v from "valibot";
 import { progressLine } from "./enrich";
 import { claimHint } from "./claim";
-import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
-import { describeHealth, health } from "./service";
+import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
+import { describeHealth, health, lingerHint } from "./service";
 import { ago, c, imdb, local, mark, section, titled } from "./style";
 
 type Row = JobView;
@@ -131,22 +131,23 @@ const processing = (ctx: Ctx, up: boolean): RA<RunView[]> => {
 const runLine = (r: RunView) =>
   `${mark.ask} ${r.label}  ${c.dim(`${r.kind} · ${progressLine(r)}${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.failed ? c.red(` · ${r.failed} failed`) : ""}`)}`;
 
-const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> => {
-  const states = all ? undefined : (["downloading", "imported", "done", "failed"] as const);
-  return lift(listJobs(ctx.db, states ? [...states] : undefined))
+const libraryRoot = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).shows;
+
+const newestFirst = (rs: Row[]) => rs.toSorted((a, b) => Temporal.Instant.compare(b.job.updatedAt, a.job.updatedAt));
+
+const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
+  lift(listJobs(ctx.db, ["downloading", "imported", "done", "failed"]))
     .andThen((jobs) => rows(ctx, jobs))
     .andThen((rs) => health(ctx).map((h) => ({ rs, h })))
     .andThen((x) => processing(ctx, x.h !== undefined).map((runs) => ({ ...x, runs })))
     .andThen((x) => claimHint(ctx).map((claim) => ({ ...x, claim })))
-    .map(({ rs, h, runs, claim }) => {
+    .andThen((x) => lingerHint().map((linger) => ({ ...x, linger })))
+    .map(({ rs, h, runs, claim, linger }) => {
       const active = rs.filter((r) => r.job.state === "downloading" || r.job.state === "imported");
       // Newest first: what just happened is the question being asked.
-      const finished = rs
-        .filter((r) => r.job.state === "done" || r.job.state === "failed")
-        .toSorted((a, b) => Temporal.Instant.compare(b.job.updatedAt, a.job.updatedAt));
-      const recent = all ? finished : finished.slice(0, 5);
+      const finished = newestFirst(rs.filter((r) => r.job.state === "done" || r.job.state === "failed"));
       const seedRatio = ctx.config.handoff.seed_ratio;
-      const root = effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).shows;
+      const root = libraryRoot(ctx);
       const follows = listFollows(ctx.db, { state: "active" }).unwrapOr([]);
       const today = Temporal.Now.plainDateISO("UTC");
       const waiting = follows.filter(
@@ -165,32 +166,53 @@ const overview = (ctx: Ctx, all: boolean): RA<{ value: unknown; text: string }> 
         },
         text: [
           describeHealth(h, ctx.config.daemon.listen).split("\n")[0] ?? "",
+          ...(linger ? [`  ${c.yellow("!")} ${linger}`] : []),
           ...(claim ? [claim] : []),
           ...(following ? [following] : []),
           "",
           ...table(ctx, "active", active, seedRatio, root, "  nothing in flight"),
           "",
           ...(runs.length ? [...section("processing", runs.map(runLine)), ""] : []),
-          ...table(ctx, all ? "history" : "recent", recent, seedRatio, root),
-          ...(all || finished.length <= 5 ? [] : [c.dim(`  … ${finished.length - 5} more: skoop status --all`)]),
+          ...table(ctx, "recent", finished.slice(0, 5), seedRatio, root),
+          ...(finished.length <= 5 ? [] : [c.dim(`  … ${finished.length - 5} more: skoop download ls`)]),
         ].join("\n"),
       };
     });
-};
 
-const show = (ctx: Ctx, all: boolean): RA<number> =>
-  overview(ctx, all).map(({ value, text }) => {
+export const jobList = (ctx: Ctx): RA<number> =>
+  lift(listJobs(ctx.db))
+    .andThen((jobs) => rows(ctx, jobs))
+    .map((rs) => {
+      const all = newestFirst(rs);
+      print(
+        ctx.json,
+        all.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })),
+        () =>
+          table(
+            ctx,
+            "downloads",
+            all,
+            ctx.config.handoff.seed_ratio,
+            libraryRoot(ctx),
+            "  nothing downloaded yet",
+          ).join("\n"),
+      );
+      return EXIT.ok;
+    });
+
+const show = (ctx: Ctx): RA<number> =>
+  overview(ctx).map(({ value, text }) => {
     print(ctx.json, value, () => text);
     return EXIT.ok;
   });
 
 // Redraw in place every few seconds until Ctrl-C; the fetch is the same as a
 // one-shot, so a slow client just delays the next frame.
-const watch = (ctx: Ctx, all: boolean, everyMs: number): RA<number> =>
+const watch = (ctx: Ctx, everyMs: number): RA<number> =>
   fromSafe(
     new Promise<number>((resolve) => {
       const frame = () =>
-        overview(ctx, all).match(
+        overview(ctx).match(
           ({ text }) => process.stdout.write(`\x1b[2J\x1b[H${text}\n`),
           (f) => process.stdout.write(`\x1b[2J\x1b[H${f.scope}: ${f.message}\n`),
         );
@@ -205,13 +227,13 @@ const watch = (ctx: Ctx, all: boolean, everyMs: number): RA<number> =>
     }),
   );
 
-const one = (ctx: Ctx, id: number): RA<number> =>
-  lift(getJob(ctx.db, id).andThen((job): R<Job> => (job ? ok(job) : err(fail("status", `no job ${id}`)))))
+export const jobDetail = (ctx: Ctx, id: number): RA<number> =>
+  lift(getJob(ctx.db, id).andThen((job): R<Job> => (job ? ok(job) : err(fail("downloads", `no download ${id}`)))))
     .andThen((job) => rows(ctx, [job]).map((rs) => rs[0]))
     .andThen((r) =>
       r
         ? lift(listEvents(ctx.db, r.job.id)).map((events) => ({ r, events }))
-        : errAsync(fail("status", `no job ${id}`)),
+        : errAsync(fail("downloads", `no download ${id}`)),
     )
     .map(({ r, events }) => {
       const { job, item, torrent, subs } = r;
@@ -255,27 +277,16 @@ const one = (ctx: Ctx, id: number): RA<number> =>
 
 export const status: Command = {
   name: "status",
-  aliases: ["ls"],
-  summary: "daemon health, jobs in flight with live progress, recent results",
-  args: "[job-id]",
+  summary: "daemon health, downloads in flight with live progress, recent results",
   options: {
-    all: { type: "boolean", short: "a", default: false, description: "full job history instead of the last five" },
     watch: { type: "boolean", short: "w", default: false, description: "redraw in place until Ctrl-C" },
-    every: { type: "string", description: "seconds between redraws with --watch (default 5)" },
   },
-  examples: ["skoop status", "skoop status -w --every 2", "skoop status 7", "skoop status --all --json"],
+  examples: ["skoop status", "skoop status -w", "skoop status --json"],
   run: (ctx) => {
-    const [raw] = ctx.positionals;
-    const all = ctx.flags.all === true;
-    if (raw === undefined) {
-      if (ctx.flags.watch !== true) return show(ctx, all);
-      if (ctx.json) return errAsync(usage("--watch and --json do not mix"));
-      const secs = Number(flag(ctx, "every") ?? 5);
-      return Number.isFinite(secs) && secs > 0
-        ? watch(ctx, all, secs * 1000)
-        : errAsync(usage(`--every expects seconds, got '${flag(ctx, "every")}'`));
-    }
-    const id = Number(raw);
-    return Number.isInteger(id) ? one(ctx, id) : errAsync(usage(`job id expected, got '${raw}'`));
+    if (ctx.positionals.length)
+      return errAsync(usage("status takes no arguments; for one download: skoop download show <id>"));
+    if (ctx.flags.watch !== true) return show(ctx);
+    if (ctx.json) return errAsync(usage("--watch and --json do not mix"));
+    return watch(ctx, 2000);
   },
 };

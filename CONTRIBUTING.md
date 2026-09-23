@@ -48,7 +48,7 @@ bun run e2e:docker        # the suite inside the Playwright image
 bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
 ```
 
-`e2e/` runs the real binary and a real daemon: `skoop get` over the CLI, the web app in Chromium,
+`e2e/` runs the real binary and a real daemon: `skoop download` over the CLI, the web app in Chromium,
 downloads through the builtin client. It tests the artefact, so it builds first — a green run says
 nothing about source that hasn't been built. CI runs `check` and `e2e` on every push to main and
 every PR, and `bench` on main.

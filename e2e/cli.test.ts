@@ -23,7 +23,7 @@ afterAll(async () => {
   fake.stop();
 });
 
-const jobs = async () => (await skoop(h, "status", "--json", "--all")).json<Status>().jobs;
+const jobs = async () => (await skoop(h, "download", "ls", "--json")).json<Job[]>();
 const jobIn = (id: number, ...states: string[]) =>
   until(async () => (await jobs()).find((j) => j.id === id && states.includes(j.state)));
 
@@ -38,24 +38,24 @@ test("init --yes writes a config without prompting", async () => {
 });
 
 test("ambiguous title: exit 3 with candidates, a year or --imdb resolves it", async () => {
-  const vague = await skoop(h, "get", "northern lights", "--dry-run", "--json");
+  const vague = await skoop(h, "download", "northern lights", "--dry-run", "--json");
   expect(vague.code).toBe(3);
   const out: { candidates: string[] } = JSON.parse(vague.stderr);
   expect(out.candidates).toHaveLength(2);
   for (const t of TWINS) expect(vague.stderr).toContain(t.imdb_id);
 
   // Resolved and searched; no release exists yet, which is exit 1, not 3.
-  const dated = await skoop(h, "get", "northern lights 2019", "--dry-run");
+  const dated = await skoop(h, "download", "northern lights 2019", "--dry-run");
   expect(dated.code).toBe(1);
   expect(dated.stderr).toContain("no releases for Northern Lights");
-  const pinned = await skoop(h, "get", "--imdb", TWINS[0]?.imdb_id ?? "", "--dry-run");
+  const pinned = await skoop(h, "download", "--imdb", TWINS[0]?.imdb_id ?? "", "--dry-run");
   expect(pinned.code).toBe(1);
   expect(pinned.stderr).toContain("no releases for Northern Lights");
 });
 
 test("get movie: downloads, hardlinks into the library, finishes when seeded", async () => {
   fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
-  const r = await skoop(h, "get", "harbor lights", "--yes", "--json");
+  const r = await skoop(h, "download", "harbor lights", "--yes", "--json");
   expect(r.code).toBe(0);
   const [job] = r.json<Job[]>();
   expect(job).toMatchObject({ state: "downloading", release: { title: "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP" } });
@@ -82,7 +82,7 @@ const seasonFiles = (n: number) =>
 
 test("get show --season: one job per aired episode, season layout", async () => {
   fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
-  const r = await skoop(h, "get", "--imdb", SHOW.imdb_id, "--season", "1", "--yes", "--json");
+  const r = await skoop(h, "download", "--imdb", SHOW.imdb_id, "--season", "1", "--yes", "--json");
   expect(r.code).toBe(0);
   const got = r.json<Job[]>();
   expect(got.map((j) => j.episodeKey).toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
@@ -111,14 +111,14 @@ test("follow: waits for the unaired episode, grabs it once it airs", async () =>
 test("rm abandons a stalled job and removes its torrent", async () => {
   const stalled = fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP");
   fake.releases.push(stalled);
-  const r = await skoop(h, "get", "--imdb", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
+  const r = await skoop(h, "download", "--imdb", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
   expect(r.code).toBe(0);
   const [job] = r.json<Job[]>();
   expect(job?.state).toBe("downloading");
   const torrents = () => d.api<{ hash: string }[]>("/api/client/torrents");
   expect((await torrents()).map((t) => t.hash)).toContain(stalled.infoHash);
 
-  const rm = await skoop(h, "rm", String(job?.id), "--json");
+  const rm = await skoop(h, "download", "rm", String(job?.id), "--json");
   expect(rm.code).toBe(0);
   expect(rm.json<Job[]>()[0]?.state).toBe("failed");
   expect((await torrents()).map((t) => t.hash)).not.toContain(stalled.infoHash);
@@ -129,7 +129,7 @@ test("organize: dry-run plans, apply moves a messy folder into the layout", asyn
   await mkdir(messy);
   await writeFile(join(messy, "Northern.Lights.2019.1080p.BluRay.x264-GRP.mkv"), seed.sample);
 
-  const plan = await skoop(h, "organize", "movies", "--dry-run", "--json");
+  const plan = await skoop(h, "library", "organize", "movies", "--dry-run", "--json");
   expect(plan.code).toBe(0);
   const proposals: { verified: boolean; moves: { src: string; dst: string }[] }[] = plan.json();
   const target = join(h.movies, `Northern Lights (2019) [imdbid-${TWINS[1]?.imdb_id}]`, "Northern Lights (2019).mkv");
@@ -138,7 +138,7 @@ test("organize: dry-run plans, apply moves a messy folder into the layout", asyn
   ]);
   expect(existsSync(messy)).toBe(true);
 
-  const apply = await skoop(h, "organize", "movies", "-y");
+  const apply = await skoop(h, "library", "organize", "movies", "-y");
   expect(apply.code).toBe(0);
   expect(existsSync(target)).toBe(true);
   expect(existsSync(messy)).toBe(false);

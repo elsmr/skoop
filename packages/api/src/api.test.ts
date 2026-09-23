@@ -277,7 +277,7 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
       queued: 0,
     });
 
-    // `skoop enrich <dir>` through the daemon: a settled row is left alone
+    // `skoop library enrich <dir>` through the daemon: a settled row is left alone
     // (no run), forced it runs again under a manual run named for the folder.
     const post = (body: unknown) =>
       fetch(url("/api/enrich"), {

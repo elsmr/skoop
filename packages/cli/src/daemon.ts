@@ -36,9 +36,10 @@ import {
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
-import { ensureConfig } from "./init";
+import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
-import { type Command, type Ctx, EXIT, flag } from "./main";
+import { type Command, type Ctx, EXIT } from "./main";
+import { install, logs, uninstall } from "./service";
 
 // The web build, when there is one: always in the compiled binary; in a
 // source checkout only after `bun run build:web`, otherwise the daemon is
@@ -68,7 +69,7 @@ const parseListen = (listen: string) => {
 const WARN = /\.(failed|abandoned)$/;
 
 // The events table is the log of record; the daemon echoes anything new
-// after each pass or hook, so `get` from another shell shows up here too.
+// after each pass or hook, so `download` from another shell shows up here too.
 const echoEvents = (db: Db, from: { id: number }) =>
   eventsSince(db, from.id).match(
     (events: Event[]) => {
@@ -87,28 +88,36 @@ const echoEvents = (db: Db, from: { id: number }) =>
     (f: Failure) => log.error("events", { scope: f.scope, err: f.message }),
   );
 
-export const daemon: Command = {
-  name: "daemon",
-  aliases: ["watch"],
+const launch = (ctx: Ctx, once: boolean): RA<number> =>
+  ResultAsync.combine([
+    builtinEngine(ctx.config.clients.builtin, paths.dataDir),
+    signingKey(paths.signingKey),
+    cliSecret(paths.cliSecret),
+    webFiles,
+  ]).andThen(([eng, key, secret, files]) =>
+    start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files, once),
+  );
+
+const onePass: Command = {
+  name: "once",
   service: true,
   bootstrap: ensureConfig,
-  summary: "run forever: receive client hooks, watch download dirs, reconcile on a timer",
+  summary: "one reconcile pass, then exit: for cron, or after a missed hook",
   description:
-    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory with inotify, and reconciles all active jobs at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal. Register it with `skoop service install`.",
-  options: {
-    interval: {
-      type: "string",
-      description: "reconcile interval in minutes (default from config: daemon.reconcile_min)",
-    },
-    once: { type: "boolean", default: false, description: "run one reconcile pass and exit (useful from cron)" },
-  },
-  examples: ["skoop daemon", "skoop daemon --interval 5", "skoop daemon --once"],
-  run: (ctx) => {
-    const engine = builtinEngine(ctx.config.clients.builtin, paths.dataDir);
-    return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret), webFiles]).andThen(
-      ([eng, key, secret, files]) => start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files),
-    );
-  },
+    "Imports anything finished downloading, finishes anything done seeding and fails jobs whose torrent vanished, then exits. Idempotent. The running daemon does this at startup and every daemon.reconcile_min.",
+  run: (ctx) => launch(ctx, true),
+};
+
+export const daemon: Command = {
+  name: "daemon",
+  service: true,
+  bootstrap: ensureConfig,
+  summary: "run the background service; install it, follow its logs, set up client hooks",
+  description:
+    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active jobs at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
+  subcommands: [install, uninstall, logs, onePass, hooks, unhook],
+  examples: ["skoop daemon", "skoop daemon install", "skoop daemon logs", "skoop daemon hooks"],
+  run: (ctx) => launch(ctx, false),
 };
 
 // rqbit forgets its torrents between runs; the jobs table is what to re-add.
@@ -125,7 +134,13 @@ const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
     ),
   );
 
-const start = (ctx: Ctx, eng: Engine | undefined, auth: ApiDeps["auth"], web: ApiDeps["web"]): RA<number> => {
+const start = (
+  ctx: Ctx,
+  eng: Engine | undefined,
+  auth: ApiDeps["auth"],
+  web: ApiDeps["web"],
+  once: boolean,
+): RA<number> => {
   const pictures = images(join(paths.dataDir, "images"), ctx.config.images);
   const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, eng, pictures);
   const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
@@ -142,8 +157,7 @@ const start = (ctx: Ctx, eng: Engine | undefined, auth: ApiDeps["auth"], web: Ap
   });
   // Software always works; a GPU that does not open still deserves a line.
   void adapters.hwaccel.test().then((h) => (h.ok === true ? log.info : log.warn)("hwaccel", { detail: h.detail }));
-  const interval = flag(ctx, "interval");
-  const reconcile = interval ? Temporal.Duration.from({ minutes: Number(interval) }) : ctx.config.daemon.reconcile_min;
+  const reconcile = ctx.config.daemon.reconcile_min;
   const intervalMs = reconcile.total("milliseconds");
   const cursor = { id: lastEventId(ctx.db).unwrapOr(0) };
   const echo = () => {
@@ -187,7 +201,7 @@ const start = (ctx: Ctx, eng: Engine | undefined, auth: ApiDeps["auth"], web: Ap
       );
   };
 
-  if (ctx.flags.once === true) return fromSafe(pass("once").then(() => eng?.stop())).map(() => EXIT.ok);
+  if (once) return fromSafe(pass("once").then(() => eng?.stop())).map(() => EXIT.ok);
 
   // The listen port doubles as the single-instance lock.
   const server = attempt("daemon", () =>

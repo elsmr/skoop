@@ -39,7 +39,7 @@ const codeSources = [
   [
     msg.code_source_logs,
     <>
-      <code>skoop service logs</code> {msg.or()} <code>docker logs skoop</code>
+      <code>skoop daemon logs</code> {msg.or()} <code>docker logs skoop</code>
     </>,
   ],
 ] as const;

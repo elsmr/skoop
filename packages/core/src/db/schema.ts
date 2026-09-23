@@ -127,7 +127,7 @@ export const enrichments = sqliteTable(
   ],
 );
 
-// A standing want: `get`'s planning loop, persisted and re-run by reconcile
+// A standing want: `download`'s planning loop, persisted and re-run by reconcile
 // until the scope is on disk. `scope` is one of "*" (movie), "new", "all",
 // "from:S03", "S03", "S03E05"; plan/scope.ts parses it.
 export const follows = sqliteTable(

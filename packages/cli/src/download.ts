@@ -6,6 +6,7 @@ import {
   type Episode,
   err,
   errAsync,
+  getJob,
   fail,
   paths,
   publicUrl,
@@ -28,6 +29,7 @@ import {
   type R,
   type RA,
   releasableAt,
+  Result,
   ResultAsync,
   type Scope,
   scopeLabel,
@@ -37,8 +39,9 @@ import {
   wantKey,
   type Want,
 } from "@skoop/core";
-import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { choice, confirm, isTty, pick, pickMany } from "./prompt";
+import { jobDetail, jobList } from "./status";
 import { c, imdb, mark, titled } from "./style";
 
 const label = (i: MediaItem) => `${titled(i)} · ${i.kind} · ${imdb(i.imdbId)}`;
@@ -61,7 +64,7 @@ export const resolveItem = (
   kind?: Kind,
 ): RA<MediaItem> =>
   ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).andThen(([items, inLibrary]) => {
-    if (items.length === 0) return errAsync(fail("get", `nothing found for "${title}"`));
+    if (items.length === 0) return errAsync(fail("download", `nothing found for "${title}"`));
     const held = items.filter((i) => inLibrary.has(i.imdbId));
     const sure =
       confident(title, year, items) ??
@@ -123,14 +126,14 @@ const explain = (scored: Scored[], profileName: string, json: boolean) =>
 export const reportFollows = (results: FollowResult[]) => {
   for (const r of results) {
     for (const n of r.notes) console.error(`  ${n}`);
-    for (const j of r.jobs) console.log(`${mark.ok} job ${j.id}: ${j.release.title} → ${j.client}`);
+    for (const j of r.jobs) console.log(`${mark.ok} download ${j.id}: ${j.release.title} → ${j.client}`);
   }
 };
 
 // Create (or revive) and run once, so a backlog scope starts grabbing now
 // and a movie says what it is waiting for.
 export const startFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<Follow> =>
-  pl.follow(item, scope, { profile: flag(ctx, "profile"), client: flag(ctx, "client") }).andThen((f) =>
+  pl.follow(item, scope, { profile: flag(ctx, "quality"), client: flag(ctx, "client") }).andThen((f) =>
     pl.runFollows([f]).map((results) => {
       console.error(
         `${mark.ok} following ${item.title} · ${scopeLabel(scope)}  ${c.dim(`(#${f.id}; skoop follow ls)`)}`,
@@ -159,29 +162,31 @@ const rankList = (scored: Scored[]) =>
     hint: s.rejected ? `✗ ${s.rejected}` : `${s.score} · ${s.reasons.join(" ")}`,
   }));
 
-// Nothing passed the profile. --follow waits; a terminal asks; a script is
-// told which flag would have decided.
+// Nothing passed the profile. A terminal asks; a script is told what would
+// have decided.
 const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA<Scored | undefined> => {
   const what = wantLabel(want);
   const { scored } = found;
   const summary = `${pl.emptyReason(found)} for ${what}`;
-  if (ctx.flags.follow === true) return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
   // Nothing to relax or pick from; the only way forward is an indexer.
   if (!found.outcomes.length)
     return errAsync(
       fail(
-        "get",
-        `${summary}: add one at ${publicUrl(ctx.config)}/settings/indexers or as [indexers.*] in ${paths.configFile} (--follow to grab it once one exists)`,
+        "download",
+        `${summary}: add one at ${publicUrl(ctx.config)}/settings/indexers or as [indexers.*] in ${paths.configFile} (skoop follow grabs it once one exists)`,
       ),
     );
-  if (!isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true)
+  if (!isTty() || ctx.flags.yes === true)
     return errAsync(
-      fail("get", `${summary} (--follow to wait for one, --explain to see why, --profile hd or --pick to relax)`),
+      fail(
+        "download",
+        `${summary} (skoop follow to wait for one, --dry-run to see why, --quality hd or --pick to relax)`,
+      ),
     );
   const profiles = [
     ...Object.keys(BUILTIN),
     ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr(ctx.config).profiles),
-  ].filter((p) => p !== flag(ctx, "profile"));
+  ].filter((p) => p !== flag(ctx, "quality"));
   return pick<"wait" | "profile" | "pick" | "quit">(`${summary}. What now?`, [
     { value: "wait", label: "Wait for one", hint: "follow it; the daemon grabs the first acceptable release" },
     { value: "profile", label: "Try another quality profile" },
@@ -195,7 +200,7 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
         return pick(
           "Which profile?",
           profiles.map((p) => ({ value: p, label: p })),
-        ).andThen((p) => choose(pl, { ...ctx, flags: { ...ctx.flags, profile: p } }, want));
+        ).andThen((p) => choose(pl, { ...ctx, flags: { ...ctx.flags, quality: p } }, want));
       case "pick":
         return pick("Which release?", rankList(scored));
       case "quit":
@@ -205,10 +210,10 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
 };
 
 const choose = (pl: Pipeline, ctx: Ctx, want: Want): RA<Scored | undefined> =>
-  lift(pl.profileFor(want, flag(ctx, "profile"))).andThen(({ name }) =>
-    pl.search(want, flag(ctx, "profile")).andThen((found) => {
+  lift(pl.profileFor(want, flag(ctx, "quality"))).andThen(({ name }) =>
+    pl.search(want, flag(ctx, "quality")).andThen((found) => {
       const { scored } = found;
-      if (ctx.flags.explain === true || ctx.flags["dry-run"] === true) explain(scored, name, ctx.json);
+      if (ctx.flags["dry-run"] === true) explain(scored, name, ctx.json);
       const viable = scored.filter((s) => !s.rejected);
       if (viable.length === 0) return nothingAcceptable(pl, ctx, want, found);
       if (ctx.flags.pick === true && isTty()) return pick("Which release?", rankList(viable));
@@ -225,9 +230,9 @@ const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R
 
 const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Job | undefined> =>
   pl.existing(want).asyncAndThen((dup) => {
-    if (dup && ctx.flags.replace !== true) {
+    if (dup && ctx.flags.force !== true) {
       console.error(
-        `already ${dup.state}: ${dup.release.title}${dup.paths[0] ? ` → ${dup.paths[0]}` : ""} (job ${dup.id}; --replace to fetch anyway)`,
+        `already ${dup.state}: ${dup.release.title}${dup.paths[0] ? ` → ${dup.paths[0]}` : ""} (download ${dup.id}; --force to fetch anyway)`,
       );
       return okAsync(undefined);
     }
@@ -249,7 +254,7 @@ const unreleased = (pl: Pipeline, ctx: Ctx, raw: MediaItem): RA<MediaItem | unde
   pl.dated(raw).andThen((item) => {
     const at = releasableAt(item, ctx.config.follow.movie_wait_days);
     const today = Temporal.Now.plainDateISO("UTC");
-    if (at === undefined || Temporal.PlainDate.compare(at, today) <= 0 || ctx.flags.replace === true)
+    if (at === undefined || Temporal.PlainDate.compare(at, today) <= 0 || ctx.flags.force === true)
       return okAsync(item);
     const theatrical = item.released?.theatrical;
     const why = item.released?.digital
@@ -259,38 +264,74 @@ const unreleased = (pl: Pipeline, ctx: Ctx, raw: MediaItem): RA<MediaItem | unde
         : `in cinemas ${theatrical && Temporal.PlainDate.compare(theatrical, today) > 0 ? "from" : "since"} ${theatrical}; searching from ${at}`;
     console.error(`${item.title} is not out yet (${why}); anything listed now is a cam.`);
     const wait =
-      ctx.flags.follow === true
-        ? okAsync(true)
-        : !isTty() || ctx.flags.yes === true || ctx.flags["no-follow"] === true
-          ? okAsync(false)
-          : confirm("Follow it and grab a release when it is out?");
+      !isTty() || ctx.flags.yes === true ? okAsync(false) : confirm("Follow it and grab a release when it is out?");
     return wait.andThen((go) =>
       go
         ? startFollow(pl, ctx, item, { kind: "movie" }).map(() => undefined)
-        : errAsync(fail("get", "not released yet; --follow to wait, --replace to search anyway")),
+        : errAsync(fail("download", "not released yet; skoop follow to wait, --force to search anyway")),
     );
   });
 
 // After a show is fetched: keep it coming, unless it is over or already followed.
 const offerFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem): RA<void> => {
-  if (item.kind !== "show" || item.status === "ended" || ctx.flags["no-follow"] === true) return okAsync(undefined);
+  if (item.kind !== "show" || item.status === "ended") return okAsync(undefined);
   return lift(listFollows(ctx.db, { imdbId: item.imdbId, state: "active" })).andThen((existing) => {
     if (existing.length) return okAsync(undefined);
-    const go =
-      ctx.flags.follow === true
-        ? okAsync(true)
-        : isTty() && ctx.flags.yes !== true
-          ? confirm(`Follow ${item.title} for new episodes?`)
-          : okAsync(false);
+    const go = isTty() && ctx.flags.yes !== true ? confirm(`Follow ${item.title} for new episodes?`) : okAsync(false);
     return go.andThen((yes) =>
       yes ? startFollow(pl, ctx, item, { kind: "new" }).map(() => undefined) : okAsync(undefined),
     );
   });
 };
 
-export const get: Command = {
-  name: "get",
-  summary: "search media, pick the best release, send it to your torrent client",
+const row = (j: Job) =>
+  `${String(j.id).padStart(4)}  ${j.state.padEnd(11)} ${imdb(j.imdbId)} ${(j.episodeKey ?? "").padEnd(7)} ${j.release.title}${j.paths[0] ? `\n      → ${j.paths[0]}` : ""}`;
+
+const byId = (ctx: Ctx, raw: string | undefined): R<Job> =>
+  getJob(ctx.db, Number(raw)).andThen((job) => (job ? ok(job) : err(fail("download", `no download ${raw}`))));
+
+const ls: Command = {
+  name: "ls",
+  summary: "every download, newest first: in flight, seeding, done or failed",
+  examples: ["skoop download ls", "skoop download ls --json"],
+  run: jobList,
+};
+
+const show: Command = {
+  name: "show",
+  summary: "one download in full: release, files, enrichment, events",
+  args: "<id>",
+  examples: ["skoop download show 7"],
+  run: (ctx) => {
+    const [raw] = ctx.positionals;
+    const id = Number(raw);
+    return raw !== undefined && Number.isInteger(id)
+      ? jobDetail(ctx, id)
+      : errAsync(usage(`download id expected, got '${raw ?? ""}' (see: skoop download ls)`));
+  },
+};
+
+const rm: Command = {
+  name: "rm",
+  summary: "abandon downloads: remove their torrents and data from the client",
+  args: "<id>...",
+  options: { "keep-files": { type: "boolean", default: false, description: "leave the downloaded data in place" } },
+  examples: ["skoop download rm 7", "skoop download rm 7 8 9 --keep-files"],
+  run: (ctx) => {
+    if (ctx.positionals.length === 0) return errAsync(usage("give one or more download ids"));
+    const pl = pipelineOf(ctx);
+    return Result.combine(ctx.positionals.map((raw) => byId(ctx, raw)))
+      .asyncAndThen((jobs) => traverse(jobs, (job) => pl.abandon(job, ctx.flags["keep-files"] !== true)))
+      .map((js) => {
+        print(ctx.json, js, () => js.map(row).join("\n"));
+        return EXIT.ok;
+      });
+  },
+};
+
+export const download: Command = {
+  name: "download",
+  summary: "download a title once, best release first; list, show or abandon downloads",
   args: "<title> [year]",
   description:
     "Resolves the title against metadata providers (prompts when ambiguous), searches all indexers, scores releases against your quality profile and adds the winner. Shows: fetch all seasons or pick some.",
@@ -301,44 +342,42 @@ export const get: Command = {
     kind: { type: "string", description: "movie | show" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
     pick: { type: "boolean", default: false, description: "choose the release yourself from the ranked list" },
-    explain: {
+    force: {
       type: "boolean",
       default: false,
-      description: "print every candidate with its score and rejection reason",
+      description: "fetch even if already in the library, or not released yet",
     },
-    replace: { type: "boolean", default: false, description: "fetch even if already in the library" },
-    follow: {
-      type: "boolean",
-      default: false,
-      description: "also follow: new episodes as they air, or a release once one is acceptable",
-    },
-    "no-follow": { type: "boolean", default: false, description: "never offer to follow" },
     client: { type: "string", description: "torrent client to use when several are configured" },
-    profile: {
+    quality: {
       type: "string",
       description: "quality profile for this run (builtin: uhd, hd, compact, or [profiles.*])",
     },
-    "dry-run": { type: "boolean", short: "n", default: false, description: "resolve, plan and rank, add nothing" },
+    "dry-run": {
+      type: "boolean",
+      short: "n",
+      default: false,
+      description: "rank every candidate and say why each is rejected; add nothing",
+    },
   },
+  subcommands: [ls, show, rm],
   examples: [
-    "skoop get 'harbor lights 2017'",
-    "skoop get 'quiet signal' --season 1,2 --yes",
-    "skoop get 'quiet signal' --season 3 --episode 5",
-    "skoop get --imdb tt0000001 --explain",
-    "skoop get 'quiet signal s03e05' --profile hd --dry-run",
-    "skoop get 'quiet signal' --follow",
+    "skoop download 'harbor lights 2017'",
+    "skoop download 'quiet signal' --season 1,2 --yes",
+    "skoop download 'quiet signal s03e05' --quality hd --dry-run",
+    "skoop download --imdb tt0000001 --dry-run",
+    "skoop download ls",
   ],
   run: (ctx) => {
     const query = ctx.positionals.join(" ").trim();
     const id = flag(ctx, "imdb");
     const kind = flag(ctx, "kind");
-    if (!query && !id) return errAsync(usage("give a title or --imdb"));
+    if (!query && !id) return errAsync(usage(commandHelp(download), EXIT.ok));
     if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
     if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or show, got ${kind}`));
     const pl = pipelineOf(ctx);
     const q = splitQuery(query);
     const item = id
-      ? pl.meta.get(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("get", `${id} not found`))))
+      ? pl.meta.get(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("download", `${id} not found`))))
       : resolveItem(pl, ctx, q.title, q.year, kind);
     const seasonFlag = parseSeasons(flag(ctx, "season")).map(
       (s) => s ?? (q.season === undefined ? undefined : [q.season]),
@@ -356,7 +395,7 @@ export const get: Command = {
                 ...facts,
                 seasons,
                 episode,
-                replace: ctx.flags.replace === true,
+                replace: ctx.flags.force === true,
                 today: Temporal.Now.plainDateISO("UTC"),
               }),
             })),
@@ -369,7 +408,9 @@ export const get: Command = {
         .map((maybe) => {
           const jobs = maybe.filter((j) => j !== undefined);
           if (jobs.length || ctx.json)
-            print(ctx.json, jobs, () => jobs.map((j) => `✓ job ${j.id}: ${j.release.title} → ${j.client}`).join("\n"));
+            print(ctx.json, jobs, () =>
+              jobs.map((j) => `✓ download ${j.id}: ${j.release.title} → ${j.client}`).join("\n"),
+            );
           return EXIT.ok;
         });
     return item.andThen((i) => unreleased(pl, ctx, i)).andThen((i) => (i ? fetch(i) : okAsync(EXIT.ok)));

@@ -28,7 +28,7 @@ import { askOwner } from "./claim";
 import { blockers, collectChecks, reportChecks } from "./doctor";
 import { type Command, type Ctx, EXIT } from "./main";
 import { confirm, dir, isTty, password, pick, pickMany, text } from "./prompt";
-import { health, service } from "./service";
+import { health, installService } from "./service";
 import { c } from "./style";
 
 type Table = Record<string, string>;
@@ -201,7 +201,7 @@ const askIndexers = (acc: Draft["indexers"] = DEFAULTS.indexers): RA<Draft["inde
     {
       value: "done",
       label: have ? "That's all" : "Later, in the web app",
-      hint: have ? undefined : "Settings › Indexers; skoop get finds nothing until one exists",
+      hint: have ? undefined : "Settings › Indexers; skoop download finds nothing until one exists",
     },
   ]).andThen((what) => {
     if (what === "done") return okAsync(acc);
@@ -321,7 +321,7 @@ const render = (d: Draft): string =>
     `movies = ${JSON.stringify(d.library.movies)}`,
     `shows = ${JSON.stringify(d.library.shows)}`,
     "",
-    "[indexers]                        # where releases are searched; `skoop get` finds nothing without one.",
+    "[indexers]                        # where releases are searched; `skoop download` finds nothing without one.",
     "                                  # The web app (Settings › Indexers) can add more without editing this file.",
     '# trackers = ["udp://tracker.example:6969/announce"]   # added to magnets built from a bare hash; DHT only when empty',
     ...Object.entries(d.indexers.torznab).flatMap(([n, v]) => table(`indexers.torznab.${n}`, v)),
@@ -345,7 +345,7 @@ const render = (d: Draft): string =>
     "",
     "# ═══ Recommended ══════════════════════════════════════════════════════════",
     "",
-    "[daemon]                          # `skoop service install` runs it; the web app lives on this address",
+    "[daemon]                          # `skoop daemon install` runs it; the web app lives on this address",
     'listen = "127.0.0.1:5700"',
     '# origins = ["https://skoop.example.com"]   # every address the web app is opened on, when behind a proxy',
     '# hook_url = "http://host.docker.internal:5700"   # what client hook scripts call, if not `listen`',
@@ -402,7 +402,7 @@ const render = (d: Draft): string =>
     'preset = "jellyfin"               # jellyfin | plex; or set movie = "..." / episode = "..." templates',
     "",
     "[quality]",
-    'profile = "uhd"                   # builtin: uhd (2160p first, HDR preferred) | hd (1080p first) | compact (x265, small); `skoop profile` lists them',
+    'profile = "uhd"                   # builtin: uhd (2160p first, HDR preferred) | hd (1080p first) | compact (x265, small); `skoop quality` lists them',
     "# Any profile key here tweaks the chosen profile for everything; [quality.movie] / [quality.episode] per kind.",
     "# Every preference is an ordered list, best first; a value missing from the list is rejected.",
     '# resolutions = ["2160p", "1080p", "720p"]',
@@ -417,7 +417,7 @@ const render = (d: Draft): string =>
     '# base = "uhd"',
     '# audio = ["en", "nl"]',
     "",
-    "# Pin a title to a profile: skoop profile <title> <profile>",
+    "# Pin a title to a profile: skoop quality pin <title> <profile>",
     "# [titles.tt0000002]",
     '# profile = "hd"',
     "",
@@ -479,12 +479,31 @@ const installHooks = (config: Config): RA<string[]> =>
 
 const removeHooks = (config: Config): RA<void> => traverse(hooksOf(config), (h) => h.uninstall()).map(() => undefined);
 
-const loadConfigFile = () =>
-  attemptAsync("init", Bun.file(paths.configFile).text()).andThen(parseToml).andThen(parseConfig);
+export const hooks: Command = {
+  name: "hooks",
+  summary: "(re)install torrent client hooks: import the moment a download finishes",
+  description:
+    "Points every configured client's on-complete hook at the daemon (daemon.hook_url, else daemon.listen). Without hooks, imports still happen: the daemon watches download dirs and reconciles on a timer.",
+  run: (ctx) =>
+    installHooks(ctx.config).map((scripts) => {
+      for (const s of scripts) console.log(`hook installed: ${s}`);
+      return EXIT.ok;
+    }),
+};
+
+export const unhook: Command = {
+  name: "unhook",
+  summary: "disable the torrent client hooks and delete their scripts",
+  run: (ctx) =>
+    removeHooks(ctx.config).map(() => {
+      console.log("hooks removed");
+      return EXIT.ok;
+    }),
+};
 
 // ---- the run ---------------------------------------------------------------
 
-// What to do next, from the checks: the one thing that blocks `get` if any,
+// What to do next, from the checks: the one thing that blocks `download` if any,
 // otherwise the happy path.
 const outro = (config: Config, checks: Check[]) => {
   const blocked = blockers(checks).map((check) => check.name);
@@ -492,7 +511,7 @@ const outro = (config: Config, checks: Check[]) => {
   if (blocked.includes("indexers"))
     return `next: add an indexer — ${web}/settings/indexers, or [indexers.*] in ${paths.configFile}`;
   if (blocked.length) return `next: fix ${blocked.join(", ")} in ${paths.configFile}, then skoop doctor`;
-  return `next: skoop get "<title>"   ·   ${web}   ·   skoop organize --dry-run`;
+  return `next: skoop download "<title>"   ·   ${web}   ·   skoop library organize --dry-run`;
 };
 
 const interactive = (ctx: Ctx): RA<number> => {
@@ -526,7 +545,7 @@ const interactive = (ctx: Ctx): RA<number> => {
     .andThen(({ d, config }) => {
       p.log.success(`wrote ${paths.configFile}`);
       const registered = d.daemon
-        ? service.run({ ...ctx, config, positionals: ["install"], flags: {} }).orElse((f) => {
+        ? installService({ ...ctx, config }, false).orElse((f) => {
             p.log.warn(`service not registered: ${f.message}`);
             return okAsync(EXIT.failure);
           })
@@ -568,39 +587,15 @@ const headless = (ctx: Ctx): RA<number> =>
 
 export const init: Command = {
   name: "init",
-  summary: "interactive setup: library, indexers, daemon, owner; writes config and runs doctor",
+  summary: "interactive setup: library, indexers, daemon, owner; ends with doctor",
   description:
     "Asks for what skoop cannot work without (library folders, an indexer), then the recommended parts (daemon as a user service, owner account for the web app), then optional extras (torrent client, media server, metadata keys). Every connection is tested as you enter it. Writes a fully commented config.toml (chmod 600) and ends with doctor. With --yes (or no TTY) it writes defaults you can override via SKOOP_* env vars.",
   options: {
     yes: { type: "boolean", short: "y", default: false, description: "no prompts: defaults + env" },
-    hooks: {
-      type: "boolean",
-      default: false,
-      description: "(re)install client hooks using the existing config, nothing else",
-    },
-    "remove-hooks": {
-      type: "boolean",
-      default: false,
-      description: "disable the client hooks and delete the scripts, nothing else",
-    },
   },
   needsConfig: false,
-  examples: ["skoop init", "SKOOP_CLIENTS__TRANSMISSION__URL=http://tr:9091 skoop init --yes", "skoop init --hooks"],
+  examples: ["skoop init", "SKOOP_CLIENTS__TRANSMISSION__URL=http://tr:9091 skoop init --yes"],
   run: (ctx) => {
-    if (ctx.flags.hooks === true)
-      return loadConfigFile()
-        .andThen(installHooks)
-        .map((scripts) => {
-          for (const s of scripts) console.log(`hook installed: ${s}`);
-          return EXIT.ok;
-        });
-    if (ctx.flags["remove-hooks"] === true)
-      return loadConfigFile()
-        .andThen(removeHooks)
-        .map(() => {
-          console.log("hooks removed");
-          return EXIT.ok;
-        });
     if (ctx.flags.yes === true || !isTty()) return headless(ctx);
     return interactive(ctx).orElse((f) =>
       f.message === "cancelled" || f.message === "kept existing config" ? okAsync(EXIT.ok) : errAsync(f),

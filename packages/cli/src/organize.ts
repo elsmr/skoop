@@ -185,7 +185,7 @@ const libOf = (ctx: Ctx) => ({
 
 export const organize: Command = {
   name: "organize",
-  summary: "clean up an existing library: rename and move into the configured layout",
+  summary: "rename and move an existing library into the configured layout",
   args: "[movies|shows]",
   description:
     "Scans the library roots, matches every folder or loose file against metadata and proposes moves into the naming template. Confident matches are applied; in a terminal the rest are reviewed one by one (pick a candidate or type an IMDb id), and files that already exist in the library as a different version are yours to keep, replace or leave. Never overwrites without asking, never writes outside the library roots.",
@@ -195,7 +195,7 @@ export const organize: Command = {
     refresh: { type: "boolean", default: false, description: "re-fetch metadata instead of using the local cache" },
     strategy: { type: "string", description: "move (default) | hardlink | copy" },
   },
-  examples: ["skoop organize --dry-run", "skoop organize movies", "skoop organize -y"],
+  examples: ["skoop library organize --dry-run", "skoop library organize movies", "skoop library organize -y"],
   run: (ctx) => {
     const lib = libOf(ctx);
     const meta = metaOf(ctx);
@@ -248,7 +248,7 @@ export const organize: Command = {
         );
         const pending = unverified.length + conflicts;
         if (ctx.flags["dry-run"] === true) {
-          const cmd = `skoop organize${only ? ` ${only}` : ""}`;
+          const cmd = `skoop library organize${only ? ` ${only}` : ""}`;
           const hints = [
             ...(pending ? [`${cmd}      apply, then decide on the ${pending} above (asks in a terminal)`] : []),
             ...(verified.length ? [`${cmd} -y   apply the ${verified.length} confident moves only`] : []),

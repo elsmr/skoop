@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { attemptAsync, err, errAsync, fail, fromSafe, hookUrl, ok, okAsync, type R, type RA } from "@skoop/core";
 import type { Health } from "@skoop/api";
-import { CLAIM_MSG, claimBanner, claimHint } from "./claim";
+import { CLAIM_MSG, claimBanner } from "./claim";
 import { format, parseLogfmt } from "./log";
-import { type Command, type Ctx, EXIT, usage } from "./main";
+import { type Command, type Ctx, EXIT } from "./main";
 import { ago, c, color, local, mark } from "./style";
 
 const LABEL = "dev.elsmr.skoop";
@@ -166,9 +166,9 @@ export const describeHealth = (h: Health | undefined, listen: string) =>
         `  last hook  ${h.lastHook ? `${ago(h.lastHook.at)} ${h.lastHook.client} ${h.lastHook.torrent} ${h.lastHook.event}${h.lastHook.job ? ` → job ${h.lastHook.job}` : ""}` : c.dim(`none (${h.hooks} received)`)}`,
         `  watching   ${h.watching.length ? h.watching.join(", ") : c.dim("nothing")}`,
       ].join("\n")
-    : `${mark.skip} daemon not reachable on ${listen} — ${c.dim("skoop service install")}`;
+    : `${mark.skip} daemon not reachable on ${listen} — ${c.dim("skoop daemon install")}`;
 
-const install = (ctx: Ctx, print: boolean): RA<number> =>
+export const installService = (ctx: Ctx, print: boolean): RA<number> =>
   binary()
     .andThen((bin) => unitFor(bin, ctx.verbose ? ["--verbose"] : []))
     .asyncAndThen((unit) => {
@@ -194,12 +194,12 @@ const install = (ctx: Ctx, print: boolean): RA<number> =>
             console.log(
               c.dim(`\nto keep it running after you log out:  loginctl enable-linger ${process.env.USER ?? ""}`),
             );
-          console.log(c.dim(`hooks will call ${hookUrl(ctx.config)} — install them with: skoop init --hooks`));
+          console.log(c.dim(`hooks will call ${hookUrl(ctx.config)} — install them with: skoop daemon hooks`));
           return EXIT.ok;
         });
     });
 
-const uninstall = (): RA<number> =>
+const uninstallService = (): RA<number> =>
   binary()
     .andThen(unitFor)
     .asyncAndThen((unit) =>
@@ -210,26 +210,6 @@ const uninstall = (): RA<number> =>
           return EXIT.ok;
         }),
     );
-
-const status = (ctx: Ctx): RA<number> =>
-  health(ctx).andThen((h) =>
-    lingerHint().andThen((linger) =>
-      claimHint(ctx).map((claim) => {
-        console.log(
-          ctx.json
-            ? JSON.stringify({ health: h ?? null, linger }, null, 2)
-            : [
-                describeHealth(h, ctx.config.daemon.listen),
-                linger ? `  ${c.yellow("!")} ${linger}` : "",
-                claim ? `  ${claim}` : "",
-              ]
-                .filter(Boolean)
-                .join("\n"),
-        );
-        return h ? EXIT.ok : EXIT.failure;
-      }),
-    ),
-  );
 
 // Where the daemon's output goes: the service unit while it is running, else
 // a container named skoop (the usual Docker setup on the same host). A unit
@@ -257,7 +237,7 @@ const logSource = (): RA<string[]> => {
 // daemon itself would have on one. Piped, or not logfmt: passed through.
 // Spawned, not Bun.$: the shell's lines() waits for the process to end, and
 // this one follows.
-const logs = (): RA<number> =>
+const followLogs = (): RA<number> =>
   logSource().andThen((cmd) =>
     attemptAsync(
       "service",
@@ -284,29 +264,26 @@ const logs = (): RA<number> =>
     ),
   );
 
-export const service: Command = {
-  name: "service",
-  summary: "register the daemon with systemd (user) or launchd; status and logs",
-  args: "install|uninstall|status|logs",
+export const install: Command = {
+  name: "install",
+  summary: "register the daemon as a user service (systemd or launchd) and start it",
   description:
-    "install writes a user-level unit (~/.config/systemd/user or ~/Library/LaunchAgents) pointing at this binary and starts it; nothing outside your home is touched and no privileges are needed. uninstall reverses exactly that. status asks the running daemon for its health; logs follows the service log.",
+    "Writes a user-level unit (~/.config/systemd/user or ~/Library/LaunchAgents) pointing at this binary and starts it. Nothing outside your home is touched and no privileges are needed. Run it again after an upgrade to restart on the new binary.",
   options: {
     print: { type: "boolean", default: false, description: "print the unit file instead of installing it" },
   },
-  examples: ["skoop service install", "skoop service status", "skoop service logs", "skoop service install --print"],
-  run: (ctx) => {
-    const [action] = ctx.positionals;
-    switch (action) {
-      case "install":
-        return install(ctx, ctx.flags.print === true);
-      case "uninstall":
-        return uninstall();
-      case "status":
-        return status(ctx);
-      case "logs":
-        return logs();
-      default:
-        return errAsync(usage("usage: skoop service install|uninstall|status|logs", EXIT.usage));
-    }
-  },
+  examples: ["skoop daemon install", "skoop daemon install --print"],
+  run: (ctx) => installService(ctx, ctx.flags.print === true),
+};
+
+export const uninstall: Command = {
+  name: "uninstall",
+  summary: "stop the service and remove its unit",
+  run: uninstallService,
+};
+
+export const logs: Command = {
+  name: "logs",
+  summary: "follow the daemon's log: the service's, or a container named skoop",
+  run: followLogs,
 };
