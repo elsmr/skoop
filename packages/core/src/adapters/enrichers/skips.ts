@@ -331,11 +331,12 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
 
   const keep = (path: string, skips: Skip[]) => stamp(path).andThen((st) => write(skipsPath(path), { skips, ...st }));
 
-  const detect = (t: Target): RA<Outcome> =>
+  // `known`: what a sibling already taught this file; only the rest is looked for.
+  const detect = (t: Target, known: Skip[]): RA<Outcome> =>
     probe(t.path).andThen(({ duration, chapters }) => {
       if (duration === undefined || duration < MIN_FILE)
         return okAsync<Outcome>({ status: "skipped", note: "too short to have an intro" });
-      const own = fromChapters(chapters);
+      const own = merge([...known, ...fromChapters(chapters)]);
       const fromSiblings: RA<Shared | "alone" | undefined> =
         t.item.kind === "show" && missing(own).length ? shared(t, duration) : okAsync(undefined);
       return fromSiblings.andThen((sh) => {
@@ -378,7 +379,11 @@ export const skipsEnricher = (
     apply: (target) => {
       if (!t) return okAsync({ status: "skipped", note: "ffmpeg or ffprobe not found" });
       return readSkips(target.path).andThen((have) =>
-        have ? okAsync({ status: "skipped" as const, note: "already detected" }) : t.detect(target),
+        // A sibling's comparison writes only what the two files share; the chapters and the
+        // crowd are still to ask for the rest.
+        have && missing(have.skips).length === 0
+          ? okAsync({ status: "skipped" as const, note: "already detected" })
+          : t.detect(target, have?.skips ?? []),
       );
     },
     test: () =>
