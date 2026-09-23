@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -70,6 +74,11 @@ sealed interface Screen {
 // How long the player takes to go black on the way out.
 private const val VEIL = 250
 
+// The default easing run backwards, so a transition played in reverse retraces the same curve.
+private val Rewind = Easing { 1f - FastOutSlowInEasing.transform(1f - it) }
+
+private const val HOME = "home"
+
 class MainActivity : ComponentActivity() {
   // A card in the home screen's Continue watching row, waiting to be opened once the UI is up.
   private val asked = mutableStateOf<Pair<String, String>?>(null)
@@ -97,6 +106,8 @@ class MainActivity : ComponentActivity() {
           val stack = remember { mutableStateListOf<Screen>(if (daemon.signedIn) Screen.Home else Screen.Connect) }
           val top = stack.last()
           var hero by remember { mutableStateOf<Hero?>(null) }
+          // Home is disposed while a title is open; this keeps its page, scroll and focus for the way back.
+          val saved = rememberSaveableStateHolder()
           val rows by live.rows.collectAsStateWithLifecycle()
           val watch by live.watch.collectAsStateWithLifecycle()
           val signedOut by live.signedOut.collectAsStateWithLifecycle()
@@ -108,6 +119,7 @@ class MainActivity : ComponentActivity() {
           val toConnect = {
             stack.clear()
             stack.add(Screen.Connect)
+            saved.removeState(HOME)
             live.signedOut.value = false
             lifecycleScope.launch { WatchNext.sync(this@MainActivity, daemon, emptyList(), null) }
             Unit
@@ -156,11 +168,16 @@ class MainActivity : ComponentActivity() {
                   // The picture is a SurfaceView, which no alpha reaches: cross-faded, it would stay
                   // at full strength under the page coming in. So the player turns to black under
                   // its veil first, and only then does anything fade in over it; going in, the page
-                  // is gone before the player shows.
+                  // is gone before the player shows. Back from a title is the page's rise played in
+                  // reverse, easings flipped; the card's zoom is not replayed.
                   when {
                     targetState is Screen.Title && initialState == Screen.Home ->
                       (fadeIn(tween(350, delayMillis = 120)) +
                         slideInVertically(tween(450, delayMillis = 120)) { it / 24 }) togetherWith fadeOut(tween(200))
+                    targetState == Screen.Home && initialState is Screen.Title ->
+                      fadeIn(tween(300, delayMillis = 150, easing = Rewind)) togetherWith
+                        (fadeOut(tween(350, easing = Rewind)) +
+                          slideOutVertically(tween(450, easing = Rewind)) { it / 24 })
                     initialState is Screen.Player ->
                       fadeIn(tween(300, delayMillis = VEIL)) togetherWith ExitTransition.KeepUntilTransitionsFinished
                     targetState is Screen.Player ->
@@ -183,15 +200,17 @@ class MainActivity : ComponentActivity() {
                       },
                     )
                   Screen.Home ->
-                    HomeScreen(
-                      live,
-                      app.device,
-                      onOpen = { h ->
-                        hero = h
-                        stack.add(Screen.Title(h.imdbId))
-                      },
-                      onSignedOut = toConnect,
-                    )
+                    saved.SaveableStateProvider(HOME) {
+                      HomeScreen(
+                        live,
+                        app.device,
+                        onOpen = { h ->
+                          hero = h
+                          stack.add(Screen.Title(h.imdbId))
+                        },
+                        onSignedOut = toConnect,
+                      )
+                    }
                   is Screen.Title ->
                     TitleScreen(
                       live,

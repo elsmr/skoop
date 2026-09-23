@@ -2,7 +2,13 @@ package io.github.elsmr.skoop.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,18 +38,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
@@ -61,6 +82,9 @@ import io.github.elsmr.skoop.net.WatchState
 import io.github.elsmr.skoop.net.continueWatching
 import io.github.elsmr.skoop.net.targetKey
 import io.github.elsmr.skoop.net.view
+import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // The pages, in the order they sit in the nav.
@@ -84,6 +108,8 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
   val error by live.error.collectAsStateWithLifecycle()
   val prefs by live.prefs.collectAsStateWithLifecycle()
   var page by rememberSaveable { mutableStateOf(Page.Home) }
+  // The page under the nav, which trails `page` by the slide between them.
+  var shown by rememberSaveable { mutableStateOf(page) }
   var q by rememberSaveable { mutableStateOf("") }
   var menuFor by remember { mutableStateOf<Pair<LibraryRow, Boolean>?>(null) }
   val scope = rememberCoroutineScope()
@@ -91,7 +117,9 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
 
   // The first row takes the remote once there is one; after that focus goes where
   // the viewer put it. The row is composed a frame after the data lands, hence the wait.
+  // Coming back from a title lands on `last` instead: the row, or on Search the card, left from.
   val landing = remember { FocusRequester() }
+  var last by rememberSaveable { mutableStateOf<String?>(null) }
   var landed by remember { mutableStateOf(false) }
   LaunchedEffect(all.isNotEmpty()) {
     if (landed || all.isEmpty()) return@LaunchedEffect
@@ -112,43 +140,109 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
       onOpen = onOpen,
       onMenu = { menuFor = t to inResume },
       modifier = m,
-      caption = page != Page.Search,
+      caption = shown != Page.Search,
       resume = inResume,
     )
   }
 
-  val kind = page.kind ?: "all"
+  // The nav moves at once; the page under it crossfades: the old one slides away from the
+  // side the remote moved to while the new one slides in from it. The column draws one page
+  // at a time, so the old one leaves as a picture of it (`ghost`), taken from the layer the
+  // column records itself into on every draw anyway; the live page hides behind it until the
+  // new one is in, and `shown` changes with the slide already at the far side, so the new
+  // page's first frame is blank.
+  val reach = with(LocalDensity.current) { 32.dp.toPx() }
+  val slide = remember { Animatable(0f) }
+  val shot = rememberGraphicsLayer()
+  var ghost by remember { mutableStateOf<ImageBitmap?>(null) }
+  val gone = remember { Animatable(1f) }
+  var away by remember { mutableFloatStateOf(0f) }
+  var navBottom by remember { mutableFloatStateOf(0f) }
+  LaunchedEffect(page) {
+    if (page == shown) {
+      // The remote came back to the page shown before it had gone: it slides home.
+      ghost = null
+      slide.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+      return@LaunchedEffect
+    }
+    val side = if (page > shown) reach else -reach
+    ghost = shot.toImageBitmap()
+    away = -side
+    gone.snapTo(0f)
+    slide.snapTo(side)
+    coroutineScope {
+      launch { gone.animateTo(1f, tween(380, easing = LinearEasing)) }
+      // The new page's first composition is a long frame on the box, long enough to make the
+      // nav's sliding shape jump; it waits for the shape to land.
+      delay(Slide.toLong())
+      shown = page
+      // Starting the slide after that frame keeps it from eating the start of the fade.
+      withFrameNanos {}
+      slide.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+    }
+    ghost = null
+  }
+  val column = Modifier.drawWithContent {
+    shot.record { this@drawWithContent.drawContent() }
+    drawLayer(shot)
+    ghost?.let { g ->
+      clipRect(top = navBottom) { translate(left = away * gone.value) { drawImage(g, alpha = 1f - gone.value) } }
+    }
+  }
+  val paged = Modifier.graphicsLayer {
+    translationX = slide.value
+    alpha = 1f - abs(slide.value) / reach
+  }
+
+  val kind = shown.kind ?: "all"
   val shelves = shelvesFor(all, watch, kind)
   val found = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
   // The grid spaces its own rows, and a shelf's empty caption slot is the space under it.
-  HomeColumn(gap = if (page == Page.Settings) ShelfGap else 0.dp, pin = page != Page.Settings) {
-    item(key = "nav") { Nav(page, onPage = { page = it }) }
-    when (page) {
+  HomeColumn(column, gap = if (shown == Page.Settings) ShelfGap else 0.dp, pin = shown != Page.Settings) {
+    item(key = "nav") {
+      Nav(
+        page,
+        onPage = { page = it },
+        modifier = Modifier.onPlaced { navBottom = it.positionInParent().y + it.size.height },
+      )
+    }
+    when (shown) {
       Page.Home,
       Page.Movies,
       Page.Shows ->
-        if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet)) }
-        else shelves(shelves, kind, landing) { t, s, m -> card(t, s.resume, m) }
+        if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet), paged) }
+        else shelves(shelves, kind, landing, last, onLast = { last = it }, paged) { t, s, m -> card(t, s.resume, m) }
       Page.Search -> {
         item(key = "search") {
           SearchField(
             q,
             onChange = { q = it },
-            Modifier.padding(start = PageX, end = PageX, top = ShelfGap, bottom = ShelfGap).fillMaxWidth(),
+            paged.padding(start = PageX, end = PageX, top = ShelfGap, bottom = ShelfGap).fillMaxWidth(),
           )
         }
-        if (found.isEmpty()) item { Empty(stringResource(R.string.nothing_matches)) }
+        if (found.isEmpty()) item { Empty(stringResource(R.string.nothing_matches), paged) }
         else
           items(found.chunked(4), key = { it.first().imdbId }) { line ->
             Row(
-              Modifier.padding(start = PageX, end = PageX, bottom = CardGap),
+              paged.padding(start = PageX, end = PageX, bottom = CardGap),
               horizontalArrangement = Arrangement.spacedBy(CardGap),
             ) {
-              line.forEach { card(it, false, Modifier) }
+              line.forEach { t ->
+                val key = "search/${t.imdbId}"
+                card(
+                  t,
+                  false,
+                  Modifier.weight(1f)
+                    .onFocusChanged { if (it.hasFocus) last = key }
+                    .then(if (key == last) Modifier.focusRequester(landing) else Modifier),
+                )
+              }
+              // A short last line keeps its cards the width of the ones above.
+              repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
             }
           }
       }
-      Page.Settings -> item(key = "settings") { SettingsScreen(live, device, onSignedOut) }
+      Page.Settings -> item(key = "settings") { Box(paged) { SettingsScreen(live, device, onSignedOut) } }
     }
   }
 
@@ -241,6 +335,32 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
   val pills = remember { Page.entries.associateWith { FocusRequester() } }
   var browsing by remember { mutableStateOf(false) }
   val grow by animateFloatAsState(if (browsing) 1.1f else 1f, label = "nav")
+  // The selected page's backdrop is one shape that slides and resizes between the pills,
+  // white while the remote is in the group and raised grey when it is not. Settings, off at
+  // the right, keeps its own; heading there the shape runs to the group's end and fades.
+  val slots = remember { mutableStateMapOf<Page, Rect>() }
+  val slot = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
+  val target = slots[if (page == Page.Settings) Page.Shows else page]
+  LaunchedEffect(target) {
+    val to = target ?: return@LaunchedEffect
+    if (slot.value == Rect.Zero) slot.snapTo(to) else slot.animateTo(to, tween(Slide))
+  }
+  val fill by animateColorAsState(if (browsing) Palette.foreground else Raised, tween(Slide), label = "fill")
+  val there by animateFloatAsState(if (page == Page.Settings) 0f else 1f, tween(Slide), label = "there")
+  // The text turns with the shape arriving under it rather than ahead of it.
+  @Composable
+  fun ink(p: Page) =
+    animateColorAsState(
+        when {
+          page != p -> Palette.mutedForeground
+          browsing -> Palette.background
+          else -> Palette.foreground
+        },
+        tween(Slide),
+        label = "ink",
+      )
+      .value
+  val placed = { p: Page -> Modifier.onPlaced { slots[p] = Rect(it.positionInParent(), it.size.toSize()) } }
   Row(
     modifier
       .fillMaxWidth()
@@ -257,6 +377,11 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
         .graphicsLayer {
           scaleX = grow
           scaleY = grow
+        }
+        .drawBehind {
+          val r = slot.value
+          if (r != Rect.Zero)
+            drawRoundRect(fill.copy(alpha = fill.alpha * there), r.topLeft, r.size, CornerRadius(PillRadius.toPx()))
         },
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -265,9 +390,11 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
         stringResource(R.string.search),
         onClick = { onPage(Page.Search) },
         selected = page == Page.Search,
+        ink = ink(Page.Search),
         // Nothing focusable sits beyond the ends of the row; without this LEFT would drop into the page.
         modifier =
-          Modifier.focusRequester(pills.getValue(Page.Search))
+          placed(Page.Search)
+            .focusRequester(pills.getValue(Page.Search))
             .onFocusChanged { if (it.isFocused) onPage(Page.Search) }
             .focusProperties { left = FocusRequester.Cancel },
       )
@@ -279,7 +406,8 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
             stringResource(p.label),
             selected = page == p,
             onClick = { onPage(p) },
-            modifier = Modifier.focusRequester(pills.getValue(p)).onFocusChanged { if (it.isFocused) onPage(p) },
+            ink = ink(p),
+            modifier = placed(p).focusRequester(pills.getValue(p)).onFocusChanged { if (it.isFocused) onPage(p) },
           )
           Spacer(Modifier.width(4.dp))
         }
@@ -299,6 +427,10 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
     )
   }
 }
+
+private const val Slide = 200
+// MaterialTheme.shapes.small, which the pills are cut to.
+private val PillRadius = 8.dp
 
 // The web's title filter as a remote wants it: a pill until pressed, then a
 // field with the keyboard up; Search or BACK closes it with the text kept, and
@@ -386,17 +518,19 @@ fun TabPill(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   icon: String? = null,
+  ink: Color? = null,
 ) {
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
     colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Raised else Color.Transparent,
-        focusedContainerColor = Palette.foreground,
-        contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
-        focusedContentColor = Palette.background,
-      ),
+      ink?.let { inked(it) }
+        ?: ClickableSurfaceDefaults.colors(
+          containerColor = if (selected) Raised else Color.Transparent,
+          focusedContainerColor = Palette.foreground,
+          contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
+          focusedContentColor = Palette.background,
+        ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     modifier = modifier,
   ) {
@@ -419,17 +553,19 @@ fun IconPill(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   selected: Boolean = false,
+  ink: Color? = null,
 ) {
   Surface(
     onClick = onClick,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
     colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Raised else Color.Transparent,
-        focusedContainerColor = Palette.foreground,
-        contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
-        focusedContentColor = Palette.background,
-      ),
+      ink?.let { inked(it) }
+        ?: ClickableSurfaceDefaults.colors(
+          containerColor = if (selected) Raised else Color.Transparent,
+          focusedContainerColor = Palette.foreground,
+          contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
+          focusedContentColor = Palette.background,
+        ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     modifier = modifier,
   ) {
@@ -438,3 +574,15 @@ fun IconPill(
     }
   }
 }
+
+// A pill with `ink` draws no backdrop of its own in any state: something behind it does (Nav).
+@Composable
+private fun inked(ink: Color) =
+  ClickableSurfaceDefaults.colors(
+    containerColor = Color.Transparent,
+    focusedContainerColor = Color.Transparent,
+    pressedContainerColor = Color.Transparent,
+    contentColor = ink,
+    focusedContentColor = ink,
+    pressedContentColor = ink,
+  )

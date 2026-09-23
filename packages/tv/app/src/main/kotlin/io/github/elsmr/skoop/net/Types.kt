@@ -237,7 +237,7 @@ fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRo
     .map { it.first }
 }
 
-fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
+fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60}h ${it % 60}min" else "${it}min" }
 
 // ---- the wall's view of the library (model.ts view / progress) ---------------
 

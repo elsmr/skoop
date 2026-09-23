@@ -1,6 +1,8 @@
 package io.github.elsmr.skoop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,8 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -90,6 +92,7 @@ fun TitleScreen(
   var menu by remember { mutableStateOf<Episode?>(null) }
   var titleMenu by remember { mutableStateOf(false) }
   val play = remember { FocusRequester() }
+  val seasonTabs = remember { FocusRequester() }
   val scope = rememberCoroutineScope()
 
   LaunchedEffect(imdbId, rows) {
@@ -103,10 +106,10 @@ fun TitleScreen(
     }
   }
 
-  val item = detail?.item ?: row?.item
-  val title = item?.title ?: row?.title ?: ""
-  val year = item?.year ?: row?.year
-  val kind = item?.kind ?: row?.kind ?: "movie"
+  val meta = detail?.item ?: row?.item
+  val title = meta?.title ?: row?.title ?: ""
+  val year = meta?.year ?: row?.year
+  val kind = meta?.kind ?: row?.kind ?: "movie"
   val owned = files.map { it.key }.toSet()
   val episodes = detail?.seasons?.flatMap { it.episodes } ?: emptyList()
   val target =
@@ -114,6 +117,7 @@ fun TitleScreen(
     else watch?.next?.get(imdbId)?.takeIf { it in owned } ?: files.map { it.key }.filter { it != "movie" }.maxOrNull()
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
+  val nextCard = next?.takeIf { it.still != null || it.overview != null }
   // The season shown: the viewer's pick, else the one the Play button points at.
   var picked by rememberSaveable { mutableStateOf<Int?>(null) }
   val seasons = detail?.seasons ?: emptyList()
@@ -132,150 +136,159 @@ fun TitleScreen(
   LaunchedEffect(target) { if (target != null) runCatching { play.requestFocus() } }
 
   Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(start = PageX, end = PageX, top = PageY)) {
-      // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
-      // already says the title once. -ml-2 there; the pill's own padding here.
-      BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp))
-      Spacer(Modifier.height(16.dp))
-      Row {
-        Poster(imdbId, title, item?.poster?.let(daemon::url), Modifier.width(176.dp))
-        Spacer(Modifier.width(28.dp))
-        Column(Modifier.weight(1f)) {
-          Row(verticalAlignment = Alignment.Bottom) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (year != null) {
-              Spacer(Modifier.width(10.dp))
-              Text(
-                "($year)",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal),
-                color = Palette.mutedForeground,
-              )
-            }
-          }
-          Spacer(Modifier.height(8.dp))
-          Text(
-            dots(
-              listOfNotNull(
-                  stringResource(if (kind == "show") R.string.show else R.string.movie),
-                  item?.status,
-                  runtime(item?.runtimeMin),
-                  item?.genres?.take(3)?.joinToString(", "),
+    // One scrolling column: the remote walking down from the hero brings Next up, the seasons
+    // and the episodes up in turn.
+    LazyColumn(
+      contentPadding = PaddingValues(start = PageX, end = PageX, top = PageY, bottom = PageY),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      item(key = "hero") {
+        Column {
+          // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
+          // already says the title once. -ml-2 there; the pill's own padding here.
+          BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp))
+          Spacer(Modifier.height(16.dp))
+          Row {
+            Poster(imdbId, title, meta?.poster?.let(daemon::url), Modifier.width(176.dp))
+            Spacer(Modifier.width(28.dp))
+            Column(Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                  title,
+                  style = MaterialTheme.typography.headlineMedium,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
                 )
-                .joinToString("  ·  ")
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Palette.mutedForeground,
-          )
-          RatingsRow(item?.ratings, prefs.ratings)
-          if (item?.tagline != null) {
-            Spacer(Modifier.height(14.dp))
-            Text(
-              item.tagline,
-              style = MaterialTheme.typography.titleMedium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (item?.overview != null) {
-            Spacer(Modifier.height(if (item.tagline != null) 6.dp else 16.dp))
-            Text(
-              item.overview,
-              style = MaterialTheme.typography.bodyMedium,
-              color = Palette.foreground.copy(alpha = 0.85f),
-              maxLines = 3,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (!item?.cast.isNullOrEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-              dots(stringResource(R.string.cast) + "  ·  " + item.cast.take(6).joinToString(", ")),
-              style = MaterialTheme.typography.bodySmall,
-              color = Palette.mutedForeground,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          Spacer(Modifier.height(20.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (target != null) {
-              SkoopButton(
-                label = stringResource(if (partway != null) R.string.resume else R.string.play),
-                icon = PlayFilled,
-                onClick = { onPlay(target, null) },
-                modifier = Modifier.focusRequester(play),
-                trailing = {
-                  val extra =
-                    listOfNotNull(
-                        next?.let { listOfNotNull(episodeLabel(it.key), it.title).joinToString(" · ") }
-                          ?: target.takeIf { it != "movie" }?.let(::episodeLabel),
-                        partway?.let { stringResource(R.string.from_time, clock(it.position)) },
-                      )
-                      .joinToString(" · ")
-                  if (extra.isNotEmpty())
-                    Text(
-                      dots(extra),
-                      style = MaterialTheme.typography.labelMedium,
-                      color = Palette.foreground.copy(alpha = 0.7f),
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                if (year != null) {
+                  Spacer(Modifier.width(10.dp))
+                  Text(
+                    "($year)",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal),
+                    color = Palette.mutedForeground,
+                  )
+                }
+              }
+              Spacer(Modifier.height(8.dp))
+              Text(
+                dots(
+                  listOfNotNull(
+                      stringResource(if (kind == "show") R.string.show else R.string.movie),
+                      meta?.status,
+                      runtime(meta?.runtimeMin),
+                      meta?.genres?.take(3)?.joinToString(", "),
                     )
-                },
-              )
-              if (partway != null)
-                GhostButton(
-                  stringResource(R.string.from_the_beginning),
-                  onClick = { onPlay(target, 0.0) },
-                  icon = Lucide.RefreshCw,
-                )
-              IconPill(Lucide.Ellipsis, stringResource(R.string.more), onClick = { titleMenu = true })
-            } else if (files.isEmpty() && error == null && detail != null) {
-              Text(
-                stringResource(R.string.not_in_your_library_yet),
+                    .joinToString("  ·  ")
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.mutedForeground,
-                modifier = Modifier.padding(vertical = 12.dp),
               )
+              RatingsRow(meta?.ratings, prefs.ratings)
+              if (meta?.tagline != null) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                  meta.tagline,
+                  style = MaterialTheme.typography.titleMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (meta?.overview != null) {
+                Spacer(Modifier.height(if (meta.tagline != null) 6.dp else 16.dp))
+                Text(
+                  meta.overview,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = Palette.foreground.copy(alpha = 0.85f),
+                  maxLines = 3,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (!meta?.cast.isNullOrEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                  dots(stringResource(R.string.cast) + "  ·  " + meta.cast.take(6).joinToString(", ")),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = Palette.mutedForeground,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Spacer(Modifier.height(20.dp))
+              // Without Next up between, DOWN from the buttons would take the full-width episode rows over the tabs.
+              Row(
+                Modifier.focusProperties {
+                  if (kind == "show" && seasons.isNotEmpty() && nextCard == null) down = seasonTabs
+                },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (target != null) {
+                  SkoopButton(
+                    label = stringResource(if (partway != null) R.string.resume else R.string.play),
+                    icon = PlayFilled,
+                    onClick = { onPlay(target, null) },
+                    modifier = Modifier.focusRequester(play),
+                    trailing = {
+                      val extra =
+                        if (target == "movie")
+                          partway?.let { stringResource(R.string.from_time, clock(it.position)) } ?: ""
+                        else episodeLabel(target)
+                      if (extra.isNotEmpty())
+                        Text(
+                          dots(extra),
+                          style = MaterialTheme.typography.labelMedium,
+                          color = Palette.foreground.copy(alpha = 0.7f),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                  )
+                  if (partway != null)
+                    GhostButton(
+                      stringResource(R.string.from_the_beginning),
+                      onClick = { onPlay(target, 0.0) },
+                      icon = Lucide.RefreshCw,
+                    )
+                  IconPill(Lucide.Ellipsis, stringResource(R.string.more), onClick = { titleMenu = true })
+                } else if (files.isEmpty() && error == null && detail != null) {
+                  Text(
+                    stringResource(R.string.not_in_your_library_yet),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.mutedForeground,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                  )
+                }
+              }
+              if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(error!!, color = Palette.destructive, style = MaterialTheme.typography.bodyMedium)
+              }
             }
-          }
-          if (error != null) {
-            Spacer(Modifier.height(12.dp))
-            Text(error!!, color = Palette.destructive, style = MaterialTheme.typography.bodyMedium)
           }
         }
       }
       if (kind == "show" && seasons.isNotEmpty()) {
-        Spacer(Modifier.height(20.dp))
-        if (next != null && (next.still != null || next.overview != null)) {
-          NextUp(next, daemon::url, onPlay = { onPlay(next.key, null) })
-          Spacer(Modifier.height(16.dp))
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.focusRestorer()) {
-          items(seasons.size) { i ->
-            val s = seasons[i]
-            TabPill(
-              stringResource(R.string.season_n, s.season),
-              selected = s.season == season,
-              onClick = { picked = s.season },
-            )
+        if (nextCard != null)
+          item(key = "next") {
+            NextUp(nextCard, daemon::url, Modifier.padding(top = 20.dp)) { onPlay(nextCard.key, null) }
+          }
+        item(key = "seasons") {
+          Seasons(seasons.map { it.season }, season, seasonTabs, Modifier.padding(top = 16.dp, bottom = 10.dp)) {
+            picked = it
           }
         }
-        Spacer(Modifier.height(10.dp))
         val eps = seasons.firstOrNull { it.season == season }?.episodes ?: emptyList()
-        LazyColumn(contentPadding = PaddingValues(bottom = PageY), modifier = Modifier.weight(1f).focusRestorer()) {
-          items(eps.size, key = { eps[it].key }) { i ->
-            val e = eps[i]
-            EpisodeRow(
-              e,
-              still = e.still?.let(daemon::url),
-              onDisk = e.key in owned,
-              mark = watch?.partway(imdbId, e.key),
-              watched = e.key in watchedKeys,
-              nextUp = e.key == target,
-              onPlay = { onPlay(e.key, null) },
-              onMenu = { menu = e },
-            )
-          }
+        items(eps.size, key = { eps[it].key }) { i ->
+          val e = eps[i]
+          EpisodeRow(
+            e,
+            still = e.still?.let(daemon::url),
+            onDisk = e.key in owned,
+            mark = watch?.partway(imdbId, e.key),
+            watched = e.key in watchedKeys,
+            nextUp = e.key == target,
+            onPlay = { onPlay(e.key, null) },
+            onMenu = { menu = e },
+          )
         }
       }
     }
@@ -380,7 +393,7 @@ private fun RatingsRow(r: Ratings?, order: List<String>?) {
 }
 
 @Composable
-private fun Still(src: String?, modifier: Modifier = Modifier) {
+private fun Still(src: String?, modifier: Modifier = Modifier, badge: String? = null) {
   Box(modifier.aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small).background(Palette.muted)) {
     if (src != null)
       AsyncImage(
@@ -389,12 +402,16 @@ private fun Still(src: String?, modifier: Modifier = Modifier) {
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize(),
       )
+    if (badge != null)
+      Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+        Text(badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+      }
   }
 }
 
 // TitlePage.tsx NextUp: the episode to watch next with what it takes to choose it.
 @Composable
-private fun NextUp(e: Episode, url: (String) -> String, onPlay: () -> Unit) {
+private fun NextUp(e: Episode, url: (String) -> String, modifier: Modifier = Modifier, onPlay: () -> Unit) {
   Surface(
     onClick = onPlay,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
@@ -406,10 +423,10 @@ private fun NextUp(e: Episode, url: (String) -> String, onPlay: () -> Unit) {
         focusedContentColor = Palette.foreground,
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
   ) {
     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Still(e.still?.let(url), Modifier.width(200.dp))
+      Still(e.still?.let(url), Modifier.width(200.dp), badge = runtime(e.runtimeMin))
       Spacer(Modifier.width(16.dp))
       Column(Modifier.weight(1f)) {
         Text(
@@ -424,11 +441,6 @@ private fun NextUp(e: Episode, url: (String) -> String, onPlay: () -> Unit) {
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Text(
-          dots(listOfNotNull(e.aired, runtime(e.runtimeMin)).joinToString("  ·  ")),
-          style = MaterialTheme.typography.bodySmall,
-          color = Palette.mutedForeground,
-        )
         if (e.overview != null) {
           Spacer(Modifier.height(6.dp))
           Text(
@@ -440,6 +452,36 @@ private fun NextUp(e: Episode, url: (String) -> String, onPlay: () -> Unit) {
           )
         }
       }
+    }
+  }
+}
+
+// The season tabs, one focus group: entering it from above or below lands on the season shown.
+@Composable
+private fun Seasons(
+  seasons: List<Int>,
+  shown: Int,
+  entry: FocusRequester,
+  modifier: Modifier = Modifier,
+  onPick: (Int) -> Unit,
+) {
+  val pills = remember(seasons) { seasons.associateWith { FocusRequester() } }
+  Row(
+    modifier
+      .fillMaxWidth()
+      .focusRequester(entry)
+      .focusProperties { onEnter = { pills[shown]?.requestFocus() } }
+      .focusGroup()
+      .horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    seasons.forEach { n ->
+      TabPill(
+        stringResource(R.string.season_n, n),
+        selected = n == shown,
+        onClick = { onPick(n) },
+        modifier = Modifier.focusRequester(pills.getValue(n)),
+      )
     }
   }
 }

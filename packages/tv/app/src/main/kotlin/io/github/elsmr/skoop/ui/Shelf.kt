@@ -51,12 +51,16 @@ data class Shelf(val title: String, val items: List<LibraryRow>, val resume: Boo
 // page, and the block above each card the vertical scroll has to account for.
 // The anchor leaves the row above showing about a fifth of its cards; it is also
 // where the first row sits under the nav, so landing on it scrolls nothing.
-private val Anchor = 80.dp
+private val FirstRowGap = 16.dp
+private val Anchor = PageY * 2 + BarHeight + FirstRowGap
 private val HeadingBlock = 32.dp
 // Room above the cards for the grown card and its ring, which the row clips otherwise.
 private val RowPad = 10.dp
 // A row the remote is not in hangs its heading this far down, nearer its own cards.
 private val HeadingDrop = 8.dp
+// The row the remote is in rides up this far, nearer the row above. Drawn, not laid out,
+// so the anchor and the first row's rest under the nav are unchanged.
+private val Lift = 6.dp
 val ShelfGap = 12.dp
 // The heading follows the card by a beat, so the eye lands on the card first.
 private const val HeadingLag = 40
@@ -100,15 +104,30 @@ fun HomeColumn(
 }
 
 // Rows keyed by page as well as title, so a page change replaces them — and fades — rather
-// than swapping the cards under a heading that stayed. `landing` takes the remote at launch.
+// than swapping the cards under a heading that stayed. `landing` takes the remote at launch
+// and on the way back from a title: it sits on the row keyed `last`, or the first row.
 fun LazyListScope.shelves(
   shelves: List<Shelf>,
   kind: String,
   landing: FocusRequester?,
+  last: String?,
+  onLast: (String) -> Unit,
+  modifier: Modifier,
   card: @Composable (LibraryRow, Shelf, Modifier) -> Unit,
 ) {
+  val lands = shelves.indexOfFirst { "$kind/${it.title}" == last }.coerceAtLeast(0)
   shelves.forEachIndexed { i, s ->
-    item(key = "$kind/${s.title}") { ShelfRow(s, Modifier.animateItem(), landing.takeIf { i == 0 }, card) }
+    val key = "$kind/${s.title}"
+    item(key = key) {
+      ShelfRow(
+        s,
+        modifier.animateItem().then(if (i == 0) Modifier.padding(top = FirstRowGap) else Modifier).onFocusChanged {
+          if (it.hasFocus) onLast(key)
+        },
+        landing.takeIf { i == lands },
+        card,
+      )
+    }
   }
 }
 
@@ -134,6 +153,7 @@ private fun ShelfRow(
   var at by rememberSaveable { mutableIntStateOf(0) }
   val keep = remember { FocusRequester() }
   val grow by animateFloatAsState(if (active) 1.35f else 1f, tween(delayMillis = HeadingLag), label = "heading")
+  val lift by animateDpAsState(if (active) Lift else 0.dp, label = "lift")
   val drop by animateDpAsState(if (active) 0.dp else HeadingDrop, tween(delayMillis = HeadingLag), label = "drop")
   val inset by animateDpAsState(if (active) 0.dp else Growth, label = "inset")
   val tone by
@@ -142,7 +162,7 @@ private fun ShelfRow(
       tween(delayMillis = HeadingLag),
       label = "tone",
     )
-  Column(modifier.onFocusChanged { active = it.hasFocus }) {
+  Column(modifier.onFocusChanged { active = it.hasFocus }.graphicsLayer { translationY = -lift.toPx() }) {
     Text(
       s.title,
       style = MaterialTheme.typography.titleLarge,

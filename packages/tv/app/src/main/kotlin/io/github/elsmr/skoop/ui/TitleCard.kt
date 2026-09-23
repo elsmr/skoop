@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -88,7 +89,9 @@ val Growth = CardWidth * (GROW - 1) / 2
 val CardHeight = CardWidth * 9 / 16
 // The gap is measured from the unscaled card; the grown one reaches ~5 dp into it.
 private val Caption = 60.dp
-private val CaptionGap = 18.dp
+private val CaptionGap = 16.dp
+// The glyphs' side bearing sets the text in from the card's edge; this pulls the ink back onto it.
+private val CaptionNudge = (-2).dp
 private val BadgeSink = 1.dp
 private val RingGap = 3.dp
 private val RingStroke = 2.dp
@@ -215,15 +218,19 @@ fun TitleCard(
     }
     // The caption's slot is always there so a row never changes height as focus moves along it.
     if (caption)
-      Column(Modifier.height(Caption).padding(top = CaptionGap).graphicsLayer { alpha = text }) {
+      Column(
+        Modifier.height(Caption).padding(top = CaptionGap).offset(x = CaptionNudge).graphicsLayer { alpha = text }
+      ) {
+        // Leanback's focused-card marquee: ellipsised at rest, scrolled once focused if it overflows.
         Text(
           t.title,
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.5.sp),
           color = Palette.foreground,
           maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+          overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+          modifier = if (focused) Modifier.basicMarquee() else Modifier,
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(1.dp))
         Row {
           // Continue watching says where you are: the episode and what is left of it.
           // Elsewhere a movie's runtime or a show's years, then the one rating.
@@ -254,7 +261,12 @@ fun TitleCard(
                 }
               }
               ?.let { (s, score) ->
-                if (fact != null) Small(" · ", Modifier.alignByBaseline())
+                // Lowered onto the lowercase facts beside it, which the bullet's cap-height centre
+                // rides above; the spacer matches the side bearing the text leaves on its left.
+                if (fact != null) {
+                  Small(" · ", Modifier.alignByBaseline().offset(y = 1.dp))
+                  Spacer(Modifier.width(2.dp))
+                }
                 // Centred on the digits beside it, which it outgrows by about 2 dp: flush on
                 // the baseline it reads as riding high.
                 val sink = with(LocalDensity.current) { BadgeSink.roundToPx() }

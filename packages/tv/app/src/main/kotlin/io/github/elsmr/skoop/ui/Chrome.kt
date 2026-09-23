@@ -214,7 +214,8 @@ fun Centered(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> 
 // A Dialog holds focus and takes BACK, so the wall behind it stays put.
 // The long press that opened it is still held: Surface fires onLongClick on the
 // key-down repeat and onClick on any key-up, so the release would land on the
-// first action and run it. Key-ups are ignored until the sheet has seen a key-down.
+// first action and run it. Key-ups are ignored until the sheet has seen a fresh key-down;
+// the held key keeps auto-repeating into the sheet, so repeats don't count.
 @Composable
 fun ActionSheet(
   title: String,
@@ -232,7 +233,7 @@ fun ActionSheet(
           when {
             it.key != Key.DirectionCenter && it.key != Key.Enter && it.key != Key.NumPadEnter -> false
             it.type == KeyEventType.KeyDown -> {
-              pressed = true
+              if (it.nativeKeyEvent.repeatCount == 0) pressed = true
               false
             }
             else -> !pressed
