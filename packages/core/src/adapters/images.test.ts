@@ -12,6 +12,7 @@ const URL_ = "https://image.tmdb.org/t/p/w500/x.jpg";
 const BACK = "https://image.tmdb.org/t/p/original/y.jpg";
 const TITLED = "https://image.tmdb.org/t/p/w1280/z.jpg";
 const tt1: ImdbId = "tt1";
+const JPEG = new Set(["image/jpeg"]);
 const item = (poster?: string, backdrop?: string, thumb?: string): MediaItem => ({
   imdbId: tt1,
   kind: "movie",
@@ -158,9 +159,10 @@ test("path: the avif for a client that names it, the jpeg otherwise, and only st
   const it = (await s.store(item(URL_, BACK)))._unsafeUnwrap();
   const name = it.poster ?? "";
   expect(await s.path("posters", name, new Set(["image/avif", "image/webp"]))).toBeOk(join(d, POSTERS, `${name}.avif`));
-  expect(await s.path("posters", name, new Set(["image/webp", "image/jpeg"]))).toBeOk(join(d, POSTERS, `${name}.jpg`));
-  expect(await s.path("posters", name)).toBeOk(join(d, POSTERS, `${name}.jpg`));
-  expect(await s.path("thumbs", it.backdrop ?? "")).toBeOk(join(d, THUMBS, `${it.backdrop}.jpg`));
+  expect(await s.path("posters", name, JPEG)).toBeOk(join(d, POSTERS, `${name}.jpg`));
+  // WebP is stored only where this ffmpeg encodes it, and then comes first.
+  expect(await s.path("posters", name)).toBeOk(expect.stringMatching(/\.(webp|jpg)$/));
+  expect(await s.path("thumbs", it.backdrop ?? "", JPEG)).toBeOk(join(d, THUMBS, `${it.backdrop}.jpg`));
   for (const bad of ["tt1-00000000", `${name}.jpg`, "../x", "x"])
     expect((await s.path("posters", bad))._unsafeUnwrapErr().scope).toBe("not-found");
 });
@@ -173,7 +175,7 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
   expect(key).toMatch(/^[0-9a-f]{64}$/);
   expect(s.cache("https://evil.example/x.png")).toBeUndefined();
 
-  const both = await Promise.all([s.cachedPath(key), s.cachedPath(key)]);
+  const both = await Promise.all([s.cachedPath(key, JPEG), s.cachedPath(key, JPEG)]);
   expect(both.every((r) => r.isOk())).toBe(true);
   expect(both[0]?._unsafeUnwrap()).toBe(join(d, CACHE, `${key}.jpg`));
   expect(await s.cachedPath(key, new Set(["image/avif"]))).toBeOk(join(d, CACHE, `${key}.avif`));

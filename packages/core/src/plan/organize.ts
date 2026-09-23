@@ -56,6 +56,8 @@ export const scan = (root: string, kind: Kind, skip: Set<string>): RA<Entry[]> =
         Promise.all(
           entries
             .filter((e) => !skip.has(e.name) && !e.name.startsWith("."))
+            // readdir order is the filesystem's: sorted on APFS, hashed on ext4.
+            .toSorted((a, b) => (a.name < b.name ? -1 : 1))
             .map((e) => entryFor(root, kind, e).unwrapOr(undefined)),
         ),
       ),

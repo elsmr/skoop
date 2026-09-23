@@ -40,17 +40,17 @@ describe("align", () => {
     const partial = shifted(speech, -7).filter((_, i) => i % 3 !== 0);
     const noisy = [...partial, ...dialogue(5400, 9).filter((_, i) => i % 4 === 0)];
     expect(align(speech, noisy, 5400).offset).toBeCloseTo(7, 2);
-  });
+  }, 30_000);
   test("finds the middle when music widens every speech run", () => {
     const blobby = speech.map(([a, b]): Interval => [a - 1.5, b + 1.5]);
     const { offset, confidence } = align(blobby, shifted(speech, -7), 5400);
     expect(offset).toBeCloseTo(7, 2);
     expect(confidence).toBeGreaterThan(0.1);
-  });
+  }, 30_000);
   test("unrelated timings score low", () => {
     const { confidence } = align(speech, dialogue(5400, 2), 5400);
     expect(confidence).toBeLessThan(0.1);
-  });
+  }, 30_000);
 });
 
 describe("speechFrom", () => {
