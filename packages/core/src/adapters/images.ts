@@ -38,7 +38,13 @@ const NAME = /^tt\d+-[0-9a-f]{8}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
 // Longest edge each store fits inside; a smaller source is never upscaled.
-const FIT: Record<Store, [number, number]> = { posters: [500, 750], backdrops: [1920, 1080], thumbs: [800, 450] };
+// The cache holds portrait search hits and 16:9 episode stills alike, so its box fits both.
+const FIT: Record<Store | typeof CACHE, [number, number]> = {
+  posters: [500, 750],
+  backdrops: [1920, 1080],
+  thumbs: [800, 450],
+  cache: [800, 750],
+};
 
 const TYPES: Record<string, string> = { "image/avif": "avif", "image/webp": "webp", "image/jpeg": "jpg" };
 // What is served when the client named nothing we have: the originals before the AVIF.
@@ -144,7 +150,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
   // Encodes `bytes` to every format at each of `sizes`, one stem per size.
   // Written under temp names and renamed together, so a half-written file is
   // never served and a failed run leaves nothing behind.
-  const encode = (bytes: Uint8Array, sizes: [Store, string][]): RA<void> => {
+  const encode = (bytes: Uint8Array, sizes: [keyof typeof FIT, string][]): RA<void> => {
     if (!ffmpeg) return errAsync(fail(SCOPE, "ffmpeg is needed to store images"));
     const bin = ffmpeg;
     return attemptAsync(SCOPE, codecs)
@@ -281,7 +287,6 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
     await Promise.all(doomed.names.map((n) => rm(join(cacheDir, n), { force: true })));
   };
 
-  // Stills and search hits are fetched at their provider size; the poster fit is generous enough for both.
   const cachedPath = (key: string, types: ReadonlySet<string> = new Set()): RA<string> => {
     if (!HASH.test(key)) return errAsync(missing(`not a cache key: ${key}`));
     const stem = join(cacheDir, key);
@@ -296,7 +301,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
         inflight.get(key) ??
         attemptAsync(SCOPE, mkdir(cacheDir, { recursive: true }))
           .andThen(() => upstream(url))
-          .andThen((bytes) => encode(bytes, [["posters", stem]]))
+          .andThen((bytes) => encode(bytes, [[CACHE, stem]]))
           .andTee(() => void evict())
           .andTee(() => inflight.delete(key))
           .orTee(() => inflight.delete(key));

@@ -186,6 +186,15 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
   expect((await s.cachedPath("../x"))._unsafeUnwrapErr().scope).toBe("not-found");
 });
 
+test("cache: a landscape still keeps card width and a portrait hit keeps poster height", async () => {
+  const d = await dir();
+  serveUpstream();
+  const s = store(d);
+  const fitted = (url: string) => s.cachedPath(s.cache(url) ?? "", JPEG).then((r) => size(r._unsafeUnwrap()));
+  expect(await fitted(BACK)).toEqual([800, 450]);
+  expect(await fitted(URL_)).toEqual([500, 750]);
+});
+
 test("cache: over the cap, the oldest files go", async () => {
   const d = await dir();
   serveUpstream();

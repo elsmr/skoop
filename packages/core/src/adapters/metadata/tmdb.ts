@@ -136,7 +136,8 @@ const toEpisode = (e: SeasonEp): Episode => ({
   title: e.name,
   aired: plainDate(e.air_date),
   runtimeMin: e.runtime ?? undefined,
-  still: e.still_path ? `https://image.tmdb.org/t/p/w300${e.still_path}` : undefined,
+  // w300 is the largest still size short of the original; the image cache scales it down.
+  still: e.still_path ? `https://image.tmdb.org/t/p/original${e.still_path}` : undefined,
   rating: e.vote_average ? Math.round(e.vote_average * 10) / 10 : undefined,
   overview: e.overview || undefined,
 });

@@ -28,7 +28,7 @@ const Ep = v.object({
   name: v.optional(v.string()),
   airdate: v.optional(v.string()),
   runtime: v.nullish(v.number()),
-  image: v.nullish(v.object({ medium: v.nullish(v.string()) })),
+  image: v.nullish(v.object({ medium: v.nullish(v.string()), original: v.nullish(v.string()) })),
   rating: v.nullish(v.object({ average: v.nullish(v.number()) })),
   summary: v.nullish(v.string()),
 });
@@ -87,7 +87,7 @@ export const tvmaze: Metadata = {
           title: e.name,
           aired: plainDate(e.airdate),
           runtimeMin: e.runtime ?? undefined,
-          still: e.image?.medium ?? undefined,
+          still: e.image?.original ?? e.image?.medium ?? undefined,
           rating: e.rating?.average ?? undefined,
           overview: text(e.summary),
         })),
