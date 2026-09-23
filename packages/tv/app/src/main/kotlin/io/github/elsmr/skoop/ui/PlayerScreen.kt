@@ -815,7 +815,7 @@ fun PlayerScreen(
         )
         if (key != "movie")
           Text(
-            episodeName(key),
+            dots(episodeName(key)),
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.7f),
             maxLines = 1,
@@ -1256,7 +1256,7 @@ private fun NextUp(
       color = Color.White.copy(alpha = 0.6f),
     )
     Text(
-      name + (left?.let { "  ·  ${stringResource(R.string.in_seconds, it)}" } ?: ""),
+      dots(name + (left?.let { "  ·  ${stringResource(R.string.in_seconds, it)}" } ?: "")),
       style = MaterialTheme.typography.titleMedium,
       color = Color.White,
       maxLines = 1,
@@ -1562,7 +1562,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
       when (row) {
         is MenuRow.Label ->
           Text(
-            row.text,
+            dots(row.text),
             style = if (row.muted) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
             color = if (row.muted) muted else Palette.foreground,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1580,7 +1580,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
               Spacer(Modifier.width(8.dp))
             }
             Text(
-              row.name,
+              dots(row.name),
               style = MaterialTheme.typography.labelLarge,
               modifier = Modifier.weight(1f),
               maxLines = 1,
@@ -1588,7 +1588,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
             )
             if (row.detail != null)
               Text(
-                row.detail,
+                dots(row.detail),
                 style = MaterialTheme.typography.labelSmall,
                 color = muted,
                 modifier = Modifier.padding(start = 16.dp),
@@ -1596,12 +1596,12 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
           }
         is MenuRow.Link ->
           MenuItem(row.open, focus) {
-            Text(row.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(dots(row.label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             if (row.swatch != null) {
               Swatch(row.swatch)
               Spacer(Modifier.width(6.dp))
             }
-            Text(row.value, style = MaterialTheme.typography.labelSmall, color = muted)
+            Text(dots(row.value), style = MaterialTheme.typography.labelSmall, color = muted)
             Spacer(Modifier.width(4.dp))
             Icon(ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
           }
@@ -1609,7 +1609,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
           MenuItem(row.open, focus) {
             Icon(ChevronLeft, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(row.label, style = MaterialTheme.typography.labelLarge)
+            Text(dots(row.label), style = MaterialTheme.typography.labelLarge)
           }
           Spacer(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.border))
         }
@@ -1622,7 +1622,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
             Text(row.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             if (row.detail != null)
               Text(
-                row.detail,
+                dots(row.detail),
                 style = MaterialTheme.typography.labelSmall,
                 color = muted,
                 modifier = Modifier.padding(start = 16.dp),

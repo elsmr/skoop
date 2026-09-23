@@ -120,8 +120,8 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
   val kind = page.kind ?: "all"
   val shelves = shelvesFor(all, watch, kind)
   val found = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
-  // The grid spaces its own rows.
-  HomeColumn(gap = if (page == Page.Search) 0.dp else ShelfGap, pin = page != Page.Settings) {
+  // The grid spaces its own rows, and a shelf's empty caption slot is the space under it.
+  HomeColumn(gap = if (page == Page.Settings) ShelfGap else 0.dp, pin = page != Page.Settings) {
     item(key = "nav") { Nav(page, onPage = { page = it }) }
     when (page) {
       Page.Home,

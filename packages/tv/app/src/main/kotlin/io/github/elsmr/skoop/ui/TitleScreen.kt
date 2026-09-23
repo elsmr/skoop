@@ -154,13 +154,15 @@ fun TitleScreen(
           }
           Spacer(Modifier.height(8.dp))
           Text(
-            listOfNotNull(
-                stringResource(if (kind == "show") R.string.show else R.string.movie),
-                item?.status,
-                runtime(item?.runtimeMin),
-                item?.genres?.take(3)?.joinToString(", "),
-              )
-              .joinToString("  ·  "),
+            dots(
+              listOfNotNull(
+                  stringResource(if (kind == "show") R.string.show else R.string.movie),
+                  item?.status,
+                  runtime(item?.runtimeMin),
+                  item?.genres?.take(3)?.joinToString(", "),
+                )
+                .joinToString("  ·  ")
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = Palette.mutedForeground,
           )
@@ -187,7 +189,7 @@ fun TitleScreen(
           if (!item?.cast.isNullOrEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(
-              stringResource(R.string.cast) + "  ·  " + item.cast.take(6).joinToString(", "),
+              dots(stringResource(R.string.cast) + "  ·  " + item.cast.take(6).joinToString(", ")),
               style = MaterialTheme.typography.bodySmall,
               color = Palette.mutedForeground,
               maxLines = 1,
@@ -212,7 +214,7 @@ fun TitleScreen(
                       .joinToString(" · ")
                   if (extra.isNotEmpty())
                     Text(
-                      extra,
+                      dots(extra),
                       style = MaterialTheme.typography.labelMedium,
                       color = Palette.foreground.copy(alpha = 0.7f),
                       maxLines = 1,
@@ -417,13 +419,13 @@ private fun NextUp(e: Episode, url: (String) -> String, onPlay: () -> Unit) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-          listOfNotNull(episodeLabel(e.key), e.title).joinToString(" · "),
+          dots(listOfNotNull(episodeLabel(e.key), e.title).joinToString(" · ")),
           style = MaterialTheme.typography.titleMedium,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         Text(
-          listOfNotNull(e.aired, runtime(e.runtimeMin)).joinToString("  ·  "),
+          dots(listOfNotNull(e.aired, runtime(e.runtimeMin)).joinToString("  ·  ")),
           style = MaterialTheme.typography.bodySmall,
           color = Palette.mutedForeground,
         )
@@ -505,20 +507,22 @@ private fun EpisodeRow(
           }
         }
         Text(
-          listOfNotNull(
-              e.aired,
-              runtime(e.runtimeMin),
-              when {
-                watched -> stringResource(R.string.watched)
-                mark?.duration != null ->
-                  stringResource(R.string.percent_watched, (100 * mark.position / mark.duration).toInt())
-                e.active -> stringResource(R.string.downloading)
-                !onDisk && e.aired != null -> stringResource(R.string.missing)
-                !onDisk -> stringResource(R.string.not_aired)
-                else -> null
-              },
-            )
-            .joinToString("  ·  "),
+          dots(
+            listOfNotNull(
+                e.aired,
+                runtime(e.runtimeMin),
+                when {
+                  watched -> stringResource(R.string.watched)
+                  mark?.duration != null ->
+                    stringResource(R.string.percent_watched, (100 * mark.position / mark.duration).toInt())
+                  e.active -> stringResource(R.string.downloading)
+                  !onDisk && e.aired != null -> stringResource(R.string.missing)
+                  !onDisk -> stringResource(R.string.not_aired)
+                  else -> null
+                },
+              )
+              .joinToString("  ·  ")
+          ),
           style = MaterialTheme.typography.bodySmall,
           color = Palette.mutedForeground,
         )

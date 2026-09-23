@@ -475,7 +475,7 @@ private fun Fact(label: String, value: String) {
       color = Palette.mutedForeground,
       modifier = Modifier.width(160.dp),
     )
-    Text(value, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+    Text(dots(value), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
   }
 }
 

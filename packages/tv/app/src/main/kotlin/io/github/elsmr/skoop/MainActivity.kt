@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,6 +66,9 @@ sealed interface Screen {
     val title: String? = null,
   ) : Screen
 }
+
+// How long the player takes to go black on the way out.
+private const val VEIL = 250
 
 class MainActivity : ComponentActivity() {
   // A card in the home screen's Continue watching row, waiting to be opened once the UI is up.
@@ -145,11 +153,22 @@ class MainActivity : ComponentActivity() {
                 targetState = top,
                 transitionSpec = {
                   // A title page rises in under the card's zoom, once the zoom has cleared the way.
-                  if (targetState is Screen.Title && initialState == Screen.Home)
-                    (fadeIn(tween(350, delayMillis = 120)) +
-                      slideInVertically(tween(450, delayMillis = 120)) { it / 24 }) togetherWith fadeOut(tween(200))
-                  else
-                    (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.98f))
+                  // The picture is a SurfaceView, which no alpha reaches: cross-faded, it would stay
+                  // at full strength under the page coming in. So the player turns to black under
+                  // its veil first, and only then does anything fade in over it; going in, the page
+                  // is gone before the player shows.
+                  when {
+                    targetState is Screen.Title && initialState == Screen.Home ->
+                      (fadeIn(tween(350, delayMillis = 120)) +
+                        slideInVertically(tween(450, delayMillis = 120)) { it / 24 }) togetherWith fadeOut(tween(200))
+                    initialState is Screen.Player ->
+                      fadeIn(tween(300, delayMillis = VEIL)) togetherWith ExitTransition.KeepUntilTransitionsFinished
+                    targetState is Screen.Player ->
+                      fadeIn(tween(300, delayMillis = 200)) togetherWith fadeOut(tween(200))
+                    else ->
+                      (fadeIn() + scaleIn(initialScale = 0.98f)) togetherWith
+                        (fadeOut() + scaleOut(targetScale = 0.98f))
+                  }
                 },
                 label = "screen",
               ) { screen ->
@@ -180,20 +199,32 @@ class MainActivity : ComponentActivity() {
                       onPlay = { key, at -> stack.add(Screen.Player(screen.imdbId, key, at)) },
                       onBack = { leave(screen) },
                     )
-                  is Screen.Player ->
-                    PlayerScreen(
-                      daemon,
-                      live,
-                      receiver,
-                      imdbId = screen.imdbId,
-                      key = screen.key,
-                      startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
-                      title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
-                      url = screen.url,
-                      subtitle = screen.subtitle,
-                      onExit = { leave(screen) },
-                      onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
-                    )
+                  is Screen.Player -> {
+                    val veil by
+                      transition.animateFloat({ tween(VEIL) }, label = "veil") {
+                        if (it == EnterExitState.PostExit) 1f else 0f
+                      }
+                    Box(
+                      Modifier.drawWithContent {
+                        drawContent()
+                        drawRect(Color.Black, alpha = veil)
+                      }
+                    ) {
+                      PlayerScreen(
+                        daemon,
+                        live,
+                        receiver,
+                        imdbId = screen.imdbId,
+                        key = screen.key,
+                        startAt = screen.at ?: watch?.partway(screen.imdbId, screen.key)?.position ?: 0.0,
+                        title = rows?.firstOrNull { it.imdbId == screen.imdbId }?.title ?: screen.title ?: "",
+                        url = screen.url,
+                        subtitle = screen.subtitle,
+                        onExit = { leave(screen) },
+                        onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
+                      )
+                    }
+                  }
                 }
               }
               hero?.let { HeroZoom(it) { hero = null } }

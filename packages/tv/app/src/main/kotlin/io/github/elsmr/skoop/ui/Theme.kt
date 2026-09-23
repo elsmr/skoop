@@ -5,10 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalContentColor
@@ -35,6 +39,17 @@ object Palette {
   val info = Color(0xFF0088F2)
   val warning = Color(0xFFF3B01D)
   val border = Color.White.copy(alpha = 0.10f)
+  // Below mutedForeground, so a separator never reads as part of the words around it.
+  val faint = Color(0xFF5A5A5A)
+}
+
+// Every "·" in the text as a bullet in the faint colour: the middle dot all but vanishes
+// at couch distance. Strings keep the plain " · " so they read the same as the web's.
+fun dots(text: String): AnnotatedString = buildAnnotatedString {
+  text.split('·').forEachIndexed { i, part ->
+    if (i > 0) withStyle(SpanStyle(color = Palette.faint)) { append('•') }
+    append(part)
+  }
 }
 
 val Fredoka = FontFamily(Font(R.font.fredoka, FontWeight.Bold))

@@ -1,7 +1,6 @@
 package io.github.elsmr.skoop.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +42,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -48,12 +49,15 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -79,9 +83,13 @@ import io.github.elsmr.skoop.net.targetKey
 val CardWidth = 190.dp
 val CardGap = 24.dp
 private const val GROW = 1.1f
-// The card grows 10 dp down into the gap when focused; the gap is sized for the grown card.
-private val Caption = 56.dp
-private val CaptionGap = 26.dp
+// How far a focused card reaches past its slot on each side.
+val Growth = CardWidth * (GROW - 1) / 2
+val CardHeight = CardWidth * 9 / 16
+// The gap is measured from the unscaled card; the grown one reaches ~5 dp into it.
+private val Caption = 60.dp
+private val CaptionGap = 18.dp
+private val BadgeSink = 1.dp
 private val RingGap = 3.dp
 private val RingStroke = 2.dp
 // MaterialTheme.shapes.medium, which the Poster clips to; the ring's radius follows it.
@@ -92,13 +100,12 @@ private val CardRadius = 10.dp
 data class Hero(val imdbId: String, val title: String, val art: String?, val bounds: Rect)
 
 // The Android TV home's landscape tile: the backdrop, dimmed until focused, then
-// grown from its top centre — evenly into both gaps, and the top stays put because
-// the column's pin reads the scaled bounds and would drag the page after a top that
-// moved; the row's pin allows for the width — behind a slow white pulse, with the title and
-// facts fading in underneath. Only the active card carries text; on a wall of
-// them the captions would be the wall. Progress along the bottom edge when the
+// grown about its centre behind a slow white pulse, with the title and facts fading
+// in underneath. Only the active card carries text; on a wall of them the captions
+// would be the wall. Progress along the bottom edge when the
 // file is partway; what is still on its way is greyed out, and says so in a pill
 // when focused. Long press is the ⋯ menu.
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TitleCard(
   t: LibraryRow,
@@ -132,13 +139,27 @@ fun TitleCard(
       rememberInfiniteTransition(label = "ring")
         .animateFloat(
           0.35f,
-          0.75f,
-          infiniteRepeatable(tween(1800, easing = EaseInOutSine), RepeatMode.Reverse),
+          0.85f,
+          // Eased out on the way up and so, reversed, eased in on the way down: the ring
+          // lingers at its brightest and turns quickly at its dimmest.
+          infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
           label = "pulse",
         )
     else null
 
-  Column(modifier.width(CardWidth).zIndex(if (focused) 1f else 0f)) {
+  // The rows scroll to the card's slot, not the bounds focus asks for: those are taken
+  // mid-growth, through the scale, so a pin working from them lands off by part of it.
+  val slot = with(LocalDensity.current) { Rect(0f, 0f, CardWidth.toPx(), CardHeight.toPx()) }
+  val responder =
+    remember(slot) {
+      object : BringIntoViewResponder {
+        override fun calculateRectForParent(localRect: Rect) = slot
+
+        override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
+      }
+    }
+
+  Column(modifier.width(CardWidth).zIndex(if (focused) 1f else 0f).bringIntoViewResponder(responder)) {
     Surface(
       onClick = { coords?.let { onOpen(Hero(t.imdbId, t.title, art, it.boundsInRoot())) } },
       onLongClick = onMenu,
@@ -153,7 +174,6 @@ fun TitleCard(
           .graphicsLayer {
             scaleX = scale
             scaleY = scale
-            transformOrigin = TransformOrigin(0.5f, 0f)
           }
           // The layer after the ring keeps the card's own drawing cached while the ring redraws.
           .then(if (pulse != null) Modifier.ring { pulse.value }.graphicsLayer() else Modifier)
@@ -198,12 +218,13 @@ fun TitleCard(
       Column(Modifier.height(Caption).padding(top = CaptionGap).graphicsLayer { alpha = text }) {
         Text(
           t.title,
-          style = MaterialTheme.typography.labelLarge,
+          style = MaterialTheme.typography.titleMedium,
           color = Palette.foreground,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(4.dp))
+        Row {
           // Continue watching says where you are: the episode and what is left of it.
           // Elsewhere a movie's runtime or a show's years, then the one rating.
           if (resume) {
@@ -215,10 +236,12 @@ fun TitleCard(
                 key?.takeIf { it != "movie" }?.let(::episodeLabel),
                 left?.let { stringResource(R.string.time_left, it) },
               )
-            if (facts.isNotEmpty()) Small(facts.joinToString(" · "))
+            if (facts.isNotEmpty()) Small(facts.joinToString(" · "), Modifier.alignByBaseline())
           } else {
-            val fact = if (t.kind == "show") t.years else runtime(item?.runtimeMin)
-            if (fact != null) Small(fact)
+            val fact =
+              if (t.kind == "show") t.episodes?.seasons?.let { pluralStringResource(R.plurals.n_seasons, it, it) }
+              else runtime(item?.runtimeMin)
+            if (fact != null) Small(fact, Modifier.alignByBaseline())
             // Marks.tsx onPoster: the first of the person's sources that has a score.
             val r = item?.ratings
             (ratings ?: RATING_SOURCES)
@@ -231,14 +254,18 @@ fun TitleCard(
                 }
               }
               ?.let { (s, score) ->
-                if (fact != null) Small(" · ")
+                if (fact != null) Small(" · ", Modifier.alignByBaseline())
+                // Centred on the digits beside it, which it outgrows by about 2 dp: flush on
+                // the baseline it reads as riding high.
+                val sink = with(LocalDensity.current) { BadgeSink.roundToPx() }
+                val onLine = Modifier.alignBy { it.measuredHeight - sink }
                 when (s) {
-                  "imdb" -> ImdbMark(12.dp)
-                  "rottenTomatoes" -> RtMark(r?.rottenTomatoes ?: 0.0, 12.dp)
-                  else -> TmdbMark(12.dp)
+                  "imdb" -> ImdbMark(10.dp, onLine)
+                  "rottenTomatoes" -> RtMark(r?.rottenTomatoes ?: 0.0, 10.dp, onLine)
+                  else -> TmdbMark(10.dp, onLine)
                 }
-                Spacer(Modifier.width(3.dp))
-                Small(score)
+                Spacer(Modifier.width(4.dp))
+                Small(score, Modifier.alignByBaseline(), letterSpacing = 0.1.sp)
               }
           }
         }
@@ -252,7 +279,7 @@ fun TitleCard(
 fun HeroZoom(hero: Hero, onDone: () -> Unit) {
   val t = remember { Animatable(0f) }
   LaunchedEffect(hero) {
-    t.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
+    t.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
     onDone()
   }
   val density = LocalDensity.current
@@ -264,10 +291,10 @@ fun HeroZoom(hero: Hero, onDone: () -> Unit) {
     Modifier.offset { IntOffset(hero.bounds.left.toInt(), hero.bounds.top.toInt()) }
       .size(size)
       .graphicsLayer {
-        val s = 1f + t.value
+        val s = 1f + 0.7f * t.value
         scaleX = s
         scaleY = s
-        alpha = 1f - t.value * t.value
+        alpha = (1f - t.value) * (1f - t.value)
       },
     ratio = 16f / 9f,
   )
@@ -288,25 +315,32 @@ private fun Modifier.ring(alpha: () -> Float) = drawWithContent {
 }
 
 @Composable
-private fun Small(text: String) =
-  Text(text, style = MaterialTheme.typography.labelSmall, color = Palette.mutedForeground, maxLines = 1)
+private fun Small(text: String, modifier: Modifier = Modifier, letterSpacing: TextUnit = TextUnit.Unspecified) =
+  Text(
+    dots(text),
+    style = MaterialTheme.typography.labelSmall,
+    color = Palette.mutedForeground,
+    maxLines = 1,
+    letterSpacing = letterSpacing,
+    modifier = modifier,
+  )
 
 // Marks.tsx RATING_SOURCES: the order when the person never chose one.
 val RATING_SOURCES = listOf("imdb", "rottenTomatoes", "tmdb")
 
 // Marks.tsx: the provider badges, as vector drawables, at the size the web's h-4 gives them.
 @Composable
-fun ImdbMark(size: Dp = 16.dp) =
-  Image(painterResource(R.drawable.mark_imdb), contentDescription = null, modifier = Modifier.size(size))
+fun ImdbMark(size: Dp = 16.dp, modifier: Modifier = Modifier) =
+  Image(painterResource(R.drawable.mark_imdb), contentDescription = null, modifier = modifier.size(size))
 
 @Composable
-fun RtMark(score: Double, size: Dp = 16.dp) =
+fun RtMark(score: Double, size: Dp = 16.dp, modifier: Modifier = Modifier) =
   Image(
     painterResource(if (score >= 60) R.drawable.mark_rt_fresh else R.drawable.mark_rt_rotten),
     contentDescription = null,
-    modifier = Modifier.size(size),
+    modifier = modifier.size(size),
   )
 
 @Composable
-fun TmdbMark(size: Dp = 16.dp) =
-  Image(painterResource(R.drawable.mark_tmdb), contentDescription = null, modifier = Modifier.size(size))
+fun TmdbMark(size: Dp = 16.dp, modifier: Modifier = Modifier) =
+  Image(painterResource(R.drawable.mark_tmdb), contentDescription = null, modifier = modifier.size(size))
