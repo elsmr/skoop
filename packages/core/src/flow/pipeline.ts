@@ -519,10 +519,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ).map((picks) => ({ ...p, picks })),
       );
 
-  const importJob = (d: Downloader, job: Job, t: Torrent): RA<Job> =>
+  type Advanced = { job: Job; rows: Enrichment[] };
+
+  // `rows` are what this import queued, for the caller to enrich; empty when
+  // another arrival had already imported the job.
+  const importJob = (d: Downloader, job: Job, t: Torrent): RA<Advanced> =>
     getItem(db, job.imdbId)
       .andThen((item) => (item ? ok(item) : err(fail("import", `item ${job.imdbId} missing for job ${job.id}`))))
-      .asyncAndThen((item): RA<Job> => {
+      .asyncAndThen((item): RA<Advanced> => {
         const files = t.files.map((f) => join(t.downloadDir, f));
         const plan = planImport(lib, item, t.name, files);
         if (plan.moves.length === 0)
@@ -546,10 +550,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               won
                 ? record()
                     .asyncAndThen(() => refreshPlayers(paths))
-                    .andThen(() => enrich(rows))
-                : okAsync(undefined),
+                    .map(() => rows)
+                : okAsync([]),
             )
-            .andThen(() => requireJob(db, job.id));
+            .andThen((rows) => requireJob(db, job.id).map((j) => ({ job: j, rows })));
         });
       });
 
@@ -560,20 +564,26 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen((won) => (won ? emit(db, "job.done", {}, job.id) : ok(undefined)))
       .andThen(() => requireJob(db, job.id));
 
-  const step = (job: Job, t: Torrent, d: Downloader): RA<Job> => {
+  const step = (job: Job, t: Torrent, d: Downloader): RA<Advanced> => {
     if (job.state === "downloading" && t.downloaded)
-      return importJob(d, job, t).andThen((j) => (t.seeded ? finishJob(d, j) : ok(j)));
-    if (job.state === "imported" && (t.seeded || strategy === "move")) return finishJob(d, job);
-    return okAsync(job);
+      return importJob(d, job, t).andThen(({ job: j, rows }) =>
+        (t.seeded ? finishJob(d, j) : okAsync(j)).map((done) => ({ job: done, rows })),
+      );
+    if (job.state === "imported" && (t.seeded || strategy === "move"))
+      return finishJob(d, job).map((j) => ({ job: j, rows: [] }));
+    return okAsync({ job, rows: [] });
   };
 
   // Hooks, engine edges and reconcile passes all land here, often at once:
   // the engine reports `downloaded` and `seeded` in the same tick. The files
   // are placed before `transition` can pick a winner, so one job advances at a
-  // time, from its state as the previous arrival left it.
+  // time, from its state as the previous arrival left it. Enrichment runs
+  // after the lane is free: ffmpeg over a film would hold up every pass.
   const lane = serialize<number>();
   const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> =>
-    lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d)));
+    lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d))).andThen(({ job: j, rows }) =>
+      enrich(rows).map(() => j),
+    );
 
   const active = () => listJobs(db, ["downloading", "imported"]);
 
