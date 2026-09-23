@@ -87,4 +87,11 @@ test("fit hands a TV that demuxes for itself the file when it decodes picture an
     "/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&aac=&access_token=tok&notext=",
   );
   expect(await fit(t, file, "TV", tv(["h264", "eac3"]))).toBeErr();
+  const dolby = { ...file, video: { ...stream(0, "hevc", "video"), hdr: "dv" as const } };
+  expect((await fit(t, dolby, "TV", tv(["hevc", "eac3"]))).map(pathOf)).toBeOk(
+    "/media/tt0000001/movie/hls/master.m3u8?s=abc&audio=1&access_token=tok&notext=",
+  );
+  expect((await fit(t, dolby, "TV", tv(["hevc", "dv", "eac3"]))).map(pathOf)).toBeOk(
+    "/media/tt0000001/movie/file?s=abc&audio=1&access_token=tok",
+  );
 });

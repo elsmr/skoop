@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Stream } from "@skoop/core";
-import { hlsCodecs, toVtt } from "./media";
+import { hlsCodecs, stripsDolbyVision, toVtt } from "./media";
 
 const s = (p: Partial<Stream> & Pick<Stream, "type" | "codec">): Stream => ({
   index: 0,
@@ -49,4 +49,15 @@ test("ass dialogue is flattened to timed text", () => {
   expect(toVtt(ass, "ass")).toBe(
     "WEBVTT\n\n00:01:15.530 --> 00:01:17.660 line:10%\nHello,\nworld\n\n00:01:18.000 --> 00:01:19.000 align:start\nLow left\n",
   );
+});
+
+test("the remux drops Dolby Vision layers only where a base layer stands on its own", () => {
+  const dv = (compat: number) => s({ type: "video", codec: "hevc", hdr: "dv", dv: { profile: 7, compat } });
+  expect(stripsDolbyVision(dv(6))).toBe(true);
+  expect(stripsDolbyVision(dv(1))).toBe(true);
+  expect(stripsDolbyVision(dv(0))).toBe(false);
+  expect(stripsDolbyVision(s({ type: "video", codec: "hevc", hdr: "dv" }))).toBe(true);
+  expect(stripsDolbyVision(s({ type: "video", codec: "hevc", hdr: "hdr10" }))).toBe(false);
+  expect(stripsDolbyVision(s({ type: "video", codec: "av1", hdr: "dv" }))).toBe(false);
+  expect(stripsDolbyVision(undefined)).toBe(false);
 });

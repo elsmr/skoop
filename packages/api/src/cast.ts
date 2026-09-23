@@ -94,7 +94,9 @@ export const pathOf = (t: Target) => `/media/${t.imdbId}/${t.key}/${t.hls ? "hls
 // codecs known, original audio is kept where the TV decodes it, and a
 // picture it cannot decode is refused rather than shown black. A TV that
 // says it demuxes the file itself (`direct`: the app, not a browser receiver)
-// gets the file as it is when it decodes both picture and sound.
+// gets the file as it is when it decodes both picture and sound. Dolby
+// Vision counts as part of the picture: without a `dv` decoder the TV gets
+// the remux, which strips it to the base layer.
 export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps): RA<Target> => {
   if (!caps || !t.hls) return okAsync(t);
   const vc = f.video?.codec;
@@ -104,7 +106,8 @@ export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps):
   const query = new URLSearchParams(t.query);
   if (audio && caps.codecs.includes(audio.codec)) query.delete("aac");
   else query.set("aac", "");
-  if (caps.direct && vc && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
+  const picture = f.video?.hdr !== "dv" || caps.codecs.includes("dv");
+  if (caps.direct && vc && picture && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
   // Caps come only from skoop's receiver, which draws subtitles itself; text
   // tracks the SDK can see would give Google TV's overlay a CC button.
   query.set("notext", "");

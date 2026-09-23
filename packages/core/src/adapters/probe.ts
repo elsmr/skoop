@@ -14,6 +14,33 @@ const BITMAP_CODECS = new Set(["hdmv_pgs_subtitle"]);
 export const PLAYABLE_CODECS = new Set([...TEXT_CODECS, ...BITMAP_CODECS]);
 
 const num = v.pipe(v.string(), v.transform(Number), v.number());
+const SideData = v.object({
+  side_data_type: v.optional(v.string()),
+  dv_profile: v.optional(v.number()),
+  dv_bl_signal_compatibility_id: v.optional(v.number()),
+});
+type SideData = v.InferOutput<typeof SideData>;
+
+// How a video stream is mastered. Dolby Vision shows as a configuration
+// record in the side data; its base layer is what a player without DV sees.
+export const masteringOf = (s: {
+  color_transfer?: string;
+  side_data_list?: SideData[];
+}): Pick<Stream, "hdr" | "dv"> => {
+  const dovi = s.side_data_list?.find((d) => /dovi|dolby vision/i.test(d.side_data_type ?? ""));
+  if (dovi) {
+    return {
+      hdr: "dv",
+      ...(dovi.dv_profile !== undefined && dovi.dv_bl_signal_compatibility_id !== undefined
+        ? { dv: { profile: dovi.dv_profile, compat: dovi.dv_bl_signal_compatibility_id } }
+        : {}),
+    };
+  }
+  if (s.color_transfer === "smpte2084") return { hdr: "hdr10" };
+  if (s.color_transfer === "arib-std-b67") return { hdr: "hlg" };
+  return {};
+};
+
 const Output = v.object({
   format: v.optional(v.object({ duration: v.optional(num) })),
   streams: v.optional(
@@ -28,7 +55,7 @@ const Output = v.object({
         width: v.optional(v.number()),
         height: v.optional(v.number()),
         color_transfer: v.optional(v.string()),
-        side_data_list: v.optional(v.array(v.object({ side_data_type: v.optional(v.string()) }))),
+        side_data_list: v.optional(v.array(SideData)),
         channels: v.optional(v.number()),
         disposition: v.optional(
           v.object({
@@ -69,13 +96,7 @@ const run = (bin: string, path: string): RA<MediaInfo> =>
                 pixFmt: s.pix_fmt,
                 width: s.width,
                 height: s.height,
-                hdr: s.side_data_list?.some((d) => /dovi|dolby vision/i.test(d.side_data_type ?? ""))
-                  ? "dv"
-                  : s.color_transfer === "smpte2084"
-                    ? "hdr10"
-                    : s.color_transfer === "arib-std-b67"
-                      ? "hlg"
-                      : undefined,
+                ...masteringOf(s),
                 channels: s.channels,
                 lang: s.tags?.language,
                 title: s.tags?.title,

@@ -319,6 +319,10 @@ export const Stream = v.object({
   height: v.optional(v.number()),
   // Video: how it is mastered. PQ transfer is HDR10 (or DV on top of it).
   hdr: v.optional(v.picklist(["hdr10", "hlg", "dv"])),
+  // Video, DV only: the Dolby Vision profile and what the base layer is on
+  // its own (dv_bl_signal_compatibility_id: 0 none, 1 HDR10, 2 SDR, 4 HLG,
+  // 6 HDR10 with EL). Absent in probes cached before it was recorded.
+  dv: v.optional(v.object({ profile: v.number(), compat: v.number() })),
   channels: v.optional(v.number()),
   lang: v.optional(v.string()),
   title: v.optional(v.string()),

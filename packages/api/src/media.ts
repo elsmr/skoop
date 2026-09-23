@@ -71,6 +71,15 @@ export const hlsCodecs = (video: Stream | undefined, audio: Stream | undefined, 
   const a = audio && (aac ? AUDIO_CODECS.aac : AUDIO_CODECS[audio.codec]);
   return v ? [v, a].filter(Boolean).join(",") : undefined;
 };
+// The remux declares plain HEVC (a dvcC box needs `-strict unofficial`), so
+// Dolby Vision's RPU (NAL 62) and enhancement layer (NAL 63) are invisible to
+// every player and poison to some hardware decoders, which show black. They
+// go, leaving the HDR10/HLG base layer the record says stands on its own.
+// Profile 5 has no such base layer and is left as it is; a probe cached
+// before the record was read is treated as compatible, which every remux is.
+export const stripsDolbyVision = (video: Stream | undefined): boolean =>
+  video?.codec === "hevc" && video.hdr === "dv" && video.dv?.compat !== 0;
+
 // Embedded subtitle tracks are demuxed in windows this long; the web player asks in the same units.
 const WINDOW = 600;
 
@@ -240,7 +249,8 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
   // two GOPs into one fragment. `delay_moov` because E-AC-3 cannot be
   // described in a moov written up front.
   const remuxArgs = (f: Located, offset: number, o: { ss?: number; audio?: number; aac: boolean }) => {
-    const hevc = f.info?.streams.find((s) => s.type === "video")?.codec === "hevc";
+    const video = f.info?.streams.find((s) => s.type === "video");
+    const hevc = video?.codec === "hevc";
     return [
       "-v",
       "error",
@@ -262,6 +272,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       "copy",
       // Safari only recognises HEVC in MP4 under the hvc1 tag.
       ...(hevc ? ["-tag:v", "hvc1"] : []),
+      ...(stripsDolbyVision(video) ? ["-bsf:v", "filter_units=remove_types=62|63"] : []),
       ...(o.aac ? ["-c:a", "aac", "-ac", "2", "-b:a", "192k"] : ["-c:a", "copy"]),
       "-copyts",
       "-avoid_negative_ts",
