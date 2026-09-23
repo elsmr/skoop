@@ -64,28 +64,38 @@ export const NextUp = ({
         e.stopPropagation();
         onCancel();
       }}
-      className={cn("flex flex-col items-end gap-2 animate-in fade-in-0 slide-in-from-bottom-2", className)}
+      className={cn("flex flex-col items-start gap-1.5 animate-in fade-in-0 slide-in-from-bottom-2", className)}
     >
-      {seasonLeft > 0 && seasonLeft <= 3 && (
-        <div className="text-xs text-white/70 [text-shadow:0_1px_2px_rgb(0_0_0/60%)]">
-          {msg.n_left_in_season({ count: seasonLeft })}
-        </div>
-      )}
       <div className="flex items-center gap-2">
-        <Button size="sm" autoFocus onClick={onPlay} className="relative overflow-hidden">
+        <Button
+          size="sm"
+          autoFocus
+          onClick={onPlay}
+          className="relative overflow-hidden border border-white/10 bg-white/20 text-white glass-sm hover:bg-white/30"
+        >
           {fill !== undefined && (
             <span
               aria-hidden
-              className="absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-1000 ease-linear"
+              className="absolute inset-y-0 left-0 bg-white/20 transition-[width] duration-1000 ease-linear"
               style={{ width: `${Math.min(1, fill) * 100}%` }}
             />
           )}
           <Play className="relative size-4 fill-current" /> <span className="relative">{msg.next_episode()}</span>
         </Button>
-        <Button size="sm" variant="glass" onClick={onCancel}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onCancel}
+          className="h-7 px-2 text-xs text-white/60 hover:bg-white/10 hover:text-white"
+        >
           {dismiss}
         </Button>
       </div>
+      {seasonLeft > 0 && seasonLeft <= 3 && (
+        <div className="pl-0.5 text-[11px] text-white/60 [text-shadow:0_1px_2px_rgb(0_0_0/60%)]">
+          {msg.n_left_in_season({ count: seasonLeft })}
+        </div>
+      )}
     </div>
   );
 };

@@ -847,7 +847,7 @@ const NextUp = ({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="min-w-56">
                 <DropdownMenuItem asChild>
-                  <a href={mediaUrl.file(imdbId, file.key, true)}>
+                  <a href={mediaUrl.file(imdbId, file.key, { download: true })}>
                     <Download className="size-4" /> {msg.download_file()}
                     <span className="ml-auto tabular-nums text-muted-foreground">{gb(file.size)}</span>
                   </a>
@@ -1265,7 +1265,7 @@ export const TitlePage = ({
                       )}
                       {canReplace && target && (
                         <DropdownMenuItem asChild>
-                          <a href={mediaUrl.file(imdbId, target.key, true)}>
+                          <a href={mediaUrl.file(imdbId, target.key, { download: true })}>
                             <Download className="size-4" /> {msg.download_file()}
                             <span className="ml-auto tabular-nums text-muted-foreground">{gb(target.size)}</span>
                           </a>

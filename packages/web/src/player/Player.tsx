@@ -25,9 +25,10 @@ import {
   type MediaFile,
   mediaUrl,
   type PlayLink,
+  traceparent,
   type WatchState,
 } from "@/api";
-import type { MediaItem } from "@skoop/api";
+import type { MediaItem, PlaybackEvent } from "@skoop/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -213,7 +214,24 @@ export const Player = ({
   // Why nothing is playing: the browser refused to start without a gesture (a
   // fresh load of this URL), or the source failed at runtime. One or the other.
   const [halt, setHalt] = useState<{ kind: "blocked" } | { kind: "failed"; reason: string } | undefined>(undefined);
-  const fail = (reason: string) => setHalt({ kind: "failed", reason });
+  // The attempt on the <video> now: its trace, and what it has reported so far.
+  const attempt = useRef<{
+    trace: string;
+    source: PlaybackEvent["source"];
+    began: number;
+    framed: boolean;
+    stalled?: number;
+  }>(undefined);
+  const tell = (e: Omit<PlaybackEvent, "source">) => {
+    const a = attempt.current;
+    if (!a) return;
+    const report = { position: video.current?.currentTime, ...e, message: e.message?.slice(0, 300), source: a.source };
+    void api.playback(imdbId, file.key, report, a.trace);
+  };
+  const fail = (reason: string) => {
+    tell({ event: "error", message: reason });
+    setHalt({ kind: "failed", reason });
+  };
   const [waiting, setWaiting] = useState(true);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
@@ -258,6 +276,7 @@ export const Player = ({
   // error or just never shows a frame.
   const fallback = useCallback(
     (why: string) => {
+      tell({ event: "fallback", message: why });
       resumeAt.current = video.current?.currentTime ?? 0;
       const vc = file.video ? videoCodec(file.video) : undefined;
       const plan2 = vc ? remux(file, vc, file.audio[audioIdx]) : undefined;
@@ -277,6 +296,9 @@ export const Player = ({
     const at = resumeAt.current;
     const wasPlaying = !v.paused || !attached.current;
     attached.current = true;
+    const trace = traceparent();
+    attempt.current = { trace, source: source.mode, began: performance.now(), framed: false };
+    tell({ event: "start", position: at, video: file.video?.codec, audio: file.audio[audioIdx]?.codec });
     debug(`[player] ${source.mode}${source.mode === "hls" && source.aac ? " (audio → AAC)" : ""}`);
     const watchdog =
       source.mode === "direct"
@@ -285,7 +307,7 @@ export const Player = ({
           }, 6_000)
         : undefined;
     if (source.mode === "direct") {
-      v.src = mediaUrl.file(imdbId, file.key);
+      v.src = mediaUrl.file(imdbId, file.key, { trace });
     } else {
       engine.current = feed(v, {
         url: mediaUrl.hls(imdbId, file.key, {
@@ -294,6 +316,7 @@ export const Player = ({
           aac: source.aac,
           sub: subs.sub,
           master: native(),
+          trace,
         }),
         start: at,
         onError: fail,
@@ -311,6 +334,7 @@ export const Player = ({
       release();
       engine.current?.destroy();
       engine.current = undefined;
+      attempt.current = undefined;
     };
   }, [el, source, audioIdx, imdbId, file, fallback, casting]);
 
@@ -355,7 +379,7 @@ export const Player = ({
   const [declined, setDeclined] = useState(false);
   const offer = next && !declined && (ended || credits !== undefined);
   const playNext = () => {
-    void api.watch.report(imdbId, file.key, { watched: true });
+    void api.watch.report(imdbId, file.key, { watched: true }, attempt.current?.trace);
     next?.play();
   };
   const skip = (by: number) => {
@@ -525,6 +549,7 @@ export const Player = ({
       imdbId,
       file.key,
       creditsAt(file.skips, t) ? { watched: true } : { position: t, duration: duration || undefined },
+      attempt.current?.trace,
     );
   };
   useEffect(() => {
@@ -546,6 +571,7 @@ export const Player = ({
           imdbId,
           file.key,
           creditsAt(file.skips, at) ? { watched: true } : { position: at, duration: d || undefined },
+          attempt.current?.trace,
         );
     },
     [],
@@ -669,7 +695,7 @@ export const Player = ({
                 </Button>
               ))}
               <Button variant="secondary" size="sm" asChild>
-                <a href={mediaUrl.file(imdbId, file.key, true)}>
+                <a href={mediaUrl.file(imdbId, file.key, { download: true })}>
                   <Download className="size-4" /> {msg.download()}
                 </a>
               </Button>
@@ -693,6 +719,9 @@ export const Player = ({
             }}
             onPause={() => !hold.current && setPaused(true)}
             onWaiting={(e) => {
+              const a = attempt.current;
+              if (a?.framed && a.stalled === undefined && !e.currentTarget.seeking)
+                attempt.current = { ...a, stalled: performance.now() };
               setWaiting(true);
               stall(e.currentTarget);
             }}
@@ -700,6 +729,14 @@ export const Player = ({
             onSeeking={() => setWaiting(true)}
             onSeeked={() => !hold.current && setWaiting(false)}
             onPlaying={() => {
+              const a = attempt.current;
+              if (a && !a.framed) {
+                attempt.current = { ...a, framed: true };
+                tell({ event: "first_frame", ms: Math.round(performance.now() - a.began) });
+              } else if (a?.stalled !== undefined) {
+                attempt.current = { ...a, stalled: undefined };
+                tell({ event: "stall", ms: Math.round(performance.now() - a.stalled) });
+              }
               setWaiting(false);
               setEnded(false);
             }}

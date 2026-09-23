@@ -39,6 +39,7 @@ import type {
   DeviceAsk,
   UserPrefs,
   UserView,
+  PlaybackEvent,
   WatchMark,
   WatchReport,
   WatchState,
@@ -130,6 +131,13 @@ const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
 };
 
 const json = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
+
+// A W3C traceparent for one playback attempt, so its requests and the events
+// it reports are one trace in the daemon's telemetry. Flagged sampled: the
+// daemon follows the caller's choice.
+const hex = (bytes: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+export const traceparent = () => `00-${hex(16)}-${hex(8)}-01`;
 
 // The detail the sheet asks for on open, started while the pointer rests on
 // a card. Consumed once: a second `item` call after an action fetches fresh.
@@ -223,10 +231,16 @@ export const api = {
   },
   watch: {
     get: () => call<WatchState>("/api/watch"),
-    report: (imdbId: string, key: string, r: WatchReport) =>
-      call<unknown>(`/api/watch/${imdbId}/${key}`, json(r, "PUT")),
+    // `trace` puts the report in the playback's trace, beside the requests it made.
+    report: (imdbId: string, key: string, r: WatchReport, trace?: string) =>
+      call<unknown>(`/api/watch/${imdbId}/${key}`, {
+        ...json(r, "PUT"),
+        ...(trace ? { headers: { traceparent: trace } } : {}),
+      }),
     mark: (imdbId: string, m: WatchMark) => call<unknown>(`/api/watch/${imdbId}`, json(m, "PUT")),
   },
+  playback: (imdbId: string, key: string, e: PlaybackEvent, trace: string) =>
+    call<unknown>(`/api/playback/${imdbId}/${key}`, { ...json(e), headers: { traceparent: trace } }),
   users: {
     list: () => call<UserView[]>("/api/users"),
     create: (u: { name: string; role: Role; password: string }) => call<UserView>("/api/users", json(u)),
@@ -253,17 +267,22 @@ export const api = {
 // requests from this page; the stream URLs also carry the media token, since
 // they are handed to AirPlay, Cast and external players, which have no cookie.
 export const mediaUrl = {
-  file: (imdbId: string, key: string, download = false) =>
-    withToken(`/media/${imdbId}/${key}/file${download ? "?download" : ""}`),
+  // `trace` rides in the URL: a <video> cannot send the header.
+  file: (imdbId: string, key: string, o: { download?: boolean; trace?: string } = {}) => {
+    const p = new URLSearchParams(o.trace ? { traceparent: o.trace } : {});
+    if (o.download) p.set("download", "");
+    return withToken(`/media/${imdbId}/${key}/file${p.size ? `?${p}` : ""}`);
+  },
   // The master carries the subtitle renditions a TV needs (`sub` is the one
   // marked default); the plain media playlist is for hls.js, which draws
   // none and would only be confused by them.
   hls: (
     imdbId: string,
     key: string,
-    o: { viewer: string; audio?: number; aac: boolean; sub?: string; master: boolean },
+    o: { viewer: string; audio?: number; aac: boolean; sub?: string; master: boolean; trace?: string },
   ) => {
     const p = new URLSearchParams({ s: o.viewer });
+    if (o.trace) p.set("traceparent", o.trace);
     if (o.audio !== undefined) p.set("audio", String(o.audio));
     if (o.aac) p.set("aac", "");
     if (o.sub && o.master) p.set("sub", o.sub);

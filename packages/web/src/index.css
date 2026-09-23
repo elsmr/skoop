@@ -262,6 +262,27 @@
   --track: 6px;
   --thumb: 1;
 }
+/* Registered so the fill can tween: timeupdate lands about every 250 ms, and a
+   linear tween as long glides between them. Held, the fill must stay under the
+   thumb, which the browser places without a tween. */
+@property --p {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+@property --b {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+.scrubber {
+  transition:
+    --p 250ms linear,
+    --b 400ms ease-out;
+}
+.scrubber:active {
+  transition: --b 400ms ease-out;
+}
 .slider::-webkit-slider-runnable-track {
   height: var(--track);
   border-radius: 9999px;

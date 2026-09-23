@@ -288,7 +288,7 @@ export const Scrubber = ({
           scrubbing.current = false;
           if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) onSeek(Number(e.currentTarget.value));
         }}
-        className="slider bare block w-full"
+        className="slider scrubber bare block w-full"
       />
       {hover && (
         <div
