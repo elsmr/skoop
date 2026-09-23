@@ -158,10 +158,11 @@ export const App = () => {
   const [, playRoute] = useRoute("/title/:imdbId/play/:key");
   const [onSettings, settingsRoute] = useRoute("/settings/:tab?");
   const [watch, refreshWatch] = useWatch();
-  // The player reports as it goes; the title page underneath catches up when it closes.
+  // The player reports as it goes; the title page underneath catches up when it
+  // closes. A page loaded straight onto the player still needs its saved position.
   const playing = playRoute !== null;
   useEffect(() => {
-    if (!playing) refreshWatch();
+    if (!playing || watch === undefined) refreshWatch();
   }, [playing, refreshWatch]);
   const onLibrary = tabOf(path) !== undefined;
   // Overlays keep the library they were opened from underneath, and closing
