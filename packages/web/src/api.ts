@@ -47,6 +47,7 @@ import type {
 import { backoff } from "@skoop/core/backoff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
+import { debug } from "@/debug";
 import { m as msg } from "@/paraglide/messages";
 
 // The web's part of QualityView, sent back whole.
@@ -120,8 +121,10 @@ const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
       typeof body === "object" && body !== null && "error" in body
         ? worded(body.error as ApiError)
         : { scope: "http", message: `${res.status} ${res.statusText}` };
+    debug("[api]", init?.method ?? "GET", path, res.status, error);
     return { ok: false, error };
   } catch (e) {
+    debug("[api]", init?.method ?? "GET", path, e);
     return { ok: false, error: { scope: "network", message: e instanceof Error ? e.message : String(e) } };
   }
 };
@@ -347,6 +350,7 @@ export const useLive = (): Live => {
       );
       // Only a lasting outage is worth an icon.
       next.addEventListener("error", () => {
+        debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });
         clearTimeout(lost.t);
         lost.t = setTimeout(() => setLive((l) => ({ ...l, connected: false })), 3_000);
         if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));

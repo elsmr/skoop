@@ -45,6 +45,7 @@ import { useRemote } from "@/player/useRemote";
 import { creditsAt, introAt, NextUp, SkipIntro } from "@/player/Skips";
 import { useSubtitles } from "@/player/useSubtitles";
 import type { Prefs } from "@/prefs";
+import { debug } from "@/debug";
 
 type Props = {
   imdbId: string;
@@ -153,7 +154,7 @@ export const Player = ({
   );
   const [source, setSource] = useState<Source>(() => {
     const p = plan(file, audioIdx);
-    console.log("[player] open", file.name, p);
+    debug("[player] open", file.name, p);
     return p;
   });
   // Direct play runs on the file's own timeline; the remux lifts it.
@@ -261,7 +262,7 @@ export const Player = ({
       const vc = file.video ? videoCodec(file.video) : undefined;
       const plan2 = vc ? remux(file, vc, file.audio[audioIdx]) : undefined;
       if (plan2?.mode === "hls" || plan2?.mode === "indexing") {
-        console.log(`[player] direct play failed (${why}); ${plan2.mode === "hls" ? "remuxing" : "indexing first"}`);
+        debug(`[player] direct play failed (${why}); ${plan2.mode === "hls" ? "remuxing" : "indexing first"}`);
         return setSource(plan2);
       }
       fail(plan2?.mode === "unplayable" ? plan2.reason : why);
@@ -276,7 +277,7 @@ export const Player = ({
     const at = resumeAt.current;
     const wasPlaying = !v.paused || !attached.current;
     attached.current = true;
-    console.info(`[player] ${source.mode}${source.mode === "hls" && source.aac ? " (audio → AAC)" : ""}`);
+    debug(`[player] ${source.mode}${source.mode === "hls" && source.aac ? " (audio → AAC)" : ""}`);
     const watchdog =
       source.mode === "direct"
         ? setTimeout(() => {
