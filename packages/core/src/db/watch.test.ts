@@ -29,10 +29,19 @@ const owned = ["S01E01", "S01E02", "S01E03", "S02E01"];
 test("nextUp: nothing watched offers nothing", () => {
   expect(nextUp(owned, [])).toBeUndefined();
 });
-test("nextUp: the episode after the last finished one, across seasons", () => {
+test("nextUp: the first episode on disk not yet watched, across seasons", () => {
   expect(nextUp(owned, [row("S01E01", { watched: true })])).toBe("S01E02");
-  expect(nextUp(owned, [row("S01E03", { watched: true }), row("S01E01", { watched: true })])).toBe("S02E01");
-  expect(nextUp(owned, [row("S02E01", { watched: true })])).toBeUndefined();
+  expect(nextUp(owned, [row("S01E03", { watched: true }), row("S01E01", { watched: true })])).toBe("S01E02");
+  expect(nextUp(owned, [row("S02E01", { watched: true })])).toBe("S01E01");
+  expect(
+    nextUp(
+      owned,
+      owned.map((k) => row(k, { watched: true })),
+    ),
+  ).toBeUndefined();
+});
+test("nextUp: marked unwatched without a watched episode offers nothing", () => {
+  expect(nextUp(owned, [row("S01E01")])).toBeUndefined();
 });
 test("nextUp: a gap on disk is skipped", () => {
   expect(nextUp(["S01E01", "S01E03"], [row("S01E01", { watched: true })])).toBe("S01E03");

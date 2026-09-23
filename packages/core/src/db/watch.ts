@@ -26,9 +26,9 @@ export const judge = (position: number, duration?: number): Verdict => {
 };
 
 // The episode to offer next: the one left partway most recently, else the
-// first on disk after the last one finished. Nothing watched means nothing
-// to offer, so callers fall back to whatever they did before. Keys are
-// "S01E02", which sort in airing order.
+// first on disk not yet finished. Nothing watched means nothing to offer, so
+// callers fall back to whatever they did before. Keys are "S01E02", which
+// sort in airing order.
 export const nextUp = (
   owned: readonly string[],
   rows: readonly Pick<WatchRow, "key" | "position" | "watched" | "updatedAt">[],
@@ -38,12 +38,8 @@ export const nextUp = (
     .filter((r) => !r.watched && r.position > 0 && have.has(r.key))
     .toSorted((a, b) => b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds)[0];
   if (partway) return partway.key;
-  const last = rows
-    .filter((r) => r.watched)
-    .map((r) => r.key)
-    .toSorted()
-    .at(-1);
-  return last === undefined ? undefined : owned.toSorted().find((k) => k > last);
+  const watched = new Set(rows.filter((r) => r.watched).map((r) => r.key));
+  return watched.size === 0 ? undefined : owned.toSorted().find((k) => !watched.has(k));
 };
 
 export const listWatch = (db: Db, userId: number): R<WatchRow[]> =>
