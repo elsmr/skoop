@@ -222,14 +222,15 @@ export type MediaSummary = {
   dolby: boolean;
   subs: "none" | "sidecar" | "embedded" | "both";
 };
-// Shows: aired episodes (to today) against what is on disk. `latestOwned` is
-// the highest-numbered episode key on disk, what "play" on the card opens.
+// Shows: aired episodes (to today) against what is on disk. `firstOwned` is
+// the lowest-numbered episode key on disk, what "play" on the card opens
+// before anything is watched.
 export type EpisodeStats = {
   aired: number;
   owned: number;
   seasons: number;
   latestAired?: string;
-  latestOwned?: string;
+  firstOwned?: string;
 };
 export type LibraryRow = LibraryEntry & {
   item?: MediaItem;

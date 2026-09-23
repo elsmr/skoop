@@ -134,7 +134,7 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
             const have = new Set(fs.map((f) => f.key));
             const aired = eps.filter((e) => e.aired !== undefined && Temporal.PlainDate.compare(e.aired, today) <= 0);
             const owned = aired.filter((e) => have.has(episodeKey(e.season, e.episode)));
-            const newest = owned.toSorted((a, b) => b.season - a.season || b.episode - a.episode)[0];
+            const first = owned.toSorted((a, b) => a.season - b.season || a.episode - b.episode)[0];
             const latest = aired
               .flatMap((e) => (e.aired ? [e.aired] : []))
               .toSorted((a, b) => Temporal.PlainDate.compare(b, a))[0];
@@ -143,7 +143,7 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
               owned: owned.length,
               seasons: new Set(eps.map((e) => e.season)).size,
               latestAired: latest?.toString(),
-              latestOwned: newest && episodeKey(newest.season, newest.episode),
+              firstOwned: first && episodeKey(first.season, first.episode),
             };
           }),
         );
