@@ -11,6 +11,9 @@ import android.view.Display
 
 // What this box decodes, in the names ffmpeg (and the daemon's probe) use,
 // so `fit` on the daemon and the file-or-HLS choice here read the same list.
+// `dv` is Dolby Vision as the probe names it: a file carrying it is only
+// taken as it is when a DV decoder exists; Media3 has no base-layer fallback
+// for profile 7, and the remux drops the DV layers for everyone else.
 data class Caps(val video: Set<String>, val audio: Set<String>, val hdr: Boolean) {
   val codecs: List<String>
     get() = (video + audio).toList()
@@ -23,6 +26,7 @@ private val VIDEO =
     "av1" to MediaFormat.MIMETYPE_VIDEO_AV1,
     "vp9" to MediaFormat.MIMETYPE_VIDEO_VP9,
     "mpeg4" to MediaFormat.MIMETYPE_VIDEO_MPEG4,
+    "dv" to MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION,
   )
 private val AUDIO =
   mapOf(

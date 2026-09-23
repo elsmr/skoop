@@ -140,7 +140,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // How the file reaches the player: as it is, or remuxed by the daemon into
-// HLS (video copied; audio to AAC when the box cannot decode it).
+// HLS (video copied, Dolby Vision stripped to its base layer; audio to AAC
+// when the box cannot decode it).
 sealed interface Source {
   data object Direct : Source
 
@@ -390,7 +391,9 @@ fun PlayerScreen(
               error = cannotDecode.format(video)
               null
             }
-            audio != null && audio.codec !in caps.audio -> Source.Hls(audio = null, aac = true)
+            // cast.ts `fit`: the same rule the daemon applies when it picks the source for a cast.
+            (f.video?.hdr == "dv" && "dv" !in caps.video) || (audio != null && audio.codec !in caps.audio) ->
+              Source.Hls(audio = audio?.index, aac = audio != null && audio.codec !in caps.audio)
             else -> Source.Direct
           }
         audioIdx = audio?.index
