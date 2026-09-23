@@ -13,7 +13,7 @@ const db = unwrap(openDb(":memory:"));
 const key = unwrap(await signingKey(join(root, "oauth.pem")));
 const secret = unwrap(await cliSecret(join(root, "cli.secret")));
 const asks: DeviceAsk[] = [];
-const o = oauth({ db, config, key, cliSecret: secret, log: () => {}, onDevicePending: (d) => asks.push(d) });
+const o = oauth({ db, config, key, cliSecret: secret, onDevicePending: (d) => asks.push(d) });
 const guarded = {
   "/api/thing": {
     GET: o.guard("jobs:write", () => Response.json({ ok: true })),
@@ -351,7 +351,7 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
     }),
   );
   expect(listed.daemon.origins).toEqual(["https://skoop.example.com", "http://192.168.1.7:5700"]);
-  const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
+  const strict = oauth({ db, config: listed, key, cliSecret: secret });
   const guardedX = { "/api/x": { GET: strict.guard("library:read", () => Response.json({})) } };
   const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...guardedX } });
   const at = `http://localhost:${srv.port}`;
@@ -387,7 +387,7 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
       daemon: { listen: "0.0.0.0:5700", origins: ["https://skoop.example.com"] },
     }),
   );
-  const strict = oauth({ db, config: listed, key, cliSecret: secret, log: () => {} });
+  const strict = oauth({ db, config: listed, key, cliSecret: secret });
   const routes = { "/media/x": { GET: strict.guard("media:read", () => Response.json({}), { query: true }) } };
   const srv = Bun.serve({ port: 0, routes: { ...strict.routes, ...routes } });
   const at = `http://localhost:${srv.port}`;

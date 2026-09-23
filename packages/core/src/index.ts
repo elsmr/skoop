@@ -84,6 +84,8 @@ export type {
   WatchRow,
 } from "./db/schema";
 export { boot } from "./flow/boot";
+export { configureLog, isLevel, log, type Fields, type Level, type Logger, type Sink } from "./log";
+export * from "./telemetry";
 export {
   type EnrichPlan,
   type EnrichRequest,

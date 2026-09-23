@@ -2,6 +2,7 @@ import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../auth";
 import { localUrl } from "../config";
 import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "../result";
+import { traceHeaders } from "../telemetry";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
 
@@ -22,7 +23,15 @@ export const daemonClient = (scope: string, listen: string, secretPath: string, 
   const base = localUrl(listen);
   const down = () => fail(scope, unreachable);
   const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init?: RequestInit): RA<T> =>
-    attemptAsync(scope, fetch(`${base}${url}`, { ...init, signal: AbortSignal.timeout(30_000) }))
+    attemptAsync(
+      scope,
+      fetch(`${base}${url}`, {
+        ...init,
+        // The daemon's side of a CLI command joins the command's trace.
+        headers: { ...traceHeaders(), ...init?.headers },
+        signal: AbortSignal.timeout(30_000),
+      }),
+    )
       .mapErr(down)
       .andThen((res) =>
         res.ok

@@ -5,11 +5,11 @@ import {
   decodeSubtitle,
   errAsync,
   fail,
-  type Failure,
   filesOf,
   type Keyframes,
   type MediaFile as CoreFile,
   isSdh,
+  log,
   type MediaInfo,
   type Stream,
   type MediaItem,
@@ -82,12 +82,7 @@ export type HlsOptions = { viewer: string; audio?: number; aac: boolean; token?:
 
 // Serving a library file to a browser. Paths never come from the client: a
 // title + key is resolved under the library roots on every request.
-export const media = (
-  pl: Pipeline,
-  item: (id: MediaItem["imdbId"]) => RA<MediaItem>,
-  probes: ProbeCache,
-  log: (f: Failure) => void,
-) => {
+export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaItem>, probes: ProbeCache) => {
   const ffmpeg = Bun.which("ffmpeg") ?? undefined;
   const running = new Set<Bun.Subprocess>();
 
@@ -478,16 +473,21 @@ export const media = (
   // run (killed by it); stderr logged when it dies on its own.
   const spawn = (bin: string, args: string[], signal?: AbortSignal) => {
     const proc = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const name = basename(bin);
+    const start = performance.now();
+    log.debug("spawn", { scope: SCOPE, pid: proc.pid, cmd: [name, ...args] });
     running.add(proc);
     const stop = () => proc.kill();
     signal?.addEventListener("abort", stop, { once: true });
     void proc.exited.then((code) => {
       running.delete(proc);
       signal?.removeEventListener("abort", stop);
+      const ms = Math.round(performance.now() - start);
       if (code !== 0 && !signal?.aborted && !proc.killed)
         void new Response(proc.stderr)
           .text()
-          .then((e) => log(fail(SCOPE, `${basename(bin)} exit ${code}: ${e.trim()}`)));
+          .then((e) => log.warn(`${name} failed`, { scope: SCOPE, pid: proc.pid, code, ms, stderr: e.trim() }));
+      else log.debug("spawn.exit", { scope: SCOPE, pid: proc.pid, code, ms, killed: proc.killed });
     });
     return proc;
   };
@@ -608,6 +608,8 @@ export const media = (
     subtitleSegment,
     nudge,
     close,
+    // ffmpeg processes serving viewers right now.
+    active: () => running.size,
   };
 };
 

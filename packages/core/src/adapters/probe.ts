@@ -2,6 +2,7 @@ import * as v from "valibot";
 import { cueTimes } from "../plan/matroska";
 import { attempt, attemptAsync, err, fail, okAsync, parse, type RA, traverse } from "../result";
 import { type Check, isSdh, type Keyframes, type MediaInfo, type Probe, type Stream } from "../types";
+import { run as spawn } from "./process";
 
 const SCOPE = "ffprobe";
 
@@ -47,25 +48,11 @@ const Output = v.object({
 const isStreamType = (t: string): t is Stream["type"] => t === "video" || t === "audio" || t === "subtitle";
 
 const run = (bin: string, path: string): RA<MediaInfo> =>
-  attemptAsync(
-    SCOPE,
-    (async () => {
-      const proc = Bun.spawn([bin, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [out, errText, code] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { out, errText, code };
-    })(),
-  )
-    .andThen(({ out, errText, code }) =>
+  spawn(SCOPE, [bin, "-v", "error", "-show_streams", "-show_format", "-of", "json", path])
+    .andThen(({ out, stderr, code }) =>
       code === 0
-        ? attempt(SCOPE, (): unknown => JSON.parse(out)).andThen(parse(SCOPE, Output))
-        : err(fail(SCOPE, errText.trim() || `exit ${code}`)),
+        ? attempt(SCOPE, (): unknown => JSON.parse(new TextDecoder().decode(out))).andThen(parse(SCOPE, Output))
+        : err(fail(SCOPE, stderr.trim() || `exit ${code}`)),
     )
     .map((o) => ({
       duration: o.format?.duration,

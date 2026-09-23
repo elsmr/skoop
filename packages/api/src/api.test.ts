@@ -41,8 +41,8 @@ const auth = {
   key: unwrap(await signingKey(join(root, "k.pem"))),
   cliSecret: unwrap(await cliSecret(join(root, "cli"))),
 };
-const pictures = images(join(root, "images"), { cache_mb: 64 }, () => {}, null);
-const a = api({ pl, db, config, web, images: pictures, log: () => {}, auth });
+const pictures = images(join(root, "images"), { cache_mb: 64 }, null);
+const a = api({ pl, db, config, web, images: pictures, auth });
 const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(

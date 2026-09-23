@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 import * as v from "valibot";
 import { type Hwaccel, keyframeOnly } from "../../plan/hwaccel";
 import { ffmpegArgs, readTrickplay, type TrickplayConfig, TrickplayInfo, trickplayPaths } from "../../plan/trickplay";
-import { attemptAsync, err, fail, type Failure, okAsync, type RA } from "../../result";
+import { log } from "../../log";
+import { attemptAsync, err, fail, okAsync, type RA } from "../../result";
 import type { Check, Enricher, Probe, Target } from "../../types";
 import type { Accel } from "../hwaccel";
 import { doc, type EnricherModule } from "./module";
@@ -31,7 +32,6 @@ export const trickplayEnricher = (
   ffmpeg: string | undefined,
   accel: Accel,
   probe: Probe,
-  log: (f: Failure) => void = () => {},
   nice = Bun.which("nice") ?? undefined,
 ): Enricher => {
   // One ffmpeg pass into a fresh tmp dir. The GPU pass is tried first when
@@ -76,7 +76,11 @@ export const trickplayEnricher = (
               .orElse((f) => {
                 // The first line names the cause; what follows is ffmpeg's filter-graph dump.
                 const why = f.message.split("\n")[0] ?? f.message;
-                log(fail(SCOPE, `${basename(t.path)}: ${hw.kind} decode failed, software instead: ${why}`));
+                log.warn("trickplay: hardware decode failed, software instead", {
+                  file: basename(t.path),
+                  hwaccel: hw.kind,
+                  err: why,
+                });
                 return sw();
               })
           : sw(),
@@ -136,6 +140,5 @@ export const trickplayEnricher = (
 
 export const trickplay: EnricherModule<"trickplay", typeof schema> = {
   schemas: { trickplay: schema },
-  build: ({ trickplay: cfg }, d) =>
-    cfg.enabled ? trickplayEnricher(cfg, d.ffmpeg, d.accel, d.probe, d.log) : undefined,
+  build: ({ trickplay: cfg }, d) => (cfg.enabled ? trickplayEnricher(cfg, d.ffmpeg, d.accel, d.probe) : undefined),
 };

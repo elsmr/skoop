@@ -22,6 +22,7 @@ import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../..
 import type { Check, Enricher, Outcome, Skip, Target } from "../../types";
 import { parseRelease, VIDEO_EXT } from "../../vocabulary/parse";
 import { getJson } from "../http";
+import { run as spawnRun } from "../process";
 import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "skips";
@@ -63,17 +64,7 @@ const KINDS = ["intro", "credits"] as const;
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
 const spawn = (cmd: string[]): RA<{ out: Uint8Array; log: string; code: number }> =>
-  fs(
-    (async () => {
-      const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: SPAWN_MS });
-      const [out, log, code] = await Promise.all([
-        new Response(proc.stdout).bytes(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { out, log, code };
-    })(),
-  );
+  spawnRun(SCOPE, cmd, SPAWN_MS).map((r) => ({ ...r, log: r.stderr }));
 
 const num = v.pipe(v.string(), v.transform(Number), v.number());
 const ProbeOut = v.object({

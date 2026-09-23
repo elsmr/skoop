@@ -41,9 +41,9 @@ import {
   DEVICE_NAME_MAX,
   DEVICE_GRANT,
   digest,
-  type Failure,
-  fail,
+  annotate,
   formatSetupCode,
+  log,
   getCode,
   getDeviceCodeByUserCode,
   getSession,
@@ -95,7 +95,6 @@ export type OAuthDeps = {
   setupFile?: string;
   // A TV asked for a code; the web app turns this into a prompt.
   onDevicePending?: (d: DeviceAsk) => void;
-  log: (f: Failure) => void;
 };
 
 const OIDC_SCOPES = ["openid", "profile"];
@@ -115,16 +114,14 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 // to the RFC 6749 error response), so this file is the one place that throws;
 // .oxlintrc.json exempts it. Our own R failures are logged and rethrown as
 // server errors here.
-const unwrap =
-  (log: (f: Failure) => void) =>
-  <T>(r: R<T>): T =>
-    r.match(
-      (x) => x,
-      (f) => {
-        log(f);
-        throw OAuthException.internalServerError(f.message);
-      },
-    );
+const take = <T>(r: R<T>): T =>
+  r.match(
+    (x) => x,
+    (f) => {
+      log.failure(f, "error");
+      throw OAuthException.internalServerError(f.message);
+    },
+  );
 
 const scopeEntities = (names: readonly string[]): OAuthScope[] => names.map((name) => ({ name }));
 const scopeString = (scopes: OAuthScope[]) => scopes.map((s) => s.name).join(" ");
@@ -191,7 +188,7 @@ const clientRepo = (origin: string, cliSecret: string): OAuthClientRepository =>
 
 // Requested scopes are narrowed to what the user's role allows right now, so
 // a demotion shows up at the next refresh rather than the next login.
-const scopeRepo = (db: Db, take: ReturnType<typeof unwrap>): OAuthScopeRepository => ({
+const scopeRepo = (db: Db): OAuthScopeRepository => ({
   getAllByIdentifiers: async (names) => scopeEntities(names.filter((n) => isScope(n) || OIDC_SCOPES.includes(n))),
   finalize: async (requested, grant, client, userId) => {
     if (grant === "client_credentials") {
@@ -209,18 +206,14 @@ const scopeRepo = (db: Db, take: ReturnType<typeof unwrap>): OAuthScopeRepositor
   },
 });
 
-const userRepo = (db: Db, take: ReturnType<typeof unwrap>): OAuthUserRepository => ({
+const userRepo = (db: Db): OAuthUserRepository => ({
   getUserByCredentials: async (id) => {
     const u = take(getUser(db, Number(id)));
     return u ? asUser(u) : undefined;
   },
 });
 
-const codeRepo = (
-  db: Db,
-  take: ReturnType<typeof unwrap>,
-  clients: OAuthClientRepository,
-): OAuthAuthCodeRepository => ({
+const codeRepo = (db: Db, clients: OAuthClientRepository): OAuthAuthCodeRepository => ({
   issueAuthCode: (client, user, granted) => ({
     code: secret(),
     client,
@@ -270,12 +263,7 @@ const codeRepo = (
   revoke: async (code) => take(revokeCode(db, code)),
 });
 
-const tokenRepo = (
-  db: Db,
-  take: ReturnType<typeof unwrap>,
-  clients: OAuthClientRepository,
-  refreshTtl: Temporal.Duration,
-): OAuthTokenRepository => ({
+const tokenRepo = (db: Db, clients: OAuthClientRepository, refreshTtl: Temporal.Duration): OAuthTokenRepository => ({
   issueToken: async (client, granted, user) => ({
     accessToken: secret(),
     accessTokenExpiresAt: new Date(),
@@ -349,7 +337,6 @@ class DeviceCodeGrant extends CustomGrant {
   protected override readonly supportedGrantTypes = [this.identifier];
   constructor(
     private readonly db: Db,
-    private readonly take: ReturnType<typeof unwrap>,
     ...rest: ConstructorParameters<typeof CustomGrant>
   ) {
     super(...rest);
@@ -364,15 +351,15 @@ class DeviceCodeGrant extends CustomGrant {
     const client = await this.validateClient(req);
     const deviceCode: unknown = this.getRequestParameter("device_code", req);
     if (typeof deviceCode !== "string") throw OAuthException.invalidParameter("device_code");
-    const row = this.take(pollDeviceCode(this.db, deviceCode));
+    const row = take(pollDeviceCode(this.db, deviceCode));
     if (!row || row.clientId !== client.id) throw OAuthException.invalidGrant("unknown device code");
     const now = Temporal.Now.instant();
     if (Temporal.Instant.compare(row.expiresAt, now) < 0) {
-      this.take(deleteDeviceCode(this.db, deviceCode));
+      take(deleteDeviceCode(this.db, deviceCode));
       throw deviceError("expired_token", "the code has expired; ask for a new one");
     }
     if (row.state === "denied") {
-      this.take(deleteDeviceCode(this.db, deviceCode));
+      take(deleteDeviceCode(this.db, deviceCode));
       throw OAuthException.accessDenied("the sign-in was declined");
     }
     if (row.lastPollAt && now.epochMilliseconds - row.lastPollAt.epochMilliseconds < DEVICE_INTERVAL_S * 1000)
@@ -391,8 +378,8 @@ class DeviceCodeGrant extends CustomGrant {
       await this.issueAccessToken(ttl, client, user, scopes, digest(deviceCode)),
       client,
     );
-    this.take(deleteDeviceCode(this.db, deviceCode));
-    this.take(setTokenDevice(this.db, issued.accessToken, row.device));
+    take(deleteDeviceCode(this.db, deviceCode));
+    take(setTokenDevice(this.db, issued.accessToken, row.device));
     return this.makeBearerTokenResponse(
       client,
       issued,
@@ -456,8 +443,7 @@ const json = (status: number, body: unknown, headers?: Record<string, string>) =
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
 
-export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevicePending, log }: OAuthDeps) => {
-  const take = unwrap(log);
+export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevicePending }: OAuthDeps) => {
   const jwt = new JwtService({ key });
   // The library stamps access tokens `typ: at+jwt` only with `oidc` on, yet
   // its verifier accepts nothing else; `oidc` needs an https issuer, so on a
@@ -492,7 +478,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     state.setup = code;
     if (!setupFile) return;
     const write = code ? writeFile(setupFile, `${code}\n`, { mode: 0o600 }) : unlink(setupFile).catch(() => {});
-    write.catch((e: unknown) => log(fail("oauth", `setup code file: ${String(e)}`)));
+    write.catch((e: unknown) => log.warn("setup code file not written", { file: setupFile, err: String(e) }));
   };
   setSetup(state.setup);
   // The 403 for a code that does not match, counting the miss; undefined when it does.
@@ -506,12 +492,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       const next = setupCode();
       setSetup(next);
       state.misses = 0;
-      log(
-        fail(
-          "oauth",
-          `setup code rotated after ${CLAIM_MISSES} wrong attempts; the new one is ${formatSetupCode(next)}`,
-        ),
-      );
+      log.warn(`setup code rotated after ${CLAIM_MISSES} wrong attempts`, { code: formatSetupCode(next) });
       return json(403, { error: "setup code does not match; too many attempts, a new code is in the daemon's log" });
     }
     return json(403, { error: "setup code does not match" });
@@ -531,7 +512,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       // Browsers withhold crypto.subtle on plain-HTTP LAN origins, so the SPA
       // cannot hash its verifier there; the transport is already in clear.
       requiresS256: oidc,
-      logger: { log: (...a: unknown[]) => log(fail("oauth", a.map(String).join(" "))) },
+      logger: { log: (...a: unknown[]) => log.debug("oauth", { detail: a.map(String).join(" ") }) },
       ...(oidc && {
         oidc: {
           authorizationEndpoint: `${issuer}/oauth/authorize`,
@@ -570,19 +551,19 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       const u = take(getUser(db, Number(payload.sub)));
       return u ? asUser(u) : undefined;
     };
-    const tokens = tokenRepo(db, take, clientsOf, config.auth.refresh_days);
-    const scopes = scopeRepo(db, take);
+    const tokens = tokenRepo(db, clientsOf, config.auth.refresh_days);
+    const scopes = scopeRepo(db);
     const signer = oidc ? jwt : atJwt;
     const as = new AuthorizationServer(clientsOf, tokens, scopes, signer, options);
     as.enableGrantTypes(
-      [{ grant: new DeviceCodeGrant(db, take, clientsOf, tokens, scopes, signer, options) }, accessTtl],
+      [{ grant: new DeviceCodeGrant(db, clientsOf, tokens, scopes, signer, options) }, accessTtl],
       ["client_credentials", accessTtl],
       ["refresh_token", accessTtl],
       [
         {
           grant: "authorization_code",
-          userRepository: userRepo(db, take),
-          authCodeRepository: codeRepo(db, take, clientsOf),
+          userRepository: userRepo(db),
+          authCodeRepository: codeRepo(db, clientsOf),
           authCodeTTL: new DateInterval("1m"),
         },
         accessTtl,
@@ -790,7 +771,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const user = take(getUserByName(db, body.output.name));
         const ok = user?.passwordHash ? await verifyPassword(body.output.password, user.passwordHash) : false;
         // Unknown names skip argon2; the sleep hides that and throttles guessing.
-        if (!user || !ok) return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
+        if (!user || !ok) {
+          log.warn("login refused", { name: body.output.name, known: user !== undefined });
+          return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
+        }
+        log.info("login", { user: user.name, origin });
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },
@@ -838,6 +823,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           }),
         );
         setSetup(undefined);
+        log.info("claimed", { user: user.name });
         return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },
@@ -892,7 +878,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
       const sub = Number(payload.sub);
-      return handler(req, srv, { userId: Number.isInteger(sub) && sub > 0 ? sub : undefined, origin });
+      const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
+      annotate({ "enduser.id": userId ?? String(payload.cid ?? "client") });
+      return handler(req, srv, { userId, origin });
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets

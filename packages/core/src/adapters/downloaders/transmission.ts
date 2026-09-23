@@ -1,7 +1,9 @@
 import { chmod, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as v from "valibot";
+import { log } from "../../log";
 import { attemptAsync, err, errAsync, fail, ok, okAsync, parse, type RA } from "../../result";
+import { inSpan, SpanKind } from "../../telemetry";
 import type { Downloader, Hook, HookEvent, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
@@ -68,15 +70,20 @@ const client = (cfg: Cfg) => {
         signal: AbortSignal.timeout(10000),
       }),
     );
-  const call = <T>(
+  const call = <T>(method: string, schema: v.GenericSchema<unknown, T>, args: Record<string, unknown> = {}): RA<T> =>
+    inSpan(`transmission ${method}`, { kind: SpanKind.CLIENT }, () => {
+      log.debug("transmission.rpc", { method });
+      return session(method, schema, args);
+    });
+  const session = <T>(
     method: string,
     schema: v.GenericSchema<unknown, T>,
-    args: Record<string, unknown> = {},
+    args: Record<string, unknown>,
     sessionId = "",
   ): RA<T> =>
     post(method, args, sessionId).andThen((res) => {
       if (res.status === 409 && !sessionId)
-        return call(method, schema, args, res.headers.get("X-Transmission-Session-Id") ?? "?");
+        return session(method, schema, args, res.headers.get("X-Transmission-Session-Id") ?? "?");
       if (res.status === 401) return errAsync(fail(SCOPE, "invalid credentials"));
       if (!res.ok) return errAsync(fail(SCOPE, `${method}: HTTP ${res.status}`));
       return attemptAsync<unknown>(SCOPE, res.json())

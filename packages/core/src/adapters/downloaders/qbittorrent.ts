@@ -1,5 +1,7 @@
 import * as v from "valibot";
+import { log } from "../../log";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, parse, present, type RA } from "../../result";
+import { inSpan, SpanKind } from "../../telemetry";
 import type { Downloader, Hook, Release, Torrent } from "../../types";
 import { toCheck } from "../check";
 
@@ -43,6 +45,11 @@ const client = (cfg: Cfg) => {
       return ok(cookie);
     });
   const call = (path: string, body?: URLSearchParams): RA<Response> =>
+    inSpan(`qbittorrent ${path.split("?")[0]}`, { kind: SpanKind.CLIENT }, () => {
+      log.debug("qbittorrent.api", { path: path.split("?")[0] });
+      return authed(path, body);
+    });
+  const authed = (path: string, body?: URLSearchParams): RA<Response> =>
     login().andThen((cookie) =>
       attemptAsync(
         SCOPE,

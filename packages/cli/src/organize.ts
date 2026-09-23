@@ -31,7 +31,7 @@ import {
   templatesFrom,
   traverse,
 } from "@skoop/core";
-import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage, verboseLog } from "./main";
+import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { isTty, pick, text } from "./prompt";
 import { c, imdb, mark, section, titled } from "./style";
 
@@ -174,7 +174,7 @@ const resolveConflicts = (proposals: Proposal[]): RA<Proposal[]> =>
   );
 
 const metaOf = (ctx: Ctx) => {
-  const m = cached(ctx.db, metadataService(buildAdapters(ctx.config).metadata, verboseLog(ctx)));
+  const m = cached(ctx.db, metadataService(buildAdapters(ctx.config).metadata));
   return ctx.flags.refresh === true ? { ...m, get: m.fresh } : m;
 };
 
@@ -224,7 +224,7 @@ export const organize: Command = {
         spin?.start("matching");
       })
       .map((scanned) => scanned.flatMap(({ es }) => es))
-      .andThen((es) => proposeAll(lib, meta, es, verboseLog(ctx), progress))
+      .andThen((es) => proposeAll(lib, meta, es, progress))
       .andTee((ps) => {
         spin?.stop(`${ps.length} entries looked up`);
         if (!ctx.json) console.log();

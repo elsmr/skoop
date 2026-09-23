@@ -1,4 +1,6 @@
-import { type Failure, fromSafe, type RA } from "../result";
+import { log } from "../log";
+import { fromSafe, type RA } from "../result";
+import { instruments, seconds } from "../telemetry";
 import type { Indexer, Release, Want } from "../types";
 import { seasonKey, wantKey } from "./library";
 import { norm } from "../vocabulary/match";
@@ -44,7 +46,6 @@ export type SearchInput = {
   want: Want;
   profile: Profile;
   minutes: number;
-  onFail?: (f: Failure) => void;
 };
 
 // What each indexer contributed, so "nothing found" can say why: no indexers,
@@ -52,24 +53,42 @@ export type SearchInput = {
 export type Outcome = { indexer: string; releases: number; error?: string };
 export type Found = { scored: Scored[]; outcomes: Outcome[] };
 
-const outcome = (i: Indexer, want: Want, onFail?: (f: Failure) => void): Promise<Outcome & { list: Release[] }> =>
-  Promise.all(queries(want).map((q) => i.search(q, want.item.kind))).then((rs) => {
+const outcome = (i: Indexer, want: Want): Promise<Outcome & { list: Release[] }> => {
+  const start = performance.now();
+  const qs = queries(want);
+  return Promise.all(qs.map((q) => i.search(q, want.item.kind))).then((rs) => {
     const failed = rs.find((r) => r.isErr());
     const list = rs.flatMap((r) => (r.isOk() ? r.value : []));
-    if (failed?.isErr()) onFail?.(failed.error);
+    if (failed?.isErr()) log.failure(failed.error);
+    instruments.search().record(seconds(start), { indexer: i.name, outcome: failed ? "error" : "ok" });
+    log.debug("search.indexer", {
+      indexer: i.name,
+      queries: qs,
+      releases: list.length,
+      ms: Math.round(performance.now() - start),
+    });
     return { indexer: i.name, releases: list.length, list, error: failed?.isErr() ? failed.error.message : undefined };
   });
+};
 
-export const findReleases = ({ indexers, want, profile, minutes, onFail }: SearchInput): RA<Found> =>
-  fromSafe(Promise.all(indexers.map((i) => outcome(i, want, onFail)))).map((outcomes) => ({
-    scored: rank({
-      releases: dedupe(outcomes.flatMap((o) => o.list)).filter((r) => matches(want, r)),
-      profile,
-      minutes,
-      kind: want.item.kind === "movie" ? "movie" : "episode",
-    }),
-    outcomes: outcomes.map((o) => ({ indexer: o.indexer, releases: o.releases, error: o.error })),
-  }));
+export const findReleases = ({ indexers, want, profile, minutes }: SearchInput): RA<Found> =>
+  fromSafe(Promise.all(indexers.map((i) => outcome(i, want)))).map((outcomes) => {
+    const all = dedupe(outcomes.flatMap((o) => o.list));
+    const mine = all.filter((r) => matches(want, r));
+    const kept = new Set(mine);
+    const unmatched = all.filter((r) => !kept.has(r));
+    // Most "found nothing" reports are a title that failed to match; name a few.
+    if (unmatched.length)
+      log.debug("search.unmatched", {
+        want: want.item.title,
+        dropped: unmatched.length,
+        sample: unmatched.slice(0, 5).map((r) => r.title),
+      });
+    return {
+      scored: rank({ releases: mine, profile, minutes, kind: want.item.kind === "movie" ? "movie" : "episode" }),
+      outcomes: outcomes.map((o) => ({ indexer: o.indexer, releases: o.releases, error: o.error })),
+    };
+  });
 
 // "quiet signal s03e07", "… s03", "… season 3", "harbor lights 2049":
 // the episode tag and year come out of the query itself; flags override.

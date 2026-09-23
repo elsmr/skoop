@@ -13,6 +13,8 @@ import {
   upsertEnrichment,
 } from "../db";
 import { listUsers } from "../db/auth";
+import { log } from "../log";
+import { inSpan, instruments } from "../telemetry";
 import { attemptAsync, describe, lift, ok, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
 import type { Enricher, ImdbId, MediaItem, MetadataService, Outcome, Target } from "../types";
 import type { Enrichment, EnrichmentRun, Job } from "../db/schema";
@@ -164,9 +166,15 @@ export const runEnrichment = (
   e: Enrichment,
   hooks: EnrichHooks = {},
 ): RA<Enrichment> =>
-  lift(claimEnrichment(db, e.id, nextAttempt(e.attempts)))
-    .andTee((claimed) => hooks.onStart?.(claimed))
-    .andThen((claimed) => attemptClaimed(db, enrichers, deadline, claimed, hooks));
+  inSpan(
+    `enrich ${e.enricher}`,
+    { attributes: { "skoop.enricher": e.enricher, "skoop.imdb": e.imdbId, "skoop.job": e.jobId ?? undefined } },
+    (span) =>
+      lift(claimEnrichment(db, e.id, nextAttempt(e.attempts)))
+        .andTee((claimed) => hooks.onStart?.(claimed))
+        .andThen((claimed) => attemptClaimed(db, enrichers, deadline, claimed, hooks))
+        .andTee((row) => span.setAttribute("skoop.enrich.state", row.state)),
+  );
 
 const attemptClaimed = (
   db: Db,
@@ -176,8 +184,17 @@ const attemptClaimed = (
   hooks: EnrichHooks,
 ): RA<Enrichment> => {
   const started = performance.now();
-  const record = (o: Outcome, to: Settle) =>
-    lift(
+  const record = (o: Outcome, to: Settle) => {
+    const took = (performance.now() - started) / 1000;
+    instruments.enrich().record(took, { "skoop.enricher": e.enricher, "skoop.enrich.state": to.state });
+    log.debug("enrich.settled", {
+      enricher: e.enricher,
+      file: basename(e.path),
+      state: to.state,
+      note: o.note,
+      s: took,
+    });
+    return lift(
       settleEnrichment(db, e.id, { ...to, durationMs: Math.round(performance.now() - started) }).andThen((row) =>
         emit(
           db,
@@ -187,6 +204,7 @@ const attemptClaimed = (
         ).map(() => row),
       ),
     ).andTee((row) => hooks.onRow?.(row));
+  };
   const enricher = enrichers.find((x) => x.name === e.enricher);
   if (!enricher) return record({ status: "skipped", note: "enricher not configured" }, { state: "skipped" });
   return lift(Result.combine([getItem(db, e.imdbId), listUsers(db)])).andThen(([item, users]) => {
@@ -200,7 +218,15 @@ const attemptClaimed = (
       (async () => enricher.apply({ ...targetOf(e, item), languages, sdh }, (ratio) => hooks.onProgress?.(e, ratio)))(),
     )
       .andThen((r) => r)
-      .orElse((f) => okAsync<Outcome>({ status: "retry", note: describe(f) }))
+      .orElse((f) => {
+        log.warn("enrich attempt failed", {
+          enricher: e.enricher,
+          file: basename(e.path),
+          scope: f.scope,
+          err: f.message,
+        });
+        return okAsync<Outcome>({ status: "retry", note: describe(f) });
+      })
       .andThen((o) => record(o, settlement(e, o, deadline)));
   });
 };

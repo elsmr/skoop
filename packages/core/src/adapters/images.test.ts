@@ -70,7 +70,7 @@ const serveUpstream = () => {
   return calls;
 };
 const dir = () => mkdtemp(join(tmpdir(), "skoop-img-"));
-const store = (d: string, cache_mb = 64) => images(d, { cache_mb }, () => {});
+const store = (d: string, cache_mb = 64) => images(d, { cache_mb });
 const names = async (d: string, sub: string) => (await readdir(join(d, sub)).catch((): string[] => [])).toSorted();
 
 test("store: named by title and url, every format at the fitted size, fetched once, replaced when the url changes, kept on failure", async () => {
@@ -187,7 +187,7 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
 test("cache: over the cap, the oldest files go", async () => {
   const d = await dir();
   serveUpstream();
-  const probe = images(d, { cache_mb: 64 }, () => {});
+  const probe = images(d, { cache_mb: 64 });
   await probe.cachedPath(probe.cache(`${URL_}?probe`) ?? "");
   const perKey = (await Promise.all((await readdir(join(d, CACHE))).map((n) => stat(join(d, CACHE, n))))).reduce(
     (sum, st) => sum + st.size,
@@ -195,7 +195,7 @@ test("cache: over the cap, the oldest files go", async () => {
   );
   await rm(join(d, CACHE), { recursive: true });
 
-  const s = images(d, { cache_mb: (perKey * 2.5) / 1024 / 1024 }, () => {});
+  const s = images(d, { cache_mb: (perKey * 2.5) / 1024 / 1024 });
   const keys = ["a", "b", "c"].map((n) => s.cache(`${URL_}?${n}`) ?? "");
   for (const [i, k] of keys.entries()) {
     await s.cachedPath(k);

@@ -1,6 +1,5 @@
 import * as v from "valibot";
-import type { Failure } from "../../result";
-import type { Debug, Enricher, Probe } from "../../types";
+import type { Enricher, Probe } from "../../types";
 import type { Accel } from "../hwaccel";
 
 // Descriptions double as editor hover text: schema/config.json is generated
@@ -12,8 +11,6 @@ export type EnricherDeps = {
   ffprobe: string | undefined;
   probe: Probe & { available: boolean };
   accel: Accel;
-  log: (f: Failure) => void;
-  debug?: Debug;
 };
 
 // An enricher owns its `[enrich.<key>]` block: the schema ConfigSchema

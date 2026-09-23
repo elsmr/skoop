@@ -4,12 +4,15 @@ import {
   attempt,
   boot,
   type Config,
+  configureLog,
   type Db,
   describe,
   err,
   errAsync,
   type Failure,
+  inSpan,
   loadConfig,
+  log,
   ok,
   okAsync,
   openDb,
@@ -19,6 +22,8 @@ import {
   type RA,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
+import { terminal } from "./log";
+import { startTelemetry, type Telemetry } from "./telemetry";
 
 export type Flags = Record<string, string | boolean | (string | boolean)[] | undefined>;
 
@@ -38,10 +43,7 @@ export type Ctx = {
   flags: Flags;
 };
 
-export const verboseLog = (ctx: Ctx) =>
-  ctx.verbose ? (f: { scope: string; message: string }) => console.error(`  ! ${f.scope}: ${f.message}`) : undefined;
-
-export const pipelineOf = (ctx: Ctx) => boot(ctx.config, ctx.db, verboseLog(ctx)).pipeline;
+export const pipelineOf = (ctx: Ctx) => boot(ctx.config, ctx.db).pipeline;
 
 export const print = (json: boolean, value: unknown, text: () => string) =>
   console.log(json ? JSON.stringify(value, null, 2) : text());
@@ -63,6 +65,9 @@ export type Command = {
   options?: Record<string, Option>;
   examples?: string[];
   needsConfig?: boolean;
+  // Long-running: logs every info line to stdout, like any service. Other
+  // commands talk to a person and log only with --verbose, to stderr.
+  service?: boolean;
   // Runs before the config is read when none exists yet (the daemon writes
   // defaults so a fresh container does not crash-loop).
   bootstrap?: () => RA<void>;
@@ -169,17 +174,36 @@ const loadFor = (cmd: Command, p: Parsed): RA<Config> => {
   return ready.andThen(() => loadConfig(file));
 };
 
+// --verbose is debug for anyone. A service then follows daemon.log_level once
+// the config is read (info until then); a command logs only when -v asks.
+const logTo = (cmd: Command, p: Parsed, telemetry: Telemetry) => {
+  const verbose = p.values.verbose === true;
+  const screen = cmd.service ? [terminal()] : verbose ? [terminal(undefined, "stderr")] : [];
+  configureLog({ level: verbose ? "debug" : "info", sinks: [...screen, ...(telemetry.sink ? [telemetry.sink] : [])] });
+};
+
 const execute = (cmd: Command, p: Parsed): RA<number> =>
   loadFor(cmd, p)
     .andThen((config) => openDb(paths.db).map((db) => ({ config, db })))
+    .andTee(({ config }) => {
+      if (cmd.service && p.values.verbose !== true) configureLog({ level: config.daemon.log_level });
+    })
     .andThen(({ config, db }) =>
-      cmd
-        .run(buildCtx(config, db, p))
+      // One trace per command, so everything `skoop get` did hangs together; the
+      // daemon is the exception, its requests and passes are traces of their own.
+      (cmd.service
+        ? cmd.run(buildCtx(config, db, p))
+        : inSpan(`skoop ${cmd.name}`, {}, () => cmd.run(buildCtx(config, db, p)))
+      )
         .andTee(() => db.$client.close())
         .orTee(() => db.$client.close()),
     );
 
-export const run = (commands: Command[], argv: string[]): RA<number> => {
+export const run = (
+  commands: Command[],
+  argv: string[],
+  telemetry: Telemetry = { shutdown: async () => {} },
+): RA<number> => {
   const [name, ...rest] = argv;
   if (!name || name === "help" || name === "--help" || name === "-h")
     return errAsync(usage(rest.includes("--json") ? helpJson(commands) : overview(commands), EXIT.ok));
@@ -189,6 +213,7 @@ export const run = (commands: Command[], argv: string[]): RA<number> => {
   return parse(cmd, rest)
     .mapErr((f) => usage(`${f.message}\n\n${commandHelp(cmd)}`))
     .andThen((p): R<Parsed> => (p.values.help ? err(usage(commandHelp(cmd), EXIT.ok)) : ok(p)))
+    .andTee((p) => logTo(cmd, p, telemetry))
     .asyncAndThen((p) => execute(cmd, p));
 };
 
@@ -196,12 +221,22 @@ const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "us
 
 if (import.meta.main) {
   const { commands } = await import("./commands");
-  run(commands, Bun.argv.slice(2)).match(
-    (code) => process.exit(code),
-    (f) => {
-      const code = exitCode(f);
-      (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
-      process.exit(code);
-    },
-  );
+  const telemetry = startTelemetry({ name: "skoop", version: VERSION });
+  const exit = (code: number) => void telemetry.shutdown().then(() => process.exit(code));
+  // Whatever escaped a Result is a bug; one structured line says where, then the process goes.
+  const crash = (kind: string) => (e: unknown) => {
+    log.error(kind, {
+      err: e instanceof Error ? e.message : String(e),
+      stack: e instanceof Error ? e.stack : undefined,
+    });
+    if (!log.enabled("error")) console.error(e);
+    exit(EXIT.failure);
+  };
+  process.on("uncaughtException", crash("uncaught exception"));
+  process.on("unhandledRejection", crash("unhandled rejection"));
+  run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
+    const code = exitCode(f);
+    (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
+    exit(code);
+  });
 }

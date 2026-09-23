@@ -24,7 +24,6 @@ import {
   coalesce,
   err,
   errAsync,
-  type Failure,
   fail,
   lift,
   ok,
@@ -35,17 +34,9 @@ import {
   settle,
   traverse,
 } from "../result";
-import type {
-  Debug,
-  Downloader,
-  Episode,
-  HookEvent,
-  ImdbId,
-  MediaItem,
-  MetadataService,
-  Torrent,
-  Want,
-} from "../types";
+import { log } from "../log";
+import { inSpan } from "../telemetry";
+import type { Downloader, Episode, HookEvent, ImdbId, MediaItem, MetadataService, Torrent, Want } from "../types";
 import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
@@ -111,15 +102,8 @@ const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
     return t ? ok(t) : err(fail(d.name, `torrent ${job.clientId} not found for job ${job.id}`));
   });
 
-export const pipeline = (
-  config: Config,
-  adapters: Adapters,
-  db: Db,
-  log: (f: Failure) => void = () => {},
-  debug: Debug = () => {},
-  images?: Images,
-) => {
-  const uncached = cached(db, metadataService(adapters.metadata, log), log, images);
+export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images) => {
+  const uncached = cached(db, metadataService(adapters.metadata), images);
   // Not persisted (episode lists grow), but within one process `get` asks for
   // the same list once to plan seasons and once more per season to score.
   const episodeLists = new Map<ImdbId, RA<Episode[]>>();
@@ -192,27 +176,39 @@ export const pipeline = (
   // Indexers come from config.toml and the web app's settings, read afresh
   // each time so a change there applies to the next search.
   const search = (w: Want, profileFlag?: string): RA<Found> =>
-    lift(profileFor(w, profileFlag))
-      .andThen(({ profile }) => minutes(w).map((mins) => ({ profile, mins })))
-      .andThen(({ profile, mins }) =>
-        lift(activeIndexers(config, db)).andThen((indexers) =>
-          findReleases({
-            indexers,
-            want: w,
-            profile,
-            minutes: mins,
-            onFail: log,
+    inSpan("search", { attributes: { "skoop.imdb": w.item.imdbId, "skoop.want": wantKey(w) ?? "movie" } }, () =>
+      lift(profileFor(w, profileFlag))
+        .andThen(({ name, profile }) => minutes(w).map((mins) => ({ name, profile, mins })))
+        .andThen(({ name, profile, mins }) =>
+          lift(activeIndexers(config, db))
+            .andThen((indexers) => findReleases({ indexers, want: w, profile, minutes: mins }))
+            .map((found) => ({ found, name })),
+        )
+        .andThen(({ found, name }) =>
+          burned(w).map((skip) => {
+            const scored = found.scored.map((s) =>
+              skip.has(releaseKey(s.release)) ? { ...s, score: -1, rejected: "failed before" } : s,
+            );
+            logRanking(w, name, scored);
+            return { ...found, scored };
           }),
         ),
-      )
-      .andThen((found) =>
-        burned(w).map((skip) => ({
-          ...found,
-          scored: found.scored.map((s) =>
-            skip.has(releaseKey(s.release)) ? { ...s, score: -1, rejected: "failed before" } : s,
-          ),
-        })),
-      );
+    );
+
+  // The whole decision, at debug: what won, and why the rest lost.
+  const logRanking = (w: Want, profile: string, scored: Scored[]) => {
+    if (!log.enabled("debug")) return;
+    const rejected = scored.filter((s) => s.rejected);
+    log.debug("search.ranked", {
+      want: `${w.item.title} ${wantKey(w) ?? w.item.year ?? ""}`.trim(),
+      profile,
+      candidates: scored.length,
+      rejected: rejected.length,
+      why: Object.entries(Object.groupBy(rejected, (s) => s.rejected ?? "")).map(([k, v]) => `${k}×${v?.length ?? 0}`),
+    });
+    for (const s of scored.filter((x) => !x.rejected).slice(0, 5))
+      log.debug("search.candidate", { title: s.release.title, score: s.score, reasons: s.reasons });
+  };
 
   const candidates = (w: Want, profileFlag?: string): RA<Scored[]> => search(w, profileFlag).map((f) => f.scored);
 
@@ -301,7 +297,7 @@ export const pipeline = (
   const refreshPlayers = (paths: string[]) =>
     settle(
       adapters.players.map((p) => p.refresh(paths)),
-      log,
+      log.failure,
     ).map(() => undefined);
 
   // Whoever hosts the pipeline (the daemon) watches every run, including
@@ -339,7 +335,7 @@ export const pipeline = (
         const fresh = done.filter((e) => e.state === "done").map((e) => e.path);
         return fresh.length ? refreshPlayers(fresh) : okAsync(undefined);
       })
-      .orElse((f) => (log(f), okAsync([])))
+      .orElse((f) => (log.failure(f), okAsync([])))
       .andTee(release);
   };
 
@@ -416,6 +412,11 @@ export const pipeline = (
   // a specific candidate (by info hash or title) instead of the top one;
   // `by` is recorded on the job.requested event.
   const grab = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
+    grabOnce(w, o).andTee((r) => {
+      if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
+    });
+
+  const grabOnce = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
     existing(w).asyncAndThen((dup) => {
       const what = wantKey(w) ?? "movie";
       if (dup && !o.replace)
@@ -490,7 +491,7 @@ export const pipeline = (
     runFollows(db, followDeps, rows)
       .andTee((results) => {
         for (const r of results)
-          debug("follow.check", {
+          log.debug("follow.check", {
             follow: r.follow.id,
             scope: r.follow.scope,
             state: r.follow.state,
@@ -499,7 +500,7 @@ export const pipeline = (
             note: r.notes.join("; "),
           });
       })
-      .orElse((f) => (log(f), okAsync([])));
+      .orElse((f) => (log.failure(f), okAsync([])));
 
   const followDue = (): RA<FollowResult[]> => lift(dueFollows(db)).andThen(runFollowRows);
 
@@ -613,7 +614,7 @@ export const pipeline = (
         jobs
           .filter((j) => !all.some((d) => d.name === j.client))
           .map((j) => vanished(j, `client '${j.client}' no longer configured`)),
-        log,
+        log.failure,
       ),
     );
 
@@ -632,14 +633,14 @@ export const pipeline = (
                         const t = ts.find((x) => x.clientId === j.clientId);
                         return t ? advance(j, t, d) : vanished(j);
                       }),
-                    log,
+                    log.failure,
                   ),
                 ),
               ),
             ),
             orphaned(all),
           ],
-          log,
+          log.failure,
         ),
       )
       .map((lists) => lists.flat())
@@ -679,7 +680,7 @@ export const pipeline = (
       .andThen((all) =>
         settle(
           all.map((d) => d.list()),
-          log,
+          log.failure,
         ),
       )
       .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
@@ -698,7 +699,7 @@ export const pipeline = (
   const locate = (item: MediaItem): RA<{ player: string; url: string }[]> =>
     settle(
       adapters.players.map((p) => p.locate(item).map((url) => (url ? [{ player: p.name, url }] : []))),
-      log,
+      log.failure,
     ).map((lists) => lists.flat());
 
   // Everything skoop knows about a title, gone: torrents still seeding

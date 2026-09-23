@@ -3,10 +3,10 @@ import {
   attemptAsync,
   type Db,
   episodeKey,
-  type Failure,
   filesOf,
   getItem,
   libraryEntries,
+  log,
   type MediaFile,
   MediaInfo,
   type MediaItem,
@@ -28,7 +28,7 @@ const SCOPE = "scan";
 // ffprobe costs ~50 ms per file and its answer only changes when the file
 // does, so results live in memory keyed by path, mtime and size, and on disk
 // so a restart does not probe the whole library again.
-export const probeCache = (probe: Probe, file: string | undefined, log: (f: Failure) => void) => {
+export const probeCache = (probe: Probe, file: string | undefined) => {
   const cache = new Map<string, MediaInfo>();
   // Trust boundary: the file is ours, but a truncated write must not poison the map.
   const Stored = v.record(v.string(), MediaInfo);
@@ -45,7 +45,7 @@ export const probeCache = (probe: Probe, file: string | undefined, log: (f: Fail
     if (!file || !dirty) return;
     dirty = false;
     void Bun.write(file, JSON.stringify(Object.fromEntries(cache))).catch((e: unknown) =>
-      log({ scope: SCOPE, message: `probe cache: ${e instanceof Error ? e.message : String(e)}` }),
+      log.warn("probe cache not saved", { file, err: e instanceof Error ? e.message : String(e) }),
     );
   };
   const timer = setInterval(flush, 30_000);
@@ -56,7 +56,7 @@ export const probeCache = (probe: Probe, file: string | undefined, log: (f: Fail
     if (hit) return okAsync(hit);
     return probe
       .streams(path)
-      .orElse((e) => (log(e), okAsync(undefined)))
+      .orElse((e) => (log.failure(e), okAsync(undefined)))
       .map((r) => {
         if (r) {
           cache.set(id, r);
@@ -106,13 +106,7 @@ export const summarize = (files: { file: MediaFile; size: number; info?: MediaIn
 // One pass over the library: probe every file (cached), count episodes on
 // disk against what has aired. Runs in the background; `get` answers from
 // the last pass, `onProgress` fires as titles complete so the UI can fill in.
-export const scanner = (
-  pl: Pipeline,
-  db: Db,
-  probes: ProbeCache,
-  log: (f: Failure) => void,
-  onProgress: () => void,
-) => {
+export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: () => void) => {
   const media = new Map<string, T.MediaSummary>();
   const episodes = new Map<string, T.EpisodeStats>();
   const extras = new Map<string, number>();
@@ -155,6 +149,7 @@ export const scanner = (
         );
 
   const pass = async () => {
+    const start = performance.now();
     await probes.ready;
     const entries = (await libraryEntries(pl.lib)).unwrapOr([]);
     let n = 0;
@@ -165,12 +160,13 @@ export const scanner = (
       if (p.isOk()) {
         media.set(e.imdbId, p.value.files);
         extras.set(e.imdbId, p.value.extras);
-      } else log(p.error);
+      } else log.failure(p.error);
       const c = await countEpisodes(item);
       if (c.isOk() && c.value) episodes.set(e.imdbId, c.value);
-      else if (c.isErr()) log(c.error);
+      else if (c.isErr()) log.failure(c.error);
       if (++n % 10 === 0) onProgress();
     }
+    log.debug("library scanned", { titles: n, ms: Math.round(performance.now() - start) });
     onProgress();
   };
 

@@ -1,8 +1,5 @@
+import { type Fields, isLevel, type Level, type Sink } from "@skoop/core";
 import { c, color } from "./style";
-
-export type Level = "debug" | "info" | "warn" | "error";
-export type Fields = Record<string, unknown>;
-export type Logger = Record<Level, (msg: string, fields?: Fields) => void>;
 
 // logfmt quoting: bare when it is one safe token, JSON string otherwise.
 const quote = (s: string) => (/^[\w./:@+-]+$/.test(s) ? s : JSON.stringify(s));
@@ -48,22 +45,19 @@ const logfmt = (level: Level, msg: string, fields: Fields) =>
     ...pairs(fields).map(([k, s]) => `${k}=${s}`),
   ].join(" ");
 
-export const logger = (opts: { verbose: boolean; tty?: boolean }): Logger => {
-  const tty = opts.tty ?? color;
-  const write = (level: Level, msg: string, fields: Fields = {}) => {
-    if (level === "debug" && !opts.verbose) return;
-    const line = tty ? pretty(level, msg, fields) : logfmt(level, msg, fields);
-    (level === "warn" || level === "error" ? process.stderr : process.stdout).write(`${line}\n`);
-  };
-  return {
-    debug: (m, f) => write("debug", m, f),
-    info: (m, f) => write("info", m, f),
-    warn: (m, f) => write("warn", m, f),
-    error: (m, f) => write("error", m, f),
-  };
-};
+// Span ids are for the telemetry backend and `grep trace_id=`; on a terminal
+// they only push the message off screen.
+const TERMINAL_HIDDEN = new Set(["span_id"]);
 
-export const isLevel = (s: string): s is Level => s in LEVEL_COLOR;
+// `stderr` keeps a command's stdout (its --json) clean.
+export const terminal =
+  (tty = color, to: "split" | "stderr" = "split"): Sink =>
+  (level, msg, fields) => {
+    const line = tty
+      ? pretty(level, msg, Object.fromEntries(Object.entries(fields).filter(([k]) => !TERMINAL_HIDDEN.has(k))))
+      : logfmt(level, msg, fields);
+    (to === "stderr" || level === "warn" || level === "error" ? process.stderr : process.stdout).write(`${line}\n`);
+  };
 
 // A logfmt line back to its parts; undefined for anything else (journalctl
 // banners, stack traces). Journal and docker prefixes before `ts=` are dropped.

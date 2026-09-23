@@ -16,6 +16,7 @@ import {
 } from "../../plan/timing";
 import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../../result";
 import type { Check, Enricher, Outcome, Target } from "../../types";
+import { run as spawnRun } from "../process";
 import { doc, type EnricherModule } from "./module";
 
 const SCOPE = "subtitle_timing";
@@ -40,17 +41,7 @@ const SPAWN_MS = 600_000;
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
 const spawn = (cmd: string[]): RA<{ out: Uint8Array; log: string; code: number }> =>
-  fs(
-    (async () => {
-      const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: SPAWN_MS });
-      const [out, log, code] = await Promise.all([
-        new Response(proc.stdout).bytes(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { out, log, code };
-    })(),
-  );
+  spawnRun(SCOPE, cmd, SPAWN_MS).map((r) => ({ ...r, log: r.stderr }));
 
 const num = v.pipe(v.string(), v.transform(Number), v.number());
 const Probe = v.object({

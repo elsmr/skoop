@@ -1,5 +1,6 @@
 import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
+import { log } from "../log";
 import { attemptAsync, fromSafe, okAsync, pool, present, type RA, traverse } from "../result";
 import type { Kind, MediaItem, MetadataService } from "../types";
 import { type Applied, applyPlan, type Move, planImport, relation, type Strategy } from "./import";
@@ -144,14 +145,14 @@ export const proposeAll = (
   lib: Library,
   meta: MetadataService,
   entries: Entry[],
-  onFail?: (f: { scope: string; message: string }) => void,
   onProgress: Progress = () => {},
 ): RA<Proposal[]> =>
   pool(entries, LOOKUPS_IN_FLIGHT, (e, i) =>
     okAsync(onProgress(i, entries.length, e))
       .andThen(() => propose(lib, meta, e))
-      .orElse(() =>
-        okAsync<Proposal>({
+      .orElse((f) => {
+        log.warn("organize: metadata lookup failed", { path: e.path, scope: f.scope, err: f.message });
+        return okAsync<Proposal>({
           entry: e,
           guess: basename(e.path),
           candidates: [],
@@ -161,12 +162,9 @@ export const proposeAll = (
           skipped: [],
           verified: false,
           note: "metadata lookup failed",
-        }),
-      ),
-  ).andTee((ps) => {
-    for (const failed of ps.filter((p) => p.note === "metadata lookup failed"))
-      onFail?.({ scope: SCOPE, message: `${failed.entry.path}: metadata lookup failed` });
-  });
+        });
+      }),
+  );
 
 // After a move the old release folder is left with nfo/txt/samples; remove it
 // only when nothing we consider media remains.

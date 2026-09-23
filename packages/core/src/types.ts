@@ -224,9 +224,6 @@ export type Target = {
   sdh?: boolean[];
 };
 
-// Structured trace for whoever runs the daemon; no-op outside it.
-export type Debug = (msg: string, fields?: Record<string, unknown>) => void;
-
 // "retry": nothing to do yet (no subtitles published), try again later.
 export type Outcome = { status: "done" | "skipped" | "retry"; note?: string };
 

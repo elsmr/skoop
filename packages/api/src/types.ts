@@ -263,8 +263,9 @@ export type WatchReport = { position: number; duration?: number } | { watched: b
 // the title off Continue watching.
 export type WatchMark = { watched: boolean; season?: number } | { hidden: true };
 
+// `trace` names the request in the daemon's log (its trace_id), for bug reports.
 export type ApiError = {
-  error: { scope: string; message: string; code?: string; params?: Record<string, string | number> };
+  error: { scope: string; message: string; code?: string; params?: Record<string, string | number>; trace?: string };
 };
 
 // GET /oauth/device?code=: the TV waiting on a code the person typed.

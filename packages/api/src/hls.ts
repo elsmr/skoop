@@ -1,4 +1,4 @@
-import { attemptAsync, err, fail, ok, type R, type RA, type Segment } from "@skoop/core";
+import { attemptAsync, err, fail, log, ok, type R, type RA, type Segment } from "@skoop/core";
 import { type Box, boxes } from "./mp4";
 
 const SCOPE = "hls";
@@ -90,6 +90,7 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     const ss =
       at === undefined || i <= 0 ? undefined : gap > 2 * SEEK_SLACK ? at + SEEK_SLACK + EPS : t.layout.times[i - 1];
     const proc = spawn(t.file, { ss, audio: t.audio, aac: t.aac });
+    log.debug("hls.run", { key: t.key, segment: n, ss, audio: t.audio, aac: t.aac });
     return { cursor: n, gen: boxes(proc.stdout), proc };
   };
 

@@ -1,7 +1,7 @@
 import type { Config, CustomIndexerConfig, TorznabIndexerConfig } from "../config";
 import { buildEnrichers } from "./enrichers";
-import { type Failure, present } from "../result";
-import type { Debug, Downloader, Enricher, Indexer, Metadata, Player } from "../types";
+import { present } from "../result";
+import type { Downloader, Enricher, Indexer, Metadata, Player } from "../types";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
 import { type Accel, hwaccel } from "./hwaccel";
 import { qbittorrent } from "./downloaders/qbittorrent";
@@ -65,8 +65,6 @@ export const externalDownloader = (kind: ExternalKind, cfg: NonNullable<Config["
 // every other process reaches it through the daemon's API.
 export const buildAdapters = (
   c: Config,
-  log: (f: Failure) => void = () => {},
-  debug?: Debug,
   engine?: Engine,
   ffmpeg = Bun.which("ffmpeg") ?? undefined,
   accel = hwaccel(c.hwaccel, ffmpeg),
@@ -86,7 +84,5 @@ export const buildAdapters = (
     ffprobe: Bun.which("ffprobe") ?? undefined,
     probe: ffprobe(),
     accel,
-    log,
-    debug,
   }),
 });

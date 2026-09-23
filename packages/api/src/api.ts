@@ -5,8 +5,17 @@ import { readFileSync } from "node:fs";
 import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
+  activeTraceId,
+  annotate,
   attemptAsync,
   ClientAdd,
+  gauge,
+  inSpanAsync,
+  instruments,
+  log,
+  seconds as elapsed,
+  SpanKind,
+  SpanStatusCode,
   CLIENTS,
   collectChecks,
   type Config,
@@ -131,7 +140,6 @@ export type ApiDeps = {
   web?: Record<string, string>;
   // Posters and stills, fetched from the providers and served from disk.
   images: Images;
-  log: (f: Failure) => void;
   // Fires after a hook advanced a job; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
@@ -148,11 +156,25 @@ const missing = (message: string) => fail("not-found", message);
 const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
 const status = (f: Failure) =>
   f.scope === "api" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
-const failure = (f: Failure) =>
-  Response.json(
-    { error: { scope: f.scope, message: f.message, ...(f.code ? { code: f.code, params: f.params } : {}) } },
+// The failure behind a response, for the request wrapper to log; a 500 is
+// otherwise only visible to whoever received it.
+const failures = new WeakMap<Response, Failure>();
+// `trace` is what a bug report quotes: the id every log line of that request carries.
+const failure = (f: Failure) => {
+  const res = Response.json(
+    {
+      error: {
+        scope: f.scope,
+        message: f.message,
+        ...(f.code ? { code: f.code, params: f.params } : {}),
+        trace: activeTraceId(),
+      },
+    },
     { status: status(f) },
   );
+  failures.set(res, f);
+  return res;
+};
 // Media is fetched cross-origin by cast receivers, hence the open CORS.
 const passthrough = (ra: RA<Response>) =>
   ra.match((r) => {
@@ -344,6 +366,53 @@ const compressed = (routes: Routes): Routes => {
       : Object.fromEntries(Object.entries(value).map(([m, h]) => [m, h && wrap(h)]));
   return Object.fromEntries(Object.entries(routes).map(([path, value]) => [path, one(value)]));
 };
+// One span, one duration sample and one log line per request. The route is
+// the template ("/api/items/:imdb"), never the path, so labels stay few; the
+// path is logged without its query, which may carry an access token.
+const observed =
+  (route: string, h: Handler): Handler =>
+  (req, server) => {
+    const start = performance.now();
+    const attributes = { "http.request.method": req.method, "http.route": route };
+    return inSpanAsync(
+      `${req.method} ${route}`,
+      { kind: SpanKind.SERVER, parent: req.headers, attributes },
+      async (span) => {
+        const res = await h(req, server);
+        const traceId = activeTraceId();
+        if (traceId) res.headers.set("X-Trace-Id", traceId);
+        span.setAttribute("http.response.status_code", res.status);
+        instruments.httpServer().record(elapsed(start), { ...attributes, "http.response.status_code": res.status });
+        const fields = {
+          method: req.method,
+          path: urlOf(req).pathname,
+          status: res.status,
+          ms: Math.round(performance.now() - start),
+          ip: server.requestIP(req)?.address,
+        };
+        const f = failures.get(res);
+        // A viewer who seeked away aborts its segment request; that 500 reached nobody.
+        if (res.status >= 500 && !req.signal.aborted) {
+          span.setStatus({ code: SpanStatusCode.ERROR, message: f?.message });
+          log.error(f ? `${f.scope}: ${f.message}` : "request failed", {
+            ...fields,
+            ...(f?.cause instanceof Error ? { cause: f.cause.stack } : {}),
+          });
+        } else log.debug("http", { ...fields, ...(f ? { err: `${f.scope}: ${f.message}` } : {}) });
+        return res;
+      },
+    );
+  };
+const observe = (routes: Routes): Routes =>
+  Object.fromEntries(
+    Object.entries(routes).map(([path, value]) => [
+      path,
+      typeof value === "function"
+        ? observed(path, value)
+        : Object.fromEntries(Object.entries(value).map(([m, h]) => [m, h && observed(path, h)])),
+    ]),
+  );
+
 // A file the client is entitled to, or not-found when it is not on disk.
 const served = (req: Request, path: string, cache: string, what: string, vary?: string): RA<Response> =>
   attemptAsync("api", fileResponse(req, path, { "Cache-Control": cache, ...(vary ? { Vary: vary } : {}) })).andThen(
@@ -478,7 +547,6 @@ export const api = ({
   probeCache: cacheFile,
   web: webFiles,
   images: pictures,
-  log,
   afterHook,
   auth,
   version = "dev",
@@ -487,8 +555,8 @@ export const api = ({
   const localize = localizer(pictures);
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
-  const auth_ = oauth({ db, config, ...auth, log, onDevicePending: (d) => sse.publish("device", d) });
-  const probes = probeCache(ffprobe(), cacheFile, log);
+  const auth_ = oauth({ db, config, ...auth, onDevicePending: (d) => sse.publish("device", d) });
+  const probes = probeCache(ffprobe(), cacheFile);
   const state: { health: T.Health } = {
     health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
   };
@@ -592,9 +660,9 @@ export const api = ({
   const item = (imdbId: MediaItem["imdbId"]): RA<MediaItem> =>
     pl.meta.get(imdbId).andThen((i) => (i ? okAsync(i) : errAsync(missing(`${imdbId} not found`))));
 
-  const files = media(pl, item, probes, log);
+  const files = media(pl, item, probes);
   // Probing and episode counts run in the background; rows fill in over SSE.
-  const scan = scanner(pl, db, probes, log, () => void library().map((rows) => sse.publish("library", rows)));
+  const scan = scanner(pl, db, probes, () => void library().map((rows) => sse.publish("library", rows)));
   const scanned = { started: false };
   const target = (p: { imdb: string; key: string }) =>
     ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);
@@ -906,9 +974,9 @@ export const api = ({
       const todo = fresh.filter((_, i) => flags[i]);
       if (todo.length === 0) return;
       for (const r of todo) refreshed.add(r.imdbId);
-      await traverse(todo, (r) => pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log(f), okAsync(undefined)))).andThen(
-        () => library().map((all) => sse.publish("library", all)),
-      );
+      await traverse(todo, (r) =>
+        pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log.failure(f), okAsync(undefined))),
+      ).andThen(() => library().map((all) => sse.publish("library", all)));
     })();
   };
 
@@ -952,7 +1020,7 @@ export const api = ({
   const followById = (id: number) =>
     lift(getFollow(db, id)).andThen((f) => (f ? okAsync(f) : errAsync(missing(`no follow ${id}`))));
 
-  const publish = () => void snapshot().match((s) => sse.publish("status", s), log);
+  const publish = () => void snapshot().match((s) => sse.publish("status", s), log.failure);
   const cast = caster({
     base: (address) => ownOrigin(config, address),
     token: (origin, userId) => auth_.mediaToken(origin, { userId }),
@@ -988,16 +1056,15 @@ export const api = ({
     })(),
     style: {
       get: (id) => getSetting(db, castStyleKey(id), CastStyle).unwrapOr(undefined),
-      put: (id, s) => putSetting(db, castStyleKey(id), s).mapErr(log),
+      put: (id, s) => putSetting(db, castStyleKey(id), s).mapErr(log.failure),
     },
-    log,
   });
   // Torrent and enrichment progress are not events; while a tab is open and
   // something is moving, push a fresh snapshot every few seconds.
   const tick = setInterval(() => {
     if (sse.size() === 0) return;
     if (pl.inFlight().size > 0) return publish();
-    listJobs(db, ["downloading"]).match((jobs) => jobs.length && publish(), log);
+    listJobs(db, ["downloading"]).match((jobs) => jobs.length && publish(), log.failure);
   }, 3_000);
 
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
@@ -1007,26 +1074,29 @@ export const api = ({
     const [client, torrent, event] = [req.params.client, req.params.torrent, req.params.event].map(decodeURIComponent);
     const from = server.requestIP(req)?.address;
     if (!client || !torrent || !event || !isHookEvent(event)) {
-      log(
-        fail("hook", `rejected ${urlOf(req).pathname} from ${from}: expected /hooks/<client>/<id>/<downloaded|seeded>`),
-      );
+      log.warn("hook rejected: expected /hooks/<client>/<id>/<downloaded|seeded>", { path: urlOf(req).pathname, from });
       return new Response("bad hook", { status: 400 });
     }
+    annotate({ "skoop.client": client, "skoop.torrent": torrent, "skoop.hook": event });
+    log.debug("hook", { client, torrent, event, from });
     return pl.onHook(client, torrent, event).match(
       (matched) => {
+        annotate({ "skoop.job": matched?.id });
         health({
           hooks: state.health.hooks + 1,
           lastHook: { at: Temporal.Now.instant().toString(), client, torrent, event, job: matched?.id },
         });
         // A matched hook shows up as its `hook.*` event; only the miss needs a line.
-        if (!matched) log(fail("hook", `ignored ${client} ${torrent} ${event} from ${from}: no job for this torrent`));
+        if (!matched) log.warn("hook ignored: no job for this torrent", { client, torrent, event, from });
         afterHook?.();
         return Response.json({ job: matched ?? null });
       },
       (f) => {
-        log(f);
         afterHook?.();
-        return new Response(`${f.scope}: ${f.message}`, { status: 500 });
+        // Plain text for the hook script's own log; the request wrapper logs the cause.
+        const res = new Response(`${f.scope}: ${f.message}`, { status: 500 });
+        failures.set(res, f);
+        return res;
       },
     );
   };
@@ -1070,7 +1140,7 @@ export const api = ({
       .find((r) => r);
     return encoded ?? serve(req, name, headers);
   };
-  const fallback = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
+  const fallback = async (req: Request): Promise<Response> => {
     const { pathname } = urlOf(req);
     if (web !== undefined && req.method === "GET") {
       const found =
@@ -1079,7 +1149,6 @@ export const api = ({
           : asset(req, pathname.slice(1));
       if (found) return found;
     }
-    log(fail("http", `404 ${req.method} ${pathname} from ${server.requestIP(req)?.address}`));
     return new Response("not found", { status: 404 });
   };
 
@@ -1699,9 +1768,18 @@ export const api = ({
       { query: true },
     ),
   };
+  gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
+  gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
+  gauge("skoop.cast.sessions", "Cast sessions", () => [{ value: cast.state().sessions.length }]);
+  gauge("skoop.jobs", "Jobs by state", () =>
+    Object.entries(Object.groupBy(listJobs(db).unwrapOr([]), (j) => j.state)).map(([jobState, js]) => ({
+      value: js?.length ?? 0,
+      attributes: { state: jobState },
+    })),
+  );
   return {
-    routes: { ...compressed(routes), ...auth_.routes },
-    fallback,
+    routes: observe({ ...compressed(routes), ...auth_.routes }),
+    fallback: observed("*", fallback),
     health,
     web: web !== undefined,
     publish,

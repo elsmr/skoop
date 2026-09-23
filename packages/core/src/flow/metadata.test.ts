@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Images } from "../adapters";
+import { configureLog } from "../log";
 import { errAsync, fail, okAsync } from "../result";
 import type { ImdbId, MediaItem, Metadata } from "../types";
 import { openDb } from "../db";
@@ -32,18 +33,17 @@ test("merge fills gaps without overriding identity", () => {
 });
 
 test("search merges by imdb id and survives a failing provider", async () => {
-  const failures: string[] = [];
-  const svc = metadataService(
-    [
-      provider("p1", [item("tt1", { year: 2001 })], true),
-      provider("p2", [item("tt1", { runtimeMin: 90 }), item("tt2")]),
-    ],
-    (f) => failures.push(f.scope),
-  );
+  const failures: unknown[] = [];
+  configureLog({ sinks: [(_level, _msg, fields) => failures.push(fields.scope)], level: "warn" });
+  const svc = metadataService([
+    provider("p1", [item("tt1", { year: 2001 })], true),
+    provider("p2", [item("tt1", { runtimeMin: 90 }), item("tt2")]),
+  ]);
   expect(await svc.search("x")).toBeOk([
     expect.objectContaining({ imdbId: "tt1", runtimeMin: 90 }),
     expect.objectContaining({ imdbId: "tt2" }),
   ]);
+  configureLog({ sinks: [], level: "info" });
   expect(failures).toEqual(["p1"]);
 });
 
@@ -106,7 +106,7 @@ test("cached: images are stored before the row is written, with the previous row
   };
   const svc = metadataService([provider("p1", [item("tt1", { poster: "https://image.tmdb.org/p.jpg" })])]);
 
-  const c = cached(db, svc, () => {}, store);
+  const c = cached(db, svc, store);
   expect(await c.get(tt1)).toBeOk(expect.objectContaining({ poster: "tt1-abcdef01" }));
   expect(await c.fresh(tt1)).toBeOk(expect.objectContaining({ poster: "tt1-abcdef01" }));
   expect(seen).toEqual([undefined, "tt1-abcdef01"]);

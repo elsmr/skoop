@@ -18,14 +18,18 @@ import {
   images,
   getItem,
   getJob,
+  inSpan,
+  instruments,
   type Job,
   lastEventId,
+  log,
   listJobs,
   okAsync,
   paths,
   pruneAuth,
   type RA,
   ResultAsync,
+  seconds,
   settle,
   signingKey,
   subtitleProviders,
@@ -34,7 +38,6 @@ import { version as VERSION } from "../package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
 import { ensureConfig } from "./init";
 import { color } from "./style";
-import { type Fields, type Logger, logger } from "./log";
 import { type Command, type Ctx, EXIT, flag } from "./main";
 
 // The web build, when there is one: always in the compiled binary; in a
@@ -66,14 +69,15 @@ const WARN = /\.(failed|abandoned)$/;
 
 // The events table is the log of record; the daemon echoes anything new
 // after each pass or hook, so `get` from another shell shows up here too.
-const echoEvents = (db: Db, log: Logger, from: { id: number }) =>
+const echoEvents = (db: Db, from: { id: number }) =>
   eventsSince(db, from.id).match(
     (events: Event[]) => {
       for (const e of events) {
         const job = e.jobId === null ? undefined : getJob(db, e.jobId).unwrapOr(undefined);
         const item = job ? getItem(db, job.imdbId).unwrapOr(undefined) : undefined;
         const title = item ? `${item.title}${job?.episodeKey ? ` ${job.episodeKey}` : ""}` : undefined;
-        const fields: Fields = { job: e.jobId ?? undefined, title, ...e.payload };
+        const fields = { job: e.jobId ?? undefined, title, ...e.payload };
+        instruments.events().add(1, { type: e.type });
         if (WARN.test(e.type)) log.warn(e.type, fields);
         else log.info(e.type, fields);
       }
@@ -86,6 +90,7 @@ const echoEvents = (db: Db, log: Logger, from: { id: number }) =>
 export const daemon: Command = {
   name: "daemon",
   aliases: ["watch"],
+  service: true,
   bootstrap: ensureConfig,
   summary: "run forever: receive client hooks, watch download dirs, reconcile on a timer",
   description:
@@ -99,12 +104,9 @@ export const daemon: Command = {
   },
   examples: ["skoop daemon", "skoop daemon --interval 5", "skoop daemon --once"],
   run: (ctx) => {
-    const log = logger({ verbose: ctx.verbose });
-    const onFail = (f: Failure) => log.warn(f.message, { scope: f.scope });
     const engine = builtinEngine(ctx.config.clients.builtin, paths.dataDir);
     return ResultAsync.combine([engine, signingKey(paths.signingKey), cliSecret(paths.cliSecret), webFiles]).andThen(
-      ([eng, key, secret, files]) =>
-        start(ctx, log, onFail, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files),
+      ([eng, key, secret, files]) => start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files),
     );
   },
 };
@@ -113,31 +115,25 @@ export const daemon: Command = {
 // Runs before every pass, not just at startup: an add that failed (metadata
 // timeout, .torrent URL down) is tried again rather than the job written off.
 // An imported job whose data was moved away has nothing left to seed.
-const restore = (ctx: Ctx, eng: Engine, onFail: (f: Failure) => void): RA<string[]> =>
+const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
   listJobs(ctx.db, ["downloading", "imported"]).asyncAndThen((jobs) =>
     settle(
       jobs
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
         .map((j) => eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
-      onFail,
+      log.failure,
     ),
   );
 
-const start = (
-  ctx: Ctx,
-  log: Logger,
-  onFail: (f: Failure) => void,
-  eng: Engine | undefined,
-  auth: ApiDeps["auth"],
-  web: ApiDeps["web"],
-): RA<number> => {
-  const pictures = images(join(paths.dataDir, "images"), ctx.config.images, onFail);
-  const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, onFail, log.debug, eng, pictures);
+const start = (ctx: Ctx, eng: Engine | undefined, auth: ApiDeps["auth"], web: ApiDeps["web"]): RA<number> => {
+  const pictures = images(join(paths.dataDir, "images"), ctx.config.images);
+  const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, eng, pictures);
   const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
   log.info("starting", {
     version: VERSION,
     pid: process.pid,
-    log_level: ctx.verbose ? "debug" : "info",
+    log_level: log.enabled("debug") ? "debug" : "info",
+    telemetry: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
     config: paths.configFile,
     clients: names(adapters.downloaders),
     players: names(adapters.players),
@@ -151,7 +147,7 @@ const start = (
   const intervalMs = reconcile.total("milliseconds");
   const cursor = { id: lastEventId(ctx.db).unwrapOr(0) };
   const echo = () => {
-    echoEvents(ctx.db, log, cursor);
+    echoEvents(ctx.db, cursor);
     a.publish();
   };
   const a: Api = api({
@@ -161,16 +157,20 @@ const start = (
     probeCache: join(paths.dataDir, "probes.json"),
     web,
     images: pictures,
-    log: onFail,
     afterHook: echo,
     auth,
     version: VERSION,
   });
 
   const pass = (reason: string) => {
-    pruneAuth(ctx.db).mapErr(onFail);
-    return (eng ? restore(ctx, eng, onFail) : okAsync([]))
-      .andThen(() => pl.processAll())
+    const began = performance.now();
+    return inSpan("reconcile", { attributes: { "skoop.reason": reason } }, (span) => {
+      pruneAuth(ctx.db).mapErr(log.failure);
+      return (eng ? restore(ctx, eng) : okAsync([]))
+        .andThen(() => pl.processAll())
+        .andTee((jobs) => span.setAttribute("skoop.jobs.active", jobs.length));
+    })
+      .andTee(() => instruments.reconcile().record(seconds(began), { "skoop.reason": reason }))
       .match(
         (jobs: Job[]) => {
           const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
@@ -179,6 +179,7 @@ const start = (
             reason,
             active: jobs.length,
             advanced: changed.length,
+            ms: Math.round(performance.now() - began),
           });
           echo();
         },
@@ -194,6 +195,11 @@ const start = (
       ...parseListen(ctx.config.daemon.listen),
       routes: a.routes,
       fetch: a.fallback,
+      // A handler that threw instead of returning a failure; Bun would answer 500 without a word.
+      error: (e) => {
+        log.error("handler threw", { err: e.message, stack: e.stack });
+        return new Response("internal error", { status: 500 });
+      },
     }),
   ).mapErr((f) =>
     /EADDRINUSE/.test(String(f.cause))
@@ -207,7 +213,7 @@ const start = (
     activeDownloaders(ctx.config, ctx.db, adapters.downloaders)
       .unwrapOr(adapters.downloaders)
       .map((d) => d.downloadDir()),
-    onFail,
+    log.failure,
   );
 
   const trigger = debounce(3_000, () => void pass("fs event"));
@@ -232,7 +238,9 @@ const start = (
 
   // In-process torrent edges are hooks without the curl round-trip.
   const onEdge = (key: string, event: HookEvent) =>
-    void pl.onHook("builtin", key, event).match(
+    void inSpan("engine event", { attributes: { "skoop.torrent": key, "skoop.hook": event } }, () =>
+      pl.onHook("builtin", key, event),
+    ).match(
       (job) => {
         log.debug("engine event", { key, event, job: job?.id });
         echo();

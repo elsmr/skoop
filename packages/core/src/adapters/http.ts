@@ -1,6 +1,8 @@
 import { ResultAsync } from "neverthrow";
 import * as v from "valibot";
 import { backoff } from "../backoff";
+import { log } from "../log";
+import { inSpan, instruments, seconds, SpanKind, traceHeaders } from "../telemetry";
 import { attemptAsync, err, errAsync, type Failure, failure, fromSafe, ok, parse, type RA } from "../result";
 
 const UA = "skoop/0.1 (+https://github.com/elsmr/skoop)";
@@ -44,19 +46,49 @@ export const upstream = (url: string) => {
   return `${fake}/${u.host}${u.pathname}${u.search}`;
 };
 
+// Host and path only: provider keys ride in query strings (apikey=, api_key=).
+const redacted = (url: string) => {
+  const u = new URL(url);
+  return `${u.host}${u.pathname}`;
+};
+
 const once = (
   scope: string,
   url: string,
   { timeoutMs = 8000, retries: _, ...init }: HttpInit,
-): ResultAsync<Response, HttpFailure> =>
-  ResultAsync.fromPromise(
-    fetch(upstream(url), {
-      ...init,
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { "User-Agent": UA, ...init.headers },
-    }),
-    failure(scope),
-  ).andThen((res) => (res.ok ? ok(res) : err(httpFailure(scope, url, res))));
+  attempt: number,
+): ResultAsync<Response, HttpFailure> => {
+  const method = (init.method ?? "GET").toUpperCase();
+  const attributes = { "http.request.method": method, "server.address": host(url), "skoop.provider": scope };
+  return inSpan(`${method} ${host(url)}`, { kind: SpanKind.CLIENT, attributes }, (span) => {
+    const start = performance.now();
+    const done = (status: number | string) => {
+      span.setAttribute("http.response.status_code", status);
+      instruments.httpClient().record(seconds(start), { ...attributes, "http.response.status_code": status });
+      log.debug("http.client", {
+        provider: scope,
+        method,
+        url: redacted(url),
+        status,
+        attempt,
+        ms: Math.round(performance.now() - start),
+      });
+    };
+    return ResultAsync.fromPromise(
+      fetch(upstream(url), {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { "User-Agent": UA, ...traceHeaders(), ...init.headers },
+      }),
+      failure(scope),
+    )
+      .orTee((f) => done(f.message.includes("timed out") ? "timeout" : "network"))
+      .andThen((res) => {
+        done(res.status);
+        return res.ok ? ok(res) : err(httpFailure(scope, url, res));
+      });
+  });
+};
 
 // Those and RETRYABLE statuses get another go. 4xx other than 408/425/429
 // are the caller's problem.
@@ -65,9 +97,16 @@ const retryable = (f: HttpFailure) => f.http === undefined || RETRYABLE.has(f.ht
 const idempotent = (init: HttpInit) => ["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase());
 
 const withRetry = (scope: string, url: string, init: HttpInit, r: Retry, attempt = 0): RA<Response> =>
-  once(scope, url, init).orElse((f): RA<Response> => {
+  once(scope, url, init, attempt).orElse((f): RA<Response> => {
     if (attempt + 1 >= r.attempts || !retryable(f)) return errAsync(f);
     const wait = Math.min(r.maxMs, f.http?.retryAfterMs ?? backoff(attempt, r));
+    log.debug("http.retry", {
+      provider: scope,
+      url: redacted(url),
+      err: f.message,
+      wait_ms: wait,
+      attempt: attempt + 1,
+    });
     return fromSafe(Bun.sleep(wait)).andThen(() => withRetry(scope, url, init, r, attempt + 1));
   });
 

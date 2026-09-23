@@ -329,6 +329,13 @@ const Raw = v.strictObject({
           ),
           15,
         ),
+        log_level: v.optional(
+          doc(
+            v.picklist(["debug", "info", "warn", "error"]),
+            "Least severe log line the daemon writes. debug adds every provider call, search decision, spawned ffmpeg and HTTP request; --verbose is the same for one run.",
+          ),
+          "info",
+        ),
         origins: v.optional(
           doc(
             v.array(

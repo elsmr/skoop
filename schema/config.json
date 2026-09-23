@@ -1127,6 +1127,17 @@
           "description": "Minutes between safety-net passes over active jobs; hooks and inotify do the real-time work.",
           "default": 15
         },
+        "log_level": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "type": "string",
+          "description": "Least severe log line the daemon writes. debug adds every provider call, search decision, spawned ffmpeg and HTTP request; --verbose is the same for one run.",
+          "default": "info"
+        },
         "origins": {
           "type": "array",
           "items": {

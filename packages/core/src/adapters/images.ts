@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { attemptAsync, errAsync, fail, type Failure, okAsync, type RA } from "../result";
+import { log } from "../log";
+import { attemptAsync, errAsync, fail, okAsync, type RA } from "../result";
 import type { MediaItem } from "../types";
 import { upstream as fakeable } from "./http";
 
@@ -104,12 +105,7 @@ export type Images = {
   cachedPath(key: string, types?: ReadonlySet<string>): RA<string>;
 };
 
-export const images = (
-  dir: string,
-  config: ImagesConfig,
-  log: (f: Failure) => void,
-  ffmpeg = Bun.which("ffmpeg"),
-): Images => {
+export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ffmpeg")): Images => {
   const codecs: Promise<Codecs> = ffmpeg ? detectCodecs(ffmpeg) : Promise.resolve({ webp: false });
   const hash = (url: string) => createHash("sha256").update(url).digest("hex");
   const missing = (what: string) => fail("not-found", what);
@@ -224,7 +220,7 @@ export const images = (
               .map(() => stem),
       )
       .orElse((f) => {
-        log(f);
+        log.failure(f);
         return okAsync(prev);
       });
   };
@@ -314,7 +310,7 @@ export const images = (
     const key = hash(url);
     if (!known.has(key)) {
       known.set(key, url);
-      queue.tail = queue.tail.then(() => cachedPath(key).match(() => undefined, log));
+      queue.tail = queue.tail.then(() => cachedPath(key).match(() => undefined, log.failure));
     }
     return key;
   };

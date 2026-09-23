@@ -9,15 +9,16 @@ import {
   sidecarSubtitles,
   subtitlePath,
 } from "../../plan/subtitles";
-import { attemptAsync, type Failure, okAsync, type RA, settle, traverse } from "../../result";
-import type { Check, Debug, Enricher, Probe, SubtitleHit, SubtitleProvider, SubVariant, Target } from "../../types";
+import { log } from "../../log";
+import { attemptAsync, okAsync, type RA, settle, traverse } from "../../result";
+import type { Check, Enricher, Probe, SubtitleHit, SubtitleProvider, SubVariant, Target } from "../../types";
 import { ProvidersSchema, subtitleProviders } from "../subtitles";
 import type { EnricherModule } from "./module";
 
 const SCOPE = "subtitles";
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
-const firstDownload = (providers: SubtitleProvider[], ranked: SubtitleHit[], log: (f: Failure) => void) =>
+const firstDownload = (providers: SubtitleProvider[], ranked: SubtitleHit[]) =>
   ranked.reduce<RA<{ hit: SubtitleHit; text: string } | undefined>>(
     (acc, hit) =>
       acc.andThen((found) => {
@@ -27,7 +28,7 @@ const firstDownload = (providers: SubtitleProvider[], ranked: SubtitleHit[], log
         return p
           .download(hit)
           .map((bytes) => ({ hit, text: decodeSubtitle(bytes) }))
-          .orElse((f) => (log(f), okAsync(undefined)));
+          .orElse((f) => (log.failure(f), okAsync(undefined)));
       }),
     okAsync(undefined),
   );
@@ -48,18 +49,12 @@ export type SubtitlesConfig = { languages: string[]; sdh: boolean };
 
 const label = ({ lang, sdh }: SubVariant) => `${lang}${sdh ? "-sdh" : ""}`;
 
-export const subtitlesEnricher = (
-  cfg: SubtitlesConfig,
-  providers: SubtitleProvider[],
-  probe: Probe,
-  log: (f: Failure) => void = () => {},
-  debug: Debug = () => {},
-): Enricher => {
+export const subtitlesEnricher = (cfg: SubtitlesConfig, providers: SubtitleProvider[], probe: Probe): Enricher => {
   const present = (t: Target): RA<SubVariant[]> =>
     fs(readdir(dirname(t.path))).andThen((names) =>
       probe.subtitleTracks(t.path).map((embedded) => {
         const sidecar = sidecarSubtitles(t.path, names);
-        debug("subtitles.present", {
+        log.debug("subtitles.present", {
           file: basename(t.path),
           sidecar: sidecar.map(label),
           embedded: embedded?.map(label) ?? "no ffprobe",
@@ -77,7 +72,7 @@ export const subtitlesEnricher = (
     settle(
       providers.map((p) =>
         p.search({ ...t, languages: [...new Set(missing.map((m) => m.lang))], hash }).andTee((hits) =>
-          debug("subtitles.search", {
+          log.debug("subtitles.search", {
             provider: p.name,
             file: basename(t.path),
             hits: hits.length,
@@ -86,18 +81,18 @@ export const subtitlesEnricher = (
           }),
         ),
       ),
-      log,
+      log.failure,
     ).map((lists) => lists.flat());
 
   const fetchOne = (t: Target, hits: SubtitleHit[], want: SubVariant): RA<string | undefined> => {
     const ranked = rankHits(hits, t, want);
-    debug("subtitles.rank", {
+    log.debug("subtitles.rank", {
       file: basename(t.path),
       want: label(want),
       eligible: ranked.length,
       best: ranked[0]?.release,
     });
-    return firstDownload(providers, ranked, log).andThen((got) =>
+    return firstDownload(providers, ranked).andThen((got) =>
       got
         ? fs(Bun.write(subtitlePath(t.path, want), got.text)).map(
             () => `${label(want)}:${got.hit.provider}${got.hit.hashMatch ? ":hash" : ""}`,
@@ -142,8 +137,6 @@ export const subtitles: EnricherModule<"subtitles", typeof schema> = {
   schemas: { subtitles: schema },
   build: ({ subtitles: cfg }, d) => {
     const providers = subtitleProviders(cfg);
-    return cfg.languages.length && providers.length
-      ? subtitlesEnricher(cfg, providers, d.probe, d.log, d.debug)
-      : undefined;
+    return cfg.languages.length && providers.length ? subtitlesEnricher(cfg, providers, d.probe) : undefined;
   },
 };

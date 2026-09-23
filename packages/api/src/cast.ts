@@ -7,7 +7,7 @@ import {
   type MediaStatus,
   type Session,
 } from "@skoop/cast";
-import { errAsync, fail, type Failure, fromSafe, okAsync, type RA } from "@skoop/core";
+import { errAsync, fail, fromSafe, log, okAsync, type RA } from "@skoop/core";
 import type * as T from "./types";
 
 export type CastDeps = {
@@ -27,7 +27,6 @@ export type CastDeps = {
   advert?: Advert;
   // The subtitle style each TV keeps, by device id.
   style: { get: (id: string) => T.CastStyle | undefined; put: (id: string, s: T.CastStyle) => void };
-  log: (f: Failure) => void;
 };
 
 export type Command = { type: "play" | "pause" | "stop" } | { type: "seek"; seconds: number };
@@ -136,7 +135,7 @@ const asError = (data: Record<string, unknown>): string | undefined =>
 // A device found on the LAN; `until` is when its mDNS record expires.
 type Known = Found & { until: number; caps?: T.CastCaps };
 
-export const caster = ({ base, token, appId, file, poster, publish, watched, advert, style, log }: CastDeps) => {
+export const caster = ({ base, token, appId, file, poster, publish, watched, advert, style }: CastDeps) => {
   const devices = new Map<string, Known>();
   const live = new Map<string, Live>();
   // Codecs a TV claimed and then failed on; struck from every caps report until the daemon restarts.
@@ -165,11 +164,14 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       const before = devices.get(found.id);
       const now = { ...before, ...found, until: Date.now() + found.ttl * 1000 };
       devices.set(found.id, now);
-      if (!before || before.name !== found.name || before.host !== found.host) announce();
+      if (!before || before.name !== found.name || before.host !== found.host) {
+        log.debug("cast.device", { id: found.id, name: found.name, host: found.host, video: found.video });
+        announce();
+      }
       // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
-      if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log);
+      if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log.failure);
     },
-    (e) => log(fail("cast", `discovery: ${e.message}`, e)),
+    (e) => log.warn("cast discovery failed", { err: e.message }),
     advert,
   );
   const ask = () => {
@@ -185,6 +187,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
     announce();
   };
   const drop = (id: string) => {
+    if (live.get(id)?.session) log.info("cast ended", { device: devices.get(id)?.name ?? id });
     live.delete(id);
     announce();
   };
@@ -199,8 +202,8 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
     if (codec && known?.caps && l.loading) {
       distrust.set(id, new Set([...(distrust.get(id) ?? []), codec]));
       learn(id, known.caps);
-      log(fail("cast", `${known.name} claimed ${codec} and failed on it; retrying remuxed`));
-      void load(id, l.loading.o, l.loading.userId).mapErr(log);
+      log.warn("cast: device claimed a codec and failed on it; retrying remuxed", { device: known.name, codec });
+      void load(id, l.loading.o, l.loading.userId).mapErr(log.failure);
       return;
     }
     const playing = s.playerState === "PLAYING" || s.playerState === "PAUSED";
@@ -247,12 +250,12 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       if (caps) learn(d.id, caps);
       // The TV's CC button: the pick goes back out as the track to draw, and to the page.
       if (data.type === "subtitle" && (typeof data.id === "string" || data.id === null))
-        void subtitles(d.id, { subtitle: data.id }).mapErr(log);
+        void subtitles(d.id, { subtitle: data.id }).mapErr(log.failure);
       const tvError = asError(data);
       const now = live.get(d.id);
       if (tvError && now) {
         live.set(d.id, { ...now, tvError });
-        log(fail("cast", `${d.name}: ${tvError}`));
+        log.warn("cast: receiver reported an error", { device: d.name, err: tvError });
       }
     });
   };
@@ -278,6 +281,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       .andThen(({ s, via }) => {
         const cur = live.get(d.id);
         if (cur) live.set(d.id, { ...cur, session: s, via });
+        log.info("cast connected", { device: d.name, app, via });
         wire(d, s);
         return (app === DEFAULT_MEDIA_RECEIVER ? okAsync(undefined) : fromSafe(awaitCaps(s))).map((caps) => {
           if (caps) learn(d.id, caps);
@@ -285,7 +289,10 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
           return { s, via };
         });
       })
-      .orTee(() => drop(d.id));
+      .orTee((f) => {
+        log.warn("cast connect failed", { device: d.name, scope: f.scope, err: f.message });
+        drop(d.id);
+      });
   };
 
   const trackOf = (via: string, t: Target, f: T.MediaFile, id: string | null | undefined) => {
@@ -323,6 +330,13 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
           )
           .andThen(([f, fitted]) => {
             const path = pathOf(fitted);
+            log.info("cast load", {
+              device: d.name,
+              imdb: asked.imdbId,
+              key: asked.key,
+              hls: fitted.hls,
+              start: o.start,
+            });
             const image = poster(asked.imdbId);
             const cur = live.get(id);
             if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, userId, fitted, f } });
@@ -392,7 +406,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
 
   const poll = setInterval(() => {
     for (const l of live.values()) {
-      if (l.session && l.view.state === "playing") void l.session.status().mapErr(log);
+      if (l.session && l.view.state === "playing") void l.session.status().mapErr(log.failure);
     }
   }, POLL_MS);
   const refresh = setInterval(() => watched() && ask(), REFRESH_MS);
