@@ -70,7 +70,7 @@ const describe = (
               ]
                 .filter((s) => s !== undefined)
                 .join(" · ");
-  return `${c.dim(`#${f.id}`)}  ${title} · ${scope}${f.profile ? ` · ${f.profile}` : ""} · ${tail}  ${c.dim(imdb(f.imdbId))}`;
+  return `${c.dim(`#${f.id}`)}  ${title} · ${scope}${f.quality ? ` · ${f.quality}` : ""} · ${tail}  ${c.dim(imdb(f.imdbId))}`;
 };
 
 export const followLine = (ctx: Ctx, f: Follow): string =>

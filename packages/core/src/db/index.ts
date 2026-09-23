@@ -8,6 +8,7 @@ import init from "../../drizzle/0000_init.sql" with { type: "text" };
 import deviceCodes from "../../drizzle/0001_device_codes.sql" with { type: "text" };
 import devices from "../../drizzle/0002_devices.sql" with { type: "text" };
 import posterNames from "../../drizzle/0003_poster_names.sql" with { type: "text" };
+import followQuality from "../../drizzle/0004_follow_quality.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
@@ -34,7 +35,7 @@ const SCOPE = "db";
 // the compiled binary carries them. PRAGMA user_version counts how many ran.
 // Databases exist in the wild, so a schema change is a new step, never an
 // edit to one that has run.
-export const migrations = [init, deviceCodes, devices, posterNames];
+export const migrations = [init, deviceCodes, devices, posterNames, followQuality];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
 // in-process and synchronous, each is short, but together they are a
@@ -322,7 +323,7 @@ export const settleEnrichment = (
 
 // ---- follows ---------------------------------------------------------------
 
-export type NewFollow = Pick<Follow, "imdbId" | "scope" | "since" | "profile" | "client" | "releasableAt"> & {
+export type NewFollow = Pick<Follow, "imdbId" | "scope" | "since" | "quality" | "client" | "releasableAt"> & {
   nextAt?: Temporal.Instant;
 };
 
@@ -337,7 +338,7 @@ export const upsertFollow = (db: Db, { nextAt, ...f }: NewFollow): R<Follow> =>
         target: [follows.imdbId, follows.scope],
         set: {
           since: sql`excluded.since`,
-          profile: sql`excluded.profile`,
+          quality: sql`excluded.quality`,
           client: sql`excluded.client`,
           releasableAt: sql`excluded.releasable_at`,
           nextAt: sql`excluded.next_at`,

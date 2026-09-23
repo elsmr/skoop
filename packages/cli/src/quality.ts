@@ -30,9 +30,9 @@ const describe = (p: Profile) =>
     `reject       ${p.reject.join(" ")}`,
   ].join("\n");
 
-// Web-saved profiles count as much as [profiles] in config.toml.
+// Web-saved profiles count as much as [quality.profiles] in config.toml.
 const effective = (ctx: Ctx) =>
-  effectiveQuality(ctx.config, ctx.db).unwrapOr({ quality: ctx.config.quality, profiles: ctx.config.profiles });
+  effectiveQuality(ctx.config, ctx.db).unwrapOr({ quality: ctx.config.quality, profiles: ctx.config.quality.profiles });
 
 const listProfiles = (ctx: Ctx): number => {
   const { quality: q, profiles } = effective(ctx);
@@ -42,7 +42,7 @@ const listProfiles = (ctx: Ctx): number => {
     [
       ...names.map((n) => `${n === active ? c.green("●") : c.dim("○")} ${n}${BUILTIN[n] ? c.dim("  builtin") : ""}`),
       ...(Object.keys(ctx.config.titles).length
-        ? ["", c.dim("pinned titles:"), ...Object.entries(ctx.config.titles).map(([id, t]) => `  ${id}  ${t.profile}`)]
+        ? ["", c.dim("pinned titles:"), ...Object.entries(ctx.config.titles).map(([id, t]) => `  ${id}  ${t.quality}`)]
         : []),
     ].join("\n"),
   );
@@ -69,7 +69,7 @@ const setTitle = (toml: string, imdbId: string, profile: string | undefined): st
     .replace(section, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trimEnd();
-  return profile ? `${without}\n\n[titles.${imdbId}]\nprofile = ${JSON.stringify(profile)}\n` : `${without}\n`;
+  return profile ? `${without}\n\n[titles.${imdbId}]\nquality = ${JSON.stringify(profile)}\n` : `${without}\n`;
 };
 
 const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number> => {

@@ -167,7 +167,14 @@ const Raw = v.strictObject({
     doc(
       v.strictObject({
         profile: v.optional(
-          doc(v.string(), "Default quality profile: uhd (built in, default), hd, compact, or one from [profiles]."),
+          doc(
+            v.string(),
+            "Default quality profile: uhd (built in, default), hd, compact, or one from [quality.profiles].",
+          ),
+        ),
+        profiles: doc(
+          optionalRecord(ProfileLayer),
+          "Your own quality profiles, each layered on its `base`. Select with quality.profile, --quality, or [titles].",
         ),
         ...ProfileLayer.entries,
         movie: v.optional(doc(ProfileLayer, "Tweaks applied to movies only."), {}),
@@ -177,12 +184,8 @@ const Raw = v.strictObject({
     ),
     {},
   ),
-  profiles: doc(
-    optionalRecord(ProfileLayer),
-    "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --quality, or [titles].",
-  ),
   titles: doc(
-    optionalRecord(v.strictObject({ profile: doc(v.string(), "Profile name for this title.") })),
+    optionalRecord(v.strictObject({ quality: doc(v.string(), "Quality profile for this title.") })),
     "Per-title profile pins, keyed by IMDb id (tt…). `skoop quality pin <title> <profile>` writes these.",
   ),
   disk: v.optional(

@@ -168,11 +168,11 @@ export const api = {
   deleteTitle: (imdbId: string) => call<Deleted>(`/api/items/${imdbId}`, { method: "DELETE" }),
   deleteEpisode: (imdbId: string, key: string) =>
     call<{ removed: string[] }>(`/api/items/${imdbId}/episodes/${key}`, { method: "DELETE" }),
-  candidates: (imdbId: string, o: { season?: number; episode?: number; profile?: string }) => {
+  candidates: (imdbId: string, o: { season?: number; episode?: number; quality?: string }) => {
     const p = new URLSearchParams();
     if (o.season !== undefined) p.set("season", String(o.season));
     if (o.episode !== undefined) p.set("episode", String(o.episode));
-    if (o.profile !== undefined) p.set("profile", o.profile);
+    if (o.quality !== undefined) p.set("quality", o.quality);
     return call<Candidates>(`/api/items/${imdbId}/candidates?${p}`);
   },
   add: (r: AddRequest) => call<AddResult>("/api/jobs", json(r)),

@@ -527,14 +527,14 @@ const Add = v.object({
   seasons: v.optional(v.array(positive)),
   episode: v.optional(positive),
   replace: v.optional(v.boolean()),
-  profile: v.optional(v.string()),
+  quality: v.optional(v.string()),
   client: v.optional(v.string()),
   release: v.optional(v.string()),
 });
 const NewFollow = v.object({
   imdbId: ImdbId,
   scope: v.string(),
-  profile: v.optional(v.string()),
+  quality: v.optional(v.string()),
   client: v.optional(v.string()),
 });
 const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
@@ -800,13 +800,13 @@ export const api = ({
 
   const candidates = (
     imdbId: MediaItem["imdbId"],
-    o: { season?: number; episode?: number; profile?: string },
+    o: { season?: number; episode?: number; quality?: string },
   ): RA<T.Candidates> =>
     item(imdbId).andThen((i) => {
       const want: Want = { item: i, season: o.season, episode: o.episode };
-      return lift(pl.profileFor(want, o.profile)).andThen(({ name }) =>
-        pl.search(want, o.profile).map((found) => ({
-          profile: name,
+      return lift(pl.profileFor(want, o.quality)).andThen(({ name }) =>
+        pl.search(want, o.quality).map((found) => ({
+          quality: name,
           candidates: found.scored,
           outcomes: found.outcomes,
           reason: found.scored.every((s) => s.rejected) ? pl.emptyReason(found) : undefined,
@@ -877,7 +877,7 @@ export const api = ({
   const saveQuality = (p: v.InferOutput<typeof QualityBody>): RA<T.QualityView> => {
     if (p.profile !== undefined && config.quality.profile !== undefined)
       return errAsync(bad("the default profile comes from config.toml; edit it there", "profile_from_config"));
-    const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.profiles);
+    const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.quality.profiles);
     if (taken)
       return errAsync(
         bad(
@@ -886,7 +886,7 @@ export const api = ({
           { name: taken },
         ),
       );
-    const all = { ...p.profiles, ...config.profiles };
+    const all = { ...p.profiles, ...config.quality.profiles };
     const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
       (id) => !namedProfile(id, all),
     );
@@ -1003,7 +1003,7 @@ export const api = ({
           traverse(wants, (w) =>
             pl
               .grab(w, {
-                profile: r.profile,
+                quality: r.quality,
                 client: r.client,
                 replace: r.replace,
                 release: r.release,
@@ -1082,7 +1082,7 @@ export const api = ({
 
   const follow = (r: v.InferOutput<typeof NewFollow>) =>
     lift(parseScope(r.scope)).andThen((scope) =>
-      item(r.imdbId).andThen((i) => pl.follow(i, scope, { profile: r.profile, client: r.client })),
+      item(r.imdbId).andThen((i) => pl.follow(i, scope, { quality: r.quality, client: r.client })),
     );
 
   const followById = (id: number) =>
@@ -1538,7 +1538,7 @@ export const api = ({
                 v.object({
                   season: v.optional(positiveParam),
                   episode: v.optional(positiveParam),
-                  profile: v.optional(v.string()),
+                  quality: v.optional(v.string()),
                 }),
               ),
             ).andThen((p) => candidates(id, p)),

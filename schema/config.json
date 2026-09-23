@@ -78,7 +78,133 @@
       "properties": {
         "profile": {
           "type": "string",
-          "description": "Default quality profile: uhd (built in, default), hd, compact, or one from [profiles]."
+          "description": "Default quality profile: uhd (built in, default), hd, compact, or one from [quality.profiles]."
+        },
+        "profiles": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+              },
+              "base": {
+                "type": "string",
+                "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+              },
+              "resolutions": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "2160p",
+                    "1440p",
+                    "1080p",
+                    "720p",
+                    "480p"
+                  ],
+                  "type": "string"
+                },
+                "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+              },
+              "hdr": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "dv+hdr",
+                    "hdr",
+                    "sdr",
+                    "dv"
+                  ],
+                  "type": "string"
+                },
+                "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "remux",
+                    "bluray",
+                    "web",
+                    "hdtv",
+                    "dvd"
+                  ],
+                  "type": "string"
+                },
+                "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+              },
+              "codecs": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "x265",
+                    "x264",
+                    "av1"
+                  ],
+                  "type": "string"
+                },
+                "description": "Preference order (10 per step). Not listed = rejected."
+              },
+              "audio": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+              },
+              "reject": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Words that reject a release outright when they appear as a token in its name."
+              },
+              "min_seeders": {
+                "type": "number",
+                "description": "Releases with fewer seeders are rejected."
+              },
+              "bitrate": {
+                "type": "object",
+                "propertyNames": {
+                  "enum": [
+                    "2160p",
+                    "1440p",
+                    "1080p",
+                    "720p",
+                    "480p"
+                  ],
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+                },
+                "description": "Per-resolution bitrate windows in Mbps."
+              },
+              "mb_per_min": {
+                "not": {},
+                "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "default": {},
+          "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, --quality, or [titles]."
         },
         "label": {
           "type": "string",
@@ -437,132 +563,6 @@
       "description": "Which release to pick. Keys here tweak the chosen profile for everything.",
       "default": {}
     },
-    "profiles": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "type": "string",
-            "description": "Name shown where a profile is chosen (web UI); defaults to the key."
-          },
-          "base": {
-            "type": "string",
-            "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
-          },
-          "resolutions": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "2160p",
-                "1440p",
-                "1080p",
-                "720p",
-                "480p"
-              ],
-              "type": "string"
-            },
-            "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
-          },
-          "hdr": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "dv+hdr",
-                "hdr",
-                "sdr",
-                "dv"
-              ],
-              "type": "string"
-            },
-            "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "remux",
-                "bluray",
-                "web",
-                "hdtv",
-                "dvd"
-              ],
-              "type": "string"
-            },
-            "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
-          },
-          "codecs": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "x265",
-                "x264",
-                "av1"
-              ],
-              "type": "string"
-            },
-            "description": "Preference order (10 per step). Not listed = rejected."
-          },
-          "audio": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
-          },
-          "reject": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Words that reject a release outright when they appear as a token in its name."
-          },
-          "min_seeders": {
-            "type": "number",
-            "description": "Releases with fewer seeders are rejected."
-          },
-          "bitrate": {
-            "type": "object",
-            "propertyNames": {
-              "enum": [
-                "2160p",
-                "1440p",
-                "1080p",
-                "720p",
-                "480p"
-              ],
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "min": {
-                  "type": "number"
-                },
-                "max": {
-                  "type": "number"
-                }
-              },
-              "required": [],
-              "additionalProperties": false,
-              "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
-            },
-            "description": "Per-resolution bitrate windows in Mbps."
-          },
-          "mb_per_min": {
-            "not": {},
-            "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      },
-      "default": {},
-      "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, get --quality, or [titles]."
-    },
     "titles": {
       "type": "object",
       "propertyNames": {
@@ -571,13 +571,13 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "profile": {
+          "quality": {
             "type": "string",
-            "description": "Profile name for this title."
+            "description": "Quality profile for this title."
           }
         },
         "required": [
-          "profile"
+          "quality"
         ],
         "additionalProperties": false
       },

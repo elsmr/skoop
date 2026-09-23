@@ -75,7 +75,7 @@ export type Facts = {
 };
 
 export type GrabOptions = {
-  profile?: string;
+  quality?: string;
   client?: string;
   replace?: boolean;
   release?: string;
@@ -144,7 +144,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     effectiveQuality(config, db).andThen(({ quality, profiles }) => {
       const kind = w.item.kind === "movie" ? "movie" : "episode";
       const picked = resolveProfile(quality, profiles, kind, {
-        title: config.titles[w.item.imdbId]?.profile,
+        title: config.titles[w.item.imdbId]?.quality,
         flag,
       });
       return picked.profile
@@ -440,7 +440,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         return okAsync({
           reason: `${what} already ${dup.state} (job ${dup.id})`,
         });
-      return search(w, o.profile).andThen((found) => {
+      return search(w, o.quality).andThen((found) => {
         const { scored } = found;
         const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);
         if (o.release !== undefined && !picked)
@@ -457,7 +457,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   const grabFor: FollowDeps["grab"] = (w, f) =>
     grab(w, {
-      profile: f.profile ?? undefined,
+      quality: f.quality ?? undefined,
       client: f.client ?? undefined,
       by: { follow: f.id },
     });
@@ -478,7 +478,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       ? meta.fresh(item.imdbId, item.kind).map((fresh) => fresh ?? item)
       : okAsync(item);
 
-  const follow = (raw: MediaItem, scope: Scope, pins: { profile?: string; client?: string } = {}): RA<Follow> =>
+  const follow = (raw: MediaItem, scope: Scope, pins: { quality?: string; client?: string } = {}): RA<Follow> =>
     dated(raw).andThen((item) =>
       lift(
         upsertItem(db, item)
@@ -487,7 +487,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               imdbId: item.imdbId,
               scope: scopeText(scope),
               since: scope.kind === "new" ? Temporal.Now.plainDateISO("UTC") : null,
-              profile: pins.profile ?? null,
+              quality: pins.quality ?? null,
               client: pins.client ?? null,
               releasableAt: releasableAt(item, config.follow.movie_wait_days) ?? null,
             }),

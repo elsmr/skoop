@@ -29,6 +29,13 @@
       "when": 1790070477521,
       "tag": "0003_poster_names",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1790198064608,
+      "tag": "0004_follow_quality",
+      "breakpoints": true
     }
   ]
 }

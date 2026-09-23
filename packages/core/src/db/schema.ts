@@ -139,7 +139,7 @@ export const follows = sqliteTable(
       .references(() => items.imdbId),
     scope: text().notNull(),
     since: day(),
-    profile: text(),
+    quality: text(),
     client: text(),
     state: text({ enum: FOLLOW_STATES }).notNull().default("active"),
     releasableAt: day("releasable_at"),

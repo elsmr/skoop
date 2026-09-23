@@ -111,7 +111,7 @@ const resolveSeasons = (
 const explain = (scored: Scored[], profileName: string, json: boolean) =>
   console.error(
     json
-      ? JSON.stringify({ profile: profileName, candidates: scored.slice(0, 15) }, null, 2)
+      ? JSON.stringify({ quality: profileName, candidates: scored.slice(0, 15) }, null, 2)
       : [
           `profile ${profileName} · ${scored.filter((s) => !s.rejected).length} of ${scored.length} acceptable`,
           ...scored
@@ -133,7 +133,7 @@ export const reportFollows = (results: FollowResult[]) => {
 // Create (or revive) and run once, so a backlog scope starts grabbing now
 // and a movie says what it is waiting for.
 export const startFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<Follow> =>
-  pl.follow(item, scope, { profile: flag(ctx, "quality"), client: flag(ctx, "client") }).andThen((f) =>
+  pl.follow(item, scope, { quality: flag(ctx, "quality"), client: flag(ctx, "client") }).andThen((f) =>
     pl.runFollows([f]).map((results) => {
       console.error(
         `${mark.ok} following ${item.title} · ${scopeLabel(scope)}  ${c.dim(`(#${f.id}; skoop follow ls)`)}`,
@@ -185,7 +185,7 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
     );
   const profiles = [
     ...Object.keys(BUILTIN),
-    ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr(ctx.config).profiles),
+    ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr({ profiles: ctx.config.quality.profiles }).profiles),
   ].filter((p) => p !== flag(ctx, "quality"));
   return pick<"wait" | "profile" | "pick" | "quit">(`${summary}. What now?`, [
     { value: "wait", label: "Wait for one", hint: "follow it; the daemon grabs the first acceptable release" },

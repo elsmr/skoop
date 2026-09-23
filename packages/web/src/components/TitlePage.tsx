@@ -1046,7 +1046,7 @@ export const TitlePage = ({
 
   const add = async (r: Omit<AddRequest, "imdbId">, key = "add") => {
     setBusy(key);
-    const res = await api.add({ imdbId, profile: chosenProfile, ...r });
+    const res = await api.add({ imdbId, quality: chosenProfile, ...r });
     setBusy(undefined);
     if (!res.ok) return toast.error(res.error.message);
     reportAdd(res.data, navigate);
@@ -1056,7 +1056,7 @@ export const TitlePage = ({
 
   const fetchCandidates = async (season?: number) => {
     setCands({ season });
-    const r = await api.candidates(imdbId, { season, profile: chosenProfile });
+    const r = await api.candidates(imdbId, { season, quality: chosenProfile });
     if (r.ok) setCands({ season, data: r.data });
     else {
       setCands(undefined);

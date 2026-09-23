@@ -25,12 +25,12 @@ export const effectiveQuality = (
 ): R<{ quality: QualityConfig; profiles: Record<string, ProfileLayer> }> =>
   saved(db).map((web) => ({
     quality: { ...config.quality, profile: config.quality.profile ?? web.profile },
-    profiles: { ...web.profiles, ...config.profiles },
+    profiles: { ...web.profiles, ...config.quality.profiles },
   }));
 
 export const qualityView = (config: Config, db: Db): R<QualityView> =>
   saved(db).map((web) => {
-    const fromConfig = new Set(Object.keys(config.profiles));
+    const fromConfig = new Set(Object.keys(config.quality.profiles));
     return {
       default: config.quality.profile
         ? { name: config.quality.profile, source: "config" }
@@ -39,7 +39,7 @@ export const qualityView = (config: Config, db: Db): R<QualityView> =>
           : { name: DEFAULT_PROFILE, source: "default" },
       profiles: [
         ...Object.keys(BUILTIN).map((id) => ({ id, label: BUILTIN_LABELS[id] ?? id, source: "builtin" as const })),
-        ...Object.entries(config.profiles).map(([id, layer]) => ({
+        ...Object.entries(config.quality.profiles).map(([id, layer]) => ({
           id,
           label: layer.label ?? id,
           source: "config" as const,

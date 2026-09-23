@@ -123,12 +123,12 @@ profile = "uhd"                 # builtin: uhd | hd | compact — `skoop quality
 # audio       = ["en"]                       untagged = original language; foreign-only tags penalised
 # bitrate     = { "2160p" = { min = 6, max = 60 }, "1080p" = { min = 2, max = 25 } }   Mbps
 
-[profiles.living-room]          # your own, layered on `base`
+[quality.profiles.living-room]  # your own, layered on `base`
 base = "uhd"
 audio = ["en", "nl"]
 
 [titles.tt0000002]              # per title: skoop quality pin "quiet signal" hd
-profile = "hd"
+quality = "hd"
 
 [disk]
 min_free_gb = 20

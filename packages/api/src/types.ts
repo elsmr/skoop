@@ -165,7 +165,7 @@ export type Deleted = { folder?: string; abandoned: number };
 
 // `reason` is set when nothing is acceptable: why, in the pipeline's words
 // ("no indexers configured", "all 3 indexers failed: …").
-export type Candidates = { profile: string; candidates: Scored[]; outcomes: Outcome[]; reason?: string };
+export type Candidates = { quality: string; candidates: Scored[]; outcomes: Outcome[]; reason?: string };
 
 // Settings › Indexers. `check` is the last live test of this daemon process.
 export type IndexerView = IndexerEntry & { check?: Check };
@@ -198,14 +198,14 @@ export type AddRequest = {
   seasons?: number[];
   episode?: number;
   replace?: boolean;
-  profile?: string;
+  quality?: string;
   client?: string;
   // `releaseKey` of a candidate: info hash, else title.
   release?: string;
 };
 export type AddResult = { jobs: Job[]; skipped: { want: string; reason: string }[]; notes: string[] };
 
-export type FollowRequest = { imdbId: string; scope: string; profile?: string; client?: string };
+export type FollowRequest = { imdbId: string; scope: string; quality?: string; client?: string };
 
 export type SubsSummary = { done: number; pending: number; failed: number };
 // What the title's files add up to (scan.ts), filled in by the background scan.

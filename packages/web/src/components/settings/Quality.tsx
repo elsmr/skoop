@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
 import { Field, Row, selectClass } from "./Settings";
 
-// Same vocabularies as [profiles.*] in config.toml; the order here is the
+// Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
 // order offered, the order picked is the preference.
 const RANKED = [
   { key: "resolutions", label: msg.resolutions, all: ["2160p", "1440p", "1080p", "720p", "480p"] },
