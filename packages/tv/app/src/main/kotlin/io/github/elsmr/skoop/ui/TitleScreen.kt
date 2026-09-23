@@ -1,10 +1,11 @@
 package io.github.elsmr.skoop.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,17 +36,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -68,12 +85,20 @@ fun clock(seconds: Double): String {
   return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
+// The padding Next up and the episode rows keep around their content, hung into the margin
+// so their stills line up with the poster; the hero is set in by as much.
+private val Inset = 12.dp
+private val StillWidth = 224.dp
+// The widest the hero's prose runs, so its lines stay a comfortable read from the couch.
+private val Measure = 560.dp
+
 // "S01E04" → "S1 E4", as the web's episode labels read.
 fun episodeLabel(key: String): String =
   Regex("S(\\d+)E(\\d+)").matchEntire(key)?.let { "S${it.groupValues[1].toInt()} E${it.groupValues[2].toInt()}" } ?: key
 
 // TitlePage.tsx's hero, Next up and seasons for a remote. The library row is
 // what the card already knew, so the page paints before the detail arrives.
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TitleScreen(
   live: Live,
@@ -135,40 +160,65 @@ fun TitleScreen(
 
   LaunchedEffect(target) { if (target != null) runCatching { play.requestFocus() } }
 
+  // A TV's default bring-into-view pivots the focused button to a third of the way down,
+  // scrolling a show's page off its top as it opens. Anything focused in the hero asks for
+  // the whole hero instead, which only fits with the page at its top.
+  var heroSize by remember { mutableStateOf(Size.Zero) }
+  val wholeHero = remember {
+    object : BringIntoViewResponder {
+      override fun calculateRectForParent(localRect: Rect) = Rect(Offset.Zero, heroSize)
+
+      override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
+    }
+  }
+
+  val list = rememberLazyListState()
   Box(Modifier.fillMaxSize()) {
+    meta?.backdrop?.let { Backdrop(daemon.url(it), list, Modifier.align(Alignment.TopEnd)) }
     // One scrolling column: the remote walking down from the hero brings Next up, the seasons
     // and the episodes up in turn.
     LazyColumn(
-      contentPadding = PaddingValues(start = PageX, end = PageX, top = PageY, bottom = PageY),
+      state = list,
+      contentPadding = PaddingValues(start = PageX - Inset, end = PageX - Inset, top = PageY, bottom = PageY),
       modifier = Modifier.fillMaxSize(),
     ) {
       item(key = "hero") {
-        Column {
+        Column(
+          Modifier.padding(horizontal = Inset)
+            .onSizeChanged { heroSize = it.toSize() }
+            .bringIntoViewResponder(wholeHero)
+        ) {
           // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
           // already says the title once. -ml-2 there; the pill's own padding here.
           BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp))
           Spacer(Modifier.height(16.dp))
           Row {
-            Poster(imdbId, title, meta?.poster?.let(daemon::url), Modifier.width(176.dp))
-            Spacer(Modifier.width(28.dp))
-            Column(Modifier.weight(1f)) {
+            Poster(
+              imdbId,
+              title,
+              meta?.poster?.let(daemon::url),
+              Modifier.width(184.dp).border(1.dp, Palette.border, MaterialTheme.shapes.medium),
+            )
+            Spacer(Modifier.width(32.dp))
+            Column(Modifier.weight(1f).padding(top = 4.dp)) {
               Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                   title,
-                  style = MaterialTheme.typography.headlineMedium,
+                  style = MaterialTheme.typography.displaySmall,
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false),
                 )
                 if (year != null) {
-                  Spacer(Modifier.width(10.dp))
+                  Spacer(Modifier.width(12.dp))
                   Text(
-                    "($year)",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal),
+                    "$year",
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
                     color = Palette.mutedForeground,
                   )
                 }
               }
-              Spacer(Modifier.height(8.dp))
+              Spacer(Modifier.height(10.dp))
               Text(
                 dots(
                   listOfNotNull(
@@ -187,9 +237,11 @@ fun TitleScreen(
                 Spacer(Modifier.height(14.dp))
                 Text(
                   meta.tagline,
-                  style = MaterialTheme.typography.titleMedium,
+                  style = MaterialTheme.typography.titleMedium.copy(fontStyle = FontStyle.Italic),
+                  color = Palette.foreground.copy(alpha = 0.75f),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.widthIn(max = Measure),
                 )
               }
               if (meta?.overview != null) {
@@ -200,6 +252,7 @@ fun TitleScreen(
                   color = Palette.foreground.copy(alpha = 0.85f),
                   maxLines = 3,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.widthIn(max = Measure),
                 )
               }
               if (!meta?.cast.isNullOrEmpty()) {
@@ -210,9 +263,10 @@ fun TitleScreen(
                   color = Palette.mutedForeground,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.widthIn(max = Measure),
                 )
               }
-              Spacer(Modifier.height(20.dp))
+              Spacer(Modifier.height(24.dp))
               // Without Next up between, DOWN from the buttons would take the full-width episode rows over the tabs.
               Row(
                 Modifier.focusProperties {
@@ -269,10 +323,16 @@ fun TitleScreen(
       if (kind == "show" && seasons.isNotEmpty()) {
         if (nextCard != null)
           item(key = "next") {
-            NextUp(nextCard, daemon::url, Modifier.padding(top = 20.dp)) { onPlay(nextCard.key, null) }
+            NextUp(nextCard, daemon::url, Modifier.padding(top = 32.dp)) { onPlay(nextCard.key, null) }
           }
         item(key = "seasons") {
-          Seasons(seasons.map { it.season }, season, seasonTabs, Modifier.padding(top = 16.dp, bottom = 10.dp)) {
+          // The pills' own padding hangs into the margin, as the back button's does.
+          Seasons(
+            seasons.map { it.season },
+            season,
+            seasonTabs,
+            Modifier.padding(start = Inset - 10.dp, top = 28.dp, bottom = 10.dp),
+          ) {
             picked = it
           }
         }
@@ -393,7 +453,7 @@ private fun RatingsRow(r: Ratings?, order: List<String>?) {
 }
 
 @Composable
-private fun Still(src: String?, modifier: Modifier = Modifier, badge: String? = null) {
+private fun Still(src: String?, modifier: Modifier = Modifier, badge: String? = null, progress: Float? = null) {
   Box(modifier.aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small).background(Palette.muted)) {
     if (src != null)
       AsyncImage(
@@ -406,6 +466,44 @@ private fun Still(src: String?, modifier: Modifier = Modifier, badge: String? = 
       Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
         Text(badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
       }
+    if (progress != null)
+      Box(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))
+      ) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Palette.primary))
+      }
+  }
+}
+
+// The backdrop behind the hero, set to the right and melting into the page on its left and
+// bottom, so the hero's text stays on near-black. It slides away slower than the page and
+// fades as the remote walks down, gone by the time the episodes are up.
+@Composable
+private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modifier) {
+  Box(
+    modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).graphicsLayer {
+      val y = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else size.height
+      translationY = -y * 0.4f
+      alpha = (1f - y / size.height).coerceIn(0f, 1f)
+    }
+  ) {
+    AsyncImage(
+      model = src,
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize(),
+    )
+    Box(
+      Modifier.fillMaxSize()
+        .background(
+          Brush.horizontalGradient(
+            0f to Palette.background,
+            0.45f to Palette.background.copy(alpha = 0.8f),
+            1f to Palette.background.copy(alpha = 0.25f),
+          )
+        )
+        .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.background))
+    )
   }
 }
 
@@ -422,12 +520,16 @@ private fun NextUp(e: Episode, url: (String) -> String, modifier: Modifier = Mod
         contentColor = Palette.foreground,
         focusedContentColor = Palette.foreground,
       ),
+    border =
+      ClickableSurfaceDefaults.border(
+        border = Border(BorderStroke(1.dp, Palette.border), shape = MaterialTheme.shapes.medium)
+      ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     modifier = modifier.fillMaxWidth(),
   ) {
-    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Still(e.still?.let(url), Modifier.width(200.dp), badge = runtime(e.runtimeMin))
-      Spacer(Modifier.width(16.dp))
+    Row(Modifier.padding(Inset), verticalAlignment = Alignment.CenterVertically) {
+      Still(e.still?.let(url), Modifier.width(StillWidth), badge = runtime(e.runtimeMin))
+      Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
         Text(
           stringResource(R.string.next_up).uppercase(),
@@ -437,15 +539,15 @@ private fun NextUp(e: Episode, url: (String) -> String, modifier: Modifier = Mod
         Spacer(Modifier.height(2.dp))
         Text(
           dots(listOfNotNull(episodeLabel(e.key), e.title).joinToString(" · ")),
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleLarge,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         if (e.overview != null) {
-          Spacer(Modifier.height(6.dp))
+          Spacer(Modifier.height(8.dp))
           Text(
             e.overview,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = Palette.foreground.copy(alpha = 0.85f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -456,7 +558,8 @@ private fun NextUp(e: Episode, url: (String) -> String, modifier: Modifier = Mod
   }
 }
 
-// The season tabs, one focus group: entering it from above or below lands on the season shown.
+// The season tabs, one focus group: entering it from above or below lands on the season shown,
+// and a pill shows its season as it takes focus, as the nav's pills do.
 @Composable
 private fun Seasons(
   seasons: List<Int>,
@@ -480,15 +583,16 @@ private fun Seasons(
         stringResource(R.string.season_n, n),
         selected = n == shown,
         onClick = { onPick(n) },
-        modifier = Modifier.focusRequester(pills.getValue(n)),
+        modifier = Modifier.focusRequester(pills.getValue(n)).onFocusChanged { if (it.isFocused) onPick(n) },
       )
     }
   }
 }
 
-// Seasons.tsx's episode line: still, number, name, aired; on disk plays,
-// missing is dimmed. The overview unfolds under the focused row; a long
-// press is the row's ⋯ menu.
+// Seasons.tsx's episode line, drawn as Next up is: the still with its runtime and progress,
+// the number and name, what is known of it, and the overview; on disk plays, missing is
+// dimmed. Every row carries its overview, so the list keeps its height as focus moves down
+// it. A long press is the row's ⋯ menu.
 @Composable
 private fun EpisodeRow(
   e: Episode,
@@ -500,14 +604,11 @@ private fun EpisodeRow(
   onPlay: () -> Unit,
   onMenu: () -> Unit,
 ) {
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
   Surface(
     onClick = onPlay,
     onLongClick = onMenu,
     enabled = onDisk,
-    interactionSource = interaction,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
     colors =
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
@@ -519,40 +620,39 @@ private fun EpisodeRow(
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Still(still, Modifier.width(96.dp))
-      Spacer(Modifier.width(12.dp))
-      Text(
-        "%d".format(e.episode),
-        style = MaterialTheme.typography.labelLarge,
-        color = Palette.mutedForeground,
-        modifier = Modifier.width(28.dp),
+    Row(Modifier.fillMaxWidth().padding(Inset), verticalAlignment = Alignment.CenterVertically) {
+      Still(
+        still,
+        Modifier.width(StillWidth).alpha(if (onDisk) 1f else 0.4f),
+        badge = runtime(e.runtimeMin),
+        progress = mark?.duration?.let { (mark.position / it).toFloat() },
       )
+      Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            e.title ?: e.key,
-            style = MaterialTheme.typography.titleMedium,
+            "${e.episode}. ${e.title ?: episodeLabel(e.key)}",
+            style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
           )
           if (nextUp) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-              stringResource(R.string.next_up).uppercase(),
-              style = MaterialTheme.typography.labelSmall,
-              color = Palette.primary,
-            )
+            Spacer(Modifier.width(10.dp))
+            Pill {
+              Text(
+                stringResource(R.string.next_up).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.foreground,
+              )
+            }
           }
         }
+        Spacer(Modifier.height(4.dp))
         Text(
           dots(
             listOfNotNull(
                 e.aired,
-                runtime(e.runtimeMin),
                 when {
                   watched -> stringResource(R.string.watched)
                   mark?.duration != null ->
@@ -568,25 +668,17 @@ private fun EpisodeRow(
           style = MaterialTheme.typography.bodySmall,
           color = Palette.mutedForeground,
         )
-        if (focused && e.overview != null) {
-          Spacer(Modifier.height(4.dp))
+        if (e.overview != null) {
+          Spacer(Modifier.height(8.dp))
           Text(
             e.overview,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = Palette.foreground.copy(alpha = 0.8f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
         }
       }
-      if (mark?.duration != null)
-        Box(Modifier.width(80.dp).height(3.dp).background(Color.White.copy(alpha = 0.3f))) {
-          Box(
-            Modifier.fillMaxWidth((mark.position / mark.duration).toFloat().coerceIn(0f, 1f))
-              .height(3.dp)
-              .background(Palette.primary)
-          )
-        }
     }
   }
 }

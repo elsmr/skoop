@@ -11,7 +11,10 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -73,6 +77,9 @@ sealed interface Screen {
 
 // How long the player takes to go black on the way out.
 private const val VEIL = 250
+
+private val Settle =
+  spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow, visibilityThreshold = IntOffset.VisibilityThreshold)
 
 // The default easing run backwards, so a transition played in reverse retraces the same curve.
 private val Rewind = Easing { 1f - FastOutSlowInEasing.transform(1f - it) }
@@ -169,15 +176,17 @@ class MainActivity : ComponentActivity() {
                   // at full strength under the page coming in. So the player turns to black under
                   // its veil first, and only then does anything fade in over it; going in, the page
                   // is gone before the player shows. Back from a title is the page's rise played in
-                  // reverse, easings flipped; the card's zoom is not replayed.
+                  // reverse; the card's zoom is not replayed. Motion is on springs; the fades that
+                  // wait on something else keep a tween, as a spring cannot be delayed. A page's
+                  // slide starts while its fade is still waiting, so only the spring's tail shows.
                   when {
                     targetState is Screen.Title && initialState == Screen.Home ->
-                      (fadeIn(tween(350, delayMillis = 120)) +
-                        slideInVertically(tween(450, delayMillis = 120)) { it / 24 }) togetherWith fadeOut(tween(200))
+                      (fadeIn(tween(350, delayMillis = 120)) + slideInVertically(Settle) { it / 24 }) togetherWith
+                        fadeOut(tween(200))
                     targetState == Screen.Home && initialState is Screen.Title ->
                       fadeIn(tween(300, delayMillis = 150, easing = Rewind)) togetherWith
-                        (fadeOut(tween(350, easing = Rewind)) +
-                          slideOutVertically(tween(450, easing = Rewind)) { it / 24 })
+                        (fadeOut(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) +
+                          slideOutVertically(Settle) { it / 24 })
                     initialState is Screen.Player ->
                       fadeIn(tween(300, delayMillis = VEIL)) togetherWith ExitTransition.KeepUntilTransitionsFinished
                     targetState is Screen.Player ->

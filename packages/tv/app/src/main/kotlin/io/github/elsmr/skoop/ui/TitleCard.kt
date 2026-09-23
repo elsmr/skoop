@@ -2,16 +2,18 @@ package io.github.elsmr.skoop.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,16 +28,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,10 +54,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -78,6 +86,8 @@ import io.github.elsmr.skoop.net.WatchState
 import io.github.elsmr.skoop.net.progressOf
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.targetKey
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 // Four and a bit across at 960 dp between the overscan margins, so the fifth
 // card is visibly cut off and reads as "there is more".
@@ -97,6 +107,11 @@ private val RingGap = 3.dp
 private val RingStroke = 2.dp
 // MaterialTheme.shapes.medium, which the Poster clips to; the ring's radius follows it.
 private val CardRadius = 10.dp
+// The focused title's one pass along itself: a wait so the eye lands first, the pace, and the
+// pause on its end before it fades back to the start.
+private const val GlideDelay = 1200L
+private val GlideSpeed = 30.dp
+private const val GlideHold = 1500L
 
 // What a card hands over as it opens: where it sat on screen and what it showed,
 // for the zoom that carries the eye into the page.
@@ -136,7 +151,12 @@ fun TitleCard(
   // Pressing sinks the grown card back to rest, like a key going down.
   val scale by animateFloatAsState(if (focused && !pressed) GROW else 1f, label = "grow")
   val dim by animateFloatAsState(if (focused) 0f else 0.3f, label = "dim")
-  val text by animateFloatAsState(if (focused) 1f else 0f, tween(250), label = "caption")
+  val fade =
+    animateFloatAsState(if (focused) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "caption")
+  val text by fade
+  // Laying out every card's caption, invisible at rest, was most of the cost of composing a
+  // page, long enough to hitch a page change; only the card fading in or out has one.
+  val captioned by remember { derivedStateOf { fade.value > 0f } }
   val pulse =
     if (focused)
       rememberInfiniteTransition(label = "ring")
@@ -217,18 +237,16 @@ fun TitleCard(
       }
     }
     // The caption's slot is always there so a row never changes height as focus moves along it.
-    if (caption)
+    if (caption && !captioned) Spacer(Modifier.height(Caption))
+    else if (caption)
       Column(
         Modifier.height(Caption).padding(top = CaptionGap).offset(x = CaptionNudge).graphicsLayer { alpha = text }
       ) {
-        // Leanback's focused-card marquee: ellipsised at rest, scrolled once focused if it overflows.
-        Text(
+        Glide(
           t.title,
-          style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.5.sp),
-          color = Palette.foreground,
-          maxLines = 1,
-          overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
-          modifier = if (focused) Modifier.basicMarquee() else Modifier,
+          MaterialTheme.typography.titleMedium.copy(fontSize = 14.5.sp),
+          Palette.foreground,
+          active = focused,
         )
         Spacer(Modifier.height(1.dp))
         Row {
@@ -291,7 +309,7 @@ fun TitleCard(
 fun HeroZoom(hero: Hero, onDone: () -> Unit) {
   val t = remember { Animatable(0f) }
   LaunchedEffect(hero) {
-    t.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+    t.animateTo(1f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
     onDone()
   }
   val density = LocalDensity.current
@@ -310,6 +328,47 @@ fun HeroZoom(hero: Hero, onDone: () -> Unit) {
       },
     ratio = 16f / 9f,
   )
+}
+
+// Leanback's focused-card marquee, run once: ellipsised at rest; focused, a title too long for
+// its slot waits, glides along to its end, holds there, and fades back to its start to stay.
+@Composable
+private fun Glide(text: String, style: TextStyle, color: Color, active: Boolean, modifier: Modifier = Modifier) {
+  if (!active) {
+    Text(text, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    return
+  }
+  val shift = remember { Animatable(0f) }
+  val shown = remember { Animatable(1f) }
+  var room by remember { mutableIntStateOf(0) }
+  var width by remember { mutableIntStateOf(0) }
+  val speed = with(LocalDensity.current) { GlideSpeed.toPx() }
+  LaunchedEffect(room, width) {
+    val over = width - room
+    if (room == 0 || over <= 0) return@LaunchedEffect
+    delay(GlideDelay)
+    shift.animateTo(-over.toFloat(), tween((over / speed * 1000).roundToInt(), easing = LinearEasing))
+    delay(GlideHold)
+    shown.animateTo(0f, tween(200))
+    shift.snapTo(0f)
+    shown.animateTo(1f, tween(300))
+  }
+  Box(modifier.fillMaxWidth().clipToBounds().onSizeChanged { room = it.width }) {
+    Text(
+      text,
+      style = style,
+      color = color,
+      maxLines = 1,
+      softWrap = false,
+      modifier =
+        Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+          .onSizeChanged { width = it.width }
+          .graphicsLayer {
+            translationX = shift.value
+            alpha = shown.value
+          },
+    )
+  }
 }
 
 // The focus ring: a stroke just outside the card, its radius grown by the same

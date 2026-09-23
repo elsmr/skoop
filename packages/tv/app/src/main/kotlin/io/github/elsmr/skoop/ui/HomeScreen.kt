@@ -4,11 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -145,42 +144,59 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
     )
   }
 
-  // The nav moves at once; the page under it crossfades: the old one slides away from the
-  // side the remote moved to while the new one slides in from it. The column draws one page
-  // at a time, so the old one leaves as a picture of it (`ghost`), taken from the layer the
-  // column records itself into on every draw anyway; the live page hides behind it until the
-  // new one is in, and `shown` changes with the slide already at the far side, so the new
-  // page's first frame is blank.
-  val reach = with(LocalDensity.current) { 32.dp.toPx() }
+  // A page change crossfades: the old page slides away from the side the remote moved to
+  // while the new one slides in from it, and the nav's shape slides along. The column draws
+  // one page at a time, so the old one leaves as a picture of it (`ghost`), taken from the
+  // layer the column records itself into on every draw anyway.
+  // The new page's first composition is a long frame on the box, and any animation running
+  // through it stutters. So it comes first, hidden behind the picture, and everything moves
+  // only once it is done: a beat of latency rather than a hitch in the middle.
+  val reach = with(LocalDensity.current) { 48.dp.toPx() }
   val slide = remember { Animatable(0f) }
   val shot = rememberGraphicsLayer()
   var ghost by remember { mutableStateOf<ImageBitmap?>(null) }
   val gone = remember { Animatable(1f) }
   var away by remember { mutableFloatStateOf(0f) }
   var navBottom by remember { mutableFloatStateOf(0f) }
+  var settling by remember { mutableStateOf(false) }
+  var inNav by remember { mutableStateOf(false) }
+  // Taking the picture blocks the main thread for a frame or two (Bitmap.createBitmap of a
+  // Picture), so it is taken ahead, while the remote sits in the nav and the page is still:
+  // once the card it left has settled, and again after each change.
+  var ready by remember { mutableStateOf<ImageBitmap?>(null) }
+  LaunchedEffect(inNav, shown, settling, all) {
+    ready = null
+    if (!inNav || settling) return@LaunchedEffect
+    delay(350)
+    ready = shot.toImageBitmap()
+  }
   LaunchedEffect(page) {
     if (page == shown) {
       // The remote came back to the page shown before it had gone: it slides home.
       ghost = null
-      slide.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+      slide.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow))
+      settling = false
       return@LaunchedEffect
     }
     val side = if (page > shown) reach else -reach
-    ghost = shot.toImageBitmap()
+    ghost = ready ?: shot.toImageBitmap()
+    settling = true
     away = -side
     gone.snapTo(0f)
     slide.snapTo(side)
+    // The nav's shape follows `shown` too, so it waits out the long frame with the page.
+    shown = page
+    // The composition runs in this frame, after the wait; the animations' first frame is the next.
+    withFrameNanos {}
     coroutineScope {
-      launch { gone.animateTo(1f, tween(380, easing = LinearEasing)) }
-      // The new page's first composition is a long frame on the box, long enough to make the
-      // nav's sliding shape jump; it waits for the shape to land.
-      delay(Slide.toLong())
-      shown = page
-      // Starting the slide after that frame keeps it from eating the start of the fade.
-      withFrameNanos {}
-      slide.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+      // Mostly gone in the first half of its fade, so the old page never lingers over the new.
+      // Springs without bounce: the offset drives the fade too, and an overshoot would dip it.
+      launch { gone.animateTo(1f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) }
+      delay(90)
+      slide.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow))
     }
     ghost = null
+    settling = false
   }
   val column = Modifier.drawWithContent {
     shot.record { this@drawWithContent.drawContent() }
@@ -202,8 +218,11 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
     item(key = "nav") {
       Nav(
         page,
+        shown,
         onPage = { page = it },
-        modifier = Modifier.onPlaced { navBottom = it.positionInParent().y + it.size.height },
+        modifier =
+          Modifier.onPlaced { navBottom = it.positionInParent().y + it.size.height }
+            .onFocusChanged { inNav = it.hasFocus },
       )
     }
     when (shown) {
@@ -211,7 +230,10 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
       Page.Movies,
       Page.Shows ->
         if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet), paged) }
-        else shelves(shelves, kind, landing, last, onLast = { last = it }, paged) { t, s, m -> card(t, s.resume, m) }
+        else
+          shelves(shelves, kind, landing, last, onLast = { last = it }, paged, settling, inRows = !inNav) { t, s, m ->
+            card(t, s.resume, m)
+          }
       Page.Search -> {
         item(key = "search") {
           SearchField(
@@ -330,8 +352,9 @@ private fun Empty(text: String, modifier: Modifier = Modifier) =
 // Logo at the left, Search and the pages as one group in the centre, Settings at
 // the right. A pill switches the page as it takes focus, as the Android TV home
 // does; coming up from a page lands on that page's pill, not the nearest one.
+// `page` is where the remote is, `shown` what is drawn under the nav; the selection follows `shown`.
 @Composable
-private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifier) {
+private fun Nav(page: Page, shown: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifier) {
   val pills = remember { Page.entries.associateWith { FocusRequester() } }
   var browsing by remember { mutableStateOf(false) }
   val grow by animateFloatAsState(if (browsing) 1.1f else 1f, label = "nav")
@@ -340,23 +363,23 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
   // the right, keeps its own; heading there the shape runs to the group's end and fades.
   val slots = remember { mutableStateMapOf<Page, Rect>() }
   val slot = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
-  val target = slots[if (page == Page.Settings) Page.Shows else page]
+  val target = slots[if (shown == Page.Settings) Page.Shows else shown]
   LaunchedEffect(target) {
     val to = target ?: return@LaunchedEffect
-    if (slot.value == Rect.Zero) slot.snapTo(to) else slot.animateTo(to, tween(Slide))
+    if (slot.value == Rect.Zero) slot.snapTo(to) else slot.animateTo(to, glide())
   }
-  val fill by animateColorAsState(if (browsing) Palette.foreground else Raised, tween(Slide), label = "fill")
-  val there by animateFloatAsState(if (page == Page.Settings) 0f else 1f, tween(Slide), label = "there")
+  val fill by animateColorAsState(if (browsing) Palette.foreground else Raised, glide(), label = "fill")
+  val there by animateFloatAsState(if (shown == Page.Settings) 0f else 1f, glide(), label = "there")
   // The text turns with the shape arriving under it rather than ahead of it.
   @Composable
   fun ink(p: Page) =
     animateColorAsState(
         when {
-          page != p -> Palette.mutedForeground
+          shown != p -> Palette.mutedForeground
           browsing -> Palette.background
           else -> Palette.foreground
         },
-        tween(Slide),
+        glide(),
         label = "ink",
       )
       .value
@@ -389,7 +412,7 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
         Lucide.Search,
         stringResource(R.string.search),
         onClick = { onPage(Page.Search) },
-        selected = page == Page.Search,
+        selected = shown == Page.Search,
         ink = ink(Page.Search),
         // Nothing focusable sits beyond the ends of the row; without this LEFT would drop into the page.
         modifier =
@@ -404,7 +427,7 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
         .forEach { p ->
           TabPill(
             stringResource(p.label),
-            selected = page == p,
+            selected = shown == p,
             onClick = { onPage(p) },
             ink = ink(p),
             modifier = placed(p).focusRequester(pills.getValue(p)).onFocusChanged { if (it.isFocused) onPage(p) },
@@ -417,7 +440,7 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
       Lucide.Settings,
       stringResource(R.string.settings),
       onClick = { onPage(Page.Settings) },
-      selected = page == Page.Settings,
+      selected = shown == Page.Settings,
       // The glyph, not the pill's padding, sits on the margin, as the logo's ink does on the left.
       modifier =
         Modifier.offset(x = 8.dp)
@@ -428,7 +451,10 @@ private fun Nav(page: Page, onPage: (Page) -> Unit, modifier: Modifier = Modifie
   }
 }
 
-private const val Slide = 200
+// The nav's shape and everything that turns with it, on one spring so they arrive together;
+// stiffer than the page's, so the selection lands well before the page settles.
+private fun <T> glide() = spring<T>(dampingRatio = 1f, stiffness = 900f)
+
 // MaterialTheme.shapes.small, which the pills are cut to.
 private val PillRadius = 8.dp
 
