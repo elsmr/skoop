@@ -193,7 +193,12 @@ const execute = (cmd: Command, p: Parsed): RA<number> =>
       // daemon is the exception, its requests and passes are traces of their own.
       (cmd.service
         ? cmd.run(buildCtx(config, db, p))
-        : inSpan(`skoop ${cmd.name}`, {}, () => cmd.run(buildCtx(config, db, p)))
+        : inSpan(`skoop ${cmd.name}`, {}, () =>
+            // The terminal gets it from main(); this is the line an operator finds later.
+            cmd
+              .run(buildCtx(config, db, p))
+              .orTee((f) => f.scope !== "usage" && log.with({ command: cmd.name }).failure(f, "error")),
+          )
       )
         .andTee(() => db.$client.close())
         .orTee(() => db.$client.close()),
@@ -221,7 +226,9 @@ const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "us
 
 if (import.meta.main) {
   const { commands } = await import("./commands");
-  const telemetry = startTelemetry({ name: "skoop", version: VERSION });
+  // The daemon is `skoop`; a command is `skoop-cli`, so its calls into the daemon read as one service calling another.
+  const service = commands.find((c) => c.name === Bun.argv[2] || c.aliases?.includes(Bun.argv[2] ?? ""))?.service;
+  const telemetry = startTelemetry({ name: service ? "skoop" : "skoop-cli", version: VERSION });
   const exit = (code: number) => void telemetry.shutdown().then(() => process.exit(code));
   // Whatever escaped a Result is a bug; one structured line says where, then the process goes.
   const crash = (kind: string) => (e: unknown) => {

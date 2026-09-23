@@ -8,8 +8,8 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { detectResources, envDetector, resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchLogRecordProcessor, LoggerProvider } from "@opentelemetry/sdk-logs";
 import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
-import { AlwaysOffSampler, BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
-import type { Level, Sink } from "@skoop/core";
+import { AlwaysOffSampler, BatchSpanProcessor, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { type Level, type Sink, userOf } from "@skoop/core";
 
 // The standard OTEL_* variables, read by the exporters themselves; any
 // endpoint set turns export on. Nothing leaves the process otherwise.
@@ -43,6 +43,15 @@ const attributesOf = (fields: Record<string, unknown>): AnyValueMap =>
 
 export type Telemetry = { sink?: Sink; shutdown: () => Promise<void> };
 
+// Every span started under a request names its user, so a provider call or
+// an ffmpeg run filters by who caused it like the request does.
+const stampUser: SpanProcessor = {
+  onStart: (span, parent) => span.setAttributes(userOf(parent)),
+  onEnd: () => {},
+  forceFlush: async () => {},
+  shutdown: async () => {},
+};
+
 // Trace ids exist exporter or not: they are what ties a 500 to its log lines
 // in a plain logfmt file too. Without an exporter nothing is sampled, so a
 // span is an id and nothing more: no attributes kept, nothing buffered.
@@ -58,7 +67,7 @@ export const startTelemetry = (service: { name: string; version: string }): Tele
   }
   const tracer = new TracerProvider({
     resource,
-    spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter() })],
+    spanProcessors: [stampUser, new BatchSpanProcessor({ exporter: new OTLPTraceExporter() })],
   });
   const meter = new MeterProvider({
     resource,

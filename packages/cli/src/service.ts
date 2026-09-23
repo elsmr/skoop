@@ -128,7 +128,13 @@ const runAll = (cmds: string[][], tolerate = /bootout/): RA<void> =>
   );
 
 export const health = (ctx: Ctx): RA<Health | undefined> =>
-  attemptAsync("service", fetch(`http://${ctx.config.daemon.listen}/health`, { signal: AbortSignal.timeout(2000) }))
+  attemptAsync(
+    "service",
+    fetch(`http://${ctx.config.daemon.listen}/health`, {
+      headers: { "User-Agent": "skoop/0.1 (service)" },
+      signal: AbortSignal.timeout(2000),
+    }),
+  )
     .andThen((res) =>
       res.ok
         ? attemptAsync(

@@ -1,5 +1,20 @@
 import { expect, test } from "bun:test";
+import { configureLog, log, withUser } from "@skoop/core";
 import { format, parseLogfmt } from "./log";
+import { startTelemetry } from "./telemetry";
+
+test("a line logged under a request names its user, across an await", async () => {
+  startTelemetry({ name: "skoop-test", version: "0" });
+  const lines: Record<string, unknown>[] = [];
+  configureLog({ sinks: [(_level, _msg, fields) => lines.push(fields)] });
+  await withUser({ "user.id": 1, "user.name": "elias", "skoop.client": "skoop-tv" }, async () => {
+    await Bun.sleep(1);
+    log.info("inside");
+  });
+  log.info("outside");
+  configureLog({ sinks: [] });
+  expect(lines).toEqual([{ "user.id": 1, "user.name": "elias", "skoop.client": "skoop-tv" }, {}]);
+});
 
 test("logfmt quotes only what needs it and drops empty fields", () => {
   const line = format.logfmt("info", "job.imported", {

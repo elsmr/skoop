@@ -2,6 +2,7 @@ import { basename, resolve } from "node:path";
 import {
   attemptAsync,
   daemonClient,
+  daemonReason,
   type EnrichHooks,
   type Enrichment,
   type EnrichRequest,
@@ -82,7 +83,7 @@ const Runs = v.object({ runs: v.array(RunView) });
 // is a reason to do the work here instead.
 const viaDaemon = (ctx: Ctx, req: EnrichRequest): RA<number> => {
   const listen = ctx.config.daemon.listen;
-  const { call, token } = daemonClient("enrich", listen, paths.cliSecret, `daemon at ${listen} not reachable`);
+  const { call, stream } = daemonClient("enrich", listen, paths.cliSecret, `daemon at ${listen} not reachable`);
   return call("/api/enrich", Enriched, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -94,54 +95,60 @@ const viaDaemon = (ctx: Ctx, req: EnrichRequest): RA<number> => {
       return okAsync(EXIT.ok);
     }
     if (ctx.verbose) console.error(`  run ${run.id} handed to the daemon`);
-    return token()
-      .andThen((bearer) => follow(`http://${listen}/events?access_token=${encodeURIComponent(bearer)}`, run))
-      .map((last) => {
-        clearStatus();
-        print(ctx.json, last, () => report(last));
-        return EXIT.ok;
-      });
+    return (
+      stream("/events")
+        .andThen((res) => follow(res, run))
+        // The run is the daemon's now: losing sight of it is neither the caller's
+        // mistake nor a reason to run the same rows here as well.
+        .mapErr((f) => fail("daemon", `run ${run.id} carries on there, but following it failed: ${f.message}`))
+        .map((last) => {
+          clearStatus();
+          print(ctx.json, last, () => report(last));
+          return EXIT.ok;
+        })
+    );
   });
 };
 
 // Snapshots arrive as `status` events; the run's line is redrawn on each
 // until the run has nothing pending.
-const follow = (url: string, first: RunView): RA<RunView> =>
-  attemptAsync("enrich", fetch(url)).andThen((res) => {
-    if (!res.ok || !res.body || !res.headers.get("content-type")?.startsWith("text/event-stream"))
-      return errAsync(fail("enrich", `daemon: HTTP ${res.status} at /events`));
-    status(progressLine(first));
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    const read = async (): Promise<RunView> => {
-      const chunks: string[] = [];
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) return first;
-        chunks.push(value);
-        const text = chunks.join("");
-        const events = text.split("\n\n");
-        chunks.splice(0, chunks.length, events.pop() ?? "");
-        for (const ev of events) {
-          if (!ev.includes("event: status")) continue;
-          const data = ev
-            .split("\n")
-            .filter((l) => l.startsWith("data: "))
-            .map((l) => l.slice(6))
-            .join("");
-          const r = parseJson("enrich", Runs, data)
-            .unwrapOr({ runs: [] })
-            .runs.find((x) => x.id === first.id);
-          if (!r) continue;
-          status(progressLine(r));
-          if (r.pending === 0) {
-            void reader.cancel();
-            return r;
-          }
+const follow = (res: Response, first: RunView): RA<RunView> => {
+  if (!res.ok || !res.body || !res.headers.get("content-type")?.startsWith("text/event-stream"))
+    return attemptAsync("enrich", res.text()).andThen((body) =>
+      errAsync(fail("enrich", `HTTP ${res.status} at /events: ${daemonReason(body)}`)),
+    );
+  status(progressLine(first));
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  const read = async (): Promise<RunView> => {
+    const chunks: string[] = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return first;
+      chunks.push(value);
+      const text = chunks.join("");
+      const events = text.split("\n\n");
+      chunks.splice(0, chunks.length, events.pop() ?? "");
+      for (const ev of events) {
+        if (!ev.includes("event: status")) continue;
+        const data = ev
+          .split("\n")
+          .filter((l) => l.startsWith("data: "))
+          .map((l) => l.slice(6))
+          .join("");
+        const r = parseJson("enrich", Runs, data)
+          .unwrapOr({ runs: [] })
+          .runs.find((x) => x.id === first.id);
+        if (!r) continue;
+        status(progressLine(r));
+        if (r.pending === 0) {
+          void reader.cancel();
+          return r;
         }
       }
-    };
-    return attemptAsync("enrich", read());
-  });
+    }
+  };
+  return attemptAsync("enrich", read());
+};
 
 // No daemon: the rows run here, each printed as it settles, the run's line
 // underneath.
@@ -221,7 +228,7 @@ export const enrich: Command = {
     };
     if (ctx.flags["dry-run"] === true) return preview(ctx, req).mapErr(asUsage);
     return viaDaemon(ctx, req).orElse((f) =>
-      isDaemonError(f.message) ? errAsync(asUsage(f)) : inProcess(ctx, req).mapErr(asUsage),
+      f.scope === "daemon" || isDaemonError(f.message) ? errAsync(asUsage(f)) : inProcess(ctx, req).mapErr(asUsage),
     );
   },
 };
@@ -229,4 +236,4 @@ export const enrich: Command = {
 // The pipeline's `enrich` failures are the caller's mistake (a path outside
 // the library, an unknown job); the daemon says the same with a 400.
 const asUsage = (f: { scope: string; message: string }) =>
-  f.scope === "enrich" || /HTTP 400/.test(f.message) ? usage(f.message.replace(/^daemon: HTTP 400 /, "")) : f;
+  f.scope === "enrich" ? usage(f.message.replace(/^daemon: HTTP 400 /, "")) : f;
