@@ -1,6 +1,7 @@
 package io.github.elsmr.skoop
 
 import android.app.Application
+import android.util.Log
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -18,8 +19,28 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
 class Skoop : Application(), SingletonImageLoader.Factory {
+  // Every daemon call in logcat (tag skoop), with the trace id the daemon logged it under.
+  // Release builds strip android.util.Log entirely (proguard-rules.pro).
   val http: OkHttpClient by lazy {
-    OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    OkHttpClient.Builder()
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .addInterceptor { chain ->
+        val req = chain.request()
+        val start = System.nanoTime()
+        val what = "${req.method} ${req.url.encodedPath}"
+        try {
+          chain.proceed(req).also { res ->
+            val ms = (System.nanoTime() - start) / 1_000_000
+            val line = "$what ${res.code} ${ms}ms trace=${res.header("X-Trace-Id") ?: "-"}"
+            if (res.isSuccessful) Log.d(TAG, line) else Log.w(TAG, line)
+          }
+        } catch (e: java.io.IOException) {
+          Log.w(TAG, "$what failed: ${e.message}")
+          throw e
+        }
+      }
+      .build()
   }
   val daemon: Daemon by lazy { Daemon(getSharedPreferences("daemon", MODE_PRIVATE), http) }
   val live: Live by lazy { Live(daemon) }
@@ -41,6 +62,10 @@ class Skoop : Application(), SingletonImageLoader.Factory {
   // The Cast stack may start this process for a sender's LAUNCH; the receiver
   // must be listening before that sender connects and before any activity is up.
   lateinit var receiver: Receiver
+
+  companion object {
+    const val TAG = "skoop"
+  }
 
   override fun onCreate() {
     super.onCreate()

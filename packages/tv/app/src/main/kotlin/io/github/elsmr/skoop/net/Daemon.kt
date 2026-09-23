@@ -1,6 +1,7 @@
 package io.github.elsmr.skoop.net
 
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.core.content.edit
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -344,8 +345,14 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
 
               override fun onEvent(eventSource: okhttp3.sse.EventSource, id: String?, type: String?, data: String) {
                 when (type) {
-                  "status" -> runCatching { json.decodeFromString<Snapshot>(data) }.onSuccess(onStatus)
-                  "library" -> runCatching { json.decodeFromString<List<LibraryRow>>(data) }.onSuccess(onLibrary)
+                  "status" ->
+                    runCatching { json.decodeFromString<Snapshot>(data) }
+                      .onSuccess(onStatus)
+                      .onFailure { Log.w("skoop", "status event unreadable", it) }
+                  "library" ->
+                    runCatching { json.decodeFromString<List<LibraryRow>>(data) }
+                      .onSuccess(onLibrary)
+                      .onFailure { Log.w("skoop", "library event unreadable", it) }
                 }
               }
 
@@ -354,6 +361,7 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
               }
 
               override fun onFailure(eventSource: okhttp3.sse.EventSource, t: Throwable?, response: Response?) {
+                Log.w("skoop", "events lost (${response?.code ?: t?.message}); retrying in ${wait}ms")
                 closed.complete(Unit)
               }
             },
