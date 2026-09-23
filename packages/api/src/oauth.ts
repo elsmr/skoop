@@ -42,6 +42,7 @@ import {
   DEVICE_GRANT,
   digest,
   annotate,
+  withUser,
   formatSetupCode,
   log,
   getCode,
@@ -442,6 +443,17 @@ const Claim = v.object({
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
+// Who asked for a token, before any user is known: the form's client_id or
+// Basic auth's user part (the CLI). Only ids this daemon issues are named.
+const KNOWN_CLIENTS: ReadonlySet<string> = new Set(Object.values(CLIENTS).map((c) => c.id));
+const noteClient = (req: Request, body: Record<string, unknown>) => {
+  const basic = /^Basic (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+  const id =
+    typeof body.client_id === "string"
+      ? body.client_id
+      : basic && Buffer.from(basic, "base64").toString().split(":")[0];
+  annotate({ "skoop.client": id && KNOWN_CLIENTS.has(id) ? id : "unknown" });
+};
 
 export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevicePending }: OAuthDeps) => {
   const jwt = new JwtService({ key });
@@ -625,6 +637,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     "/oauth/token": {
       POST: via(async (as, req, origin) => {
         const raw = await requestFromVanilla(req);
+        noteClient(req, raw.body);
         const grant: unknown = raw.body.grant_type;
         const fromPage = raw.body.client_id === CLIENTS.web.id && sameOrigin(req, origin);
         const jar = (field: string, cookie: string) =>
@@ -698,6 +711,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     "/oauth/device_authorization": {
       POST: via(async (_as, req, origin) => {
         const raw = await requestFromVanilla(req);
+        noteClient(req, raw.body);
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
@@ -775,7 +789,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           log.warn("login refused", { name: body.output.name, known: user !== undefined });
           return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
         }
-        log.info("login", { user: user.name, origin });
+        log.info("login", { "user.name": user.name, origin });
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },
@@ -823,7 +837,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           }),
         );
         setSetup(undefined);
-        log.info("claimed", { user: user.name });
+        log.info("claimed", { "user.name": user.name });
         return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },
@@ -879,8 +893,21 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
       const sub = Number(payload.sub);
       const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
-      annotate({ "enduser.id": userId ?? String(payload.cid ?? "client") });
-      return handler(req, srv, { userId, origin });
+      // Best-effort: a lookup that fails costs the trace a name, not the request.
+      const name =
+        userId === undefined
+          ? undefined
+          : getUser(db, userId)
+              .map((u) => u?.name)
+              .unwrapOr(undefined);
+      const user = {
+        ...(userId === undefined ? {} : { "user.id": userId }),
+        ...(name === undefined ? {} : { "user.name": name }),
+        ...(typeof payload.cid === "string" ? { "skoop.client": payload.cid } : {}),
+        ...(payload.via === "cast" ? { "skoop.via": "cast" as const } : {}),
+      };
+      annotate(user);
+      return withUser(user, () => handler(req, srv, { userId, origin }));
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets
@@ -891,6 +918,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return atJwt.sign({
       iss: issuer,
       cid: CLIENTS.web.id,
+      // The page asked, the TV fetches: telemetry tells a cast from the page playing itself.
+      via: "cast",
       scope: "media:read",
       sub: caller.userId,
       exp: now + Math.floor(config.auth.media_hours.total("seconds")),

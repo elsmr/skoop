@@ -6,6 +6,8 @@ import {
   errAsync,
   fail,
   filesOf,
+  inSpan,
+  instruments,
   type Keyframes,
   type MediaFile as CoreFile,
   isSdh,
@@ -20,6 +22,8 @@ import {
   ResultAsync,
   type RA,
   segments,
+  SpanStatusCode,
+  startSpan,
   TEXT_CODECS,
   traverse,
   readKeyframes,
@@ -89,7 +93,16 @@ const WINDOW = 600;
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
 // takes the stream over starts with what the viewer had on. `text: false`
 // leaves the subtitle renditions out, for a player that draws its own.
-export type HlsOptions = { viewer: string; audio?: number; aac: boolean; token?: string; sub?: string; text: boolean };
+export type HlsOptions = {
+  viewer: string;
+  audio?: number;
+  aac: boolean;
+  token?: string;
+  sub?: string;
+  text: boolean;
+  // Carried into every playlist and segment URL, so a native player's requests are one trace.
+  trace?: string;
+};
 
 // Serving a library file to a browser. Paths never come from the client: a
 // title + key is resolved under the library roots on every request.
@@ -114,7 +127,12 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       k ? okAsync(k) : errAsync(fail("not-found", `${basename(path)} has no keyframe index yet`)),
     );
 
+  // stat, the probe and four sidecar JSONs per file; a season's worth adds up.
   const locate = (f: CoreFile, withInfo: boolean): RA<Located> =>
+    inSpan("locate", { attributes: { "file.path": f.path, "skoop.with_info": withInfo } }, () =>
+      locateFile(f, withInfo),
+    );
+  const locateFile = (f: CoreFile, withInfo: boolean): RA<Located> =>
     attemptAsync(SCOPE, stat(f.path)).andThen((s) => {
       const base = { ...f, size: s.size, indexed: false };
       return withInfo
@@ -320,6 +338,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     if (o.sub) p.set("sub", o.sub);
     if (!o.text) p.set("notext", "");
     if (o.token) p.set("access_token", o.token);
+    if (o.trace) p.set("traceparent", o.trace);
     return p.toString();
   };
   const m3u8 = (lines: string[]) =>
@@ -503,6 +522,8 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     const proc = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const name = basename(bin);
     const start = performance.now();
+    // Lives as long as the process: an HLS run outlasts the request that started it.
+    const span = startSpan(name, { attributes: { "process.executable.name": name, "skoop.scope": SCOPE } });
     log.debug("spawn", { scope: SCOPE, pid: proc.pid, cmd: [name, ...args] });
     running.add(proc);
     const stop = () => proc.kill();
@@ -511,7 +532,12 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       running.delete(proc);
       signal?.removeEventListener("abort", stop);
       const ms = Math.round(performance.now() - start);
-      if (code !== 0 && !signal?.aborted && !proc.killed)
+      const failed = code !== 0 && !signal?.aborted && !proc.killed;
+      span.setAttributes({ "process.exit.code": code, "skoop.killed": proc.killed });
+      if (failed) span.setStatus({ code: SpanStatusCode.ERROR, message: `${name} exited ${code}` });
+      span.end();
+      instruments.process().record(ms / 1000, { "process.executable.name": name, "process.exit.code": code });
+      if (failed)
         void new Response(proc.stderr)
           .text()
           .then((e) => log.warn(`${name} failed`, { scope: SCOPE, pid: proc.pid, code, ms, stderr: e.trim() }));

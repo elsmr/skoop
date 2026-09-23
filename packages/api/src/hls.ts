@@ -1,4 +1,4 @@
-import { attemptAsync, err, fail, log, ok, type R, type RA, type Segment } from "@skoop/core";
+import { annotate, attemptAsync, err, fail, inSpan, log, ok, type R, type RA, type Segment } from "@skoop/core";
 import { type Box, boxes } from "./mp4";
 
 const SCOPE = "hls";
@@ -137,7 +137,11 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     const seg = t.layout.segments[n];
     if (!seg) return err(fail("not-found", `no segment ${n}`));
     if (signal?.aborted) return err(fail(SCOPE, `segment ${n} request aborted`));
-    if (slot.last?.n === n) return ok(slot.last.bytes);
+    if (slot.last?.n === n) {
+      annotate({ "skoop.hls.run": "repeat" });
+      return ok(slot.last.bytes);
+    }
+    annotate({ "skoop.hls.run": slot.run?.cursor === n ? "reused" : slot.run ? "restarted" : "started" });
     if (slot.run?.cursor !== n) {
       stop(slot.run);
       slot.run = start(t, n);
@@ -183,8 +187,17 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
 
   return {
     // `viewer` separates two players on the same file.
-    segment: (viewer: string, t: Target, n: number, signal?: AbortSignal): RA<Uint8Array<ArrayBuffer>> =>
-      queue(`${viewer}|${fileKey(t)}`, (slot) => read(t, slot, n, signal)),
+    // The span tells the wait behind this viewer's previous request from the
+    // remux itself, and whether this segment cost a new ffmpeg.
+    segment: (viewer: string, t: Target, n: number, signal?: AbortSignal): RA<Uint8Array<ArrayBuffer>> => {
+      const asked = performance.now();
+      return inSpan("hls segment", { attributes: { "skoop.hls.segment": n } }, () =>
+        queue(`${viewer}|${fileKey(t)}`, (slot) => {
+          annotate({ "skoop.hls.queued_ms": Math.round(performance.now() - asked) });
+          return read(t, slot, n, signal);
+        }),
+      );
+    },
     init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>
       queue(`${viewer}|${fileKey(t)}`, async (slot) => {
         const have = inits.get(fileKey(t));

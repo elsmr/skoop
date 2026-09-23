@@ -263,6 +263,21 @@ export type WatchReport = { position: number; duration?: number } | { watched: b
 // PUT /api/watch/:imdb — mark every file on disk, or one season's; or take
 // the title off Continue watching.
 export type WatchMark = { watched: boolean; season?: number } | { hidden: true };
+// POST /api/playback/:imdb/:key — what a player saw, logged under its
+// traceparent so it sits beside the requests it made. `fallback` is a
+// direct play that failed and is retried remuxed; `error` is one given up on.
+export type PlaybackEvent = {
+  event: "start" | "first_frame" | "stall" | "fallback" | "error" | "end";
+  source: "direct" | "hls";
+  position?: number;
+  // How long it took: to the first frame, or the stall that just ended.
+  ms?: number;
+  code?: string;
+  message?: string;
+  video?: string;
+  audio?: string;
+  decoder?: string;
+};
 
 // `trace` names the request in the daemon's log (its trace_id), for bug reports.
 export type ApiError = {

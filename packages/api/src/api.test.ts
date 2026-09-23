@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   boot,
   cliSecret,
+  configureLog,
   ffprobe,
   images,
   openDb,
@@ -343,6 +344,11 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     const bare = await (await fetch(url("/media/tt0000002/movie/hls/master.m3u8?s=a&notext="))).text();
     expect(bare).not.toContain("#EXT-X-MEDIA");
     expect(bare).not.toContain("SUBTITLES=");
+    const tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    const traced = await (await fetch(url(`/media/tt0000002/movie/hls/index.m3u8?s=a&traceparent=${tp}`))).text();
+    expect(traced).toContain(`\n0.m4s?s=a&traceparent=${tp}\n`);
+    const injected = url(`/media/tt0000002/movie/hls/index.m3u8?s=a&traceparent=${tp}%0A%23EXT-X-ENDLIST`);
+    expect((await fetch(injected)).status).toBe(400);
     const subs = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/index.m3u8?s=a"))).text();
     expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual(["0.vtt?s=a", "1.vtt?s=a", "2.vtt?s=a"]);
     const vtt1 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/1.vtt?s=a"))).text();
@@ -558,6 +564,36 @@ test("watch: reports become progress or done, marks cover a season, next follows
   expect((await put("/api/watch/tt0000009/S1E1", { watched: true })).status).toBe(400);
   expect((await put("/api/watch/tt0000009/S01E01", { position: -1 })).status).toBe(400);
   expect((await put("/api/watch/tt0000009", { watched: true, season: 0 })).status).toBe(400);
+});
+
+test("playback: a player's event is logged with the title it names, at the level its kind deserves", async () => {
+  const lines: [string, string, Record<string, unknown>][] = [];
+  configureLog({ sinks: [(level, msg, fields) => lines.push([level, msg, fields])] });
+  const post = (body: unknown) => fetch(url("/api/playback/tt0000009/S01E01"), json("POST", body));
+  expect((await post({ event: "fallback", source: "direct", code: "ERROR_CODE_TIMEOUT" })).status).toBe(200);
+  expect((await post({ event: "first_frame", source: "hls", ms: 900 })).status).toBe(200);
+  expect((await post({ event: "boom", source: "direct" })).status).toBe(400);
+  expect((await post({ event: "error", source: "direct", message: "x".repeat(301) })).status).toBe(400);
+  configureLog({ sinks: [] });
+  expect(lines.filter(([, msg]) => msg.startsWith("playback"))).toEqual([
+    [
+      "warn",
+      "playback fallback",
+      expect.objectContaining({ imdb: "tt0000009", key: "S01E01", source: "direct", code: "ERROR_CODE_TIMEOUT" }),
+    ],
+    ["info", "playback first_frame", expect.objectContaining({ source: "hls", ms: 900 })],
+  ]);
+});
+
+test("a refusal made outside respond logs its reason, whether the guard or OAuth made it", async () => {
+  const anon = globalThis.fetch;
+  const errs: unknown[] = [];
+  configureLog({ sinks: [(_level, msg, fields) => msg === "http" && errs.push(fields.err)], level: "debug" });
+  expect((await anon(url("/api/status"))).status).toBe(401);
+  const token = await anon(url("/oauth/token"), { method: "POST", body: new URLSearchParams({ grant_type: "bogus" }) });
+  expect(token.status).toBe(400);
+  configureLog({ sinks: [], level: "info" });
+  expect(errs).toEqual(["sign in", expect.stringMatching(/grant/i)]);
 });
 
 test("json is gzipped once it is worth it, never for a client that does not ask", async () => {

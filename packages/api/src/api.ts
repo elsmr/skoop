@@ -19,6 +19,7 @@ import {
   CLIENTS,
   collectChecks,
   type Config,
+  type Level,
   createUser,
   type Db,
   defaultTrackers,
@@ -187,6 +188,7 @@ const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0
 const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
 const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
 const Nudge = v.object({ seconds: v.pipe(v.number(), v.minValue(-600), v.maxValue(600)) });
+const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 // `s` tells two players on one file apart; the page picks it at random.
 const HlsQuery = v.pipe(
   v.object({
@@ -196,6 +198,8 @@ const HlsQuery = v.pipe(
     access_token: v.optional(v.string()),
     sub: v.optional(SubId),
     notext: v.optional(v.string()),
+    // Written back into every playlist line: nothing but the W3C shape gets through.
+    traceparent: v.optional(v.pipe(v.string(), v.regex(TRACEPARENT))),
   }),
   v.transform((q): HlsOptions => ({
     viewer: q.s,
@@ -204,6 +208,7 @@ const HlsQuery = v.pipe(
     token: q.access_token,
     sub: q.sub,
     text: q.notext === undefined,
+    trace: q.traceparent,
   })),
 );
 const HlsName = v.union([
@@ -368,7 +373,36 @@ const compressed = (routes: Routes): Routes => {
 };
 // One span, one duration sample and one log line per request. The route is
 // the template ("/api/items/:imdb"), never the path, so labels stay few; the
-// path is logged without its query, which may carry an access token.
+// path is logged without its query, which may carry an access token. The
+// title a request is about goes on its span only: per-title metric labels
+// would grow with the library.
+const titleOf = (route: string, path: string) => {
+  const at = path.split("/");
+  const seg = (name: string) => {
+    const i = route.split("/").indexOf(`:${name}`);
+    return i < 0 ? {} : { [`skoop.${name}`]: at[i] };
+  };
+  return { ...seg("imdb"), ...seg("key") };
+};
+// A <video> cannot send headers, so its URLs carry the playback's traceparent instead.
+const parentOf = (req: Request) => {
+  const carried = urlOf(req).searchParams.get("traceparent") ?? "";
+  return TRACEPARENT.test(carried) && !req.headers.has("traceparent")
+    ? new Headers({ traceparent: carried })
+    : req.headers;
+};
+// Refusals made outside `respond` (the auth guard, OAuth) carry their reason
+// only in the body: `{ error: "…" }` or `{ error: { message } }`.
+const refusalOf = async (res: Response): Promise<string | undefined> => {
+  if (res.status < 400 || res.status >= 500 || !res.headers.get("content-type")?.includes("json")) return undefined;
+  const body: unknown = await res
+    .clone()
+    .json()
+    .catch(() => undefined);
+  const e = typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  if (typeof e === "string") return e;
+  return typeof e === "object" && e !== null && "message" in e && typeof e.message === "string" ? e.message : undefined;
+};
 const observed =
   (route: string, h: Handler): Handler =>
   (req, server) => {
@@ -376,7 +410,16 @@ const observed =
     const attributes = { "http.request.method": req.method, "http.route": route };
     return inSpanAsync(
       `${req.method} ${route}`,
-      { kind: SpanKind.SERVER, parent: req.headers, attributes },
+      {
+        kind: SpanKind.SERVER,
+        parent: parentOf(req),
+        attributes: {
+          ...attributes,
+          ...titleOf(route, urlOf(req).pathname),
+          "user_agent.original": req.headers.get("user-agent") ?? undefined,
+          "client.address": server.requestIP(req)?.address,
+        },
+      },
       async (span) => {
         const res = await h(req, server);
         const traceId = activeTraceId();
@@ -398,7 +441,11 @@ const observed =
             ...fields,
             ...(f?.cause instanceof Error ? { cause: f.cause.stack } : {}),
           });
-        } else log.debug("http", { ...fields, ...(f ? { err: `${f.scope}: ${f.message}` } : {}) });
+          return res;
+        }
+        const why = f ? `${f.scope}: ${f.message}` : await refusalOf(res);
+        if (why && res.status >= 400) span.setAttribute("skoop.error", why);
+        log.debug("http", { ...fields, ...(why ? { err: why } : {}) });
         return res;
       },
     );
@@ -517,6 +564,27 @@ const WatchReport = v.union([
   v.object({ position: v.pipe(v.number(), v.minValue(0)), duration: v.optional(v.pipe(v.number(), v.minValue(0))) }),
   v.object({ watched: v.boolean() }),
 ]);
+// Short strings only: all of it goes into a log line.
+const Said = v.pipe(v.string(), v.maxLength(300));
+const PlaybackEvent = v.object({
+  event: v.picklist(["start", "first_frame", "stall", "fallback", "error", "end"]),
+  source: v.picklist(["direct", "hls"]),
+  position: v.optional(v.pipe(v.number(), v.minValue(0))),
+  ms: v.optional(v.pipe(v.number(), v.minValue(0))),
+  code: v.optional(Said),
+  message: v.optional(Said),
+  video: v.optional(Said),
+  audio: v.optional(Said),
+  decoder: v.optional(Said),
+});
+const PLAYBACK_LEVEL: Record<T.PlaybackEvent["event"], Level> = {
+  start: "info",
+  first_frame: "info",
+  stall: "warn",
+  fallback: "warn",
+  error: "error",
+  end: "info",
+};
 const WatchMark = v.union([
   v.object({ watched: v.boolean(), season: v.optional(positive) }),
   v.object({ hidden: v.literal(true) }),
@@ -1603,6 +1671,23 @@ export const api = ({
                 : lift(putProgress(db, userId, id, key, r.position, r.duration)),
             )
             .map(() => ({})),
+        ),
+      ),
+    },
+    "/api/playback/:imdb/:key": {
+      POST: auth_.guard("watch", (req: BunRequest<"/api/playback/:imdb/:key">) =>
+        respond(
+          ResultAsync.combine([target(req.params), body(req, PlaybackEvent)]).map(([[imdb, key], e]) => {
+            // Once per playback: a primary-key read, so the session reads as a title, not an id.
+            const title =
+              e.event === "start"
+                ? getItem(db, imdb)
+                    .map((i) => i?.title)
+                    .unwrapOr(undefined)
+                : undefined;
+            log[PLAYBACK_LEVEL[e.event]](`playback ${e.event}`, { imdb, key, title, ...e });
+            return {};
+          }),
         ),
       ),
     },

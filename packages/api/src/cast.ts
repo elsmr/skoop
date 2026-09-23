@@ -35,7 +35,11 @@ export type Command = { type: "play" | "pause" | "stop" } | { type: "seek"; seco
 // next load. `loading` is the load still short of its first frame: an error
 // before that is the TV disowning a codec it claimed, and goes out again
 // remuxed instead of being shown.
+// `joined`: the app was opened on the TV itself and the daemon only listens
+// in; `cast`: something was loaded onto it from here. Same protocol, not the same story.
+type SessionKind = "joined" | "cast";
 type Live = {
+  kind: SessionKind;
   session?: Session;
   // The daemon as this TV reaches it; set once the channel is up.
   via?: string;
@@ -172,7 +176,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
         announce();
       }
       // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
-      if (found.running === RUNNING && !live.has(found.id)) void open(now).mapErr(log.failure);
+      if (found.running === RUNNING && !live.has(found.id)) void open(now, "joined");
     },
     (e) => log.warn("cast discovery failed", { err: e.message }),
     advert,
@@ -190,7 +194,12 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
     announce();
   };
   const drop = (id: string) => {
-    if (live.get(id)?.session) log.info("cast ended", { device: devices.get(id)?.name ?? id });
+    const l = live.get(id);
+    if (l?.session)
+      log.info(l.kind === "cast" ? "cast ended" : "tv app left", {
+        device: devices.get(id)?.name ?? id,
+        session: l.kind,
+      });
     live.delete(id);
     announce();
   };
@@ -258,18 +267,29 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       const now = live.get(d.id);
       if (tvError && now) {
         live.set(d.id, { ...now, tvError });
-        log.warn("cast: receiver reported an error", { device: d.name, err: tvError });
+        // Only what the path names is logged: its query carries a token. What
+        // the TV plays on its own has no query at all (it sends a header).
+        const playing = target(`${now.view.path.split("?")[0]}?`);
+        log.warn("tv reported an error", {
+          device: d.name,
+          session: now.kind,
+          err: tvError,
+          imdb: playing?.imdbId,
+          key: playing?.key,
+          hls: playing?.hls,
+        });
       }
     });
   };
 
   // A session already on the device is reused; otherwise the receiver app is
   // launched over a fresh channel, which stays open until the app ends.
-  const open = (d: Known): RA<{ s: Session; via: string }> => {
+  const open = (d: Known, kind: SessionKind): RA<{ s: Session; via: string }> => {
     const l = live.get(d.id);
     if (l?.session && l.via) return okAsync({ s: l.session, via: l.via });
     if (l) return errAsync(fail("api", `still connecting to ${d.name}`));
     live.set(d.id, {
+      kind,
       view: { device: d.id, state: "connecting", path: "", time: 0, at: new Date().toISOString() },
     });
     announce();
@@ -284,7 +304,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       .andThen(({ s, via }) => {
         const cur = live.get(d.id);
         if (cur) live.set(d.id, { ...cur, session: s, via });
-        log.info("cast connected", { device: d.name, app, via });
+        log.info(kind === "cast" ? "cast connected" : "tv app joined", { device: d.name, app, via, session: kind });
         wire(d, s);
         return (app === DEFAULT_MEDIA_RECEIVER ? okAsync(undefined) : fromSafe(awaitCaps(s))).map((caps) => {
           if (caps) learn(d.id, caps);
@@ -293,7 +313,12 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
         });
       })
       .orTee((f) => {
-        log.warn("cast connect failed", { device: d.name, scope: f.scope, err: f.message });
+        log.warn(kind === "cast" ? "cast connect failed" : "tv app join failed", {
+          device: d.name,
+          session: kind,
+          scope: f.scope,
+          err: f.message,
+        });
         drop(d.id);
       });
   };
@@ -323,7 +348,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
     const asked = target(o.path);
     if (!asked) return errAsync(fail("api", "not a path this daemon serves"));
     return device(id)
-      .andThen((d) => open(d).map(({ s, via }) => [d, s, via] as const))
+      .andThen((d) => open(d, "cast").map(({ s, via }) => [d, s, via] as const))
       .andThen(([d, s, via]) =>
         retoken(asked, via, userId)
           .andThen((t) =>
@@ -342,7 +367,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
             });
             const image = poster(asked.imdbId);
             const cur = live.get(id);
-            if (cur) live.set(id, { ...cur, tvError: undefined, loading: { o, userId, fitted, f } });
+            if (cur) live.set(id, { ...cur, kind: "cast", tvError: undefined, loading: { o, userId, fitted, f } });
             update(id, {
               path,
               time: o.start ?? 0,

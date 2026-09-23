@@ -63,6 +63,7 @@ export type {
   WatchState,
   WatchReport,
   WatchMark,
+  PlaybackEvent,
 } from "./types";
 export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;
