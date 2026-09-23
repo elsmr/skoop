@@ -11,6 +11,7 @@ import {
   subtitleStyle,
 } from "@skoop/subtitles";
 import type { PlayerData } from "chromecast-caf-receiver/cast.framework.ui";
+import { debug } from "./debug";
 import { ui } from "./ui";
 
 // skoop's own channel next to the media namespace: the receiver reports
@@ -224,6 +225,7 @@ player.setSupportedMediaCommands(
 );
 
 player.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, (request) => {
+  debug("[receiver] load", request.media.contentId, request.customData);
   const s = asSubtitles(request.customData);
   subtitles(s ?? { track: null });
   return request;
@@ -232,9 +234,10 @@ player.addEventListener(cast.framework.events.EventType.TIME_UPDATE, tick);
 player.addEventListener(cast.framework.events.EventType.SEEKED, tick);
 player.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, () => render([]));
 // The media channel only says IDLE/ERROR; the sender gets the code (cast.framework.events.DetailedErrorCode).
-player.addEventListener(cast.framework.events.EventType.ERROR, (e) =>
-  context.sendCustomMessage(NS, undefined, { type: "error", code: e.detailedErrorCode, reason: e.reason }),
-);
+player.addEventListener(cast.framework.events.EventType.ERROR, (e) => {
+  debug("[receiver] error", e.detailedErrorCode, e.reason);
+  context.sendCustomMessage(NS, undefined, { type: "error", code: e.detailedErrorCode, reason: e.reason });
+});
 // Fine-grained enough for cue edges; TIME_UPDATE alone lands every 250 ms or so.
 setInterval(tick, 100);
 new ResizeObserver(() => {
