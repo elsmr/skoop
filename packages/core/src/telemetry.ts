@@ -1,7 +1,9 @@
 import {
   type Attributes,
   context,
+  type Context,
   type Counter,
+  createContextKey,
   type Histogram,
   metrics,
   propagation,
@@ -38,6 +40,10 @@ export const inSpan = <T>(name: string, opts: SpanOpts, fn: (span: Span) => RA<T
     }),
   );
 
+// For work whose end is not a callback's return, like a process handed back
+// to the caller while it runs. Child of the active span; the caller ends it.
+export const startSpan = (name: string, opts: SpanOpts = {}): Span => tracer().startSpan(name, opts);
+
 // For handlers that answer with a Promise, not a ResultAsync. `parent` carries
 // a remote caller's traceparent in.
 export const inSpanAsync = <T>(
@@ -59,6 +65,17 @@ export const traceHeaders = (): Record<string, string> => {
   const carrier: Record<string, string> = {};
   propagation.inject(context.active(), carrier);
   return carrier;
+};
+
+// Who a request is for, carried by the context so every span and log line
+// under it names them without being handed it. Background work has nobody.
+export type User = { "user.id"?: number; "user.name"?: string; "skoop.client"?: string; "skoop.via"?: "cast" };
+const USER = createContextKey("skoop.user");
+const isUser = (v: unknown): v is User => typeof v === "object" && v !== null;
+export const withUser = <T>(user: User, fn: () => T): T => context.with(context.active().setValue(USER, user), fn);
+export const userOf = (ctx: Context = context.active()): User => {
+  const v = ctx.getValue(USER);
+  return isUser(v) ? v : {};
 };
 
 // Facts learnt after the span started (who the caller is, which job matched).

@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { log } from "../log";
 import { attemptAsync, errAsync, fail, okAsync, type RA } from "../result";
+import { inSpan, SpanKind } from "../telemetry";
 import type { MediaItem } from "../types";
 import { upstream as fakeable } from "./http";
 
@@ -132,20 +133,27 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
   const remove = (stem: string): Promise<void> =>
     Promise.all(Object.values(TYPES).map((ext) => rm(`${stem}.${ext}`, { force: true }))).then(() => undefined);
 
-  const upstream = (url: string): RA<Uint8Array> =>
-    attemptAsync(
-      SCOPE,
-      fetch(fakeable(url), {
-        headers: { Accept: "image/*" },
-        signal: AbortSignal.timeout(20_000),
-        // A redirect could leave the allow-listed hosts.
-        redirect: "error",
+  // Not adapters/http.ts (no retries, no redirects), so its own client span.
+  const upstream = (url: string): RA<Uint8Array> => {
+    const host = URL.canParse(url) ? new URL(url).host : "?";
+    const attributes = { "http.request.method": "GET", "server.address": host, "skoop.provider": SCOPE };
+    return inSpan(`GET ${host}`, { kind: SpanKind.CLIENT, attributes }, (span) =>
+      attemptAsync(
+        SCOPE,
+        fetch(fakeable(url), {
+          headers: { Accept: "image/*" },
+          signal: AbortSignal.timeout(20_000),
+          // A redirect could leave the allow-listed hosts.
+          redirect: "error",
+        }),
+      ).andThen((res) => {
+        span.setAttribute("http.response.status_code", res.status);
+        return res.ok && res.headers.get("content-type")?.startsWith("image/")
+          ? attemptAsync(SCOPE, res.bytes())
+          : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`));
       }),
-    ).andThen((res) =>
-      res.ok && res.headers.get("content-type")?.startsWith("image/")
-        ? attemptAsync(SCOPE, res.bytes())
-        : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`)),
     );
+  };
 
   // Encodes `bytes` to every format at each of `sizes`, one stem per size.
   // Written under temp names and renamed together, so a half-written file is
@@ -157,22 +165,28 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
       .andThen((c) => {
         const args = sizes.flatMap(([kind, stem]) => outputs(c, FIT[kind], stem));
         const files = sizes.flatMap(([, stem]) => produced(c).map((ext) => `${stem}.${ext}`));
-        return attemptAsync(
-          SCOPE,
-          (async () => {
-            const proc = Bun.spawn([bin, "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0", ...args], {
-              stdin: "pipe",
-              stdout: "ignore",
-              stderr: "pipe",
-            });
-            proc.stdin.write(bytes);
-            await proc.stdin.end();
-            return Promise.all([new Response(proc.stderr).text(), proc.exited]);
-          })(),
-        )
-          .andThen(([errText, code]) =>
+        const attributes = {
+          "process.executable.name": "ffmpeg",
+          "skoop.scope": SCOPE,
+          "skoop.images.files": files.length,
+        };
+        return inSpan("ffmpeg", { attributes }, () =>
+          attemptAsync(
+            SCOPE,
+            (async () => {
+              const proc = Bun.spawn([bin, "-hide_banner", "-loglevel", "error", "-y", "-i", "pipe:0", ...args], {
+                stdin: "pipe",
+                stdout: "ignore",
+                stderr: "pipe",
+              });
+              proc.stdin.write(bytes);
+              await proc.stdin.end();
+              return Promise.all([new Response(proc.stderr).text(), proc.exited]);
+            })(),
+          ).andThen(([errText, code]) =>
             code === 0 ? okAsync(undefined) : errAsync(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
-          )
+          ),
+        )
           .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => rename(`${f}.tmp`, f)))))
           .orTee(() => void Promise.all(files.map((f) => rm(`${f}.tmp`, { force: true }))));
       })

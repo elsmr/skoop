@@ -68,7 +68,7 @@ const signed = (s: number) => `${s >= 0 ? "+" : "−"}${Math.abs(s).toFixed(2)}s
 const describe = (name: string, t: Track) =>
   `${name} ${signed(t.offset)}${t.rate === 1 ? "" : ` ×${t.rate.toFixed(4)}`} (${t.confidence.toFixed(2)})`;
 
-const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
+const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetchesSubtitles: boolean) => {
   const niced = (cmd: string[]) => (nice ? [nice, "-n", "10", ...cmd] : cmd);
 
   const probe = (path: string) =>
@@ -144,7 +144,13 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
           text: () => embeddedText(t.path, s.index),
         })),
       ];
-      if (tracks.length === 0) return okAsync<Outcome>({ status: "retry", note: "no text subtitles yet" });
+      // Retrying waits for the subtitles enricher; without one, nothing is coming.
+      if (tracks.length === 0)
+        return okAsync<Outcome>(
+          fetchesSubtitles
+            ? { status: "retry", note: "no text subtitles yet" }
+            : { status: "skipped", note: "no text subtitles, and no subtitle provider configured" },
+        );
       // Timed before cues were counted: measured again, the speech is cached.
       const pending = tracks.filter((x) => have?.tracks[x.key]?.cues === undefined);
       if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already timed" });
@@ -185,9 +191,10 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined) => {
 export const timingEnricher = (
   ffmpeg: string | undefined,
   ffprobe: string | undefined,
+  fetchesSubtitles: boolean,
   nice = Bun.which("nice") ?? undefined,
 ): Enricher => {
-  const t = ffmpeg && ffprobe ? tools(ffmpeg, ffprobe, nice) : undefined;
+  const t = ffmpeg && ffprobe ? tools(ffmpeg, ffprobe, nice, fetchesSubtitles) : undefined;
   return {
     name: SCOPE,
     essential: false,
@@ -203,5 +210,6 @@ export const timingEnricher = (
 
 export const timing: EnricherModule<"subtitle_timing", typeof schema> = {
   schemas: { subtitle_timing: schema },
-  build: ({ subtitle_timing: cfg }, d) => (cfg.enabled ? timingEnricher(d.ffmpeg, d.ffprobe) : undefined),
+  build: ({ subtitle_timing: cfg }, d) =>
+    cfg.enabled ? timingEnricher(d.ffmpeg, d.ffprobe, d.fetchesSubtitles) : undefined,
 };

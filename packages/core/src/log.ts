@@ -1,5 +1,6 @@
 import { trace } from "@opentelemetry/api";
 import type { Failure } from "./result";
+import { userOf } from "./telemetry";
 
 export type Level = "debug" | "info" | "warn" | "error";
 export type Fields = Record<string, unknown>;
@@ -39,7 +40,7 @@ const make = (bound: Fields): Logger => {
     (level: Level) =>
     (msg: string, fields: Fields = {}) => {
       if (!enabled(level)) return;
-      const all = { ...bound, ...fields, ...traceFields() };
+      const all = { ...userOf(), ...bound, ...fields, ...traceFields() };
       for (const sink of state.sinks) sink(level, msg, all);
     };
   return {

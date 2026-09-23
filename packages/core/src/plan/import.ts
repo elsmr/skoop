@@ -15,6 +15,7 @@ import {
   type RA,
   traverse,
 } from "../result";
+import { inSpan } from "../telemetry";
 import type { Kind, MediaItem } from "../types";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, SUBTITLE_EXT, subtitleSuffix, VIDEO_EXT } from "../vocabulary/parse";
@@ -238,9 +239,14 @@ export const relation = (src: string, dst: string): RA<Relation> =>
 
 export type Applied = Move & { strategy: Strategy | "dedupe" | "repaired" | "exists" | "dropped" | "replaced" };
 
+// A span per file: a hardlink is instant, a copy across a mount takes minutes.
+const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
+  inSpan("place", { attributes: { "file.path": m.dst, "file.size": Bun.file(m.src).size } }, (span) =>
+    converge(strategy, m).andTee((a) => span.setAttribute("skoop.import.strategy", a.strategy)),
+  );
 // Re-runnable: whatever state a previous, possibly killed, run left behind
 // converges to "source gone, destination complete".
-const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
+const converge = (strategy: Strategy, m: Move): RA<Applied> =>
   fromSafe(exists(m.dst)).andThen((there) => {
     if (!there) return place(strategy, m).map((s): Applied => ({ ...m, strategy: s }));
     return relation(m.src, m.dst).andThen((rel): RA<Applied> => {

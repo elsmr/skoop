@@ -245,7 +245,13 @@ export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
     test: () =>
       toCheck(
         SCOPE,
-        attemptAsync(SCOPE, fetch(`http://${listen}/health`, { signal: AbortSignal.timeout(3_000) }))
+        attemptAsync(
+          SCOPE,
+          fetch(`http://${listen}/health`, {
+            headers: { "User-Agent": `skoop/0.1 (${SCOPE})` },
+            signal: AbortSignal.timeout(3_000),
+          }),
+        )
           .mapErr(() => fail(SCOPE, unreachable))
           .andThen((res) => (res.ok ? ok(undefined) : err(fail(SCOPE, `daemon: HTTP ${res.status}`)))),
         () => `via daemon at ${listen} · downloads to ${cfg.download_dir}`,

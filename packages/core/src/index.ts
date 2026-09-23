@@ -3,7 +3,7 @@ export * from "./auth";
 export { backoff, type Backoff } from "./backoff";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
-export { daemonClient, isDaemonError } from "./adapters/daemon";
+export { daemonClient, daemonReason, isDaemonError } from "./adapters/daemon";
 export {
   BACKDROPS as IMAGE_BACKDROPS,
   CACHE as IMAGE_CACHE,

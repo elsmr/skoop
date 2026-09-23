@@ -2,7 +2,7 @@ import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../auth";
 import { localUrl } from "../config";
 import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "../result";
-import { traceHeaders } from "../telemetry";
+import { inSpan, SpanKind, SpanStatusCode, traceHeaders } from "../telemetry";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
 
@@ -13,31 +13,49 @@ const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() })
 // is `daemon: HTTP …`, so callers can tell the two apart. A daemon that is
 // up while the secret cannot be read (another user's file) is `daemon: …`
 // too: doing the work here instead would run it as the wrong user.
-// The API's error body is `{ error: { message } }`; anything else is shown as is.
-const reason = (body: string) =>
-  parseJson("daemon", v.object({ error: v.object({ message: v.string() }) }), body)
-    .map((e) => e.error.message)
+
+// Routes answer `{ error: { message } }`; the auth guard answers `{ error: "…" }`.
+export const daemonReason = (body: string) =>
+  parseJson("daemon", v.object({ error: v.union([v.string(), v.object({ message: v.string() })]) }), body)
+    .map((e) => (typeof e.error === "string" ? e.error : e.error.message))
     .unwrapOr(body);
 
 export const daemonClient = (scope: string, listen: string, secretPath: string, unreachable: string) => {
   const base = localUrl(listen);
   const down = () => fail(scope, unreachable);
-  const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init?: RequestInit): RA<T> =>
-    attemptAsync(
-      scope,
-      fetch(`${base}${url}`, {
-        ...init,
-        // The daemon's side of a CLI command joins the command's trace.
-        headers: { ...traceHeaders(), ...init?.headers },
-        signal: AbortSignal.timeout(30_000),
-      }),
-    )
-      .mapErr(down)
-      .andThen((res) =>
-        res.ok
-          ? attemptAsync<unknown>(scope, res.json()).andThen(parse(scope, schema))
-          : attemptAsync(scope, res.text()).andThen((t) => err(fail(scope, `daemon: HTTP ${res.status} ${reason(t)}`))),
-      );
+  // Loopback, so not adapters/http.ts; still a client span, and the daemon's
+  // side joins it. No timeout for a stream: it is read for as long as the run lasts.
+  const send = (url: string, init: RequestInit, timeoutMs?: number): RA<Response> => {
+    const method = (init.method ?? "GET").toUpperCase();
+    const path = url.split("?")[0] ?? url;
+    return inSpan(
+      `${method} ${path}`,
+      { kind: SpanKind.CLIENT, attributes: { "http.request.method": method, "url.path": path } },
+      (span) =>
+        attemptAsync(
+          scope,
+          fetch(`${base}${url}`, {
+            ...init,
+            // Names the caller in the daemon's request spans, where Bun's default says nothing.
+            headers: { "User-Agent": `skoop/0.1 (${scope})`, ...traceHeaders(), ...init.headers },
+            ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
+          }),
+        )
+          .mapErr(down)
+          .andTee((res) => {
+            span.setAttribute("http.response.status_code", res.status);
+            if (res.status >= 400) span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${res.status}` });
+          }),
+    );
+  };
+  const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}): RA<T> =>
+    send(url, init, 30_000).andThen((res) =>
+      res.ok
+        ? attemptAsync<unknown>(scope, res.json()).andThen(parse(scope, schema))
+        : attemptAsync(scope, res.text()).andThen((t) =>
+            err(fail(scope, `daemon: HTTP ${res.status} ${daemonReason(t)}`)),
+          ),
+    );
   const cache: { token?: string; until: number } = { until: 0 };
   const token = (): RA<string> =>
     cache.token && Date.now() < cache.until
@@ -71,7 +89,12 @@ export const daemonClient = (scope: string, listen: string, secretPath: string, 
         headers: { ...init.headers, Authorization: `Bearer ${bearer}` },
       }),
     );
-  return { call, token };
+  // An event stream (`/events`); the caller reads the response and judges its status.
+  const stream = (path: string): RA<Response> =>
+    token().andThen((bearer) =>
+      send(path, { headers: { Authorization: `Bearer ${bearer}`, Accept: "text/event-stream" } }),
+    );
+  return { call, token, stream };
 };
 
 export const isDaemonError = (message: string) => message.startsWith("daemon:");

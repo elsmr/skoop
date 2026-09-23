@@ -36,7 +36,7 @@ import {
   traverse,
 } from "../result";
 import { log } from "../log";
-import { inSpan } from "../telemetry";
+import { annotate, inSpan } from "../telemetry";
 import type { Downloader, Episode, HookEvent, ImdbId, MediaItem, MetadataService, Torrent, Want } from "../types";
 import type { Enrichment, Follow, Job } from "../db/schema";
 import { freeBytes } from "../plan/disk";
@@ -95,6 +95,14 @@ export type JobView = {
 export type EnrichRequest = { dir?: string; jobId?: number; only?: string[]; force?: boolean };
 export type EnrichPlan = { run: NewRun; rows: (NewEnrichment | Enrichment)[]; skipped: Skipped[] };
 
+// One job's spans are traces of their own (a search, a hook, a pass, days
+// apart); these are what finds them all again.
+const jobAttributes = (job: Job) => ({
+  "skoop.job": job.id,
+  "skoop.imdb": job.imdbId,
+  "skoop.key": job.episodeKey ?? "movie",
+  "skoop.torrent": job.clientId,
+});
 const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
 const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
@@ -260,7 +268,15 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ),
     );
 
+  // A span per job: one `get` can add a season's worth, and each job's later
+  // traces are found by the id this span carries.
   const add = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
+    inSpan(
+      "add job",
+      { attributes: { "skoop.imdb": w.item.imdbId, "skoop.key": wantKey(w) ?? "movie", "skoop.title": w.item.title } },
+      (span) => addJob(w, chosen, clientName).andTee((job) => span.setAttributes(jobAttributes(job))),
+    );
+  const addJob = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
     downloader(clientName).andThen((d) =>
       d.add(chosen.release, { seedRatio: config.handoff.seed_ratio }).andThen((clientId) =>
         upsertItem(db, w.item)
@@ -524,9 +540,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // `rows` are what this import queued, for the caller to enrich; empty when
   // another arrival had already imported the job.
   const importJob = (d: Downloader, job: Job, t: Torrent): RA<Advanced> =>
+    inSpan("import", { attributes: { ...jobAttributes(job), "skoop.import.strategy": strategy } }, () =>
+      placeJob(d, job, t),
+    );
+  const placeJob = (d: Downloader, job: Job, t: Torrent): RA<Advanced> =>
     getItem(db, job.imdbId)
       .andThen((item) => (item ? ok(item) : err(fail("import", `item ${job.imdbId} missing for job ${job.id}`))))
       .asyncAndThen((item): RA<Advanced> => {
+        annotate({ "skoop.title": item.title });
         const files = t.files.map((f) => join(t.downloadDir, f));
         const plan = planImport(lib, item, t.name, files);
         if (plan.moves.length === 0)
@@ -581,8 +602,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // after the lane is free: ffmpeg over a film would hold up every pass.
   const lane = serialize<number>();
   const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> =>
-    lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d))).andThen(({ job: j, rows }) =>
-      enrich(rows).map(() => j),
+    inSpan("advance", { attributes: { ...jobAttributes(job), "skoop.state.from": job.state } }, (span) =>
+      lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d)))
+        .andThen(({ job: j, rows }) => enrich(rows).map(() => j))
+        .andTee((j) => span.setAttribute("skoop.state", j.state)),
     );
 
   const active = () => listJobs(db, ["downloading", "imported"]);

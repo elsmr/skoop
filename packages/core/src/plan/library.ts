@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "../result";
+import { inSpan } from "../telemetry";
 import { isImdbId, type MediaItem } from "../types";
 import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
@@ -59,19 +60,23 @@ const keysOf = (item: MediaItem, files: string[]): string[] => keyed(item, files
 export type Sidecar = { path: string; lang?: string; flag?: "forced" | "sdh" };
 export type MediaFile = { key: string; path: string; sidecars: Sidecar[] };
 
-// Playable files of a title, each with its sidecar subtitle files.
+// Playable files of a title, each with its sidecar subtitle files. A walk of
+// the title's folder on every call, which is why it is a span.
 export const filesOf = (roots: Roots, item: MediaItem): RA<MediaFile[]> =>
-  folderOf(roots, item)
-    .andThen((dir) => (dir ? walk(dir) : okAsync([])))
-    .map((files) => {
-      const subs = files.filter((f) => SUBTITLE_EXT.has(ext(f)));
-      return keyed(item, files.filter(isVideo)).map((f) => ({
-        ...f,
-        sidecars: subs
-          .filter((s) => dirname(s) === dirname(f.path) && basename(s).startsWith(`${stem(f.path)}.`))
-          .map((s) => ({ path: s, ...tagOf(s) })),
-      }));
-    });
+  inSpan("library files", { attributes: { "skoop.imdb": item.imdbId } }, (span) =>
+    folderOf(roots, item)
+      .andThen((dir) => (dir ? walk(dir) : okAsync([])))
+      .andTee((files) => span.setAttribute("skoop.files", files.length))
+      .map((files) => {
+        const subs = files.filter((f) => SUBTITLE_EXT.has(ext(f)));
+        return keyed(item, files.filter(isVideo)).map((f) => ({
+          ...f,
+          sidecars: subs
+            .filter((s) => dirname(s) === dirname(f.path) && basename(s).startsWith(`${stem(f.path)}.`))
+            .map((s) => ({ path: s, ...tagOf(s) })),
+        }));
+      }),
+  );
 
 // `addedAt` is the folder's mtime (ISO 8601): when the title landed, or was
 // last touched by an import. No index to keep in sync.

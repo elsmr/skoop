@@ -1,5 +1,5 @@
 import "./sql";
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { and, asc, desc, eq, gt, inArray, lte, max, sql } from "drizzle-orm";
@@ -9,6 +9,7 @@ import deviceCodes from "../../drizzle/0001_device_codes.sql" with { type: "text
 import devices from "../../drizzle/0002_devices.sql" with { type: "text" };
 import posterNames from "../../drizzle/0003_poster_names.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
+import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
   type Enrichment,
   type EnrichmentRun,
@@ -35,10 +36,46 @@ const SCOPE = "db";
 // edit to one that has run.
 export const migrations = [init, deviceCodes, devices, posterNames];
 
+// Every statement drizzle prepares runs in a span while a trace is active:
+// in-process and synchronous, each is short, but together they are a
+// request's time in the database. Outside a trace (the metric gauges, boot)
+// they would only be orphan roots. The text carries placeholders, never values.
+const spanned = <A extends unknown[], T>(text: string, fn: (...a: A) => T) => {
+  const operation = text.trimStart().split(/\s/, 1)[0]?.toLowerCase() ?? "query";
+  const table = /\b(?:from|into|update)\s+"([^"]+)"/i.exec(text)?.[1];
+  const attributes = {
+    "db.system.name": "sqlite",
+    "db.operation.name": operation,
+    "db.collection.name": table,
+    "db.query.text": text,
+  };
+  return (...a: A): T => {
+    if (activeTraceId() === undefined) return fn(...a);
+    const span = startSpan(`sqlite ${operation}${table ? ` ${table}` : ""}`, { kind: SpanKind.CLIENT, attributes });
+    try {
+      return fn(...a);
+    } finally {
+      span.end();
+    }
+  };
+};
+class TracedDatabase extends Database {
+  override prepare<ReturnType, ParamsType extends SQLQueryBindings | SQLQueryBindings[]>(
+    text: string,
+    params?: ParamsType,
+  ) {
+    const stmt = super.prepare<ReturnType, ParamsType>(text, params);
+    stmt.run = spanned(text, stmt.run.bind(stmt));
+    stmt.all = spanned(text, stmt.all.bind(stmt));
+    stmt.values = spanned(text, stmt.values.bind(stmt));
+    return stmt;
+  }
+}
+
 export const openDb = (path: string): R<Db> =>
   attempt(SCOPE, () => {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-    const sqlite = new Database(path, { create: true, strict: true });
+    const sqlite = new TracedDatabase(path, { create: true, strict: true });
     sqlite.run("PRAGMA journal_mode = WAL");
     sqlite.run("PRAGMA synchronous = NORMAL");
     sqlite.run("PRAGMA busy_timeout = 5000");

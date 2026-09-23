@@ -23,5 +23,8 @@ export const enrichSchemas = {
 
 const ENRICHERS = [subtitles, trickplay, keyframes, skips, timing];
 
-export const buildEnrichers = (enrich: Config["enrich"], deps: EnricherDeps): Enricher[] =>
-  present(ENRICHERS.map((m) => m.build(enrich, deps)));
+export const buildEnrichers = (enrich: Config["enrich"], deps: Omit<EnricherDeps, "fetchesSubtitles">): Enricher[] => {
+  const fetcher = subtitles.build(enrich, { ...deps, fetchesSubtitles: false });
+  const full = { ...deps, fetchesSubtitles: fetcher !== undefined };
+  return present(ENRICHERS.map((m) => (m === subtitles ? fetcher : m.build(enrich, full))));
+};

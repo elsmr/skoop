@@ -168,7 +168,14 @@ export const runEnrichment = (
 ): RA<Enrichment> =>
   inSpan(
     `enrich ${e.enricher}`,
-    { attributes: { "skoop.enricher": e.enricher, "skoop.imdb": e.imdbId, "skoop.job": e.jobId ?? undefined } },
+    {
+      attributes: {
+        "skoop.enricher": e.enricher,
+        "skoop.imdb": e.imdbId,
+        "skoop.job": e.jobId ?? undefined,
+        "skoop.run": e.runId ?? undefined,
+      },
+    },
     (span) =>
       lift(claimEnrichment(db, e.id, nextAttempt(e.attempts)))
         .andTee((claimed) => hooks.onStart?.(claimed))

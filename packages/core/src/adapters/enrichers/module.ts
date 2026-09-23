@@ -11,6 +11,8 @@ export type EnricherDeps = {
   ffprobe: string | undefined;
   probe: Probe & { available: boolean };
   accel: Accel;
+  // Whether a subtitles enricher is built, so a file without text can still get some.
+  fetchesSubtitles: boolean;
 };
 
 // An enricher owns its `[enrich.<key>]` block: the schema ConfigSchema
