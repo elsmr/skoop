@@ -31,6 +31,7 @@ import {
   type R,
   type RA,
   ResultAsync,
+  serialize,
   settle,
   traverse,
 } from "../result";
@@ -559,14 +560,20 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen((won) => (won ? emit(db, "job.done", {}, job.id) : ok(undefined)))
       .andThen(() => requireJob(db, job.id));
 
-  // The hook and the periodic `process` both land here; compare-and-set in
-  // `transition` makes a double arrival harmless.
-  const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> => {
+  const step = (job: Job, t: Torrent, d: Downloader): RA<Job> => {
     if (job.state === "downloading" && t.downloaded)
       return importJob(d, job, t).andThen((j) => (t.seeded ? finishJob(d, j) : ok(j)));
     if (job.state === "imported" && (t.seeded || strategy === "move")) return finishJob(d, job);
     return okAsync(job);
   };
+
+  // Hooks, engine edges and reconcile passes all land here, often at once:
+  // the engine reports `downloaded` and `seeded` in the same tick. The files
+  // are placed before `transition` can pick a winner, so one job advances at a
+  // time, from its state as the previous arrival left it.
+  const lane = serialize<number>();
+  const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> =>
+    lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d)));
 
   const active = () => listJobs(db, ["downloading", "imported"]);
 

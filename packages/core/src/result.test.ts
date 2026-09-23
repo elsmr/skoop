@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { coalesce, errAsync, fail, fromSafe, okAsync, pool } from "./result";
+import { coalesce, errAsync, fail, fromSafe, okAsync, pool, serialize } from "./result";
 import "./test";
 
 test("pool keeps order, caps concurrency, stops on failure", async () => {
@@ -41,4 +41,25 @@ test("coalesce: overlapping calls share one run and one follow-up", async () => 
   expect(await c).toBeOk(2);
   await Bun.sleep(0);
   expect(gates).toHaveLength(2);
+});
+
+test("serialize: one key runs one at a time, other keys do not wait", async () => {
+  const gates: (() => void)[] = [];
+  const started: string[] = [];
+  const lane = serialize<number>();
+  const run = (name: string) => () => {
+    started.push(name);
+    return fromSafe(new Promise<string>((resolve) => gates.push(() => resolve(name))));
+  };
+  const [a, b, c] = [lane(1, run("a")), lane(1, run("b")), lane(2, run("c"))];
+  await Bun.sleep(0);
+  expect(started).toEqual(["a", "c"]);
+  gates[0]?.();
+  expect(await a).toBeOk("a");
+  await Bun.sleep(0);
+  expect(started).toEqual(["a", "c", "b"]);
+  gates[1]?.();
+  gates[2]?.();
+  expect(await b).toBeOk("b");
+  expect(await c).toBeOk("c");
 });

@@ -104,6 +104,22 @@ export const coalesce = <T>(run: () => RA<T>): (() => RA<T>) => {
   };
 };
 
+// Calls sharing a key run one after another, each once the previous has
+// settled; different keys do not wait for each other.
+export const serialize = <K>() => {
+  const tails = new Map<K, Promise<unknown>>();
+  return <T>(key: K, run: () => RA<T>): RA<T> => {
+    const p: Promise<R<T>> = (tails.get(key) ?? Promise.resolve()).then(() => run());
+    const tail: Promise<void> = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(key, tail);
+    void tail.then(() => tails.get(key) === tail && tails.delete(key));
+    return fromSafe(p).andThen((r) => r);
+  };
+};
+
 export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(value));
 
 export const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);

@@ -107,8 +107,8 @@ export const getJob = (db: Db, id: number): R<Job | undefined> =>
 export const requireJob = (db: Db, id: number): R<Job> =>
   getJob(db, id).andThen((job) => (job ? ok(job) : err(fail("db.jobs", `job ${id} vanished`))));
 
-// Compare-and-set so a hook firing twice, or hook + watcher racing, cannot
-// double-import: exactly one caller observes the transition.
+// Compare-and-set: exactly one caller observes the transition. It guards the
+// row, not the files placed before it; the pipeline's `advance` does that.
 export const transition = (db: Db, id: number, from: JobState, to: JobState, paths?: string[]): R<boolean> =>
   attempt(
     "db.jobs",
