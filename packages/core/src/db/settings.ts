@@ -70,15 +70,15 @@ export type LibraryOverlay = v.InferOutput<typeof LibraryOverlay>;
 export const LIBRARY_KEY = "library";
 
 // The external torrent client set from the web app; same shape as [clients.*].
-export const DownloadsOverlay = v.object({
+export const ClientsOverlay = v.object({
   kind: v.picklist(["transmission", "qbittorrent"]),
   url: v.string(),
   user: v.optional(v.string()),
   pass: v.optional(v.string()),
   download_dir: v.optional(v.string()),
 });
-export type DownloadsOverlay = v.InferOutput<typeof DownloadsOverlay>;
-export const DOWNLOADS_KEY = "downloads";
+export type ClientsOverlay = v.InferOutput<typeof ClientsOverlay>;
+export const CLIENTS_KEY = "clients";
 
 // Quality profiles and the default set from the web app; same shapes as
 // [quality.profiles.*] and quality.profile. Ids are file-name safe so a profile can

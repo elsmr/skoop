@@ -78,7 +78,7 @@ export const userOf = (ctx: Context = context.active()): User => {
   return isUser(v) ? v : {};
 };
 
-// Facts learnt after the span started (who the caller is, which job matched).
+// Facts learnt after the span started (who the caller is, which download matched).
 export const annotate = (attributes: Attributes) => trace.getActiveSpan()?.setAttributes(attributes);
 
 export const activeTraceId = (): string | undefined => {
@@ -105,11 +105,11 @@ export const instruments = {
   reconcile: histogram("skoop.reconcile.duration", "Reconcile passes"),
   enrich: histogram("skoop.enrich.duration", "Enrichment runs"),
   search: histogram("skoop.search.duration", "Indexer searches"),
-  events: counter("skoop.events", "Job and library events, by type"),
+  events: counter("skoop.events", "Download and library events, by type"),
 };
 
 // A value read when the exporter asks (every export interval), for counts
-// that already live somewhere: connected clients, jobs by state. Call after
+// that already live somewhere: connected clients, downloads by state. Call after
 // the SDK is installed; before that it registers with the no-op meter.
 export const gauge = (name: string, description: string, read: () => { value: number; attributes?: Attributes }[]) =>
   meter()

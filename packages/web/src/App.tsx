@@ -83,7 +83,7 @@ import {
   tabOf,
   titlePath,
 } from "@/routes";
-import type { JobRow } from "@skoop/api";
+import type { DownloadRow } from "@skoop/api";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.
@@ -286,22 +286,22 @@ export const App = () => {
   const toggle = (k: "active" | "following") => setF({ ...f, [k]: !f[k] });
   const facet = useMemo(() => facets(titles), [titles]);
   const n = counts(titles);
-  const jobs = live.snapshot?.jobs ?? [];
-  const unseen = unseenFailures(jobs, seen, hidden).length;
-  const dl = jobs.filter((j) => j.state === "downloading");
+  const downloads = live.snapshot?.downloads ?? [];
+  const unseen = unseenFailures(downloads, seen, hidden).length;
+  const dl = downloads.filter((j) => j.state === "downloading");
   const processing = (live.snapshot?.runs ?? []).filter((r) => r.pending > 0).length;
 
   const openActivity = () => navigate(ACTIVITY);
   // Acknowledge failures on opening Activity, not on every snapshot while it is open.
   useEffect(() => {
-    if (activity) setSeen(markFailuresSeen(live.snapshot?.jobs ?? []));
-  }, [activity, live.snapshot?.jobs]);
+    if (activity) setSeen(markFailuresSeen(live.snapshot?.downloads ?? []));
+  }, [activity, live.snapshot?.downloads]);
   const openTitle = (imdbId: string, seed: Seed) => {
     setSearching(false);
     navigate(titlePath(imdbId), { state: seed });
   };
   const open = (t: Title) => openTitle(t.imdbId, seedOf(t));
-  const openJob = (j: JobRow) =>
+  const openDownload = (j: DownloadRow) =>
     openTitle(j.imdbId, {
       title: j.item?.title ?? j.imdbId,
       year: j.item?.year,
@@ -789,7 +789,7 @@ export const App = () => {
         open={activity}
         onOpenChange={(o) => (o ? openActivity() : navigate(libUrl))}
         snap={live.snapshot}
-        onOpen={openJob}
+        onOpen={openDownload}
       />
       <Search
         open={searching}

@@ -90,11 +90,11 @@ existing one: databases exist in the wild.
 One process, one log: `packages/core/src/log.ts` exports `log`, which every layer imports and the
 entry point (`cli/src/main.ts`) points at its sinks once — the terminal (`cli/src/log.ts`) and, when
 exporting, OpenTelemetry. Until then it is silent, so tests and library callers need nothing. Each
-line picks up `trace_id`/`span_id` from the active span; `log.with({ job })` binds fields locally.
+line picks up `trace_id`/`span_id` from the active span; `log.with({ download })` binds fields locally.
 
 Levels mean something:
 
-- **error**: something failed and a person should look — a 5xx, a job that could not advance, a crash.
+- **error**: something failed and a person should look — a 5xx, a download that could not advance, a crash.
 - **warn**: degraded but carrying on — a provider down, a GPU fallback, a refused login, a hook for nobody.
 - **info**: state an operator follows, a few lines per user action — events, logins, casts, passes that moved something.
 - **debug**: the decisions and the I/O behind them — provider calls, rankings, spawned binaries, every request.

@@ -163,7 +163,7 @@ export const describeHealth = (h: Health | undefined, listen: string) =>
     ? [
         `${mark.ok} daemon pid ${h.pid} on ${listen}, up since ${local(h.startedAt)}`,
         `  last pass  ${h.lastPass ? `${ago(h.lastPass.at)} (${h.lastPass.reason}, ${h.lastPass.active} active)` : c.dim("none yet")}`,
-        `  last hook  ${h.lastHook ? `${ago(h.lastHook.at)} ${h.lastHook.client} ${h.lastHook.torrent} ${h.lastHook.event}${h.lastHook.job ? ` → job ${h.lastHook.job}` : ""}` : c.dim(`none (${h.hooks} received)`)}`,
+        `  last hook  ${h.lastHook ? `${ago(h.lastHook.at)} ${h.lastHook.client} ${h.lastHook.torrent} ${h.lastHook.event}${h.lastHook.download ? ` → download ${h.lastHook.download}` : ""}` : c.dim(`none (${h.hooks} received)`)}`,
         `  watching   ${h.watching.length ? h.watching.join(", ") : c.dim("nothing")}`,
       ].join("\n")
     : `${mark.skip} daemon not reachable on ${listen} — ${c.dim("skoop daemon install")}`;

@@ -167,7 +167,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     // `check` is stable enough: it only closes over setters.
   }, [claim, step, verdict, code]);
 
-  // Signed in and nothing to claim: this page has no job.
+  // Signed in and nothing to claim: this page has no download.
   const done = status !== undefined && status.user !== null && !status.claimable;
   useEffect(() => {
     if (done) onDone();

@@ -12,13 +12,13 @@ import type {
   WatchState,
   WatchView,
 } from "@skoop/api";
-import type { JobRow } from "@skoop/api";
+import type { DownloadRow } from "@skoop/api";
 import { useSyncExternalStore } from "react";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
 
-// One card. The library is the spine; jobs and follows attach to the title
-// they are about, and a title only known from a job or a follow (not yet on
+// One card. The library is the spine; downloads and follows attach to the title
+// they are about, and a title only known from a download or a follow (not yet on
 // disk) gets a card too, so what is coming sits next to what is here.
 export type Title = {
   imdbId: string;
@@ -35,7 +35,7 @@ export type Title = {
   extras?: number;
   // Still being looked up by the daemon: show a shimmer, not a placeholder.
   pending: boolean;
-  jobs: JobRow[];
+  downloads: DownloadRow[];
   follows: Follow[];
   // Files still waiting on what they need to play (a keyframe index), or that failed to get it.
   indexing: Indexing[];
@@ -213,17 +213,17 @@ export const activeFilterCount = (f: Filters) =>
 export const missingSubs = (t: Title) => t.subs !== undefined && t.subs.pending + t.subs.failed > 0;
 
 const ACTIVE = new Set(["downloading", "imported"]);
-export const isActive = (j: JobRow) => ACTIVE.has(j.state);
+export const isActive = (j: DownloadRow) => ACTIVE.has(j.state);
 const DAY = 86_400_000;
 // Timestamps arrive as ISO 8601 (Response.json of a Date).
 const utc = (ts: string) => Date.parse(ts);
 // A failure shows on the card for a day, then only in the title's history.
 // Removing a download yourself is recorded as failed too; that is not news.
-export const isFailure = (j: JobRow) => j.state === "failed" && j.reason !== "removed";
-export const isRecentFailure = (j: JobRow, h: Hidden, now = Date.now()) =>
-  isFailure(j) && now - utc(j.updatedAt) < DAY && !hidden(j, h.jobs, h);
+export const isFailure = (j: DownloadRow) => j.state === "failed" && j.reason !== "removed";
+export const isRecentFailure = (j: DownloadRow, h: Hidden, now = Date.now()) =>
+  isFailure(j) && now - utc(j.updatedAt) < DAY && !hidden(j, h.downloads, h);
 
-// Row-derived fields are the same objects while the library listing is; jobs
+// Row-derived fields are the same objects while the library listing is; downloads
 // and follows are reparsed from every snapshot, so those compare by value.
 const same = (a: Title, b: Title) =>
   a.item === b.item &&
@@ -236,12 +236,12 @@ const same = (a: Title, b: Title) =>
   a.pending === b.pending &&
   a.addedAt === b.addedAt &&
   a.extras === b.extras &&
-  JSON.stringify(a.jobs) === JSON.stringify(b.jobs) &&
+  JSON.stringify(a.downloads) === JSON.stringify(b.downloads) &&
   JSON.stringify(a.follows) === JSON.stringify(b.follows) &&
   JSON.stringify(a.indexing) === JSON.stringify(b.indexing);
 
 // A title keeps its identity across snapshots when nothing about it changed,
-// so memoised cards skip. Only jobs a card shows are attached: in flight,
+// so memoised cards skip. Only downloads a card shows are attached: in flight,
 // seeding, or failed recently and not dismissed.
 export const merge = (
   library: LibraryRow[] | undefined,
@@ -265,7 +265,7 @@ export const merge = (
       episodes: row.episodes,
       extras: row.extras,
       pending: row.item === undefined,
-      jobs: [],
+      downloads: [],
       follows: [],
       indexing: [],
     });
@@ -282,16 +282,16 @@ export const merge = (
       item,
       onDisk: false,
       pending: false,
-      jobs: [],
+      downloads: [],
       follows: [],
       indexing: [],
     };
     byId.set(imdbId, fresh);
     return fresh;
   };
-  for (const job of snap?.jobs ?? [])
-    if (isActive(job) || isRecentFailure(job, h))
-      attach(job.imdbId, job.item, job.episodeKey === null ? "movie" : "show").jobs.push(job);
+  for (const download of snap?.downloads ?? [])
+    if (isActive(download) || isRecentFailure(download, h))
+      attach(download.imdbId, download.item, download.episodeKey === null ? "movie" : "show").downloads.push(download);
   for (const f of snap?.follows ?? []) attach(f.imdbId, undefined, f.scope === "*" ? "movie" : "show").follows.push(f);
   for (const x of snap?.indexing ?? []) byId.get(x.imdbId)?.indexing.push(x);
   const was = new Map(prev.map((t) => [t.imdbId, t]));
@@ -308,7 +308,7 @@ export type Progress =
   | { kind: "download"; ratio: number; rate: number; count: number }
   | { kind: "indexing"; ratio?: number; count: number };
 export const progress = (t: Title): Progress | undefined => {
-  const dl = t.jobs.filter((j) => j.state === "downloading");
+  const dl = t.downloads.filter((j) => j.state === "downloading");
   if (dl.length > 0) {
     const sum = dl.reduce((acc, j) => acc + (j.torrent?.progress ?? 0), 0);
     return {
@@ -350,7 +350,7 @@ export const view = (titles: Title[], tab: Tab, f: Filters, sort: Sort, q: strin
   const needle = q.trim().toLowerCase();
   return titles
     .filter((t) => tab === "all" || t.kind === tab)
-    .filter((t) => !f.active || t.jobs.some(isActive))
+    .filter((t) => !f.active || t.downloads.some(isActive))
     .filter((t) => !f.following || isFollowing(t))
     .filter((t) => !f.noSubs || missingSubs(t))
     .filter((t) => f.years.from === undefined || (t.year !== undefined && t.year >= f.years.from))
@@ -398,26 +398,26 @@ export const view = (titles: Title[], tab: Tab, f: Filters, sort: Sort, q: strin
 };
 
 // Failures the user has not opened Activity since. Acknowledgement is the
-// highest failed job id seen, kept in localStorage; the rows stay in Recent.
+// highest failed download id seen, kept in localStorage; the rows stay in Recent.
 const SEEN = "skoop.failuresSeen";
 export const seenFailures = () => Number(localStorage.getItem(SEEN) ?? 0);
-export const markFailuresSeen = (jobs: JobRow[]) => {
-  const top = Math.max(0, ...jobs.filter(isFailure).map((j) => j.id));
+export const markFailuresSeen = (downloads: DownloadRow[]) => {
+  const top = Math.max(0, ...downloads.filter(isFailure).map((j) => j.id));
   if (top > seenFailures()) localStorage.setItem(SEEN, String(top));
   return top;
 };
-export const unseenFailures = (jobs: JobRow[], seen: number, h: Hidden) =>
-  jobs.filter((j) => isFailure(j) && j.id > seen && !hidden(j, h.jobs, h));
+export const unseenFailures = (downloads: DownloadRow[], seen: number, h: Hidden) =>
+  downloads.filter((j) => isFailure(j) && j.id > seen && !hidden(j, h.downloads, h));
 
 // What the user has cleared from Activity: rows one at a time by id, or
 // everything settled up to a moment. A local choice about what to look at,
 // not a deletion: the title's own history and the CLI still list them.
-export type Hidden = { jobs: ReadonlySet<number>; runs: ReadonlySet<number>; before: number };
+export type Hidden = { downloads: ReadonlySet<number>; runs: ReadonlySet<number>; before: number };
 export const hidden = (x: { id: number; updatedAt: string }, ids: ReadonlySet<number>, h: Hidden) =>
   ids.has(x.id) || utc(x.updatedAt) <= h.before;
-export const NONE_HIDDEN: Hidden = { jobs: new Set(), runs: new Set(), before: 0 };
+export const NONE_HIDDEN: Hidden = { downloads: new Set(), runs: new Set(), before: 0 };
 
-const KEYS = { jobs: "skoop.dismissed", runs: "skoop.dismissedRuns", before: "skoop.clearedAt" };
+const KEYS = { downloads: "skoop.dismissed", runs: "skoop.dismissedRuns", before: "skoop.clearedAt" };
 const readIds = (key: string): ReadonlySet<number> => {
   const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
   return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
@@ -425,7 +425,7 @@ const readIds = (key: string): ReadonlySet<number> => {
 const read = (): Hidden => {
   try {
     return {
-      jobs: readIds(KEYS.jobs),
+      downloads: readIds(KEYS.downloads),
       runs: readIds(KEYS.runs),
       before: Number(localStorage.getItem(KEYS.before)) || 0,
     };
@@ -437,16 +437,16 @@ let state = read();
 const watchers = new Set<() => void>();
 const set = (next: Hidden) => {
   state = next;
-  localStorage.setItem(KEYS.jobs, JSON.stringify([...next.jobs]));
+  localStorage.setItem(KEYS.downloads, JSON.stringify([...next.downloads]));
   localStorage.setItem(KEYS.runs, JSON.stringify([...next.runs]));
   localStorage.setItem(KEYS.before, String(next.before));
   for (const w of watchers) w();
 };
-export const dismiss = (ids: number[]) => set({ ...state, jobs: new Set([...state.jobs, ...ids]) });
+export const dismiss = (ids: number[]) => set({ ...state, downloads: new Set([...state.downloads, ...ids]) });
 export const dismissRuns = (ids: number[]) => set({ ...state, runs: new Set([...state.runs, ...ids]) });
 // The line is the newest row shown, in server time, so clock skew cannot
 // leave a row behind. Ids below the line are redundant once it moves.
-export const clearActivity = (upTo: string) => set({ jobs: new Set(), runs: new Set(), before: utc(upTo) });
+export const clearActivity = (upTo: string) => set({ downloads: new Set(), runs: new Set(), before: utc(upTo) });
 export const useHidden = () =>
   useSyncExternalStore(
     (cb) => {
@@ -457,8 +457,8 @@ export const useHidden = () =>
   );
 
 export const counts = (titles: Title[]) => ({
-  downloading: titles.flatMap((t) => t.jobs).filter((j) => j.state === "downloading").length,
-  seeding: titles.flatMap((t) => t.jobs).filter((j) => j.state === "imported").length,
+  downloading: titles.flatMap((t) => t.downloads).filter((j) => j.state === "downloading").length,
+  seeding: titles.flatMap((t) => t.downloads).filter((j) => j.state === "imported").length,
   indexingFailed: titles.flatMap((t) => t.indexing).filter((x) => x.state === "failed").length,
 });
 
@@ -505,7 +505,7 @@ export const left = (s: number) => {
   if (m < 60) return duration({ minutes: m });
   return duration({ hours: Math.floor(m / 60), minutes: m % 60 });
 };
-export const eta = (j: JobRow) => {
+export const eta = (j: DownloadRow) => {
   const t = j.torrent;
   if (!t?.rateDown || !t.sizeBytes) return "";
   return left(((1 - t.progress) * t.sizeBytes) / t.rateDown);

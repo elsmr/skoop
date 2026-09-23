@@ -13,7 +13,7 @@ Search → download → clean → rename → in your library → your media serv
 
 ```
 skoop download "harbor lights 2017"
-✓ job 4: Harbor.Lights.2017.1080p.WEB-DL.DDP5.1.H.264-GRP → transmission
+✓ download 4: Harbor.Lights.2017.1080p.WEB-DL.DDP5.1.H.264-GRP → transmission
 # …download finishes…
 # → Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv
 ```
@@ -50,7 +50,7 @@ library page lists whatever still blocks downloads until it is done.
 skoop init                       # library folders, an indexer, daemon + owner account, optional extras; tests each, writes config.toml
 skoop download "quiet signal"    # a show: prompts for seasons (or --season 1,2 / --yes for all)
 skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
-skoop status                     # daemon, jobs in flight, recent results (-w: live)
+skoop status                     # daemon, downloads in flight, recent results (-w: live)
 skoop library enrich /media      # subtitles, seek previews and keyframe indexes for what you already have
 skoop daemon install             # register the daemon (systemd user unit / launchd agent); init offers this
 skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim); init offers this
@@ -71,7 +71,7 @@ daemon: client hook (curl) / inotify / reconcile timer ──▶ process ──�
                                                         seed ratio reached ──▶ remove torrent + data
 ```
 
-Job states: `downloading → imported → done`. `imported` means playable and still seeding.
+Download states: `downloading → imported → done`. `imported` means playable and still seeding.
 Every transition is compare-and-set in SQLite, so hooks, inotify and the reconcile pass can race safely.
 
 A **follow** is `download` that keeps running. The daemon re-checks it (hourly while something aired in the
@@ -228,7 +228,7 @@ bug report and `grep trace_id=<id>` finds everything that request did.
 `http://collector:4318`) and the daemon exports traces, metrics and logs there; `OTEL_*`
 variables such as `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_RESOURCE_ATTRIBUTES` apply as usual.
 Unset, nothing leaves the process. Spans cover each request, reconcile pass, hook, search,
-enrichment, provider call and ffmpeg run; metrics include request and provider latency, jobs by
+enrichment, provider call and ffmpeg run; metrics include request and provider latency, downloads by
 state, active streams and cast sessions.
 
 `packaging/skoop.service` remains as a hardened system-level template for a dedicated
@@ -255,14 +255,14 @@ failed. The Downloads panel (top right) is `status` for the web. ⌘K searches y
 the metadata providers in one box; `?` lists every shortcut.
 
 The JSON API it talks to is on the same listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
-`/api/jobs`, `/api/follows`, and `/events` (SSE).
+`/api/downloads`, `/api/follows`, and `/events` (SSE).
 
 The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts:
 `skoop claim` creates the **owner** from the terminal (in Docker, `docker exec -it skoop skoop
 claim`), or the daemon's startup log and `skoop status` show a setup code that the first visitor
 enters at `/claim` to do the same from a browser. Roles — **viewer** (browse,
 play), **manager** (add and remove downloads, follows, titles), **owner** (users, settings) — are
-bundles of scopes (`library:read`, `jobs:write`, `users:write`, …); every route names the one it
+bundles of scopes (`library:read`, `downloads:write`, `users:write`, …); every route names the one it
 needs, and a token never carries more than its user's role allows. The web app is a public PKCE
 client; `skoop` on the same machine is a confidential client whose secret lives in the data dir.
 OpenID Connect discovery needs HTTPS or `localhost`. Behind a reverse proxy, or when the app is

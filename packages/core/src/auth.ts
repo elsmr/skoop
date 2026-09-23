@@ -9,7 +9,7 @@ export const SCOPES = [
   "media:read",
   "account",
   "watch",
-  "jobs:write",
+  "downloads:write",
   "follows:write",
   "library:write",
   "users:read",
@@ -26,12 +26,12 @@ export const ROLES = ["viewer", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
 
 const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "watch"];
-const MANAGER: readonly AuthScope[] = [...VIEWER, "jobs:write", "follows:write", "library:write"];
+const MANAGER: readonly AuthScope[] = [...VIEWER, "downloads:write", "follows:write", "library:write"];
 const OWNER: readonly AuthScope[] = [...MANAGER, "users:read", "users:write", "settings:read", "settings:write"];
 const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: MANAGER, owner: OWNER };
 // What one skoop process asks of another: the builtin client's RPC, and
 // `skoop library enrich` handing its run to the daemon and watching it.
-const CLI: readonly AuthScope[] = ["torrents", "jobs:write", "library:read"];
+const CLI: readonly AuthScope[] = ["torrents", "downloads:write", "library:read"];
 
 export const scopesOf = (role: Role): readonly AuthScope[] => BY_ROLE[role];
 export const isScope = (s: string): s is AuthScope => SCOPES.some((x) => x === s);

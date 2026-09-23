@@ -11,7 +11,7 @@ export const RunView = v.object({
   id: v.number(),
   kind: v.picklist(RUN_KINDS),
   label: v.string(),
-  jobId: v.nullable(v.number()),
+  downloadId: v.nullable(v.number()),
   createdAt: v.string(),
   // Newest row change: when a finished run finished.
   updatedAt: v.string(),
@@ -100,7 +100,7 @@ export const runViews = (
         id: run.id,
         kind: run.kind,
         label: run.label,
-        jobId: run.jobId,
+        downloadId: run.downloadId,
         createdAt: run.createdAt.toString(),
         updatedAt: latest(mine, first).toString(),
         total: mine.length,

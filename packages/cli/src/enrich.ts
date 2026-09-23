@@ -222,7 +222,7 @@ export const enrich: Command = {
       return errAsync(usage(`--only ${only}: configured enrichers are ${all.join(", ")}`));
     const [arg] = ctx.positionals;
     const req: EnrichRequest = {
-      ...(arg !== undefined && (/^\d+$/.test(arg) ? { jobId: Number(arg) } : { dir: resolve(arg) })),
+      ...(arg !== undefined && (/^\d+$/.test(arg) ? { downloadId: Number(arg) } : { dir: resolve(arg) })),
       ...(only !== undefined && { only: [only] }),
       force: ctx.flags.force === true,
     };
@@ -234,6 +234,6 @@ export const enrich: Command = {
 };
 
 // The pipeline's `enrich` failures are the caller's mistake (a path outside
-// the library, an unknown job); the daemon says the same with a 400.
+// the library, an unknown download); the daemon says the same with a 400.
 const asUsage = (f: { scope: string; message: string }) =>
   f.scope === "enrich" ? usage(f.message.replace(/^daemon: HTTP 400 /, "")) : f;

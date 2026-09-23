@@ -7,7 +7,7 @@ export type WantPlan = { wants: Want[]; notes: string[] };
 type Input = {
   item: MediaItem;
   episodes: Episode[];
-  // Episode keys on disk (library.owned) and keys of active jobs: null = the
+  // Episode keys on disk (library.owned) and keys of active downloads: null = the
   // whole item, "S03" = a season pack, "S03E05" = one episode.
   have: Set<string>;
   active: (string | null)[];
@@ -36,7 +36,7 @@ export const wantMinutes = (w: Want, episodes: Episode[]): number => {
 const list = (eps: number[]) => eps.map((e) => `E${String(e).padStart(2, "0")}`).join(" ");
 
 // Aired, on disk, in flight: the three facts that decide whether an episode
-// is still wanted. Disk owns presence, jobs own in-flight, metadata owns
+// is still wanted. Disk owns presence, downloads own in-flight, metadata owns
 // aired; nothing here is cached across them.
 export const planWants = ({
   item,

@@ -49,7 +49,7 @@ const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
   `http://127.0.0.1:${server.port}`,
   a.setupToken() ?? "",
-  "library:read media:read account watch jobs:write follows:write library:write settings:read settings:write users:read users:write",
+  "library:read media:read account watch downloads:write follows:write library:write settings:read settings:write users:read users:write",
 );
 // Every API call below is made as the owner; the token is in the header
 // where fetch can put it and in the query where a media element would.
@@ -60,7 +60,7 @@ afterAll(() => {
   server.stop(true);
 });
 
-test("status joins daemon health, follows and jobs", async () => {
+test("status joins daemon health, follows and downloads", async () => {
   a.health({ watching: ["/dl"] });
   const res = await fetch(url("/api/status"));
   expect(res.status).toBe(200);
@@ -70,7 +70,7 @@ test("status joins daemon health, follows and jobs", async () => {
     daemon: health,
     seedRatio: expect.any(Number),
     follows: [],
-    jobs: [],
+    downloads: [],
     players: [],
     languages: ["en"],
     sdh: false,
@@ -164,14 +164,14 @@ test("validation failures are 400 with the field named", async () => {
   const body: { error: { scope: string; message: string } } = await res.json();
   expect(body.error.scope).toBe("api");
   expect(body.error.message).toContain("q");
-  const post = await fetch(url("/api/jobs"), { method: "POST", body: JSON.stringify({ imdbId: "nope" }) });
+  const post = await fetch(url("/api/downloads"), { method: "POST", body: JSON.stringify({ imdbId: "nope" }) });
   expect(post.status).toBe(400);
 });
 
 test("unknown ids are 404", async () => {
-  expect((await fetch(url("/api/jobs/42"))).status).toBe(404);
+  expect((await fetch(url("/api/downloads/42"))).status).toBe(404);
   expect((await fetch(url("/api/follows/42"), { method: "DELETE" })).status).toBe(404);
-  expect((await fetch(url("/api/jobs/abc"))).status).toBe(400);
+  expect((await fetch(url("/api/downloads/abc"))).status).toBe(400);
 });
 
 test("library lists nothing for empty roots", async () => {
@@ -371,7 +371,7 @@ test("events is an SSE stream that receives published snapshots", async () => {
   a.publish();
   const chunk = await read();
   expect(chunk).toContain("event: status");
-  expect(chunk).toContain('"jobs":[]');
+  expect(chunk).toContain('"downloads":[]');
   await reader.cancel();
 });
 
@@ -458,16 +458,16 @@ test("quality: web profiles join the builtins; taken ids, base loops and a vanis
   expect((await put({ profiles: {} })).status).toBe(200);
 });
 
-test("downloads: an unreachable client is refused, not saved", async () => {
-  const initial = await (await fetch(url("/api/settings/downloads"))).json();
+test("clients: an unreachable client is refused, not saved", async () => {
+  const initial = await (await fetch(url("/api/settings/clients"))).json();
   expect(initial).toEqual({ source: "builtin" });
   const res = await fetch(
-    url("/api/settings/downloads"),
+    url("/api/settings/clients"),
     json("PUT", { kind: "transmission", url: "http://127.0.0.1:1" }),
   );
   expect(res.status).toBe(400);
-  expect(await (await fetch(url("/api/settings/downloads"))).json()).toEqual({ source: "builtin" });
-  expect(await (await fetch(url("/api/settings/downloads"), { method: "DELETE" })).json()).toEqual({
+  expect(await (await fetch(url("/api/settings/clients"))).json()).toEqual({ source: "builtin" });
+  expect(await (await fetch(url("/api/settings/clients"), { method: "DELETE" })).json()).toEqual({
     source: "builtin",
   });
 });

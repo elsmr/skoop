@@ -461,7 +461,7 @@ export const daemon = async (h: Home, bin = BIN) => {
         response_type: "code",
         client_id: "skoop-web",
         redirect_uri: `${url}/callback`,
-        scope: "library:read media:read jobs:write follows:write library:write",
+        scope: "library:read media:read downloads:write follows:write library:write",
         state: "s",
         code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
         code_challenge_method: "S256",

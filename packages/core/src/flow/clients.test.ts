@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { LIBRARY_DEFAULTS, parseConfig } from "../config";
 import { openDb } from "../db";
-import { DOWNLOADS_KEY, type DownloadsOverlay, putSetting } from "../db/settings";
+import { CLIENTS_KEY, type ClientsOverlay, putSetting } from "../db/settings";
 import { errAsync, fail } from "../result";
 import { unwrap } from "../test";
 import type { Downloader } from "../types";
-import { activeDownloaders, downloadsView } from "./downloads";
+import { activeDownloaders, clientsView } from "./clients";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();
 const cfg = (clients: Record<string, unknown> = {}) => unwrap(parseConfig({ library: LIBRARY_DEFAULTS, clients }));
@@ -19,13 +19,13 @@ const builtin: Downloader = {
   downloadDir: off,
   test: () => Promise.resolve({ name: "builtin", ok: false }),
 };
-const saved: DownloadsOverlay = { kind: "qbittorrent", url: "http://web:8080", user: "u" };
+const saved: ClientsOverlay = { kind: "qbittorrent", url: "http://web:8080", user: "u" };
 
-test("downloads: a web-saved client goes in front of builtin", () => {
+test("clients: a web-saved client goes in front of builtin", () => {
   const db = fresh();
-  expect(downloadsView(cfg(), db)._unsafeUnwrap()).toEqual({ source: "builtin" });
-  putSetting(db, DOWNLOADS_KEY, saved)._unsafeUnwrap();
-  expect(downloadsView(cfg(), db)._unsafeUnwrap()).toEqual({ source: "web", external: saved });
+  expect(clientsView(cfg(), db)._unsafeUnwrap()).toEqual({ source: "builtin" });
+  putSetting(db, CLIENTS_KEY, saved)._unsafeUnwrap();
+  expect(clientsView(cfg(), db)._unsafeUnwrap()).toEqual({ source: "web", external: saved });
   expect(
     activeDownloaders(cfg(), db, [builtin])
       ._unsafeUnwrap()
@@ -33,11 +33,11 @@ test("downloads: a web-saved client goes in front of builtin", () => {
   ).toEqual(["qbittorrent", "builtin"]);
 });
 
-test("downloads: config.toml locks the client and the web overlay is ignored", () => {
+test("clients: config.toml locks the client and the web overlay is ignored", () => {
   const db = fresh();
-  putSetting(db, DOWNLOADS_KEY, saved)._unsafeUnwrap();
+  putSetting(db, CLIENTS_KEY, saved)._unsafeUnwrap();
   const config = cfg({ transmission: { url: "http://toml:9091" } });
-  expect(downloadsView(config, db)._unsafeUnwrap()).toEqual({
+  expect(clientsView(config, db)._unsafeUnwrap()).toEqual({
     source: "config",
     external: { kind: "transmission", url: "http://toml:9091" },
   });

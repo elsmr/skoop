@@ -9,13 +9,13 @@ const run = (id: number, kind: EnrichmentRun["kind"] = "manual"): EnrichmentRun 
   id,
   kind,
   label: `run ${id}`,
-  jobId: null,
+  downloadId: null,
   createdAt: t("2026-01-01T10:00:00Z"),
 });
 
 const row = (id: number, runId: number, enricher: string, p: Partial<Enrichment> = {}): Enrichment => ({
   id,
-  jobId: null,
+  downloadId: null,
   runId,
   enricher,
   path: `/lib/Movies/M/${id}.mkv`,

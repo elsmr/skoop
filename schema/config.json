@@ -1124,7 +1124,7 @@
         },
         "reconcile_min": {
           "type": "number",
-          "description": "Minutes between safety-net passes over active jobs; hooks and inotify do the real-time work.",
+          "description": "Minutes between safety-net passes over active downloads; hooks and inotify do the real-time work.",
           "default": 15
         },
         "log_level": {

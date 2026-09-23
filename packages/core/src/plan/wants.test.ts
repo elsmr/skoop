@@ -48,7 +48,7 @@ test("an airing season with nothing on disk is fetched as singles, not a pack", 
   });
 });
 
-test("in-flight jobs cover episodes: a season pack job blocks singles, an episode job blocks itself", () => {
+test("in-flight downloads cover episodes: a season pack download blocks singles, an episode download blocks itself", () => {
   const p = planWants({
     item: show,
     episodes,
@@ -87,7 +87,7 @@ test("explicit episode: on disk or downloading is a note, otherwise one want", (
   expect(shape(planWants({ ...args, have: new Set() })).wants).toEqual([[1, 2]]);
 });
 
-test("--force ignores disk and jobs", () => {
+test("--force ignores disk and downloads", () => {
   const p = planWants({
     item: show,
     episodes,

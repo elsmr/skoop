@@ -8,13 +8,13 @@ import {
   dueFollows,
   emit,
   getItem,
-  getJob,
-  insertJob,
+  getDownload,
+  insertDownload,
   listEnrichments,
-  listJobs,
+  listDownloads,
   type NewEnrichment,
   type NewRun,
-  requireJob,
+  requireDownload,
   transition,
   upsertFollow,
   upsertItem,
@@ -38,12 +38,12 @@ import {
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
 import type { Downloader, Episode, HookEvent, ImdbId, MediaItem, MetadataService, Torrent, Want } from "../types";
-import type { Enrichment, Follow, Job } from "../db/schema";
+import type { Enrichment, Follow, Download } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { effectiveLibrary } from "./library";
 import { effectiveQuality, qualityView } from "./quality";
-import { activeDownloaders } from "./downloads";
+import { activeDownloaders } from "./clients";
 import { derivedOf } from "../plan/trickplay";
 import {
   backfillRows,
@@ -82,33 +82,33 @@ export type GrabOptions = {
   by: Record<string, unknown>;
 };
 
-export type JobView = {
-  job: Job;
+export type DownloadView = {
+  download: Download;
   item?: MediaItem;
   torrent?: Torrent;
   subs: Enrichment[];
 };
 
-// What `skoop library enrich` and POST /api/enrich ask for: a job's rows, every
+// What `skoop library enrich` and POST /api/enrich ask for: a download's rows, every
 // tagged video under a library directory, or everything pending; `only`
 // narrows to some enrichers, `force` re-queues rows already settled.
-export type EnrichRequest = { dir?: string; jobId?: number; only?: string[]; force?: boolean };
+export type EnrichRequest = { dir?: string; downloadId?: number; only?: string[]; force?: boolean };
 export type EnrichPlan = { run: NewRun; rows: (NewEnrichment | Enrichment)[]; skipped: Skipped[] };
 
-// One job's spans are traces of their own (a search, a hook, a pass, days
+// One download's spans are traces of their own (a search, a hook, a pass, days
 // apart); these are what finds them all again.
-const jobAttributes = (job: Job) => ({
-  "skoop.job": job.id,
-  "skoop.imdb": job.imdbId,
-  "skoop.key": job.episodeKey ?? "movie",
-  "skoop.torrent": job.clientId,
+const downloadAttributes = (download: Download) => ({
+  "skoop.download": download.id,
+  "skoop.imdb": download.imdbId,
+  "skoop.key": download.episodeKey ?? "movie",
+  "skoop.torrent": download.clientId,
 });
-const releaseKey = (r: Job["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+const releaseKey = (r: Download["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
-const torrentFor = (d: Downloader, job: Job): RA<Torrent> =>
+const torrentFor = (d: Downloader, download: Download): RA<Torrent> =>
   d.list().andThen((ts) => {
-    const t = ts.find((x) => x.clientId === job.clientId);
-    return t ? ok(t) : err(fail(d.name, `torrent ${job.clientId} not found for job ${job.id}`));
+    const t = ts.find((x) => x.clientId === download.clientId);
+    return t ? ok(t) : err(fail(d.name, `torrent ${download.clientId} not found for download ${download.id}`));
   });
 
 export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images) => {
@@ -173,13 +173,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       ? okAsync(wantMinutes(w, []))
       : meta.episodes(w.item.imdbId).map((eps) => wantMinutes(w, eps));
 
-  const sameWant = (w: Want) => (j: Job) => j.imdbId === w.item.imdbId && j.episodeKey === wantKey(w);
+  const sameWant = (w: Want) => (j: Download) => j.imdbId === w.item.imdbId && j.episodeKey === wantKey(w);
 
-  // Releases behind failed or abandoned jobs for the same item are not tried
+  // Releases behind failed or abandoned downloads for the same item are not tried
   // again; the next candidate gets its turn.
   const burned = (w: Want): R<Set<string>> =>
-    listJobs(db, ["failed"], w.item.imdbId).map(
-      (jobs) => new Set(jobs.filter(sameWant(w)).map((j) => releaseKey(j.release))),
+    listDownloads(db, ["failed"], w.item.imdbId).map(
+      (downloads) => new Set(downloads.filter(sameWant(w)).map((j) => releaseKey(j.release))),
     );
 
   // Indexers come from config.toml and the web app's settings, read afresh
@@ -234,7 +234,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   };
 
   const inFlightBytes = (): R<number> =>
-    listJobs(db, ["downloading"]).map((jobs) => jobs.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0));
+    listDownloads(db, ["downloading"]).map((downloads) =>
+      downloads.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0),
+    );
 
   // Reserve room for what is still downloading, and for the copy fallback
   // when the library sits on another filesystem.
@@ -268,20 +270,21 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ),
     );
 
-  // A span per job: one `download` can add a season's worth, and each job's later
+  // A span per download: one `download` can add a season's worth, and each download's later
   // traces are found by the id this span carries.
-  const add = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
+  const add = (w: Want, chosen: Scored, clientName?: string): RA<Download> =>
     inSpan(
-      "add job",
+      "add download",
       { attributes: { "skoop.imdb": w.item.imdbId, "skoop.key": wantKey(w) ?? "movie", "skoop.title": w.item.title } },
-      (span) => addJob(w, chosen, clientName).andTee((job) => span.setAttributes(jobAttributes(job))),
+      (span) =>
+        addDownload(w, chosen, clientName).andTee((download) => span.setAttributes(downloadAttributes(download))),
     );
-  const addJob = (w: Want, chosen: Scored, clientName?: string): RA<Job> =>
+  const addDownload = (w: Want, chosen: Scored, clientName?: string): RA<Download> =>
     downloader(clientName).andThen((d) =>
       d.add(chosen.release, { seedRatio: config.handoff.seed_ratio }).andThen((clientId) =>
         upsertItem(db, w.item)
           .andThen(() =>
-            insertJob(db, {
+            insertDownload(db, {
               imdbId: w.item.imdbId,
               episodeKey: wantKey(w),
               release: chosen.release,
@@ -289,25 +292,25 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               clientId,
             }),
           )
-          .andThen((job) =>
+          .andThen((download) =>
             emit(
               db,
-              "job.added",
+              "download.added",
               {
                 title: chosen.release.title,
                 score: chosen.score,
                 reasons: chosen.reasons,
               },
-              job.id,
-            ).map(() => job),
+              download.id,
+            ).map(() => download),
           ),
       ),
     );
 
-  // Only in-flight jobs block a want; whether a finished one is still on
-  // disk is the library's business (core/library.ts), not the job table's.
-  const existing = (w: Want): R<Job | undefined> =>
-    listJobs(db, ["downloading", "imported"], w.item.imdbId).map((jobs) => jobs.find(sameWant(w)));
+  // Only in-flight downloads block a want; whether a finished one is still on
+  // disk is the library's business (core/library.ts), not the download table's.
+  const existing = (w: Want): R<Download | undefined> =>
+    listDownloads(db, ["downloading", "imported"], w.item.imdbId).map((downloads) => downloads.find(sameWant(w)));
 
   const strategy: Strategy = config.handoff.strategy;
 
@@ -358,11 +361,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   const enricherNames = adapters.enrichers.map((e) => e.name);
 
-  const enqueueFor = (job: Job, item: MediaItem, applied: Applied[]): R<Enrichment[]> =>
+  const enqueueFor = (download: Download, item: MediaItem, applied: Applied[]): R<Enrichment[]> =>
     enqueue(
       db,
-      { kind: "import", label: runLabel(job, item), jobId: job.id },
-      enrichmentsFor(job, enricherNames, applied),
+      { kind: "import", label: runLabel(download, item), downloadId: download.id },
+      enrichmentsFor(download, enricherNames, applied),
     ).map((q) => q.rows);
 
   // The library directory as a person names it: relative to the root's
@@ -384,7 +387,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         fail("enrich", `unknown enricher ${unknown.join(", ")}; configured: ${enricherNames.join(", ")}`),
       );
     const mine = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
-    const manual = (label: string, jobId: number | null): NewRun => ({ kind: "manual", label, jobId });
+    const manual = (label: string, downloadId: number | null): NewRun => ({ kind: "manual", label, downloadId });
     if (req.dir !== undefined) {
       const dir = req.dir;
       if (!roots().some((r) => dir === r || dir.startsWith(`${r}/`)))
@@ -395,12 +398,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         skipped,
       }));
     }
-    if (req.jobId !== undefined) {
-      const id = req.jobId;
-      return lift(getJob(db, id)).andThen((job) => {
-        if (!job) return errAsync(fail("enrich", `no job ${id}`));
-        return lift(listEnrichments(db, { jobId: id })).map((rows) => ({
-          run: manual(runLabel(job, getItem(db, job.imdbId).unwrapOr(undefined)), id),
+    if (req.downloadId !== undefined) {
+      const id = req.downloadId;
+      return lift(getDownload(db, id)).andThen((download) => {
+        if (!download) return errAsync(fail("enrich", `no download ${id}`));
+        return lift(listEnrichments(db, { downloadId: id })).map((rows) => ({
+          run: manual(runLabel(download, getItem(db, download.imdbId).unwrapOr(undefined)), id),
           rows: mine(req.force ? rows : rows.filter((r) => r.state === "pending")),
           skipped: [],
         }));
@@ -427,18 +430,18 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // Same path as `download`, minus the prompts: nothing acceptable is a reason to
   // keep waiting, not an error; disk and client trouble are. `release` picks
   // a specific candidate (by info hash or title) instead of the top one;
-  // `by` is recorded on the job.requested event.
-  const grab = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
+  // `by` is recorded on the download.requested event.
+  const grab = (w: Want, o: GrabOptions): RA<{ download: Download } | { reason: string }> =>
     grabOnce(w, o).andTee((r) => {
       if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
     });
 
-  const grabOnce = (w: Want, o: GrabOptions): RA<{ job: Job } | { reason: string }> =>
+  const grabOnce = (w: Want, o: GrabOptions): RA<{ download: Download } | { reason: string }> =>
     existing(w).asyncAndThen((dup) => {
       const what = wantKey(w) ?? "movie";
       if (dup && !o.replace)
         return okAsync({
-          reason: `${what} already ${dup.state} (job ${dup.id})`,
+          reason: `${what} already ${dup.state} (download ${dup.id})`,
         });
       return search(w, o.quality).andThen((found) => {
         const { scored } = found;
@@ -451,7 +454,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
           .andThen((chosen) => add(w, chosen, o.client))
-          .andThen((job) => emit(db, "job.requested", o.by, job.id).map(() => ({ job })));
+          .andThen((download) => emit(db, "download.requested", o.by, download.id).map(() => ({ download })));
       });
     });
 
@@ -465,7 +468,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   const followDeps: FollowDeps = {
     fresh: meta.fresh,
     episodes: meta.episodes,
-    inFlight: (id) => listJobs(db, ["downloading", "imported"], id).map((jobs) => jobs.map((j) => j.episodeKey)),
+    inFlight: (id) =>
+      listDownloads(db, ["downloading", "imported"], id).map((downloads) => downloads.map((j) => j.episodeKey)),
     grab: grabFor,
     lib,
     config: config.follow,
@@ -512,7 +516,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             follow: r.follow.id,
             scope: r.follow.scope,
             state: r.follow.state,
-            grabbed: r.jobs.length,
+            grabbed: r.downloads.length,
             next: r.follow.nextAt,
             note: r.notes.join("; "),
           });
@@ -535,17 +539,19 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ).map((picks) => ({ ...p, picks })),
       );
 
-  type Advanced = { job: Job; rows: Enrichment[] };
+  type Advanced = { download: Download; rows: Enrichment[] };
 
   // `rows` are what this import queued, for the caller to enrich; empty when
-  // another arrival had already imported the job.
-  const importJob = (d: Downloader, job: Job, t: Torrent): RA<Advanced> =>
-    inSpan("import", { attributes: { ...jobAttributes(job), "skoop.import.strategy": strategy } }, () =>
-      placeJob(d, job, t),
+  // another arrival had already imported the download.
+  const importDownload = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
+    inSpan("import", { attributes: { ...downloadAttributes(download), "skoop.import.strategy": strategy } }, () =>
+      placeDownload(d, download, t),
     );
-  const placeJob = (d: Downloader, job: Job, t: Torrent): RA<Advanced> =>
-    getItem(db, job.imdbId)
-      .andThen((item) => (item ? ok(item) : err(fail("import", `item ${job.imdbId} missing for job ${job.id}`))))
+  const placeDownload = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
+    getItem(db, download.imdbId)
+      .andThen((item) =>
+        item ? ok(item) : err(fail("import", `item ${download.imdbId} missing for download ${download.id}`)),
+      )
       .asyncAndThen((item): RA<Advanced> => {
         annotate({ "skoop.title": item.title });
         const files = t.files.map((f) => join(t.downloadDir, f));
@@ -557,14 +563,19 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         return applyPlan(strategy, plan, roots()).andThen((applied) => {
           const paths = applied.map((a) => a.dst);
           const record = () =>
-            emit(db, "job.imported", { paths, skipped: plan.skipped, strategy: applied[0]?.strategy }, job.id);
-          // Rows go in before the job flips: a crash in between leaves the job
+            emit(
+              db,
+              "download.imported",
+              { paths, skipped: plan.skipped, strategy: applied[0]?.strategy },
+              download.id,
+            );
+          // Rows go in before the download flips: a crash in between leaves the download
           // `downloading` and the rows queued, and the re-import upserts the
-          // same rows. The other order can leave an imported job nothing
+          // same rows. The other order can leave an imported download nothing
           // would ever enrich.
           return lift(
-            enqueueFor(job, item, applied).andThen((rows) =>
-              transition(db, job.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
+            enqueueFor(download, item, applied).andThen((rows) =>
+              transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
             ),
           )
             .andThen(({ rows, won }) =>
@@ -574,41 +585,41 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                     .map(() => rows)
                 : okAsync([]),
             )
-            .andThen((rows) => requireJob(db, job.id).map((j) => ({ job: j, rows })));
+            .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
         });
       });
 
-  const finishJob = (d: Downloader, job: Job): RA<Job> =>
+  const finishDownload = (d: Downloader, download: Download): RA<Download> =>
     d
-      .remove(job.clientId, strategy !== "move")
-      .andThen(() => transition(db, job.id, "imported", "done"))
-      .andThen((won) => (won ? emit(db, "job.done", {}, job.id) : ok(undefined)))
-      .andThen(() => requireJob(db, job.id));
+      .remove(download.clientId, strategy !== "move")
+      .andThen(() => transition(db, download.id, "imported", "done"))
+      .andThen((won) => (won ? emit(db, "download.done", {}, download.id) : ok(undefined)))
+      .andThen(() => requireDownload(db, download.id));
 
-  const step = (job: Job, t: Torrent, d: Downloader): RA<Advanced> => {
-    if (job.state === "downloading" && t.downloaded)
-      return importJob(d, job, t).andThen(({ job: j, rows }) =>
-        (t.seeded ? finishJob(d, j) : okAsync(j)).map((done) => ({ job: done, rows })),
+  const step = (download: Download, t: Torrent, d: Downloader): RA<Advanced> => {
+    if (download.state === "downloading" && t.downloaded)
+      return importDownload(d, download, t).andThen(({ download: j, rows }) =>
+        (t.seeded ? finishDownload(d, j) : okAsync(j)).map((done) => ({ download: done, rows })),
       );
-    if (job.state === "imported" && (t.seeded || strategy === "move"))
-      return finishJob(d, job).map((j) => ({ job: j, rows: [] }));
-    return okAsync({ job, rows: [] });
+    if (download.state === "imported" && (t.seeded || strategy === "move"))
+      return finishDownload(d, download).map((j) => ({ download: j, rows: [] }));
+    return okAsync({ download, rows: [] });
   };
 
   // Hooks, engine edges and reconcile passes all land here, often at once:
   // the engine reports `downloaded` and `seeded` in the same tick. The files
-  // are placed before `transition` can pick a winner, so one job advances at a
+  // are placed before `transition` can pick a winner, so one download advances at a
   // time, from its state as the previous arrival left it. Enrichment runs
   // after the lane is free: ffmpeg over a film would hold up every pass.
   const lane = serialize<number>();
-  const advance = (job: Job, t: Torrent, d: Downloader): RA<Job> =>
-    inSpan("advance", { attributes: { ...jobAttributes(job), "skoop.state.from": job.state } }, (span) =>
-      lane(job.id, () => lift(requireJob(db, job.id)).andThen((fresh) => step(fresh, t, d)))
-        .andThen(({ job: j, rows }) => enrich(rows).map(() => j))
+  const advance = (download: Download, t: Torrent, d: Downloader): RA<Download> =>
+    inSpan("advance", { attributes: { ...downloadAttributes(download), "skoop.state.from": download.state } }, (span) =>
+      lane(download.id, () => lift(requireDownload(db, download.id)).andThen((fresh) => step(fresh, t, d)))
+        .andThen(({ download: j, rows }) => enrich(rows).map(() => j))
         .andTee((j) => span.setAttribute("skoop.state", j.state)),
     );
 
-  const active = () => listJobs(db, ["downloading", "imported"]);
+  const active = () => listDownloads(db, ["downloading", "imported"]);
 
   // The three facts a get, a follow or a season grid plans from: what aired,
   // what disk has, what is on its way.
@@ -623,51 +634,52 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       active: inflight,
     }));
 
-  const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Job | undefined> =>
+  const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Download | undefined> =>
     downloader(clientName).andThen((d) =>
-      active().asyncAndThen((jobs) => {
-        const job = jobs.find((j) => j.client === d.name && j.clientId === clientId);
-        if (!job) return okAsync(undefined);
-        return emit(db, `hook.${event}`, {}, job.id)
-          .asyncAndThen(() => torrentFor(d, job))
-          .andThen((t) => advance(job, t, d));
+      active().asyncAndThen((downloads) => {
+        const download = downloads.find((j) => j.client === d.name && j.clientId === clientId);
+        if (!download) return okAsync(undefined);
+        return emit(db, `hook.${event}`, {}, download.id)
+          .asyncAndThen(() => torrentFor(d, download))
+          .andThen((t) => advance(download, t, d));
       }),
     );
 
   // Gone after import means the client (or the user) removed it once seeded:
-  // that is the job finishing, not failing. Gone while still downloading is.
-  const vanished = (j: Job, reason = "torrent vanished from client"): RA<Job> => {
-    const [to, type] = j.state === "imported" ? (["done", "job.done"] as const) : (["failed", "job.failed"] as const);
+  // that is the download finishing, not failing. Gone while still downloading is.
+  const vanished = (j: Download, reason = "torrent vanished from client"): RA<Download> => {
+    const [to, type] =
+      j.state === "imported" ? (["done", "download.done"] as const) : (["failed", "download.failed"] as const);
     return lift(
       transition(db, j.id, j.state, to)
         .andThen(() => emit(db, type, { reason }, j.id))
-        .andThen(() => requireJob(db, j.id)),
+        .andThen(() => requireDownload(db, j.id)),
     );
   };
 
-  // A job whose client was since removed from the setup can never be advanced
+  // A download whose client was since removed from the setup can never be advanced
   // or told to stop; it is settled the same way as a torrent gone from a client
   // that is still there. Whatever the old client holds is the user's to clear.
-  const orphaned = (all: Downloader[]): RA<Job[]> =>
-    active().asyncAndThen((jobs) =>
+  const orphaned = (all: Downloader[]): RA<Download[]> =>
+    active().asyncAndThen((downloads) =>
       settle(
-        jobs
+        downloads
           .filter((j) => !all.some((d) => d.name === j.client))
           .map((j) => vanished(j, `client '${j.client}' no longer configured`)),
         log.failure,
       ),
     );
 
-  const reconcile = (): RA<Job[]> =>
+  const reconcile = (): RA<Download[]> =>
     lift(downloaders())
       .andThen((all) =>
         settle(
           [
             ...all.map((d) =>
               d.list().andThen((ts) =>
-                active().asyncAndThen((jobs) =>
+                active().asyncAndThen((downloads) =>
                   settle(
-                    jobs
+                    downloads
                       .filter((j) => j.client === d.name)
                       .map((j) => {
                         const t = ts.find((x) => x.clientId === j.clientId);
@@ -684,38 +696,38 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ),
       )
       .map((lists) => lists.flat())
-      .andThen((jobs) =>
+      .andThen((downloads) =>
         lift(dueEnrichments(db))
           .andThen(enrich)
-          .map(() => jobs),
+          .map(() => downloads),
       )
-      .andThen((jobs) => followDue().map((grabbed) => [...jobs, ...grabbed.flatMap((r) => r.jobs)]));
+      .andThen((downloads) => followDue().map((grabbed) => [...downloads, ...grabbed.flatMap((r) => r.downloads)]));
 
   // Timer, inotify, hooks and the API all ask for a pass; two at once would
   // run the same due enrichments twice (racing ffmpeg on one file).
   const processAll = coalesce(reconcile);
 
-  const abandon = (job: Job, deleteData: boolean): RA<Job> =>
-    downloader(job.client)
-      .andThen((d) => d.remove(job.clientId, deleteData))
+  const abandon = (download: Download, deleteData: boolean): RA<Download> =>
+    downloader(download.client)
+      .andThen((d) => d.remove(download.clientId, deleteData))
       .orElse((f) => (f.scope === "client" ? okAsync(undefined) : errAsync(f)))
       .andThen(() =>
-        transition(db, job.id, job.state, "failed")
-          .andThen((won) => (won ? emit(db, "job.abandoned", { deleteData }, job.id) : ok(undefined)))
-          .andThen(() => requireJob(db, job.id)),
+        transition(db, download.id, download.state, "failed")
+          .andThen((won) => (won ? emit(db, "download.abandoned", { deleteData }, download.id) : ok(undefined)))
+          .andThen(() => requireDownload(db, download.id)),
       );
 
-  const pause = (job: Job, paused: boolean): RA<Job> =>
-    downloader(job.client)
+  const pause = (download: Download, paused: boolean): RA<Download> =>
+    downloader(download.client)
       .andThen((d) =>
-        d.pause ? d.pause(job.clientId, paused) : errAsync(fail("client", `${d.name} cannot pause from here`)),
+        d.pause ? d.pause(download.clientId, paused) : errAsync(fail("client", `${d.name} cannot pause from here`)),
       )
-      .andThen(() => requireJob(db, job.id));
+      .andThen(() => requireDownload(db, download.id));
 
-  // One job with everything the client knows about it. The torrent list is
-  // read once for all jobs; the `items` row may be missing for a job whose
+  // One download with everything the client knows about it. The torrent list is
+  // read once for all downloads; the `items` row may be missing for a download whose
   // title was never cached.
-  const views = (jobs: Job[]): RA<JobView[]> =>
+  const views = (downloads: Download[]): RA<DownloadView[]> =>
     lift(downloaders())
       .andThen((all) =>
         settle(
@@ -726,11 +738,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
       .map(({ lists, subs }) => {
         const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));
-        return jobs.map((job) => ({
-          job,
-          item: getItem(db, job.imdbId).unwrapOr(undefined),
-          torrent: torrents.get(job.clientId),
-          subs: subs.filter((e) => e.jobId === job.id),
+        return downloads.map((download) => ({
+          download,
+          item: getItem(db, download.imdbId).unwrapOr(undefined),
+          torrent: torrents.get(download.clientId),
+          subs: subs.filter((e) => e.downloadId === download.id),
         }));
       });
 
@@ -746,8 +758,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // (with their data), the library folder, and the players told. Follows
   // stay; deleting a season is not unsubscribing from the show.
   const deleteTitle = (item: MediaItem): RA<{ folder?: string; abandoned: number }> =>
-    lift(listJobs(db, ["downloading", "imported"], item.imdbId))
-      .andThen((jobs) => traverse(jobs, (j) => abandon(j, true)).map(() => jobs.length))
+    lift(listDownloads(db, ["downloading", "imported"], item.imdbId))
+      .andThen((downloads) => traverse(downloads, (j) => abandon(j, true)).map(() => downloads.length))
       .andThen((abandoned) =>
         folderOf(lib, item).andThen((folder) =>
           folder

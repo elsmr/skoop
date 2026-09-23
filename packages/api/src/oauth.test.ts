@@ -16,7 +16,7 @@ const asks: DeviceAsk[] = [];
 const o = oauth({ db, config, key, cliSecret: secret, onDevicePending: (d) => asks.push(d) });
 const guarded = {
   "/api/thing": {
-    GET: o.guard("jobs:write", () => Response.json({ ok: true })),
+    GET: o.guard("downloads:write", () => Response.json({ ok: true })),
     POST: o.guard("library:read", () => Response.json({ ok: true })),
   },
   "/api/who": { GET: o.guard("library:read", (_req, _srv, caller) => Response.json(caller)) },
@@ -100,7 +100,7 @@ test("authorize without a session bounces to /login and back", async () => {
 });
 
 test("code + PKCE → tokens; scopes narrowed to the role; id_token on localhost", async () => {
-  const res = await fetch(authorizeUrl("openid profile library:read jobs:write torrents"), {
+  const res = await fetch(authorizeUrl("openid profile library:read downloads:write torrents"), {
     redirect: "manual",
     headers: cookie(),
   });
@@ -126,7 +126,7 @@ test("code + PKCE → tokens; scopes narrowed to the role; id_token on localhost
   });
   expect(ok.status).toBe(200);
   const tokens: Tokens = await ok.json();
-  expect(tokens.scope.split(" ").toSorted()).toEqual(["jobs:write", "library:read", "openid", "profile"]);
+  expect(tokens.scope.split(" ").toSorted()).toEqual(["downloads:write", "library:read", "openid", "profile"]);
   expect(tokens.id_token).toBeString();
   state.tokens = tokens;
 });
@@ -137,7 +137,7 @@ test("PKCE plain: refused on a secure origin, accepted on a plain-HTTP LAN origi
       response_type: "code",
       client_id: "skoop-web",
       redirect_uri: `${at}/callback`,
-      scope: "jobs:write",
+      scope: "downloads:write",
       state: "p",
       code_challenge: verifier,
       code_challenge_method: "plain",
@@ -194,7 +194,7 @@ test("refresh rotates, replay revokes the family, demotion narrows scope", async
   expect(next.scope.split(" ").toSorted()).toEqual(["library:read", "openid", "profile"]);
   const forbidden = await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${next.access_token}` } });
   expect(forbidden.status).toBe(403);
-  expect(forbidden.headers.get("www-authenticate")).toContain('scope="jobs:write"');
+  expect(forbidden.headers.get("www-authenticate")).toContain('scope="downloads:write"');
   const replay = await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token });
   expect(replay.status).toBe(400);
   const burned = await form("/oauth/token", {
@@ -258,7 +258,7 @@ test("token exchange: a long media-only token for stream URLs", async () => {
       subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
       scope,
     });
-  expect((await swap("media:read jobs:write")).status).toBe(400);
+  expect((await swap("media:read downloads:write")).status).toBe(400);
   expect((await swap("media:read", "garbage")).status).toBe(400);
   const ok = await swap("media:read");
   expect(ok.status).toBe(200);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Db, dueEnrichments, insertJob, listEnrichments, listEvents, openDb, upsertItem } from "../db";
+import { type Db, dueEnrichments, insertDownload, listEnrichments, listEvents, openDb, upsertItem } from "../db";
 import { errAsync, fail, okAsync, ResultAsync } from "../result";
 import type { Enricher, Outcome } from "../types";
 import type { Enrichment } from "../db/schema";
@@ -24,8 +24,8 @@ const setup = () => {
       ids: {},
     }),
   ).toBeOk();
-  const job = unwrap(
-    insertJob(db, {
+  const download = unwrap(
+    insertDownload(db, {
       imdbId: "tt0000002",
       episodeKey: "S01",
       release: { indexer: "x", title: "Quiet.Signal.S01.1080p.WEB-GRP" },
@@ -33,10 +33,10 @@ const setup = () => {
       clientId: "1",
     }),
   );
-  return { db, job };
+  return { db, download };
 };
 
-const manual = { kind: "manual" as const, label: "test", jobId: null };
+const manual = { kind: "manual" as const, label: "test", downloadId: null };
 const queue = (db: Db, rows: Parameters<typeof enqueue>[2], force = false) =>
   unwrap(enqueue(db, manual, rows, force)).rows;
 
@@ -71,8 +71,8 @@ const fake = (outcome: Outcome | "fail" | "throw"): Enricher => ({
 });
 
 test("enrichmentsFor: main videos only, one row per enricher, original name kept", () => {
-  const { job } = setup();
-  const rows = enrichmentsFor(job, ["subtitles"], applied);
+  const { download } = setup();
+  const rows = enrichmentsFor(download, ["subtitles"], applied);
   expect(rows).toEqual([
     expect.objectContaining({
       path: "/lib/Shows/Q/S01/Quiet Signal S01E01.mkv",
@@ -83,10 +83,10 @@ test("enrichmentsFor: main videos only, one row per enricher, original name kept
   ]);
 });
 
-test("targetOf: episode from the file name, season from the job key as fallback", () => {
+test("targetOf: episode from the file name, season from the download key as fallback", () => {
   const base: Enrichment = {
     id: 1,
-    jobId: 1,
+    downloadId: 1,
     enricher: "subtitles",
     path: "/x.mkv",
     originalName: "Quiet.Signal.S01E03.mkv",
@@ -125,9 +125,9 @@ test("backoff grows then settles daily; deadline is measured from creation", () 
 });
 
 test("enqueue is idempotent; a pending row moves to the run asking now; a settled one stays put unless forced", async () => {
-  const { db, job } = setup();
-  const rows = enrichmentsFor(job, ["subtitles"], applied);
-  const first = unwrap(enqueue(db, { kind: "import", label: "Quiet Signal S01", jobId: job.id }, rows));
+  const { db, download } = setup();
+  const rows = enrichmentsFor(download, ["subtitles"], applied);
+  const first = unwrap(enqueue(db, { kind: "import", label: "Quiet Signal S01", downloadId: download.id }, rows));
   const again = unwrap(enqueue(db, manual, rows));
   expect(again.rows.map((r) => r.id)).toEqual(first.rows.map((r) => r.id));
   expect(again.rows[0]?.runId).toBe(again.run?.id);
@@ -143,8 +143,8 @@ test("enqueue is idempotent; a pending row moves to the run asking now; a settle
 });
 
 test("run: done and skipped settle; retry schedules; failure or a throw is a retry; events recorded", async () => {
-  const { db, job } = setup();
-  queue(db, enrichmentsFor(job, ["subtitles"], applied));
+  const { db, download } = setup();
+  queue(db, enrichmentsFor(download, ["subtitles"], applied));
 
   expect(await runDue(db, [fake("fail")], 14)).toBeOk([
     expect.objectContaining({
@@ -155,7 +155,7 @@ test("run: done and skipped settle; retry schedules; failure or a throw is a ret
   ]);
   expect(dueEnrichments(db)).toBeOk([]);
 
-  queue(db, enrichmentsFor(job, ["subtitles"], applied), true);
+  queue(db, enrichmentsFor(download, ["subtitles"], applied), true);
   expect(await runDue(db, [fake("throw")], 14)).toBeOk([
     expect.objectContaining({
       state: "pending",
@@ -164,7 +164,7 @@ test("run: done and skipped settle; retry schedules; failure or a throw is a ret
     }),
   ]);
 
-  queue(db, enrichmentsFor(job, ["subtitles"], applied), true);
+  queue(db, enrichmentsFor(download, ["subtitles"], applied), true);
   expect(await runDue(db, [fake({ status: "retry", note: "en:none" })], 14)).toBeOk([
     expect.objectContaining({
       state: "pending",
@@ -173,26 +173,26 @@ test("run: done and skipped settle; retry schedules; failure or a throw is a ret
     }),
   ]);
 
-  queue(db, enrichmentsFor(job, ["subtitles"], applied), true);
+  queue(db, enrichmentsFor(download, ["subtitles"], applied), true);
   expect(await runDue(db, [fake({ status: "done", note: "en:p" })], 14)).toBeOk([
     expect.objectContaining({ state: "done", lastError: null }),
   ]);
   expect(await runDue(db, [fake({ status: "done" })], 14)).toBeOk([]);
 
-  expect(listEvents(db, job.id)).toBeOk([
+  expect(listEvents(db, download.id)).toBeOk([
     expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.pending" }),
     expect.objectContaining({ type: "enrich.subtitles.done" }),
   ]);
-  expect(listEnrichments(db, { jobId: job.id })).toBeOk([expect.objectContaining({ state: "done" })]);
+  expect(listEnrichments(db, { downloadId: download.id })).toBeOk([expect.objectContaining({ state: "done" })]);
   expect(listEnrichments(db, { pathPrefix: "/lib/Shows/Q/" })).toBeOk([expect.objectContaining({ state: "done" })]);
   expect(listEnrichments(db, { pathPrefix: "/lib/Movies/" })).toBeOk([]);
 });
 
 test("run: the attempt is claimed before it runs, so a run that never returns is already backed off", async () => {
-  const { db, job } = setup();
-  queue(db, enrichmentsFor(job, ["subtitles"], applied));
+  const { db, download } = setup();
+  queue(db, enrichmentsFor(download, ["subtitles"], applied));
   const hung: Enricher = {
     ...fake("fail"),
     apply: () => new ResultAsync(new Promise(() => {})),
@@ -200,7 +200,7 @@ test("run: the attempt is claimed before it runs, so a run that never returns is
   void runDue(db, [hung], 14);
   await Bun.sleep(0);
   expect(dueEnrichments(db)).toBeOk([]);
-  expect(listEnrichments(db, { jobId: job.id })).toBeOk([
+  expect(listEnrichments(db, { downloadId: download.id })).toBeOk([
     expect.objectContaining({
       state: "pending",
       attempts: 1,
@@ -210,8 +210,8 @@ test("run: the attempt is claimed before it runs, so a run that never returns is
 });
 
 test("run: past the deadline a retry becomes failed; unknown enricher is skipped", async () => {
-  const { db, job } = setup();
-  const [row] = queue(db, enrichmentsFor(job, ["subtitles", "transcode"], applied));
+  const { db, download } = setup();
+  const [row] = queue(db, enrichmentsFor(download, ["subtitles", "transcode"], applied));
   db.$client.run("UPDATE enrichments SET created_at = unixepoch('2020-01-01') WHERE id = ?", [row?.id ?? 0]);
   expect(await runDue(db, [fake({ status: "retry" })], 14)).toBeOk([
     expect.objectContaining({

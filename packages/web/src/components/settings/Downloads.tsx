@@ -1,7 +1,7 @@
 import { Loader2, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type DownloadsView } from "@/api";
+import { api, type ClientsView } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
 import { Field, selectClass } from "./Settings";
 
-type External = NonNullable<DownloadsView["external"]>;
+type External = NonNullable<ClientsView["external"]>;
 type Kind = External["kind"] | "builtin";
 const PORT: Record<External["kind"], string> = {
   transmission: "http://127.0.0.1:9091",
@@ -22,15 +22,15 @@ const empty = (kind: External["kind"]): External => ({ kind, url: "" });
 // Saving an external client tests it first; the daemon refuses one that does
 // not answer, since it would take every download from then on.
 export const DownloadsTab = () => {
-  const [view, setView] = useState<DownloadsView>();
+  const [view, setView] = useState<ClientsView>();
   const [draft, setDraft] = useState<External | undefined>();
   const [busy, setBusy] = useState(false);
-  const load = (v: DownloadsView) => {
+  const load = (v: ClientsView) => {
     setView(v);
     setDraft(v.external);
   };
   useEffect(() => {
-    void api.downloads.get().then((r) => (r.ok ? load(r.data) : toast.error(r.error.message)));
+    void api.clients.get().then((r) => (r.ok ? load(r.data) : toast.error(r.error.message)));
   }, []);
   if (!view) return <div className="shimmer h-40 rounded-lg" />;
   const locked = view.source === "config";
@@ -48,7 +48,7 @@ export const DownloadsTab = () => {
   });
   const save = async () => {
     setBusy(true);
-    const r = draft ? await api.downloads.set(trim(draft)) : await api.downloads.clear();
+    const r = draft ? await api.clients.set(trim(draft)) : await api.clients.clear();
     setBusy(false);
     if (!r.ok) return toast.error(r.error.message);
     load(r.data);

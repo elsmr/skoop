@@ -322,7 +322,7 @@
   "removed": "Removed {name}",
   "files_kept": "Files kept",
   "torrent_and_data_deleted": "Torrent and data deleted",
-  "could_not_remove_job": "Could not remove job {id}",
+  "could_not_remove_download": "Could not remove download {id}",
   "paused_name": "Paused {name}",
   "resumed_name": "Resumed {name}",
   "could_not_pause": "Could not pause {name}",
@@ -682,5 +682,5 @@
   "err_last_owner": "The last owner cannot be removed or demoted.",
   "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
   "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",
-  "err_job_not_downloading": "Job {id} is {state}, not downloading."
+  "err_download_not_downloading": "Download {id} is {state}, not downloading."
 }

@@ -17,8 +17,8 @@ test("a line logged under a request names its user, across an await", async () =
 });
 
 test("logfmt quotes only what needs it and drops empty fields", () => {
-  const line = format.logfmt("info", "job.imported", {
-    job: 8,
+  const line = format.logfmt("info", "download.imported", {
+    download: 8,
     title: "Quiet Signal S03E06",
     paths: ["/a b/x.mkv", "/a b/x.srt"],
     strategy: "hardlink",
@@ -27,8 +27,8 @@ test("logfmt quotes only what needs it and drops empty fields", () => {
     empty: "",
     nested: { a: 1 },
   });
-  expect(line).toMatch(/^ts=\d{4}-\d{2}-\d{2}T[\d:.]+Z level=info msg=job.imported /);
-  expect(line).toContain(` job=8 title="Quiet Signal S03E06" paths="/a b/x.mkv,/a b/x.srt" strategy=hardlink`);
+  expect(line).toMatch(/^ts=\d{4}-\d{2}-\d{2}T[\d:.]+Z level=info msg=download.imported /);
+  expect(line).toContain(` download=8 title="Quiet Signal S03E06" paths="/a b/x.mkv,/a b/x.srt" strategy=hardlink`);
   expect(line).toContain(' nested="{\\"a\\":1}"');
   expect(line).not.toContain("none=");
   expect(line).not.toContain("empty=");

@@ -12,22 +12,22 @@ import {
 import { owned, type Roots } from "../plan/library";
 import { errAsync, fail, type Failure, lift, okAsync, type R, type RA, ResultAsync, traverse } from "../result";
 import type { Episode, MediaItem, Want } from "../types";
-import type { Follow, Job } from "../db/schema";
+import type { Follow, Download } from "../db/schema";
 
 export type FollowConfig = { movie_wait_days: Temporal.Duration; check_hours: Temporal.Duration };
 
-// What the runner needs from the pipeline. `grab` returns the job, or a
+// What the runner needs from the pipeline. `grab` returns the download, or a
 // reason nothing was added (no acceptable release, disk full).
 export type FollowDeps = {
   fresh: (imdbId: MediaItem["imdbId"]) => RA<MediaItem | undefined>;
   episodes: (imdbId: MediaItem["imdbId"]) => RA<Episode[]>;
   inFlight: (imdbId: MediaItem["imdbId"]) => R<(string | null)[]>;
-  grab: (want: Want, follow: Follow) => RA<{ job: Job } | { reason: string }>;
+  grab: (want: Want, follow: Follow) => RA<{ download: Download } | { reason: string }>;
   lib: Roots;
   config: FollowConfig;
 };
 
-export type FollowResult = { follow: Follow; jobs: Job[]; notes: string[] };
+export type FollowResult = { follow: Follow; downloads: Download[]; notes: string[] };
 
 // Still ahead of us, by the calendar.
 const pending = (d: Temporal.PlainDate | null | undefined, now: Temporal.Instant) =>
@@ -74,10 +74,14 @@ export const previewFollow = (
 };
 
 export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.Now.instant()): RA<FollowResult> => {
-  const event = (type: string, payload: Record<string, unknown>, jobId?: number) =>
-    emit(db, `follow.${type}`, { follow: f.id, scope: f.scope, ...payload }, jobId);
-  const settle = (patch: Parameters<typeof updateFollow>[2], jobs: Job[], notes: string[]): RA<FollowResult> =>
-    lift(updateFollow(db, f.id, { ...patch, lastCheckedAt: now })).map((follow) => ({ follow, jobs, notes }));
+  const event = (type: string, payload: Record<string, unknown>, downloadId?: number) =>
+    emit(db, `follow.${type}`, { follow: f.id, scope: f.scope, ...payload }, downloadId);
+  const settle = (
+    patch: Parameters<typeof updateFollow>[2],
+    downloads: Download[],
+    notes: string[],
+  ): RA<FollowResult> =>
+    lift(updateFollow(db, f.id, { ...patch, lastCheckedAt: now })).map((follow) => ({ follow, downloads, notes }));
   const retry = (f2: Failure) =>
     settle(
       { nextAt: now.add(deps.config.check_hours), lastError: `${f2.scope}: ${f2.message}` },
@@ -107,7 +111,7 @@ export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.No
               settle({ state: "done", releasableAt: releasable, wantingSince: null, lastError: null }, [], ["done"]),
             );
           return traverse(plan.wants, (w) => deps.grab(w, f)).andThen((outcomes) => {
-            const jobs = outcomes.flatMap((o) => ("job" in o ? [o.job] : []));
+            const downloads = outcomes.flatMap((o) => ("download" in o ? [o.download] : []));
             const reasons = outcomes.flatMap((o) => ("reason" in o ? [o.reason] : []));
             const nextAt = nextCheck(
               {
@@ -118,17 +122,17 @@ export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.No
               },
               now,
             );
-            const wanting = plan.wants.length > 0 && jobs.length === 0;
-            return traverse(jobs, (j) => lift(event("grabbed", { title: j.release.title }, j.id))).andThen(() =>
+            const wanting = plan.wants.length > 0 && downloads.length === 0;
+            return traverse(downloads, (j) => lift(event("grabbed", { title: j.release.title }, j.id))).andThen(() =>
               settle(
                 {
                   nextAt,
                   releasableAt: releasable,
                   wantingSince: wanting ? (f.wantingSince ?? now) : null,
-                  ...(jobs.length ? { lastFoundAt: now } : {}),
+                  ...(downloads.length ? { lastFoundAt: now } : {}),
                   lastError: reasons.length ? reasons.join("; ") : null,
                 },
-                jobs,
+                downloads,
                 [...plan.notes, ...reasons],
               ),
             );

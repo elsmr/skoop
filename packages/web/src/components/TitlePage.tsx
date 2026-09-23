@@ -72,7 +72,7 @@ import type {
   EpisodeView,
   Follow,
   Indexing,
-  JobRow,
+  DownloadRow,
   MediaItem,
   Pending,
   RatingSource,
@@ -204,9 +204,9 @@ export const scopeWords = (scope: string) => {
   return scope;
 };
 
-// What POST /api/jobs did, as toasts.
+// What POST /api/downloads did, as toasts.
 export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
-  for (const j of r.jobs)
+  for (const j of r.downloads)
     toast.success(msg.downloading_release({ title: j.release.title }), {
       description: msg.sent_to({ client: j.client }),
     });
@@ -961,10 +961,10 @@ export const TitlePage = ({
   const kind = item?.kind ?? seed?.kind ?? "movie";
   const title = item?.title ?? seed?.title ?? "";
   const year = item ? years(item, lastAired(detail)) : seed?.year;
-  const jobs: JobRow[] = (snap?.jobs ?? []).filter((j) => j.imdbId === imdbId);
+  const downloads: DownloadRow[] = (snap?.downloads ?? []).filter((j) => j.imdbId === imdbId);
   const follows: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
   const follow = follows.find((f) => f.state !== "done") ?? follows[0];
-  const active = jobs.some(isActive);
+  const active = downloads.some(isActive);
   const owned = detail?.owned ?? false;
   const chosenProfile = profile ?? detail?.profiles.default;
   const profileLabel = detail?.profiles.options.find((o) => o.id === chosenProfile)?.label ?? chosenProfile;

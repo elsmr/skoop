@@ -133,11 +133,11 @@ export const TitleCard = memo(
     };
     const cool = () => clearTimeout(hover.current);
     const p = progress(t);
-    const seeding = t.jobs.filter((j) => j.state === "imported").length;
-    const failed = t.jobs.filter(isFailure);
+    const seeding = t.downloads.filter((j) => j.state === "imported").length;
+    const failed = t.downloads.filter(isFailure);
     const following = t.follows.find((f) => f.state === "active");
     const waiting = following?.releasableAt && following.releasableAt > today();
-    const incoming = !t.onDisk && t.jobs.some(isActive);
+    const incoming = !t.onDisk && t.downloads.some(isActive);
     const state = p
       ? p.kind === "download"
         ? `${p.count > 1 ? msg.n_downloading({ count: p.count }) : msg.state_downloading()}, ${percent(p.ratio)}`

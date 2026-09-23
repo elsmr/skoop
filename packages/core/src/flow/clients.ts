@@ -1,26 +1,26 @@
 import { externalDownloader } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
-import { DOWNLOADS_KEY, DownloadsOverlay, getSetting } from "../db/settings";
+import { CLIENTS_KEY, ClientsOverlay, getSetting } from "../db/settings";
 import { ok, type R } from "../result";
 import type { Downloader } from "../types";
 
 // Where the external client comes from. An external client in config.toml is
 // the operator's word and locks this; "builtin" means none is set anywhere
 // and the daemon's own engine takes every download.
-export type DownloadsView = { source: "config" | "web" | "builtin"; external?: DownloadsOverlay };
+export type ClientsView = { source: "config" | "web" | "builtin"; external?: ClientsOverlay };
 
-const fromConfig = (config: Config): DownloadsOverlay | undefined =>
+const fromConfig = (config: Config): ClientsOverlay | undefined =>
   config.clients.transmission
     ? { kind: "transmission", ...config.clients.transmission }
     : config.clients.qbittorrent
       ? { kind: "qbittorrent", ...config.clients.qbittorrent }
       : undefined;
 
-export const downloadsView = (config: Config, db: Db): R<DownloadsView> => {
+export const clientsView = (config: Config, db: Db): R<ClientsView> => {
   const locked = fromConfig(config);
   if (locked) return ok({ source: "config", external: locked });
-  return getSetting(db, DOWNLOADS_KEY, DownloadsOverlay).map((saved) =>
+  return getSetting(db, CLIENTS_KEY, ClientsOverlay).map((saved) =>
     saved ? { source: "web", external: saved } : { source: "builtin" },
   );
 };
@@ -30,6 +30,6 @@ export const downloadsView = (config: Config, db: Db): R<DownloadsView> => {
 // client is preferred over builtin. Read on every use, like indexers, so a
 // change in the web app applies to the next download without a restart.
 export const activeDownloaders = (config: Config, db: Db, built: Downloader[]): R<Downloader[]> =>
-  downloadsView(config, db).map((view) =>
+  clientsView(config, db).map((view) =>
     view.source === "web" && view.external ? [externalDownloader(view.external.kind, view.external), ...built] : built,
   );

@@ -64,8 +64,8 @@ test("auth tables and queries round-trip", () => {
   expect(byCode?.code).not.toBe("c1");
   revokeFamily(db, "c1")._unsafeUnwrap();
   expect(getTokenByRefresh(db, "r1")._unsafeUnwrap()?.revokedAt).not.toBeNull();
-  expect(hasScope(scopesOf("viewer").join(" "), "jobs:write")).toBe(false);
-  expect(hasScope(scopesOf("manager").join(" "), "jobs:write")).toBe(true);
+  expect(hasScope(scopesOf("viewer").join(" "), "downloads:write")).toBe(false);
+  expect(hasScope(scopesOf("manager").join(" "), "downloads:write")).toBe(true);
 });
 
 test("device codes: approve, poll, expire", () => {

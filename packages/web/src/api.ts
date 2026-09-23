@@ -12,7 +12,7 @@ import type {
   Follow,
   FollowRequest,
   Deleted,
-  DownloadsView,
+  ClientsView,
   QualityView,
   HealthReport,
   IndexerSpec,
@@ -20,8 +20,8 @@ import type {
   Indexing,
   Pending,
   ItemDetail,
-  Job,
-  JobDetail,
+  Download,
+  DownloadDetail,
   Outcome,
   PlayLink,
   LibraryRow,
@@ -65,7 +65,7 @@ export type {
   CastSubtitles,
   Check,
   Deleted,
-  DownloadsView,
+  ClientsView,
   QualityView,
   HealthReport,
   IndexerSpec,
@@ -73,7 +73,7 @@ export type {
   Indexing,
   Pending,
   ItemDetail,
-  JobDetail,
+  DownloadDetail,
   LibraryRow,
   MediaFile,
   Outcome,
@@ -106,7 +106,7 @@ const REFUSALS: Record<string, (p: Record<string, string | number>) => string> =
   last_owner: () => msg.err_last_owner(),
   trackers_from_config: () => msg.err_trackers_from_config(),
   indexer_from_config: (p) => msg.err_indexer_from_config({ name: p.name ?? "" }),
-  job_not_downloading: (p) => msg.err_job_not_downloading({ id: p.id ?? "", state: p.state ?? "" }),
+  download_not_downloading: (p) => msg.err_download_not_downloading({ id: p.id ?? "", state: p.state ?? "" }),
 };
 const worded = (e: ApiError): ApiError => {
   const word = e.code === undefined ? undefined : REFUSALS[e.code];
@@ -175,13 +175,13 @@ export const api = {
     if (o.quality !== undefined) p.set("quality", o.quality);
     return call<Candidates>(`/api/items/${imdbId}/candidates?${p}`);
   },
-  add: (r: AddRequest) => call<AddResult>("/api/jobs", json(r)),
-  job: (id: number) => call<JobDetail>(`/api/jobs/${id}`),
+  add: (r: AddRequest) => call<AddResult>("/api/downloads", json(r)),
+  download: (id: number) => call<DownloadDetail>(`/api/downloads/${id}`),
   abandon: (id: number, keepFiles: boolean) =>
-    call<Job>(`/api/jobs/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
+    call<Download>(`/api/downloads/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
   pause: (id: number, paused: boolean) =>
-    call<Job>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
-  enrich: (id: number) => call<unknown>(`/api/jobs/${id}/enrich`, { method: "POST" }),
+    call<Download>(`/api/downloads/${id}`, { method: "PATCH", body: JSON.stringify({ paused }) }),
+  enrich: (id: number) => call<unknown>(`/api/downloads/${id}/enrich`, { method: "POST" }),
   follow: (r: FollowRequest) => call<Follow>("/api/follows", json(r)),
   setFollow: (id: number, state: Follow["state"]) =>
     call<Follow>(`/api/follows/${id}`, { method: "PATCH", body: JSON.stringify({ state }) }),
@@ -201,11 +201,11 @@ export const api = {
     get: () => call<TrackersView>("/api/settings/trackers"),
     set: (trackers: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers }, "PUT")),
   },
-  downloads: {
-    get: () => call<DownloadsView>("/api/settings/downloads"),
-    set: (external: NonNullable<DownloadsView["external"]>) =>
-      call<DownloadsView>("/api/settings/downloads", json(external, "PUT")),
-    clear: () => call<DownloadsView>("/api/settings/downloads", { method: "DELETE" }),
+  clients: {
+    get: () => call<ClientsView>("/api/settings/clients"),
+    set: (external: NonNullable<ClientsView["external"]>) =>
+      call<ClientsView>("/api/settings/clients", json(external, "PUT")),
+    clear: () => call<ClientsView>("/api/settings/clients", { method: "DELETE" }),
   },
   quality: {
     get: () => call<QualityView>("/api/settings/quality"),

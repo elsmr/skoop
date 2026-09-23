@@ -86,9 +86,9 @@ export const Release = v.object({
 });
 export type Release = v.InferOutput<typeof Release>;
 
-export const JOB_STATES = ["downloading", "imported", "done", "failed"] as const;
-export const JobState = v.picklist(JOB_STATES);
-export type JobState = v.InferOutput<typeof JobState>;
+export const DOWNLOAD_STATES = ["downloading", "imported", "done", "failed"] as const;
+export const DownloadState = v.picklist(DOWNLOAD_STATES);
+export type DownloadState = v.InferOutput<typeof DownloadState>;
 
 export const Torrent = v.object({
   clientId: v.string(),
@@ -241,7 +241,7 @@ export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as con
 export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
 export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
 
-// What asked for a batch of enrichments: a job's import, `skoop library enrich` (or
+// What asked for a batch of enrichments: a download's import, `skoop library enrich` (or
 // its API route), or the player meeting a file it cannot play yet.
 export const RUN_KINDS = ["import", "manual", "reindex"] as const;
 export type RunKind = (typeof RUN_KINDS)[number];

@@ -36,7 +36,7 @@ const filesUnder = (root: string, name: string): Promise<string[]> =>
 
 export type Engine = {
   add(release: Release, opts: { seedRatio: number }): RA<string>;
-  // `add` for a job the db already has: a failure keeps the torrent listed
+  // `add` for a download the db already has: a failure keeps the torrent listed
   // as queued (so reconcile does not take it for vanished) and the next
   // `restore` tries again.
   restore(release: Release, opts: { seedRatio: number }): RA<string>;

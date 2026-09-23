@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemon, fakes, home, MOVIE, seeder, SHOW, skoop, TWINS, until } from "./harness";
 
-type Job = { id: number; state: string; episodeKey: string | null; release: { title: string } };
-type Status = { daemon: unknown; follows: { id: number; state: string; scope: string }[]; jobs: Job[] };
+type Download = { id: number; state: string; episodeKey: string | null; release: { title: string } };
+type Status = { daemon: unknown; follows: { id: number; state: string; scope: string }[]; downloads: Download[] };
 
 const fake = fakes();
 const seed = await seeder();
@@ -23,9 +23,9 @@ afterAll(async () => {
   fake.stop();
 });
 
-const jobs = async () => (await skoop(h, "download", "ls", "--json")).json<Job[]>();
-const jobIn = (id: number, ...states: string[]) =>
-  until(async () => (await jobs()).find((j) => j.id === id && states.includes(j.state)));
+const downloads = async () => (await skoop(h, "download", "ls", "--json")).json<Download[]>();
+const downloadIn = (id: number, ...states: string[]) =>
+  until(async () => (await downloads()).find((j) => j.id === id && states.includes(j.state)));
 
 test("init --yes writes a config without prompting", async () => {
   const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-init-"));
@@ -57,16 +57,19 @@ test("get movie: downloads, hardlinks into the library, finishes when seeded", a
   fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
   const r = await skoop(h, "download", "harbor lights", "--yes", "--json");
   expect(r.code).toBe(0);
-  const [job] = r.json<Job[]>();
-  expect(job).toMatchObject({ state: "downloading", release: { title: "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP" } });
+  const [download] = r.json<Download[]>();
+  expect(download).toMatchObject({
+    state: "downloading",
+    release: { title: "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP" },
+  });
 
   const file = join(h.movies, `Harbor Lights (2017) [imdbid-${MOVIE.imdb_id}]`, "Harbor Lights (2017).mkv");
   expect(await until(async () => existsSync(file) || undefined)).toBe(true);
   expect(await Bun.file(file).bytes()).toEqual(seed.sample);
-  expect(await jobIn(job?.id ?? 0, "imported", "done")).toBeDefined();
+  expect(await downloadIn(download?.id ?? 0, "imported", "done")).toBeDefined();
 
   // seed_ratio = 0: seeded on completion, so the torrent goes and the library keeps the file.
-  expect(await jobIn(job?.id ?? 0, "done")).toMatchObject({ state: "done" });
+  expect(await downloadIn(download?.id ?? 0, "done")).toMatchObject({ state: "done" });
   expect(await d.api<unknown[]>("/api/client/torrents")).toEqual([]);
   expect(existsSync(file)).toBe(true);
 });
@@ -80,14 +83,14 @@ const seasonFiles = (n: number) =>
     return names.length === n ? names.toSorted() : undefined;
   });
 
-test("get show --season: one job per aired episode, season layout", async () => {
+test("get show --season: one download per aired episode, season layout", async () => {
   fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
   const r = await skoop(h, "download", "--imdb", SHOW.imdb_id, "--season", "1", "--yes", "--json");
   expect(r.code).toBe(0);
-  const got = r.json<Job[]>();
+  const got = r.json<Download[]>();
   expect(got.map((j) => j.episodeKey).toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
   expect(await seasonFiles(3)).toEqual([1, 2, 3].map((n) => `Quiet Signal S01E0${n}.mkv`));
-  for (const j of got) expect(await jobIn(j.id, "done")).toBeDefined();
+  for (const j of got) expect(await downloadIn(j.id, "done")).toBeDefined();
 });
 
 test("follow: waits for the unaired episode, grabs it once it airs", async () => {
@@ -103,24 +106,24 @@ test("follow: waits for the unaired episode, grabs it once it airs", async () =>
   const check = await skoop(h, "follow", "check");
   expect(check.code).toBe(0);
   expect(check.stdout).toContain(episode(4));
-  const job = (await jobs()).find((j) => j.episodeKey === "S01E04");
-  expect(await jobIn(job?.id ?? 0, "done")).toBeDefined();
+  const download = (await downloads()).find((j) => j.episodeKey === "S01E04");
+  expect(await downloadIn(download?.id ?? 0, "done")).toBeDefined();
   expect(await seasonFiles(4)).toHaveLength(4);
 });
 
-test("rm abandons a stalled job and removes its torrent", async () => {
+test("rm abandons a stalled download and removes its torrent", async () => {
   const stalled = fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP");
   fake.releases.push(stalled);
   const r = await skoop(h, "download", "--imdb", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
   expect(r.code).toBe(0);
-  const [job] = r.json<Job[]>();
-  expect(job?.state).toBe("downloading");
+  const [download] = r.json<Download[]>();
+  expect(download?.state).toBe("downloading");
   const torrents = () => d.api<{ hash: string }[]>("/api/client/torrents");
   expect((await torrents()).map((t) => t.hash)).toContain(stalled.infoHash);
 
-  const rm = await skoop(h, "download", "rm", String(job?.id), "--json");
+  const rm = await skoop(h, "download", "rm", String(download?.id), "--json");
   expect(rm.code).toBe(0);
-  expect(rm.json<Job[]>()[0]?.state).toBe("failed");
+  expect(rm.json<Download[]>()[0]?.state).toBe("failed");
   expect((await torrents()).map((t) => t.hash)).not.toContain(stalled.infoHash);
 });
 

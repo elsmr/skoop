@@ -17,7 +17,7 @@ import { log } from "../log";
 import { inSpan, instruments } from "../telemetry";
 import { attemptAsync, describe, lift, ok, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
 import type { Enricher, ImdbId, MediaItem, MetadataService, Outcome, Target } from "../types";
-import type { Enrichment, EnrichmentRun, Job } from "../db/schema";
+import type { Enrichment, EnrichmentRun, Download } from "../db/schema";
 import type { Applied } from "../plan/import";
 import { imdbTag, walk } from "../plan/library";
 import { later } from "../plan/scope";
@@ -34,24 +34,24 @@ export const expired = (e: Pick<Enrichment, "createdAt">, deadline: Temporal.Dur
 const isVideo = (f: string) => VIDEO_EXT.has(extname(f).slice(1).toLowerCase());
 
 // Main videos only; extras under featurettes/ are not worth subtitling.
-export const enrichmentsFor = (job: Job, enrichers: string[], applied: Applied[]): NewEnrichment[] =>
+export const enrichmentsFor = (download: Download, enrichers: string[], applied: Applied[]): NewEnrichment[] =>
   applied
     .filter((a) => isVideo(a.dst) && !/\/featurettes\//.test(a.dst))
     .flatMap((a) =>
       enrichers.map((enricher) => ({
-        jobId: job.id,
+        downloadId: download.id,
         enricher,
         path: a.dst,
         originalName: basename(a.src),
-        releaseName: job.release.title,
-        imdbId: job.imdbId,
-        episodeKey: job.episodeKey,
+        releaseName: download.release.title,
+        imdbId: download.imdbId,
+        episodeKey: download.episodeKey,
       })),
     );
 
 // A row already settled by someone else stays theirs; see upsertEnrichment.
 const wanted = (e: Enrichment): NewEnrichment => ({
-  jobId: e.jobId,
+  downloadId: e.downloadId,
   enricher: e.enricher,
   path: e.path,
   originalName: e.originalName,
@@ -60,8 +60,8 @@ const wanted = (e: Enrichment): NewEnrichment => ({
   episodeKey: e.episodeKey,
 });
 
-export const runLabel = (job: Pick<Job, "imdbId" | "episodeKey">, item?: MediaItem) =>
-  `${item?.title ?? job.imdbId}${job.episodeKey ? ` ${job.episodeKey}` : ""}`;
+export const runLabel = (download: Pick<Download, "imdbId" | "episodeKey">, item?: MediaItem) =>
+  `${item?.title ?? download.imdbId}${download.episodeKey ? ` ${download.episodeKey}` : ""}`;
 
 export type Queued = { run?: EnrichmentRun; rows: Enrichment[] };
 
@@ -103,7 +103,7 @@ export const backfillRows = (
           item
             ? {
                 rows: enrichers.map((enricher) => ({
-                  jobId: null,
+                  downloadId: null,
                   enricher,
                   path,
                   originalName: basename(path),
@@ -119,7 +119,7 @@ export const backfillRows = (
     )
     .map((parts) => ({ rows: parts.flatMap((p) => p.rows), skipped: parts.flatMap((p) => p.skipped) }));
 
-// The file's own name knows its episode (season packs); the job's key is the
+// The file's own name knows its episode (season packs); the download's key is the
 // fallback for files named without one.
 export const targetOf = (e: Enrichment, item: MediaItem): Target => {
   const p = parseRelease(e.originalName);
@@ -158,7 +158,7 @@ export type EnrichHooks = {
 };
 
 // One attempt, claimed in the db before it runs. Provider and I/O failures
-// are retries, not job failures; only the deadline turns a retry into `failed`.
+// are retries, not download failures; only the deadline turns a retry into `failed`.
 export const runEnrichment = (
   db: Db,
   enrichers: Enricher[],
@@ -172,7 +172,7 @@ export const runEnrichment = (
       attributes: {
         "skoop.enricher": e.enricher,
         "skoop.imdb": e.imdbId,
-        "skoop.job": e.jobId ?? undefined,
+        "skoop.download": e.downloadId ?? undefined,
         "skoop.run": e.runId ?? undefined,
       },
     },
@@ -207,7 +207,7 @@ const attemptClaimed = (
           db,
           `enrich.${e.enricher}.${row.state}`,
           { path: e.path, note: o.note, attempts: row.attempts },
-          e.jobId ?? undefined,
+          e.downloadId ?? undefined,
         ).map(() => row),
       ),
     ).andTee((row) => hooks.onRow?.(row));

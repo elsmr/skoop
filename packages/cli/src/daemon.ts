@@ -17,13 +17,13 @@ import {
   fromSafe,
   images,
   getItem,
-  getJob,
+  getDownload,
   inSpan,
   instruments,
-  type Job,
+  type Download,
   lastEventId,
   log,
-  listJobs,
+  listDownloads,
   okAsync,
   paths,
   pruneAuth,
@@ -74,10 +74,10 @@ const echoEvents = (db: Db, from: { id: number }) =>
   eventsSince(db, from.id).match(
     (events: Event[]) => {
       for (const e of events) {
-        const job = e.jobId === null ? undefined : getJob(db, e.jobId).unwrapOr(undefined);
-        const item = job ? getItem(db, job.imdbId).unwrapOr(undefined) : undefined;
-        const title = item ? `${item.title}${job?.episodeKey ? ` ${job.episodeKey}` : ""}` : undefined;
-        const fields = { job: e.jobId ?? undefined, title, ...e.payload };
+        const download = e.downloadId === null ? undefined : getDownload(db, e.downloadId).unwrapOr(undefined);
+        const item = download ? getItem(db, download.imdbId).unwrapOr(undefined) : undefined;
+        const title = item ? `${item.title}${download?.episodeKey ? ` ${download.episodeKey}` : ""}` : undefined;
+        const fields = { download: e.downloadId ?? undefined, title, ...e.payload };
         instruments.events().add(1, { type: e.type });
         if (WARN.test(e.type)) log.warn(e.type, fields);
         else log.info(e.type, fields);
@@ -104,7 +104,7 @@ const onePass: Command = {
   bootstrap: ensureConfig,
   summary: "one reconcile pass, then exit: for cron, or after a missed hook",
   description:
-    "Imports anything finished downloading, finishes anything done seeding and fails jobs whose torrent vanished, then exits. Idempotent. The running daemon does this at startup and every daemon.reconcile_min.",
+    "Imports anything finished downloading, finishes anything done seeding and fails downloads whose torrent vanished, then exits. Idempotent. The running daemon does this at startup and every daemon.reconcile_min.",
   run: (ctx) => launch(ctx, true),
 };
 
@@ -114,20 +114,20 @@ export const daemon: Command = {
   bootstrap: ensureConfig,
   summary: "run the background service; install it, follow its logs, set up client hooks",
   description:
-    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active jobs at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
+    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active downloads at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
   subcommands: [install, uninstall, logs, onePass, hooks, unhook],
   examples: ["skoop daemon", "skoop daemon install", "skoop daemon logs", "skoop daemon hooks"],
   run: (ctx) => launch(ctx, false),
 };
 
-// rqbit forgets its torrents between runs; the jobs table is what to re-add.
+// rqbit forgets its torrents between runs; the downloads table is what to re-add.
 // Runs before every pass, not just at startup: an add that failed (metadata
-// timeout, .torrent URL down) is tried again rather than the job written off.
-// An imported job whose data was moved away has nothing left to seed.
+// timeout, .torrent URL down) is tried again rather than the download written off.
+// An imported download whose data was moved away has nothing left to seed.
 const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
-  listJobs(ctx.db, ["downloading", "imported"]).asyncAndThen((jobs) =>
+  listDownloads(ctx.db, ["downloading", "imported"]).asyncAndThen((downloads) =>
     settle(
-      jobs
+      downloads
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
         .map((j) => eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
       log.failure,
@@ -182,16 +182,16 @@ const start = (
       pruneAuth(ctx.db).mapErr(log.failure);
       return (eng ? restore(ctx, eng) : okAsync([]))
         .andThen(() => pl.processAll())
-        .andTee((jobs) => span.setAttribute("skoop.jobs.active", jobs.length));
+        .andTee((downloads) => span.setAttribute("skoop.downloads.active", downloads.length));
     })
       .andTee(() => instruments.reconcile().record(seconds(began), { "skoop.reason": reason }))
       .match(
-        (jobs: Job[]) => {
-          const changed = jobs.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
-          a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: jobs.length } });
+        (downloads: Download[]) => {
+          const changed = downloads.filter((j) => Temporal.Now.instant().since(j.updatedAt).total("seconds") < 5);
+          a.health({ lastPass: { at: Temporal.Now.instant().toString(), reason, active: downloads.length } });
           log[changed.length ? "info" : "debug"]("reconcile", {
             reason,
-            active: jobs.length,
+            active: downloads.length,
             advanced: changed.length,
             ms: Math.round(performance.now() - began),
           });
@@ -255,8 +255,8 @@ const start = (
     void inSpan("engine event", { attributes: { "skoop.torrent": key, "skoop.hook": event } }, () =>
       pl.onHook("builtin", key, event),
     ).match(
-      (job) => {
-        log.debug("engine event", { key, event, job: job?.id });
+      (download) => {
+        log.debug("engine event", { key, event, download: download?.id });
         echo();
       },
       (f) => log.error("engine event failed", { key, event, scope: f.scope, err: f.message }),

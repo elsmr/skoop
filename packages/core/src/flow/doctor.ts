@@ -7,7 +7,7 @@ import { freeBytes, gb, sameFilesystem } from "../plan/disk";
 import { isStale } from "../plan/scope";
 import { attemptAsync, fromSafe, okAsync, type RA } from "../result";
 import { type Check, type Downloader, type Group, GROUPS } from "../types";
-import { activeDownloaders } from "./downloads";
+import { activeDownloaders } from "./clients";
 import { activeIndexers } from "./indexers";
 import { effectiveLibrary } from "./library";
 

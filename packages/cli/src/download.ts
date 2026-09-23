@@ -6,7 +6,7 @@ import {
   type Episode,
   err,
   errAsync,
-  getJob,
+  getDownload,
   fail,
   paths,
   publicUrl,
@@ -15,7 +15,7 @@ import {
   type Found,
   isImdbId,
   isKind,
-  type Job,
+  type Download,
   type Kind,
   libraryIds,
   lift,
@@ -41,7 +41,7 @@ import {
 } from "@skoop/core";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { choice, confirm, isTty, pick, pickMany } from "./prompt";
-import { jobDetail, jobList } from "./status";
+import { downloadDetail, downloadList } from "./status";
 import { c, imdb, mark, titled } from "./style";
 
 const label = (i: MediaItem) => `${titled(i)} · ${i.kind} · ${imdb(i.imdbId)}`;
@@ -126,7 +126,7 @@ const explain = (scored: Scored[], profileName: string, json: boolean) =>
 export const reportFollows = (results: FollowResult[]) => {
   for (const r of results) {
     for (const n of r.notes) console.error(`  ${n}`);
-    for (const j of r.jobs) console.log(`${mark.ok} download ${j.id}: ${j.release.title} → ${j.client}`);
+    for (const j of r.downloads) console.log(`${mark.ok} download ${j.id}: ${j.release.title} → ${j.client}`);
   }
 };
 
@@ -228,7 +228,7 @@ const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R
   return seasons?.length === 1 ? ok(n) : err(fail("usage", "--episode needs exactly one --season"));
 };
 
-const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Job | undefined> =>
+const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download | undefined> =>
   pl.existing(want).asyncAndThen((dup) => {
     if (dup && ctx.flags.force !== true) {
       console.error(
@@ -236,7 +236,7 @@ const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Job | undefined> =>
       );
       return okAsync(undefined);
     }
-    return choose(pl, ctx, want).andThen((chosen): RA<Job | undefined> => {
+    return choose(pl, ctx, want).andThen((chosen): RA<Download | undefined> => {
       if (!chosen) return okAsync(undefined);
       if (ctx.flags["dry-run"] === true) {
         console.error(`would add: ${chosen.release.title}  ${c.dim(`score ${chosen.score}`)}`);
@@ -244,7 +244,9 @@ const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Job | undefined> =>
       }
       return pl
         .add(want, chosen, flag(ctx, "client"))
-        .andThen((job) => emit(ctx.db, "job.requested", { query: ctx.positionals.join(" ") }, job.id).map(() => job));
+        .andThen((download) =>
+          emit(ctx.db, "download.requested", { query: ctx.positionals.join(" ") }, download.id).map(() => download),
+        );
     });
   });
 
@@ -284,17 +286,19 @@ const offerFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem): RA<void> => {
   });
 };
 
-const row = (j: Job) =>
+const row = (j: Download) =>
   `${String(j.id).padStart(4)}  ${j.state.padEnd(11)} ${imdb(j.imdbId)} ${(j.episodeKey ?? "").padEnd(7)} ${j.release.title}${j.paths[0] ? `\n      → ${j.paths[0]}` : ""}`;
 
-const byId = (ctx: Ctx, raw: string | undefined): R<Job> =>
-  getJob(ctx.db, Number(raw)).andThen((job) => (job ? ok(job) : err(fail("download", `no download ${raw}`))));
+const byId = (ctx: Ctx, raw: string | undefined): R<Download> =>
+  getDownload(ctx.db, Number(raw)).andThen((download) =>
+    download ? ok(download) : err(fail("download", `no download ${raw}`)),
+  );
 
 const ls: Command = {
   name: "ls",
   summary: "every download, newest first: in flight, seeding, done or failed",
   examples: ["skoop download ls", "skoop download ls --json"],
-  run: jobList,
+  run: downloadList,
 };
 
 const show: Command = {
@@ -306,7 +310,7 @@ const show: Command = {
     const [raw] = ctx.positionals;
     const id = Number(raw);
     return raw !== undefined && Number.isInteger(id)
-      ? jobDetail(ctx, id)
+      ? downloadDetail(ctx, id)
       : errAsync(usage(`download id expected, got '${raw ?? ""}' (see: skoop download ls)`));
   },
 };
@@ -321,7 +325,9 @@ const rm: Command = {
     if (ctx.positionals.length === 0) return errAsync(usage("give one or more download ids"));
     const pl = pipelineOf(ctx);
     return Result.combine(ctx.positionals.map((raw) => byId(ctx, raw)))
-      .asyncAndThen((jobs) => traverse(jobs, (job) => pl.abandon(job, ctx.flags["keep-files"] !== true)))
+      .asyncAndThen((downloads) =>
+        traverse(downloads, (download) => pl.abandon(download, ctx.flags["keep-files"] !== true)),
+      )
       .map((js) => {
         print(ctx.json, js, () => js.map(row).join("\n"));
         return EXIT.ok;
@@ -406,10 +412,10 @@ export const download: Command = {
           return traverse(wants, (w) => grab(pl, ctx, w)).andThen((maybe) => offerFollow(pl, ctx, i).map(() => maybe));
         })
         .map((maybe) => {
-          const jobs = maybe.filter((j) => j !== undefined);
-          if (jobs.length || ctx.json)
-            print(ctx.json, jobs, () =>
-              jobs.map((j) => `✓ download ${j.id}: ${j.release.title} → ${j.client}`).join("\n"),
+          const downloads = maybe.filter((j) => j !== undefined);
+          if (downloads.length || ctx.json)
+            print(ctx.json, downloads, () =>
+              downloads.map((j) => `✓ download ${j.id}: ${j.release.title} → ${j.client}`).join("\n"),
             );
           return EXIT.ok;
         });

@@ -7,7 +7,7 @@ import {
   ENRICHMENT_STATES,
   FOLLOW_STATES,
   type ImdbId,
-  JOB_STATES,
+  DOWNLOAD_STATES,
   MediaItem,
   Release,
   RUN_KINDS,
@@ -54,15 +54,15 @@ export const items = sqliteTable("items", {
   fetchedAt: instant("fetched_at").notNull().default(now),
 });
 
-export const jobs = sqliteTable(
-  "jobs",
+export const downloads = sqliteTable(
+  "downloads",
   {
     id: integer().primaryKey(),
     imdbId: imdbId()
       .notNull()
       .references(() => items.imdbId),
     episodeKey: text("episode_key"),
-    state: text({ enum: JOB_STATES }).notNull(),
+    state: text({ enum: DOWNLOAD_STATES }).notNull(),
     release: json(Release)().notNull(),
     client: text().notNull(),
     clientId: text("client_id").notNull(),
@@ -71,13 +71,13 @@ export const jobs = sqliteTable(
       .default(sql`'[]'`),
     ...stamps,
   },
-  (t) => [index("jobs_state").on(t.state), uniqueIndex("jobs_client").on(t.client, t.clientId)],
+  (t) => [index("downloads_state").on(t.state), uniqueIndex("downloads_client").on(t.client, t.clientId)],
 );
 
 export const events = sqliteTable("events", {
   id: integer().primaryKey(),
   ts: instant("ts").notNull().default(now),
-  jobId: integer("job_id").references(() => jobs.id),
+  downloadId: integer("download_id").references(() => downloads.id),
   type: text().notNull(),
   payload: json(v.record(v.string(), v.unknown()))()
     .notNull()
@@ -91,7 +91,7 @@ export const enrichmentRuns = sqliteTable("enrichment_runs", {
   id: integer().primaryKey(),
   kind: text({ enum: RUN_KINDS }).notNull(),
   label: text().notNull(),
-  jobId: integer("job_id").references(() => jobs.id),
+  downloadId: integer("download_id").references(() => downloads.id),
   createdAt: instant("created_at").notNull().default(now),
 });
 
@@ -101,7 +101,7 @@ export const enrichments = sqliteTable(
   "enrichments",
   {
     id: integer().primaryKey(),
-    jobId: integer("job_id").references(() => jobs.id),
+    downloadId: integer("download_id").references(() => downloads.id),
     runId: integer("run_id")
       .notNull()
       .references(() => enrichmentRuns.id),
@@ -297,7 +297,7 @@ export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type OAuthToken = typeof oauthTokens.$inferSelect;
 export type OAuthDeviceCode = typeof oauthDeviceCodes.$inferSelect;
-export type Job = typeof jobs.$inferSelect;
+export type Download = typeof downloads.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type Enrichment = typeof enrichments.$inferSelect;
 export type EnrichmentRun = typeof enrichmentRuns.$inferSelect;

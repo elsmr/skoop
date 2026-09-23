@@ -9,6 +9,7 @@ import deviceCodes from "../../drizzle/0001_device_codes.sql" with { type: "text
 import devices from "../../drizzle/0002_devices.sql" with { type: "text" };
 import posterNames from "../../drizzle/0003_poster_names.sql" with { type: "text" };
 import followQuality from "../../drizzle/0004_follow_quality.sql" with { type: "text" };
+import downloadsRename from "../../drizzle/0005_downloads.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
@@ -21,13 +22,13 @@ import {
   type Follow,
   follows,
   items,
-  type Job,
-  jobs,
+  type Download,
+  downloads,
 } from "./schema";
-import type { EnrichmentState, FollowState, ImdbId, JobState, MediaItem, Release } from "../types";
+import type { EnrichmentState, FollowState, ImdbId, DownloadState, MediaItem, Release } from "../types";
 
 export type Db = BunSQLiteDatabase & { $client: Database };
-export type { Enrichment, EnrichmentRun, Event, Follow, Job } from "./schema";
+export type { Enrichment, EnrichmentRun, Event, Follow, Download } from "./schema";
 
 const SCOPE = "db";
 
@@ -35,7 +36,7 @@ const SCOPE = "db";
 // the compiled binary carries them. PRAGMA user_version counts how many ran.
 // Databases exist in the wild, so a schema change is a new step, never an
 // edit to one that has run.
-export const migrations = [init, deviceCodes, devices, posterNames, followQuality];
+export const migrations = [init, deviceCodes, devices, posterNames, followQuality, downloadsRename];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
 // in-process and synchronous, each is short, but together they are a
@@ -108,9 +109,9 @@ export const upsertItem = (db: Db, item: MediaItem): R<void> =>
 export const getItem = (db: Db, imdbId: ImdbId): R<MediaItem | undefined> =>
   attempt("db.items", () => db.select({ data: items.data }).from(items).where(eq(items.imdbId, imdbId)).get()?.data);
 
-// ---- jobs ------------------------------------------------------------------
+// ---- downloads ------------------------------------------------------------------
 
-export const insertJob = (
+export const insertDownload = (
   db: Db,
   j: {
     imdbId: ImdbId;
@@ -119,55 +120,57 @@ export const insertJob = (
     client: string;
     clientId: string;
   },
-): R<Job> =>
-  attempt("db.jobs", () =>
+): R<Download> =>
+  attempt("db.downloads", () =>
     db
-      .insert(jobs)
+      .insert(downloads)
       .values({ ...j, state: "downloading" })
       .returning()
       .get(),
   );
 
-export const listJobs = (db: Db, states?: JobState[], imdbId?: ImdbId): R<Job[]> =>
-  attempt("db.jobs", () =>
+export const listDownloads = (db: Db, states?: DownloadState[], imdbId?: ImdbId): R<Download[]> =>
+  attempt("db.downloads", () =>
     db
       .select()
-      .from(jobs)
-      .where(and(states && inArray(jobs.state, states), imdbId && eq(jobs.imdbId, imdbId)))
-      .orderBy(asc(jobs.id))
+      .from(downloads)
+      .where(and(states && inArray(downloads.state, states), imdbId && eq(downloads.imdbId, imdbId)))
+      .orderBy(asc(downloads.id))
       .all(),
   );
 
-export const getJob = (db: Db, id: number): R<Job | undefined> =>
-  attempt("db.jobs", () => db.select().from(jobs).where(eq(jobs.id, id)).get());
+export const getDownload = (db: Db, id: number): R<Download | undefined> =>
+  attempt("db.downloads", () => db.select().from(downloads).where(eq(downloads.id, id)).get());
 
 // For reads right after this process wrote the row.
-export const requireJob = (db: Db, id: number): R<Job> =>
-  getJob(db, id).andThen((job) => (job ? ok(job) : err(fail("db.jobs", `job ${id} vanished`))));
+export const requireDownload = (db: Db, id: number): R<Download> =>
+  getDownload(db, id).andThen((download) =>
+    download ? ok(download) : err(fail("db.downloads", `download ${id} vanished`)),
+  );
 
 // Compare-and-set: exactly one caller observes the transition. It guards the
 // row, not the files placed before it; the pipeline's `advance` does that.
-export const transition = (db: Db, id: number, from: JobState, to: JobState, paths?: string[]): R<boolean> =>
+export const transition = (db: Db, id: number, from: DownloadState, to: DownloadState, paths?: string[]): R<boolean> =>
   attempt(
-    "db.jobs",
+    "db.downloads",
     () =>
       db
-        .update(jobs)
+        .update(downloads)
         .set({
           state: to,
           updatedAt: Temporal.Now.instant(),
           ...(paths && { paths }),
         })
-        .where(and(eq(jobs.id, id), eq(jobs.state, from)))
-        .returning({ id: jobs.id })
+        .where(and(eq(downloads.id, id), eq(downloads.state, from)))
+        .returning({ id: downloads.id })
         .all().length === 1,
   );
 
 // ---- events ----------------------------------------------------------------
 
-export const emit = (db: Db, type: string, payload: Record<string, unknown> = {}, jobId?: number): R<void> =>
+export const emit = (db: Db, type: string, payload: Record<string, unknown> = {}, downloadId?: number): R<void> =>
   attempt("db.events", () => {
-    db.insert(events).values({ type, payload, jobId }).run();
+    db.insert(events).values({ type, payload, downloadId }).run();
   });
 
 // Ascending, strictly after `id`; "since the daemon last looked".
@@ -184,16 +187,16 @@ export const lastEventId = (db: Db): R<number> =>
         .get()?.id ?? 0,
   );
 
-export const listEvents = (db: Db, jobId?: number): R<Event[]> =>
+export const listEvents = (db: Db, downloadId?: number): R<Event[]> =>
   attempt("db.events", () =>
-    jobId === undefined
+    downloadId === undefined
       ? db.select().from(events).orderBy(desc(events.id)).limit(200).all()
-      : db.select().from(events).where(eq(events.jobId, jobId)).orderBy(asc(events.id)).all(),
+      : db.select().from(events).where(eq(events.downloadId, downloadId)).orderBy(asc(events.id)).all(),
   );
 
 // ---- enrichment runs -------------------------------------------------------
 
-export type NewRun = Pick<EnrichmentRun, "kind" | "label" | "jobId">;
+export type NewRun = Pick<EnrichmentRun, "kind" | "label" | "downloadId">;
 
 export const insertRun = (db: Db, run: NewRun): R<EnrichmentRun> =>
   attempt("db.runs", () => db.insert(enrichmentRuns).values(run).returning().get());
@@ -218,7 +221,7 @@ export const listRuns = (db: Db): R<EnrichmentRun[]> =>
 
 export type NewEnrichment = Pick<
   Enrichment,
-  "jobId" | "enricher" | "path" | "originalName" | "releaseName" | "imdbId" | "episodeKey"
+  "downloadId" | "enricher" | "path" | "originalName" | "releaseName" | "imdbId" | "episodeKey"
 >;
 
 // (enricher, path) is the identity: a re-import of the same file is a no-op
@@ -232,7 +235,7 @@ export const upsertEnrichment = (db: Db, e: NewEnrichment, runId: number, force 
       .onConflictDoUpdate({
         target: [enrichments.enricher, enrichments.path],
         set: {
-          jobId: sql`COALESCE(excluded.job_id, ${enrichments.jobId})`,
+          downloadId: sql`COALESCE(excluded.download_id, ${enrichments.downloadId})`,
           runId: force
             ? runId
             : sql`CASE WHEN ${enrichments.state} = 'pending' THEN ${runId} ELSE ${enrichments.runId} END`,
@@ -261,7 +264,7 @@ export const dueEnrichments = (db: Db): R<Enrichment[]> =>
 
 export const listEnrichments = (
   db: Db,
-  by: { jobId?: number; state?: EnrichmentState; pathPrefix?: string } = {},
+  by: { downloadId?: number; state?: EnrichmentState; pathPrefix?: string } = {},
 ): R<Enrichment[]> =>
   attempt("db.enrichments", () =>
     db
@@ -269,7 +272,7 @@ export const listEnrichments = (
       .from(enrichments)
       .where(
         and(
-          by.jobId === undefined ? undefined : eq(enrichments.jobId, by.jobId),
+          by.downloadId === undefined ? undefined : eq(enrichments.downloadId, by.downloadId),
           by.state && eq(enrichments.state, by.state),
           by.pathPrefix === undefined
             ? undefined

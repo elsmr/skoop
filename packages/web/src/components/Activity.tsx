@@ -29,20 +29,20 @@ import {
   useHidden,
 } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import type { JobRow, RunView } from "@skoop/api";
+import type { DownloadRow, RunView } from "@skoop/api";
 
-const label = (j: JobRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
+const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
-export const abandon = async (j: JobRow, keepFiles: boolean) => {
+export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
   const r = await api.abandon(j.id, keepFiles);
   if (r.ok)
     toast(msg.removed({ name: label(j) }), {
       description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
     });
-  else toast.error(msg.could_not_remove_job({ id: j.id }), { description: r.error.message });
+  else toast.error(msg.could_not_remove_download({ id: j.id }), { description: r.error.message });
 };
 
-const pause = async (j: JobRow, paused: boolean) => {
+const pause = async (j: DownloadRow, paused: boolean) => {
   const r = await api.pause(j.id, paused);
   if (r.ok) toast(paused ? msg.paused_name({ name: label(j) }) : msg.resumed_name({ name: label(j) }));
   else
@@ -52,7 +52,7 @@ const pause = async (j: JobRow, paused: boolean) => {
 };
 
 // While a torrent moves, its arrow fills in the direction of the traffic.
-const StateIcon = ({ j }: { j: JobRow }) => (
+const StateIcon = ({ j }: { j: DownloadRow }) => (
   <span role="img" aria-label={STATE[j.state]()}>
     {j.state === "downloading" ? (
       <span className="relative grid size-3.5 place-items-center text-primary">
@@ -73,7 +73,7 @@ const StateIcon = ({ j }: { j: JobRow }) => (
 );
 
 // What the release name promises, in the order people read it.
-const quality = (j: JobRow) =>
+const quality = (j: DownloadRow) =>
   [
     j.quality.resolution,
     j.quality.source && SOURCE[j.quality.source],
@@ -81,13 +81,13 @@ const quality = (j: JobRow) =>
     j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
     gb(j.torrent?.sizeBytes ?? j.release.sizeBytes),
   ].filter(Boolean);
-const STATE: Record<JobRow["state"], () => string> = {
+const STATE: Record<DownloadRow["state"], () => string> = {
   downloading: msg.state_downloading,
   imported: msg.state_seeding,
   done: msg.state_done,
   failed: msg.state_failed,
 };
-const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
+const SOURCE: Record<NonNullable<DownloadRow["quality"]["source"]>, string> = {
   remux: "Remux",
   bluray: "Blu-ray",
   web: "WEB",
@@ -95,7 +95,7 @@ const SOURCE: Record<NonNullable<JobRow["quality"]["source"]>, string> = {
   dvd: "DVD",
   cam: "CAM",
 };
-const subline = (j: JobRow) => {
+const subline = (j: DownloadRow) => {
   if (j.state === "downloading")
     return j.torrent
       ? [
@@ -116,10 +116,10 @@ const Row = ({
   onOpen,
   onDismiss,
 }: {
-  j: JobRow;
+  j: DownloadRow;
   seedRatio?: number;
-  onOpen: (j: JobRow) => void;
-  onDismiss?: (j: JobRow) => void;
+  onOpen: (j: DownloadRow) => void;
+  onDismiss?: (j: DownloadRow) => void;
 }) => (
   <m.li
     layout
@@ -315,20 +315,22 @@ type SheetProps = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   snap?: Snapshot;
-  onOpen: (j: JobRow) => void;
+  onOpen: (j: DownloadRow) => void;
 };
 
 // Everything the daemon has done or is doing, newest first: the web `status`.
 export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
   const [all, setAll] = useState(false);
   const h = useHidden();
-  const jobs = snap?.jobs ?? [];
+  const downloads = snap?.downloads ?? [];
   const runs = snap?.runs ?? [];
-  const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
+  const active = downloads.filter(isActive).toSorted((a, b) => b.id - a.id);
   const processing = runs.filter((r) => r.pending > 0);
   // Downloads and enrichment runs that are over, interleaved by when.
   const recent = [
-    ...jobs.filter((j) => !isActive(j) && !hidden(j, h.jobs, h)).map((j) => ({ at: j.updatedAt, job: j })),
+    ...downloads
+      .filter((j) => !isActive(j) && !hidden(j, h.downloads, h))
+      .map((j) => ({ at: j.updatedAt, download: j })),
     ...runs.filter((r) => r.pending === 0 && !hidden(r, h.runs, h)).map((r) => ({ at: r.updatedAt, run: r })),
   ].toSorted((a, b) => b.at.localeCompare(a.at));
   const shown = all ? recent : recent.slice(0, 15);
@@ -384,8 +386,13 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
                 <ul className="divide-y">
                   <AnimatePresence initial={false}>
                     {shown.map((x) =>
-                      "job" in x ? (
-                        <Row key={`job-${x.job.id}`} j={x.job} onOpen={onOpen} onDismiss={(j) => dismiss([j.id])} />
+                      "download" in x ? (
+                        <Row
+                          key={`download-${x.download.id}`}
+                          j={x.download}
+                          onOpen={onOpen}
+                          onDismiss={(j) => dismiss([j.id])}
+                        />
                       ) : (
                         <RunRow key={`run-${x.run.id}`} r={x.run} onDismiss={(r) => dismissRuns([r.id])} />
                       ),

@@ -328,7 +328,7 @@ const Raw = v.strictObject({
         reconcile_min: v.optional(
           doc(
             duration("minutes"),
-            "Minutes between safety-net passes over active jobs; hooks and inotify do the real-time work.",
+            "Minutes between safety-net passes over active downloads; hooks and inotify do the real-time work.",
           ),
           15,
         ),

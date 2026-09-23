@@ -71,7 +71,7 @@ test("library wall shows the imported title", async () => {
   await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, Movie, In library/ }));
 });
 
-test("⌘K hands off to Add; a picked result lists candidates by profile and Download adds a job", async () => {
+test("⌘K hands off to Add; a picked result lists candidates by profile and Download adds a download", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);
   await visible(page.getByRole("button", { name: "Search" }));
@@ -90,7 +90,7 @@ test("⌘K hands off to Add; a picked result lists candidates by profile and Dow
   await page.keyboard.press("Escape");
   await visible(page.getByText("1080p · 1 of 1 acceptable"));
 
-  const added = page.waitForResponse((r) => r.url().endsWith("/api/jobs") && r.request().method() === "POST");
+  const added = page.waitForResponse((r) => r.url().endsWith("/api/downloads") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Download", exact: true }).click();
   expect((await added).ok()).toBe(true);
   await visible(page.getByRole("button", { name: "Downloading", exact: true }));

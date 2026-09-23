@@ -23,9 +23,9 @@ import {
   createUser,
   type Db,
   defaultTrackers,
-  DOWNLOADS_KEY,
-  DownloadsOverlay,
-  downloadsView,
+  CLIENTS_KEY,
+  ClientsOverlay,
+  clientsView,
   externalDownloader,
   fromSafe,
   getSetting,
@@ -87,11 +87,11 @@ import {
   FollowState,
   getFollow,
   getItem,
-  getJob,
+  getDownload,
   ImdbId,
   isHookEvent,
-  type Job,
-  type JobView,
+  type Download,
+  type DownloadView,
   Kind,
   libraryEntries,
   libraryIds,
@@ -100,7 +100,7 @@ import {
   listEvents,
   listFollows,
   listDeviceSessions,
-  listJobs,
+  listDownloads,
   lanAddresses,
   listenPort,
   type MediaItem,
@@ -141,7 +141,7 @@ export type ApiDeps = {
   web?: Record<string, string>;
   // Posters and stills, fetched from the providers and served from disk.
   images: Images;
-  // Fires after a hook advanced a job; the daemon echoes the new events.
+  // Fires after a hook advanced a download; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
   // Shown in Settings › System; the binary's package version.
@@ -540,7 +540,7 @@ const NewFollow = v.object({
 const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
 const EnrichBody = v.object({
   dir: v.optional(v.pipe(v.string(), v.startsWith("/"))),
-  jobId: v.optional(positive),
+  downloadId: v.optional(positive),
   only: v.optional(v.array(v.string())),
   force: v.optional(v.boolean()),
 });
@@ -550,7 +550,7 @@ const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSp
 const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
 const TrackersBody = v.object({ trackers: Trackers });
 const QualityBody = QualityOverlay;
-const DownloadsBody = v.object({ ...DownloadsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
+const ClientsBody = v.object({ ...ClientsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
 const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
 const LibraryBody = v.partial(
   v.object({ movies: v.pipe(Absolute, v.transform(resolve)), shows: v.pipe(Absolute, v.transform(resolve)) }),
@@ -600,7 +600,7 @@ const userView = (u: User): T.UserView => ({
   role: u.role,
   createdAt: u.createdAt.toString(),
 });
-type Grabbed = { job: Job } | { skipped: { want: string; reason: string } };
+type Grabbed = { download: Download } | { skipped: { want: string; reason: string } };
 const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
@@ -632,21 +632,28 @@ export const api = ({
     state.health = { ...state.health, ...patch };
   };
 
-  // Why a job failed lives in its events, not on the row.
-  const reasonOf = (j: Job): string | undefined => {
+  // Why a download failed lives in its events, not on the row.
+  const reasonOf = (j: Download): string | undefined => {
     if (j.state !== "failed") return undefined;
     const last = listEvents(db, j.id)
       .unwrapOr([])
       .toReversed()
       .find((e) => /\.(failed|abandoned)$/.test(e.type));
     if (!last) return undefined;
-    if (last.type === "job.abandoned") return "removed";
+    if (last.type === "download.abandoned") return "removed";
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
-  const rowOf = ({ job, item, torrent, subs }: JobView): T.JobRow => {
-    const { resolution, source, codec, hdr } = parseRelease(job.release.title);
-    return { ...job, item, torrent, subs, reason: reasonOf(job), quality: { resolution, source, codec, hdr } };
+  const rowOf = ({ download, item, torrent, subs }: DownloadView): T.DownloadRow => {
+    const { resolution, source, codec, hdr } = parseRelease(download.release.title);
+    return {
+      ...download,
+      item,
+      torrent,
+      subs,
+      reason: reasonOf(download),
+      quality: { resolution, source, codec, hdr },
+    };
   };
 
   // A row starting or settling is the moment a run's numbers change; with
@@ -669,14 +676,16 @@ export const api = ({
     rows
       .filter((e) => !essential.has(e.enricher) && e.state === "pending")
       .map((e) => ({ imdbId: e.imdbId, name: basename(e.path), enricher: e.enricher }));
-  // Runs and jobs still going, and those that settled within the week: the
+  // Runs and downloads still going, and those that settled within the week: the
   // web shows nothing older, so the snapshot stops growing with the history.
   const RECENT = Temporal.Duration.from({ hours: 24 * 7 });
-  const recentJobs = (rows: JobView[]) => {
+  const recentDownloads = (rows: DownloadView[]) => {
     const since = Temporal.Now.instant().subtract(RECENT);
     return rows.filter(
-      ({ job }) =>
-        job.state === "downloading" || job.state === "imported" || Temporal.Instant.compare(job.updatedAt, since) >= 0,
+      ({ download }) =>
+        download.state === "downloading" ||
+        download.state === "imported" ||
+        Temporal.Instant.compare(download.updatedAt, since) >= 0,
     );
   };
   const runs = (rows: Enrichment[]): R<T.RunView[]> =>
@@ -688,7 +697,7 @@ export const api = ({
     });
 
   const snapshot = (): RA<T.Snapshot> =>
-    lift(listJobs(db))
+    lift(listDownloads(db))
       .andThen(pl.views)
       .andThen((rows) =>
         ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
@@ -700,7 +709,7 @@ export const api = ({
             sdh: config.enrich.subtitles.sdh,
             enrichers: pl.enrichers.map((e) => e.name),
             follows,
-            jobs: recentJobs(rows).map(rowOf),
+            downloads: recentDownloads(rows).map(rowOf),
             indexing: indexing(enrichments),
             pending: extras(enrichments),
             runs: views,
@@ -712,17 +721,17 @@ export const api = ({
   const runView = (id: number): RA<T.RunView | undefined> =>
     lift(listEnrichments(db)).andThen((rows) => lift(runs(rows)).map((rs) => rs.find((r) => r.id === id)));
 
-  const job = (id: number): RA<Job> =>
-    lift(getJob(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no job ${id}`))));
+  const download = (id: number): RA<Download> =>
+    lift(getDownload(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no download ${id}`))));
 
-  const jobDetail = (id: number): RA<T.JobDetail> =>
-    job(id)
+  const downloadDetail = (id: number): RA<T.DownloadDetail> =>
+    download(id)
       .andThen((j) => pl.views([j]))
       .andThen((rows) => {
         const [row] = rows;
         return row
-          ? lift(listEvents(db, row.job.id)).map((events) => ({ ...rowOf(row), events }))
-          : errAsync(missing(`no job ${id}`));
+          ? lift(listEvents(db, row.download.id)).map((events) => ({ ...rowOf(row), events }))
+          : errAsync(missing(`no download ${id}`));
       });
 
   const item = (imdbId: MediaItem["imdbId"]): RA<MediaItem> =>
@@ -899,21 +908,21 @@ export const api = ({
     return lift(putSetting(db, QUALITY_KEY, p)).andThen(qualityView_);
   };
 
-  const downloadsView_ = (): RA<T.DownloadsView> => lift(downloadsView(config, db));
+  const clientsView_ = (): RA<T.ClientsView> => lift(clientsView(config, db));
   const lockedDownloads = () =>
-    downloadsView_().andThen((view) =>
+    clientsView_().andThen((view) =>
       view.source === "config"
         ? errAsync(bad("the torrent client comes from config.toml; edit it there", "client_from_config"))
         : okAsync(view),
     );
   // An external client outranks builtin for every new download, so one that
   // does not answer is refused rather than saved.
-  const saveDownloads = (p: v.InferOutput<typeof DownloadsBody>): RA<T.DownloadsView> =>
+  const saveClients = (p: v.InferOutput<typeof ClientsBody>): RA<T.ClientsView> =>
     lockedDownloads()
       .andThen(() => fromSafe(externalDownloader(p.kind, p).test()))
       .andThen((check) => (check.ok === false ? errAsync(bad(check.detail ?? `${p.kind} did not answer`)) : okAsync(p)))
-      .andThen((spec) => lift(putSetting(db, DOWNLOADS_KEY, spec)))
-      .andThen(downloadsView_);
+      .andThen((spec) => lift(putSetting(db, CLIENTS_KEY, spec)))
+      .andThen(clientsView_);
 
   // Created if missing (a bind mount is usually empty at first), then the
   // same writability test doctor runs. Locked roots say where to edit instead.
@@ -1010,10 +1019,12 @@ export const api = ({
                 by: { via: "web" },
               })
               .map((res): Grabbed =>
-                "job" in res ? { job: res.job } : { skipped: { want: wantLabel(w), reason: res.reason } },
+                "download" in res
+                  ? { download: res.download }
+                  : { skipped: { want: wantLabel(w), reason: res.reason } },
               ),
           ).map((results) => ({
-            jobs: results.flatMap((x) => ("job" in x ? [x.job] : [])),
+            downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
             skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
             notes,
           })),
@@ -1049,7 +1060,7 @@ export const api = ({
   };
 
   // Enrichment rows carry the title they belong to, so their state joins by
-  // imdb id whether the file came through a job or a backfill.
+  // imdb id whether the file came through a download or a backfill.
   const enrichByTitle = () => {
     const subs = new Map<string, T.SubsSummary>();
     const waiting = new Map<string, number>();
@@ -1132,7 +1143,7 @@ export const api = ({
   const tick = setInterval(() => {
     if (sse.size() === 0) return;
     if (pl.inFlight().size > 0) return publish();
-    listJobs(db, ["downloading"]).match((jobs) => jobs.length && publish(), log.failure);
+    listDownloads(db, ["downloading"]).match((downloads) => downloads.length && publish(), log.failure);
   }, 3_000);
 
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
@@ -1149,15 +1160,15 @@ export const api = ({
     log.debug("hook", { client, torrent, event, from });
     return pl.onHook(client, torrent, event).match(
       (matched) => {
-        annotate({ "skoop.job": matched?.id });
+        annotate({ "skoop.download": matched?.id });
         health({
           hooks: state.health.hooks + 1,
-          lastHook: { at: Temporal.Now.instant().toString(), client, torrent, event, job: matched?.id },
+          lastHook: { at: Temporal.Now.instant().toString(), client, torrent, event, download: matched?.id },
         });
         // A matched hook shows up as its `hook.*` event; only the miss needs a line.
-        if (!matched) log.warn("hook ignored: no job for this torrent", { client, torrent, event, from });
+        if (!matched) log.warn("hook ignored: no download for this torrent", { client, torrent, event, from });
         afterHook?.();
-        return Response.json({ job: matched ?? null });
+        return Response.json({ download: matched ?? null });
       },
       (f) => {
         afterHook?.();
@@ -1232,29 +1243,29 @@ export const api = ({
       }),
     "/hooks/:client/:torrent/:event": { POST: hook },
     "/api/status": { GET: auth_.guard("library:read", () => respond(snapshot())) },
-    "/api/jobs": {
-      POST: auth_.guard("jobs:write", (req: Request) => respond(body(req, Add).andThen(add).andTee(publish))),
+    "/api/downloads": {
+      POST: auth_.guard("downloads:write", (req: Request) => respond(body(req, Add).andThen(add).andTee(publish))),
     },
-    "/api/jobs/:id": {
-      GET: auth_.guard("library:read", (req: BunRequest<"/api/jobs/:id">) =>
-        respond(lift(idOf(req.params.id)).andThen(jobDetail)),
+    "/api/downloads/:id": {
+      GET: auth_.guard("library:read", (req: BunRequest<"/api/downloads/:id">) =>
+        respond(lift(idOf(req.params.id)).andThen(downloadDetail)),
       ),
-      DELETE: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id">) =>
+      DELETE: auth_.guard("downloads:write", (req: BunRequest<"/api/downloads/:id">) =>
         respond(
           lift(idOf(req.params.id))
-            .andThen(job)
+            .andThen(download)
             .andThen((j) => pl.abandon(j, !urlOf(req).searchParams.has("keepFiles")))
             .andTee(publish),
         ),
       ),
-      PATCH: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id">) =>
+      PATCH: auth_.guard("downloads:write", (req: BunRequest<"/api/downloads/:id">) =>
         respond(
           lift(idOf(req.params.id))
-            .andThen(job)
+            .andThen(download)
             .andThen((j) =>
               j.state !== "downloading"
                 ? errAsync(
-                    bad(`job ${j.id} is ${j.state}, not downloading`, "job_not_downloading", {
+                    bad(`download ${j.id} is ${j.state}, not downloading`, "download_not_downloading", {
                       id: j.id,
                       state: j.state,
                     }),
@@ -1265,12 +1276,12 @@ export const api = ({
         ),
       ),
     },
-    "/api/jobs/:id/enrich": {
-      POST: auth_.guard("jobs:write", (req: BunRequest<"/api/jobs/:id/enrich">) =>
+    "/api/downloads/:id/enrich": {
+      POST: auth_.guard("downloads:write", (req: BunRequest<"/api/downloads/:id/enrich">) =>
         respond(
           lift(idOf(req.params.id))
-            .andThen(job)
-            .andThen((j) => lift(listEnrichments(db, { jobId: j.id, state: "pending" })))
+            .andThen(download)
+            .andThen((j) => lift(listEnrichments(db, { downloadId: j.id, state: "pending" })))
             .andThen(pl.enrich)
             .andTee(publish),
         ),
@@ -1293,7 +1304,7 @@ export const api = ({
               const queued = have.filter((r) => r.state === "pending");
               if (queued.length === essential.size) return okAsync(queued);
               const rows: NewEnrichment[] = [...essential].map((enricher) => ({
-                jobId: null,
+                downloadId: null,
                 enricher,
                 path,
                 originalName: basename(path),
@@ -1305,7 +1316,7 @@ export const api = ({
               return lift(
                 enqueue(
                   db,
-                  { kind: "reindex", label: runLabel({ imdbId: i.imdbId, episodeKey: key }, i), jobId: null },
+                  { kind: "reindex", label: runLabel({ imdbId: i.imdbId, episodeKey: key }, i), downloadId: null },
                   rows,
                 ),
               ).map((q) => q.rows.filter((r) => r.state === "pending"));
@@ -1323,7 +1334,7 @@ export const api = ({
     // races reconcile on one file. `dir` is checked against the library
     // roots in the pipeline; the response is what the snapshot will show.
     "/api/enrich": {
-      POST: auth_.guard("jobs:write", (req: Request) =>
+      POST: auth_.guard("downloads:write", (req: Request) =>
         respond(
           body(req, EnrichBody)
             .andThen((r) => pl.queueEnrich(r).mapErr((f) => (f.scope === "enrich" ? bad(f.message) : f)))
@@ -1340,7 +1351,7 @@ export const api = ({
         ),
       ),
     },
-    "/api/process": { POST: auth_.guard("jobs:write", () => respond(pl.processAll().andTee(publish))) },
+    "/api/process": { POST: auth_.guard("downloads:write", () => respond(pl.processAll().andTee(publish))) },
     // Images take the media scope and a query token too: a Cast receiver
     // shows the poster from a URL it cannot add a header to.
     ...Object.fromEntries(
@@ -1750,14 +1761,14 @@ export const api = ({
       ),
     },
     // The external torrent client; none saved means builtin takes everything.
-    "/api/settings/downloads": {
-      GET: auth_.guard("settings:read", () => respond(downloadsView_())),
-      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, DownloadsBody).andThen(saveDownloads))),
+    "/api/settings/clients": {
+      GET: auth_.guard("settings:read", () => respond(clientsView_())),
+      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, ClientsBody).andThen(saveClients))),
       DELETE: auth_.guard("settings:write", () =>
         respond(
           lockedDownloads()
-            .andThen(() => lift(deleteSetting(db, DOWNLOADS_KEY)))
-            .andThen(downloadsView_),
+            .andThen(() => lift(deleteSetting(db, CLIENTS_KEY)))
+            .andThen(clientsView_),
         ),
       ),
     },
@@ -1856,10 +1867,10 @@ export const api = ({
   gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
   gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
   gauge("skoop.cast.sessions", "Cast sessions", () => [{ value: cast.state().sessions.length }]);
-  gauge("skoop.jobs", "Jobs by state", () =>
-    Object.entries(Object.groupBy(listJobs(db).unwrapOr([]), (j) => j.state)).map(([jobState, js]) => ({
+  gauge("skoop.downloads", "Downloads by state", () =>
+    Object.entries(Object.groupBy(listDownloads(db).unwrapOr([]), (j) => j.state)).map(([downloadState, js]) => ({
       value: js?.length ?? 0,
-      attributes: { state: jobState },
+      attributes: { state: downloadState },
     })),
   );
   return {

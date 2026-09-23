@@ -118,7 +118,7 @@ export const planFollow = (input: {
   return { ...plan, covered, missing };
 };
 
-// Done means the scope is on disk (not merely grabbed: a failed job must
+// Done means the scope is on disk (not merely grabbed: a failed download must
 // re-want). Open-ended scopes also need the show to be over.
 export const satisfied = (scope: Scope, item: MediaItem, plan: Plan): boolean => {
   if (plan.missing) return false;

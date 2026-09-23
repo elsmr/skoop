@@ -3,7 +3,7 @@
 export const ownerToken = async (
   origin: string,
   setupToken: string,
-  scope = "library:read media:read jobs:write follows:write library:write",
+  scope = "library:read media:read downloads:write follows:write library:write",
 ) => {
   const claim = await fetch(`${origin}/oauth/claim`, {
     method: "POST",

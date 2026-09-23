@@ -8,7 +8,7 @@ import type {
   Event,
   Follow,
   IndexerEntry,
-  Job,
+  Download,
   LibraryEntry,
   MediaItem,
   Outcome,
@@ -26,7 +26,7 @@ import type {
 export type {
   Check,
   Device,
-  DownloadsView,
+  ClientsView,
   QualityView,
   Enrichment,
   EnrichmentRun,
@@ -36,7 +36,7 @@ export type {
   Follow,
   IndexerEntry,
   IndexerSpec,
-  Job,
+  Download,
   MediaItem,
   Outcome,
   Parsed,
@@ -57,21 +57,21 @@ export type Health = {
   pid: number;
   startedAt: string;
   lastPass?: { at: string; reason: string; active: number };
-  lastHook?: { at: string; client: string; torrent: string; event: string; job?: number };
+  lastHook?: { at: string; client: string; torrent: string; event: string; download?: number };
   hooks: number;
   watching: string[];
 };
 
-// `reason` is the last failure/abandon event's explanation, for failed jobs.
+// `reason` is the last failure/abandon event's explanation, for failed downloads.
 // `quality` is what the release name claims; the file on disk may say otherwise.
-export type JobRow = Job & {
+export type DownloadRow = Download & {
   item?: MediaItem;
   torrent?: Torrent;
   subs: Enrichment[];
   reason?: string;
   quality: Pick<Parsed, "resolution" | "source" | "codec" | "hdr">;
 };
-export type JobDetail = JobRow & { events: Event[] };
+export type DownloadDetail = DownloadRow & { events: Event[] };
 
 // An essential enrichment a file still lacks: queued, running (with a
 // ratio when the enricher reports one) or given up on. Until it is done the
@@ -92,11 +92,11 @@ export type Pending = { imdbId: string; name: string; enricher: string };
 // choices in /api/me/prefs add to both. `enrichers`: the ones configured,
 // by name. `runs`: every enrichment request still in progress, and those
 // that finished in the last week. `seedRatio`: the per-torrent target, what
-// an imported job's ratio counts toward.
+// an imported download's ratio counts toward.
 export type Snapshot = {
   daemon: Health;
   seedRatio: number;
-  jobs: JobRow[];
+  downloads: DownloadRow[];
   follows: Follow[];
   players: string[];
   languages: string[];
@@ -203,7 +203,7 @@ export type AddRequest = {
   // `releaseKey` of a candidate: info hash, else title.
   release?: string;
 };
-export type AddResult = { jobs: Job[]; skipped: { want: string; reason: string }[]; notes: string[] };
+export type AddResult = { downloads: Download[]; skipped: { want: string; reason: string }[]; notes: string[] };
 
 export type FollowRequest = { imdbId: string; scope: string; quality?: string; client?: string };
 

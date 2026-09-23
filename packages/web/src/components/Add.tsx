@@ -54,7 +54,7 @@ const Hit = ({
     setBusy(false);
     if (!r.ok) return toast.error(r.error.message);
     reportAdd(r.data, navigate);
-    if (r.data.jobs.length) onAdded();
+    if (r.data.downloads.length) onAdded();
   };
   return (
     <li className="group relative flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50 has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-ring">
@@ -98,7 +98,7 @@ const Hit = ({
   );
 };
 
-// /add?q=&kind=: metadata search. Finding the title is the whole job; the
+// /add?q=&kind=: metadata search. Finding the title is the whole download; the
 // title page does the rest and comes back here.
 export const AddPage = ({ q, kind, onClose }: Props) => {
   const [, navigate] = useLocation();

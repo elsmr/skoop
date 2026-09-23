@@ -43,7 +43,7 @@ export * from "./db/watch";
 export { IndexerSpec, type IndexerRow } from "./db/schema";
 export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
 export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
-export { activeDownloaders, downloadsView, type DownloadsView } from "./flow/downloads";
+export { activeDownloaders, clientsView, type ClientsView } from "./flow/clients";
 export { effectiveLibrary, libraryView, type LibrarySource, type LibraryView } from "./flow/library";
 export { effectiveQuality, qualityView, type QualitySource, type QualityView } from "./flow/quality";
 export { indexerFrom } from "./adapters";
@@ -53,12 +53,12 @@ export {
   eventsSince,
   getFollow,
   getItem,
-  getJob,
+  getDownload,
   lastEventId,
   listEnrichments,
   listEvents,
   listFollows,
-  listJobs,
+  listDownloads,
   listRuns,
   openDb,
   updateFollow,
@@ -76,7 +76,7 @@ export type {
   EnrichmentRun,
   Event,
   Follow,
-  Job,
+  Download,
   OAuthCode,
   OAuthToken,
   Session,
@@ -91,7 +91,7 @@ export {
   type EnrichRequest,
   type Facts,
   type GrabOptions,
-  type JobView,
+  type DownloadView,
   type Pipeline,
 } from "./flow/pipeline";
 export { freeBytes, gb, sameFilesystem } from "./plan/disk";

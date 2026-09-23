@@ -52,7 +52,7 @@ export type {
   Instance,
   HealthReport,
   TrackersView,
-  DownloadsView,
+  ClientsView,
   QualityView,
   LibraryView,
   DirsView,
@@ -69,12 +69,12 @@ export type MediaItem = Wire<S.MediaItem>;
 export type Episode = Wire<S.Episode>;
 export type SearchHit = Wire<S.SearchHit>;
 export type EpisodeView = Wire<S.EpisodeView>;
-export type Job = Wire<S.Job>;
+export type Download = Wire<S.Download>;
 export type Event = Wire<S.Event>;
 export type Enrichment = Wire<S.Enrichment>;
 export type Follow = Wire<S.Follow>;
-export type JobRow = Wire<S.JobRow>;
-export type JobDetail = Wire<S.JobDetail>;
+export type DownloadRow = Wire<S.DownloadRow>;
+export type DownloadDetail = Wire<S.DownloadDetail>;
 export type Snapshot = Wire<S.Snapshot>;
 export type Enriched = Wire<S.Enriched>;
 export type ItemDetail = Wire<S.ItemDetail>;

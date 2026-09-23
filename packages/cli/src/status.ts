@@ -8,15 +8,15 @@ import {
   gb,
   effectiveLibrary,
   fromSafe,
-  getJob,
+  getDownload,
   isStale,
-  type Job,
-  type JobView,
+  type Download,
+  type DownloadView,
   lift,
   listEvents,
   listEnrichments,
   listFollows,
-  listJobs,
+  listDownloads,
   listRuns,
   ok,
   parseRelease,
@@ -34,20 +34,20 @@ import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { describeHealth, health, lingerHint } from "./service";
 import { ago, c, imdb, local, mark, section, titled } from "./style";
 
-type Row = JobView;
+type Row = DownloadView;
 
 const mbs = (bps: number | undefined) => (bps ? `${(bps / 1e6).toFixed(1)} MB/s` : "");
 // "Quiet Signal S03E05", "Quiet Signal S04 (pack)", "Harbor Lights (2017)"
-const what = ({ job, item }: Row) => {
-  const title = item ? (item.kind === "movie" ? titled(item) : item.title) : job.imdbId;
-  const key = job.episodeKey ? ` ${job.episodeKey}${/E\d/.test(job.episodeKey) ? "" : " (pack)"}` : "";
+const what = ({ download, item }: Row) => {
+  const title = item ? (item.kind === "movie" ? titled(item) : item.title) : download.imdbId;
+  const key = download.episodeKey ? ` ${download.episodeKey}${/E\d/.test(download.episodeKey) ? "" : " (pack)"}` : "";
   return `${title}${key}`;
 };
 
 // The release's quality words, in the order a human would say them.
-const quality = (job: Job) => {
-  const p = parseRelease(job.release.title);
-  const tags = job.release.title.match(/\b(amzn|hmax|max|nf|atvp|dsnp|bluray|web-?dl|webrip|remux|hdtv)\b/i)?.[0];
+const quality = (download: Download) => {
+  const p = parseRelease(download.release.title);
+  const tags = download.release.title.match(/\b(amzn|hmax|max|nf|atvp|dsnp|bluray|web-?dl|webrip|remux|hdtv)\b/i)?.[0];
   return [
     p.resolution,
     tags?.toUpperCase(),
@@ -63,17 +63,20 @@ const quality = (job: Job) => {
 // escape codes cannot skew the column.
 const cell = (glyph: string, text: string) => `${glyph} ${text.padEnd(18)}`;
 
-const progress = ({ job, torrent }: Row, seedRatio: number) => {
-  if (job.state === "downloading")
+const progress = ({ download, torrent }: Row, seedRatio: number) => {
+  if (download.state === "downloading")
     return torrent
       ? cell(c.cyan("↓"), `${String(Math.round(torrent.progress * 100)).padStart(3)}%  ${mbs(torrent.rateDown)}`)
       : cell(c.red("?"), "not in client");
-  if (job.state === "imported")
+  if (download.state === "imported")
     return cell(c.green("↑"), torrent ? `seeding ${torrent.ratio.toFixed(2)}/${seedRatio}` : "imported");
-  return cell(job.state === "done" ? mark.ok : mark.fail, `${job.state.padEnd(6)} ${ago(job.updatedAt)}`);
+  return cell(
+    download.state === "done" ? mark.ok : mark.fail,
+    `${download.state.padEnd(6)} ${ago(download.updatedAt)}`,
+  );
 };
 
-// One glyph per enricher across a job's files: all settled → ✓, anything
+// One glyph per enricher across a download's files: all settled → ✓, anything
 // still pending → n/m, given up → ✗.
 export const subsSummary = (subs: Enrichment[]) => {
   if (subs.length === 0) return "";
@@ -87,17 +90,17 @@ const header = (subs: boolean) =>
   `${"id".padStart(4)}  ${"state".padEnd(20)}  ${"title".padEnd(36)} quality · size${subs ? " · subs" : ""}`;
 
 const line = (r: Row, seedRatio: number, root: string) => {
-  const bytes = r.torrent?.sizeBytes ?? r.job.release.sizeBytes;
+  const bytes = r.torrent?.sizeBytes ?? r.download.release.sizeBytes;
   const size = bytes ? gb(bytes) : "";
-  const tail = [quality(r.job), size, subsSummary(r.subs)].filter(Boolean).join(" · ");
-  const head = `${String(r.job.id).padStart(4)}  ${progress(r, seedRatio)}  ${c.bold(what(r).padEnd(36))} ${c.dim(tail)}`;
-  const path = r.job.paths[0];
-  return path && r.job.state !== "done"
+  const tail = [quality(r.download), size, subsSummary(r.subs)].filter(Boolean).join(" · ");
+  const head = `${String(r.download.id).padStart(4)}  ${progress(r, seedRatio)}  ${c.bold(what(r).padEnd(36))} ${c.dim(tail)}`;
+  const path = r.download.paths[0];
+  return path && r.download.state !== "done"
     ? `${head}\n      ${c.dim("→")} ${relative(dirname(root), dirname(path))}/`
     : head;
 };
 
-const rows = (ctx: Ctx, jobs: Job[]): RA<Row[]> => pipelineOf(ctx).views(jobs);
+const rows = (ctx: Ctx, downloads: Download[]): RA<Row[]> => pipelineOf(ctx).views(downloads);
 
 const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, root: string, empty?: string) =>
   rs.length
@@ -133,19 +136,20 @@ const runLine = (r: RunView) =>
 
 const libraryRoot = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).shows;
 
-const newestFirst = (rs: Row[]) => rs.toSorted((a, b) => Temporal.Instant.compare(b.job.updatedAt, a.job.updatedAt));
+const newestFirst = (rs: Row[]) =>
+  rs.toSorted((a, b) => Temporal.Instant.compare(b.download.updatedAt, a.download.updatedAt));
 
 const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
-  lift(listJobs(ctx.db, ["downloading", "imported", "done", "failed"]))
-    .andThen((jobs) => rows(ctx, jobs))
+  lift(listDownloads(ctx.db, ["downloading", "imported", "done", "failed"]))
+    .andThen((downloads) => rows(ctx, downloads))
     .andThen((rs) => health(ctx).map((h) => ({ rs, h })))
     .andThen((x) => processing(ctx, x.h !== undefined).map((runs) => ({ ...x, runs })))
     .andThen((x) => claimHint(ctx).map((claim) => ({ ...x, claim })))
     .andThen((x) => lingerHint().map((linger) => ({ ...x, linger })))
     .map(({ rs, h, runs, claim, linger }) => {
-      const active = rs.filter((r) => r.job.state === "downloading" || r.job.state === "imported");
+      const active = rs.filter((r) => r.download.state === "downloading" || r.download.state === "imported");
       // Newest first: what just happened is the question being asked.
-      const finished = newestFirst(rs.filter((r) => r.job.state === "done" || r.job.state === "failed"));
+      const finished = newestFirst(rs.filter((r) => r.download.state === "done" || r.download.state === "failed"));
       const seedRatio = ctx.config.handoff.seed_ratio;
       const root = libraryRoot(ctx);
       const follows = listFollows(ctx.db, { state: "active" }).unwrapOr([]);
@@ -161,7 +165,7 @@ const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
         value: {
           daemon: h ?? null,
           follows,
-          jobs: rs.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })),
+          downloads: rs.map(({ download, torrent, subs }) => ({ ...download, torrent, subs })),
           runs,
         },
         text: [
@@ -179,14 +183,14 @@ const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
       };
     });
 
-export const jobList = (ctx: Ctx): RA<number> =>
-  lift(listJobs(ctx.db))
-    .andThen((jobs) => rows(ctx, jobs))
+export const downloadList = (ctx: Ctx): RA<number> =>
+  lift(listDownloads(ctx.db))
+    .andThen((downloads) => rows(ctx, downloads))
     .map((rs) => {
       const all = newestFirst(rs);
       print(
         ctx.json,
-        all.map(({ job, torrent, subs }) => ({ ...job, torrent, subs })),
+        all.map(({ download, torrent, subs }) => ({ ...download, torrent, subs })),
         () =>
           table(
             ctx,
@@ -227,27 +231,31 @@ const watch = (ctx: Ctx, everyMs: number): RA<number> =>
     }),
   );
 
-export const jobDetail = (ctx: Ctx, id: number): RA<number> =>
-  lift(getJob(ctx.db, id).andThen((job): R<Job> => (job ? ok(job) : err(fail("downloads", `no download ${id}`)))))
-    .andThen((job) => rows(ctx, [job]).map((rs) => rs[0]))
+export const downloadDetail = (ctx: Ctx, id: number): RA<number> =>
+  lift(
+    getDownload(ctx.db, id).andThen((download): R<Download> =>
+      download ? ok(download) : err(fail("downloads", `no download ${id}`)),
+    ),
+  )
+    .andThen((download) => rows(ctx, [download]).map((rs) => rs[0]))
     .andThen((r) =>
       r
-        ? lift(listEvents(ctx.db, r.job.id)).map((events) => ({ r, events }))
+        ? lift(listEvents(ctx.db, r.download.id)).map((events) => ({ r, events }))
         : errAsync(fail("downloads", `no download ${id}`)),
     )
     .map(({ r, events }) => {
-      const { job, item, torrent, subs } = r;
-      print(ctx.json, { ...job, item, torrent, subs, events }, () =>
+      const { download, item, torrent, subs } = r;
+      print(ctx.json, { ...download, item, torrent, subs, events }, () =>
         [
-          `${c.bold(what(r))}  ${c.dim(`· ${imdb(job.imdbId)}`)}`,
-          `  state     ${job.state}  ${c.dim(ago(job.updatedAt))}${torrent ? `  ${Math.round(torrent.progress * 100)}% · ratio ${torrent.ratio.toFixed(2)}${torrent.rateDown ? ` · ${mbs(torrent.rateDown)}` : ""}` : ""}`,
-          `  release   ${job.release.title}`,
-          `  quality   ${quality(job) || c.dim("unparsed")}${job.release.sizeBytes ? ` · ${gb(job.release.sizeBytes)}` : ""}`,
-          `  client    ${job.client} ${c.dim(`#${job.clientId}`)}${torrent ? "" : c.dim("  (not in client)")}`,
-          ...(job.paths.length
+          `${c.bold(what(r))}  ${c.dim(`· ${imdb(download.imdbId)}`)}`,
+          `  state     ${download.state}  ${c.dim(ago(download.updatedAt))}${torrent ? `  ${Math.round(torrent.progress * 100)}% · ratio ${torrent.ratio.toFixed(2)}${torrent.rateDown ? ` · ${mbs(torrent.rateDown)}` : ""}` : ""}`,
+          `  release   ${download.release.title}`,
+          `  quality   ${quality(download) || c.dim("unparsed")}${download.release.sizeBytes ? ` · ${gb(download.release.sizeBytes)}` : ""}`,
+          `  client    ${download.client} ${c.dim(`#${download.clientId}`)}${torrent ? "" : c.dim("  (not in client)")}`,
+          ...(download.paths.length
             ? [
-                `  library   ${job.paths.map((p) => basename(p)).join(", ")}`,
-                `            ${c.dim(dirname(job.paths[0] ?? ""))}`,
+                `  library   ${download.paths.map((p) => basename(p)).join(", ")}`,
+                `            ${c.dim(dirname(download.paths[0] ?? ""))}`,
               ]
             : []),
           ...(subs.length

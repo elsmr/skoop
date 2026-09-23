@@ -60,7 +60,12 @@ data class UserPrefs(
 @Serializable data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
 
 @Serializable
-data class JobRow(val imdbId: String, val episodeKey: String? = null, val state: String, val torrent: Torrent? = null)
+data class DownloadRow(
+  val imdbId: String,
+  val episodeKey: String? = null,
+  val state: String,
+  val torrent: Torrent? = null,
+)
 
 @Serializable
 data class Indexing(
@@ -73,7 +78,7 @@ data class Indexing(
 
 @Serializable
 data class Snapshot(
-  val jobs: List<JobRow> = emptyList(),
+  val downloads: List<DownloadRow> = emptyList(),
   val indexing: List<Indexing> = emptyList(),
   val sdh: Boolean = false,
 )
@@ -260,7 +265,7 @@ sealed interface Progress {
 }
 
 fun progressOf(t: LibraryRow, snap: Snapshot): Progress? {
-  val dl = snap.jobs.filter { it.imdbId == t.imdbId && it.state == "downloading" }
+  val dl = snap.downloads.filter { it.imdbId == t.imdbId && it.state == "downloading" }
   if (dl.isNotEmpty()) return Progress.Download(dl.sumOf { it.torrent?.progress ?: 0.0 } / dl.size, dl.size)
   val ix = snap.indexing.filter { it.imdbId == t.imdbId }
   val pending = ix.filter { it.state == "pending" }
