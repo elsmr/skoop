@@ -13,7 +13,9 @@ bun run dev:stack          # ~50 s. Fake providers, throwaway home, seeded libra
 bun run dev:docker         # same stack on the image's Debian + ffmpeg; PORT= to move it
 ```
 
-Daemon (`bun --watch`) and UI (HMR) reload on edit. Everything under `SKOOP_HOME` is disposable;
+Daemon (`bun --watch`) and UI (HMR) reload on edit; the daemon's log is `$SKOOP_HOME/daemon.log`
+(the banner prints the `tail -f`), and `SKOOP_DAEMON__LOG_LEVEL=debug` shows every decision. For
+traces and metrics, see "Logs, traces and metrics" in `CONTRIBUTING.md`. Everything under `SKOOP_HOME` is disposable;
 Ctrl-C tears it all down. No real provider is reached: `SKOOP_E2E_UPSTREAM` points every
 outbound call at one fake (`e2e/harness.ts`), including poster fetches.
 

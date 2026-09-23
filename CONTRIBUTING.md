@@ -85,6 +85,41 @@ what makes a test reach the internet.
 Schema changes are new drizzle migration steps (`packages/core/drizzle/`), never edits to an
 existing one: databases exist in the wild.
 
+## Logs, traces and metrics
+
+One process, one log: `packages/core/src/log.ts` exports `log`, which every layer imports and the
+entry point (`cli/src/main.ts`) points at its sinks once — the terminal (`cli/src/log.ts`) and, when
+exporting, OpenTelemetry. Until then it is silent, so tests and library callers need nothing. Each
+line picks up `trace_id`/`span_id` from the active span; `log.with({ job })` binds fields locally.
+
+Levels mean something:
+
+- **error**: something failed and a person should look — a 5xx, a job that could not advance, a crash.
+- **warn**: degraded but carrying on — a provider down, a GPU fallback, a refused login, a hook for nobody.
+- **info**: state an operator follows, a few lines per user action — events, logins, casts, passes that moved something.
+- **debug**: the decisions and the I/O behind them — provider calls, rankings, spawned binaries, every request.
+
+A failure that is handled and carried past is `log.failure(f)` (warn unless told otherwise). A
+failure that becomes a 5xx is logged once, by the request wrapper in `api.ts`, never by the handler.
+Never log a URL's query string or a header: provider keys and access tokens ride there.
+
+Spans and metrics go through `packages/core/src/telemetry.ts`: `inSpan` around a unit of work
+(`ResultAsync` in, `ResultAsync` out, a failure marks the span), `instruments.*` for histograms and
+counters, `gauge` for a count that already lives somewhere. Everything is a no-op until
+`cli/src/telemetry.ts` installs the SDK; without an OTLP endpoint only trace ids are made, so the ids
+in the logs work for everyone.
+
+The web app and the receiver log only through their `debug()` (`src/debug.ts`), which production
+builds compile away; oxlint refuses `console` anywhere else in them. The TV app uses `android.util.Log`
+(tag `skoop`), and R8 strips it from release builds.
+
+To look at all of it on the dev stack:
+
+```sh
+docker compose -f compose.dev.yml --profile otel up -d clickstack    # ClickStack UI on :8080
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 bun run dev:stack
+```
+
 ## Commits
 
 `scope: what changed, as a sentence` — `web: header — All is Home; …`, `images: a title's poster is

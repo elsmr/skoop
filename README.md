@@ -217,7 +217,19 @@ Nothing outside your home is touched, no root needed; `service uninstall` revers
 `loginctl enable-linger` once so it survives logout. `init` offers this step.
 
 Logs are logfmt when piped or under a service manager, coloured on a terminal; `FORCE_COLOR=1`
-(or `docker run -t`) forces colour, `NO_COLOR=1` forbids it.
+(or `docker run -t`) forces colour, `NO_COLOR=1` forbids it. `daemon.log_level` (`debug`, `info`,
+`warn`, `error`; default `info`, or `SKOOP_DAEMON__LOG_LEVEL`) sets how much; `debug` adds every
+provider call, search decision, spawned ffmpeg and HTTP request, and `--verbose` does the same for
+one run of any command. Every line written while handling a request carries its `trace_id`, and an
+API error returns the same id (the `X-Trace-Id` header, `error.trace` in the body): quote it in a
+bug report and `grep trace_id=<id>` finds everything that request did.
+
+**OpenTelemetry**: set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP over HTTP, e.g.
+`http://collector:4318`) and the daemon exports traces, metrics and logs there; `OTEL_*`
+variables such as `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_RESOURCE_ATTRIBUTES` apply as usual.
+Unset, nothing leaves the process. Spans cover each request, reconcile pass, hook, search,
+enrichment, provider call and ffmpeg run; metrics include request and provider latency, jobs by
+state, active streams and cast sessions.
 
 `packaging/skoop.service` remains as a hardened system-level template for a dedicated
 `skoop` user sharing your media group; Docker uses `daemon` as the entrypoint.
