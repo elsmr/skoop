@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -205,9 +206,12 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
       clipRect(top = navBottom) { translate(left = away * gone.value) { drawImage(g, alpha = 1f - gone.value) } }
     }
   }
+  // Per-draw alpha rather than an offscreen buffer: the buffer is clipped to the row's bounds,
+  // and a shelf draws its heading above them (Shelf's `shift`).
   val paged = Modifier.graphicsLayer {
     translationX = slide.value
     alpha = 1f - abs(slide.value) / reach
+    compositingStrategy = CompositingStrategy.ModulateAlpha
   }
 
   val kind = shown.kind ?: "all"

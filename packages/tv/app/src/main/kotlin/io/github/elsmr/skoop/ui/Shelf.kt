@@ -113,9 +113,11 @@ fun HomeColumn(
   }
 }
 
-// Rows keyed by page as well as title, so a page change replaces them — and fades — rather
-// than swapping the cards under a heading that stayed. `landing` takes the remote at launch
-// and on the way back from a title: it sits on the row keyed `last`, or the first row.
+// Rows keyed by page as well as title, so a page change replaces them rather than swapping
+// the cards under a heading that stayed. The page fades as one (`paged`); an item's own fade-in
+// is an offscreen layer clipped to its bounds, and a shelf draws its heading above them.
+// `landing` takes the remote at launch and on the way back from a title: it sits on the row
+// keyed `last`, or the first row.
 fun LazyListScope.shelves(
   shelves: List<Shelf>,
   kind: String,
@@ -135,9 +137,10 @@ fun LazyListScope.shelves(
     item(key = key) {
       ShelfRow(
         s,
-        modifier.animateItem().then(if (i == 0) Modifier.padding(top = FirstRowGap) else Modifier).onFocusChanged {
-          if (it.hasFocus) onLast(key)
-        },
+        modifier
+          .animateItem(fadeInSpec = null)
+          .then(if (i == 0) Modifier.padding(top = FirstRowGap) else Modifier)
+          .onFocusChanged { if (it.hasFocus) onLast(key) },
         landing.takeIf { i == lands },
         cards = !settling || i < AboveFold,
         place = i - at,
