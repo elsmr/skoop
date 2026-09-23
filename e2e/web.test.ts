@@ -80,20 +80,20 @@ test("⌘K hands off to Add; a picked result lists candidates by profile and Dow
   await page.getByRole("option", { name: /^Add “northern”/ }).click();
   await page.waitForURL(/\/add\?q=northern$/);
 
-  await page.getByRole("button", { name: /Northern Lights \(2010\)/ }).click();
+  await page.getByRole("link", { name: /Northern Lights \(2010\)/ }).click();
   // The list follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
-  await visible(page.getByText("1 of 1 fit 1080p"));
-  await page.getByRole("button", { name: /^Quality/ }).click();
+  await visible(page.getByText("1080p · 1 of 1 acceptable"));
+  await page.getByRole("button", { name: "Quality profile" }).click();
   await page.getByRole("menuitemradio", { name: /^Compact/ }).click();
   await visible(page.getByText("1 outside this profile"));
-  await page.getByRole("button", { name: /^Quality/ }).click();
   await page.getByRole("menuitemradio", { name: /^1080p/ }).click();
-  await visible(page.getByText("1 of 1 fit 1080p"));
+  await page.keyboard.press("Escape");
+  await visible(page.getByText("1080p · 1 of 1 acceptable"));
 
   const added = page.waitForResponse((r) => r.url().endsWith("/api/jobs") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Download", exact: true }).click();
   expect((await added).ok()).toBe(true);
-  await visible(page.getByText("In your library"));
+  await visible(page.getByRole("button", { name: "Downloading", exact: true }));
 
   await page.goto(d.url);
   await visible(page.getByRole("link", { name: /^Northern Lights, 2010, movie, downloading/ }));
