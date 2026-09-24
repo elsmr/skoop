@@ -7,6 +7,4 @@ compose.yml
 deploy
 plans/
 *.tmp.ts
-.logo-harness/
-*.tar.gz
 project.inlang/cache
