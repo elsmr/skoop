@@ -127,6 +127,26 @@ test("rm abandons a stalled download and removes its torrent", async () => {
   expect((await torrents()).map((t) => t.hash)).not.toContain(stalled.infoHash);
 });
 
+test("a release picked by hand is grabbed even when the profile turns every candidate away", async () => {
+  const cam = fake.stalled("Northern.Lights.2010.HDCAM.x264-GRP");
+  fake.releases.push(cam);
+  const imdbId = TWINS[0]?.imdb_id ?? "";
+  const refused = await skoop(h, "download", "--imdb", imdbId, "--yes");
+  expect(refused.code).toBe(1);
+  expect(refused.stderr).toContain("none acceptable");
+
+  await d.asCli("downloads:write torrents");
+  const picked = await d.api<{ downloads: Download[] }>("/api/downloads", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ imdbId, release: cam.infoHash }),
+  });
+  await d.asCli();
+  expect(picked.downloads).toEqual([
+    expect.objectContaining({ release: expect.objectContaining({ title: cam.title }) }),
+  ]);
+});
+
 test("organize: dry-run plans, apply moves a messy folder into the layout", async () => {
   const messy = join(h.movies, "Northern.Lights.2019.1080p.BluRay.x264-GRP");
   await mkdir(messy);

@@ -499,7 +499,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           return okAsync({
             reason: `${what}: release ${o.release} not offered`,
           });
-        if (scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
+        if (!picked && scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
           .andThen((chosen) => add(w, chosen, o.client))

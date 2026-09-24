@@ -432,11 +432,11 @@ export const daemon = async (h: Home, bin = BIN) => {
       fetch(url + path, { ...init, headers: { authorization: `Bearer ${auth.bearer}`, ...init.headers } }).then((r) =>
         r.json(),
       ),
-    // d.api as the CLI client (client_credentials with the home's secret): the `torrents` scope.
-    asCli: async () => {
+    // d.api as the CLI client (client_credentials with the home's secret): the `torrents` scope unless asked.
+    asCli: async (scope = "torrents") => {
       const secret = (await Bun.file(join(h.dir, "cli.secret")).text()).trim();
       const basic = Buffer.from(`skoop-cli:${secret}`).toString("base64");
-      await tokenOf({ grant_type: "client_credentials", scope: "torrents" }, { authorization: `Basic ${basic}` });
+      await tokenOf({ grant_type: "client_credentials", scope }, { authorization: `Basic ${basic}` });
     },
     // Creates the owner over HTTP, as the login page would.
     claim: async (name: string, password: string) => {
