@@ -25,6 +25,7 @@ import {
   err,
   errAsync,
   fail,
+  invalid,
   lift,
   ok,
   okAsync,
@@ -288,6 +289,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       (span) =>
         addDownload(w, chosen, clientName).andTee((download) => span.setAttributes(downloadAttributes(download))),
     );
+  // Two grabs of one torrent at once both reach the client, which hands back
+  // the torrent it already has; the second row then names the first download,
+  // and the torrent stays with it.
   const addDownload = (w: Want, chosen: Scored, clientName?: string): RA<Download> =>
     downloader(clientName).andThen((d) =>
       d.add(chosen.release, { seedRatio: config.handoff.seed_ratio }).andThen((clientId) =>
@@ -299,6 +303,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               release: chosen.release,
               client: d.name,
               clientId,
+            }).orElse((f) => {
+              const held = active()
+                .unwrapOr([])
+                .find((x) => x.client === d.name && x.clientId === clientId);
+              return err(
+                held ? invalid(`${chosen.release.title} is already download ${held.id}`, "already_downloading") : f,
+              );
             }),
           )
           .andThen((download) =>
@@ -506,8 +517,19 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         if (!picked && scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
-          .andThen((chosen) => add(w, chosen, o.client))
-          .andThen((download) => emit(db, "download.requested", o.by, download.id).map(() => ({ download })));
+          .andThen((chosen): RA<{ download: Download } | { reason: string }> => {
+            // A torrent still in flight is that download's; adding it again would
+            // only hand the client back the torrent it has.
+            const held = active()
+              .unwrapOr([])
+              .find((x) => releaseKey(x.release) === releaseKey(chosen.release));
+            if (held) return okAsync({ reason: `${what}: ${chosen.release.title} is already download ${held.id}` });
+            return add(w, chosen, o.client)
+              .andThen((download) => emit(db, "download.requested", o.by, download.id).map(() => ({ download })))
+              .orElse((f) =>
+                f.code === "already_downloading" ? okAsync({ reason: `${what}: ${f.message}` }) : errAsync(f),
+              );
+          });
       });
     });
 

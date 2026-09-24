@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemon, fakes, home, MOVIE, seeder, SHOW, skoop, TWINS, until } from "./harness";
 
-type Download = { id: number; state: string; episodeKey: string | null; release: { title: string } };
+type Download = {
+  id: number;
+  state: string;
+  episodeKey: string | null;
+  release: { title: string; infoHash?: string };
+};
 type Status = { daemon: unknown; follows: { id: number; state: string; scope: string }[]; downloads: Download[] };
 
 const fake = fakes();
@@ -145,6 +150,47 @@ test("a release picked by hand is grabbed even when the profile turns every cand
   expect(picked.downloads).toEqual([
     expect.objectContaining({ release: expect.objectContaining({ title: cam.title }) }),
   ]);
+});
+
+test("a torrent still downloading is not added again; the refusal says which download has it", async () => {
+  const imdbId = TWINS[0]?.imdb_id ?? "";
+  const before = await downloads();
+  const held = before.find(
+    (j) => j.state === "downloading" && j.release.title === "Northern.Lights.2010.HDCAM.x264-GRP",
+  );
+  await d.asCli("downloads:write torrents");
+  const res = await fetch(`${d.url}/api/downloads`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${d.bearer()}`, "content-type": "application/json" },
+    body: JSON.stringify({ imdbId, release: held?.release.infoHash, replace: true }),
+  });
+  await d.asCli();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    downloads: [],
+    skipped: [{ want: "movie", reason: `movie: Northern.Lights.2010.HDCAM.x264-GRP is already download ${held?.id}` }],
+  });
+  expect(await downloads()).toHaveLength(before.length);
+});
+
+test("two grabs of one torrent at once make one download; the other says which", async () => {
+  const twin = fake.stalled("Northern.Lights.2010.720p.WEB-DL.x264-GRP");
+  fake.releases.push(twin);
+  const imdbId = TWINS[0]?.imdb_id ?? "";
+  const before = await downloads();
+  await d.asCli("downloads:write torrents");
+  const grab = () =>
+    fetch(`${d.url}/api/downloads`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${d.bearer()}`, "content-type": "application/json" },
+      body: JSON.stringify({ imdbId, release: twin.infoHash, replace: true }),
+    }).then(async (r) => ({ status: r.status, text: await r.text() }));
+  const both = await Promise.all([grab(), grab()]);
+  await d.asCli();
+  expect(both.map((b) => b.status)).toEqual([200, 200]);
+  const added = (await downloads()).filter((j) => !before.some((b) => b.id === j.id));
+  expect(added).toHaveLength(1);
+  expect(both.filter((b) => b.text.includes(`is already download ${added[0]?.id}`))).toHaveLength(1);
 });
 
 test("organize: dry-run plans, apply moves a messy folder into the layout", async () => {
