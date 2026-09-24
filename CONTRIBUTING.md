@@ -55,20 +55,33 @@ every PR, and `bench` on main.
 
 ## Architecture
 
-A Bun workspace. `packages/core` is the library; `packages/cli` is the binary and the only thing that
-talks to a terminal; `packages/api` is everything the daemon serves over HTTP; `packages/web` is the
-React UI (shadcn, motion), bundled into static files the binary embeds and `@skoop/api` serves from
-memory; `cast`, `subtitles` and `receiver` are what their names say; `tv` is the Android TV app.
+A Bun workspace. `packages/contract` is every shape that crosses a boundary; `packages/core` is the
+library; `packages/cli` is the binary and the only thing that talks to a terminal; `packages/api` is
+everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion), bundled into
+static files the binary embeds and `@skoop/api` serves from memory; `cast`, `subtitles` and
+`receiver` are what their names say; `tv` is the Android TV app.
 
-Inside core, directories are layers, and oxlint (`overrides` in `.oxlintrc.json`) refuses imports
-that point the wrong way:
+`@skoop/contract` is what another frontend or a plugin builds against, so it depends on nothing of
+ours, only valibot and neverthrow. A shape lives there when it leaves a package: the HTTP API
+(`api.ts`: request bodies the daemon validates, responses it builds, SSE and Cast messages), rows
+that go on the wire (`domain.ts`), settings stored both in config.toml and the database
+(`settings.ts`), and the interfaces providers, clients, players and enrichers implement (`ports.ts`).
+Each is a valibot schema with its type inferred from it; `@skoop/contract/wire` is the same types as
+a client holds them after JSON. db/schema.ts checks at compile time that each table reads back
+exactly its contract shape. A shape used by one package stays in that package.
+
+Which package may import which, and inside core which layer may import which, is one table in
+`lint/skoop.js` (`skoop/layers`); `import/no-cycle` refuses cycles. The web app and the receiver
+take only types from the contract (and the valibot-free `@skoop/contract/ids`), so no schema or
+server code reaches a browser bundle. Core's layers:
 
 ```
-result · types · config   shared by everyone
+log · telemetry · auth    shared by everyone
 vocabulary/               pure: parse, match, naming, quality
 plan/                     pure + filesystem: import, organize, library, search, wants, scope, subtitles, trickplay, disk
-db/                       bun:sqlite; schema.ts (drizzle, the source for migrations and row types); knows only result and types
 adapters/                 one file per provider or external binary (ffprobe, ffmpeg); may use vocabulary and plan, never db or flow
+config                    config.toml's schema, mounting each enricher's own block; of adapters, only adapters/index.ts reads it
+db/                       bun:sqlite; schema.ts (drizzle, the source for migrations); knows only the contract and the shared files
 flow/                     metadata, enrich, follow, pipeline — where db, plan and adapters meet
 index.ts                  the public surface cli and api import
 ```
@@ -78,7 +91,7 @@ is `@skoop/api`: one file of routes per resource (`downloads.ts`, `items.ts`, `s
 the plumbing they share in `http.ts`, and `api.ts` putting them together. `skoop daemon` only boots
 the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
-Errors are values (`neverthrow`); `throw` is a lint error and only exists inside `result.ts`.
+Errors are values (`neverthrow`, wrapped in `@skoop/contract`'s `result.ts`); `throw` is a lint error.
 Anything that arrives as bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before
 it gets a type. Outbound HTTP goes through `adapters/http.ts` — a bare `fetch` in an adapter is
 what makes a test reach the internet.
