@@ -1,9 +1,10 @@
 import { basename } from "node:path";
-import { type Enrichment, type Download, lift, type R, type RA, ResultAsync } from "@skoop/contract";
+import type { Enrichment, Download } from "@skoop/contract";
 import { log, listRuns, runViews, listEnrichments, listFollows, listDownloads } from "@skoop/core";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { rowsOf } from "./downloads";
+import { lift, type R, type RA, ResultAsync } from "@skoop/std/result";
 
 export const statusApi = (ctx: Omit<Ctx, "publish">) => {
   const { pl, db, config, guard, sse, respond, essential, health } = ctx;

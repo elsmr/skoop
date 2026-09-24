@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
-import { attemptAsync, type RA, type Role } from "@skoop/contract";
+import type { Role } from "@skoop/contract";
+import { attemptAsync, type RA } from "@skoop/std/result";
 
 // Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
 // them. Routes check a scope, never a role, so a token can carry less than

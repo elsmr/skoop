@@ -4,9 +4,10 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { keyframesPath } from "../../plan/keyframes";
-import { Keyframes, okAsync, type Probe, type Target } from "@skoop/contract";
+import { Keyframes, type Probe, type Target } from "@skoop/contract";
 import { ffprobe } from "../probe";
 import { keyframesEnricher } from "./keyframes";
+import { okAsync } from "@skoop/std/result";
 import "../../test";
 
 const ffmpeg = Bun.which("ffmpeg") ?? "";

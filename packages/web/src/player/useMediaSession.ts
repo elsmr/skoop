@@ -1,3 +1,4 @@
+import { attempt } from "@skoop/std/result";
 import { useEffect, useRef } from "react";
 
 type Actions = {
@@ -45,29 +46,18 @@ export const useMediaSession = (o: {
       ["nexttrack", hasNext ? () => a.current.next?.() : null],
     ];
     // A browser that lacks an action throws on it; the rest still register.
-    for (const [action, h] of handlers)
-      try {
-        ms.setActionHandler(action, h);
-      } catch {
-        /* not supported */
-      }
+    for (const [action, h] of handlers) attempt("media-session", () => ms.setActionHandler(action, h));
     return () => {
-      for (const [action] of handlers)
-        try {
-          ms.setActionHandler(action, null);
-        } catch {
-          /* not supported */
-        }
+      for (const [action] of handlers) attempt("media-session", () => ms.setActionHandler(action, null));
     };
   }, [hasNext]);
   useEffect(() => {
     const ms = navigator.mediaSession;
     if (!ms?.setPositionState || !Number.isFinite(o.duration) || o.duration <= 0) return;
-    try {
+    // Throws on a position past the duration during a source swap; the next tick corrects it.
+    attempt("media-session", () => {
       ms.setPositionState({ duration: o.duration, playbackRate: o.rate, position: Math.min(o.time, o.duration) });
       ms.playbackState = o.paused ? "paused" : "playing";
-    } catch {
-      /* a position past the duration during a source swap */
-    }
+    });
   }, [Math.floor(o.time), o.duration, o.rate, o.paused]);
 };

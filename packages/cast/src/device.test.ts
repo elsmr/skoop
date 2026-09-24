@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { okAsync } from "@skoop/contract";
 import type { Channel, Inbound } from "./channel";
 import { launch, session } from "./device";
+import { okAsync } from "@skoop/std/result";
 
 const app = { appId: "41EBC311", sessionId: "s", transportId: "web-1" };
 const media = "urn:x-cast:com.google.cast.media";

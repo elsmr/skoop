@@ -1,8 +1,9 @@
-import { errAsync, fail, isImdbId, type Kind, type MediaItem, okAsync, type RA, ResultAsync } from "@skoop/contract";
+import { isImdbId, type Kind, type MediaItem } from "@skoop/contract";
 import { confident, libraryIds, listFollows, type Pipeline, plausible, splitQuery } from "@skoop/core";
 import type { Ctx } from "./main";
 import { choice, isTty, pick } from "./prompt";
 import { imdb, titled } from "./style";
+import { errAsync, fail, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 export const label = (i: MediaItem) => `${titled(i)} · ${i.kind} · ${imdb(i.imdbId)}`;
 

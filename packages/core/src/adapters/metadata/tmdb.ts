@@ -1,8 +1,5 @@
 import * as v from "valibot";
 import {
-  okAsync,
-  present,
-  settle,
   type Episode,
   type ImdbId,
   isImdbId,
@@ -14,6 +11,7 @@ import {
 import { toCheck } from "../check";
 import { getJson, qs } from "../http";
 import { genres } from "../../vocabulary/parse";
+import { okAsync, present, settle } from "@skoop/std/result";
 
 const BASE = "https://api.themoviedb.org/3";
 const PATH: Record<Kind, string> = { movie: "movie", series: "tv" };

@@ -1,9 +1,10 @@
-import type { Check, RA } from "@skoop/contract";
+import type { Check } from "@skoop/contract";
 import { byGroup, collectChecks as coreChecks } from "@skoop/core";
 import { type Command, type Ctx, EXIT, print } from "./main";
 import type { Health } from "@skoop/contract";
 import { health, lingerHint } from "./service";
 import { c, mark, section } from "./style";
+import type { RA } from "@skoop/std/result";
 
 // Without a daemon nothing imports on its own; hooks without a daemon ping
 // into the void.

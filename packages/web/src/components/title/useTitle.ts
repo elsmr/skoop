@@ -11,16 +11,16 @@ export const useTitle = (imdbId: string) => {
   const [links, setLinks] = useState<PlayLink[]>();
   const [files, setFiles] = useState<MediaFile[]>();
   const reload = useCallback(() => {
-    void items.get(imdbId).then((r) => {
-      if (r.ok) setDetail(r.data);
-      else toast.error(r.error.message);
-    });
-    void items.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
-    void items.files(imdbId).then((r) => {
-      setFiles(r.ok ? r.data : []);
-      // Something to play: warm the player's chunk so Play does not wait on it.
-      if (r.ok && r.data.length) void import("@/player/PlayerPage");
-    });
+    void items.get(imdbId).match(setDetail, (f) => toast.error(f.message));
+    void items.play(imdbId).unwrapOr([]).then(setLinks);
+    void items
+      .files(imdbId)
+      .unwrapOr([])
+      .then((fs) => {
+        setFiles(fs);
+        // Something to play: warm the player's chunk so Play does not wait on it.
+        if (fs.length) void import("@/player/PlayerPage");
+      });
   }, [imdbId]);
   useEffect(() => {
     setDetail(undefined);
@@ -38,12 +38,13 @@ export const useCandidates = (imdbId: string, profile: string | undefined) => {
   const [cands, setCands] = useState<{ season?: number; data?: Candidates }>();
   const open = async (season?: number) => {
     setCands({ season });
-    const r = await items.candidates(imdbId, { season, quality: profile });
-    if (r.ok) setCands({ season, data: r.data });
-    else {
-      setCands(undefined);
-      toast.error(r.error.message);
-    }
+    await items.candidates(imdbId, { season, quality: profile }).match(
+      (data) => setCands({ season, data }),
+      (f) => {
+        setCands(undefined);
+        toast.error(f.message);
+      },
+    );
   };
   useEffect(() => setCands(undefined), [imdbId]);
   useEffect(() => {

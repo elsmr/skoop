@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
-import { attempt, type IndexerSpec, type R } from "@skoop/contract";
+import type { IndexerSpec } from "@skoop/contract";
 import type { Db } from "./index";
 import { type IndexerRow, indexers, settings } from "./schema";
+import { attempt, type R } from "@skoop/std/result";
 
 const SCOPE = "db.settings";
 const now = () => Temporal.Now.instant();

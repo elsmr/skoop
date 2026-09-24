@@ -4,20 +4,10 @@ import * as v from "valibot";
 import { type Hwaccel, keyframeOnly } from "../../plan/hwaccel";
 import { ffmpegArgs, readTrickplay, type TrickplayConfig, TrickplayInfo, trickplayPaths } from "../../plan/trickplay";
 import { log } from "../../log";
-import {
-  attemptAsync,
-  err,
-  fail,
-  okAsync,
-  type RA,
-  type Check,
-  type Enricher,
-  type Probe,
-  type Target,
-  doc,
-} from "@skoop/contract";
+import { type Check, type Enricher, type Probe, type Target, doc } from "@skoop/contract";
 import type { Accel } from "../hwaccel";
 import type { EnricherModule } from "./module";
+import { attemptAsync, err, fail, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "trickplay";
 

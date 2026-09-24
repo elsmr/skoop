@@ -1,17 +1,5 @@
 import type { BunRequest } from "bun";
-import {
-  invalid,
-  attemptAsync,
-  PrefsPatch,
-  errAsync,
-  fail,
-  lift,
-  okAsync,
-  type RA,
-  ResultAsync,
-  NewUser,
-  UserPatch,
-} from "@skoop/contract";
+import { invalid, PrefsPatch, NewUser, UserPatch } from "@skoop/contract";
 import {
   CLIENTS,
   createUser,
@@ -27,6 +15,7 @@ import {
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, idOf, me, missing } from "./http";
+import { attemptAsync, errAsync, fail, lift, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 const userView = (u: User): T.UserView => ({
   id: u.id,

@@ -1,18 +1,7 @@
 import { statSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
 import * as clack from "@clack/prompts";
-import {
-  attempt,
-  errAsync,
-  isImdbId,
-  type Kind,
-  type MediaItem,
-  type MetadataService,
-  okAsync,
-  type RA,
-  settle,
-  traverse,
-} from "@skoop/contract";
+import { isImdbId, type Kind, type MediaItem, type MetadataService } from "@skoop/contract";
 import {
   type Applied,
   apply,
@@ -36,6 +25,7 @@ import {
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { isTty, pick, text } from "./prompt";
 import { c, imdb, mark, section, titled } from "./style";
+import { attempt, errAsync, okAsync, type RA, settle, traverse } from "@skoop/std/result";
 
 // Filesystem and NAS artifacts, not media. Dotfiles are skipped in scan().
 const SKIP = new Set(["lost+found", "#recycle", "@eaDir", "$RECYCLE.BIN", "System Volume Information"]);

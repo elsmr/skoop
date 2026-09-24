@@ -1,6 +1,6 @@
-import { attemptAsync, okAsync } from "@skoop/contract";
 import { log } from "@skoop/core";
 import type { Ctx } from "./api";
+import { attemptAsync, okAsync } from "@skoop/std/result";
 
 // The collector the daemon exports to, as its OTLP exporters resolve it.
 export type OtlpRelay = {

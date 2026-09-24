@@ -2,23 +2,10 @@ import { chmod, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as v from "valibot";
 import { log } from "../../log";
-import {
-  attemptAsync,
-  err,
-  errAsync,
-  fail,
-  ok,
-  okAsync,
-  parse,
-  type RA,
-  type Downloader,
-  type Hook,
-  type HookEvent,
-  type Release,
-  type Torrent,
-} from "@skoop/contract";
+import { parse, type Downloader, type Hook, type HookEvent, type Release, type Torrent } from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
+import { attemptAsync, err, errAsync, fail, ok, okAsync, type RA } from "@skoop/std/result";
 
 type Cfg = { url: string; user?: string; pass?: string; download_dir?: string };
 

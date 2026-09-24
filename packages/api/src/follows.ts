@@ -1,8 +1,9 @@
 import type { BunRequest } from "bun";
-import { errAsync, FollowCheck, FollowUpdate, lift, okAsync, traverse, FollowRequest } from "@skoop/contract";
+import { FollowCheck, FollowUpdate, FollowRequest } from "@skoop/contract";
 import { deleteFollow, getFollow, listFollows, parseScope, updateFollow } from "@skoop/core";
 import type { Ctx } from "./api";
 import { body, idOf, missing } from "./http";
+import { errAsync, lift, okAsync, traverse } from "@skoop/std/result";
 
 export const followRoutes = (ctx: Ctx) => {
   const { pl, db, guard, respond, publish, item } = ctx;

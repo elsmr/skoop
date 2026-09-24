@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { Res } from "@/api/http";
+import type { RA } from "@skoop/std/result";
 
 // Calls to the daemon the UI waits on, several on one page: `busy` is the
 // key of the one running, a failure is a toast, and `onOk` gets the data.
 export const useTasks = <K extends string | number>() => {
   const [busy, setBusy] = useState<K>();
-  const run = async <T>(key: K, call: () => Promise<Res<T>>, onOk?: (data: T) => void) => {
+  const run = async <T>(key: K, call: () => RA<T>, onOk?: (data: T) => void) => {
     setBusy(key);
     const r = await call();
     setBusy(undefined);
-    if (!r.ok) return void toast.error(r.error.message);
-    onOk?.(r.data);
+    r.match(
+      (data) => onOk?.(data),
+      (f) => toast.error(f.message),
+    );
   };
   return [busy, run] as const;
 };
@@ -19,25 +21,21 @@ export const useTasks = <K extends string | number>() => {
 // One such call: `busy` while it runs.
 export const useTask = () => {
   const [busy, run] = useTasks<"busy">();
-  return [
-    busy !== undefined,
-    <T>(call: () => Promise<Res<T>>, onOk?: (data: T) => void) => run("busy", call, onOk),
-  ] as const;
+  return [busy !== undefined, <T>(call: () => RA<T>, onOk?: (data: T) => void) => run("busy", call, onOk)] as const;
 };
 
 // What the daemon has for `deps`, fetched on mount and when they change; a
 // failure is a toast and leaves the data unset. `reload` fetches again. A
 // response that lands after `deps` moved on is dropped.
-export const useFetched = <T>(call: () => Promise<Res<T>>, deps: readonly unknown[] = []) => {
+export const useFetched = <T>(call: () => RA<T>, deps: readonly unknown[] = []) => {
   const [data, setData] = useState<T>();
   const [round, setRound] = useState(0);
   useEffect(() => {
     const live = { current: true };
-    void call().then((r) => {
-      if (!live.current) return;
-      if (r.ok) setData(r.data);
-      else toast.error(r.error.message);
-    });
+    void call().match(
+      (d) => live.current && setData(d),
+      (f) => live.current && toast.error(f.message),
+    );
     return () => {
       live.current = false;
     };

@@ -1,8 +1,8 @@
 import { stat } from "node:fs/promises";
 import * as v from "valibot";
-import { attemptAsync, okAsync, type RA } from "@skoop/contract";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
+import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
 // Subtitle timing, the ffsubsync way: the audio and each subtitle track
 // become one speech/silence sample per 10 ms, and the shift that lands the

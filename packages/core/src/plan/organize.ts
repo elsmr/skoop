@@ -1,23 +1,13 @@
 import { readdir, rm } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { log } from "../log";
-import {
-  attemptAsync,
-  fromSafe,
-  okAsync,
-  pool,
-  present,
-  type RA,
-  traverse,
-  type Kind,
-  type MediaItem,
-  type MetadataService,
-} from "@skoop/contract";
+import type { Kind, MediaItem, MetadataService } from "@skoop/contract";
 import { type Applied, applyPlan, type Move, planImport, relation, type Strategy } from "./import";
 import { imdbTag, walk } from "./library";
 import { pickConfident, rankMatches } from "../vocabulary/match";
 import type { Templates } from "../vocabulary/naming";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
+import { attemptAsync, fromSafe, okAsync, pool, present, type RA, traverse } from "@skoop/std/result";
 
 export type Library = { movies: string; series: string; templates: Templates };
 

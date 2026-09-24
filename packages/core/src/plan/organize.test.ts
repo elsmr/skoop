@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { okAsync, type MediaItem, type MetadataService } from "@skoop/contract";
+import type { MediaItem, MetadataService } from "@skoop/contract";
 import { unwrap } from "../test";
 import { templatesFrom } from "../vocabulary/naming";
 import { apply, CONFLICT, type Proposal, proposeAll, scan } from "./organize";
+import { okAsync } from "@skoop/std/result";
 
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
 const meta: MetadataService = {

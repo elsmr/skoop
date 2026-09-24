@@ -1,18 +1,10 @@
 import { expect, test } from "bun:test";
 import { type Db, dueEnrichments, insertDownload, listEnrichments, listEvents, openDb, upsertItem } from "../db";
-import {
-  errAsync,
-  fail,
-  okAsync,
-  ResultAsync,
-  type Enricher,
-  type EnrichOutcome,
-  type Enrichment,
-  lift,
-} from "@skoop/contract";
+import type { Enricher, EnrichOutcome, Enrichment } from "@skoop/contract";
 import { enqueue, enrichmentsFor, expired, nextAttempt, runAll, targetOf } from "./enrich";
 import { listRuns } from "../db";
 import { unwrap } from "../test";
+import { errAsync, fail, okAsync, ResultAsync, lift } from "@skoop/std/result";
 
 const runDue = (db: Db, enrichers: Enricher[], deadlineDays: number) =>
   lift(dueEnrichments(db)).andThen((rows) =>

@@ -1,9 +1,10 @@
 import type { Candidates, Deleted, ItemDetail, MediaFile, PlayLink, SearchHit } from "@skoop/contract";
-import { call, type Res } from "@/api/http";
+import type { RA } from "@skoop/std/result";
+import { call } from "@/api/http";
 
 // The detail the sheet asks for on open, started while the pointer rests on
 // a card. Consumed once: a second `get` after an action fetches fresh.
-let warm: { imdbId: string; res: Promise<Res<ItemDetail>> } | undefined;
+let warm: { imdbId: string; res: RA<ItemDetail> } | undefined;
 const item = (imdbId: string) => call<ItemDetail>(`/api/items/${imdbId}`);
 
 export const items = {

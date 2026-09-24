@@ -2,6 +2,10 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join } from "node:path";
+import type { Kind, MediaItem } from "@skoop/contract";
+import { inSpan } from "../telemetry";
+import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
+import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 import {
   attemptAsync,
   err,
@@ -14,12 +18,7 @@ import {
   type R,
   type RA,
   traverse,
-  type Kind,
-  type MediaItem,
-} from "@skoop/contract";
-import { inSpan } from "../telemetry";
-import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
-import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
+} from "@skoop/std/result";
 
 export const STRATEGIES = ["hardlink", "copy", "move"] as const;
 export type Strategy = (typeof STRATEGIES)[number];

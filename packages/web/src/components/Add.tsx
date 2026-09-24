@@ -134,15 +134,19 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
     }
     setBusy(true);
     let stale = false;
-    void items.search(q, kind === "all" ? undefined : kind).then((r) => {
-      if (stale) return;
-      setBusy(false);
-      if (r.ok) setHits(r.data);
-      else {
+    void items.search(q, kind === "all" ? undefined : kind).match(
+      (found) => {
+        if (stale) return;
+        setBusy(false);
+        setHits(found);
+      },
+      (f) => {
+        if (stale) return;
+        setBusy(false);
         setHits([]);
-        toast.error(r.error.message);
-      }
-    });
+        toast.error(f.message);
+      },
+    );
     return () => {
       stale = true;
     };

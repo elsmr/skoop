@@ -1,21 +1,4 @@
-import {
-  type Episode,
-  err,
-  errAsync,
-  fail,
-  type Follow,
-  type FollowState,
-  isImdbId,
-  isKind,
-  lift,
-  type MediaItem,
-  ok,
-  okAsync,
-  type R,
-  type RA,
-  Result,
-  ResultAsync,
-} from "@skoop/contract";
+import { type Episode, type Follow, type FollowState, isImdbId, isKind, type MediaItem } from "@skoop/contract";
 import {
   dayOf,
   deleteFollow,
@@ -39,6 +22,7 @@ import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usa
 import { confirm, isTty, pick, spinning } from "./prompt";
 import { ago } from "./style";
 import { c, imdb, mark, titled } from "./style";
+import { err, errAsync, fail, lift, ok, okAsync, type R, type RA, Result, ResultAsync } from "@skoop/std/result";
 
 const inTime = (iso: string, now = Temporal.Now.instant()) => {
   const ts = Temporal.Instant.from(iso);

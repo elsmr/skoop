@@ -1,8 +1,9 @@
 import * as v from "valibot";
-import { okAsync, type Indexer, type Kind, type Release } from "@skoop/contract";
+import type { Indexer, Kind, Release } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, getText } from "../http";
 import { parseSize, rssItems } from "../rss";
+import { okAsync } from "@skoop/std/result";
 
 export type CustomIndexer = {
   url: string;

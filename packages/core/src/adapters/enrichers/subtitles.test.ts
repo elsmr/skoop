@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { okAsync, type Probe, type SubtitleHit, type SubtitleProvider, type Target } from "@skoop/contract";
+import type { Probe, SubtitleHit, SubtitleProvider, Target } from "@skoop/contract";
 import { subtitlesEnricher } from "./subtitles";
+import { okAsync } from "@skoop/std/result";
 import "../../test";
 
 const hit = (over: Partial<SubtitleHit>): SubtitleHit => ({

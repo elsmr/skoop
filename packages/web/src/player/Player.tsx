@@ -1,3 +1,4 @@
+import { attemptAsync } from "@skoop/std/result";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaItem, PlaybackEvent, CastState, Indexing, MediaFile, PlayLink } from "@skoop/contract";
 import { cn } from "@/lib/utils";
@@ -238,11 +239,11 @@ export const Player = ({
       });
     }
     if (wasPlaying)
-      void v.play().catch((e: unknown) => {
+      void attemptAsync("player", v.play()).orTee((f) => {
         // The hold's pause() aborts this promise; the video is still ours to resume.
         if (hold.current) return;
         setPaused(true);
-        if (e instanceof DOMException && e.name === "NotAllowedError") setHalt({ kind: "blocked" });
+        if (f.cause instanceof DOMException && f.cause.name === "NotAllowedError") setHalt({ kind: "blocked" });
       });
     return () => {
       clearTimeout(watchdog);
@@ -309,7 +310,7 @@ export const Player = ({
     const playing = !v.paused || hold.current !== undefined;
     release();
     if (!playing) {
-      void v.play().catch(() => undefined);
+      void attemptAsync("player", v.play());
       show("play");
     } else {
       v.pause();

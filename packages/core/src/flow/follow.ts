@@ -11,22 +11,9 @@ import {
   startOf,
 } from "../plan/scope";
 import { owned, type Roots } from "../plan/library";
-import {
-  errAsync,
-  fail,
-  type Failure,
-  lift,
-  okAsync,
-  type R,
-  type RA,
-  ResultAsync,
-  traverse,
-  type Episode,
-  type MediaItem,
-  type Follow,
-  type Download,
-} from "@skoop/contract";
+import type { Episode, MediaItem, Follow, Download } from "@skoop/contract";
 import type { Want } from "../plan/wants";
+import { errAsync, fail, type Failure, lift, okAsync, type R, type RA, ResultAsync, traverse } from "@skoop/std/result";
 
 export type FollowConfig = { movie_wait_days: Temporal.Duration; check_hours: Temporal.Duration };
 

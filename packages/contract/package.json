@@ -6,12 +6,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ids": "./src/ids.ts",
-    "./json": "./src/json.ts",
-    "./test": "./src/test.ts"
+    "./ids": "./src/ids.ts"
   },
   "dependencies": {
-    "neverthrow": "^8.2.0",
+    "@skoop/std": "workspace:*",
     "valibot": "^1.5.0"
   }
 }

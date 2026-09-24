@@ -1,14 +1,7 @@
 import { basename, dirname, join } from "node:path";
-import {
-  attempt,
-  attemptAsync,
-  okAsync,
-  type RA,
-  type SubtitleHit,
-  type SubVariant,
-  type Target,
-} from "@skoop/contract";
+import type { SubtitleHit, SubVariant, Target } from "@skoop/contract";
 import { LANGUAGES, parseRelease, subtitleSuffix, isSubtitle } from "../vocabulary/parse";
+import { attempt, attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "subtitles";
 

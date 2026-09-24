@@ -11,20 +11,22 @@ const VERBATIM = new Set(["code", "kbd", "option", "pre"]);
 // Which workspace packages each package may import, by specifier. `types` are
 // allowed only as `import type`: the browser bundles must never pull in server code.
 const PACKAGES = {
-  contract: {},
-  cast: { deps: ["@skoop/contract"] },
+  std: {},
+  contract: { deps: ["@skoop/std/result"] },
+  cast: { deps: ["@skoop/contract", "@skoop/std/result"] },
   subtitles: {},
-  core: { deps: ["@skoop/contract", "@skoop/contract/test"] },
-  api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast"] },
-  cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed"] },
+  core: { deps: ["@skoop/contract", "@skoop/std/backoff", "@skoop/std/result", "@skoop/std/test"] },
+  api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast", "@skoop/std/result"] },
+  cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed", "@skoop/std/result"] },
   web: {
-    deps: ["@skoop/contract/ids", "@skoop/contract/json", "@skoop/core/backoff", "@skoop/subtitles"],
+    deps: ["@skoop/contract/ids", "@skoop/std/backoff", "@skoop/std/result", "@skoop/subtitles"],
     types: ["@skoop/contract"],
   },
   receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract"] },
 };
-// The contract is what plugins and other frontends build against, so it depends on nothing of ours.
-const CONTRACT_EXTERNALS = new Set(["valibot", "neverthrow", "bun:test"]);
+// What contract and std may take from npm. Other frontends and plugins build
+// against the contract, and everything builds on std, so both stay this small.
+const EXTERNALS = { contract: ["valibot", "bun:test"], std: ["neverthrow", "bun:test"] };
 
 // Inside core, directories are layers: which ones each may import. A top-level
 // file is a layer of its own (`config` is config.ts). Tests are outside the graph.
@@ -63,8 +65,9 @@ const checkImport = (context, node, source, typeOnly) => {
         : `${name} may not import ${source} (see PACKAGES in lint/skoop.js)`,
     );
   }
-  if (name === "contract" && !source.startsWith(".") && !CONTRACT_EXTERNALS.has(source))
-    return report(`contract depends only on ${[...CONTRACT_EXTERNALS].join(", ")}`);
+  const externals = EXTERNALS[name];
+  if (externals && !source.startsWith(".") && !externals.includes(source))
+    return report(`${name} depends only on ${externals.join(", ")}`);
   if (name !== "core" || /\.test\.tsx?$/.test(rel)) return;
   if (coreLayer(rel) === "vocabulary" && /^(node:fs|bun:sqlite)/.test(source))
     return report("vocabulary is pure: no filesystem, no database");

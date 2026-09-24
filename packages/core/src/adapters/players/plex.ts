@@ -1,8 +1,9 @@
 import { dirname } from "node:path";
 import * as v from "valibot";
-import { okAsync, ResultAsync, type Player } from "@skoop/contract";
+import type { Player } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request } from "../http";
+import { okAsync, ResultAsync } from "@skoop/std/result";
 
 const Identity = v.object({ MediaContainer: v.object({ machineIdentifier: v.string() }) });
 const Found = v.object({

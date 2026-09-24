@@ -1,4 +1,4 @@
-import { parseJson } from "@skoop/contract/json";
+import { attemptAsync, parseJson } from "@skoop/std/result";
 import { Check, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -51,7 +51,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   const call = async (res: Promise<Response>): Promise<Response | undefined> => {
     setBusy(true);
     setError(undefined);
-    const r = await res.catch(() => undefined);
+    const r = await attemptAsync("activate", res).unwrapOr(undefined);
     setBusy(false);
     if (r?.status === 401) return login();
     if (!r) setError(msg.daemon_did_not_answer());
@@ -65,10 +65,14 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       setShakes((n) => n + 1);
       return setError(msg.no_tv_waiting());
     }
-    const body = r.ok ? parseJson(await r.text().catch(() => "")) : undefined;
-    if (!body?.ok || !isDevice(body.data)) return setError(msg.unexpected_answer({ status: r.status }));
-    setName(body.data.device?.name ?? "");
-    setStep({ kind: "found", device: body.data });
+    const body = r.ok
+      ? await attemptAsync("activate", r.text())
+          .andThen((text) => parseJson(text))
+          .unwrapOr(undefined)
+      : undefined;
+    if (!isDevice(body)) return setError(msg.unexpected_answer({ status: r.status }));
+    setName(body.device?.name ?? "");
+    setStep({ kind: "found", device: body });
   };
   // A full code looks itself up; a wrong one clears the moment the next symbol is typed.
   useEffect(() => {

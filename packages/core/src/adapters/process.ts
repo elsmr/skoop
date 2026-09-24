@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { log } from "../log";
-import { attemptAsync, type RA } from "@skoop/contract";
 import { inSpan, instruments, seconds } from "../telemetry";
+import { attemptAsync, type RA } from "@skoop/std/result";
 
 export type Ran = { out: Uint8Array; stderr: string; code: number };
 

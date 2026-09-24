@@ -1,8 +1,9 @@
 import type { BunRequest } from "bun";
-import { invalid, okAsync, type RA, EnrichRequest } from "@skoop/contract";
+import { invalid, EnrichRequest } from "@skoop/contract";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, target } from "./http";
+import { okAsync, type RA } from "@skoop/std/result";
 
 export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | undefined>) => {
   const { pl, guard, respond, publish, item } = ctx;

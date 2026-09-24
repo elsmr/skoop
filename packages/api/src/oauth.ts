@@ -28,7 +28,6 @@ import {
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
   Device,
-  type R,
   DeviceDecision,
   Login,
   Claim,
@@ -82,6 +81,7 @@ import {
   type User,
   verifyPassword,
 } from "@skoop/core";
+import type { R } from "@skoop/std/result";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of

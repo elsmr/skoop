@@ -1,4 +1,4 @@
-import { parseJson } from "@skoop/contract/json";
+import { attempt, parseJson } from "@skoop/std/result";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -79,40 +79,38 @@ export type Prefs = {
 const KEY = "skoop.prefs";
 const DEFAULT: Prefs = { theme: "system" };
 
-const read = (): Prefs => {
-  try {
-    const raw = parseJson(localStorage.getItem(KEY) ?? "{}");
-    if (!raw.ok || typeof raw.data !== "object" || raw.data === null) return DEFAULT;
-    const r: Record<string, unknown> = { ...raw.data };
-    return {
-      theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
-      player: typeof r.player === "string" ? r.player : undefined,
-      customPlayer: typeof r.customPlayer === "string" ? r.customPlayer : undefined,
-      miniPlayer: typeof r.miniPlayer === "boolean" ? r.miniPlayer : undefined,
-      subtitles: typeof r.subtitles === "object" && r.subtitles !== null ? subtitleStyle(r.subtitles) : undefined,
-      subtitlesHdr:
-        typeof r.subtitlesHdr === "object" && r.subtitlesHdr !== null ? subtitleStyle(r.subtitlesHdr) : undefined,
-    };
-  } catch {
-    return DEFAULT;
-  }
-};
+const read = (): Prefs =>
+  attempt("prefs", () => localStorage.getItem(KEY) ?? "{}")
+    .andThen((text) => parseJson(text))
+    .map((raw): Prefs => {
+      if (typeof raw !== "object" || raw === null) return DEFAULT;
+      const r: Record<string, unknown> = { ...raw };
+      return {
+        theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
+        player: typeof r.player === "string" ? r.player : undefined,
+        customPlayer: typeof r.customPlayer === "string" ? r.customPlayer : undefined,
+        miniPlayer: typeof r.miniPlayer === "boolean" ? r.miniPlayer : undefined,
+        subtitles: typeof r.subtitles === "object" && r.subtitles !== null ? subtitleStyle(r.subtitles) : undefined,
+        subtitlesHdr:
+          typeof r.subtitlesHdr === "object" && r.subtitlesHdr !== null ? subtitleStyle(r.subtitlesHdr) : undefined,
+      };
+    })
+    .unwrapOr(DEFAULT);
 
 const codes = (raw: unknown) =>
   Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && /^[a-z]{2}$/.test(x)) : undefined;
 
 // Audio languages used to be a browser choice; the first sign-in that finds
 // them here moves them to the account.
-const legacyAudio = (): string[] | undefined => {
-  try {
-    const raw = parseJson(localStorage.getItem(KEY) ?? "{}");
-    if (!raw.ok || typeof raw.data !== "object" || raw.data === null) return undefined;
-    const r: Record<string, unknown> = { ...raw.data };
-    return codes(r.audioLanguages);
-  } catch {
-    return undefined;
-  }
-};
+const legacyAudio = (): string[] | undefined =>
+  attempt("prefs", () => localStorage.getItem(KEY) ?? "{}")
+    .andThen((text) => parseJson(text))
+    .map((raw) => {
+      if (typeof raw !== "object" || raw === null) return undefined;
+      const r: Record<string, unknown> = { ...raw };
+      return codes(r.audioLanguages);
+    })
+    .unwrapOr(undefined);
 
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -156,23 +154,26 @@ export const usePrefsEffects = () => {
 export const useMe = create<{ me?: UserPrefs }>(() => ({}));
 export const setMe = async (patch: Partial<UserPrefs>) => {
   useMe.setState((s) => ({ me: { ...s.me, ...patch } }));
-  const r = await me.setPrefs(patch);
-  if (r.ok) useMe.setState({ me: r.data });
-  else toast.error(r.error.message);
+  await me.setPrefs(patch).match(
+    (saved) => useMe.setState({ me: saved }),
+    (f) => toast.error(f.message),
+  );
 };
 // A user who never picked subtitle languages gets the browser's, saved so
 // what the daemon fetches is what the player would pick.
 export const loadMe = () =>
-  void me.prefs().then((r) => {
-    if (!r.ok) return toast.error(r.error.message);
-    useMe.setState({ me: r.data });
-    const audio = r.data.audio === undefined ? legacyAudio() : undefined;
-    const patch = {
-      ...(r.data.languages === undefined ? { languages: browserLanguages() } : {}),
-      ...(audio ? { audio } : {}),
-    };
-    if (Object.keys(patch).length) void setMe(patch);
-  });
+  void me.prefs().match(
+    (mine) => {
+      useMe.setState({ me: mine });
+      const audio = mine.audio === undefined ? legacyAudio() : undefined;
+      const patch = {
+        ...(mine.languages === undefined ? { languages: browserLanguages() } : {}),
+        ...(audio ? { audio } : {}),
+      };
+      if (Object.keys(patch).length) void setMe(patch);
+    },
+    (f) => toast.error(f.message),
+  );
 
 // The languages the track pickers start on, in order: the account's, else the
 // browser's, else (for subtitles) what the daemon fetches.

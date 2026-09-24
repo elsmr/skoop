@@ -33,10 +33,9 @@ export const PathInput = ({
   useEffect(() => {
     if (readOnly || !absolute) return;
     const t = setTimeout(() => {
-      void roots.dirs(value).then((r) => {
-        if (!r.ok) return;
-        setDirs(r.data.dirs.filter((d) => d !== value));
-        setExists(r.data.exists);
+      void roots.dirs(value).map((d) => {
+        setDirs(d.dirs.filter((x) => x !== value));
+        setExists(d.exists);
       });
     }, DEBOUNCE_MS);
     return () => clearTimeout(t);

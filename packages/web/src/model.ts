@@ -1,4 +1,4 @@
-import { parseJson } from "@skoop/contract/json";
+import { attempt, parseJson, present } from "@skoop/std/result";
 import type {
   DownloadRow,
   EpisodeStats,
@@ -402,21 +402,18 @@ export const hidden = (x: { id: number; updatedAt: string }, ids: ReadonlySet<nu
 export const NONE_HIDDEN: Hidden = { downloads: new Set(), runs: new Set(), before: 0 };
 
 const KEYS = { downloads: "skoop.dismissed", runs: "skoop.dismissedRuns", before: "skoop.clearedAt" };
-const readIds = (key: string): ReadonlySet<number> => {
-  const raw = parseJson(localStorage.getItem(key) ?? "[]");
-  return new Set(raw.ok && Array.isArray(raw.data) ? raw.data.filter((x): x is number => typeof x === "number") : []);
-};
-const read = (): Hidden => {
-  try {
-    return {
-      downloads: readIds(KEYS.downloads),
-      runs: readIds(KEYS.runs),
-      before: Number(localStorage.getItem(KEYS.before)) || 0,
-    };
-  } catch {
-    return NONE_HIDDEN;
-  }
-};
+const readIds = (key: string): ReadonlySet<number> =>
+  new Set(
+    attempt("activity", () => localStorage.getItem(key) ?? "[]")
+      .andThen((text) => parseJson(text))
+      .map((raw) => (Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []))
+      .unwrapOr([]),
+  );
+const read = (): Hidden => ({
+  downloads: readIds(KEYS.downloads),
+  runs: readIds(KEYS.runs),
+  before: attempt("activity", () => Number(localStorage.getItem(KEYS.before)) || 0).unwrapOr(0),
+});
 export const useHidden = create<Hidden>(read);
 const set = (next: Hidden) => {
   localStorage.setItem(KEYS.downloads, JSON.stringify([...next.downloads]));
@@ -535,11 +532,9 @@ const names =
 // ISO 639-1 for whatever a track or the browser says ("eng", "fre", "en-US").
 export const langCode = (code: string | undefined) => {
   if (!code || code === "und") return undefined;
-  try {
-    return new Intl.Locale(B_CODES[code] ?? code).language;
-  } catch {
-    return code.toLowerCase().slice(0, 2);
-  }
+  return attempt("language", () => new Intl.Locale(B_CODES[code] ?? code).language).unwrapOr(
+    code.toLowerCase().slice(0, 2),
+  );
 };
 
 // ISO 639-1, in order; only those this browser can name are offered.
@@ -548,9 +543,7 @@ export const ISO_639_1 =
     .split(" ")
     .filter((c) => names?.of(c) !== undefined);
 
-export const browserLanguages = (): string[] => [
-  ...new Set(navigator.languages.map(langCode).filter((x): x is string => x !== undefined)),
-];
+export const browserLanguages = (): string[] => [...new Set(present(navigator.languages.map(langCode)))];
 
 // The viewer's subtitle languages: their choice, else the browser's, else
 // what the daemon fetches.
@@ -561,11 +554,7 @@ export const subtitleLanguages = (prefs: string[] | undefined, server: string[] 
 
 export const language = (code: string | undefined) => {
   if (!code || code === "und") return undefined;
-  try {
-    return names?.of(B_CODES[code] ?? code) ?? code;
-  } catch {
-    return code;
-  }
+  return attempt("language", () => names?.of(B_CODES[code] ?? code) ?? code).unwrapOr(code);
 };
 
 // Deterministic two-hue gradient per title, for posters that never arrive.

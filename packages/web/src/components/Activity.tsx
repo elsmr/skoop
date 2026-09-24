@@ -42,21 +42,23 @@ import { downloads } from "@/api/downloads";
 const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
 export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
-  const r = await downloads.abandon(j.id, keepFiles);
-  if (r.ok)
-    toast(msg.removed({ name: label(j) }), {
-      description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
-    });
-  else toast.error(msg.could_not_remove_download({ id: j.id }), { description: r.error.message });
+  await downloads.abandon(j.id, keepFiles).match(
+    () =>
+      toast(msg.removed({ name: label(j) }), {
+        description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
+      }),
+    (f) => toast.error(msg.could_not_remove_download({ id: j.id }), { description: f.message }),
+  );
 };
 
 const pause = async (j: DownloadRow, paused: boolean) => {
-  const r = await downloads.pause(j.id, paused);
-  if (r.ok) toast(paused ? msg.paused_name({ name: label(j) }) : msg.resumed_name({ name: label(j) }));
-  else
-    toast.error(paused ? msg.could_not_pause({ name: label(j) }) : msg.could_not_resume({ name: label(j) }), {
-      description: r.error.message,
-    });
+  await downloads.pause(j.id, paused).match(
+    () => toast(paused ? msg.paused_name({ name: label(j) }) : msg.resumed_name({ name: label(j) })),
+    (f) =>
+      toast.error(paused ? msg.could_not_pause({ name: label(j) }) : msg.could_not_resume({ name: label(j) }), {
+        description: f.message,
+      }),
+  );
 };
 
 // While a torrent moves, its arrow fills in the direction of the traffic.

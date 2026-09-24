@@ -1,7 +1,8 @@
-import { err, fail, ok, type R, type Episode, type FollowState, type MediaItem } from "@skoop/contract";
+import type { Episode, FollowState, MediaItem } from "@skoop/contract";
 import type { Want } from "./wants";
 import { key, MOVIE, seasonKey } from "./library";
 import { planWants, type WantPlan } from "./wants";
+import { err, fail, ok, type R } from "@skoop/std/result";
 
 export type Scope =
   | { kind: "movie" }

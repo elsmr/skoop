@@ -14,7 +14,7 @@
     "e2e": "bun run build && bun test --timeout 60000 e2e",
     "e2e:docker": "e2e/run.sh",
     "bench": "bun bench/index.ts",
-    "typecheck": "bunx tsc --noEmit -p packages/contract && bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bun run --cwd packages/web typecheck && bunx tsc --noEmit -p packages/receiver",
+    "typecheck": "bunx tsc --noEmit -p packages/std && bunx tsc --noEmit -p packages/contract && bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bun run --cwd packages/web typecheck && bunx tsc --noEmit -p packages/receiver",
     "lint": "oxlint",
     "fmt": "oxfmt packages lint e2e bench",
     "check": "oxlint && oxfmt --check packages lint e2e bench && bun run typecheck && bun run test",

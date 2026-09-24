@@ -1,18 +1,9 @@
 import * as v from "valibot";
-import {
-  errAsync,
-  okAsync,
-  present,
-  type Episode,
-  type ImdbId,
-  isImdbId,
-  type MediaItem,
-  type Metadata,
-  plainDate,
-} from "@skoop/contract";
+import { type Episode, type ImdbId, isImdbId, type MediaItem, type Metadata, plainDate } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, statusOf } from "../http";
 import { genres, LANGUAGES } from "../../vocabulary/parse";
+import { errAsync, okAsync, present } from "@skoop/std/result";
 
 const BASE = "https://api.tvmaze.com";
 

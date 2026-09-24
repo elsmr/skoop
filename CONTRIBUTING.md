@@ -87,14 +87,15 @@ every PR, and `bench` on main.
 
 ## Architecture
 
-A Bun workspace. `packages/contract` is every shape that crosses a boundary; `packages/core` is the
+A Bun workspace. `packages/std` is what every package builds on (results, `parseJson`, backoff);
+`packages/contract` is every shape that crosses a boundary; `packages/core` is the
 library; `packages/cli` is the binary and the only thing that talks to a terminal; `packages/api` is
 everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion, zustand), bundled into
 static files the binary embeds and `@skoop/api` serves from memory; `cast`, `subtitles` and
 `receiver` are what their names say; `tv` is the Android TV app.
 
 `@skoop/contract` is what another frontend or a plugin builds against, so it depends on nothing of
-ours, only valibot and neverthrow. A shape lives there when it leaves a package: the HTTP API
+ours but `@skoop/std/result`, and on valibot. A shape lives there when it leaves a package: the HTTP API
 (`api.ts`: request bodies and query strings the daemon validates, responses it builds, SSE and Cast
 messages), rows that go on the wire (`domain.ts`), settings stored both in config.toml and the
 database (`settings.ts`), and the interfaces providers, clients, players and enrichers implement
@@ -108,8 +109,8 @@ package stays in that package.
 
 Which package may import which, and inside core which layer may import which, is one table in
 `lint/skoop.js` (`skoop/layers`); `import/no-cycle` refuses cycles. The web app and the receiver
-take only types from the contract (and the valibot-free `@skoop/contract/ids`), so no schema or
-server code reaches a browser bundle. Core's layers:
+take only types from the contract (and the valibot-free `@skoop/contract/ids`) plus `@skoop/std`, so no
+schema or server code reaches a browser bundle. Core's layers:
 
 ```
 log · telemetry · auth    shared by everyone
@@ -127,7 +128,7 @@ is `@skoop/api`: one file of routes per resource (`downloads.ts`, `items.ts`, `s
 the plumbing they share in `http.ts`, and `api.ts` putting them together. `skoop daemon` only boots
 the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
-Errors are values (`neverthrow`, wrapped in `@skoop/contract`'s `result.ts`); `throw` is a lint error.
+Errors are values (`neverthrow`, wrapped in `@skoop/std/result`); `throw` is a lint error.
 Anything that arrives as bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before
 it gets a type. Outbound HTTP goes through `adapters/http.ts` — a bare `fetch` in an adapter is
 what makes a test reach the internet.

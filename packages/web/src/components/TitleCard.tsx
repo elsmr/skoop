@@ -1,3 +1,4 @@
+import { type RA } from "@skoop/std/result";
 import { ArrowUp, Check, Clock, EyeOff, Loader2, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
 import { memo, useEffect, useRef, useState } from "react";
@@ -38,7 +39,6 @@ import {
 import { m as msg } from "@/paraglide/messages";
 import { useMe, usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
-import type { Res } from "@/api/http";
 import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
 import { items } from "@/api/items";
 
@@ -86,17 +86,15 @@ export const TitleCard = memo(
     useEffect(() => {
       if (!resume || !target || target === "movie") return;
       let live = true;
-      void items.get(t.imdbId).then((r) => {
-        if (live && r.ok)
-          setEpisodeTitle(r.data.seasons.flatMap((s) => s.episodes).find((e) => e.key === target)?.title);
-      });
+      void items
+        .get(t.imdbId)
+        .map((d) => live && setEpisodeTitle(d.seasons.flatMap((s) => s.episodes).find((e) => e.key === target)?.title));
       return () => {
         live = false;
       };
     }, [resume, target, t.imdbId]);
-    const put = async (p: Promise<Res<unknown>>) => {
-      const r = await p;
-      if (!r.ok) toast.error(r.error.message);
+    const put = async (p: RA<unknown>) => {
+      await p.orTee((f) => toast.error(f.message));
       refreshWatch();
     };
     const what = key === undefined || key === "movie" ? t.title : msg.key_of_title({ key, title: t.title });

@@ -1,3 +1,4 @@
+import { attemptAsync } from "@skoop/std/result";
 import { useRef } from "react";
 
 // Seconds of media buffered past the playhead.
@@ -30,7 +31,7 @@ export const useHold = (onGiveUp: () => void) => {
       const need = Math.min(MIN_AHEAD, (v.duration || Infinity) - v.currentTime - 0.5);
       if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
       hold.current = { ...hold.current, resuming: true };
-      void v.play().catch(() => {
+      void attemptAsync("player", v.play()).orTee(() => {
         release();
         onGiveUp();
       });

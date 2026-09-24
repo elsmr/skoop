@@ -1,6 +1,6 @@
 import { trace } from "@opentelemetry/api";
-import type { Failure } from "@skoop/contract";
 import { userOf } from "./telemetry";
+import type { Failure } from "@skoop/std/result";
 
 export type Level = "debug" | "info" | "warn" | "error";
 export type Fields = Record<string, unknown>;

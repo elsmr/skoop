@@ -1,4 +1,4 @@
-import { parseJson } from "@skoop/contract/json";
+import { attempt, attemptAsync, parseJson, errAsync, fail } from "@skoop/std/result";
 import type { Grant } from "@skoop/contract";
 
 // The OAuth client side of the app: authorization code + PKCE against the
@@ -62,14 +62,11 @@ const isRemembered = (x: unknown): x is Remembered =>
   typeof x.until === "number" &&
   "scope" in x &&
   typeof x.scope === "string";
-const remembered = (): Remembered | undefined => {
-  try {
-    const raw = parseJson(localStorage.getItem(SESSION_KEY) ?? "null");
-    return raw.ok && isRemembered(raw.data) ? raw.data : undefined;
-  } catch {
-    return undefined;
-  }
-};
+const remembered = (): Remembered | undefined =>
+  attempt("auth", () => localStorage.getItem(SESSION_KEY) ?? "null")
+    .andThen((text) => parseJson(text))
+    .map((raw) => (isRemembered(raw) ? raw : undefined))
+    .unwrapOr(undefined);
 const remember = (r: Remembered | undefined) =>
   r ? localStorage.setItem(SESSION_KEY, JSON.stringify(r)) : localStorage.removeItem(SESSION_KEY);
 
@@ -88,15 +85,21 @@ export const can = (scope: string) => state.granted.split(" ").includes(scope);
 const b64url = (bytes: Uint8Array) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
 const fresh = (t: Token | undefined, slackMs: number) => (t && Date.now() + slackMs < t.until ? t : undefined);
 
-const tokenRequest = async (fields: Record<string, string>): Promise<Issued | undefined> => {
-  const res = await fetch("/oauth/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: CLIENT, ...fields }),
-  }).catch(() => undefined);
-  const body = res?.ok ? parseJson(await res.text().catch(() => "")) : undefined;
-  return body?.ok && isIssued(body.data) ? body.data : undefined;
-};
+const tokenRequest = (fields: Record<string, string>): Promise<Issued | undefined> =>
+  attemptAsync(
+    "auth",
+    fetch("/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: CLIENT, ...fields }),
+    }),
+  )
+    .andThen((res) =>
+      res.ok ? attemptAsync("auth", res.text()) : errAsync(fail("auth", `${res.status} ${res.statusText}`)),
+    )
+    .andThen((text) => parseJson(text))
+    .map((body) => (isIssued(body) ? body : undefined))
+    .unwrapOr(undefined);
 
 // Sends the browser to the daemon's authorize endpoint; the login page takes
 // over if there is no session there, and /callback lands the code.
@@ -146,9 +149,11 @@ const callback = async (): Promise<string | undefined> => {
   sessionStorage.removeItem(PKCE_KEY);
   const code = q.get("code");
   if (!saved || !code) return undefined;
-  const pkce = parseJson(saved);
-  if (!pkce.ok || !isPkce(pkce.data) || q.get("state") !== pkce.data.nonce) return undefined;
-  const { verifier, returnTo } = pkce.data;
+  const pkce = parseJson(saved)
+    .map((p) => (isPkce(p) ? p : undefined))
+    .unwrapOr(undefined);
+  if (!pkce || q.get("state") !== pkce.nonce) return undefined;
+  const { verifier, returnTo } = pkce;
   const issued = await tokenRequest({
     grant_type: "authorization_code",
     code,
@@ -222,6 +227,6 @@ export const logout = async () => {
   state.media = undefined;
   remember(undefined);
   // Revokes the refresh token and clears every cookie, including the login session.
-  await fetch("/oauth/logout", { method: "POST" }).catch(() => undefined);
+  await attemptAsync("auth", fetch("/oauth/logout", { method: "POST" }));
   location.assign(LOGIN);
 };

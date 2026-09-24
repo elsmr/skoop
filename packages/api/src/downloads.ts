@@ -1,15 +1,5 @@
 import type { BunRequest } from "bun";
-import {
-  invalid,
-  errAsync,
-  isHookEvent,
-  type Download,
-  lift,
-  okAsync,
-  type RA,
-  AddRequest,
-  PauseRequest,
-} from "@skoop/contract";
+import { invalid, isHookEvent, type Download, AddRequest, PauseRequest } from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -26,6 +16,7 @@ import type { Caller } from "./oauth";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, failures, idOf, missing, urlOf } from "./http";
+import { errAsync, lift, okAsync, type RA } from "@skoop/std/result";
 
 export const rowsOf = (db: Db) => {
   // Why a download failed lives in its events, not on the row.

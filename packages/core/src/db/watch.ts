@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { attempt, type R, type ImdbId } from "@skoop/contract";
+import type { ImdbId } from "@skoop/contract";
 import type { Db } from "./index";
 import { type WatchRow, watch, watchHidden } from "./schema";
+import { attempt, type R } from "@skoop/std/result";
 
 const SCOPE = "db.watch";
 const now = () => Temporal.Now.instant();

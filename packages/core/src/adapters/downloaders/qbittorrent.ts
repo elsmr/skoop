@@ -1,23 +1,9 @@
 import * as v from "valibot";
 import { log } from "../../log";
-import {
-  attemptAsync,
-  err,
-  errAsync,
-  fail,
-  fromSafe,
-  ok,
-  okAsync,
-  parse,
-  present,
-  type RA,
-  type Downloader,
-  type Hook,
-  type Release,
-  type Torrent,
-} from "@skoop/contract";
+import { parse, type Downloader, type Hook, type Release, type Torrent } from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
+import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA } from "@skoop/std/result";
 
 type Cfg = { url: string; user?: string; pass?: string; download_dir?: string };
 

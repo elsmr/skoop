@@ -1,11 +1,12 @@
 import type * as v from "valibot";
-import { present, type Enricher } from "@skoop/contract";
+import type { Enricher } from "@skoop/contract";
 import { keyframes } from "./keyframes";
 import type { EnricherDeps } from "./module";
 import { skips } from "./skips";
 import { subtitles } from "./subtitles";
 import { timing } from "./timing";
 import { trickplay } from "./trickplay";
+import { present } from "@skoop/std/result";
 
 export { type EnricherDeps, type EnricherModule } from "./module";
 

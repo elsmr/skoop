@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
-import { attemptAsync, okAsync, parseJsonWith, type RA, Keyframes } from "@skoop/contract";
+import { parseJsonWith, Keyframes } from "@skoop/contract";
 import { derived } from "./trickplay";
+import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "keyframes";
 

@@ -56,9 +56,7 @@ export const useSubtitles = (
     if (sub === undefined) return;
     const rounded = Math.round(seconds * 1000) / 1000;
     setNudged((n) => ({ ...n, [sub]: rounded }));
-    void nudge(imdbId, file.key, sub, rounded).then((r) => {
-      if (!r.ok) toast.error(r.error.message);
-    });
+    void nudge(imdbId, file.key, sub, rounded).orTee((f) => toast.error(f.message));
   };
 
   useEffect(() => {

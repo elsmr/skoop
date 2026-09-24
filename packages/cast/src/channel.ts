@@ -1,5 +1,5 @@
-import { err, errAsync, fail as failIn, ok, type R, type RA, Result, ResultAsync } from "@skoop/contract";
 import { connect, type TLSSocket } from "node:tls";
+import { err, errAsync, fail as failIn, ok, type R, type RA, Result, ResultAsync } from "@skoop/std/result";
 
 export const fail = (message: string, cause?: unknown) => failIn("cast", message, cause);
 

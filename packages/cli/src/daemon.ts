@@ -1,18 +1,7 @@
 import { watch as fsWatch } from "node:fs";
 import { join } from "node:path";
 import { type Api, type ApiDeps, api } from "@skoop/api";
-import {
-  attempt,
-  type Event,
-  type Failure,
-  type HookEvent,
-  fromSafe,
-  type Download,
-  okAsync,
-  type RA,
-  ResultAsync,
-  settle,
-} from "@skoop/contract";
+import type { Event, HookEvent, Download } from "@skoop/contract";
 import {
   activeDownloaders,
   boot,
@@ -43,6 +32,7 @@ import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
 import { type Command, type Ctx, EXIT } from "./main";
 import { install, logs, uninstall } from "./service";
+import { attempt, type Failure, fromSafe, okAsync, type RA, ResultAsync, settle } from "@skoop/std/result";
 import { relayTarget } from "./telemetry";
 
 // The web build, when there is one: always in the compiled binary; in a

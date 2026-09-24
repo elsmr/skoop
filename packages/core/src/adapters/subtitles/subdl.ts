@@ -1,18 +1,9 @@
 import { inflateRawSync } from "node:zlib";
 import * as v from "valibot";
-import {
-  attempt,
-  attemptAsync,
-  err,
-  fail,
-  ok,
-  type R,
-  type SubtitleHit,
-  type SubtitleProvider,
-  type SubtitleQuery,
-} from "@skoop/contract";
+import type { SubtitleHit, SubtitleProvider, SubtitleQuery } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request } from "../http";
+import { attempt, attemptAsync, err, fail, ok, type R } from "@skoop/std/result";
 
 const SCOPE = "subdl";
 const API = "https://api.subdl.com/api/v1/subtitles";

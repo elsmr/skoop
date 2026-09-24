@@ -2,13 +2,13 @@ import { realpathSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, type R, type RA } from "@skoop/contract";
 import { hookUrl } from "@skoop/core";
 import type { Health } from "@skoop/contract";
 import { CLAIM_MSG, claimBanner } from "./claim";
 import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT } from "./main";
 import { ago, c, color, local, mark } from "./style";
+import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, type R, type RA } from "@skoop/std/result";
 
 const LABEL = "dev.elsmr.skoop";
 

@@ -1,5 +1,5 @@
-// Result matchers and `unwrap` live with Result in @skoop/contract; this adds core fixtures.
-export { unwrap } from "@skoop/contract/test";
+// Result matchers and `unwrap` live with Result in @skoop/std; this adds core fixtures.
+export { unwrap } from "@skoop/std/test";
 
 // A single-file .torrent for `data`, for seeding from a local RqbitSession
 // without a tracker (peer hints go in the magnet).

@@ -79,17 +79,19 @@ export const PlayerPage = ({
   });
   const [links, setLinks] = useState<PlayLink[] | undefined>(undefined);
   useEffect(() => {
-    void items.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
+    void items.play(imdbId).unwrapOr([]).then(setLinks);
   }, [imdbId]);
   // A fresh file object would re-attach the source and restart playback, so
   // the hinted file stays as it is; the full list is only for what comes next.
   const [all, setAll] = useState<MediaFile[]>([]);
   useEffect(() => {
-    void items.files(imdbId).then((r) => {
-      if (!r.ok) return setFiles((fs) => fs ?? []);
-      setAll(r.data);
-      setFiles((fs) => fs ?? r.data);
-    });
+    void items.files(imdbId).match(
+      (fs) => {
+        setAll(fs);
+        setFiles((prev) => prev ?? fs);
+      },
+      () => setFiles((prev) => prev ?? []),
+    );
   }, [imdbId]);
   const file = files?.find((f) => f.key === fileKey);
   // While the daemon indexes, ask again until the file says it is done; the
@@ -97,7 +99,7 @@ export const PlayerPage = ({
   const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!awaiting || file?.indexed) return;
-    const t = setInterval(() => void items.files(imdbId).then((r) => r.ok && setFiles(r.data)), 1_500);
+    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
     return () => clearInterval(t);
   }, [awaiting, file?.indexed, imdbId]);
   const onIndex = () => {

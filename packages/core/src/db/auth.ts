@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
-import { type Role, attempt, err, fail, ok, type R, type Device } from "@skoop/contract";
+import type { Role, Device } from "@skoop/contract";
 import { secret } from "../auth";
 import type { Db } from "./index";
 import {
@@ -14,6 +14,7 @@ import {
   type User,
   users,
 } from "./schema";
+import { attempt, err, fail, ok, type R } from "@skoop/std/result";
 
 const SCOPE = "db.auth";
 const now = () => Temporal.Now.instant();

@@ -1,6 +1,4 @@
-import { err, ok, okAsync, Result, ResultAsync } from "neverthrow";
-import * as v from "valibot";
-import { parseJson } from "./json";
+import { okAsync, Result, ResultAsync } from "neverthrow";
 
 export { err, errAsync, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 
@@ -23,34 +21,12 @@ export const failure =
 
 export const fail = (scope: string, message: string, cause?: unknown): Failure => ({ scope, message, cause });
 
-// A request the caller has to change: the API answers it with a 400.
-export const invalid = (message: string, code?: string, params?: Record<string, string | number>): Failure => ({
-  ...fail("invalid", message),
-  ...(code ? { code, params } : {}),
-});
-
 export type R<T> = Result<T, Failure>;
 export type RA<T> = ResultAsync<T, Failure>;
 
 export const attempt = <T>(scope: string, fn: () => T): R<T> => Result.fromThrowable(fn, failure(scope))();
 
 export const attemptAsync = <T>(scope: string, p: Promise<T>): RA<T> => ResultAsync.fromPromise(p, failure(scope));
-
-// Trust boundary: anything that arrived as bytes (HTTP body, sqlite row,
-// TOML, JSON column) goes through a schema before it gets a type.
-export const parse =
-  <T>(scope: string, schema: v.GenericSchema<unknown, T>) =>
-  (input: unknown): R<T> => {
-    const r = v.safeParse(schema, input);
-    return r.success
-      ? ok(r.output)
-      : err(fail(scope, r.issues.map((i) => `${v.getDotPath(i) ?? "(root)"}: ${i.message}`).join("; "), r.issues));
-  };
-
-export const parseJsonWith = <T>(scope: string, schema: v.GenericSchema<unknown, T>, text: string): R<T> => {
-  const r = parseJson(text);
-  return r.ok ? parse(scope, schema)(r.data) : err(fail(scope, r.error));
-};
 
 export const describe = (f: Failure) => `${f.scope}: ${f.message}`;
 
@@ -132,3 +108,8 @@ export const serialize = <K>() => {
 export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(value));
 
 export const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
+
+// JSON.parse as a result. `T` is the caller's word, not a check: this is where
+// bytes become a type, so it is the one place that trust is taken. With a
+// schema, it is `parseJsonWith` in @skoop/contract.
+export const parseJson = <T = unknown>(text: string, scope = "json"): R<T> => attempt(scope, (): T => JSON.parse(text));

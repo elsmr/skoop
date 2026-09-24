@@ -87,17 +87,16 @@ const Row = ({
   const choose = async () => {
     if (cands) return setCands(undefined);
     setCands("loading");
-    const r = await items.candidates(imdbId, { season, episode: e.episode });
-    if (r.ok) setCands(r.data);
-    else {
+    await items.candidates(imdbId, { season, episode: e.episode }).match(setCands, (f) => {
       setCands(undefined);
-      toast.error(r.error.message);
-    }
+      toast.error(f.message);
+    });
   };
   const remove = async () => {
-    const r = await items.removeEpisode(imdbId, e.key);
-    if (r.ok) toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: r.data.removed.length }) });
-    else toast.error(r.error.message);
+    await items.removeEpisode(imdbId, e.key).match(
+      (d) => toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: d.removed.length }) }),
+      (f) => toast.error(f.message),
+    );
     onChanged();
   };
   const isAired = aired(e);

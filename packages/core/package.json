@@ -6,8 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./test": "./src/test.ts",
-    "./backoff": "./src/backoff.ts"
+    "./test": "./src/test.ts"
   },
   "scripts": {
     "schema": "bun scripts/schema.ts",
@@ -16,8 +15,8 @@
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",
     "@skoop/contract": "workspace:*",
+    "@skoop/std": "workspace:*",
     "drizzle-orm": "^0.45.2",
-    "neverthrow": "^8.2.0",
     "pupa": "^3.3.0",
     "rqbit-napi": "1.0.2",
     "unhomoglyph": "^1.0.6",

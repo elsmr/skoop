@@ -1,4 +1,4 @@
-import { parseJson } from "@skoop/contract/json";
+import { attemptAsync, parseJson } from "@skoop/std/result";
 import type { OAuthStatus } from "@skoop/contract";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -20,16 +20,22 @@ import { m as msg } from "@/paraglide/messages";
 const isStatus = (x: unknown): x is OAuthStatus =>
   typeof x === "object" && x !== null && "claimable" in x && typeof x.claimable === "boolean" && "user" in x;
 
-const post = async (path: string, body: unknown) => {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = parseJson<{ error?: string } | null>(await res.text().catch(() => ""));
-  const said = data.ok ? data.data?.error : undefined;
-  return res.ok ? undefined : { status: res.status, message: said ?? `${res.status} ${res.statusText}` };
-};
+const post = (path: string, body: unknown): Promise<{ status: number; message: string } | undefined> =>
+  attemptAsync(
+    "login",
+    fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  )
+    .andThen((res) => attemptAsync("login", res.text()).map((text) => ({ res, text })))
+    .match(
+      ({ res, text }) => {
+        if (res.ok) return undefined;
+        const said = parseJson<{ error?: string } | null>(text)
+          .map((data) => data?.error)
+          .unwrapOr(undefined);
+        return { status: res.status, message: said ?? `${res.status} ${res.statusText}` };
+      },
+      () => ({ status: 0, message: msg.daemon_not_reachable() }),
+    );
 
 // Server messages are lowercase sentences; the page speaks in sentence case.
 
@@ -133,13 +139,16 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const row = (i: number) => (entered ? spring : { ...spring, delay: 0.3 + i * 0.07 });
 
   useEffect(() => {
-    void fetch("/oauth/status")
-      .then((r) => r.text())
-      .then((text) => {
-        const x = parseJson(text);
-        return x.ok && isStatus(x.data) ? setStatus(x.data) : setError(msg.unexpected_reply());
-      })
-      .catch(() => setError(msg.daemon_not_reachable()));
+    void attemptAsync(
+      "login",
+      fetch("/oauth/status").then((r) => r.text()),
+    ).match(
+      (text) => {
+        const x = parseJson(text).unwrapOr(undefined);
+        return isStatus(x) ? setStatus(x) : setError(msg.unexpected_reply());
+      },
+      () => setError(msg.daemon_not_reachable()),
+    );
   }, []);
 
   const claim = status?.claimable ?? false;

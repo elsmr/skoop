@@ -1,15 +1,6 @@
 import { unlink } from "node:fs/promises";
 import * as p from "@clack/prompts";
-import {
-  attemptAsync,
-  errAsync,
-  fail,
-  okAsync,
-  type RA,
-  PASSWORD_MIN,
-  USER_NAME,
-  USER_NAME_MAX,
-} from "@skoop/contract";
+import { PASSWORD_MIN, USER_NAME, USER_NAME_MAX } from "@skoop/contract";
 import {
   type Config,
   countUsers,
@@ -23,6 +14,7 @@ import {
 import { type Command, type Ctx, EXIT } from "./main";
 import { isTty, password, text } from "./prompt";
 import { c, mark } from "./style";
+import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
 
 export const claimUrl = (config: Config, code: string) => `${publicUrl(config)}/claim?token=${code}`;
 // The daemon's logfmt record for an unowned install; `service logs` keys on it.

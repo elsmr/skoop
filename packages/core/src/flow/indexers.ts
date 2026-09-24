@@ -2,8 +2,9 @@ import { configIndexerSpecs, indexerFrom, type IndexerSpec } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import type { IndexerRow } from "../db/schema";
-import { Trackers, err, fail, invalid, ok, type R, type Indexer, type IndexerEntry } from "@skoop/contract";
+import { Trackers, invalid, type Indexer, type IndexerEntry } from "@skoop/contract";
 import { getSetting, listIndexers, putIndexer, TRACKERS_KEY } from "../db/settings";
+import { err, fail, ok, type R } from "@skoop/std/result";
 
 // Every indexer the daemon knows: config.toml's (read-only from the web) and
 // the ones saved from the web, which can be switched off without deleting.

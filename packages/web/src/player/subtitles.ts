@@ -1,3 +1,4 @@
+import { attemptAsync } from "@skoop/std/result";
 import { langCode, language } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { asText, type Label, uniq } from "@/player/labels";
@@ -49,13 +50,17 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
     const url = mediaUrl.subs(imdbId, file.key, id);
     const embedded = id.startsWith("e");
     const bitmap = file.subtitles.find((s) => s.id === id)?.codec === PGS;
-    void fetch(embedded ? `${url}?from=${n * WINDOW}&to=${(n + 1) * WINDOW}` : url)
-      .then((r): Promise<(Cue | BitmapCue)[]> => {
-        if (!r.ok) return Promise.resolve([]);
-        return bitmap ? r.bytes().then(parseSup) : r.text().then(parseVtt);
-      })
-      .then((list) => add(id, track, list))
-      .catch(() => windows.delete(n));
+    void attemptAsync("subtitles", fetch(embedded ? `${url}?from=${n * WINDOW}&to=${(n + 1) * WINDOW}` : url))
+      .andThen((r) =>
+        attemptAsync<(Cue | BitmapCue)[]>(
+          "subtitles",
+          !r.ok ? Promise.resolve([]) : bitmap ? r.bytes().then(parseSup) : r.text().then(parseVtt),
+        ),
+      )
+      .match(
+        (list) => add(id, track, list),
+        () => windows.delete(n),
+      );
   };
   return {
     owns: (t: TextTrack) => [...tracks.values()].includes(t),

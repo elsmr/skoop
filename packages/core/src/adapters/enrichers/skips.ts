@@ -1,6 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ResultAsync } from "neverthrow";
 import * as v from "valibot";
 import {
   blackRuns,
@@ -18,25 +17,12 @@ import {
   sharedRun,
   skipsPath,
 } from "../../plan/skips";
-import {
-  attempt,
-  attemptAsync,
-  err,
-  fail,
-  okAsync,
-  parse,
-  type RA,
-  type Check,
-  type Enricher,
-  type EnrichOutcome,
-  type Skip,
-  type Target,
-  doc,
-} from "@skoop/contract";
+import { parse, type Check, type Enricher, type EnrichOutcome, type Skip, type Target, doc } from "@skoop/contract";
 import { parseRelease, isVideo } from "../../vocabulary/parse";
 import { getJson } from "../http";
 import { run as spawnRun } from "../process";
 import type { EnricherModule } from "./module";
+import { attempt, attemptAsync, err, fail, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 const SCOPE = "skips";
 

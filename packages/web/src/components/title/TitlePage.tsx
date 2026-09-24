@@ -1,3 +1,4 @@
+import { present } from "@skoop/std/result";
 import { Download, Pause, RotateCcw, Rss } from "lucide-react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
@@ -138,14 +139,12 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     open: (castTo) => target && onPlay(target, { on: castTo, ...chosen }),
   });
   const mark = async (key: string, watched: boolean) => {
-    const r = await reportWatch(imdbId, key, { watched });
-    if (!r.ok) toast.error(r.error.message);
+    await reportWatch(imdbId, key, { watched }).orTee((f) => toast.error(f.message));
     refreshWatch();
   };
   // Every file on disk, or one season's; the daemon picks the keys.
   const markAll = async (watched: boolean, season?: number) => {
-    const r = await markWatch(imdbId, { watched, season });
-    if (!r.ok) toast.error(r.error.message);
+    await markWatch(imdbId, { watched, season }).orTee((f) => toast.error(f.message));
     refreshWatch();
   };
   const watchedKeys = new Set(marks.filter((r) => r.watched).map((r) => r.key));
@@ -173,9 +172,10 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
       : [];
   };
   const removeEpisode = async (key: string) => {
-    const r = await items.removeEpisode(imdbId, key);
-    if (r.ok) toast(msg.deleted({ name: key }), { description: msg.files_count({ count: r.data.removed.length }) });
-    else toast.error(r.error.message);
+    await items.removeEpisode(imdbId, key).match(
+      (d) => toast(msg.deleted({ name: key }), { description: msg.files_count({ count: d.removed.length }) }),
+      (f) => toast.error(f.message),
+    );
     load();
   };
   const notOut =
@@ -202,32 +202,35 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   }, [detail !== undefined, owned]);
 
   const remove = async () => {
-    const r = await items.remove(imdbId);
-    if (!r.ok) return toast.error(r.error.message);
-    toast(msg.deleted({ name: title }), {
-      description: uniq([
-        r.data.folder ? msg.folder_removed() : msg.no_folder(),
-        r.data.abandoned ? msg.downloads_stopped({ count: r.data.abandoned }) : undefined,
-      ]).join(" · "),
-    });
+    await items.remove(imdbId).match(
+      (d) =>
+        toast(msg.deleted({ name: title }), {
+          description: uniq([
+            d.folder ? msg.folder_removed() : msg.no_folder(),
+            d.abandoned ? msg.downloads_stopped({ count: d.abandoned }) : undefined,
+          ]).join(" · "),
+        }),
+      (f) => toast.error(f.message),
+    );
     load();
   };
 
   const startAuto = async (scope: string) => {
-    const r = await follows.add({ imdbId, scope });
-    if (!r.ok) return toast.error(r.error.message);
-    toast.success(msg.auto_download_on(), { description: cap(scopeWords(scope)) });
+    await follows.add({ imdbId, scope }).match(
+      () => toast.success(msg.auto_download_on(), { description: cap(scopeWords(scope)) }),
+      (f) => toast.error(f.message),
+    );
   };
   const setAuto = async (state: Follow["state"]) => {
     if (!follow) return;
-    const r = await follows.set(follow.id, state);
-    if (!r.ok) toast.error(r.error.message);
+    await follows.set(follow.id, state).orTee((f) => toast.error(f.message));
   };
   const stopAuto = async () => {
     if (!follow) return;
-    const r = await follows.remove(follow.id);
-    if (!r.ok) toast.error(r.error.message);
-    else toast(msg.auto_download_off());
+    await follows.remove(follow.id).match(
+      () => toast(msg.auto_download_off()),
+      (f) => toast.error(f.message),
+    );
   };
 
   // Picking a quality keeps the menu open: the download is the next click.
@@ -253,9 +256,11 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const noFit = cands?.data !== undefined && cands.data.candidates.every((c) => c.rejected);
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
   // The first day it was out anywhere.
-  const released = [item?.released?.theatrical, item?.released?.digital, item?.released?.physical]
-    .filter((d): d is string => d !== undefined)
-    .toSorted()[0];
+  const released = present([
+    item?.released?.theatrical,
+    item?.released?.digital,
+    item?.released?.physical,
+  ]).toSorted()[0];
   const lines =
     owned && files?.length
       ? health({

@@ -66,12 +66,8 @@ export const Setup = ({ refreshKey }: { refreshKey: unknown }) => {
   const allowed = can("settings:read");
   useEffect(() => {
     if (!allowed) return;
-    void health(false).then((r) => {
-      if (r.ok) setReport(r.data);
-    });
-    void roots.get().then((r) => {
-      if (r.ok) setLibrary(r.data);
-    });
+    void health(false).map(setReport);
+    void roots.get().map(setLibrary);
   }, [allowed, refreshKey]);
   const blocked = report?.checks.filter((c) => c.required && c.ok === false) ?? [];
   if (!report || !blocked.length) return null;

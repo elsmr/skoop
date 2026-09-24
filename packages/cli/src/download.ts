@@ -1,22 +1,4 @@
-import {
-  type Episode,
-  err,
-  errAsync,
-  fail,
-  type Follow,
-  isKind,
-  type Download,
-  lift,
-  type MediaItem,
-  ok,
-  okAsync,
-  type R,
-  type RA,
-  Result,
-  ResultAsync,
-  type Scored,
-  traverse,
-} from "@skoop/contract";
+import { type Episode, type Follow, isKind, type Download, type MediaItem, type Scored } from "@skoop/contract";
 import {
   BUILTIN,
   effectiveQuality,
@@ -43,6 +25,19 @@ import { choice, confirm, isTty, pick, pickMany, spinning } from "./prompt";
 import { downloadDetail, downloadList } from "./status";
 import { resolveTitle } from "./title";
 import { c, imdb, mark } from "./style";
+import {
+  err,
+  errAsync,
+  fail,
+  lift,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+  Result,
+  ResultAsync,
+  traverse,
+} from "@skoop/std/result";
 
 const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
   if (!raw) return ok(undefined);

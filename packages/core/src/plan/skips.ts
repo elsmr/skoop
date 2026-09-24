@@ -1,7 +1,8 @@
 import { stat } from "node:fs/promises";
 import * as v from "valibot";
-import { attemptAsync, okAsync, parseJsonWith, type RA, type Skip, Skips } from "@skoop/contract";
+import { parseJsonWith, type Skip, Skips } from "@skoop/contract";
 import { derived } from "./trickplay";
+import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "skips";
 

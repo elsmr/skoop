@@ -1,11 +1,12 @@
 import { log } from "../log";
-import { fromSafe, type RA, type Indexer, type Release, type Scored, type SearchOutcome } from "@skoop/contract";
+import type { Indexer, Release, Scored, SearchOutcome } from "@skoop/contract";
 import type { Want } from "./wants";
 import { instruments, seconds } from "../telemetry";
 import { seasonKey, wantKey } from "./library";
 import { norm } from "../vocabulary/match";
 import { parseRelease } from "../vocabulary/parse";
 import { type Profile, rank } from "../vocabulary/quality";
+import { fromSafe, type RA } from "@skoop/std/result";
 
 const queries = ({ item, season, episode }: Want): string[] => {
   const base = item.title;

@@ -1,3 +1,4 @@
+import { attemptAsync } from "@skoop/std/result";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 // The player's controls sit back after this long without the pointer or a key.
@@ -82,6 +83,6 @@ export const usePip = (el: HTMLVideoElement | null, casting: boolean, onChange: 
     };
   }, [el]);
   const can = !casting && el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
-  const enter = () => void el?.requestPictureInPicture().catch(() => undefined);
+  const enter = () => void (el && attemptAsync("pip", el.requestPictureInPicture()));
   return { pip, can, enter };
 };

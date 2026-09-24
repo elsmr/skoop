@@ -1,10 +1,7 @@
 import type { ApiError as WireError } from "@skoop/contract";
-import { parseJson } from "@skoop/contract/json";
+import { attemptAsync, err, fail, type Failure, parseJson, type R, type RA } from "@skoop/std/result";
 import { authFetch } from "@/auth";
 import { m as msg } from "@/paraglide/messages";
-
-export type ApiError = WireError["error"];
-export type Res<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 // Refusals the daemon names by code are worded here; anything else keeps the daemon's English.
 const REFUSALS: Record<string, (p: Record<string, string | number>) => string> = {
@@ -20,31 +17,25 @@ const REFUSALS: Record<string, (p: Record<string, string | number>) => string> =
   indexer_from_config: (p) => msg.err_indexer_from_config({ name: p.name ?? "" }),
   download_not_downloading: (p) => msg.err_download_not_downloading({ id: p.id ?? "", state: p.state ?? "" }),
 };
-const worded = (e: ApiError): ApiError => {
+const worded = (e: Failure): Failure => {
   const word = e.code === undefined ? undefined : REFUSALS[e.code];
   return word ? { ...e, message: word(e.params ?? {}) } : e;
 };
 
-export const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
-  try {
-    const res = await authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-    const text = await res.text();
-    if (res.ok) {
-      const body = parseJson<T>(text);
-      return body.ok ? body : { ok: false, error: { scope: "http", message: body.error } };
-    }
-    const body = parseJson<{ error?: ApiError }>(text);
-    const error =
-      body.ok && body.data?.error
-        ? worded(body.data.error)
-        : { scope: "http", message: `${res.status} ${res.statusText}` };
-    console.debug("[api]", init?.method ?? "GET", path, res.status, error);
-    return { ok: false, error };
-  } catch (e) {
-    console.debug("[api]", init?.method ?? "GET", path, e);
-    return { ok: false, error: { scope: "network", message: e instanceof Error ? e.message : String(e) } };
-  }
-};
+export const call = <T>(path: string, init?: RequestInit): RA<T> =>
+  attemptAsync(
+    "network",
+    authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } }),
+  )
+    .andThen((res) => attemptAsync("network", res.text()).map((text) => ({ res, text })))
+    .andThen(({ res, text }): R<T> => {
+      if (res.ok) return parseJson<T>(text, "http");
+      const said = parseJson<{ error?: WireError["error"] } | null>(text)
+        .map((b) => b?.error)
+        .unwrapOr(undefined);
+      return err(said ? worded(said) : fail("http", `${res.status} ${res.statusText}`));
+    })
+    .orTee((f) => console.debug("[api]", init?.method ?? "GET", path, f));
 
 export const json = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
 

@@ -1,3 +1,4 @@
+import { attemptAsync } from "@skoop/std/result";
 import { useEffect, useState } from "react";
 import type { Source } from "@/player/codecs";
 
@@ -23,21 +24,22 @@ export const useRemote = (el: HTMLVideoElement | null, mode: Source["mode"]): Re
       if (r.state === "disconnected") setState(available ? "available" : "none");
     };
     let watch: number | undefined;
-    r.watchAvailability(onAvailable)
-      .then((id) => {
+    void attemptAsync("remote", r.watchAvailability(onAvailable)).match(
+      (id) => {
         watch = id;
-      })
-      .catch(() => setState("none"));
+      },
+      () => setState("none"),
+    );
     r.addEventListener("connecting", sync);
     r.addEventListener("connect", sync);
     r.addEventListener("disconnect", sync);
     return () => {
-      if (watch !== undefined) void r.cancelWatchAvailability(watch).catch(() => undefined);
+      if (watch !== undefined) void attemptAsync("remote", r.cancelWatchAvailability(watch));
       r.removeEventListener("connecting", sync);
       r.removeEventListener("connect", sync);
       r.removeEventListener("disconnect", sync);
       setState("none");
     };
   }, [el, mode]);
-  return { state, prompt: () => void el?.remote.prompt().catch(() => undefined) };
+  return { state, prompt: () => void (el && attemptAsync("remote", el.remote.prompt())) };
 };

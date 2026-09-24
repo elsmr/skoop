@@ -1,6 +1,6 @@
-import { err, errAsync, ok, okAsync, type R, type RA } from "@skoop/contract";
 import * as v from "valibot";
 import { type Channel, fail, NS, open, RECEIVER } from "./channel";
+import { err, errAsync, ok, okAsync, type R, type RA } from "@skoop/std/result";
 
 // Google's Default Media Receiver: plays a URL (MP4, HLS, DASH) with a plain UI.
 export const DEFAULT_MEDIA_RECEIVER = "CC1AD845";

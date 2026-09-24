@@ -11,7 +11,8 @@ import {
   type Mode,
   probeArgs,
 } from "../plan/hwaccel";
-import { attemptAsync, okAsync, type RA, type Check } from "@skoop/contract";
+import type { Check } from "@skoop/contract";
+import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "hwaccel";
 

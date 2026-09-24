@@ -27,6 +27,7 @@
     "@skoop/api": "workspace:*",
     "@skoop/contract": "workspace:*",
     "@skoop/core": "workspace:*",
+    "@skoop/std": "workspace:*",
     "@skoop/web": "workspace:*",
     "valibot": "^1.5.0"
   }

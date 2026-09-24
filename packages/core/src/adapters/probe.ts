@@ -1,22 +1,8 @@
 import * as v from "valibot";
 import { cueTimes } from "../plan/matroska";
-import {
-  attempt,
-  attemptAsync,
-  err,
-  fail,
-  okAsync,
-  parse,
-  type RA,
-  traverse,
-  type Check,
-  isSdh,
-  type Keyframes,
-  type MediaInfo,
-  type Probe,
-  type Stream,
-} from "@skoop/contract";
+import { parse, type Check, isSdh, type Keyframes, type MediaInfo, type Probe, type Stream } from "@skoop/contract";
 import { run as spawn } from "./process";
+import { attempt, attemptAsync, err, fail, okAsync, type RA, traverse } from "@skoop/std/result";
 
 const SCOPE = "ffprobe";
 

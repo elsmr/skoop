@@ -2,18 +2,9 @@ import { constants } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { type Config, LIBRARY_DEFAULTS } from "../config";
 import type { Db } from "../db";
-import {
-  LibraryOverlay,
-  attemptAsync,
-  errAsync,
-  invalid,
-  lift,
-  type R,
-  type RA,
-  traverse,
-  type LibraryView,
-} from "@skoop/contract";
+import { LibraryOverlay, invalid, type LibraryView } from "@skoop/contract";
 import { getSetting, LIBRARY_KEY, putSetting } from "../db/settings";
+import { attemptAsync, errAsync, lift, type R, type RA, traverse } from "@skoop/std/result";
 
 // Where a library root comes from, in order of precedence. config.toml and
 // env are the operator's word; the web app only gets a say while the file

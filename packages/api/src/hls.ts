@@ -1,6 +1,6 @@
-import { attemptAsync, err, fail, ok, type R, type RA } from "@skoop/contract";
 import { annotate, inSpan, log, type Segment } from "@skoop/core";
 import { type Box, boxes } from "./mp4";
+import { attemptAsync, err, fail, ok, type R, type RA } from "@skoop/std/result";
 
 const SCOPE = "hls";
 // A viewer who stops asking for segments (paused, gone) keeps ffmpeg this long.

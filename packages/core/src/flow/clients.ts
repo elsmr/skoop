@@ -1,20 +1,9 @@
 import { externalDownloader } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
-import {
-  ClientsOverlay,
-  errAsync,
-  fromSafe,
-  invalid,
-  lift,
-  ok,
-  okAsync,
-  type R,
-  type RA,
-  type Downloader,
-  type ClientsView,
-} from "@skoop/contract";
+import { ClientsOverlay, invalid, type Downloader, type ClientsView } from "@skoop/contract";
 import { CLIENTS_KEY, deleteSetting, getSetting, putSetting } from "../db/settings";
+import { errAsync, fromSafe, lift, ok, okAsync, type R, type RA } from "@skoop/std/result";
 
 // Where the external client comes from. An external client in config.toml is
 // the operator's word and locks this; "builtin" means none is set anywhere

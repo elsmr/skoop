@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 import { type ParseArgsConfig, type ParseArgsOptionDescriptor, parseArgs } from "node:util";
-import { attempt, describe, err, errAsync, type Failure, ok, okAsync, type R, type RA } from "@skoop/contract";
 import {
   boot,
   type Config,
@@ -19,6 +18,7 @@ import * as v from "valibot";
 import { version as VERSION } from "../package.json";
 import { terminal } from "./log";
 import { startTelemetry, type Telemetry } from "./telemetry";
+import { attempt, describe, err, errAsync, type Failure, ok, okAsync, type R, type RA } from "@skoop/std/result";
 
 export type Flags = Record<string, string | boolean | (string | boolean)[] | undefined>;
 

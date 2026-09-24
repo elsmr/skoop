@@ -1,7 +1,7 @@
 // What a provider, client, player or enricher implements for the pipeline
 // to use it. Adapters are the built-in implementations.
 import type { Check, Episode, ImdbId, Keyframes, Kind, MediaInfo, MediaItem, Release, Torrent } from "./domain";
-import type { RA } from "./result";
+import type { RA } from "@skoop/std/result";
 
 // `install` returns what it wrote or configured, for display. `status`
 // reports whether the client is pointed at us and, when a script is

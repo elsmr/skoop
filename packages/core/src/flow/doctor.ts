@@ -5,19 +5,11 @@ import type { Db } from "../db";
 import { listFollows } from "../db";
 import { freeBytes, gb, sameFilesystem } from "../plan/disk";
 import { isStale } from "../plan/scope";
-import {
-  attemptAsync,
-  fromSafe,
-  okAsync,
-  type RA,
-  type Check,
-  type Downloader,
-  type Group,
-  GROUPS,
-} from "@skoop/contract";
+import { type Check, type Downloader, type Group, GROUPS } from "@skoop/contract";
 import { activeDownloaders } from "./clients";
 import { activeIndexers } from "./indexers";
 import { effectiveLibrary } from "./library";
+import { attemptAsync, fromSafe, okAsync, type RA } from "@skoop/std/result";
 
 // The live checks `skoop doctor` prints and Settings › System series: every
 // configured integration is exercised once. What needs a terminal or a look

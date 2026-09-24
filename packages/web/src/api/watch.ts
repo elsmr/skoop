@@ -7,9 +7,9 @@ import { call, json } from "@/api/http";
 // so nothing waits on it.
 export const useWatch = create<{ watch?: WatchState }>(() => ({}));
 export const refreshWatch = () =>
-  void call<WatchState>("/api/watch").then((r) =>
-    useWatch.setState({ watch: r.ok ? r.data : { rows: [], next: {}, hidden: {}, resume: [] } }),
-  );
+  void call<WatchState>("/api/watch")
+    .unwrapOr({ rows: [], next: {}, hidden: {}, resume: [] })
+    .then((watch) => useWatch.setState({ watch }));
 
 // `trace` puts the report in the playback's trace, beside the requests it made.
 export const reportWatch = (imdbId: string, key: string, r: WatchReport, trace?: string) =>

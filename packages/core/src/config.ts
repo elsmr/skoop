@@ -1,23 +1,10 @@
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
-import {
-  attempt,
-  attemptAsync,
-  Client,
-  CustomIndexerSchema,
-  doc,
-  err,
-  fail,
-  ok,
-  parse,
-  ProfileLayer,
-  type R,
-  type RA,
-  TorznabIndexerSchema,
-} from "@skoop/contract";
+import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSchema } from "@skoop/contract";
 import { enrichSchemas } from "./adapters/enrichers";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
+import { attempt, attemptAsync, err, fail, ok, type R, type RA } from "@skoop/std/result";
 
 // Users write plain numbers in the unit the key names; code gets a Duration.
 const duration = (unit: "minutes" | "hours" | "days") =>

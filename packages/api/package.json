@@ -12,6 +12,7 @@
     "@skoop/cast": "workspace:*",
     "@skoop/contract": "workspace:*",
     "@skoop/core": "workspace:*",
+    "@skoop/std": "workspace:*",
     "valibot": "^1.5.0"
   }
 }

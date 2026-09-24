@@ -1,4 +1,4 @@
-import { attempt } from "@skoop/contract";
+import { attempt } from "@skoop/std/result";
 
 type Client = ReadableStreamDefaultController<Uint8Array>;
 

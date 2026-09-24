@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { okAsync } from "@skoop/contract";
 import { type Command, EXIT, meant, resolve, run } from "./main";
+import { okAsync } from "@skoop/std/result";
 
 const leaf = (name: string): Command => ({ name, summary: `${name} it`, run: () => okAsync(EXIT.ok) });
 const daemon: Command = { ...leaf("daemon"), subcommands: [leaf("install")] };

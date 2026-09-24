@@ -1,3 +1,4 @@
+import { type RA } from "@skoop/std/result";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { CastDevice, CastSession, CastState, CastSubtitles } from "@skoop/contract";
@@ -90,8 +91,7 @@ export const useCast = (o: {
     if (override && session && Date.parse(session.at) > override.at) setOverride(undefined);
   }, [session?.at]);
 
-  const run = (p: Promise<{ ok: boolean; error?: { message: string } }>) =>
-    void p.then((r) => !r.ok && r.error && toast.error(r.error.message));
+  const run = (p: RA<unknown>) => void p.orTee((f) => toast.error(f.message));
   const command = (c: Parameters<typeof cast.command>[1]) => {
     if (session) run(cast.command(session.device, c));
   };
@@ -110,10 +110,10 @@ export const useCast = (o: {
           label: o.label,
           ...o.subtitles(),
         })
-        .then((r) => {
+        .andTee(() => setLoading(false))
+        .orTee(() => {
           setLoading(false);
-          if (!r.ok) setChosen(undefined);
-          return r;
+          setChosen(undefined);
         }),
     );
   };

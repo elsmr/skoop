@@ -1,9 +1,9 @@
 import type { CastState, DeviceAsk, LibraryRow, Snapshot } from "@skoop/contract";
-import { parseJson } from "@skoop/contract/json";
-import { backoff } from "@skoop/core/backoff";
+import { type Failure, parseJson } from "@skoop/std/result";
+import { backoff } from "@skoop/std/backoff";
 import { create } from "zustand";
 import { cast } from "@/api/cast";
-import { type ApiError, call } from "@/api/http";
+import { call } from "@/api/http";
 import { login, session } from "@/auth";
 
 export type Live = {
@@ -13,7 +13,7 @@ export type Live = {
   // The last TV that asked to sign in; a prompt, not state, so it is never re-fetched.
   device?: DeviceAsk;
   connected: boolean;
-  error?: ApiError;
+  error?: Failure;
 };
 export const useLive = create<Live>(() => ({ connected: false }));
 
@@ -27,11 +27,12 @@ const RETRY = { baseMs: 2_000, maxMs: 30_000 };
 export const connectLive = () => {
   const set = useLive.setState;
   const load = () => {
-    void call<Snapshot>("/api/status").then((r) =>
-      set(r.ok ? { snapshot: r.data, error: undefined } : { error: r.error }),
+    void call<Snapshot>("/api/status").match(
+      (snapshot) => set({ snapshot, error: undefined }),
+      (error) => set({ error }),
     );
-    void call<LibraryRow[]>("/api/library").then((r) => r.ok && set({ library: r.data }));
-    void cast.state().then((r) => r.ok && set({ cast: r.data }));
+    void call<LibraryRow[]>("/api/library").map((library) => set({ library }));
+    void cast.state().map((state) => set({ cast: state }));
   };
   load();
   // The cookie authenticates the stream. A 401 (the cookie lapsed while
@@ -63,22 +64,18 @@ export const connectLive = () => {
       es.opened = true;
     });
     // A message that does not parse is dropped; the next push or poll replaces it.
-    next.addEventListener("status", (e: MessageEvent<string>) => {
-      const r = parseJson<Snapshot>(e.data);
-      if (r.ok) set({ snapshot: r.data, error: undefined });
-    });
-    next.addEventListener("library", (e: MessageEvent<string>) => {
-      const r = parseJson<LibraryRow[]>(e.data);
-      if (r.ok) set({ library: r.data });
-    });
-    next.addEventListener("cast", (e: MessageEvent<string>) => {
-      const r = parseJson<CastState>(e.data);
-      if (r.ok) set({ cast: r.data });
-    });
-    next.addEventListener("device", (e: MessageEvent<string>) => {
-      const r = parseJson<DeviceAsk>(e.data);
-      if (r.ok) set({ device: r.data });
-    });
+    next.addEventListener("status", (e: MessageEvent<string>) =>
+      parseJson<Snapshot>(e.data).map((snapshot) => set({ snapshot, error: undefined })),
+    );
+    next.addEventListener("library", (e: MessageEvent<string>) =>
+      parseJson<LibraryRow[]>(e.data).map((library) => set({ library })),
+    );
+    next.addEventListener("cast", (e: MessageEvent<string>) =>
+      parseJson<CastState>(e.data).map((state) => set({ cast: state })),
+    );
+    next.addEventListener("device", (e: MessageEvent<string>) =>
+      parseJson<DeviceAsk>(e.data).map((device) => set({ device })),
+    );
     // Only a lasting outage is worth an icon.
     next.addEventListener("error", () => {
       console.debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });

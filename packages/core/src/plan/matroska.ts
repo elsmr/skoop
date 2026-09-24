@@ -1,5 +1,5 @@
 import { open } from "node:fs/promises";
-import { attemptAsync, err, errAsync, fail, okAsync, type RA } from "@skoop/contract";
+import { attemptAsync, err, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "matroska";
 

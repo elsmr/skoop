@@ -1,19 +1,7 @@
 import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as p from "@clack/prompts";
-import {
-  attemptAsync,
-  type Check,
-  err,
-  errAsync,
-  fail,
-  fromSafe,
-  IndexerSpec,
-  okAsync,
-  parse,
-  type RA,
-  traverse,
-} from "@skoop/contract";
+import { type Check, IndexerSpec, parse } from "@skoop/contract";
 import {
   buildAdapters,
   type Config,
@@ -32,6 +20,7 @@ import { type Command, type Ctx, EXIT } from "./main";
 import { confirm, dir, isTty, password, pick, pickMany, text } from "./prompt";
 import { health, installService } from "./service";
 import { c } from "./style";
+import { attemptAsync, err, errAsync, fail, fromSafe, okAsync, type RA, traverse } from "@skoop/std/result";
 
 type Table = Record<string, string>;
 
