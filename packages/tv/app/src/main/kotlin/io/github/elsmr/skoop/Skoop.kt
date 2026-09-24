@@ -11,9 +11,9 @@ import coil3.request.crossfade
 import com.google.android.gms.cast.tv.CastReceiverContext
 import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
-import io.github.elsmr.skoop.net.Device
 import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.player.probeCaps
+import io.github.elsmr.skoop.wire.Device
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath

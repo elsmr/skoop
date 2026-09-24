@@ -47,7 +47,7 @@ const LAST = Temporal.Duration.from({ hours: 24 });
 export const nextAttempt = (attempts: number, now = Temporal.Now.instant()) => now.add(BACKOFF[attempts] ?? LAST);
 
 export const expired = (e: Pick<Enrichment, "createdAt">, deadline: Temporal.Duration, now = Temporal.Now.instant()) =>
-  Temporal.Instant.compare(later(e.createdAt, deadline), now) < 0;
+  Temporal.Instant.compare(later(Temporal.Instant.from(e.createdAt), deadline), now) < 0;
 
 // Main videos only; extras under featurettes/ are not worth subtitling.
 export const enrichmentsFor = (download: Download, enrichers: string[], applied: Applied[]): NewEnrichment[] =>

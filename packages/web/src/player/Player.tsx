@@ -28,7 +28,7 @@ import {
   traceparent,
   type WatchState,
 } from "@/api";
-import type { MediaItem, PlaybackEvent } from "@skoop/contract/wire";
+import type { MediaItem, PlaybackEvent } from "@skoop/contract";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

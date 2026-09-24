@@ -1,9 +1,7 @@
-import { err, errAsync, ok, Result, ResultAsync } from "neverthrow";
+import { err, errAsync, fail as failIn, ok, type R, type RA, Result, ResultAsync } from "@skoop/contract";
 import { connect, type TLSSocket } from "node:tls";
 
-export type Failure = { scope: "cast"; message: string; cause?: unknown };
-export type RA<T> = ResultAsync<T, Failure>;
-export const fail = (message: string, cause?: unknown): Failure => ({ scope: "cast", message, cause });
+export const fail = (message: string, cause?: unknown) => failIn("cast", message, cause);
 
 // One CastMessage (cast_channel.proto). Binary payloads exist on the wire
 // but nothing skoop speaks uses them, so they are dropped on decode.
@@ -52,8 +50,8 @@ const readVarint = (b: Uint8Array, at: number): [value: number, next: number] | 
   return step(at, 0, 0);
 };
 
-export const decode = (b: Uint8Array): Result<Message, Failure> => {
-  const walk = (at: number, m: Partial<Message>): Result<Partial<Message>, Failure> => {
+export const decode = (b: Uint8Array): R<Message> => {
+  const walk = (at: number, m: Partial<Message>): R<Partial<Message>> => {
     if (at >= b.length) return ok(m);
     const tag = readVarint(b, at);
     if (!tag) return err(fail("truncated tag"));

@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { gb, runtime, today } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import type { Scored } from "@skoop/contract/wire";
+import type { Scored } from "@skoop/contract";
 
 type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];

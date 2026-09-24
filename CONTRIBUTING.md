@@ -95,12 +95,16 @@ static files the binary embeds and `@skoop/api` serves from memory; `cast`, `sub
 
 `@skoop/contract` is what another frontend or a plugin builds against, so it depends on nothing of
 ours, only valibot and neverthrow. A shape lives there when it leaves a package: the HTTP API
-(`api.ts`: request bodies the daemon validates, responses it builds, SSE and Cast messages), rows
-that go on the wire (`domain.ts`), settings stored both in config.toml and the database
-(`settings.ts`), and the interfaces providers, clients, players and enrichers implement (`ports.ts`).
-Each is a valibot schema with its type inferred from it; `@skoop/contract/wire` is the same types as
-a client holds them after JSON. db/schema.ts checks at compile time that each table reads back
-exactly its contract shape. A shape used by one package stays in that package.
+(`api.ts`: request bodies and query strings the daemon validates, responses it builds, SSE and Cast
+messages), rows that go on the wire (`domain.ts`), settings stored both in config.toml and the
+database (`settings.ts`), and the interfaces providers, clients, players and enrichers implement
+(`ports.ts`). Each is a valibot schema with its type inferred from it, and that type is what
+crosses the wire: days and moments stay ISO strings (code that computes with one parses it there),
+and a request's type is its body as sent, before the daemon fills in defaults. `bun run schema`
+writes every schema to `schema/wire.json` and, from that, the TV app's `wire/Wire.kt`, so the TV
+compiles against the daemon's current shapes; the tests fail while either is stale. db/schema.ts
+checks at compile time that each table reads back exactly its contract shape. A shape used by one
+package stays in that package.
 
 Which package may import which, and inside core which layer may import which, is one table in
 `lint/skoop.js` (`skoop/layers`); `import/no-cycle` refuses cycles. The web app and the receiver

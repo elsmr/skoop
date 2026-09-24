@@ -46,7 +46,7 @@ import type {
   WatchReport,
   WatchState,
   WatchView,
-} from "@skoop/contract/wire";
+} from "@skoop/contract";
 import { backoff } from "@skoop/core/backoff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";

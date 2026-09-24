@@ -1,0 +1,4159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/elsmr/skoop/main/schema/wire.json",
+  "title": "skoop wire",
+  "$defs": {
+    "AbsolutePath": {
+      "type": "string",
+      "pattern": "^/"
+    },
+    "AddRequest": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "seasons": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "episode": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "replace": {
+          "type": "boolean"
+        },
+        "quality": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId"
+      ]
+    },
+    "AddResult": {
+      "type": "object",
+      "properties": {
+        "downloads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Download"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "want": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "want",
+              "reason"
+            ]
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "downloads",
+        "skipped",
+        "notes"
+      ]
+    },
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            },
+            "trace": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
+    "Candidates": {
+      "type": "object",
+      "properties": {
+        "quality": {
+          "type": "string"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Scored"
+          }
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchOutcome"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "quality",
+        "candidates",
+        "outcomes"
+      ]
+    },
+    "CandidatesQuery": {
+      "type": "object",
+      "properties": {
+        "season": {
+          "type": "string"
+        },
+        "episode": {
+          "type": "string"
+        },
+        "quality": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "CastCaps": {
+      "type": "object",
+      "properties": {
+        "codecs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "direct": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "codecs",
+        "hdr"
+      ]
+    },
+    "CastCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "play",
+                "pause",
+                "stop"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "seek"
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "seconds"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "subtitles"
+            },
+            "subtitle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SubId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "offset": {
+              "type": "number",
+              "minimum": -600,
+              "maximum": 600
+            },
+            "style": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "styleHdr": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "CastDevice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "caps": {
+          "$ref": "#/$defs/CastCaps"
+        },
+        "subtitles": {
+          "$ref": "#/$defs/CastStyle"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "model"
+      ]
+    },
+    "CastLoad": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^\\/media\\/tt\\d+\\/(movie|S\\d{2}E\\d{2})\\/(hls\\/master\\.m3u8|file)\\?[^#]*\\baccess_token="
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "type": "number",
+          "minimum": -600,
+          "maximum": 600
+        },
+        "style": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "styleHdr": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "CastSession": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "connecting",
+            "idle",
+            "playing",
+            "paused",
+            "buffering"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "time": {
+          "type": "number"
+        },
+        "at": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "device",
+        "state",
+        "path",
+        "time",
+        "at"
+      ]
+    },
+    "CastState": {
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CastDevice"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CastSession"
+          }
+        }
+      },
+      "required": [
+        "devices",
+        "sessions"
+      ]
+    },
+    "CastStyle": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "styleHdr": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "style",
+        "styleHdr"
+      ]
+    },
+    "CastSubtitles": {
+      "type": "object",
+      "properties": {
+        "subtitle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SubId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "type": "number",
+          "minimum": -600,
+          "maximum": 600
+        },
+        "style": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "styleHdr": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": []
+    },
+    "Check": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "warn"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "group": {
+          "enum": [
+            "setup",
+            "find",
+            "download",
+            "library",
+            "media"
+          ],
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ok"
+      ]
+    },
+    "Claim": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[\\w.-]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "required": [
+        "token",
+        "name",
+        "password"
+      ]
+    },
+    "Client": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "RPC / WebUI URL, e.g. http://127.0.0.1:9091"
+        },
+        "user": {
+          "type": "string"
+        },
+        "pass": {
+          "type": "string"
+        },
+        "download_dir": {
+          "type": "string",
+          "description": "Override the client's download directory as seen from this machine."
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "ClientsOverlay": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "transmission",
+            "qbittorrent"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "RPC / WebUI URL, e.g. http://127.0.0.1:9091"
+        },
+        "user": {
+          "type": "string"
+        },
+        "pass": {
+          "type": "string"
+        },
+        "download_dir": {
+          "type": "string",
+          "description": "Override the client's download directory as seen from this machine."
+        }
+      },
+      "required": [
+        "kind",
+        "url"
+      ]
+    },
+    "ClientsRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "transmission",
+            "qbittorrent"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "user": {
+          "type": "string"
+        },
+        "pass": {
+          "type": "string"
+        },
+        "download_dir": {
+          "type": "string",
+          "description": "Override the client's download directory as seen from this machine."
+        }
+      },
+      "required": [
+        "kind",
+        "url"
+      ]
+    },
+    "ClientsView": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "config",
+            "web",
+            "builtin"
+          ],
+          "type": "string"
+        },
+        "external": {
+          "$ref": "#/$defs/ClientsOverlay"
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "Codec": {
+      "enum": [
+        "x265",
+        "x264",
+        "av1"
+      ],
+      "type": "string"
+    },
+    "CustomIndexerSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
+        },
+        "format": {
+          "enum": [
+            "json",
+            "rss"
+          ],
+          "type": "string",
+          "description": "Response format."
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Kind"
+          },
+          "description": "What this site is searched for.",
+          "default": [
+            "movie",
+            "series"
+          ]
+        },
+        "cat": {
+          "type": "object",
+          "properties": {
+            "movie": {
+              "type": "string"
+            },
+            "series": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "Category id per kind, filled into {cat}."
+        },
+        "trackers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Announce URLs added to magnets built from a bare hash. Default: [indexers].trackers, or the list saved in the web app.",
+          "default": []
+        },
+        "items": {
+          "type": "string",
+          "description": "json: dot path to the result array. Omit when the body is the array."
+        },
+        "title": {
+          "type": "string",
+          "description": "json: dot path within an item; rss: element name. Default: title."
+        },
+        "hash": {
+          "type": "string",
+          "description": "Info hash field. At least one of hash, magnet, link is needed."
+        },
+        "magnet": {
+          "type": "string",
+          "description": "Magnet URI field. rss default: <link> when it is a magnet."
+        },
+        "link": {
+          "type": "string",
+          "description": ".torrent URL field. rss default: <enclosure>, else an http <link>."
+        },
+        "size": {
+          "type": "string",
+          "description": "Size field: bytes or a '1.5 GiB' string. rss default: <size> or enclosure length."
+        },
+        "seeders": {
+          "type": "string",
+          "description": "Seeder count field. rss default: the torznab seeders attribute."
+        }
+      },
+      "required": [
+        "url",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "Deleted": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "abandoned": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "abandoned"
+      ]
+    },
+    "Device": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "DeviceAsk": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "device": {
+          "$ref": "#/$defs/Device"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "DeviceDecision": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "approve": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "code",
+        "approve"
+      ]
+    },
+    "DeviceSessionView": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Device"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastActive": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "device",
+        "lastActive"
+      ]
+    },
+    "DeviceView": {
+      "type": "object",
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "device": {
+          "$ref": "#/$defs/Device"
+        }
+      },
+      "required": [
+        "client",
+        "code"
+      ]
+    },
+    "DirsQuery": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "DirsView": {
+      "type": "object",
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "exists",
+        "dirs"
+      ]
+    },
+    "Download": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "episodeKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/DownloadState"
+        },
+        "release": {
+          "$ref": "#/$defs/Release"
+        },
+        "client": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      },
+      "required": [
+        "id",
+        "imdbId",
+        "episodeKey",
+        "state",
+        "release",
+        "client",
+        "clientId",
+        "paths",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DownloadDetail": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "episodeKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/DownloadState"
+        },
+        "release": {
+          "$ref": "#/$defs/Release"
+        },
+        "client": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "torrent": {
+          "$ref": "#/$defs/Torrent"
+        },
+        "subs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Enrichment"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "quality": {
+          "type": "object",
+          "properties": {
+            "resolution": {
+              "$ref": "#/$defs/Resolution"
+            },
+            "source": {
+              "$ref": "#/$defs/Source"
+            },
+            "codec": {
+              "$ref": "#/$defs/Codec"
+            },
+            "hdr": {
+              "$ref": "#/$defs/Hdr"
+            }
+          },
+          "required": [
+            "hdr"
+          ]
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Event"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "imdbId",
+        "episodeKey",
+        "state",
+        "release",
+        "client",
+        "clientId",
+        "paths",
+        "createdAt",
+        "updatedAt",
+        "subs",
+        "quality",
+        "events"
+      ]
+    },
+    "DownloadRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "episodeKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/DownloadState"
+        },
+        "release": {
+          "$ref": "#/$defs/Release"
+        },
+        "client": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "torrent": {
+          "$ref": "#/$defs/Torrent"
+        },
+        "subs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Enrichment"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "quality": {
+          "type": "object",
+          "properties": {
+            "resolution": {
+              "$ref": "#/$defs/Resolution"
+            },
+            "source": {
+              "$ref": "#/$defs/Source"
+            },
+            "codec": {
+              "$ref": "#/$defs/Codec"
+            },
+            "hdr": {
+              "$ref": "#/$defs/Hdr"
+            }
+          },
+          "required": [
+            "hdr"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "imdbId",
+        "episodeKey",
+        "state",
+        "release",
+        "client",
+        "clientId",
+        "paths",
+        "createdAt",
+        "updatedAt",
+        "subs",
+        "quality"
+      ]
+    },
+    "DownloadState": {
+      "enum": [
+        "downloading",
+        "imported",
+        "done",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "Enriched": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunView"
+        },
+        "queued": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          }
+        }
+      },
+      "required": [
+        "queued",
+        "skipped"
+      ]
+    },
+    "Enrichment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "downloadId": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runId": {
+          "type": "number"
+        },
+        "enricher": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "originalName": {
+          "type": "string"
+        },
+        "releaseName": {
+          "type": "string"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "episodeKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/EnrichmentState"
+        },
+        "attempts": {
+          "type": "number"
+        },
+        "nextAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      },
+      "required": [
+        "id",
+        "downloadId",
+        "runId",
+        "enricher",
+        "path",
+        "originalName",
+        "releaseName",
+        "imdbId",
+        "episodeKey",
+        "state",
+        "attempts",
+        "nextAt",
+        "lastError",
+        "durationMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EnrichmentRun": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/RunKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "downloadId": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "downloadId",
+        "createdAt"
+      ]
+    },
+    "EnrichmentState": {
+      "enum": [
+        "pending",
+        "done",
+        "skipped",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "EnrichRequest": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "downloadId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "force": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "Episode": {
+      "type": "object",
+      "properties": {
+        "season": {
+          "type": "integer"
+        },
+        "episode": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "aired": {
+          "$ref": "#/$defs/PlainDate"
+        },
+        "runtimeMin": {
+          "type": "integer"
+        },
+        "still": {
+          "type": "string"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "overview": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "season",
+        "episode"
+      ]
+    },
+    "EpisodeStats": {
+      "type": "object",
+      "properties": {
+        "aired": {
+          "type": "integer"
+        },
+        "owned": {
+          "type": "integer"
+        },
+        "seasons": {
+          "type": "integer"
+        },
+        "latestAired": {
+          "type": "string"
+        },
+        "firstOwned": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "aired",
+        "owned",
+        "seasons"
+      ]
+    },
+    "EpisodeView": {
+      "type": "object",
+      "properties": {
+        "season": {
+          "type": "integer"
+        },
+        "episode": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "aired": {
+          "$ref": "#/$defs/PlainDate"
+        },
+        "runtimeMin": {
+          "type": "integer"
+        },
+        "still": {
+          "type": "string"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "overview": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "owned": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "season",
+        "episode",
+        "key",
+        "owned",
+        "active"
+      ]
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "ts": {
+          "$ref": "#/$defs/Instant"
+        },
+        "downloadId": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "downloadId",
+        "type",
+        "payload"
+      ]
+    },
+    "Follow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlainDate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "client": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/FollowState"
+        },
+        "releasableAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlainDate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nextAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "wantingSince": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastCheckedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastFoundAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      },
+      "required": [
+        "id",
+        "imdbId",
+        "scope",
+        "since",
+        "quality",
+        "client",
+        "state",
+        "releasableAt",
+        "nextAt",
+        "wantingSince",
+        "lastCheckedAt",
+        "lastFoundAt",
+        "lastError",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FollowCheck": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "required": []
+    },
+    "FollowRequest": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "quality": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "scope"
+      ]
+    },
+    "FollowState": {
+      "enum": [
+        "active",
+        "paused",
+        "done"
+      ],
+      "type": "string"
+    },
+    "FollowUpdate": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/FollowState"
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
+    "Grant": {
+      "type": "object",
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "number"
+        },
+        "refresh_token": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_token",
+        "expires_in",
+        "scope"
+      ]
+    },
+    "Hdr": {
+      "enum": [
+        "dv+hdr",
+        "hdr",
+        "sdr",
+        "dv"
+      ],
+      "type": "string"
+    },
+    "Health": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "lastPass": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "active": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "at",
+            "reason",
+            "active"
+          ]
+        },
+        "lastHook": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "client": {
+              "type": "string"
+            },
+            "torrent": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            },
+            "download": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "at",
+            "client",
+            "torrent",
+            "event"
+          ]
+        },
+        "hooks": {
+          "type": "number"
+        },
+        "watching": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "pid",
+        "startedAt",
+        "hooks",
+        "watching"
+      ]
+    },
+    "HealthReport": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "$ref": "#/$defs/Instance"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Check"
+          }
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "checks",
+        "at"
+      ]
+    },
+    "HlsQuery": {
+      "type": "object",
+      "properties": {
+        "s": {
+          "type": "string",
+          "maxLength": 32,
+          "default": ""
+        },
+        "audio": {
+          "type": "string"
+        },
+        "aac": {
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string"
+        },
+        "sub": {
+          "$ref": "#/$defs/SubId"
+        },
+        "notext": {
+          "type": "string"
+        },
+        "traceparent": {
+          "type": "string",
+          "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+        }
+      },
+      "required": []
+    },
+    "ImdbId": {
+      "type": "string",
+      "pattern": "^tt\\d+$"
+    },
+    "IndexerEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "config",
+            "web"
+          ],
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "enabled",
+        "spec"
+      ]
+    },
+    "IndexerPatch": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        }
+      },
+      "required": []
+    },
+    "IndexerSave": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "required": [
+        "name",
+        "spec"
+      ]
+    },
+    "IndexerSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "custom"
+            },
+            "url": {
+              "type": "string",
+              "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
+            },
+            "format": {
+              "enum": [
+                "json",
+                "rss"
+              ],
+              "type": "string",
+              "description": "Response format."
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Kind"
+              },
+              "description": "What this site is searched for.",
+              "default": [
+                "movie",
+                "series"
+              ]
+            },
+            "cat": {
+              "type": "object",
+              "properties": {
+                "movie": {
+                  "type": "string"
+                },
+                "series": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "additionalProperties": false,
+              "description": "Category id per kind, filled into {cat}."
+            },
+            "trackers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Announce URLs added to magnets built from a bare hash. Default: [indexers].trackers, or the list saved in the web app.",
+              "default": []
+            },
+            "items": {
+              "type": "string",
+              "description": "json: dot path to the result array. Omit when the body is the array."
+            },
+            "title": {
+              "type": "string",
+              "description": "json: dot path within an item; rss: element name. Default: title."
+            },
+            "hash": {
+              "type": "string",
+              "description": "Info hash field. At least one of hash, magnet, link is needed."
+            },
+            "magnet": {
+              "type": "string",
+              "description": "Magnet URI field. rss default: <link> when it is a magnet."
+            },
+            "link": {
+              "type": "string",
+              "description": ".torrent URL field. rss default: <enclosure>, else an http <link>."
+            },
+            "size": {
+              "type": "string",
+              "description": "Size field: bytes or a '1.5 GiB' string. rss default: <size> or enclosure length."
+            },
+            "seeders": {
+              "type": "string",
+              "description": "Seeder count field. rss default: the torznab seeders attribute."
+            }
+          },
+          "required": [
+            "kind",
+            "url",
+            "format"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "torznab"
+            },
+            "url": {
+              "type": "string",
+              "description": "Torznab endpoint, e.g. Jackett's /api/v2.0/indexers/all/results/torznab"
+            },
+            "api_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url",
+            "api_key"
+          ]
+        }
+      ]
+    },
+    "IndexerTest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "IndexerView": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "config",
+            "web"
+          ],
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "enabled",
+        "spec"
+      ]
+    },
+    "Indexing": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "type": "string"
+        },
+        "episodeKey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "episodeKey",
+        "name",
+        "state"
+      ]
+    },
+    "Instance": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "listen": {
+          "type": "string"
+        },
+        "configFile": {
+          "type": "string"
+        },
+        "dbFile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "pid",
+        "startedAt",
+        "listen",
+        "configFile",
+        "dbFile"
+      ]
+    },
+    "Instant": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ItemDetail": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "owned": {
+          "type": "boolean"
+        },
+        "seasons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "season": {
+                "type": "integer"
+              },
+              "episodes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EpisodeView"
+                }
+              }
+            },
+            "required": [
+              "season",
+              "episodes"
+            ]
+          }
+        },
+        "profiles": {
+          "type": "object",
+          "properties": {
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ]
+              }
+            },
+            "default": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "options",
+            "default"
+          ]
+        }
+      },
+      "required": [
+        "item",
+        "owned",
+        "seasons",
+        "profiles"
+      ]
+    },
+    "Keyframes": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "number"
+        },
+        "times": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "size": {
+          "type": "number"
+        },
+        "mtimeMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "offset",
+        "times",
+        "size",
+        "mtimeMs"
+      ]
+    },
+    "Kind": {
+      "enum": [
+        "movie",
+        "series"
+      ],
+      "type": "string"
+    },
+    "LibraryEntry": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "addedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "kind",
+        "folder"
+      ]
+    },
+    "LibraryOverlay": {
+      "type": "object",
+      "properties": {
+        "movies": {
+          "$ref": "#/$defs/AbsolutePath"
+        },
+        "series": {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      },
+      "required": []
+    },
+    "LibraryRoot": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "env",
+            "config",
+            "web",
+            "default"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "source"
+      ]
+    },
+    "LibraryRow": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "addedAt": {
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "subs": {
+          "$ref": "#/$defs/SubsSummary"
+        },
+        "indexing": {
+          "type": "number"
+        },
+        "media": {
+          "$ref": "#/$defs/MediaSummary"
+        },
+        "episodes": {
+          "$ref": "#/$defs/EpisodeStats"
+        },
+        "extras": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "imdbId",
+        "kind",
+        "folder"
+      ]
+    },
+    "LibraryView": {
+      "type": "object",
+      "properties": {
+        "movies": {
+          "$ref": "#/$defs/LibraryRoot"
+        },
+        "series": {
+          "$ref": "#/$defs/LibraryRoot"
+        }
+      },
+      "required": [
+        "movies",
+        "series"
+      ]
+    },
+    "Login": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "password"
+      ]
+    },
+    "MediaFile": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "container": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "duration": {
+          "type": "number"
+        },
+        "probed": {
+          "type": "boolean"
+        },
+        "indexed": {
+          "type": "boolean"
+        },
+        "offset": {
+          "type": "number"
+        },
+        "video": {
+          "$ref": "#/$defs/Stream"
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stream"
+          }
+        },
+        "subtitles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SubtitleTrack"
+          }
+        },
+        "trickplay": {
+          "type": "object",
+          "properties": {
+            "interval": {
+              "type": "number"
+            },
+            "cols": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "interval",
+            "cols",
+            "rows"
+          ]
+        },
+        "skips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Skip"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "container",
+        "size",
+        "probed",
+        "indexed",
+        "audio",
+        "subtitles",
+        "skips"
+      ]
+    },
+    "MediaInfo": {
+      "type": "object",
+      "properties": {
+        "duration": {
+          "type": "number"
+        },
+        "streams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stream"
+          }
+        }
+      },
+      "required": [
+        "streams"
+      ]
+    },
+    "MediaItem": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "integer"
+        },
+        "runtimeMin": {
+          "type": "integer"
+        },
+        "ids": {
+          "type": "object",
+          "properties": {
+            "tmdb": {
+              "type": "number"
+            },
+            "tvdb": {
+              "type": "number"
+            },
+            "tvmaze": {
+              "type": "number"
+            }
+          },
+          "required": []
+        },
+        "overview": {
+          "type": "string"
+        },
+        "tagline": {
+          "type": "string"
+        },
+        "poster": {
+          "type": "string"
+        },
+        "backdrop": {
+          "type": "string"
+        },
+        "thumb": {
+          "type": "string"
+        },
+        "genres": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "type": "string"
+        },
+        "cast": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ratings": {
+          "type": "object",
+          "properties": {
+            "imdb": {
+              "type": "number"
+            },
+            "rottenTomatoes": {
+              "type": "number"
+            },
+            "tmdb": {
+              "type": "number"
+            }
+          },
+          "required": []
+        },
+        "status": {
+          "enum": [
+            "continuing",
+            "ended"
+          ],
+          "type": "string"
+        },
+        "released": {
+          "type": "object",
+          "properties": {
+            "theatrical": {
+              "$ref": "#/$defs/PlainDate"
+            },
+            "digital": {
+              "$ref": "#/$defs/PlainDate"
+            },
+            "physical": {
+              "$ref": "#/$defs/PlainDate"
+            }
+          },
+          "required": []
+        }
+      },
+      "required": [
+        "imdbId",
+        "kind",
+        "title",
+        "ids"
+      ]
+    },
+    "MediaSummary": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer"
+        },
+        "probed": {
+          "type": "number"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "resolution": {
+          "$ref": "#/$defs/Resolution"
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "dv": {
+          "type": "boolean"
+        },
+        "video": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dolby": {
+          "type": "boolean"
+        },
+        "subs": {
+          "enum": [
+            "none",
+            "sidecar",
+            "embedded",
+            "both"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "files",
+        "probed",
+        "sizeBytes",
+        "hdr",
+        "dv",
+        "video",
+        "audio",
+        "dolby",
+        "subs"
+      ]
+    },
+    "NewUser": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[\\w.-]+$"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "manager",
+            "owner"
+          ],
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "password"
+      ]
+    },
+    "OAuthStatus": {
+      "type": "object",
+      "properties": {
+        "claimable": {
+          "type": "boolean"
+        },
+        "user": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "enum": [
+                    "viewer",
+                    "manager",
+                    "owner"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "role"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "claimable",
+        "user"
+      ]
+    },
+    "Parsed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "movie",
+            "episode",
+            "season-pack",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "number"
+        },
+        "season": {
+          "type": "number"
+        },
+        "episodes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "resolution": {
+          "$ref": "#/$defs/Resolution"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "codec": {
+          "$ref": "#/$defs/Codec"
+        },
+        "hdr": {
+          "$ref": "#/$defs/Hdr"
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proper": {
+          "type": "boolean"
+        },
+        "group": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "episodes",
+        "hdr",
+        "audio",
+        "proper"
+      ]
+    },
+    "PauseRequest": {
+      "type": "object",
+      "properties": {
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paused"
+      ]
+    },
+    "Pending": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "enricher": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "name",
+        "enricher"
+      ]
+    },
+    "PlainDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "PlaybackEvent": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "enum": [
+            "start",
+            "first_frame",
+            "stall",
+            "fallback",
+            "error",
+            "end"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "direct",
+            "hls"
+          ],
+          "type": "string"
+        },
+        "position": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "video": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "audio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "decoder": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "event",
+        "source"
+      ]
+    },
+    "PlayLink": {
+      "type": "object",
+      "properties": {
+        "player": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "player",
+        "url"
+      ]
+    },
+    "PrefsPatch": {
+      "type": "object",
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "sdh": {
+          "type": "boolean"
+        },
+        "ratings": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "imdb",
+              "rottenTomatoes",
+              "tmdb"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "required": []
+    },
+    "ProfileLayer": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Name shown where a profile is chosen (web UI); defaults to the key."
+        },
+        "base": {
+          "type": "string",
+          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+        },
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "2160p",
+              "1440p",
+              "1080p",
+              "720p",
+              "480p"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
+        },
+        "hdr": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "dv+hdr",
+              "hdr",
+              "sdr",
+              "dv"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "remux",
+              "bluray",
+              "web",
+              "hdtv",
+              "dvd"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
+        },
+        "codecs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "x265",
+              "x264",
+              "av1"
+            ],
+            "type": "string"
+          },
+          "description": "Preference order (10 per step). Not listed = rejected."
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Wanted audio languages as ISO 639-1 codes, e.g. [\"en\", \"nl\"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral."
+        },
+        "reject": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Words that reject a release outright when they appear as a token in its name."
+        },
+        "min_seeders": {
+          "type": "number",
+          "description": "Releases with fewer seeders are rejected."
+        },
+        "bitrate": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "2160p",
+              "1440p",
+              "1080p",
+              "720p",
+              "480p"
+            ],
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "description": "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more."
+          },
+          "description": "Per-resolution bitrate windows in Mbps."
+        },
+        "mb_per_min": {
+          "not": {},
+          "description": "Removed. Use bitrate = { \"1080p\" = { min = 2, max = 25 } } in Mbps."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "QualityOverlay": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string"
+        },
+        "profiles": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ProfileLayer"
+          }
+        }
+      },
+      "required": [
+        "profiles"
+      ]
+    },
+    "QualityView": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "builtin",
+                "config",
+                "web",
+                "default"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "source"
+          ]
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "builtin",
+                  "config",
+                  "web"
+                ],
+                "type": "string"
+              },
+              "layer": {
+                "$ref": "#/$defs/ProfileLayer"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "source"
+            ]
+          }
+        }
+      },
+      "required": [
+        "default",
+        "profiles"
+      ]
+    },
+    "ReceiverSubtitles": {
+      "type": "object",
+      "properties": {
+        "track": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReceiverTrack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "type": "number"
+        },
+        "style": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "styleHdr": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "hdr": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "ReceiverTrack": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "codec": {
+          "type": "string"
+        },
+        "embedded": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "embedded"
+      ]
+    },
+    "Release": {
+      "type": "object",
+      "properties": {
+        "indexer": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "seeders": {
+          "type": "number"
+        },
+        "magnet": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "infoHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "indexer",
+        "title"
+      ]
+    },
+    "Resolution": {
+      "enum": [
+        "2160p",
+        "1440p",
+        "1080p",
+        "720p",
+        "480p"
+      ],
+      "type": "string"
+    },
+    "RunKind": {
+      "enum": [
+        "import",
+        "manual",
+        "reindex"
+      ],
+      "type": "string"
+    },
+    "RunView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/RunKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "downloadId": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "total": {
+          "type": "number"
+        },
+        "done": {
+          "type": "number"
+        },
+        "failed": {
+          "type": "number"
+        },
+        "pending": {
+          "type": "number"
+        },
+        "waiting": {
+          "type": "number"
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "enricher": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "enricher",
+              "name"
+            ]
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "enricher": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "enricher",
+              "name"
+            ]
+          }
+        },
+        "etaMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "downloadId",
+        "createdAt",
+        "updatedAt",
+        "total",
+        "done",
+        "failed",
+        "pending",
+        "waiting",
+        "running",
+        "failures"
+      ]
+    },
+    "Scored": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/Release"
+        },
+        "parsed": {
+          "$ref": "#/$defs/Parsed"
+        },
+        "score": {
+          "type": "number"
+        },
+        "mbps": {
+          "type": "number"
+        },
+        "rejected": {
+          "type": "string"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "release",
+        "parsed",
+        "score",
+        "reasons"
+      ]
+    },
+    "SearchHit": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "integer"
+        },
+        "runtimeMin": {
+          "type": "integer"
+        },
+        "ids": {
+          "type": "object",
+          "properties": {
+            "tmdb": {
+              "type": "number"
+            },
+            "tvdb": {
+              "type": "number"
+            },
+            "tvmaze": {
+              "type": "number"
+            }
+          },
+          "required": []
+        },
+        "overview": {
+          "type": "string"
+        },
+        "tagline": {
+          "type": "string"
+        },
+        "poster": {
+          "type": "string"
+        },
+        "backdrop": {
+          "type": "string"
+        },
+        "thumb": {
+          "type": "string"
+        },
+        "genres": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "type": "string"
+        },
+        "cast": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ratings": {
+          "type": "object",
+          "properties": {
+            "imdb": {
+              "type": "number"
+            },
+            "rottenTomatoes": {
+              "type": "number"
+            },
+            "tmdb": {
+              "type": "number"
+            }
+          },
+          "required": []
+        },
+        "status": {
+          "enum": [
+            "continuing",
+            "ended"
+          ],
+          "type": "string"
+        },
+        "released": {
+          "type": "object",
+          "properties": {
+            "theatrical": {
+              "$ref": "#/$defs/PlainDate"
+            },
+            "digital": {
+              "$ref": "#/$defs/PlainDate"
+            },
+            "physical": {
+              "$ref": "#/$defs/PlainDate"
+            }
+          },
+          "required": []
+        },
+        "inLibrary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "imdbId",
+        "kind",
+        "title",
+        "ids",
+        "inLibrary"
+      ]
+    },
+    "SearchOutcome": {
+      "type": "object",
+      "properties": {
+        "indexer": {
+          "type": "string"
+        },
+        "releases": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "indexer",
+        "releases"
+      ]
+    },
+    "SearchQuery": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        }
+      },
+      "required": [
+        "q"
+      ]
+    },
+    "Skip": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "intro",
+            "credits"
+          ],
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "end": {
+          "type": "number"
+        },
+        "source": {
+          "enum": [
+            "chapter",
+            "fingerprint",
+            "crowd"
+          ],
+          "type": "string"
+        },
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "start",
+        "source",
+        "confirmed"
+      ]
+    },
+    "Skipped": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ]
+    },
+    "Skips": {
+      "type": "object",
+      "properties": {
+        "skips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Skip"
+          }
+        },
+        "size": {
+          "type": "number"
+        },
+        "mtimeMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "skips",
+        "size",
+        "mtimeMs"
+      ]
+    },
+    "Snapshot": {
+      "type": "object",
+      "properties": {
+        "daemon": {
+          "$ref": "#/$defs/Health"
+        },
+        "seedRatio": {
+          "type": "number"
+        },
+        "downloads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DownloadRow"
+          }
+        },
+        "follows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Follow"
+          }
+        },
+        "players": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sdh": {
+          "type": "boolean"
+        },
+        "enrichers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "indexing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Indexing"
+          }
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pending"
+          }
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunView"
+          }
+        }
+      },
+      "required": [
+        "daemon",
+        "seedRatio",
+        "downloads",
+        "follows",
+        "players",
+        "languages",
+        "sdh",
+        "enrichers",
+        "indexing",
+        "pending",
+        "runs"
+      ]
+    },
+    "Source": {
+      "enum": [
+        "remux",
+        "bluray",
+        "web",
+        "hdtv",
+        "dvd",
+        "cam"
+      ],
+      "type": "string"
+    },
+    "SseEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "const": "status"
+            },
+            "data": {
+              "$ref": "#/$defs/Snapshot"
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "const": "library"
+            },
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LibraryRow"
+              }
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "const": "cast"
+            },
+            "data": {
+              "$ref": "#/$defs/CastState"
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        }
+      ]
+    },
+    "Stream": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "video",
+            "audio",
+            "subtitle"
+          ],
+          "type": "string"
+        },
+        "codec": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "level": {
+          "type": "number"
+        },
+        "pixFmt": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "hdr": {
+          "enum": [
+            "hdr10",
+            "hlg",
+            "dv"
+          ],
+          "type": "string"
+        },
+        "dv": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "number"
+            },
+            "compat": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "profile",
+            "compat"
+          ]
+        },
+        "channels": {
+          "type": "integer"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "forced": {
+          "type": "boolean"
+        },
+        "sdh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "type",
+        "codec",
+        "default",
+        "forced"
+      ]
+    },
+    "SubId": {
+      "type": "string",
+      "pattern": "^[se]\\d+$"
+    },
+    "SubsSummary": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "number"
+        },
+        "pending": {
+          "type": "number"
+        },
+        "failed": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "done",
+        "pending",
+        "failed"
+      ]
+    },
+    "SubtitleNudge": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "number",
+          "minimum": -600,
+          "maximum": 600
+        }
+      },
+      "required": [
+        "seconds"
+      ]
+    },
+    "SubtitleTrack": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "sidecar",
+            "embedded"
+          ],
+          "type": "string"
+        },
+        "codec": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "forced": {
+          "type": "boolean"
+        },
+        "sdh": {
+          "type": "boolean"
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "offset": {
+              "type": "number"
+            },
+            "rate": {
+              "type": "number"
+            },
+            "manual": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "offset",
+            "rate"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "codec",
+        "forced",
+        "sdh"
+      ]
+    },
+    "TimeWindow": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "default": "0"
+        },
+        "to": {
+          "type": "string",
+          "default": "600"
+        }
+      },
+      "required": []
+    },
+    "Torrent": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "number"
+        },
+        "rateDown": {
+          "type": "number"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "downloaded": {
+          "type": "boolean"
+        },
+        "seeded": {
+          "type": "boolean"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "downloadDir": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "clientId",
+        "name",
+        "hash",
+        "progress",
+        "ratio",
+        "downloaded",
+        "seeded",
+        "downloadDir",
+        "files"
+      ]
+    },
+    "TorznabIndexerSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Torznab endpoint, e.g. Jackett's /api/v2.0/indexers/all/results/torznab"
+        },
+        "api_key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "api_key"
+      ],
+      "additionalProperties": false
+    },
+    "Trackers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(udp|https?|wss?):\\/\\/\\S+$"
+      }
+    },
+    "TrackersRequest": {
+      "type": "object",
+      "properties": {
+        "trackers": {
+          "$ref": "#/$defs/Trackers"
+        }
+      },
+      "required": [
+        "trackers"
+      ]
+    },
+    "TrackersView": {
+      "type": "object",
+      "properties": {
+        "trackers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "enum": [
+            "config",
+            "web"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "trackers",
+        "source"
+      ]
+    },
+    "UserPatch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[\\w.-]+$"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "manager",
+            "owner"
+          ],
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "required": []
+    },
+    "UserPrefs": {
+      "type": "object",
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "audio": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "sdh": {
+          "type": "boolean"
+        },
+        "ratings": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "imdb",
+              "rottenTomatoes",
+              "tmdb"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "required": []
+    },
+    "UserView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "manager",
+            "owner"
+          ],
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role",
+        "createdAt"
+      ]
+    },
+    "WatchMark": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "watched": {
+              "type": "boolean"
+            },
+            "season": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "watched"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hidden": {
+              "const": true
+            }
+          },
+          "required": [
+            "hidden"
+          ]
+        }
+      ]
+    },
+    "WatchReport": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "position": {
+              "type": "number",
+              "minimum": 0
+            },
+            "duration": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "position"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "watched": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "watched"
+          ]
+        }
+      ]
+    },
+    "WatchState": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WatchView"
+          }
+        },
+        "next": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "hidden": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "resume": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "rows",
+        "next",
+        "hidden",
+        "resume"
+      ]
+    },
+    "WatchView": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "position": {
+          "type": "number"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "watched": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "key",
+        "position",
+        "duration",
+        "watched",
+        "updatedAt"
+      ]
+    }
+  }
+}

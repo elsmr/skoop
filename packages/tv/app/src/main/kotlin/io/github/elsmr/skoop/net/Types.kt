@@ -1,174 +1,39 @@
 package io.github.elsmr.skoop.net
 
-import kotlinx.serialization.Serializable
+import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.Snapshot
+import io.github.elsmr.skoop.wire.WatchState
+import io.github.elsmr.skoop.wire.WatchView
 
-// Mirrors of @skoop/api's wire types, the fields this app reads. Unknown keys are ignored.
+// What the app works out from the daemon's shapes (wire/Wire.kt, generated from @skoop/contract).
 
-@Serializable data class Ratings(val imdb: Double? = null, val rottenTomatoes: Double? = null, val tmdb: Double? = null)
+val LibraryRow.title: String
+  get() = item?.title ?: folder.substringBefore(" [imdbid-").replace(Regex(" \\(\\d{4}\\)$"), "")
 
-@Serializable
-data class MediaItem(
-  val imdbId: String,
-  val kind: String,
-  val title: String,
-  val year: Int? = null,
-  val runtimeMin: Int? = null,
-  val overview: String? = null,
-  val tagline: String? = null,
-  val poster: String? = null,
-  // The landscape art: the full backdrop, and at 800×450 the titled art when a
-  // provider had one, else a cut of the backdrop.
-  val backdrop: String? = null,
-  val thumb: String? = null,
-  val genres: List<String>? = null,
-  val cast: List<String>? = null,
-  val ratings: Ratings? = null,
-  val status: String? = null,
-)
+val LibraryRow.year: Int?
+  get() = item?.year ?: Regex("\\((\\d{4})\\)").find(folder)?.groupValues?.get(1)?.toInt()
 
-@Serializable
-data class MediaSummary(
-  val files: Int,
-  val resolution: String? = null,
-  val hdr: Boolean = false,
-  val dv: Boolean = false,
-  val video: List<String> = emptyList(),
-  val audio: List<String> = emptyList(),
-  val dolby: Boolean = false,
-)
+// Files probed and on disk; a folder alone is not playable.
+val LibraryRow.onDisk: Boolean
+  get() = (media?.files ?: 0) > 0
 
-@Serializable
-data class EpisodeStats(
-  val aired: Int,
-  val owned: Int,
-  val seasons: Int,
-  val latestAired: String? = null,
-  val firstOwned: String? = null,
-)
+// model.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
+val LibraryRow.years: String?
+  get() {
+    val from = year ?: return null
+    if (kind != "series") return from.toString()
+    if (item?.status == "continuing") return "$from–"
+    val end = episodes?.latestAired?.take(4)?.toIntOrNull()
+    return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
+  }
 
-// GET /api/me/prefs: the person's choices, kept on the daemon so every screen agrees.
-@Serializable
-data class UserPrefs(
-  val languages: List<String>? = null,
-  val audio: List<String>? = null,
-  val sdh: Boolean? = null,
-  val ratings: List<String>? = null,
-)
+// model.ts sortKey: a leading article does not decide the shelf order.
+val LibraryRow.sortKey: String
+  get() = title.replace(Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE), "").lowercase()
 
-// The parts of the daemon's snapshot the app reads: what is downloading, what is not yet
-// playable, and whether the daemon fetches SDH subtitles for those who never said.
-@Serializable data class Torrent(val progress: Double = 0.0, val rateDown: Double? = null)
-
-@Serializable
-data class DownloadRow(
-  val imdbId: String,
-  val episodeKey: String? = null,
-  val state: String,
-  val torrent: Torrent? = null,
-)
-
-@Serializable
-data class Indexing(
-  val imdbId: String,
-  val episodeKey: String? = null,
-  val state: String,
-  val ratio: Double? = null,
-  val error: String? = null,
-)
-
-@Serializable
-data class Snapshot(
-  val downloads: List<DownloadRow> = emptyList(),
-  val indexing: List<Indexing> = emptyList(),
-  val sdh: Boolean = false,
-)
-
-@Serializable
-data class LibraryRow(
-  val imdbId: String,
-  val kind: String,
-  val folder: String,
-  val addedAt: String? = null,
-  val item: MediaItem? = null,
-  val media: MediaSummary? = null,
-  val episodes: EpisodeStats? = null,
-) {
-  val title: String
-    get() = item?.title ?: folder.substringBefore(" [imdbid-").replace(Regex(" \\(\\d{4}\\)$"), "")
-
-  val year: Int?
-    get() = item?.year ?: Regex("\\((\\d{4})\\)").find(folder)?.groupValues?.get(1)?.toInt()
-
-  // Files probed and on disk; a folder alone is not playable.
-  val onDisk: Boolean
-    get() = (media?.files ?: 0) > 0
-
-  // model.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
-  val years: String?
-    get() {
-      val from = year ?: return null
-      if (kind != "series") return from.toString()
-      if (item?.status == "continuing") return "$from–"
-      val end = episodes?.latestAired?.take(4)?.toIntOrNull()
-      return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
-    }
-
-  // model.ts sortKey: a leading article does not decide the shelf order.
-  val sortKey: String
-    get() = title.replace(Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE), "").lowercase()
+fun WatchState.partway(imdbId: String, key: String?): WatchView? = rows.firstOrNull {
+  it.imdbId == imdbId && it.key == key && !it.watched && it.position > 0
 }
-
-// What the TV says about itself when it asks to sign in; the web shows it to whoever approves.
-@Serializable data class Device(val id: String, val name: String, val model: String? = null)
-
-@Serializable
-data class Episode(
-  val season: Int,
-  val episode: Int,
-  val key: String,
-  val owned: Boolean,
-  val active: Boolean,
-  val title: String? = null,
-  val aired: String? = null,
-  val runtimeMin: Int? = null,
-  val still: String? = null,
-  val overview: String? = null,
-)
-
-@Serializable data class Season(val season: Int, val episodes: List<Episode>)
-
-@Serializable data class ItemDetail(val item: MediaItem, val owned: Boolean, val seasons: List<Season>)
-
-@Serializable
-data class Stream(
-  val index: Int,
-  val type: String,
-  val codec: String,
-  val width: Int? = null,
-  val height: Int? = null,
-  val hdr: String? = null,
-  val channels: Int? = null,
-  val lang: String? = null,
-  val title: String? = null,
-  val default: Boolean,
-  val forced: Boolean,
-)
-
-@Serializable
-// `manual` is a viewer's nudge on top of the measured offset, kept with the file (PUT …/subs/:id/offset).
-data class Timing(val offset: Double, val rate: Double, val manual: Double? = null)
-
-@Serializable
-data class SubtitleTrack(
-  val id: String,
-  val source: String,
-  val codec: String,
-  val lang: String? = null,
-  val title: String? = null,
-  val forced: Boolean,
-  val sdh: Boolean,
-  val timing: Timing? = null,
-)
 
 fun language(code: String): String =
   java.util.Locale.forLanguageTag(code.take(3).let { if (it.length == 3) it else code })
@@ -178,50 +43,6 @@ fun language(code: String): String =
 // Tracks are tagged en, eng or en-US; the device says en-US. All compare as ISO 639-2.
 fun iso3(code: String): String =
   runCatching { java.util.Locale.forLanguageTag(code).isO3Language }.getOrNull()?.ifEmpty { null } ?: code.lowercase()
-
-@Serializable data class Skip(val kind: String, val start: Double, val end: Double? = null, val confirmed: Boolean)
-
-@Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
-
-@Serializable
-data class MediaFile(
-  val key: String,
-  val name: String,
-  val container: String,
-  val size: Long,
-  val duration: Double? = null,
-  val probed: Boolean,
-  val indexed: Boolean,
-  val offset: Double? = null,
-  val video: Stream? = null,
-  val audio: List<Stream> = emptyList(),
-  val subtitles: List<SubtitleTrack> = emptyList(),
-  val trickplay: Trickplay? = null,
-  val skips: List<Skip> = emptyList(),
-)
-
-@Serializable
-data class WatchView(
-  val imdbId: String,
-  val key: String,
-  val position: Double,
-  val duration: Double? = null,
-  val watched: Boolean,
-  val updatedAt: String,
-)
-
-@Serializable
-data class WatchState(
-  val rows: List<WatchView> = emptyList(),
-  val next: Map<String, String> = emptyMap(),
-  val hidden: Map<String, String> = emptyMap(),
-  // Continue watching, in order, as the daemon works it out.
-  val resume: List<String> = emptyList(),
-) {
-  fun partway(imdbId: String, key: String?): WatchView? = rows.firstOrNull {
-    it.imdbId == imdbId && it.key == key && !it.watched && it.position > 0
-  }
-}
 
 // The file a title's card opens: a movie, or the show's next episode (else its first on disk).
 fun targetKey(t: LibraryRow, watch: WatchState?): String? =
@@ -254,7 +75,8 @@ sealed interface Progress {
   data object IndexingFailed : Progress
 }
 
-fun progressOf(t: LibraryRow, snap: Snapshot): Progress? {
+fun progressOf(t: LibraryRow, snap: Snapshot?): Progress? {
+  if (snap == null) return null
   val dl = snap.downloads.filter { it.imdbId == t.imdbId && it.state == "downloading" }
   if (dl.isNotEmpty()) return Progress.Download(dl.sumOf { it.torrent?.progress ?: 0.0 } / dl.size, dl.size)
   val ix = snap.indexing.filter { it.imdbId == t.imdbId }

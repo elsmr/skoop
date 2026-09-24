@@ -1,4 +1,3 @@
-export { fail, type Failure, type RA } from "./channel";
 export {
   type Application,
   connect,

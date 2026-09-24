@@ -2,7 +2,7 @@ import type { BunRequest } from "bun";
 import {
   invalid,
   attemptAsync,
-  UserPrefs,
+  PrefsPatch,
   errAsync,
   fail,
   lift,
@@ -24,7 +24,6 @@ import {
   listDeviceSessions,
   revokeOwnFamily,
 } from "@skoop/core";
-import * as v from "valibot";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, idOf, me, missing } from "./http";
@@ -73,7 +72,7 @@ export const userRoutes = (ctx: Ctx) => {
       ),
       PATCH: guard("account", (req: Request, _srv, caller) =>
         respond(
-          ResultAsync.combine([me(caller), body(req, v.partial(UserPrefs))]).andThen(([id, patch]) =>
+          ResultAsync.combine([me(caller), body(req, PrefsPatch)]).andThen(([id, patch]) =>
             lift(getUser(db, id)).andThen((u) =>
               u
                 ? lift(updateUser(db, id, { prefs: { ...u.prefs, ...patch } })).map((r) => r.prefs)

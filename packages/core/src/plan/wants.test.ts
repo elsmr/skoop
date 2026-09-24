@@ -12,7 +12,7 @@ const season = (s: number, n: number, firstAired: string): Episode[] =>
   Array.from({ length: n }, (_, i) => ({
     season: s,
     episode: i + 1,
-    aired: Temporal.PlainDate.from(firstAired).add({ days: i }),
+    aired: Temporal.PlainDate.from(firstAired).add({ days: i }).toString(),
   }));
 
 const episodes = [...season(1, 3, "2024-01-01"), ...season(2, 4, "2026-09-12")]; // S02E01-02 aired, E03-04 not yet

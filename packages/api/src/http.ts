@@ -12,7 +12,7 @@ import {
   type R,
   type RA,
   ResultAsync,
-  positive,
+  TRACEPARENT,
 } from "@skoop/contract";
 import {
   activeTraceId,
@@ -55,7 +55,6 @@ export const passthrough = (ra: RA<Response>) =>
     return r;
   }, failure);
 export const Key = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
-export const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 export const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 // A file with validators, like Express's sendFile: a matching If-None-Match
@@ -217,7 +216,6 @@ export const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V
   parse("api", schema)(Object.fromEntries(urlOf(req).searchParams));
 export const idOf = (raw: string): R<number> => parse("api", v.pipe(v.string(), v.transform(Number), v.integer()))(raw);
 export const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw);
-export const positiveParam = v.pipe(v.string(), v.transform(Number), positive);
 
 export const target = (p: { imdb: string; key: string }) =>
   ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);

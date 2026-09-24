@@ -12,16 +12,16 @@ const VERBATIM = new Set(["code", "kbd", "option", "pre"]);
 // allowed only as `import type`: the browser bundles must never pull in server code.
 const PACKAGES = {
   contract: {},
-  cast: {},
+  cast: { deps: ["@skoop/contract"] },
   subtitles: {},
   core: { deps: ["@skoop/contract", "@skoop/contract/test"] },
   api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast"] },
-  cli: { deps: ["@skoop/contract", "@skoop/contract/wire", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed"] },
+  cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed"] },
   web: {
     deps: ["@skoop/contract/ids", "@skoop/core/backoff", "@skoop/subtitles"],
-    types: ["@skoop/contract/wire"],
+    types: ["@skoop/contract"],
   },
-  receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract/wire"] },
+  receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract"] },
 };
 // The contract is what plugins and other frontends build against, so it depends on nothing of ours.
 const CONTRACT_EXTERNALS = new Set(["valibot", "neverthrow", "bun:test"]);

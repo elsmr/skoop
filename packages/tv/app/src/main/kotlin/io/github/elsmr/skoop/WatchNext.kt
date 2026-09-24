@@ -12,10 +12,11 @@ import android.net.Uri
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 import io.github.elsmr.skoop.net.Daemon
-import io.github.elsmr.skoop.net.LibraryRow
-import io.github.elsmr.skoop.net.WatchState
 import io.github.elsmr.skoop.net.continueWatching
 import io.github.elsmr.skoop.net.targetKey
+import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.WatchState
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

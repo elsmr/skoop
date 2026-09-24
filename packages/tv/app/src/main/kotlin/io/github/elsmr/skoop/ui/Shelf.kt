@@ -43,7 +43,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.elsmr.skoop.net.LibraryRow
+import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.wire.LibraryRow
 import kotlinx.coroutines.delay
 
 // A row of the home: its heading and the cards. The heading grows and brightens

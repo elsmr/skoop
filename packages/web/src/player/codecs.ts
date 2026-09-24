@@ -1,7 +1,7 @@
 import type { MediaFile } from "@/api";
 import { m as msg } from "@/paraglide/messages";
 import { native } from "@/player/hls";
-import type { Stream } from "@skoop/contract/wire";
+import type { Stream } from "@skoop/contract";
 
 const tester = typeof document === "undefined" ? undefined : document.createElement("video");
 export const can = (mime: string | undefined) =>

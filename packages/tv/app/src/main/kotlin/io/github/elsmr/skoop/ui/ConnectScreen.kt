@@ -51,12 +51,12 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Daemon
-import io.github.elsmr.skoop.net.Device
 import io.github.elsmr.skoop.net.DeviceAuthorization
 import io.github.elsmr.skoop.net.FoundDaemon
 import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Poll
 import io.github.elsmr.skoop.net.discoverDaemons
+import io.github.elsmr.skoop.wire.Device
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

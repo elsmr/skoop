@@ -3,14 +3,13 @@ import type { Enrichment, EnrichmentRun } from "@skoop/contract";
 import { runViews } from "./runs";
 
 const now = Temporal.Instant.from("2026-01-01T12:00:00Z");
-const t = (s: string) => Temporal.Instant.from(s);
 
 const run = (id: number, kind: EnrichmentRun["kind"] = "manual"): EnrichmentRun => ({
   id,
   kind,
   label: `run ${id}`,
   downloadId: null,
-  createdAt: t("2026-01-01T10:00:00Z"),
+  createdAt: "2026-01-01T10:00:00Z",
 });
 
 const row = (id: number, runId: number, enricher: string, p: Partial<Enrichment> = {}): Enrichment => ({
@@ -25,11 +24,11 @@ const row = (id: number, runId: number, enricher: string, p: Partial<Enrichment>
   episodeKey: null,
   state: "pending",
   attempts: 0,
-  nextAt: t("2026-01-01T11:00:00Z"),
+  nextAt: "2026-01-01T11:00:00Z",
   lastError: null,
   durationMs: null,
-  createdAt: t("2026-01-01T10:00:00Z"),
-  updatedAt: t("2026-01-01T10:00:00Z"),
+  createdAt: "2026-01-01T10:00:00Z",
+  updatedAt: "2026-01-01T10:00:00Z",
   ...p,
 });
 
@@ -37,11 +36,11 @@ const essential = new Set(["keyframes"]);
 
 test("counts: done includes skipped; due and backoff pending are told apart; empty runs vanish", () => {
   const rows = [
-    row(1, 1, "keyframes", { state: "done", durationMs: 1000, updatedAt: t("2026-01-01T11:30:00Z") }),
+    row(1, 1, "keyframes", { state: "done", durationMs: 1000, updatedAt: "2026-01-01T11:30:00Z" }),
     row(2, 1, "keyframes", { state: "skipped" }),
     row(3, 1, "keyframes", { state: "failed", lastError: "no video stream" }),
     row(4, 1, "keyframes"),
-    row(5, 1, "subtitles", { nextAt: t("2026-01-01T18:00:00Z"), attempts: 1 }),
+    row(5, 1, "subtitles", { nextAt: "2026-01-01T18:00:00Z", attempts: 1 }),
   ];
   const [v] = runViews([run(1), run(2)], rows, new Map(), essential, now);
   expect(runViews([run(1), run(2)], rows, new Map(), essential, now)).toHaveLength(1);
@@ -59,7 +58,7 @@ test("counts: done includes skipped; due and backoff pending are told apart; emp
 });
 
 test("a claimed row is running even though its nextAt was pushed out", () => {
-  const rows = [row(1, 1, "subtitles", { nextAt: t("2026-01-01T13:00:00Z"), attempts: 1 })];
+  const rows = [row(1, 1, "subtitles", { nextAt: "2026-01-01T13:00:00Z", attempts: 1 })];
   const [v] = runViews([run(1)], rows, new Map([[1, undefined]]), essential, now);
   expect(v).toMatchObject({ pending: 1, waiting: 0, running: [{ enricher: "subtitles", name: "1.mkv" }] });
 });

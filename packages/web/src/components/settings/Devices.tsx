@@ -1,4 +1,4 @@
-import type { DeviceSessionView } from "@skoop/contract/wire";
+import type { DeviceSessionView } from "@skoop/contract";
 import { Loader2, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";

@@ -1,13 +1,14 @@
 import type { BunRequest } from "bun";
 import {
+  CandidatesQuery,
   invalid,
   errAsync,
-  Kind,
   lift,
   type MediaItem,
   okAsync,
   type RA,
   ResultAsync,
+  SearchQuery,
   traverse,
 } from "@skoop/contract";
 import {
@@ -22,12 +23,11 @@ import {
   splitQuery,
   type Want,
 } from "@skoop/core";
-import * as v from "valibot";
 import { probeCache, scanner } from "./scan";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import type { Media } from "./media";
-import { imdbOf, positiveParam, query } from "./http";
+import { imdbOf, query } from "./http";
 
 export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probeCache>, pictures: Images) => {
   const { pl, db, config, guard, respond, publish, sse, item, essential } = ctx;
@@ -140,11 +140,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
     routes: {
       "/api/search": {
         GET: guard("library:read", (req: Request) =>
-          respond(
-            lift(query(req, v.object({ q: v.pipe(v.string(), v.minLength(1)), kind: v.optional(Kind) }))).andThen((p) =>
-              search(p.q, p.kind),
-            ),
-          ),
+          respond(lift(query(req, SearchQuery)).andThen((p) => search(p.q, p.kind))),
         ),
       },
       "/api/items/:imdb": {
@@ -191,16 +187,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
         GET: guard("library:read", (req: BunRequest<"/api/items/:imdb/candidates">) =>
           respond(
             lift(imdbOf(req.params.imdb)).andThen((id) =>
-              lift(
-                query(
-                  req,
-                  v.object({
-                    season: v.optional(positiveParam),
-                    episode: v.optional(positiveParam),
-                    quality: v.optional(v.string()),
-                  }),
-                ),
-              ).andThen((p) => candidates(id, p)),
+              lift(query(req, CandidatesQuery)).andThen((p) => candidates(id, p)),
             ),
           ),
         ),

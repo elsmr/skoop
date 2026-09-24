@@ -43,7 +43,7 @@ export const ProfileLayer = v.partial(
     ),
   }),
 );
-export type ProfileLayer = v.InferOutput<typeof ProfileLayer>;
+export type ProfileLayer = v.InferInput<typeof ProfileLayer>;
 
 // Quality profiles and the default set from the web app; same shapes as
 // [quality.profiles.*] and quality.profile. Ids are file-name safe so a profile can
@@ -53,7 +53,7 @@ export const QualityOverlay = v.object({
   profile: v.optional(v.string()),
   profiles: v.record(v.pipe(v.string(), v.regex(PROFILE_ID, "profile id")), ProfileLayer),
 });
-export type QualityOverlay = v.InferOutput<typeof QualityOverlay>;
+export type QualityOverlay = v.InferInput<typeof QualityOverlay>;
 
 export const QUALITY_SOURCES = ["builtin", "config", "web"] as const;
 export type QualitySource = (typeof QUALITY_SOURCES)[number];
@@ -80,21 +80,23 @@ export const Client = v.strictObject({
 
 // The external torrent client set from the web app.
 export const ClientsOverlay = v.object({ kind: v.picklist(["transmission", "qbittorrent"]), ...Client.entries });
-export type ClientsOverlay = v.InferOutput<typeof ClientsOverlay>;
+export type ClientsOverlay = v.InferInput<typeof ClientsOverlay>;
 export const ClientsView = v.object({
   source: v.picklist(["config", "web", "builtin"]),
   external: v.optional(ClientsOverlay),
 });
 export type ClientsView = v.InferOutput<typeof ClientsView>;
 
-// Library roots set from the web app; either may be missing.
-export const LibraryOverlay = v.partial(v.object({ movies: v.string(), series: v.string() }));
-export type LibraryOverlay = v.InferOutput<typeof LibraryOverlay>;
+// Skoop runs on POSIX only, so absolute means a leading slash.
+export const AbsolutePath = v.pipe(v.string(), v.trim(), v.startsWith("/", "an absolute path"));
+// Library roots set from the web app (PUT /api/settings/library); either may be missing.
+export const LibraryOverlay = v.partial(v.object({ movies: AbsolutePath, series: AbsolutePath }));
+export type LibraryOverlay = v.InferInput<typeof LibraryOverlay>;
 // Where each library root is in force from. Only "web" and "default" can be
 // changed from the web app; env and config.toml are edited where they live.
 export const LIBRARY_SOURCES = ["env", "config", "web", "default"] as const;
 export type LibrarySource = (typeof LIBRARY_SOURCES)[number];
-const LibraryRoot = v.object({ path: v.string(), source: v.picklist(LIBRARY_SOURCES) });
+export const LibraryRoot = v.object({ path: v.string(), source: v.picklist(LIBRARY_SOURCES) });
 export const LibraryView = v.object({ movies: LibraryRoot, series: LibraryRoot });
 export type LibraryView = v.InferOutput<typeof LibraryView>;
 

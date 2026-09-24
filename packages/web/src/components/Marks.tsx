@@ -3,7 +3,7 @@ import { useId } from "react";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
-import type { MediaItem, RatingSource } from "@skoop/contract/wire";
+import type { MediaItem, RatingSource } from "@skoop/contract";
 
 // Small provider and format marks. Drawn here rather than shipped as brand
 // files: a badge shape with the wordmark reads as the service at 16px and

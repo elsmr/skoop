@@ -37,7 +37,7 @@ import {
 } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { playPath, titlePath } from "@/routes";
-import type { RatingSource, WatchState } from "@skoop/contract/wire";
+import type { RatingSource, WatchState } from "@skoop/contract";
 
 const Badge = ({ className, children, tip }: { className?: string; children: React.ReactNode; tip: string }) => (
   <Tooltip>

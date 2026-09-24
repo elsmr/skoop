@@ -1,5 +1,15 @@
 import type { BunRequest } from "bun";
-import { invalid, errAsync, isHookEvent, type Download, lift, okAsync, type RA, AddRequest } from "@skoop/contract";
+import {
+  invalid,
+  errAsync,
+  isHookEvent,
+  type Download,
+  lift,
+  okAsync,
+  type RA,
+  AddRequest,
+  PauseRequest,
+} from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -12,7 +22,6 @@ import {
   listEvents,
   parseRelease,
 } from "@skoop/core";
-import * as v from "valibot";
 import type { Caller } from "./oauth";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
@@ -129,7 +138,7 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
                       state: j.state,
                     }),
                   )
-                : body(req, v.object({ paused: v.boolean() })).andThen((p) => pl.pause(j, p.paused)),
+                : body(req, PauseRequest).andThen((p) => pl.pause(j, p.paused)),
             )
             .andTee(publish),
         ),

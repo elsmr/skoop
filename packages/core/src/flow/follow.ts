@@ -8,6 +8,7 @@ import {
   releasableAt,
   satisfied,
   type Scope,
+  startOf,
 } from "../plan/scope";
 import { owned, type Roots } from "../plan/library";
 import {
@@ -43,7 +44,7 @@ export type FollowDeps = {
 export type FollowResult = { follow: Follow; downloads: Download[]; notes: string[] };
 
 // Still ahead of us, by the calendar.
-const pending = (d: Temporal.PlainDate | null | undefined, now: Temporal.Instant) =>
+const pending = (d: string | null | undefined, now: Temporal.Instant) =>
   d !== null && d !== undefined && Temporal.PlainDate.compare(d, dayOf(now)) > 0;
 
 // A movie is re-read from metadata until it is releasable (digital dates
@@ -55,7 +56,7 @@ const itemFor = (db: Db, deps: FollowDeps, f: Follow, now: Temporal.Instant): RA
     return cached && !preRelease ? okAsync(cached) : deps.fresh(f.imdbId).map((fresh) => fresh ?? cached);
   });
 
-export type Preview = { releasableAt?: Temporal.PlainDate; plan: Plan };
+export type Preview = { releasableAt?: string; plan: Plan };
 
 // What a follow would do right now, without creating it or adding anything.
 export const previewFollow = (
@@ -76,7 +77,7 @@ export const previewFollow = (
     releasableAt: releasable,
     plan: planFollow({
       scope,
-      follow: { since: scope.kind === "new" ? dayOf(now) : null },
+      follow: { since: scope.kind === "new" ? dayOf(now).toString() : null },
       item,
       episodes,
       have,
@@ -109,7 +110,7 @@ export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.No
         const releasable = releasableAt(item, deps.config.movie_wait_days) ?? null;
         if (releasable !== null && pending(releasable, now))
           return settle(
-            { releasableAt: releasable, nextAt: releasable.toZonedDateTime("UTC").toInstant(), lastError: null },
+            { releasableAt: releasable, nextAt: startOf(releasable), lastError: null },
             [],
             [`waits for release ${releasable}`],
           );
@@ -141,7 +142,11 @@ export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.No
                 {
                   nextAt,
                   releasableAt: releasable,
-                  wantingSince: wanting ? (f.wantingSince ?? now) : null,
+                  wantingSince: wanting
+                    ? f.wantingSince === null
+                      ? now
+                      : Temporal.Instant.from(f.wantingSince)
+                    : null,
                   ...(downloads.length ? { lastFoundAt: now } : {}),
                   lastError: reasons.length ? reasons.join("; ") : null,
                 },

@@ -10,25 +10,23 @@ export { isImdbId } from "./ids";
 export type ImdbId = Id;
 export const ImdbId = v.custom<Id>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
 
-// A calendar day ("2026-09-14"): what release and air dates are. Bytes in,
-// Temporal.PlainDate out; PlainDate.toJSON() gives the same string back.
-export const PlainDate = v.pipe(
-  v.string(),
-  v.isoDate(),
-  v.transform((s) => Temporal.PlainDate.from(s)),
-);
+// Days and moments stay the ISO strings the wire carries, so a client's types
+// are the contract's. Code that computes with one parses it there; instants
+// never compare as strings ("…00Z" sorts after "…00.5Z").
+//
+// A calendar day ("2026-09-14"): what release and air dates are.
+export const PlainDate = v.pipe(v.string(), v.isoDate());
 // For provider fields that may hold anything: undefined instead of a Failure.
-export const plainDate = (s: string | undefined): Temporal.PlainDate | undefined => {
+export const plainDate = (s: string | undefined): string | undefined => {
   if (s === undefined) return undefined;
   const r = v.safeParse(PlainDate, s);
   return r.success ? r.output : undefined;
 };
-// A moment: an ISO string on the wire, Temporal.Instant in code.
-export const Instant = v.pipe(
-  v.string(),
-  v.isoTimestamp(),
-  v.transform((s) => Temporal.Instant.from(s)),
-);
+export const Instant = v.pipe(v.string(), v.isoTimestamp());
+// Whole numbers (years, counts, indexes) say so, so a typed client holds
+// them as integers; byte sizes run past 32 bits.
+export const int = v.pipe(v.number(), v.integer());
+export const bytes = v.pipe(v.number(), v.safeInteger());
 
 export const ROLES = ["viewer", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
@@ -82,8 +80,8 @@ export const MediaItem = v.object({
   imdbId: ImdbId,
   kind: Kind,
   title: v.string(),
-  year: v.optional(v.number()),
-  runtimeMin: v.optional(v.number()),
+  year: v.optional(int),
+  runtimeMin: v.optional(int),
   ids: v.object({ tmdb: v.optional(v.number()), tvdb: v.optional(v.number()), tvmaze: v.optional(v.number()) }),
   overview: v.optional(v.string()),
   // The one-liner under the title; only some providers have it.
@@ -115,11 +113,11 @@ export const MediaItem = v.object({
 export type MediaItem = v.InferOutput<typeof MediaItem>;
 
 export const Episode = v.object({
-  season: v.number(),
-  episode: v.number(),
+  season: int,
+  episode: int,
   title: v.optional(v.string()),
   aired: v.optional(PlainDate),
-  runtimeMin: v.optional(v.number()),
+  runtimeMin: v.optional(int),
   // Provider's episode still, 0–10 score, and synopsis, when it has them.
   still: v.optional(v.string()),
   rating: v.optional(v.number()),
@@ -361,21 +359,21 @@ export type Device = v.InferOutput<typeof Device>;
 
 // A schema, not just a type: probe results are cached on disk and read back.
 export const Stream = v.object({
-  index: v.number(),
+  index: int,
   type: v.picklist(["video", "audio", "subtitle"]),
   codec: v.string(),
   profile: v.optional(v.string()),
   level: v.optional(v.number()),
   pixFmt: v.optional(v.string()),
-  width: v.optional(v.number()),
-  height: v.optional(v.number()),
+  width: v.optional(int),
+  height: v.optional(int),
   // Video: how it is mastered. PQ transfer is HDR10 (or DV on top of it).
   hdr: v.optional(v.picklist(["hdr10", "hlg", "dv"])),
   // Video, DV only: the Dolby Vision profile and what the base layer is on
   // its own (dv_bl_signal_compatibility_id: 0 none, 1 HDR10, 2 SDR, 4 HLG,
   // 6 HDR10 with EL). Absent in probes cached before it was recorded.
   dv: v.optional(v.object({ profile: v.number(), compat: v.number() })),
-  channels: v.optional(v.number()),
+  channels: v.optional(int),
   lang: v.optional(v.string()),
   title: v.optional(v.string()),
   default: v.boolean(),

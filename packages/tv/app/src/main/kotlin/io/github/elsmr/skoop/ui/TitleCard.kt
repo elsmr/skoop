@@ -79,13 +79,15 @@ import com.composables.icons.lucide.LoaderCircle
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.TriangleAlert
 import io.github.elsmr.skoop.R
-import io.github.elsmr.skoop.net.LibraryRow
 import io.github.elsmr.skoop.net.Progress
-import io.github.elsmr.skoop.net.Snapshot
-import io.github.elsmr.skoop.net.WatchState
+import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.progressOf
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.targetKey
+import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.Snapshot
+import io.github.elsmr.skoop.wire.WatchState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -128,7 +130,7 @@ data class Hero(val imdbId: String, val title: String, val art: String?, val bou
 fun TitleCard(
   t: LibraryRow,
   watch: WatchState?,
-  snap: Snapshot = Snapshot(),
+  snap: Snapshot? = null,
   ratings: List<String>?,
   onOpen: (Hero) -> Unit,
   onMenu: (() -> Unit)? = null,

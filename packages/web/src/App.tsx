@@ -84,7 +84,7 @@ import {
   tabOf,
   titlePath,
 } from "@/routes";
-import type { DownloadRow } from "@skoop/contract/wire";
+import type { DownloadRow } from "@skoop/contract";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.

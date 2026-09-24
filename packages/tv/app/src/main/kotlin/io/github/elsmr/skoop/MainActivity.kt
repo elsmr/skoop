@@ -47,6 +47,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import com.google.android.gms.cast.tv.CastReceiverContext
+import io.github.elsmr.skoop.net.partway
+import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.ui.ConnectScreen
 import io.github.elsmr.skoop.ui.Hero
 import io.github.elsmr.skoop.ui.HeroZoom

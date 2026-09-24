@@ -40,7 +40,8 @@ import { confirm, isTty, pick, spinning } from "./prompt";
 import { ago } from "./style";
 import { c, imdb, mark, titled } from "./style";
 
-const inTime = (ts: Temporal.Instant, now = Temporal.Now.instant()) => {
+const inTime = (iso: string, now = Temporal.Now.instant()) => {
+  const ts = Temporal.Instant.from(iso);
   const d = ts.since(now, { largestUnit: "hours" }).round({ smallestUnit: "minutes", roundingMode: "ceil" });
   if (d.sign <= 0) return "now";
   if (d.hours === 0) return `in ${d.minutes}m`;
@@ -65,7 +66,7 @@ const describe = (
           ? `waits for release ${f.releasableAt}`
           : isStale(f, cfg.stale_days, now)
             ? c.yellow(
-                `stale: wanting since ${f.wantingSince ? dayOf(f.wantingSince) : "?"}${f.lastError ? ` (${f.lastError})` : ""}`,
+                `stale: wanting since ${f.wantingSince ? dayOf(Temporal.Instant.from(f.wantingSince)) : "?"}${f.lastError ? ` (${f.lastError})` : ""}`,
               )
             : [
                 f.lastFoundAt ? `last grab ${ago(f.lastFoundAt, now)}` : undefined,
@@ -196,7 +197,7 @@ const resolveScope = (ctx: Ctx, item: MediaItem, eps: Episode[]): RA<Scope> => {
 const onDisk = (pl: Pipeline, item: MediaItem, scope: Scope): RA<boolean> =>
   pl.facts(item).map((f) => {
     const today = Temporal.Now.plainDateISO("UTC");
-    const since = scope.kind === "new" ? today : null;
+    const since = scope.kind === "new" ? today.toString() : null;
     return satisfied(scope, item, planFollow({ scope, follow: { since }, item, ...f, today }));
   });
 

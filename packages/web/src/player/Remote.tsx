@@ -2,7 +2,7 @@ import { ChevronDown, Loader2, Monitor, RotateCcw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import type { MediaFile } from "@/api";
-import type { MediaItem } from "@skoop/contract/wire";
+import type { MediaItem } from "@skoop/contract";
 import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";

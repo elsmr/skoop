@@ -1,4 +1,4 @@
-import { configJsonSchema } from "../scripts/schema";
+import { configJsonSchema, WIRE_JSON, WIRE_KT, wireJsonSchema, wireKotlin } from "../scripts/schema";
 import { expect, test } from "bun:test";
 import { buildAdapters } from "./adapters";
 import { applyEnv, parseConfig, paths } from "./config";
@@ -36,6 +36,12 @@ test("invalid config reports dotted paths", () => {
 test("schema/config.json is generated from ConfigSchema (bun run schema)", async () => {
   const committed = await Bun.file(new URL("../../../schema/config.json", import.meta.url)).json();
   expect(committed).toEqual(configJsonSchema());
+});
+
+test("schema/wire.json and the TV app's Wire.kt are generated from the contract (bun run schema)", async () => {
+  const wire = wireJsonSchema();
+  expect(await Bun.file(WIRE_JSON).json()).toEqual(wire);
+  expect(await Bun.file(WIRE_KT).text()).toBe(wireKotlin(wire.$defs));
 });
 
 test("every [enrich.<name>] block builds the enricher of that name", () => {

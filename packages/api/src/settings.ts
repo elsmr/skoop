@@ -1,6 +1,6 @@
 import type { BunRequest } from "bun";
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   invalid,
   attemptAsync,
@@ -14,6 +14,8 @@ import {
   IndexerPatch,
   TrackersRequest,
   ClientsRequest,
+  DirsQuery,
+  LibraryOverlay,
 } from "@skoop/contract";
 import {
   clearClients,
@@ -41,12 +43,14 @@ import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, missing, query, urlOf } from "./http";
 
-const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
-const LibraryBody = v.partial(
-  v.object({ movies: v.pipe(Absolute, v.transform(resolve)), series: v.pipe(Absolute, v.transform(resolve)) }),
+// resolve() drops `..` and a trailing slash, so a root is stored one way.
+const LibraryBody = v.pipe(
+  LibraryOverlay,
+  v.transform((o) => ({
+    ...(o.movies !== undefined && { movies: resolve(o.movies) }),
+    ...(o.series !== undefined && { series: resolve(o.series) }),
+  })),
 );
-// Kept as typed: a trailing slash means "inside this folder".
-const DirsQuery = v.object({ path: Absolute });
 
 export const settingsRoutes = (ctx: Ctx, version: string) => {
   const { db, config, guard, respond, health } = ctx;
@@ -59,7 +63,7 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
   const indexerViews = (): RA<T.IndexerView[]> =>
     lift(indexerEntries(config, db)).map((entries) => entries.map((e) => ({ ...e, check: checks.get(e.name) })));
   const webIndexer = (name: string) => lift(webIndexerOf(config, db, name));
-  const saveIndexer = (p: IndexerSave): RA<T.IndexerView> =>
+  const saveIndexer = (p: v.InferOutput<typeof IndexerSave>): RA<T.IndexerView> =>
     lift(saveIndexerOf(config, db, p)).andThen((row) =>
       testIndexer(p.name, p.spec).map((check) => ({
         name: row.name,

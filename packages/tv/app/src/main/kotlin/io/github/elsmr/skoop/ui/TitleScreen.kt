@@ -78,14 +78,17 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import io.github.elsmr.skoop.R
-import io.github.elsmr.skoop.net.Episode
-import io.github.elsmr.skoop.net.ItemDetail
 import io.github.elsmr.skoop.net.Live
-import io.github.elsmr.skoop.net.MediaFile
 import io.github.elsmr.skoop.net.Outcome
-import io.github.elsmr.skoop.net.Ratings
-import io.github.elsmr.skoop.net.WatchView
+import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.runtime
+import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.net.year
+import io.github.elsmr.skoop.wire.EpisodeView
+import io.github.elsmr.skoop.wire.ItemDetail
+import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.Ratings
+import io.github.elsmr.skoop.wire.WatchView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -146,7 +149,7 @@ fun TitleScreen(
   var detail by remember { mutableStateOf<ItemDetail?>(null) }
   var files by remember { mutableStateOf<List<MediaFile>>(emptyList()) }
   var error by remember { mutableStateOf<String?>(null) }
-  var menu by remember { mutableStateOf<Episode?>(null) }
+  var menu by remember { mutableStateOf<EpisodeView?>(null) }
   var titleMenu by remember { mutableStateOf(false) }
   val play = remember { FocusRequester() }
   val seasonTabs = remember { FocusRequester() }
@@ -559,7 +562,7 @@ private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modi
 
 // TitlePage.tsx NextUp: the episode to watch next with what it takes to choose it.
 @Composable
-private fun NextUp(e: Episode, url: (String) -> String, modifier: Modifier = Modifier, onPlay: () -> Unit) {
+private fun NextUp(e: EpisodeView, url: (String) -> String, modifier: Modifier = Modifier, onPlay: () -> Unit) {
   Surface(
     onClick = onPlay,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
@@ -645,7 +648,7 @@ private fun Seasons(
 // list keeps its height as focus moves down it. A long press is the row's ⋯ menu.
 @Composable
 private fun EpisodeRow(
-  e: Episode,
+  e: EpisodeView,
   still: String?,
   onDisk: Boolean,
   mark: WatchView?,

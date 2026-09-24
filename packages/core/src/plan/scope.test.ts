@@ -10,7 +10,7 @@ const hours = (n: number) => Temporal.Duration.from({ hours: n });
 const ep = (season: number, episode: number, aired?: string): Episode => ({
   season,
   episode,
-  aired: aired === undefined ? undefined : day(aired),
+  aired,
 });
 const eps = [ep(1, 1, "2025-01-01"), ep(1, 2, "2025-01-08"), ep(2, 1, "2026-09-10"), ep(2, 2, "2026-09-17"), ep(2, 3)];
 const today = day("2026-09-14");
@@ -24,7 +24,7 @@ test("scope round-trips", () => {
 test("new: only what airs after the follow date, no season packs for a partial season", () => {
   const plan = planFollow({
     scope: { kind: "new" },
-    follow: { since: day("2026-09-01") },
+    follow: { since: "2026-09-01" },
     item: show,
     episodes: eps,
     have: new Set(),
@@ -81,11 +81,8 @@ test("releasable: digital date wins, else theatrical plus the wait, else unknown
     ids: {},
     released,
   });
-  const iso = (d: Temporal.PlainDate | undefined) => d?.toString();
-  expect(iso(releasableAt(m({ theatrical: day("2026-08-01"), digital: day("2026-09-20") }), days(60)))).toBe(
-    "2026-09-20",
-  );
-  expect(iso(releasableAt(m({ theatrical: day("2026-08-01") }), days(60)))).toBe("2026-09-30");
+  expect(releasableAt(m({ theatrical: "2026-08-01", digital: "2026-09-20" }), days(60))).toBe("2026-09-20");
+  expect(releasableAt(m({ theatrical: "2026-08-01" }), days(60))).toBe("2026-09-30");
   expect(releasableAt(m(undefined), days(60))).toBeUndefined();
   expect(releasableAt(show, days(60))).toBeUndefined();
 });

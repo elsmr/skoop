@@ -1,7 +1,7 @@
 import type { MediaFile } from "@/api";
 import { langCode, language } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import type { Stream } from "@skoop/contract/wire";
+import type { Stream } from "@skoop/contract";
 import { clock } from "@skoop/subtitles";
 
 export { clock };

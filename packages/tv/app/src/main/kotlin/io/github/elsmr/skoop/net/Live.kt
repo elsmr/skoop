@@ -1,5 +1,9 @@
 package io.github.elsmr.skoop.net
 
+import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.Snapshot
+import io.github.elsmr.skoop.wire.UserPrefs
+import io.github.elsmr.skoop.wire.WatchState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -11,7 +15,7 @@ import kotlinx.coroutines.launch
 // gone is the one that ends the session.
 class Live(val daemon: Daemon) {
   val rows = MutableStateFlow<List<LibraryRow>?>(null)
-  val snapshot = MutableStateFlow(Snapshot())
+  val snapshot = MutableStateFlow<Snapshot?>(null)
   val watch = MutableStateFlow<WatchState?>(null)
   val prefs = MutableStateFlow(UserPrefs())
   val error = MutableStateFlow<String?>(null)

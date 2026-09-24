@@ -1,27 +1,15 @@
 import type { BunRequest } from "bun";
-import { errAsync, fail, lift, parse, ResultAsync, SubId, SubtitleNudge } from "@skoop/contract";
+import { errAsync, fail, HlsQuery, lift, parse, ResultAsync, SubId, SubtitleNudge, TimeWindow } from "@skoop/contract";
 import * as v from "valibot";
 import type { Ctx } from "./api";
-import { body, passthrough, query, served, target, TRACEPARENT, urlOf } from "./http";
+import { body, passthrough, query, served, target, urlOf } from "./http";
 import type { HlsOptions, Media } from "./media";
 
 // The /media routes: a title's files, its HLS renditions, subtitles and
 // trickplay sheets. A <video> or a Cast receiver loads these, so every one
 // also takes the token in the query.
-const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
-const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
-// `s` tells two players on one file apart; the page picks it at random.
-const HlsQuery = v.pipe(
-  v.object({
-    s: v.optional(v.pipe(v.string(), v.maxLength(32)), ""),
-    audio: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(0))),
-    aac: v.optional(v.string()),
-    access_token: v.optional(v.string()),
-    sub: v.optional(SubId),
-    notext: v.optional(v.string()),
-    // Written back into every playlist line: nothing but the W3C shape gets through.
-    traceparent: v.optional(v.pipe(v.string(), v.regex(TRACEPARENT))),
-  }),
+const Hls = v.pipe(
+  HlsQuery,
   v.transform((q): HlsOptions => ({
     viewer: q.s,
     audio: q.audio,
@@ -76,7 +64,7 @@ export const mediaRoutes = ({ guard, respond }: Ctx, files: Media) => ({
           ResultAsync.combine([
             target(req.params),
             lift(parse("api", HlsName)(req.params.name)),
-            lift(query(req, HlsQuery)),
+            lift(query(req, Hls)),
           ]).andThen(([[id, key], name, o]) => {
             if (name === "master.m3u8") return files.master(id, key, o);
             if (name === "index.m3u8") return files.playlist(id, key, o);
@@ -97,7 +85,7 @@ export const mediaRoutes = ({ guard, respond }: Ctx, files: Media) => ({
             target(req.params),
             lift(parse("api", SubId)(req.params.id)),
             lift(parse("api", SubName)(req.params.name)),
-            lift(query(req, HlsQuery)),
+            lift(query(req, Hls)),
           ]).andThen(([[id, key], sub, name, o]) =>
             name === "index.m3u8"
               ? files.subtitlePlaylist(id, key, sub, o)
@@ -113,7 +101,7 @@ export const mediaRoutes = ({ guard, respond }: Ctx, files: Media) => ({
       (req: BunRequest<"/media/:imdb/:key/subs/:id">) =>
         passthrough(
           target(req.params).andThen(([id, key]) =>
-            lift(query(req, Window)).andThen((w) => files.subtitle(id, key, req.params.id, w, req.signal)),
+            lift(query(req, TimeWindow)).andThen((w) => files.subtitle(id, key, req.params.id, w, req.signal)),
           ),
         ),
       { query: true },

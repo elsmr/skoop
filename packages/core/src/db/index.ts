@@ -174,7 +174,7 @@ export const transition = (db: Db, id: number, from: DownloadState, to: Download
         .update(downloads)
         .set({
           state: to,
-          updatedAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant().toString(),
           ...(paths && { paths }),
         })
         .where(and(eq(downloads.id, id), eq(downloads.state, from)))
@@ -218,7 +218,7 @@ export const pruneEvents = (db: Db, before: Temporal.Instant): R<void> =>
     const settled = db
       .select({ id: downloads.id })
       .from(downloads)
-      .where(and(inArray(downloads.state, ["done", "failed"]), lt(downloads.updatedAt, before)));
+      .where(and(inArray(downloads.state, ["done", "failed"]), lt(downloads.updatedAt, before.toString())));
     db.delete(events).where(inArray(events.downloadId, settled)).run();
   });
 
@@ -267,11 +267,11 @@ export const upsertEnrichment = (db: Db, e: NewEnrichment, runId: number, force 
           runId: force
             ? runId
             : sql`CASE WHEN ${enrichments.state} = 'pending' THEN ${runId} ELSE ${enrichments.runId} END`,
-          updatedAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant().toString(),
           ...(force && {
             state: "pending",
             attempts: 0,
-            nextAt: Temporal.Now.instant(),
+            nextAt: Temporal.Now.instant().toString(),
             lastError: null,
           }),
         },
@@ -285,7 +285,7 @@ export const dueEnrichments = (db: Db): R<Enrichment[]> =>
     db
       .select()
       .from(enrichments)
-      .where(and(eq(enrichments.state, "pending"), lte(enrichments.nextAt, Temporal.Now.instant())))
+      .where(and(eq(enrichments.state, "pending"), lte(enrichments.nextAt, Temporal.Now.instant().toString())))
       .orderBy(asc(enrichments.id))
       .all(),
   );
@@ -323,9 +323,9 @@ export const claimEnrichment = (db: Db, id: number, nextAt: Temporal.Instant): R
       .update(enrichments)
       .set({
         attempts: sql`${enrichments.attempts} + 1`,
-        nextAt,
+        nextAt: nextAt.toString(),
         lastError: sql`'attempt ' || (${enrichments.attempts} + 1) || ' did not finish'`,
-        updatedAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant().toString(),
       })
       .where(eq(enrichments.id, id))
       .returning()
@@ -345,7 +345,7 @@ export const settleEnrichment = (
         state: to.state,
         lastError: to.error ?? null,
         durationMs: to.durationMs ?? null,
-        updatedAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant().toString(),
       })
       .where(eq(enrichments.id, id))
       .returning()
@@ -364,7 +364,7 @@ export const upsertFollow = (db: Db, { nextAt, ...f }: NewFollow): R<Follow> =>
   attempt("db.follows", () =>
     db
       .insert(follows)
-      .values({ ...f, ...(nextAt && { nextAt: nextAt }) })
+      .values({ ...f, ...(nextAt && { nextAt: nextAt.toString() }) })
       .onConflictDoUpdate({
         target: [follows.imdbId, follows.scope],
         set: {
@@ -376,7 +376,7 @@ export const upsertFollow = (db: Db, { nextAt, ...f }: NewFollow): R<Follow> =>
           state: "active",
           wantingSince: null,
           lastError: null,
-          updatedAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant().toString(),
         },
       })
       .returning()
@@ -401,7 +401,7 @@ export const dueFollows = (db: Db): R<Follow[]> =>
     db
       .select()
       .from(follows)
-      .where(and(eq(follows.state, "active"), lte(follows.nextAt, Temporal.Now.instant())))
+      .where(and(eq(follows.state, "active"), lte(follows.nextAt, Temporal.Now.instant().toString())))
       .orderBy(asc(follows.id))
       .all(),
   );
@@ -409,7 +409,7 @@ export const dueFollows = (db: Db): R<Follow[]> =>
 export type FollowPatch = Partial<{
   state: FollowState;
   nextAt: Temporal.Instant;
-  releasableAt: Temporal.PlainDate | null;
+  releasableAt: string | null;
   wantingSince: Temporal.Instant | null;
   lastCheckedAt: Temporal.Instant;
   lastFoundAt: Temporal.Instant;
@@ -422,13 +422,13 @@ export const updateFollow = (db: Db, id: number, p: FollowPatch): R<Follow> =>
       .update(follows)
       .set({
         ...(p.state && { state: p.state }),
-        ...(p.nextAt && { nextAt: p.nextAt }),
+        ...(p.nextAt && { nextAt: p.nextAt.toString() }),
         ...(p.releasableAt !== undefined && { releasableAt: p.releasableAt }),
-        ...(p.wantingSince !== undefined && { wantingSince: p.wantingSince }),
-        ...(p.lastCheckedAt && { lastCheckedAt: p.lastCheckedAt }),
-        ...(p.lastFoundAt && { lastFoundAt: p.lastFoundAt }),
+        ...(p.wantingSince !== undefined && { wantingSince: p.wantingSince?.toString() ?? null }),
+        ...(p.lastCheckedAt && { lastCheckedAt: p.lastCheckedAt.toString() }),
+        ...(p.lastFoundAt && { lastFoundAt: p.lastFoundAt.toString() }),
         ...(p.lastError !== undefined && { lastError: p.lastError }),
-        updatedAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant().toString(),
       })
       .where(eq(follows.id, id))
       .returning()

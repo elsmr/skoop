@@ -56,12 +56,12 @@ export const scopeLabel = (s: Scope): string => {
   }
 };
 
-const after = (a: Temporal.PlainDate | undefined, b: Temporal.PlainDate | null) =>
+const after = (a: string | undefined, b: Temporal.PlainDateLike | null) =>
   a !== undefined && b !== null && Temporal.PlainDate.compare(a, b) > 0;
 
 // The episodes a scope covers. `since` is the follow date for "new": only
 // what airs after it counts; an unknown air date is not "after".
-export const scopedEpisodes = (scope: Scope, since: Temporal.PlainDate | null, episodes: Episode[]): Episode[] => {
+export const scopedEpisodes = (scope: Scope, since: string | null, episodes: Episode[]): Episode[] => {
   switch (scope.kind) {
     case "movie":
       return [];
@@ -78,15 +78,17 @@ export const scopedEpisodes = (scope: Scope, since: Temporal.PlainDate | null, e
   }
 };
 
-const earliest = (ds: (Temporal.PlainDate | undefined)[]) =>
-  ds.filter((d): d is Temporal.PlainDate => d !== undefined).toSorted(Temporal.PlainDate.compare)[0];
+const earliest = (ds: (string | undefined)[]) =>
+  ds.filter((d): d is string => d !== undefined).toSorted(Temporal.PlainDate.compare)[0];
 
 // When a non-cam copy of a movie can exist. Digital or disc date when known;
 // otherwise the theatrical date plus the usual window. Nothing known: now.
-export const releasableAt = (item: MediaItem, wait: Temporal.Duration): Temporal.PlainDate | undefined => {
+export const releasableAt = (item: MediaItem, wait: Temporal.Duration): string | undefined => {
   if (item.kind !== "movie") return undefined;
   const r = item.released;
-  return earliest([r?.digital, r?.physical]) ?? r?.theatrical?.add(wait);
+  return (
+    earliest([r?.digital, r?.physical]) ?? (r?.theatrical && Temporal.PlainDate.from(r.theatrical).add(wait).toString())
+  );
 };
 
 export type Plan = WantPlan & { covered: Episode[]; missing: boolean };
@@ -94,7 +96,7 @@ export type Plan = WantPlan & { covered: Episode[]; missing: boolean };
 // The wants a follow produces right now, from the same facts `download` uses.
 export const planFollow = (input: {
   scope: Scope;
-  follow: { since: Temporal.PlainDate | null };
+  follow: { since: string | null };
   item: MediaItem;
   episodes: Episode[];
   have: Set<string>;
@@ -143,17 +145,17 @@ const DAILY = Temporal.Duration.from({ days: 1 });
 // add days (their length depends on a zone), so day-sized waits go via UTC.
 export const dayOf = (i: Temporal.Instant) => i.toZonedDateTimeISO("UTC").toPlainDate();
 export const later = (i: Temporal.Instant, d: Temporal.Duration) => i.toZonedDateTimeISO("UTC").add(d).toInstant();
-const startOf = (d: Temporal.PlainDate) => d.toZonedDateTime("UTC").toInstant();
+export const startOf = (d: string) => Temporal.PlainDate.from(d).toZonedDateTime("UTC").toInstant();
 
 // Something published in the last two weeks is worth an hourly look; after
 // that torrents trickle in and `check` is plenty. With nothing to want yet,
 // wake for the next air date (or daily, so schedule changes show up).
 export const nextCheck = (
-  input: { wants: Want[]; covered: Episode[]; releasableAt: Temporal.PlainDate | null; check: Temporal.Duration },
+  input: { wants: Want[]; covered: Episode[]; releasableAt: string | null; check: Temporal.Duration },
   now: Temporal.Instant,
 ): Temporal.Instant => {
   const today = dayOf(now);
-  const fresh = (d: Temporal.PlainDate | undefined) =>
+  const fresh = (d: string | undefined) =>
     d !== undefined &&
     Temporal.PlainDate.compare(d, today) <= 0 &&
     Temporal.PlainDate.compare(d, today.subtract(FRESH)) >= 0;
@@ -176,8 +178,10 @@ export const nextCheck = (
 };
 
 export const isStale = (
-  f: { state: FollowState; wantingSince: Temporal.Instant | null },
+  f: { state: FollowState; wantingSince: string | null },
   stale: Temporal.Duration,
   now: Temporal.Instant,
 ): boolean =>
-  f.state === "active" && f.wantingSince !== null && Temporal.Instant.compare(later(f.wantingSince, stale), now) < 0;
+  f.state === "active" &&
+  f.wantingSince !== null &&
+  Temporal.Instant.compare(later(Temporal.Instant.from(f.wantingSince), stale), now) < 0;

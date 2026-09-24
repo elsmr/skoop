@@ -34,21 +34,27 @@ const json = <S extends v.GenericSchema>(schema: S) =>
   });
 
 // Moments are unix seconds in the file and Temporal.Instant in code; days
-// (`since`, `releasableAt`) are "YYYY-MM-DD" text and Temporal.PlainDate.
+// (`since`, `releasableAt`) are "YYYY-MM-DD" text.
 const instant = customType<{ data: Temporal.Instant; driverData: number }>({
   dataType: () => "integer",
   toDriver: (i) => Math.floor(i.epochMilliseconds / 1000),
   fromDriver: (s) => Temporal.Instant.fromEpochMilliseconds(s * 1000),
 });
-const day = customType<{ data: Temporal.PlainDate; driverData: string }>({
-  dataType: () => "text",
-  toDriver: (d) => d.toString(),
-  fromDriver: (s) => Temporal.PlainDate.from(s),
-});
 const now = sql`(unixepoch())`;
 const stamps = {
   createdAt: instant("created_at").notNull().default(now),
   updatedAt: instant("updated_at").notNull().default(now),
+};
+// Tables whose rows are contract shapes read moments back as the ISO strings
+// the wire carries; code that computes with one parses it there.
+const isoInstant = customType<{ data: string; driverData: number }>({
+  dataType: () => "integer",
+  toDriver: (i) => Math.floor(Temporal.Instant.from(i).epochMilliseconds / 1000),
+  fromDriver: (s) => Temporal.Instant.fromEpochMilliseconds(s * 1000).toString(),
+});
+const isoStamps = {
+  createdAt: isoInstant("created_at").notNull().default(now),
+  updatedAt: isoInstant("updated_at").notNull().default(now),
 };
 
 const imdbId = () => text("imdb_id").$type<ImdbId>();
@@ -74,7 +80,7 @@ export const downloads = sqliteTable(
     paths: json(v.array(v.string()))()
       .notNull()
       .default(sql`'[]'`),
-    ...stamps,
+    ...isoStamps,
   },
   // A torrent in a client is one download while it is in flight; once that
   // one is done or failed, the same torrent may be downloaded again.
@@ -90,7 +96,7 @@ export const events = sqliteTable(
   "events",
   {
     id: integer().primaryKey(),
-    ts: instant("ts").notNull().default(now),
+    ts: isoInstant("ts").notNull().default(now),
     downloadId: integer("download_id").references(() => downloads.id),
     type: text().notNull(),
     payload: json(v.record(v.string(), v.unknown()))()
@@ -108,7 +114,7 @@ export const enrichmentRuns = sqliteTable("enrichment_runs", {
   kind: text({ enum: RUN_KINDS }).notNull(),
   label: text().notNull(),
   downloadId: integer("download_id").references(() => downloads.id),
-  createdAt: instant("created_at").notNull().default(now),
+  createdAt: isoInstant("created_at").notNull().default(now),
 });
 
 // `durationMs` is how long the attempt that settled the row took; the
@@ -131,10 +137,10 @@ export const enrichments = sqliteTable(
     episodeKey: text("episode_key"),
     state: text({ enum: ENRICHMENT_STATES }).notNull().default("pending"),
     attempts: integer().notNull().default(0),
-    nextAt: instant("next_at").notNull().default(now),
+    nextAt: isoInstant("next_at").notNull().default(now),
     lastError: text("last_error"),
     durationMs: integer("duration_ms"),
-    ...stamps,
+    ...isoStamps,
   },
   (t) => [
     uniqueIndex("enrichments_target").on(t.enricher, t.path),
@@ -154,17 +160,17 @@ export const follows = sqliteTable(
       .notNull()
       .references(() => items.imdbId),
     scope: text().notNull(),
-    since: day(),
+    since: text(),
     quality: text(),
     client: text(),
     state: text({ enum: FOLLOW_STATES }).notNull().default("active"),
-    releasableAt: day("releasable_at"),
-    nextAt: instant("next_at").notNull().default(now),
-    wantingSince: instant("wanting_since"),
-    lastCheckedAt: instant("last_checked_at"),
-    lastFoundAt: instant("last_found_at"),
+    releasableAt: text("releasable_at"),
+    nextAt: isoInstant("next_at").notNull().default(now),
+    wantingSince: isoInstant("wanting_since"),
+    lastCheckedAt: isoInstant("last_checked_at"),
+    lastFoundAt: isoInstant("last_found_at"),
     lastError: text("last_error"),
-    ...stamps,
+    ...isoStamps,
   },
   (t) => [uniqueIndex("follows_scope").on(t.imdbId, t.scope), index("follows_due").on(t.state, t.nextAt)],
 );

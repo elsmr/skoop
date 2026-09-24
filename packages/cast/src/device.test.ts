@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { okAsync } from "neverthrow";
+import { okAsync } from "@skoop/contract";
 import type { Channel, Inbound } from "./channel";
 import { launch, session } from "./device";
 

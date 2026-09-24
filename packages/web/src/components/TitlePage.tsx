@@ -80,7 +80,7 @@ import type {
   SubsSummary,
   WatchView,
   ImdbId,
-} from "@skoop/contract/wire";
+} from "@skoop/contract";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
 export type Seed = {

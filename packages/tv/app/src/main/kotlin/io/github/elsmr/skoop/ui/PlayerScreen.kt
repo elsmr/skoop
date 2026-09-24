@@ -114,14 +114,11 @@ import io.github.elsmr.skoop.cast.Controls
 import io.github.elsmr.skoop.cast.MediaStatus
 import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
-import io.github.elsmr.skoop.net.Episode
 import io.github.elsmr.skoop.net.Live
-import io.github.elsmr.skoop.net.MediaFile
 import io.github.elsmr.skoop.net.Outcome
-import io.github.elsmr.skoop.net.Skip
-import io.github.elsmr.skoop.net.SubtitleTrack
 import io.github.elsmr.skoop.net.iso3
 import io.github.elsmr.skoop.net.language
+import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.player.BACKDROP_NAMES
 import io.github.elsmr.skoop.player.Backdrop
 import io.github.elsmr.skoop.player.COLOUR_NAMES
@@ -144,6 +141,10 @@ import io.github.elsmr.skoop.player.presetOf
 import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.probeCaps
 import io.github.elsmr.skoop.player.saveSubtitleStyle
+import io.github.elsmr.skoop.wire.EpisodeView
+import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.Skip
+import io.github.elsmr.skoop.wire.SubtitleTrack
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -250,7 +251,7 @@ fun PlayerScreen(
   val languages = userPrefs.languages?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
   val audioLanguages = userPrefs.audio?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
   // Episode names, for the header and Next up; a film has none.
-  var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+  var episodes by remember { mutableStateOf<List<EpisodeView>>(emptyList()) }
   LaunchedEffect(imdbId) {
     if (key != "movie") {
       val d = daemon.item(imdbId)
@@ -491,7 +492,7 @@ fun PlayerScreen(
         delay(3000)
         // The daemon giving up shows only in its snapshot; the file keeps reading `indexed: false`.
         val failed =
-          live.snapshot.value.indexing.firstOrNull {
+          live.snapshot.value?.indexing?.firstOrNull {
             it.imdbId == imdbId && (it.episodeKey ?: "movie") == key && it.state == "failed"
           }
         if (failed != null) {
@@ -1196,7 +1197,7 @@ private fun Scrubber(
   buffered: Double,
   duration: Double,
   scrubbing: Boolean,
-  sheetFor: ((Double) -> Triple<String, io.github.elsmr.skoop.net.Trickplay, Int>)?,
+  sheetFor: ((Double) -> Triple<String, io.github.elsmr.skoop.wire.Trickplay, Int>)?,
   daemon: Daemon,
   onStep: (Double) -> Unit,
   onCommit: () -> Unit,
@@ -1306,7 +1307,7 @@ private fun Scrubber(
 // Preview.tsx: the cell of the trickplay sheet under the thumb, with the clock beneath.
 @Composable
 private fun Preview(
-  cell: Triple<String, io.github.elsmr.skoop.net.Trickplay, Int>,
+  cell: Triple<String, io.github.elsmr.skoop.wire.Trickplay, Int>,
   daemon: Daemon,
   modifier: Modifier = Modifier,
 ) {
@@ -1552,7 +1553,7 @@ private fun channels(n: Int?) =
   }
 
 @Composable
-private fun audioLabel(a: io.github.elsmr.skoop.net.Stream): Pair<String, String?> =
+private fun audioLabel(a: io.github.elsmr.skoop.wire.Stream): Pair<String, String?> =
   (a.lang?.let(::language) ?: a.title ?: stringResource(R.string.audio)) to
     listOfNotNull(CODEC[a.codec] ?: a.codec.uppercase(), channels(a.channels)).joinToString(" ")
 

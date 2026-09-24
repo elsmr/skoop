@@ -1,6 +1,6 @@
-import { err, errAsync, ok, okAsync, type Result } from "neverthrow";
+import { err, errAsync, ok, okAsync, type R, type RA } from "@skoop/contract";
 import * as v from "valibot";
-import { type Channel, fail, type Failure, NS, open, type RA, RECEIVER } from "./channel";
+import { type Channel, fail, NS, open, RECEIVER } from "./channel";
 
 // Google's Default Media Receiver: plays a URL (MP4, HLS, DASH) with a plain UI.
 export const DEFAULT_MEDIA_RECEIVER = "CC1AD845";
@@ -45,7 +45,7 @@ const ErrorReply = v.object({
 
 export const parseReply =
   <T>(schema: v.GenericSchema<unknown, T>) =>
-  (input: unknown): Result<T, Failure> => {
+  (input: unknown): R<T> => {
     const e = v.safeParse(ErrorReply, input);
     if (e.success) {
       const { type, reason } = e.output;

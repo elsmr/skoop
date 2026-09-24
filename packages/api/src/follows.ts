@@ -1,7 +1,6 @@
 import type { BunRequest } from "bun";
-import { errAsync, FollowState, lift, okAsync, traverse, FollowRequest, positive } from "@skoop/contract";
+import { errAsync, FollowCheck, FollowUpdate, lift, okAsync, traverse, FollowRequest } from "@skoop/contract";
 import { deleteFollow, getFollow, listFollows, parseScope, updateFollow } from "@skoop/core";
-import * as v from "valibot";
 import type { Ctx } from "./api";
 import { body, idOf, missing } from "./http";
 
@@ -23,7 +22,7 @@ export const followRoutes = (ctx: Ctx) => {
     "/api/follows/check": {
       POST: guard("follows:write", (req: Request) =>
         respond(
-          body(req, v.object({ ids: v.optional(v.array(positive)) }))
+          body(req, FollowCheck)
             .andThen(({ ids }) =>
               ids === undefined ? lift(listFollows(db, { state: "active" })) : traverse(ids, (id) => followById(id)),
             )
@@ -37,11 +36,7 @@ export const followRoutes = (ctx: Ctx) => {
         respond(
           lift(idOf(req.params.id))
             .andThen(followById)
-            .andThen((f) =>
-              body(req, v.object({ state: FollowState })).andThen((p) =>
-                lift(updateFollow(db, f.id, { state: p.state })),
-              ),
-            )
+            .andThen((f) => body(req, FollowUpdate).andThen((p) => lift(updateFollow(db, f.id, { state: p.state }))))
             .andTee(publish),
         ),
       ),

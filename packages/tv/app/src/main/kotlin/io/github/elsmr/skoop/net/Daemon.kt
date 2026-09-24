@@ -3,6 +3,13 @@ package io.github.elsmr.skoop.net
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
+import io.github.elsmr.skoop.wire.Device
+import io.github.elsmr.skoop.wire.ItemDetail
+import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.Snapshot
+import io.github.elsmr.skoop.wire.UserPrefs
+import io.github.elsmr.skoop.wire.WatchState
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex

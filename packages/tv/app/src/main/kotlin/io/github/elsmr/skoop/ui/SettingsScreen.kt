@@ -58,9 +58,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.User
 import io.github.elsmr.skoop.R
-import io.github.elsmr.skoop.net.Device
 import io.github.elsmr.skoop.net.Live
-import io.github.elsmr.skoop.net.UserPrefs
 import io.github.elsmr.skoop.player.BACKDROP_NAMES
 import io.github.elsmr.skoop.player.COLOUR_NAMES
 import io.github.elsmr.skoop.player.Cue
@@ -78,6 +76,8 @@ import io.github.elsmr.skoop.player.presetOf
 import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.savePlayback
 import io.github.elsmr.skoop.player.saveSubtitleStyle
+import io.github.elsmr.skoop.wire.Device
+import io.github.elsmr.skoop.wire.UserPrefs
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -336,7 +336,8 @@ private fun AccountSection(live: Live) {
     scope.launch { live.setPrefs(body) }
     Unit
   }
-  SwitchRow(stringResource(R.string.sdh_title), stringResource(R.string.sdh_hint), prefs.sdh ?: snap.sdh) { v ->
+  SwitchRow(stringResource(R.string.sdh_title), stringResource(R.string.sdh_hint), prefs.sdh ?: snap?.sdh ?: false) { v
+    ->
     patch(prefs.copy(sdh = v), buildJsonObject { put("sdh", v) }.toString())
   }
   Spacer(Modifier.height(16.dp))

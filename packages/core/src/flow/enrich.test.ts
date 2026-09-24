@@ -101,12 +101,12 @@ test("targetOf: episode from the file name, season from the download key as fall
     episodeKey: "S01",
     state: "pending",
     attempts: 0,
-    nextAt: Temporal.Instant.fromEpochMilliseconds(0),
+    nextAt: "1970-01-01T00:00:00Z",
     lastError: null,
     durationMs: null,
     runId: 1,
-    createdAt: Temporal.Instant.fromEpochMilliseconds(0),
-    updatedAt: Temporal.Instant.fromEpochMilliseconds(0),
+    createdAt: "1970-01-01T00:00:00Z",
+    updatedAt: "1970-01-01T00:00:00Z",
   };
   const item = {
     imdbId: "tt0000002" as const,
@@ -126,8 +126,8 @@ test("backoff grows then settles daily; deadline is measured from creation", () 
   const hours = (i: Temporal.Instant) => i.since(now).total("hours");
   const deadline = Temporal.Duration.from({ days: 14 });
   expect([0, 1, 2, 3, 9].map((n) => hours(nextAttempt(n, now)))).toEqual([1, 6, 24, 24, 24]);
-  expect(expired({ createdAt: Temporal.Instant.from("2025-12-20T00:00:00Z") }, deadline, now)).toBe(false);
-  expect(expired({ createdAt: Temporal.Instant.from("2025-12-01T00:00:00Z") }, deadline, now)).toBe(true);
+  expect(expired({ createdAt: "2025-12-20T00:00:00Z" }, deadline, now)).toBe(false);
+  expect(expired({ createdAt: "2025-12-01T00:00:00Z" }, deadline, now)).toBe(true);
 });
 
 test("enqueue is idempotent; a pending row moves to the run asking now; a settled one stays put unless forced", async () => {

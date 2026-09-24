@@ -1,4 +1,5 @@
 import type {
+  DownloadRow,
   EpisodeStats,
   Follow,
   Indexing,
@@ -10,8 +11,7 @@ import type {
   Snapshot,
   SubsSummary,
   WatchState,
-} from "@skoop/contract/wire";
-import type { DownloadRow } from "@skoop/contract/wire";
+} from "@skoop/contract";
 import { useSyncExternalStore } from "react";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";

@@ -567,7 +567,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             upsertFollow(db, {
               imdbId: item.imdbId,
               scope: scopeText(scope),
-              since: scope.kind === "new" ? Temporal.Now.plainDateISO("UTC") : null,
+              since: scope.kind === "new" ? Temporal.Now.plainDateISO("UTC").toString() : null,
               quality: pins.quality ?? null,
               client: pins.client ?? null,
               releasableAt: releasableAt(item, config.follow.movie_wait_days) ?? null,

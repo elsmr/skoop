@@ -10,7 +10,7 @@ import {
   type SubtitleStyle,
   subtitleStyle,
 } from "@skoop/subtitles";
-import type { ReceiverSubtitles, ReceiverTrack } from "@skoop/contract/wire";
+import type { ReceiverSubtitles, ReceiverTrack } from "@skoop/contract";
 import type { PlayerData } from "chromecast-caf-receiver/cast.framework.ui";
 import { debug } from "./debug";
 import { ui } from "./ui";
