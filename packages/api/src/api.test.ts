@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
@@ -325,6 +325,13 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(tail.status).toBe(206);
     expect(tail.headers.get("content-range")).toBe(`bytes 100-${whole.length - 1}/${whole.length}`);
     expect(await tail.bytes()).toEqual(whole.subarray(100));
+    // A file already playing is not looked up in the library again; an
+    // unlistable root (root itself ignores the mode) proves it.
+    chmodSync(join(root, "m"), 0o300);
+    const unlisted = await fetch(url("/media/tt0000002/movie/hls/1.m4s?s=a&aac")).finally(() =>
+      chmodSync(join(root, "m"), 0o755),
+    );
+    expect(unlisted.status).toBe(200);
     expect((await fetch(url("/media/tt0000002/movie/hls/3.m4s?s=a"))).status).toBe(404);
     expect((await fetch(url("/media/tt0000002/movie/hls/evil.txt?s=a"))).status).toBe(400);
 

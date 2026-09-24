@@ -112,6 +112,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
 
   type Located = CoreFile & {
     size: number;
+    mtimeMs: number;
     info?: MediaInfo;
     trickplay?: TrickplayInfo;
     skips?: Skip[];
@@ -134,7 +135,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     );
   const locateFile = (f: CoreFile, withInfo: boolean): RA<Located> =>
     attemptAsync(SCOPE, stat(f.path)).andThen((s) => {
-      const base = { ...f, size: s.size, indexed: false };
+      const base = { ...f, size: s.size, mtimeMs: s.mtimeMs, indexed: false };
       return withInfo
         ? ResultAsync.combine([
             probes.info(f.path, s),
@@ -489,19 +490,45 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
         })
       : new Response(bytes, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
 
+  // Finding a file walks its title's folder and reads its sidecars, and a
+  // player asks for a segment every few seconds; the answer holds for as
+  // long as one stat says the file is the one it was.
+  const PLAYING_MAX = 32;
+  const playing = new Map<string, { f: Located; layout: Layout }>();
+  const still = (hit: { f: Located; layout: Layout } | undefined) =>
+    hit === undefined
+      ? okAsync(undefined)
+      : attemptAsync(SCOPE, stat(hit.f.path))
+          .map((s) => (s.size === hit.f.size && s.mtimeMs === hit.f.mtimeMs ? hit : undefined))
+          .orElse(() => okAsync(undefined));
+  const remuxable = (imdbId: MediaItem["imdbId"], key: string): RA<{ f: Located; layout: Layout }> => {
+    const id = `${imdbId}:${key}`;
+    return still(playing.get(id)).andThen((hit) =>
+      hit
+        ? okAsync(hit)
+        : one(imdbId, key, true).andThen((f) =>
+            layoutOf(f).map((layout) => {
+              playing.delete(id);
+              playing.set(id, { f, layout });
+              const [oldest] = playing.keys();
+              if (playing.size > PLAYING_MAX && oldest !== undefined) playing.delete(oldest);
+              return { f, layout };
+            }),
+          ),
+    );
+  };
+
   // A file the HLS runs can remux, keyed for reuse across requests.
   const target = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions) =>
     ffmpeg === undefined
       ? errAsync(fail(SCOPE, "ffmpeg not found"))
-      : one(imdbId, key, true).andThen((f) =>
-          layoutOf(f).map((layout) => ({
-            key: `${f.path}:${f.size}`,
-            file: { f, layout },
-            audio: o.audio,
-            aac: o.aac,
-            layout,
-          })),
-        );
+      : remuxable(imdbId, key).map(({ f, layout }) => ({
+          key: `${f.path}:${f.size}`,
+          file: { f, layout },
+          audio: o.audio,
+          aac: o.aac,
+          layout,
+        }));
 
   const init = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
     target(imdbId, key, o).andThen((t) => runs.init(o.viewer, t).map(mp4));
