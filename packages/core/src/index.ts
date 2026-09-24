@@ -92,6 +92,7 @@ export {
   key as episodeKey,
   seasonKey,
   wantKey,
+  folderOf,
   libraryEntries,
   libraryIds,
   MOVIE,
@@ -101,7 +102,17 @@ export {
   type Sidecar,
 } from "./plan/library";
 export { CONFLICT, NO_MEDIA, apply, proposeAll, scan, type Proposal, type Resolution } from "./plan/organize";
-export { dayOf, isStale, parseScope, releasableAt, scopeLabel, scopeText, type Scope } from "./plan/scope";
+export {
+  dayOf,
+  isStale,
+  parseScope,
+  planFollow,
+  releasableAt,
+  satisfied,
+  scopeLabel,
+  scopeText,
+  type Scope,
+} from "./plan/scope";
 export { splitQuery, type Found } from "./plan/search";
 export { planWants, type Want } from "./plan/wants";
 export { norm } from "./vocabulary/match";

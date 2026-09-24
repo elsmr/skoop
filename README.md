@@ -51,6 +51,7 @@ skoop init                       # library folders, an indexer, daemon + owner a
 skoop download "quiet signal"    # a series: prompts for seasons (or --season 1,2 / --yes for all)
 skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
 skoop status                     # daemon, downloads in flight, recent results (-w: live)
+skoop library ls                 # what is on disk, with the IMDb id every command takes in place of a title
 skoop library enrich /media      # subtitles, seek previews and keyframe indexes for what you already have
 skoop daemon install             # register the daemon (systemd user unit / launchd agent); init offers this
 skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim); init offers this
@@ -313,7 +314,7 @@ which codecs the TV decodes, so E-AC-3 or TrueHD stays as it is instead of being
 ## For scripts and agents
 
 - `--json` on every data command; stable field names.
-- `--yes` / `--season` / `--imdb` remove every prompt. Without a TTY the CLI never waits:
+- `--yes`, `--season`, or an IMDb id in place of a title (`skoop library ls` lists them) remove every prompt. Without a TTY the CLI never waits:
   an ambiguous request exits **3** with the candidates in the output.
 - Exit codes: `0` ok · `1` failure · `2` usage · `3` a choice is needed.
 - `skoop help --json` describes all commands, options and exit codes.

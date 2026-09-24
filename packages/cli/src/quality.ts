@@ -1,7 +1,7 @@
-import { attemptAsync, errAsync, isImdbId, type MediaItem, okAsync, type RA } from "@skoop/contract";
-import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile, splitQuery } from "@skoop/core";
-import { resolveItem } from "./download";
-import { type Command, type Ctx, EXIT, flag, type Option, pipelineOf, print, usage } from "./main";
+import { attemptAsync, errAsync, type MediaItem, okAsync, type RA } from "@skoop/contract";
+import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile } from "@skoop/core";
+import { resolveTitle } from "./title";
+import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { c, titled } from "./style";
 
 const describe = (p: Profile) =>
@@ -71,30 +71,17 @@ const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number>
     });
 };
 
-const titleOf = (ctx: Ctx, words: string[]): RA<MediaItem> => {
-  const id = flag(ctx, "imdb");
-  if (id !== undefined) {
-    if (!isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
-    return pipelineOf(ctx)
-      .meta.get(id)
-      .andThen((item) => (item ? okAsync(item) : errAsync(usage(`${id} not found`))));
-  }
-  if (words.length === 0) return errAsync(usage("give a title or --imdb"));
-  const q = splitQuery(words.join(" "));
-  return resolveItem(pipelineOf(ctx), ctx, q.title, q.year);
-};
-
-const byImdb: Record<string, Option> = {
-  imdb: { type: "string", description: "the title by IMDb id instead of a search" },
-};
+const titleOf = (ctx: Ctx, words: string[]): RA<MediaItem> =>
+  words.length === 0
+    ? errAsync(usage("give a title or its IMDb id"))
+    : resolveTitle(pipelineOf(ctx), ctx, words.join(" "));
 
 const pinCmd: Command = {
   name: "pin",
-  summary: "make every future get and follow of a title use this profile",
-  args: "<title> <profile>",
+  summary: "make every future download and follow of a title use this profile",
+  args: "<title | imdb-id> <profile>",
   description: "Writes [titles.<imdb>] in config.toml; the rest of the file is left as written.",
-  options: byImdb,
-  examples: ["skoop quality pin 'quiet signal' hd", "skoop quality pin --imdb tt0000002 compact"],
+  examples: ["skoop quality pin 'quiet signal' hd", "skoop quality pin tt0000002 compact"],
   run: (ctx) => {
     const name = ctx.positionals.at(-1);
     if (name === undefined) return errAsync(usage("give a title and a profile"));
@@ -105,9 +92,8 @@ const pinCmd: Command = {
 const unpinCmd: Command = {
   name: "unpin",
   summary: "let a title follow the default profile again",
-  args: "<title>",
-  options: byImdb,
-  examples: ["skoop quality unpin 'quiet signal'", "skoop quality unpin --imdb tt0000002"],
+  args: "<title | imdb-id>",
+  examples: ["skoop quality unpin 'quiet signal'", "skoop quality unpin tt0000002"],
   run: (ctx) => titleOf(ctx, ctx.positionals).andThen((item) => pin(ctx, item, undefined)),
 };
 

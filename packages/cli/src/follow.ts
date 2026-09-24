@@ -26,13 +26,15 @@ import {
   listFollows,
   parseScope,
   type Pipeline,
+  planFollow,
+  satisfied,
   type Scope,
   scopeLabel,
-  splitQuery,
   updateFollow,
   wantKey,
 } from "@skoop/core";
-import { checkFollows, resolveItem, startFollow } from "./download";
+import { checkFollows, startFollow } from "./download";
+import { resolveTitle } from "./title";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { confirm, isTty, pick, spinning } from "./prompt";
 import { ago } from "./style";
@@ -89,33 +91,44 @@ const listAll = (ctx: Ctx): RA<number> =>
     return EXIT.ok;
   });
 
-const target = (ctx: Ctx, raw: string | undefined): R<Follow> => {
+// A follow by its number, or every follow of a title by its IMDb id.
+const targets = (ctx: Ctx, raw: string | undefined): R<Follow[]> => {
+  if (raw !== undefined && isImdbId(raw))
+    return listFollows(ctx.db, { imdbId: raw }).andThen((fs) =>
+      fs.length ? ok(fs) : err(fail("follow", `nothing follows ${raw}`)),
+    );
   const id = Number(raw);
-  if (!Number.isInteger(id)) return err(usage(`follow id expected, got '${raw ?? ""}' (see: skoop follow ls)`));
-  return getFollow(ctx.db, id).andThen((f) => (f ? ok(f) : err(fail("follow", `no follow #${id}`))));
+  if (!Number.isInteger(id))
+    return err(usage(`follow number or IMDb id expected, got '${raw ?? ""}' (see: skoop follow ls)`));
+  return getFollow(ctx.db, id).andThen((f) => (f ? ok([f]) : err(fail("follow", `no follow #${id}`))));
 };
 
 const setState = (ctx: Ctx, raw: string | undefined, state: FollowState): RA<number> =>
   lift(
-    target(ctx, raw)
-      .andThen((f) =>
-        updateFollow(ctx.db, f.id, { state, ...(state === "active" ? { nextAt: Temporal.Now.instant() } : {}) }),
-      )
-      .andThen((f) => emit(ctx.db, `follow.${state}`, { follow: f.id, scope: f.scope }).map(() => f)),
-  ).map((f) => {
-    console.log(followLine(ctx, f));
+    targets(ctx, raw).andThen((fs) =>
+      Result.combine(
+        fs.map((f) =>
+          updateFollow(ctx.db, f.id, {
+            state,
+            ...(state === "active" ? { nextAt: Temporal.Now.instant() } : {}),
+          }).andThen((u) => emit(ctx.db, `follow.${state}`, { follow: u.id, scope: u.scope }).map(() => u)),
+        ),
+      ),
+    ),
+  ).map((fs) => {
+    for (const f of fs) console.log(followLine(ctx, f));
     return EXIT.ok;
   });
 
 const remove = (ctx: Ctx, raws: string[]): RA<number> => {
-  const targets =
+  const doomed =
     ctx.flags.all === true
       ? listFollows(ctx.db)
       : raws.length
-        ? Result.combine(raws.map((raw) => target(ctx, raw)))
-        : err(usage("give follow ids, or --all"));
+        ? Result.combine(raws.map((raw) => targets(ctx, raw))).map((fs) => fs.flat())
+        : err(usage("give follow numbers or IMDb ids, or --all"));
   return lift(
-    targets.andThen((fs) =>
+    doomed.andThen((fs) =>
       Result.combine(
         fs.map((f) =>
           deleteFollow(ctx.db, f.id)
@@ -132,7 +145,7 @@ const remove = (ctx: Ctx, raws: string[]): RA<number> => {
 };
 
 const checkNow = (ctx: Ctx, raw: string | undefined): RA<number> =>
-  lift(raw === undefined ? ok(undefined) : target(ctx, raw).map((f) => [f.id]))
+  lift(raw === undefined ? ok(undefined) : targets(ctx, raw).map((fs) => fs.map((f) => f.id)))
     .andThen((ids) => checkFollows(ctx, ids))
     .map((fs) => {
       for (const f of fs) console.log(followLine(ctx, f));
@@ -178,19 +191,21 @@ const resolveScope = (ctx: Ctx, item: MediaItem, eps: Episode[]): RA<Scope> => {
   );
 };
 
+// A scope already on disk has nothing to wait for: a movie you have, an ended
+// series you have in full. Said instead of a follow that is done on creation.
+const onDisk = (pl: Pipeline, item: MediaItem, scope: Scope): RA<boolean> =>
+  pl.facts(item).map((f) => {
+    const today = Temporal.Now.plainDateISO("UTC");
+    const since = scope.kind === "new" ? today : null;
+    return satisfied(scope, item, planFollow({ scope, follow: { since }, item, ...f, today }));
+  });
+
 const add = (ctx: Ctx): RA<number> => {
   const query = ctx.positionals.join(" ").trim();
-  const id = flag(ctx, "imdb");
   const kind = flag(ctx, "kind");
-  if (!query && !id) return errAsync(usage("give a title or --imdb"));
-  if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
   if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or series, got ${kind}`));
   const pl = pipelineOf(ctx);
-  const q = splitQuery(query);
-  const item = id
-    ? pl.meta.fresh(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("follow", `${id} not found`))))
-    : resolveItem(pl, ctx, q.title, q.year, kind, "Follow");
-  return item
+  return resolveTitle(pl, ctx, query, kind)
     .andThen((i) =>
       ResultAsync.combine([okAsync(i), i.kind === "movie" ? okAsync<Episode[]>([]) : pl.meta.episodes(i.imdbId)]),
     )
@@ -206,7 +221,15 @@ const add = (ctx: Ctx): RA<number> => {
           )
         : okAsync({ i, scope }),
     )
-    .andThen(({ i, scope }) => (ctx.flags["dry-run"] === true ? dryRun(pl, ctx, i, scope) : start(ctx, i, scope)));
+    .andThen(({ i, scope }) =>
+      onDisk(pl, i, scope).andThen((done) => {
+        if (done) {
+          console.log(`${titled(i)} is already on disk; nothing to follow`);
+          return okAsync(EXIT.ok);
+        }
+        return ctx.flags["dry-run"] === true ? dryRun(pl, ctx, i, scope) : start(ctx, i, scope);
+      }),
+    );
 };
 
 const start = (ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
@@ -246,7 +269,7 @@ const ls: Command = {
 const rm: Command = {
   name: "rm",
   summary: "stop following; what is on disk stays",
-  args: "<id>...",
+  args: "<number | imdb-id>...",
   options: { all: { type: "boolean", default: false, description: "remove every follow" } },
   examples: ["skoop follow rm 3", "skoop follow rm --all"],
   run: (ctx) => remove(ctx, ctx.positionals),
@@ -255,21 +278,21 @@ const rm: Command = {
 const pause: Command = {
   name: "pause",
   summary: "stop checking a follow until resumed",
-  args: "<id>",
+  args: "<number | imdb-id>",
   run: (ctx) => setState(ctx, ctx.positionals[0], "paused"),
 };
 
 const resume: Command = {
   name: "resume",
   summary: "check a paused follow again, starting now",
-  args: "<id>",
+  args: "<number | imdb-id>",
   run: (ctx) => setState(ctx, ctx.positionals[0], "active"),
 };
 
 const check: Command = {
   name: "check",
   summary: "search now instead of waiting for the daemon: every active follow, or one",
-  args: "[id]",
+  args: "[number | imdb-id]",
   examples: ["skoop follow check", "skoop follow check 3"],
   run: (ctx) => checkNow(ctx, ctx.positionals[0]),
 };
@@ -277,7 +300,7 @@ const check: Command = {
 export const follow: Command = {
   name: "follow",
   summary: "keep wanting a series or movie as it airs or comes out; list, pause, remove follows",
-  args: "<title>",
+  args: "<title | imdb-id>",
   description:
     "A follow is `download` that keeps running: the daemon re-checks it (hourly while something is fresh, every follow.check_hours otherwise), grabs what your quality profile accepts, and stops when the scope is on disk. Movies are not searched before their digital or disc release date (theatrical + follow.movie_wait_days when unknown), which keeps cams out. Series default to new episodes only; --from, --all or --season widen that. A series that has ended is a `download`, not a follow.",
   subcommands: [ls, rm, pause, resume, check],
@@ -287,7 +310,6 @@ export const follow: Command = {
     from: { type: "string", description: "everything from this season on" },
     all: { type: "boolean", default: false, description: "every missing episode, past and future" },
     new: { type: "boolean", default: false, description: "new episodes only (the default when not asked)" },
-    imdb: { type: "string", description: "skip the search: follow exactly this IMDb id" },
     kind: { type: "string", description: "movie | series" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
     quality: { type: "string", description: "pin a quality profile to this follow" },
@@ -306,8 +328,5 @@ export const follow: Command = {
     "skoop follow 'harbor lights 2027'",
     "skoop follow ls",
   ],
-  run: (ctx) =>
-    ctx.positionals.length === 0 && flag(ctx, "imdb") === undefined
-      ? errAsync(usage(commandHelp(follow), EXIT.ok))
-      : add(ctx),
+  run: (ctx) => (ctx.positionals.length === 0 ? errAsync(usage(commandHelp(follow), EXIT.ok)) : add(ctx)),
 };

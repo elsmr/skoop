@@ -16,6 +16,7 @@ import {
   daemonReason,
   type EnrichHooks,
   type EnrichRequest,
+  folderOf,
   isDaemonError,
   listEnrichments,
   listRuns,
@@ -24,6 +25,7 @@ import {
   runViews,
 } from "@skoop/core";
 import * as v from "valibot";
+import { resolveTitle } from "./title";
 import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { c, mark } from "./style";
 
@@ -202,8 +204,8 @@ export const enrich: Command = {
   name: "enrich",
   summary: "subtitles, seek previews and keyframe indexes for media on disk, now",
   description:
-    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a download id, runs that download's rows; with a directory inside the library, queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on. When the daemon is up it does the work and this command follows along; otherwise the work happens here.",
-  args: "[download-id | dir]",
+    "Without arguments, runs every pending enrichment immediately instead of waiting for its backoff. With a download number, runs that download's rows; with a directory inside the library, or a title in it (its IMDb id from `skoop library ls`, or its name), queues every tagged video under it (backfill) and runs them. --force re-queues rows that were already done, skipped or given up on. When the daemon is up it does the work and this command follows along; otherwise the work happens here.",
+  args: "[download-number | dir | title | imdb-id]",
   options: {
     force: { type: "boolean", default: false, description: "re-queue finished rows too" },
     only: { type: "string", description: "run one enricher (subtitles, trickplay, keyframes), not all" },
@@ -213,7 +215,7 @@ export const enrich: Command = {
     "skoop library enrich",
     "skoop library enrich 12",
     "skoop library enrich /srv/media/Movies --dry-run",
-    "skoop library enrich /srv/media/Series/Saltmarsh --force",
+    "skoop library enrich tt1234567 --force",
     "skoop library enrich /srv/media --only keyframes",
   ],
   run: (ctx) => {
@@ -228,17 +230,31 @@ export const enrich: Command = {
     const only = typeof ctx.flags.only === "string" ? ctx.flags.only : undefined;
     if (only !== undefined && !all.includes(only))
       return errAsync(usage(`--only ${only}: configured enrichers are ${all.join(", ")}`));
-    const [arg] = ctx.positionals;
-    const req: EnrichRequest = {
-      ...(arg !== undefined && (/^\d+$/.test(arg) ? { downloadId: Number(arg) } : { dir: resolve(arg) })),
-      ...(only !== undefined && { only: [only] }),
-      force: ctx.flags.force === true,
-    };
-    if (ctx.flags["dry-run"] === true) return preview(ctx, req).mapErr(asUsage);
-    return viaDaemon(ctx, req).orElse((f) =>
-      f.scope === "daemon" || isDaemonError(f.message) ? errAsync(asUsage(f)) : inProcess(ctx, req).mapErr(asUsage),
-    );
+    const base: EnrichRequest = { ...(only !== undefined && { only: [only] }), force: ctx.flags.force === true };
+    return target(ctx).andThen((t) => {
+      const req = { ...base, ...t };
+      if (ctx.flags["dry-run"] === true) return preview(ctx, req).mapErr(asUsage);
+      return viaDaemon(ctx, req).orElse((f) =>
+        f.scope === "daemon" || isDaemonError(f.message) ? errAsync(asUsage(f)) : inProcess(ctx, req).mapErr(asUsage),
+      );
+    });
   },
+};
+
+// A number is a download, a path is a directory, anything else is a title in
+// the library, enriched through its folder.
+const target = (ctx: Ctx): RA<Pick<EnrichRequest, "downloadId" | "dir">> => {
+  const words = ctx.positionals;
+  const [arg] = words;
+  if (arg === undefined) return okAsync({});
+  if (words.length === 1 && /^\d+$/.test(arg)) return okAsync({ downloadId: Number(arg) });
+  if (words.length === 1 && /^[./~]/.test(arg)) return okAsync({ dir: resolve(arg) });
+  const pl = pipelineOf(ctx);
+  return resolveTitle(pl, ctx, words.join(" ")).andThen((item) =>
+    folderOf(pl.lib, item).andThen((dir) =>
+      dir ? okAsync({ dir }) : errAsync(usage(`${item.title} (${item.imdbId}) has no folder in the library`)),
+    ),
+  );
 };
 
 // The pipeline's `enrich` failures are the caller's mistake (a path outside

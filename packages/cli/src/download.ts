@@ -4,10 +4,8 @@ import {
   errAsync,
   fail,
   type Follow,
-  isImdbId,
   isKind,
   type Download,
-  type Kind,
   lift,
   type MediaItem,
   ok,
@@ -21,18 +19,15 @@ import {
 } from "@skoop/contract";
 import {
   BUILTIN,
-  confident,
   effectiveQuality,
   getDownload,
   getFollow,
   paths,
   publicUrl,
   type Found,
-  libraryIds,
   listFollows,
   type Pipeline,
   planWants,
-  plausible,
   releasableAt,
   releaseKey,
   type Scope,
@@ -46,9 +41,8 @@ import * as v from "valibot";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, toDaemon, usage } from "./main";
 import { choice, confirm, isTty, pick, pickMany, spinning } from "./prompt";
 import { downloadDetail, downloadList } from "./status";
-import { c, imdb, mark, titled } from "./style";
-
-const label = (i: MediaItem) => `${titled(i)} · ${i.kind} · ${imdb(i.imdbId)}`;
+import { resolveTitle } from "./title";
+import { c, imdb, mark } from "./style";
 
 const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
   if (!raw) return ok(undefined);
@@ -57,45 +51,6 @@ const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
     ? ok(nums)
     : err(fail("usage", "--season expects numbers like 1,2"));
 };
-
-// Ambiguity is broken by the library first: if exactly one candidate is
-// already on disk, that is the one being asked about. With a `verb`, a title
-// picked without asking is confirmed in a terminal: a typo still finds a title.
-export const resolveItem = (
-  pl: Pipeline,
-  ctx: Ctx,
-  title: string,
-  year: number | undefined,
-  kind?: Kind,
-  verb?: string,
-): RA<MediaItem> =>
-  ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).andThen(([items, inLibrary]) => {
-    if (items.length === 0) return errAsync(fail("download", `nothing found for "${title}"`));
-    const held = items.filter((i) => inLibrary.has(i.imdbId));
-    const sure =
-      confident(title, year, items) ??
-      (held.length === 1 ? held[0] : undefined) ??
-      (ctx.flags.yes === true ? plausible(title, items) : undefined);
-    const ask = verb !== undefined && isTty() && ctx.flags.yes !== true && ctx.flags["dry-run"] !== true;
-    if (sure && !ask) return okAsync(sure);
-    if (sure)
-      return confirm(`${verb} ${label(sure)}?`).andThen((go) =>
-        go ? okAsync(sure) : errAsync(usage("nothing done", EXIT.ok)),
-      );
-    const top = items.slice(0, 8);
-    if (!isTty())
-      return errAsync(
-        choice(
-          `"${title}" is ambiguous; pass --imdb <id>${ctx.flags.yes === true ? "" : " or --yes"}`,
-          top.map(label),
-          ctx.json,
-        ),
-      );
-    return pick(
-      `Which "${title}"?`,
-      top.map((i) => ({ value: i, label: label(i), hint: i.overview?.slice(0, 80) })),
-    );
-  });
 
 // A series already in the library means "everything aired that I don't have";
 // a new series asks which seasons unless --yes takes them all.
@@ -408,13 +363,12 @@ const rm: Command = {
 export const download: Command = {
   name: "download",
   summary: "download a title once, best release first; list, show or abandon downloads",
-  args: "<title> [year]",
+  args: "<title [year] | imdb-id>",
   description:
     "Resolves the title against metadata providers (prompts when ambiguous), searches all indexers, scores releases against your quality profile and adds the winner. Series: fetch all seasons or pick some.",
   options: {
     season: { type: "string", description: "seasons to fetch, e.g. 1,2 (series only)" },
     episode: { type: "string", description: "a single episode; requires one --season" },
-    imdb: { type: "string", description: "skip the search: fetch exactly this IMDb id" },
     kind: { type: "string", description: "movie | series" },
     yes: { type: "boolean", short: "y", default: false, description: "take the top match, never prompt" },
     pick: { type: "boolean", default: false, description: "choose the release yourself from the ranked list" },
@@ -440,21 +394,17 @@ export const download: Command = {
     "skoop download 'harbor lights 2017'",
     "skoop download 'quiet signal' --season 1,2 --yes",
     "skoop download 'quiet signal s03e05' --quality hd --dry-run",
-    "skoop download --imdb tt0000001 --dry-run",
+    "skoop download tt0000001 --dry-run",
     "skoop download ls",
   ],
   run: (ctx) => {
     const query = ctx.positionals.join(" ").trim();
-    const id = flag(ctx, "imdb");
     const kind = flag(ctx, "kind");
-    if (!query && !id) return errAsync(usage(commandHelp(download), EXIT.ok));
-    if (id !== undefined && !isImdbId(id)) return errAsync(usage(`--imdb expects ttNNNNNNN, got ${id}`));
+    if (!query) return errAsync(usage(commandHelp(download), EXIT.ok));
     if (kind !== undefined && !isKind(kind)) return errAsync(usage(`--kind expects movie or series, got ${kind}`));
     const pl = pipelineOf(ctx);
     const q = splitQuery(query);
-    const item = id
-      ? pl.meta.get(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("download", `${id} not found`))))
-      : resolveItem(pl, ctx, q.title, q.year, kind, "Download");
+    const item = resolveTitle(pl, ctx, query, kind);
     const seasonFlag = parseSeasons(flag(ctx, "season")).map(
       (s) => s ?? (q.season === undefined ? undefined : [q.season]),
     );

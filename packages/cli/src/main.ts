@@ -43,21 +43,29 @@ export const pipelineOf = (ctx: Ctx) => boot(ctx.config, ctx.db).pipeline;
 // Grabs happen in the daemon, where the pipeline serialises them with every
 // hook, timer and web request; a second pipeline here would race it. Without
 // a daemon nothing would ever import what was grabbed, so none is an error.
+const daemonOf = (ctx: Ctx, scope: string) =>
+  daemonClient(
+    scope,
+    localUrl(ctx.config.daemon.listen),
+    paths.cliSecret,
+    `daemon at ${ctx.config.daemon.listen} not reachable; start it with skoop daemon, or register it with skoop daemon install`,
+  );
+
 export const toDaemon = <T>(
   ctx: Ctx,
   scope: string,
   path: string,
   schema: v.GenericSchema<unknown, T>,
   body: unknown,
-) => {
-  const listen = ctx.config.daemon.listen;
-  return daemonClient(
-    scope,
-    localUrl(listen),
-    paths.cliSecret,
-    `daemon at ${listen} not reachable; start it with skoop daemon, or register it with skoop daemon install`,
-  ).call(path, schema, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-};
+) =>
+  daemonOf(ctx, scope).call(path, schema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export const fromDaemon = <T>(ctx: Ctx, scope: string, path: string, schema: v.GenericSchema<unknown, T>) =>
+  daemonOf(ctx, scope).call(path, schema);
 
 export const print = (json: boolean, value: unknown, text: () => string) =>
   console.log(json ? JSON.stringify(value, null, 2) : text());
@@ -265,7 +273,7 @@ const unknown = (line: string, hint: string | undefined, help: string, titled = 
   usage(
     hint === undefined
       ? `unknown command 'skoop ${line}'\n\n${help}`
-      : `unknown command 'skoop ${line}': did you mean 'skoop ${hint}'?${titled ? ` For a title called "${line.split(" ").at(-1)}", add its year or use --imdb.` : ""}`,
+      : `unknown command 'skoop ${line}': did you mean 'skoop ${hint}'?${titled ? ` For a title called "${line.split(" ").at(-1)}", add its year or pass its IMDb id.` : ""}`,
   );
 
 // What a parsed line asks for: help, a usage error, or the command's run.

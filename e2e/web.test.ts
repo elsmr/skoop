@@ -60,7 +60,7 @@ test("sign out clears the cookies; the login page signs back in", async () => {
 
 test("library wall shows the imported title", async () => {
   fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
-  expect((await skoop(h, "download", "--imdb", MOVIE.imdb_id, "--yes")).code).toBe(0);
+  expect((await skoop(h, "download", MOVIE.imdb_id, "--yes")).code).toBe(0);
   // Downloaded and indexed for playback: until then the card says so instead
   // of "in library", and the player shows progress rather than a <video>.
   const indexed = await until(async () => {

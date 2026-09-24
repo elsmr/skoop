@@ -42,7 +42,7 @@ test("init --yes writes a config without prompting", async () => {
   expect(r.stdout + r.stderr).not.toContain("?");
 });
 
-test("ambiguous title: exit 3 with candidates, a year or --imdb resolves it", async () => {
+test("ambiguous title: exit 3 with candidates, a year or the IMDb id resolves it", async () => {
   const vague = await skoop(h, "download", "northern lights", "--dry-run", "--json");
   expect(vague.code).toBe(3);
   const out: { candidates: string[] } = JSON.parse(vague.stderr);
@@ -53,7 +53,7 @@ test("ambiguous title: exit 3 with candidates, a year or --imdb resolves it", as
   const dated = await skoop(h, "download", "northern lights 2019", "--dry-run");
   expect(dated.code).toBe(1);
   expect(dated.stderr).toContain("no releases for Northern Lights");
-  const pinned = await skoop(h, "download", "--imdb", TWINS[0]?.imdb_id ?? "", "--dry-run");
+  const pinned = await skoop(h, "download", TWINS[0]?.imdb_id ?? "", "--dry-run");
   expect(pinned.code).toBe(1);
   expect(pinned.stderr).toContain("no releases for Northern Lights");
 });
@@ -90,7 +90,7 @@ const seasonFiles = (n: number) =>
 
 test("get show --season: one download per aired episode, season layout", async () => {
   fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
-  const r = await skoop(h, "download", "--imdb", SHOW.imdb_id, "--season", "1", "--yes", "--json");
+  const r = await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes", "--json");
   expect(r.code).toBe(0);
   const got = r.json<Download[]>();
   expect(got.map((j) => j.episodeKey).toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
@@ -99,7 +99,7 @@ test("get show --season: one download per aired episode, season layout", async (
 });
 
 test("follow: waits for the unaired episode, grabs it once it airs", async () => {
-  const r = await skoop(h, "follow", "--imdb", SHOW.imdb_id, "--season", "1", "--json");
+  const r = await skoop(h, "follow", SHOW.imdb_id, "--season", "1", "--json");
   expect(r.code).toBe(0);
   const status = (await skoop(h, "status", "--json")).json<Status>();
   expect(status.follows).toEqual([expect.objectContaining({ state: "active", scope: "S01" })]);
@@ -116,10 +116,30 @@ test("follow: waits for the unaired episode, grabs it once it airs", async () =>
   expect(await seasonFiles(4)).toHaveLength(4);
 });
 
+test("the library lists titles by IMDb id, and an id stands in for a title", async () => {
+  type Row = { imdbId: string; kind: string; followed: boolean };
+  const ls = (await skoop(h, "library", "ls", "--json")).json<Row[]>();
+  expect(ls).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ imdbId: MOVIE.imdb_id, kind: "movie", followed: false }),
+      expect.objectContaining({ imdbId: SHOW.imdb_id, kind: "series" }),
+    ]),
+  );
+  const follows = async () => (await skoop(h, "follow", "ls", "--all", "--json")).json<{ imdbId: string }[]>();
+
+  const nothing = await skoop(h, "follow", MOVIE.imdb_id);
+  expect(nothing.code).toBe(0);
+  expect(nothing.stdout).toContain("Harbor Lights (2017) is already on disk; nothing to follow");
+  expect((await follows()).some((f) => f.imdbId === MOVIE.imdb_id)).toBe(false);
+
+  expect((await skoop(h, "follow", "rm", SHOW.imdb_id)).code).toBe(0);
+  expect((await follows()).some((f) => f.imdbId === SHOW.imdb_id)).toBe(false);
+});
+
 test("rm abandons a stalled download and removes its torrent", async () => {
   const stalled = fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP");
   fake.releases.push(stalled);
-  const r = await skoop(h, "download", "--imdb", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
+  const r = await skoop(h, "download", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
   expect(r.code).toBe(0);
   const [download] = r.json<Download[]>();
   expect(download?.state).toBe("downloading");
@@ -136,7 +156,7 @@ test("a release picked by hand is grabbed even when the profile turns every cand
   const cam = fake.stalled("Northern.Lights.2010.HDCAM.x264-GRP");
   fake.releases.push(cam);
   const imdbId = TWINS[0]?.imdb_id ?? "";
-  const refused = await skoop(h, "download", "--imdb", imdbId, "--yes");
+  const refused = await skoop(h, "download", imdbId, "--yes");
   expect(refused.code).toBe(1);
   expect(refused.stderr).toContain("none acceptable");
 

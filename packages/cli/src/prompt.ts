@@ -27,7 +27,8 @@ const answered = <T>(v: T | symbol): v is T => !p.isCancel(v);
 const answer = <T>(promise: Promise<T | symbol>): RA<T> =>
   fromSafe(promise).andThen((v) => (answered(v) ? ok(v) : err(fail("prompt", "cancelled"))));
 
-export const pick = <T>(message: string, options: Opt<T>[]): RA<T> => answer(p.select<T>({ message, options }));
+export const pick = <T>(message: string, options: Opt<T>[], initialValue?: T): RA<T> =>
+  answer(p.select<T>({ message, options, ...(initialValue === undefined ? {} : { initialValue }) }));
 
 export const pickMany = <T>(message: string, options: Opt<T>[]): RA<T[]> =>
   answer(p.multiselect<T>({ message, options, required: true }));
