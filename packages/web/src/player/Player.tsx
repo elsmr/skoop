@@ -1,8 +1,8 @@
 import { attemptAsync } from "@skoop/std/result";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaItem, PlaybackEvent, CastState, Indexing, MediaFile, PlayLink } from "@skoop/contract";
-import { cn } from "@/lib/utils";
-import { percent } from "@/model";
+import { cn } from "@/shared/utils";
+import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { BottomBar, TopBar } from "@/player/Bars";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";

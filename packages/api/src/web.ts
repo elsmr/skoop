@@ -43,7 +43,7 @@ const pageHeaders = (indexHtml: string): Record<string, string> => {
       `script-src 'self'${hash}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' blob: data:",
-      // The wordmark's font is inlined (web/src/wordmark.css).
+      // The wordmark's font is inlined (web/src/shared/wordmark.css).
       "font-src 'self' data:",
       "media-src 'self' blob:",
       "worker-src blob:",

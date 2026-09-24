@@ -1,6 +1,6 @@
 import type { SubtitleTrack } from "@skoop/contract";
 import { call, json } from "@/api/http";
-import { withToken } from "@/auth";
+import { withToken } from "@/auth/session";
 
 // Where the daemon serves a library file: raw (Range, for download and
 // direct play), as an HLS playlist, or one of its subtitles. `viewer` keeps

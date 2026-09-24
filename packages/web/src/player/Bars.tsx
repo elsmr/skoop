@@ -1,8 +1,8 @@
 import { Maximize, Minimize, PictureInPicture2, X } from "lucide-react";
 import type { RefObject } from "react";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Tip } from "@/shared/Shortcuts";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 import { CONTROL, PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock } from "@/player/labels";

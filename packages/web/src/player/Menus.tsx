@@ -9,8 +9,8 @@ import {
   TvMinimal,
 } from "lucide-react";
 import { useState } from "react";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
+import { Tip } from "@/shared/Shortcuts";
+import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +18,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@/shared/ui/dropdown-menu";
 import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
 import { preferred, trackLabel } from "@/player/subtitles";

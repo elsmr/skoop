@@ -2,9 +2,9 @@ import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { LOGIN, login, ready } from "./auth";
+import { LOGIN, login, ready } from "./auth/session";
 import { startTelemetry } from "./telemetry";
-import { Login } from "./components/Login";
+import { Login } from "./auth/Login";
 import { getLocale } from "./paraglide/runtime";
 
 const root = document.getElementById("root");

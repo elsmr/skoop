@@ -14,7 +14,7 @@ export {
   THUMBS as IMAGE_THUMBS,
 } from "./adapters/images";
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
-export { decodeSubtitle } from "./plan/subtitles";
+export { decodeSubtitle, normalizeLanguage } from "./plan/subtitles";
 export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";

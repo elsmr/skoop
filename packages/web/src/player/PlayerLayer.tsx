@@ -1,7 +1,7 @@
 import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useLocation, useRoute, useSearch } from "wouter";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/utils";
 import { usePrefs } from "@/prefs";
 import { PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath } from "@/routes";
 import type { MediaFile } from "@skoop/contract";

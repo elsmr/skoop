@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import { cueTimes } from "../plan/matroska";
+import { normalizeLanguage } from "../plan/subtitles";
 import { parse, type Check, isSdh, type Keyframes, type MediaInfo, type Probe, type Stream } from "@skoop/contract";
 import { run as spawn } from "./process";
 import { attempt, attemptAsync, err, fail, okAsync, type RA, traverse } from "@skoop/std/result";
@@ -98,7 +99,7 @@ const run = (bin: string, path: string): RA<MediaInfo> =>
                 height: s.height,
                 ...masteringOf(s),
                 channels: s.channels,
-                lang: s.tags?.language,
+                lang: s.tags?.language === undefined ? undefined : normalizeLanguage(s.tags.language),
                 title: s.tags?.title,
                 default: s.disposition?.default === 1,
                 forced: s.disposition?.forced === 1,

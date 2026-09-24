@@ -1,8 +1,8 @@
 import { Loader2, Maximize2, PictureInPicture2, Square, X } from "lucide-react";
-import { Poster } from "@/components/Poster";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Poster } from "@/shared/Poster";
+import { Tip } from "@/shared/Shortcuts";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 import { Dots, PlayPause } from "@/player/Controls";
 

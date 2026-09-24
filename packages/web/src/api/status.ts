@@ -4,7 +4,7 @@ import { backoff } from "@skoop/std/backoff";
 import { create } from "zustand";
 import { cast } from "@/api/cast";
 import { call } from "@/api/http";
-import { login, session } from "@/auth";
+import { login, session } from "@/auth/session";
 
 export type Live = {
   snapshot?: Snapshot;

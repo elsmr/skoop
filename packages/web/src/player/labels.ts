@@ -1,4 +1,4 @@
-import { langCode, language } from "@/model";
+import { langCode, language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import type { Stream, MediaFile } from "@skoop/contract";
 import { clock } from "@skoop/subtitles";

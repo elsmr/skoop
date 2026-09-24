@@ -1,8 +1,8 @@
 import { Captions, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
+import { Tip } from "@/shared/Shortcuts";
+import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,9 +10,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
-import { percent } from "@/model";
+} from "@/shared/ui/dropdown-menu";
+import { cn } from "@/shared/utils";
+import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import type { useSubtitles } from "@/player/useSubtitles";
 import {

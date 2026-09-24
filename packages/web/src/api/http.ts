@@ -1,6 +1,6 @@
 import type { ApiError as WireError } from "@skoop/contract";
 import { attemptAsync, err, fail, type Failure, parseJson, type R, type RA } from "@skoop/std/result";
-import { authFetch } from "@/auth";
+import { authFetch } from "@/auth/session";
 import { m as msg } from "@/paraglide/messages";
 
 // Refusals the daemon names by code are worded here; anything else keeps the daemon's English.

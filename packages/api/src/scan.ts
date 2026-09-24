@@ -8,6 +8,7 @@ import {
   libraryEntries,
   log,
   type MediaFile,
+  normalizeLanguage,
   type Pipeline,
   resolutionOf,
   PLAYABLE_CODECS,
@@ -29,8 +30,13 @@ export const probeCache = (probe: Probe, file: string | undefined) => {
   const loaded = file
     ? attemptAsync(SCOPE, Bun.file(file).json())
         .andThen(parse(SCOPE, Stored))
+        // A cache written by an older daemon holds ffprobe's raw language codes.
         .map((raw) => {
-          for (const [k, entry] of Object.entries(raw)) cache.set(k, entry);
+          for (const [k, entry] of Object.entries(raw))
+            cache.set(k, {
+              ...entry,
+              streams: entry.streams.map((s) => (s.lang ? { ...s, lang: normalizeLanguage(s.lang) } : s)),
+            });
         })
         .orElse(() => okAsync(undefined))
     : okAsync(undefined);

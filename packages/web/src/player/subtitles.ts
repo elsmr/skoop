@@ -1,5 +1,5 @@
 import { attemptAsync } from "@skoop/std/result";
-import { langCode, language } from "@/model";
+import { langCode, language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import { asText, type Label, uniq } from "@/player/labels";
 import { type Bitmap, type BitmapCue, type Cue, parseSup, parseVtt, PGS } from "@skoop/subtitles";

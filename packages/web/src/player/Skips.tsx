@@ -1,8 +1,8 @@
 import { Play, SkipForward } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Tip } from "@/shared/Shortcuts";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 import type { Skip } from "@skoop/contract";
 

@@ -27,8 +27,38 @@ export const sidecarSubtitles = (video: string, siblings: string[]): SubVariant[
     .filter((t) => t.flag !== "forced")
     .map((t) => ({ lang: t.lang ?? "und", sdh: t.flag === "sdh" }));
 
-// ffprobe reports ISO 639-2 ("eng"); config and providers speak 639-1.
-export const normalizeLanguage = (code: string) => LANGUAGES.get(code.toLowerCase()) ?? code.toLowerCase();
+// ISO 639-2 bibliographic codes. Intl.Locale maps the terminology ones (fra, deu)
+// to 639-1, but JSC leaves these as they are. Not in LANGUAGES, whose keys also
+// match words in file names ("may", "per", "ice").
+const BIBLIOGRAPHIC: Record<string, string> = {
+  alb: "sq",
+  arm: "hy",
+  baq: "eu",
+  bur: "my",
+  chi: "zh",
+  cze: "cs",
+  dut: "nl",
+  fre: "fr",
+  geo: "ka",
+  ger: "de",
+  gre: "el",
+  ice: "is",
+  mac: "mk",
+  may: "ms",
+  per: "fa",
+  rum: "ro",
+  slo: "sk",
+  tib: "bo",
+  wel: "cy",
+};
+
+// ffprobe reports ISO 639-2 ("eng", "fre"); config and providers speak 639-1.
+export const normalizeLanguage = (code: string) => {
+  const c = code.toLowerCase();
+  const known = LANGUAGES.get(c) ?? BIBLIOGRAPHIC[c];
+  if (known) return known;
+  return /^[a-z]{3}$/.test(c) ? new Intl.Locale(c).language : c;
+};
 
 export const missingSubtitles = (wanted: SubVariant[], present: SubVariant[]): SubVariant[] =>
   wanted.filter((w) => !present.some((p) => normalizeLanguage(p.lang) === w.lang && p.sdh === w.sdh));

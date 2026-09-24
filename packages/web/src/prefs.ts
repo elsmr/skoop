@@ -3,7 +3,8 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
-import { browserLanguages, percent, subtitleLanguages } from "@/model";
+import { percent } from "@/shared/format";
+import { browserLanguages } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import {
   applySubtitles,
@@ -180,7 +181,10 @@ export const loadMe = () =>
 export const useLanguages = () => {
   const mine = useMe((s) => s.me?.languages);
   const server = useLive((l) => l.snapshot?.languages);
-  return useMemo(() => subtitleLanguages(mine, server), [mine, server]);
+  return useMemo(() => {
+    const langs = mine ?? browserLanguages();
+    return [...new Set(langs.length ? langs : (server ?? []))];
+  }, [mine, server]);
 };
 export const useAudioLanguages = () => {
   const mine = useMe((s) => s.me?.audio);

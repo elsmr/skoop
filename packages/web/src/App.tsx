@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useRoute } from "wouter";
-import { useDeviceSignIn } from "@/components/Activate";
-import { ActivitySheet, useActivityBadge } from "@/components/Activity";
-import { Setup } from "@/components/Setup";
-import { Search } from "@/components/Search";
-import { ShortcutsDialog } from "@/components/Shortcuts";
+import { useDeviceSignIn } from "@/auth/Activate";
+import { ActivitySheet, useActivityBadge } from "@/activity/Activity";
+import { Setup } from "@/settings/Setup";
+import { Search } from "@/library/Search";
+import { ShortcutsDialog } from "@/shared/Shortcuts";
 import {
   FilterBar,
   LibraryGrid,
@@ -13,14 +13,15 @@ import {
   useLibraryUrl,
   useLibraryView,
   useTitles,
-} from "@/components/Library";
-import { Overlays, useOverlay } from "@/components/Overlays";
-import { type Seed, seedOf } from "@/components/title/seed";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
+} from "@/library/Library";
+import { Overlays, useOverlay } from "@/Overlays";
+import { type Seed, seedOf } from "@/title/seed";
+import { Toaster } from "@/shared/ui/sonner";
+import { TooltipProvider } from "@/shared/ui/tooltip";
 import { useShortcuts } from "@/keys";
 import { loadMe, resolvedTheme, usePrefs, usePrefsEffects } from "@/prefs";
-import { activeFilterCount, type Filters, playKey, type Sort, type Tab, type Title } from "@/model";
+import { activeFilterCount, type Filters, type Sort, type Tab } from "@/library/filters";
+import { playKey, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { PlayerLayer, usePlayerOver } from "@/player/PlayerLayer";
 import { ACTIVITY, addPath, PLAY_ROUTE, playPath, SETTINGS, titlePath } from "@/routes";

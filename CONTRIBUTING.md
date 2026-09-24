@@ -161,10 +161,15 @@ counters, `gauge` for a count that already lives somewhere. Everything is a no-o
 `cli/src/telemetry.ts` installs the SDK; without an OTLP endpoint only trace ids are made, so the ids
 in the logs work for everyone.
 
+The web app is laid out by feature: `library/`, `title/`, `add/`, `activity/`, `settings/`, `player/`
+and `auth/` each hold their page and what only it uses; `shared/` is what several use (`shared/ui` is
+the design system); `api/` is the daemon client, one file per resource. `App.tsx`, `Overlays.tsx`,
+`routes.ts`, `keys.ts` and `prefs.ts` sit at the root because every feature meets there.
+
 In the web app, state lives in the URL where it can (routes, library filters), in a page while only
 that page needs it, and otherwise in one of a few zustand stores: `useLive` and `useWatch` (`api/status.ts` and `api/watch.ts`,
 what the daemon pushes and this user's positions), `usePrefs` and `useMe` (`prefs.ts`, this browser's
-choices and the account's), `useHidden` (`model.ts`). Read a store with a selector, so a component
+choices and the account's), `useHidden` (`activity/dismissed.ts`). Read a store with a selector, so a component
 re-renders only for the slice it shows; `App` opens the one SSE connection (`connectLive`).
 
 The web app and the receiver log only with `console.debug`; oxlint refuses the rest of `console`, and

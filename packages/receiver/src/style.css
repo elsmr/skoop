@@ -4,7 +4,7 @@
    comes from packages/web is written out here in the syntax it accepts.
    Sources are named where a value is borrowed. */
 @import "../../subtitles/subtitles.css";
-@import "../../web/src/wordmark.css";
+@import "../../web/src/shared/wordmark.css";
 
 :root {
   /* web/index.css --primary, in sRGB */

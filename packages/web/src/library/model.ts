@@ -1,0 +1,201 @@
+import type {
+  DownloadRow,
+  EpisodeStats,
+  Follow,
+  Indexing,
+  LibraryRow,
+  MediaItem,
+  MediaSummary,
+  Snapshot,
+  SubsSummary,
+  WatchState,
+} from "@skoop/contract";
+import { type Hidden, isRecentFailure } from "@/activity/dismissed";
+
+// One card. The library is the spine; downloads and follows attach to the title
+// they are about, and a title only known from a download or a follow (not yet on
+// disk) gets a card too, so what is coming sits next to what is here.
+export type Title = {
+  imdbId: string;
+  kind: MediaItem["kind"];
+  title: string;
+  year?: number;
+  poster?: string;
+  item?: MediaItem;
+  onDisk: boolean;
+  addedAt?: string;
+  subs?: SubsSummary;
+  media?: MediaSummary;
+  episodes?: EpisodeStats;
+  extras?: number;
+  // Still being looked up by the daemon: show a shimmer, not a placeholder.
+  pending: boolean;
+  downloads: DownloadRow[];
+  follows: Follow[];
+  // Files still waiting on what they need to play (a keyframe index), or that failed to get it.
+  indexing: Indexing[];
+};
+
+// Whether this browser can decode every video codec of the title's files.
+// Audio is not a blocker: the daemon re-encodes it.
+const VIDEO_MIME: Record<string, string> = {
+  h264: 'video/mp4; codecs="avc1.640028"',
+  hevc: 'video/mp4; codecs="hvc1.1.6.L120.B0"',
+  av1: 'video/mp4; codecs="av01.0.08M.08"',
+  vp9: 'video/mp4; codecs="vp09.00.10.08"',
+  vp8: 'video/webm; codecs="vp8"',
+};
+const tester = typeof document === "undefined" ? undefined : document.createElement("video");
+export const playable = (m: MediaSummary | undefined) =>
+  m !== undefined &&
+  m.video.length > 0 &&
+  m.video.every((c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "");
+// The file the card stands for: the movie, or where this user left off in
+// the show, else the first episode on disk.
+export const targetKey = (t: Title, watch?: WatchState) =>
+  !t.onDisk ? undefined : t.kind === "movie" ? "movie" : (watch?.next[t.imdbId] ?? t.episodes?.firstOwned);
+// The file the card's Play opens, when this browser can play it.
+export const playKey = (t: Title, watch?: WatchState) => (playable(t.media) ? targetKey(t, watch) : undefined);
+// This user's partway row for the file the card would play.
+export const partwayMark = (t: Title, watch: WatchState | undefined, key: string | undefined) =>
+  watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === key && !r.watched && r.position > 0);
+// Continue watching, in the order the daemon worked out.
+export const continueWatching = (titles: readonly Title[], watch: WatchState | undefined): Title[] => {
+  const byId = new Map(titles.map((t) => [t.imdbId, t]));
+  return (watch?.resume ?? []).flatMap((id) => byId.get(id) ?? []);
+};
+export const freshEpisode = (t: Title, now = Date.now()) =>
+  t.episodes?.latestAired !== undefined && now - new Date(t.episodes.latestAired).getTime() < 7 * DAY;
+// ISO date, UTC: what the API's releasableAt/aired compare against.
+export const today = () => new Date().toISOString().slice(0, 10);
+
+export const unreleased = (t: Title, day = today()) =>
+  !t.onDisk && t.follows.some((f) => f.releasableAt !== null && f.releasableAt !== undefined && f.releasableAt > day);
+// Subtitles are "missing" when the enricher gave up or is still looking for at least one file.
+export const missingSubs = (t: Title) => t.subs !== undefined && t.subs.pending + t.subs.failed > 0;
+
+const ACTIVE = new Set(["downloading", "imported"]);
+export const isActive = (j: DownloadRow) => ACTIVE.has(j.state);
+const DAY = 86_400_000;
+// Row-derived fields are the same objects while the library listing is; downloads
+// and follows are reparsed from every snapshot, so those compare by value.
+const same = (a: Title, b: Title) =>
+  a.item === b.item &&
+  a.subs === b.subs &&
+  a.media === b.media &&
+  a.episodes === b.episodes &&
+  a.title === b.title &&
+  a.kind === b.kind &&
+  a.onDisk === b.onDisk &&
+  a.pending === b.pending &&
+  a.addedAt === b.addedAt &&
+  a.extras === b.extras &&
+  JSON.stringify(a.downloads) === JSON.stringify(b.downloads) &&
+  JSON.stringify(a.follows) === JSON.stringify(b.follows) &&
+  JSON.stringify(a.indexing) === JSON.stringify(b.indexing);
+
+// A title keeps its identity across snapshots when nothing about it changed,
+// so memoised cards skip. Only downloads a card shows are attached: in flight,
+// seeding, or failed recently and not dismissed.
+export const merge = (
+  library: LibraryRow[] | undefined,
+  snap: Snapshot | undefined,
+  h: Hidden,
+  prev: Title[] = [],
+): Title[] => {
+  const byId = new Map<string, Title>();
+  for (const row of library ?? []) {
+    byId.set(row.imdbId, {
+      imdbId: row.imdbId,
+      kind: row.kind,
+      title: row.item?.title ?? row.folder.replace(/\s*\[imdbid-tt\d+\]\s*$/, ""),
+      year: row.item?.year,
+      poster: row.item?.poster,
+      item: row.item,
+      onDisk: true,
+      addedAt: row.addedAt,
+      subs: row.subs,
+      media: row.media,
+      episodes: row.episodes,
+      extras: row.extras,
+      pending: row.item === undefined,
+      downloads: [],
+      follows: [],
+      indexing: [],
+    });
+  }
+  const attach = (imdbId: string, item: MediaItem | undefined, kind: MediaItem["kind"]) => {
+    const hit = byId.get(imdbId);
+    if (hit) return hit;
+    const fresh: Title = {
+      imdbId,
+      kind: item?.kind ?? kind,
+      title: item?.title ?? imdbId,
+      year: item?.year,
+      poster: item?.poster,
+      item,
+      onDisk: false,
+      pending: false,
+      downloads: [],
+      follows: [],
+      indexing: [],
+    };
+    byId.set(imdbId, fresh);
+    return fresh;
+  };
+  for (const download of snap?.downloads ?? [])
+    if (isActive(download) || isRecentFailure(download, h))
+      attach(download.imdbId, download.item, download.episodeKey === null ? "movie" : "series").downloads.push(
+        download,
+      );
+  for (const f of snap?.follows ?? [])
+    attach(f.imdbId, undefined, f.scope === "*" ? "movie" : "series").follows.push(f);
+  for (const x of snap?.indexing ?? []) byId.get(x.imdbId)?.indexing.push(x);
+  const was = new Map(prev.map((t) => [t.imdbId, t]));
+  return [...byId.values()].map((t) => {
+    const p = was.get(t.imdbId);
+    return p && same(p, t) ? p : t;
+  });
+};
+
+// What the card's ring series: a download in flight, else files being
+// indexed. Indexing has a ratio only while the slow path runs; queued or on
+// the fast path it is indeterminate.
+export type Progress =
+  | { kind: "download"; ratio: number; rate: number; count: number }
+  | { kind: "indexing"; ratio?: number; count: number };
+export const progress = (t: Title): Progress | undefined => {
+  const dl = t.downloads.filter((j) => j.state === "downloading");
+  if (dl.length > 0) {
+    const sum = dl.reduce((acc, j) => acc + (j.torrent?.progress ?? 0), 0);
+    return {
+      kind: "download",
+      ratio: sum / dl.length,
+      rate: dl.reduce((acc, j) => acc + (j.torrent?.rateDown ?? 0), 0),
+      count: dl.length,
+    };
+  }
+  const ix = t.indexing.filter((x) => x.state === "pending");
+  if (ix.length === 0) return undefined;
+  const running = ix.filter((x) => x.ratio !== undefined);
+  return {
+    kind: "indexing",
+    ratio: running.length ? running.reduce((acc, x) => acc + (x.ratio ?? 0), 0) / running.length : undefined,
+    count: ix.length,
+  };
+};
+export const indexingFailed = (t: Title) => t.indexing.some((x) => x.state === "failed");
+
+export const isFollowing = (t: Title) => t.follows.some((f) => f.state !== "done");
+
+export const counts = (titles: Title[]) => ({
+  downloading: titles.flatMap((t) => t.downloads).filter((j) => j.state === "downloading").length,
+  seeding: titles.flatMap((t) => t.downloads).filter((j) => j.state === "imported").length,
+  indexingFailed: titles.flatMap((t) => t.indexing).filter((x) => x.state === "failed").length,
+});
+
+// Deterministic two-hue gradient per title, for posters that never arrive.
+export const hues = (id: string) => {
+  const n = [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  return [n % 360, (n * 7 + 40) % 360];
+};

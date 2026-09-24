@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { useFetched } from "@/lib/hooks";
-import { lastAired } from "@/model";
+import { Button } from "@/shared/ui/button";
+import { useFetched } from "@/shared/hooks";
+import { lastAired } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";

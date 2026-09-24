@@ -8,11 +8,27 @@ import {
   hashFile,
   missingSubtitles,
   movieHash,
+  normalizeLanguage,
   rankHits,
   sidecarSubtitles,
   subtitlePath,
 } from "./subtitles";
 import "../test";
+
+test("languages: ISO 639-2 terminology and bibliographic codes become 639-1, the rest pass through", () => {
+  expect(["eng", "FRE", "fra", "ger", "swe", "cze", "wel", "und", "pt-br", "zz"].map(normalizeLanguage)).toEqual([
+    "en",
+    "fr",
+    "fr",
+    "de",
+    "sv",
+    "cs",
+    "cy",
+    "und",
+    "pt-br",
+    "zz",
+  ]);
+});
 
 const video = "/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/Harbor Lights (2017).mkv";
 

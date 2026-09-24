@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { NO_FILTERS } from "./model";
+import { NO_FILTERS } from "./library/filters";
 import { libraryPath, parseLibrary, playPath } from "./routes";
 
 test("library state round-trips through the URL", () => {

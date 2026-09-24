@@ -8,7 +8,7 @@ import {
   NO_FILTERS,
   type Sort,
   type Tab,
-} from "@/model";
+} from "@/library/filters";
 
 // The URL is the source of truth for where the user is. Library state lives
 // there too so a filtered, sorted view survives a reload and can be shared:

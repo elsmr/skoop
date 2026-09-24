@@ -1,9 +1,9 @@
 import { Download, FastForward, Loader2, Play, RotateCcw, Rewind, Tv, Volume2, VolumeX } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { percent } from "@/model";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/utils";
+import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { PlayPause } from "@/player/Controls";
 import { clock } from "@/player/labels";

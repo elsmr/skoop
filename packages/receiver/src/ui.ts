@@ -1,7 +1,7 @@
 import { clock } from "@skoop/subtitles";
 import type { PlayerData, PlayerDataBinder } from "chromecast-caf-receiver/cast.framework.ui";
 import { animate } from "motion";
-import { peek, settle } from "../../web/src/components/logo-peek";
+import { peek, settle } from "../../web/src/shared/logo-peek";
 
 // The web player's chrome (Player.tsx), driven by CAF's player data instead
 // of a <video>: bars that show on any change and slide away after 3 s of
