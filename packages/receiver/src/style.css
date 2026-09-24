@@ -12,6 +12,10 @@
   /* web/prefs.ts and index.css: shadows and text on video */
   --on-video: rgba(255, 255, 255, 0.7);
   --on-video-dim: rgba(255, 255, 255, 0.5);
+  /* the TV app's Palette.faint: a separator that never reads as part of the words */
+  --on-video-faint: rgba(255, 255, 255, 0.35);
+  /* Tailwind's ease-out, which the web's transitions use */
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
 }
 
 html {
@@ -60,14 +64,17 @@ body {
 
 /* ---- chrome (Player.tsx top and bottom bars) -------------------------------- */
 
+/* The gradients only fade; what sits on them drifts and scales too, so no
+   scaled edge shows. */
 #top,
 #bottom {
   position: fixed;
   left: 0;
   right: 0;
-  transition:
-    opacity 300ms ease-out,
-    transform 300ms ease-out;
+  transition: opacity 300ms var(--ease-out);
+}
+.bar {
+  transition: transform 300ms var(--ease-out);
 }
 #top {
   top: 0;
@@ -82,16 +89,25 @@ body {
   padding: 3rem 1.25rem 0.75rem;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
 }
-body[data-idle] #top {
-  opacity: 0;
-  transform: translateY(-0.5rem);
-}
+body[data-idle] #top,
 body[data-idle] #bottom {
   opacity: 0;
-  transform: translateY(0.5rem);
+}
+#top .bar {
+  transform-origin: top center;
+}
+#bottom .bar {
+  transform-origin: bottom center;
+}
+body[data-idle] #top .bar {
+  transform: translateY(-0.5rem) scale(0.98);
+}
+body[data-idle] #bottom .bar {
+  transform: translateY(0.5rem) scale(0.98);
 }
 body[data-system-chrome] #top,
-body[data-system-chrome] #bottom {
+body[data-system-chrome] #bottom,
+body[data-system-chrome] #play {
   display: none;
 }
 #top .text {
@@ -114,20 +130,33 @@ body[data-system-chrome] #bottom {
 #label:empty {
   display: none;
 }
+#label .sep {
+  color: var(--on-video-faint);
+}
 
-/* web/index.css .slider: 4px track, white fill on 30% white. */
+/* web/index.css .slider: 4px track, white fill, what is fetched at 50% white on 30%. */
 .slider {
+  position: relative;
   height: 4px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.3);
   overflow: hidden;
 }
-.slider .fill {
-  height: 100%;
+.slider .fill,
+.slider .buffer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: var(--p, 0%);
   border-radius: 9999px;
   background: #fff;
   transition: width 250ms linear;
+}
+.slider .buffer {
+  width: var(--b, 0%);
+  background: rgba(255, 255, 255, 0.5);
+  transition-duration: 400ms;
 }
 .time {
   margin-top: 0.4rem;
@@ -153,7 +182,7 @@ body[data-system-chrome] #bottom {
   bottom: 6%;
   text-align: center;
   pointer-events: none;
-  transition: bottom 300ms ease-out;
+  transition: bottom 300ms var(--ease-out);
 }
 body:not([data-idle]) #cues {
   bottom: 6rem;
@@ -184,10 +213,10 @@ body:not([data-idle]) #cues {
   gap: 0.125rem;
   border-radius: 9999px;
   pointer-events: none;
-  /* web/index.css @utility glass with the player's bg-black/55 tint */
+  /* web/index.css @utility glass with the player's bg-black/40 tint */
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.1);
   animation: pop 700ms ease-out forwards;
 }
@@ -233,6 +262,34 @@ body:not([data-idle]) #cues {
   to {
     opacity: 1;
   }
+}
+/* Paused: the web's big play button (button.tsx variant="glass", size-20),
+   held back while the pause bubble pops. */
+#play {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 5rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(10px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.6);
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+#play[hidden],
+#flash[data-icon="pause"]:not([hidden]) ~ #play {
+  display: none;
+}
+#play .icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  fill: currentColor;
 }
 #spinner {
   position: fixed;

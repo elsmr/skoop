@@ -535,7 +535,7 @@ export const Player = ({
   const wake = () => {
     setIdle(false);
     clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => setIdle(true), 2_500);
+    idleTimer.current = setTimeout(() => setIdle(true), 3_000);
   };
   useEffect(() => () => clearTimeout(idleTimer.current), []);
 
@@ -646,6 +646,10 @@ export const Player = ({
   const controls = "text-white/70 hover:bg-white/10 hover:text-white focus-visible:text-white";
   const glass = "border border-white/10 bg-black/40 glass";
   const skipping = flash?.icon === "fwd" || flash?.icon === "back";
+  // The gradients only fade; what sits on them drifts and scales too, so no scaled edge shows.
+  const away = idle && !paused;
+  const fade = "transition-opacity duration-300 ease-out";
+  const drift = "transition-[translate,scale] duration-300 ease-out";
 
   return (
     <main
@@ -663,7 +667,7 @@ export const Player = ({
         className={cn(
           "relative w-full bg-black",
           mini && !casting ? "aspect-video" : "h-full",
-          idle && !paused && !casting && !mini && "cursor-none",
+          away && !casting && !mini && "cursor-none",
         )}
         onMouseMove={wake}
         onTouchStart={wake}
@@ -871,7 +875,7 @@ export const Player = ({
             data-hdr={subs.hdr ? "" : undefined}
             className={cn(
               "subtitles pointer-events-none absolute inset-x-[5%] text-center transition-[bottom] duration-300 ease-out",
-              idle && !paused ? "bottom-[6%]" : "bottom-24",
+              away ? "bottom-[6%]" : "bottom-24",
               // The TV draws its own.
               onTv && "hidden",
             )}
@@ -892,107 +896,113 @@ export const Player = ({
         {!mini && (
           <div
             className={cn(
-              "absolute inset-x-0 top-0 flex items-start gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12 transition-[opacity,translate] duration-300 ease-out",
-              idle && !paused && "-translate-y-2 opacity-0",
+              "absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12",
+              fade,
+              away && "opacity-0",
             )}
           >
-            {casting ? (
-              <div className="flex-1" />
-            ) : (
-              <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
-            )}
-            <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className={controls}
-                onClick={onClose}
-                aria-label={msg.close_player()}
-              >
-                <X className="size-5" />
-              </Button>
-            </Tip>
+            <div className={cn("flex origin-top items-start gap-3", drift, away && "-translate-y-2 scale-98")}>
+              {casting ? (
+                <div className="flex-1" />
+              ) : (
+                <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
+              )}
+              <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className={controls}
+                  onClick={onClose}
+                  aria-label={msg.close_player()}
+                >
+                  <X className="size-5" />
+                </Button>
+              </Tip>
+            </div>
           </div>
         )}
 
         {!mini && !unplayable && !preparing && !casting && (
           <div
             className={cn(
-              "absolute inset-x-0 bottom-0 space-y-1 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3 transition-[opacity,translate] duration-300 ease-out",
-              idle && !paused && "translate-y-2 opacity-0",
+              "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3",
+              fade,
+              away && "opacity-0",
             )}
           >
-            <Scrubber
-              imdbId={imdbId}
-              file={file}
-              time={time}
-              buffered={buffered}
-              duration={duration}
-              scrubbing={scrubbing}
-              onChange={setTime}
-              onSeek={seek}
-            />
-            <div className="flex items-center gap-1">
-              <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className={controls}
-                  onClick={toggle}
-                  aria-label={paused ? msg.play() : msg.pause()}
-                >
-                  <PlayPause paused={paused} className="size-5" />
-                </Button>
-              </Tip>
-              <Volume volume={volume} muted={muted} onVolume={setVol} onMute={mute} className={controls} />
-              <span className="ml-1 flex items-center gap-1 text-xs tabular-nums text-white/70">
-                <TimeField time={time} onSeek={seek} />
-                <span className="text-white/50">/ {clock(duration)}</span>
-              </span>
-              {rate !== 1 && <span className="ml-2 text-xs text-white/60">{rate}×</span>}
-              <div className="ml-auto flex items-center gap-1">
-                {file.audio.length > 1 && (
-                  <AudioMenu
-                    file={file}
-                    audioIdx={audioIdx}
-                    className={controls}
-                    onPick={(i) => {
-                      resumeAt.current = time;
-                      setAudioIdx(i);
-                      setSource(plan(file, i));
-                    }}
-                  />
-                )}
-                {file.subtitles.length > 0 && remote.state !== "connected" && (
-                  <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={controls} />
-                )}
-                {(cast.devices.length > 0 || remote.state !== "none") && (
-                  <PlayOnMenu cast={cast} remote={remote} className={controls} />
-                )}
-                {canPip && (
-                  <Tip label={msg.picture_in_picture()}>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      className={controls}
-                      onClick={enterPip}
-                      aria-label={msg.picture_in_picture()}
-                    >
-                      <PictureInPicture2 className="size-5" />
-                    </Button>
-                  </Tip>
-                )}
-                <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={["f"]}>
+            <div className={cn("origin-bottom space-y-1", drift, away && "translate-y-2 scale-98")}>
+              <Scrubber
+                imdbId={imdbId}
+                file={file}
+                time={time}
+                buffered={buffered}
+                duration={duration}
+                scrubbing={scrubbing}
+                onChange={setTime}
+                onSeek={seek}
+              />
+              <div className="flex items-center gap-1">
+                <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
                   <Button
                     size="icon-sm"
                     variant="ghost"
                     className={controls}
-                    onClick={fullscreen}
-                    aria-label={full ? msg.exit_full_screen() : msg.full_screen()}
+                    onClick={toggle}
+                    aria-label={paused ? msg.play() : msg.pause()}
                   >
-                    {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+                    <PlayPause paused={paused} className="size-5" />
                   </Button>
                 </Tip>
+                <Volume volume={volume} muted={muted} onVolume={setVol} onMute={mute} className={controls} />
+                <span className="ml-1 flex items-center gap-1 text-xs tabular-nums text-white/70">
+                  <TimeField time={time} onSeek={seek} />
+                  <span className="text-white/50">/ {clock(duration)}</span>
+                </span>
+                {rate !== 1 && <span className="ml-2 text-xs text-white/60">{rate}×</span>}
+                <div className="ml-auto flex items-center gap-1">
+                  {file.audio.length > 1 && (
+                    <AudioMenu
+                      file={file}
+                      audioIdx={audioIdx}
+                      className={controls}
+                      onPick={(i) => {
+                        resumeAt.current = time;
+                        setAudioIdx(i);
+                        setSource(plan(file, i));
+                      }}
+                    />
+                  )}
+                  {file.subtitles.length > 0 && remote.state !== "connected" && (
+                    <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={controls} />
+                  )}
+                  {(cast.devices.length > 0 || remote.state !== "none") && (
+                    <PlayOnMenu cast={cast} remote={remote} className={controls} />
+                  )}
+                  {canPip && (
+                    <Tip label={msg.picture_in_picture()}>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className={controls}
+                        onClick={enterPip}
+                        aria-label={msg.picture_in_picture()}
+                      >
+                        <PictureInPicture2 className="size-5" />
+                      </Button>
+                    </Tip>
+                  )}
+                  <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={["f"]}>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className={controls}
+                      onClick={fullscreen}
+                      aria-label={full ? msg.exit_full_screen() : msg.full_screen()}
+                    >
+                      {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+                    </Button>
+                  </Tip>
+                </div>
               </div>
             </div>
           </div>

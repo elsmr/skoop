@@ -200,6 +200,9 @@ val PauseFilled =
     "M15 4 h2 a1 1 0 0 1 1 1 v14 a1 1 0 0 1 -1 1 h-2 a1 1 0 0 1 -1 -1 v-14 a1 1 0 0 1 1 -1 Z",
   )
 
+val FastForwardFilled = filled("fast-forward", "M13 19 L22 12 L13 5 Z", "M2 19 L11 12 L2 5 Z")
+val RewindFilled = filled("rewind", "M11 19 L2 12 L11 5 Z", "M22 19 L13 12 L22 5 Z")
+
 // The web's pill badge over a poster: bg-black/55 glass, small white text.
 @Composable
 fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {

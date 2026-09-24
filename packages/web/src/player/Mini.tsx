@@ -4,7 +4,7 @@ import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
-import { PlayPause } from "@/player/Controls";
+import { Dots, PlayPause } from "@/player/Controls";
 
 // The player folded into a corner while the library is used. With a picture
 // it is the picture, a hairline of progress and a row that shows on hover;
@@ -103,7 +103,9 @@ export const Mini = ({
             <Poster imdbId={imdbId} title={title} src={poster} className="rounded-sm" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{label ? `${title} · ${label}` : title}</div>
+            <div className="truncate text-sm font-medium">
+              <Dots text={label ? `${title} · ${label}` : title} />
+            </div>
             <div className="truncate text-xs text-white/60">
               {waiting
                 ? msg.loading_on({ name: tv })
@@ -142,7 +144,9 @@ export const Mini = ({
         )}
       >
         {play}
-        <span className="min-w-0 flex-1 truncate px-1 text-xs">{label ? `${title} · ${label}` : title}</span>
+        <span className="min-w-0 flex-1 truncate px-1 text-xs">
+          <Dots text={label ? `${title} · ${label}` : title} />
+        </span>
         {pip && (
           <Tip label={msg.picture_in_picture()}>
             <Button

@@ -4,15 +4,35 @@ import { animate } from "motion";
 import { peek, settle } from "../../web/src/components/logo-peek";
 
 // The web player's chrome (Player.tsx), driven by CAF's player data instead
-// of a <video>: bars that show on any change and slide away after 2.5 s of
-// playing, a glass bubble that pops on play, pause and skips, a spinner
-// while buffering, and skoop's idle screen when nothing is loaded.
-const IDLE_MS = 2_500;
+// of a <video>: bars that show on any change and slide away after 3 s of
+// playing, a glass bubble that pops on play, pause and skips, the big play
+// button while paused, a spinner while buffering, and skoop's idle screen
+// when nothing is loaded.
+const IDLE_MS = 3_000;
 // Skips within this of each other add up in one bubble (Player.tsx Flash.skipped).
 const FLASH_MS = 700;
 
 const el = (id: string) => document.getElementById(id);
 const on = (node: Element | null, attr: string, state: boolean) => node?.toggleAttribute(attr, state);
+
+// Seconds fetched past the playhead; CAF's player data does not carry them.
+const ahead = (v: HTMLVideoElement) => {
+  const { buffered: b, currentTime: t } = v;
+  const at = [...Array(b.length).keys()].find((i) => b.start(i) <= t + 0.5 && t <= b.end(i));
+  return at === undefined ? 0 : b.end(at) - t;
+};
+
+// Every "·" as a faint bullet, as the web and TV players draw it.
+const dots = (node: HTMLElement, text: string) =>
+  node.replaceChildren(
+    ...text.split("·").flatMap((part, i) => {
+      if (i === 0) return [part];
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      sep.textContent = "•";
+      return [sep, part];
+    }),
+  );
 
 export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
   const { State, PlayerDataEventType: E } = cast.framework.ui;
@@ -21,7 +41,9 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
   const backdrop = el("backdrop");
   const spinner = el("spinner");
   const flash = el("flash");
-  const fill = document.querySelector<HTMLElement>("#bottom .fill");
+  const play = el("play");
+  const video = el("video");
+  const slider = document.querySelector<HTMLElement>("#bottom .slider");
   const state: {
     idleTimer?: ReturnType<typeof setTimeout>;
     flashTimer?: ReturnType<typeof setTimeout>;
@@ -59,6 +81,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     use?.setAttribute("href", `#i-${icon}`);
     const span = flash.querySelector("span");
     if (span) span.textContent = text;
+    flash.setAttribute("data-icon", icon);
     const side = icon === "fwd" || icon === "back" ? icon : undefined;
     if (side) flash.setAttribute("data-side", side);
     else flash.removeAttribute("data-side");
@@ -89,7 +112,9 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     const dur = el("duration");
     if (at) at.textContent = clock(t);
     if (dur) dur.textContent = clock(d);
-    fill?.style.setProperty("--p", `${d > 0 ? Math.min(100, (t / d) * 100) : 0}%`);
+    const pct = (x: number) => `${d > 0 ? Math.min(100, (x / d) * 100) : 0}%`;
+    slider?.style.setProperty("--p", pct(t));
+    if (video instanceof HTMLVideoElement) slider?.style.setProperty("--b", pct(t + ahead(video)));
   };
 
   const meta = () => {
@@ -100,7 +125,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     const m: unknown = data.metadata;
     const sub =
       typeof m === "object" && m !== null && "subtitle" in m && typeof m.subtitle === "string" ? m.subtitle : "";
-    if (label) label.textContent = sub;
+    if (label) dots(label, sub);
     if (backdrop) backdrop.style.backgroundImage = data.thumbnailUrl ? `url("${data.thumbnailUrl}")` : "";
   };
 
@@ -121,6 +146,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     }
     on(backdrop, "data-on", s === State.LOADING);
     if (spinner) spinner.hidden = s !== State.LOADING && s !== State.BUFFERING;
+    if (play) play.hidden = s !== State.PAUSED;
     const bars = [el("top"), el("bottom")];
     for (const b of bars) if (b) b.hidden = nothing;
 
@@ -139,6 +165,8 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
   binder.addEventListener(E.STATE_CHANGED, render);
   binder.addEventListener(E.CURRENT_TIME_CHANGED, time);
   binder.addEventListener(E.DURATION_CHANGED, time);
+  // Paused, the fetch runs on without the clock moving.
+  video?.addEventListener("progress", time);
   binder.addEventListener(E.TITLE_CHANGED, meta);
   binder.addEventListener(E.METADATA_CHANGED, meta);
   binder.addEventListener(E.THUMBNAIL_URL_CHANGED, meta);

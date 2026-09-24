@@ -6,7 +6,7 @@ import type { MediaItem } from "@skoop/contract";
 import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
-import { PlayPause, Scrubber, TimeField } from "@/player/Controls";
+import { Dots, PlayPause, Scrubber, TimeField } from "@/player/Controls";
 import { clock } from "@/player/labels";
 import { PlayOnMenu, SubtitleMenu } from "@/player/Menus";
 import type { Cast } from "@/player/useCast";
@@ -103,7 +103,11 @@ export const Remote = ({
       </div>
       <div className="max-w-xl text-center">
         <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">{title}</h1>
-        {label && <p className="mt-1 text-white/70">{label}</p>}
+        {label && (
+          <p className="mt-1 text-white/70">
+            <Dots text={label} />
+          </p>
+        )}
         {/* Where it plays is also where to change that. */}
         <div className="mt-3 flex justify-center">
           <PlayOnMenu

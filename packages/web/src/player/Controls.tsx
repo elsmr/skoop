@@ -2,7 +2,7 @@ import { Volume1, Volume2, VolumeX } from "lucide-react";
 import * as m from "motion/react-m";
 import { HoverCard } from "radix-ui";
 import { m as msg } from "@/paraglide/messages";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { MediaFile } from "@/api";
 import type { MediaItem } from "@skoop/contract";
 import { Ratings } from "@/components/Marks";
@@ -31,6 +31,18 @@ export const PlayPause = ({ paused, from, className }: { paused: boolean; from?:
       />
     ))}
   </svg>
+);
+
+// Every "·" as a faint bullet, as the TV app draws it: on video the middle dot all but vanishes.
+export const Dots = ({ text }: { text: string }) => (
+  <>
+    {text.split("·").map((part, i) => (
+      <Fragment key={i}>
+        {i > 0 && <span className="text-white/35">•</span>}
+        {part}
+      </Fragment>
+    ))}
+  </>
 );
 
 // The position, as a clock that turns into a field when clicked: Enter
@@ -171,7 +183,11 @@ export const TitleInfo = ({
       ) : (
         heading
       )}
-      {label && <div className="truncate text-sm text-white/70">{label}</div>}
+      {label && (
+        <div className="truncate text-sm text-white/70">
+          <Dots text={label} />
+        </div>
+      )}
     </div>
   );
 };
