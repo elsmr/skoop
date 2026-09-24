@@ -1,4 +1,4 @@
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   attempt,
   attemptAsync,
@@ -8,11 +8,10 @@ import {
   type SubVariant,
   type Target,
 } from "@skoop/contract";
-import { LANGUAGES, parseRelease, SUBTITLE_EXT, subtitleSuffix } from "../vocabulary/parse";
+import { LANGUAGES, parseRelease, subtitleSuffix, isSubtitle } from "../vocabulary/parse";
 
 const SCOPE = "subtitles";
 
-const ext = (f: string) => extname(f).slice(1).toLowerCase();
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
 type Tag = { lang?: string; flag?: "forced" | "sdh" };
@@ -30,7 +29,7 @@ export const tagOf = (f: string): Tag => {
 // counts as "und".
 export const sidecarSubtitles = (video: string, siblings: string[]): SubVariant[] =>
   siblings
-    .filter((f) => SUBTITLE_EXT.has(ext(f)) && basename(f).startsWith(`${stem(video)}.`))
+    .filter((f) => isSubtitle(f) && basename(f).startsWith(`${stem(video)}.`))
     .map(tagOf)
     .filter((t) => t.flag !== "forced")
     .map((t) => ({ lang: t.lang ?? "und", sdh: t.flag === "sdh" }));

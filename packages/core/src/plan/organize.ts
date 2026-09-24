@@ -1,5 +1,5 @@
 import { readdir, rm } from "node:fs/promises";
-import { basename, dirname, extname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { log } from "../log";
 import {
   attemptAsync,
@@ -17,7 +17,7 @@ import { type Applied, applyPlan, type Move, planImport, relation, type Strategy
 import { imdbTag, walk } from "./library";
 import { pickConfident, rankMatches } from "../vocabulary/match";
 import type { Templates } from "../vocabulary/naming";
-import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
+import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 
 export type Library = { movies: string; series: string; templates: Templates };
 
@@ -43,8 +43,7 @@ export type Proposal = {
 
 export type Resolution = { move: Move; keep: "library" | "this" };
 
-const ext = (f: string) => extname(f).slice(1).toLowerCase();
-const isMedia = (f: string) => VIDEO_EXT.has(ext(f)) || SUBTITLE_EXT.has(ext(f));
+const isMedia = (f: string) => isVideo(f) || isSubtitle(f);
 
 const SCOPE = "organize";
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);

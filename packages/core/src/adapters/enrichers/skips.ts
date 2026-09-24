@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { ResultAsync } from "neverthrow";
 import * as v from "valibot";
 import {
@@ -33,7 +33,7 @@ import {
   type Target,
   doc,
 } from "@skoop/contract";
-import { parseRelease, VIDEO_EXT } from "../../vocabulary/parse";
+import { parseRelease, isVideo } from "../../vocabulary/parse";
 import { getJson } from "../http";
 import { run as spawnRun } from "../process";
 import type { EnricherModule } from "./module";
@@ -232,7 +232,7 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
     const dir = dirname(t.path);
     return fs(readdir(dir)).map((names) =>
       names
-        .filter((n) => VIDEO_EXT.has(extname(n).slice(1).toLowerCase()) && join(dir, n) !== t.path)
+        .filter((n) => isVideo(n) && join(dir, n) !== t.path)
         .flatMap((n) => {
           const p = parseRelease(n);
           const ep = p.episodes[0];

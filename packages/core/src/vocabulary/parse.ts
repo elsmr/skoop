@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname, extname } from "node:path";
 import { type Codec, type Hdr, type Parsed, RESOLUTIONS, type Resolution, type Source } from "@skoop/contract";
 
 // Pixel dimensions onto the ladder release names use. Width counts too:
@@ -87,6 +87,9 @@ const TOKENS_RE =
 
 export const VIDEO_EXT = new Set(["mkv", "mp4", "avi", "m4v", "mov", "wmv", "ts", "webm", "mpg", "mpeg"]);
 export const SUBTITLE_EXT = new Set(["srt", "sub", "ass", "ssa", "vtt", "idx"]);
+export const extOf = (path: string) => extname(path).slice(1).toLowerCase();
+export const isVideo = (path: string) => VIDEO_EXT.has(extOf(path));
+export const isSubtitle = (path: string) => SUBTITLE_EXT.has(extOf(path));
 
 // Providers name genres differently (TMDB "Science Fiction", OMDB "Sci-Fi",
 // TV lists "Action & Adventure"); one vocabulary so a filter matches across them.

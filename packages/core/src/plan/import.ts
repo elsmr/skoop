@@ -1,7 +1,7 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   attemptAsync,
   err,
@@ -19,7 +19,7 @@ import {
 } from "@skoop/contract";
 import { inSpan } from "../telemetry";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
-import { parseRelease, standaloneEpisode, SUBTITLE_EXT, subtitleSuffix, VIDEO_EXT } from "../vocabulary/parse";
+import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 
 export const STRATEGIES = ["hardlink", "copy", "move"] as const;
 export type Strategy = (typeof STRATEGIES)[number];
@@ -29,9 +29,6 @@ export type Move = { src: string; dst: string };
 
 export type Plan = { moves: Move[]; skipped: { file: string; reason: string }[] };
 
-const ext = (f: string) => extname(f).slice(1).toLowerCase();
-const isVideo = (f: string) => VIDEO_EXT.has(ext(f));
-const isSubtitle = (f: string) => SUBTITLE_EXT.has(ext(f));
 const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
 
 // Extras travel with the title into a `featurettes/` folder, which Jellyfin
@@ -138,7 +135,7 @@ export const planImport = (
 
   const videoPlan = mainVideos.reduce<Plan>(
     (plan, video) =>
-      target(item.kind === "movie" ? undefined : episodeOf(video, release), ext(video)).match(
+      target(item.kind === "movie" ? undefined : episodeOf(video, release), extOf(video)).match(
         (dst) => move(plan, video, dst),
         (f) => skip(plan, video, f.message),
       ),
@@ -152,8 +149,8 @@ export const planImport = (
   const subTarget = (sub: string): R<string> => {
     const ep = item.kind === "movie" ? undefined : subEpisode(sub);
     if (item.kind !== "movie" && !ep) return err(fail("import", "cannot tell which episode this subtitle is"));
-    return target(ep, ext(sub)).map((dst) =>
-      withExt(dst, `${subtitleSuffix(sub).slice(1)}${subtitleSuffix(sub) && "."}${ext(sub)}`),
+    return target(ep, extOf(sub)).map((dst) =>
+      withExt(dst, `${subtitleSuffix(sub).slice(1)}${subtitleSuffix(sub) && "."}${extOf(sub)}`),
     );
   };
   const wanted = subs.map((sub) => ({ sub, dst: subTarget(sub) }));

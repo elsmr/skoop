@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   attemptAsync,
   fromSafe,
@@ -11,7 +11,7 @@ import {
   type LibraryEntry,
 } from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
+import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
 
 // Disk is the only source of truth for what the library holds: the
@@ -44,8 +44,6 @@ export const key = (season: number, episode: number) => `${seasonKey(season)}E${
 export const wantKey = (w: { season?: number; episode?: number }) =>
   w.season === undefined ? null : w.episode === undefined ? seasonKey(w.season) : key(w.season, w.episode);
 
-const ext = (f: string) => extname(f).slice(1).toLowerCase();
-const isVideo = (f: string) => VIDEO_EXT.has(ext(f));
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
 // A movie folder may hold extras (featurettes/…) one directory deeper, so
@@ -76,7 +74,7 @@ export const filesOf = (roots: Roots, item: MediaItem): RA<MediaFile[]> =>
       .andThen((dir) => (dir ? walk(dir) : okAsync([])))
       .andTee((files) => span.setAttribute("skoop.files", files.length))
       .map((files) => {
-        const subs = files.filter((f) => SUBTITLE_EXT.has(ext(f)));
+        const subs = files.filter((f) => isSubtitle(f));
         return keyed(item, files.filter(isVideo)).map((f) => ({
           ...f,
           sidecars: subs

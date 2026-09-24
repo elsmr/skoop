@@ -39,7 +39,7 @@ import {
 import type { Applied } from "../plan/import";
 import { imdbTag, walk } from "../plan/library";
 import { later } from "../plan/scope";
-import { parseRelease, VIDEO_EXT } from "../vocabulary/parse";
+import { parseRelease, isVideo } from "../vocabulary/parse";
 
 const BACKOFF = [1, 6, 24].map((hours) => Temporal.Duration.from({ hours }));
 const LAST = Temporal.Duration.from({ hours: 24 });
@@ -48,8 +48,6 @@ export const nextAttempt = (attempts: number, now = Temporal.Now.instant()) => n
 
 export const expired = (e: Pick<Enrichment, "createdAt">, deadline: Temporal.Duration, now = Temporal.Now.instant()) =>
   Temporal.Instant.compare(later(e.createdAt, deadline), now) < 0;
-
-const isVideo = (f: string) => VIDEO_EXT.has(extname(f).slice(1).toLowerCase());
 
 // Main videos only; extras under featurettes/ are not worth subtitling.
 export const enrichmentsFor = (download: Download, enrichers: string[], applied: Applied[]): NewEnrichment[] =>
