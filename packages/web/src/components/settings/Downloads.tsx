@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type ClientsView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTask } from "@/lib/hooks";
 import { Field, Locked } from "@/components/ui/field";
@@ -10,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
+import type { ClientsView } from "@skoop/contract";
+import { clients } from "@/api/settings";
 
 type External = NonNullable<ClientsView["external"]>;
 type Kind = External["kind"] | "builtin";
@@ -23,7 +24,7 @@ const empty = (kind: External["kind"]): External => ({ kind, url: "" });
 // Saving an external client tests it first; the daemon refuses one that does
 // not answer, since it would take every download from then on.
 export const DownloadsTab = () => {
-  const [view, setView] = useFetched(() => api.clients.get());
+  const [view, setView] = useFetched(() => clients.get());
   const [draft, setDraft] = useState<External | undefined>();
   const [busy, run] = useTask();
   useEffect(() => setDraft(view?.external), [view]);
@@ -43,7 +44,7 @@ export const DownloadsTab = () => {
   });
   const save = () =>
     run(
-      () => (draft ? api.clients.set(trim(draft)) : api.clients.clear()),
+      () => (draft ? clients.set(trim(draft)) : clients.clear()),
       (v) => {
         setView(v);
         toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));

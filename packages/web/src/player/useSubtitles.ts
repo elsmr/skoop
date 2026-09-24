@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { api, type MediaFile } from "@/api";
 import { paint } from "@skoop/subtitles";
 import { type Active, cues, defaultSub, preferred } from "@/player/subtitles";
+import type { MediaFile } from "@skoop/contract";
+import { nudge } from "@/api/streams";
 
 // Whether the screen shows HDR right now (the OS's view; an external SDR
 // monitor or HDR switched off both read as false).
@@ -55,7 +56,7 @@ export const useSubtitles = (
     if (sub === undefined) return;
     const rounded = Math.round(seconds * 1000) / 1000;
     setNudged((n) => ({ ...n, [sub]: rounded }));
-    void api.nudge(imdbId, file.key, sub, rounded).then((r) => {
+    void nudge(imdbId, file.key, sub, rounded).then((r) => {
       if (!r.ok) toast.error(r.error.message);
     });
   };

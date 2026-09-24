@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { Res } from "@/api";
+import type { Res } from "@/api/http";
 
 // Calls to the daemon the UI waits on, several on one page: `busy` is the
 // key of the one running, a failure is a toast, and `onOk` gets the data.

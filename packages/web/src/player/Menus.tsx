@@ -9,7 +9,6 @@ import {
   TvMinimal,
 } from "lucide-react";
 import { useState } from "react";
-import type { MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +24,7 @@ import { audioLabel, type Label } from "@/player/labels";
 import { preferred, trackLabel } from "@/player/subtitles";
 import type { Cast } from "@/player/useCast";
 import type { Remote } from "@/player/useRemote";
+import type { MediaFile } from "@skoop/contract";
 
 // A menu row with a check on the chosen one. `stay` keeps the menu open, for
 // rows whose effect is visible behind it.

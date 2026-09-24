@@ -1,10 +1,9 @@
 import { ChevronDown } from "lucide-react";
-import type { MediaFile } from "@/api";
 import { type Status, StatusIcon } from "@/components/ui/status";
 import { cap, language, list, percent } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { uniq } from "@/player/labels";
-import type { Indexing, MediaItem, Pending, SubsSummary } from "@skoop/contract";
+import type { Indexing, MediaItem, Pending, SubsSummary, MediaFile } from "@skoop/contract";
 
 // Where the copy on disk stands, in the viewer's words: one line per thing
 // the daemon prepares. Only enrichers the daemon runs get a line, so a setup

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
-import { api, type MediaFile } from "@/api";
 import { creditsAt } from "@/player/Skips";
+import type { MediaFile } from "@skoop/contract";
+import { reportWatch } from "@/api/watch";
 
 // Where this user is in the file, told to the daemon every ten seconds of
 // playback and on each pause, not every timeupdate: `onProgress` writes it
@@ -22,7 +23,7 @@ export const useProgress = (o: {
   onLeave: () => void;
 }) => {
   const tell = (t: number, d: number) =>
-    void api.watch.report(
+    void reportWatch(
       o.imdbId,
       o.file.key,
       creditsAt(o.file.skips, t) ? { watched: true } : { position: t, duration: d || undefined },

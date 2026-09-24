@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, type CastDevice, type CastSession, type CastState, type CastSubtitles } from "@/api";
+import type { CastDevice, CastSession, CastState, CastSubtitles } from "@skoop/contract";
+import { cast } from "@/api/cast";
 
 // Where the cast is, as one value the remote renders from. `connecting`
 // covers the click until the TV has the file: no session yet, the daemon's
@@ -91,8 +92,8 @@ export const useCast = (o: {
 
   const run = (p: Promise<{ ok: boolean; error?: { message: string } }>) =>
     void p.then((r) => !r.ok && r.error && toast.error(r.error.message));
-  const command = (c: Parameters<typeof api.cast.command>[1]) => {
-    if (session) run(api.cast.command(session.device, c));
+  const command = (c: Parameters<typeof cast.command>[1]) => {
+    if (session) run(cast.command(session.device, c));
   };
 
   const start = (deviceId: string) => {
@@ -101,7 +102,7 @@ export const useCast = (o: {
     setStopping(undefined);
     setOverride(undefined);
     run(
-      api.cast
+      cast
         .load(deviceId, {
           path: o.path(),
           start: Math.floor(o.at()),
@@ -142,7 +143,7 @@ export const useCast = (o: {
       command({ type: "stop" });
     },
     leave: () => {
-      if (live) void api.cast.command(session.device, { type: "stop" });
+      if (live) void cast.command(session.device, { type: "stop" });
     },
     dismiss: () => setChosen(undefined),
     subtitles: (s) => command({ type: "subtitles", ...s }),
@@ -155,21 +156,21 @@ export const useCast = (o: {
 // menu follows, without echoing the pick back. `lift` is the remux's shift
 // of the timeline, which the TV's offset must include.
 export const useCastSubtitles = (
-  cast: Cast,
+  tv: Cast,
   casting: boolean,
   subs: { sub: string | undefined; setSub: (id: string | undefined) => void; offset: number },
   lift: number,
 ) => {
   const wasCasting = useRef(false);
-  const tvSub = cast.session && cast.session.state !== "connecting" ? cast.session.subtitle : undefined;
+  const tvSub = tv.session && tv.session.state !== "connecting" ? tv.session.subtitle : undefined;
   useEffect(() => {
-    if (cast.session && cast.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
+    if (tv.session && tv.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
   }, [tvSub]);
   useEffect(() => {
-    if (wasCasting.current && subs.sub !== cast.session?.subtitle) cast.subtitles({ subtitle: subs.sub ?? null });
+    if (wasCasting.current && subs.sub !== tv.session?.subtitle) tv.subtitles({ subtitle: subs.sub ?? null });
   }, [subs.sub]);
   useEffect(() => {
-    if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
+    if (wasCasting.current) tv.subtitles({ offset: subs.offset + lift });
   }, [subs.offset, lift]);
   useEffect(() => {
     wasCasting.current = casting;

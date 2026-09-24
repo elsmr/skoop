@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type LibraryView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTask } from "@/lib/hooks";
 import { Locked } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
+import type { LibraryView } from "@skoop/contract";
+import { roots } from "@/api/settings";
 
 const NAME = { movies: msg.movies, series: msg.series };
 
@@ -15,7 +16,7 @@ const lockedBy = (key: (typeof KEYS)[number], source: LibraryView["movies"]["sou
   source === "env" ? `SKOOP_LIBRARY__${key.toUpperCase()}` : source === "config" ? "config.toml" : undefined;
 
 export const LibraryTab = () => {
-  const [view, setView] = useFetched(() => api.roots.get());
+  const [view, setView] = useFetched(() => roots.get());
   const [draft, setDraft] = useState<Record<(typeof KEYS)[number], string>>({ movies: "", series: "" });
   const [busy, run] = useTask();
   useEffect(() => view && setDraft({ movies: view.movies.path, series: view.series.path }), [view]);
@@ -23,7 +24,7 @@ export const LibraryTab = () => {
   const changed = KEYS.filter((k) => draft[k] !== view[k].path && !lockedBy(k, view[k].source));
   const save = () =>
     run(
-      () => api.roots.set(Object.fromEntries(changed.map((k) => [k, draft[k]]))),
+      () => roots.set(Object.fromEntries(changed.map((k) => [k, draft[k]]))),
       (v) => {
         setView(v);
         toast.success(msg.library_folders_saved());

@@ -13,9 +13,10 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import * as m from "motion/react-m";
-import { type RefObject, useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
 import { logout } from "@/auth";
+import type { ActivityBadge } from "@/components/Activity";
 import { FiltersMenu } from "@/components/Filters";
 import { Logo, Wordmark } from "@/components/Logo";
 import { Kbd, Tip } from "@/components/Shortcuts";
@@ -34,9 +35,24 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { gridKeyNav, hint } from "@/keys";
 import { cn } from "@/lib/utils";
-import { type facets, type Filters, isSort, type Sort, SORTS, type Tab, type Title } from "@/model";
+import {
+  activeFilterCount,
+  continueWatching,
+  facets,
+  type Filters,
+  isSort,
+  merge,
+  type Sort,
+  SORTS,
+  type Tab,
+  type Title,
+  useHidden,
+  view,
+} from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import { ACTIVATE, HOME, libraryPath, type parseLibrary, SETTINGS } from "@/routes";
+import { ACTIVATE, HOME, type LibraryState, libraryPath, parseLibrary, SETTINGS, tabOf } from "@/routes";
+import { useLive } from "@/api/status";
+import { useWatch } from "@/api/watch";
 
 const TABS: { id: Tab; label: () => string }[] = [
   { id: "all", label: msg.home },
@@ -75,10 +91,7 @@ const LibrarySkeleton = ({ heading }: { heading: boolean }) => (
 export const LibraryHeader = ({
   lib,
   tab,
-  activityLabel,
-  alerts,
-  running,
-  seeding,
+  badge: { label: activityLabel, alerts, running, seeding },
   connected,
   error,
   onSearch,
@@ -86,13 +99,9 @@ export const LibraryHeader = ({
   onActivity,
   onHelp,
 }: {
-  lib: ReturnType<typeof parseLibrary>;
+  lib: LibraryState;
   tab: Tab;
-  activityLabel: string;
-  // Failures to look at, downloads and passes in flight, torrents seeding: the Activity badge.
-  alerts: number;
-  running: number;
-  seeding: number;
+  badge: ActivityBadge;
   connected: boolean;
   error?: string;
   onSearch: () => void;
@@ -225,6 +234,70 @@ export const LibraryHeader = ({
     </div>
   </header>
 );
+
+// The library's view lives in the URL. Overlays keep the library they were
+// opened from underneath, and closing them goes back to it (`libUrl`); a fresh
+// load of an overlay URL sits over the default.
+export const useLibraryUrl = () => {
+  const [path, navigate] = useLocation();
+  const search = useSearch();
+  const onLibrary = tabOf(path) !== undefined;
+  const [libUrl, setLibUrl] = useState(HOME);
+  useEffect(() => {
+    if (onLibrary) setLibUrl(path + (search ? `?${search}` : ""));
+  }, [onLibrary, path, search]);
+  const lib = useMemo(() => {
+    const [p = "/", s = ""] = onLibrary ? [path, search] : libUrl.split("?");
+    return parseLibrary(p, s);
+  }, [onLibrary, path, search, libUrl]);
+  // Switching tabs is a move; refining the view in place is not.
+  const setLib = (patch: Partial<LibraryState>) =>
+    navigate(libraryPath({ ...lib, ...patch }), { replace: patch.tab === undefined });
+  // Typing filters at once; the URL follows after a pause, since browsers
+  // rate-limit replaceState and Safari throws past its budget.
+  const [draft, setDraft] = useState(lib.q);
+  useEffect(() => setDraft(lib.q), [lib.q]);
+  useEffect(() => {
+    if (draft === lib.q) return;
+    const t = setTimeout(() => setLib({ q: draft }), 250);
+    return () => clearTimeout(t);
+  }, [draft]);
+  return { lib, libUrl, onLibrary, setLib, draft, setDraft };
+};
+
+// Every title the library shows, from the listing and the snapshot. A title
+// keeps its identity when nothing about it changed, so memoised cards skip.
+export const useTitles = () => {
+  const library = useLive((s) => s.library);
+  const snapshot = useLive((s) => s.snapshot);
+  const hidden = useHidden();
+  const prev = useRef<Title[]>([]);
+  return useMemo(() => {
+    const next = merge(library, snapshot, hidden, prev.current);
+    prev.current = next;
+    return next;
+  }, [library, snapshot, hidden]);
+};
+
+// What the grid shows for the URL's view and the filter text being typed.
+export const useLibraryView = (titles: Title[], { tab, f, sort }: LibraryState, draft: string) => {
+  const watch = useWatch((s) => s.watch);
+  const shown = useMemo(() => view(titles, tab, f, sort, draft), [titles, tab, f, sort, draft]);
+  const groups = useMemo(
+    () =>
+      tab === "all"
+        ? (["movie", "series"] as const)
+            .map((k) => ({ kind: k, items: shown.filter((t) => t.kind === k) }))
+            .filter((g) => g.items.length)
+        : [{ kind: tab, items: shown }],
+    [shown, tab],
+  );
+  const pickUp = useMemo(() => continueWatching(titles, watch), [titles, watch]);
+  // Only on the plain All view: a refined view is the user looking for something.
+  const resume = tab === "all" && draft === "" && activeFilterCount(f) === 0 ? pickUp : [];
+  const facet = useMemo(() => facets(titles), [titles]);
+  return { shown, groups, pickUp, resume, facet };
+};
 
 // The filter bar is an edge case: tucked above the grid, pulled in by
 // scrolling up at the top or by ⌘F, and pinned while anything is set so a

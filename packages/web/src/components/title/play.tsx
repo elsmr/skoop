@@ -1,5 +1,4 @@
 import { ChevronDown, Play } from "lucide-react";
-import { type CastState, mediaUrl, type PlayLink } from "@/api";
 import { PlayIcon } from "@/components/Marks";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { cap } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { clock } from "@/player/labels";
-import type { WatchView } from "@skoop/contract";
+import type { WatchView, CastState, PlayLink } from "@skoop/contract";
+import { mediaUrl } from "@/api/streams";
 
 // One way to play a file: ours run in place, servers and the user's app open a link.
 export type PlayOption = { id: string; label: string; href?: string; run?: () => void };

@@ -1,0 +1,51 @@
+import type {
+  Check,
+  ClientsView,
+  DirsView,
+  HealthReport,
+  IndexerSpec,
+  IndexerView,
+  LibraryView,
+  QualityOverlay,
+  QualityView,
+  TrackersView,
+} from "@skoop/contract";
+import { call, json } from "@/api/http";
+
+// Owner only (settings:*); `can()` in auth says whether to show them.
+export const indexers = {
+  list: () => call<IndexerView[]>("/api/indexers"),
+  save: (name: string, spec: IndexerSpec, enabled = true) =>
+    call<IndexerView>("/api/indexers", json({ name, spec, enabled })),
+  update: (name: string, patch: { enabled?: boolean; spec?: IndexerSpec }) =>
+    call<IndexerView>(`/api/indexers/${encodeURIComponent(name)}`, json(patch, "PATCH")),
+  remove: (name: string) =>
+    call<{ deleted: boolean }>(`/api/indexers/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  test: (name: string, spec?: IndexerSpec) => call<Check>("/api/indexers/test", json({ name, spec })),
+};
+
+export const trackers = {
+  get: () => call<TrackersView>("/api/settings/trackers"),
+  set: (list: string[]) => call<TrackersView>("/api/settings/trackers", json({ trackers: list }, "PUT")),
+};
+
+export const clients = {
+  get: () => call<ClientsView>("/api/settings/clients"),
+  set: (external: NonNullable<ClientsView["external"]>) =>
+    call<ClientsView>("/api/settings/clients", json(external, "PUT")),
+  clear: () => call<ClientsView>("/api/settings/clients", { method: "DELETE" }),
+};
+
+export const quality = {
+  get: () => call<QualityView>("/api/settings/quality"),
+  set: (overlay: QualityOverlay) => call<QualityView>("/api/settings/quality", json(overlay, "PUT")),
+};
+
+export const roots = {
+  get: () => call<LibraryView>("/api/settings/library"),
+  set: (patch: Partial<Record<"movies" | "series", string>>) =>
+    call<LibraryView>("/api/settings/library", json(patch, "PUT")),
+  dirs: (path: string) => call<DirsView>(`/api/settings/library/dirs?path=${encodeURIComponent(path)}`),
+};
+
+export const health = (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`);

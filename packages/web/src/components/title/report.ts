@@ -1,8 +1,8 @@
 import { toast } from "sonner";
-import type { AddResult } from "@/api";
 import { can } from "@/auth";
 import { settingsPath } from "@/components/settings/Settings";
 import { m as msg } from "@/paraglide/messages";
+import type { AddResult } from "@skoop/contract";
 
 // What POST /api/downloads did, as toasts.
 export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {

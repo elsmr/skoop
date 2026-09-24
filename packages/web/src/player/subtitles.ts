@@ -1,8 +1,9 @@
-import { type MediaFile, mediaUrl } from "@/api";
 import { langCode, language } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { asText, type Label, uniq } from "@/player/labels";
 import { type Bitmap, type BitmapCue, type Cue, parseSup, parseVtt, PGS } from "@skoop/subtitles";
+import type { MediaFile } from "@skoop/contract";
+import { mediaUrl } from "@/api/streams";
 
 export type Active = { cue: VTTCue; bitmap?: Bitmap };
 

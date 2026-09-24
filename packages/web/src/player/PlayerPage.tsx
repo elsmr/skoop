@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { api, type MediaFile, type PlayLink, useLive, useWatch } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched } from "@/lib/hooks";
 import { lastAired } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
+import type { MediaFile, PlayLink } from "@skoop/contract";
+import { useLive } from "@/api/status";
+import { useWatch } from "@/api/watch";
+import { items } from "@/api/items";
 
 // The /title/:imdbId/play/:key route: finds the file behind the key, then
 // hands it to the player. `start` comes from ?t=, written back through
@@ -69,20 +72,20 @@ export const PlayerPage = ({
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.
   const indexing = useLive((l) => l.snapshot?.indexing);
-  const [detail] = useFetched(() => api.item(imdbId), [imdbId]);
+  const [detail] = useFetched(() => items.get(imdbId), [imdbId]);
   const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
     const hinted: unknown = hint ?? window.history.state;
     return isFile(hinted, fileKey) ? [hinted] : undefined;
   });
   const [links, setLinks] = useState<PlayLink[] | undefined>(undefined);
   useEffect(() => {
-    void api.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
+    void items.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
   }, [imdbId]);
   // A fresh file object would re-attach the source and restart playback, so
   // the hinted file stays as it is; the full list is only for what comes next.
   const [all, setAll] = useState<MediaFile[]>([]);
   useEffect(() => {
-    void api.files(imdbId).then((r) => {
+    void items.files(imdbId).then((r) => {
       if (!r.ok) return setFiles((fs) => fs ?? []);
       setAll(r.data);
       setFiles((fs) => fs ?? r.data);
@@ -94,12 +97,12 @@ export const PlayerPage = ({
   const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!awaiting || file?.indexed) return;
-    const t = setInterval(() => void api.files(imdbId).then((r) => r.ok && setFiles(r.data)), 1_500);
+    const t = setInterval(() => void items.files(imdbId).then((r) => r.ok && setFiles(r.data)), 1_500);
     return () => clearInterval(t);
   }, [awaiting, file?.indexed, imdbId]);
   const onIndex = () => {
     setAwaiting(true);
-    void api.index(imdbId, fileKey);
+    void items.index(imdbId, fileKey);
   };
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
   if (files && !file)

@@ -3,7 +3,6 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, type Candidates, type ItemDetail, type WatchView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -18,6 +17,8 @@ import { date, runtime, today } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { CandidateList } from "./Candidates";
 import { PlayItem, type PlayOption } from "./play";
+import type { Candidates, ItemDetail, WatchView } from "@skoop/contract";
+import { items } from "@/api/items";
 
 type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];
@@ -86,7 +87,7 @@ const Row = ({
   const choose = async () => {
     if (cands) return setCands(undefined);
     setCands("loading");
-    const r = await api.candidates(imdbId, { season, episode: e.episode });
+    const r = await items.candidates(imdbId, { season, episode: e.episode });
     if (r.ok) setCands(r.data);
     else {
       setCands(undefined);
@@ -94,7 +95,7 @@ const Row = ({
     }
   };
   const remove = async () => {
-    const r = await api.deleteEpisode(imdbId, e.key);
+    const r = await items.removeEpisode(imdbId, e.key);
     if (r.ok) toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: r.data.removed.length }) });
     else toast.error(r.error.message);
     onChanged();

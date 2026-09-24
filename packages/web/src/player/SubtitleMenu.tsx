@@ -1,7 +1,6 @@
 import { Captions, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { CastDevice, CastSubtitles, MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +29,7 @@ import {
 } from "@/prefs";
 
 import { Back, Choice, Row, SubtitleTracks } from "@/player/Menus";
+import type { CastDevice, CastSubtitles, MediaFile } from "@skoop/contract";
 
 // Pages of the subtitle menu: the track list, the style summary, and one
 // list per style attribute. Panels replace each other in one popover, the

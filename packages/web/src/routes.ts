@@ -102,6 +102,8 @@ export const libraryPath = ({ tab, f, sort, q }: LibraryState) => {
 };
 
 export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "" });
+export const TITLE_ROUTE = "/title/:imdbId";
+export const PLAY_ROUTE = "/title/:imdbId/play/:key";
 export const titlePath = (imdbId: string) => `/title/${imdbId}`;
 // `at` is where to start; absent, the player resumes from the saved
 // position, so 0 is the explicit "from the beginning". `on` names a cast device.

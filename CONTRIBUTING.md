@@ -161,7 +161,7 @@ counters, `gauge` for a count that already lives somewhere. Everything is a no-o
 in the logs work for everyone.
 
 In the web app, state lives in the URL where it can (routes, library filters), in a page while only
-that page needs it, and otherwise in one of a few zustand stores: `useLive` and `useWatch` (`api.ts`,
+that page needs it, and otherwise in one of a few zustand stores: `useLive` and `useWatch` (`api/status.ts` and `api/watch.ts`,
 what the daemon pushes and this user's positions), `usePrefs` and `useMe` (`prefs.ts`, this browser's
 choices and the account's), `useHidden` (`model.ts`). Read a store with a selector, so a component
 re-renders only for the slice it shows; `App` opens the one SSE connection (`connectLive`).

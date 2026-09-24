@@ -43,7 +43,11 @@
   "ignorePatterns": ["dist", "node_modules", ".dev", "packages/web/dist"],
   "overrides": [
     {
-      "files": ["packages/web/src/components/ui/**", "packages/web/src/api.ts"],
+      "files": ["packages/web/src/api/http.ts", "packages/web/src/api/status.ts"],
+      "rules": { "typescript/consistent-type-assertions": "off" }
+    },
+    {
+      "files": ["packages/web/src/components/ui/**"],
       "rules": {
         "typescript/consistent-type-assertions": "off",
         "typescript/no-non-null-assertion": "off",

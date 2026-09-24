@@ -1,6 +1,5 @@
 import { Maximize, Minimize, PictureInPicture2, X } from "lucide-react";
 import type { RefObject } from "react";
-import type { MediaFile } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,7 +11,7 @@ import { SubtitleMenu } from "@/player/SubtitleMenu";
 import type { Cast } from "@/player/useCast";
 import type { Remote as AirPlay } from "@/player/useRemote";
 import type { useSubtitles } from "@/player/useSubtitles";
-import type { MediaItem } from "@skoop/contract";
+import type { MediaItem, MediaFile } from "@skoop/contract";
 
 // The gradients only fade; what sits on them drifts and scales too, so no
 // scaled edge shows. `away`: the pointer has been still while playing.

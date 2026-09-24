@@ -3,7 +3,6 @@ import * as m from "motion/react-m";
 import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
-import { api, prefetchItem, type Res } from "@/api";
 import { ImdbSquare, onPoster, RtMark, TmdbMark } from "@/components/Marks";
 import { Poster, posterId } from "@/components/Poster";
 import { Ring } from "@/components/Ring";
@@ -15,7 +14,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { scopeWords } from "@/components/title/AutoDialog";
 import { seedOf } from "@/components/title/seed";
-import { refreshWatch, useWatch } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -40,6 +38,9 @@ import {
 import { m as msg } from "@/paraglide/messages";
 import { useMe, usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
+import type { Res } from "@/api/http";
+import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
+import { items } from "@/api/items";
 
 const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.8 } as const;
 
@@ -85,7 +86,7 @@ export const TitleCard = memo(
     useEffect(() => {
       if (!resume || !target || target === "movie") return;
       let live = true;
-      void api.item(t.imdbId).then((r) => {
+      void items.get(t.imdbId).then((r) => {
         if (live && r.ok)
           setEpisodeTitle(r.data.seasons.flatMap((s) => s.episodes).find((e) => e.key === target)?.title);
       });
@@ -106,7 +107,7 @@ export const TitleCard = memo(
     const warm = () => {
       clearTimeout(hover.current);
       hover.current = setTimeout(() => {
-        prefetchItem(t.imdbId);
+        items.prefetch(t.imdbId);
         if (key) void import("@/player/PlayerPage");
       }, 150);
     };
@@ -323,27 +324,27 @@ export const TitleCard = memo(
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {series && !seriesDone && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: true }))}>
+                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { watched: true }))}>
                     <Check aria-hidden className="size-4" /> {msg.mark_watched()}
                   </DropdownMenuItem>
                 )}
                 {series && anyWatched && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { watched: false }))}>
+                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { watched: false }))}>
                     <Undo2 aria-hidden className="size-4" /> {msg.mark_unwatched()}
                   </DropdownMenuItem>
                 )}
                 {!series && !row?.watched && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: true }))}>
+                  <DropdownMenuItem onClick={() => void put(reportWatch(t.imdbId, target, { watched: true }))}>
                     <Check aria-hidden className="size-4" /> {msg.mark_watched()}
                   </DropdownMenuItem>
                 )}
                 {!series && row && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.report(t.imdbId, target, { watched: false }))}>
+                  <DropdownMenuItem onClick={() => void put(reportWatch(t.imdbId, target, { watched: false }))}>
                     <Undo2 aria-hidden className="size-4" /> {row.watched ? msg.mark_unwatched() : msg.reset_progress()}
                   </DropdownMenuItem>
                 )}
                 {resume && (
-                  <DropdownMenuItem onClick={() => void put(api.watch.mark(t.imdbId, { hidden: true }))}>
+                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { hidden: true }))}>
                     <EyeOff aria-hidden className="size-4" /> {msg.hide()}
                   </DropdownMenuItem>
                 )}

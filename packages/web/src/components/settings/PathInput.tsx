@@ -2,9 +2,9 @@ import { Command as CommandPrimitive } from "cmdk";
 import { Folder, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Popover } from "radix-ui";
-import { api } from "@/api";
 import { m as msg } from "@/paraglide/messages";
 import { CommandItem, CommandList } from "@/components/ui/command";
+import { roots } from "@/api/settings";
 
 // An absolute folder path, with the daemon's matching folders offered as it
 // is typed and a note when the folder is not there yet (Save creates it).
@@ -33,7 +33,7 @@ export const PathInput = ({
   useEffect(() => {
     if (readOnly || !absolute) return;
     const t = setTimeout(() => {
-      void api.roots.dirs(value).then((r) => {
+      void roots.dirs(value).then((r) => {
         if (!r.ok) return;
         setDirs(r.data.dirs.filter((d) => d !== value));
         setExists(r.data.exists);

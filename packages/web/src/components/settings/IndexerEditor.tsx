@@ -1,6 +1,5 @@
 import { FlaskConical } from "lucide-react";
 import { useState } from "react";
-import { api, type Check, type IndexerSpec, type IndexerView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useTasks } from "@/lib/hooks";
 import { Field } from "@/components/ui/field";
@@ -10,6 +9,8 @@ import { StatusIcon } from "@/components/ui/status";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import type { Check, IndexerSpec, IndexerView } from "@skoop/contract";
+import { indexers } from "@/api/settings";
 
 // The form's shape: strings throughout, turned into a spec on save. Empty
 // optional fields are dropped so the daemon sees the same thing config.toml
@@ -122,11 +123,11 @@ export const IndexerEditor = ({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   const setText = (k: keyof Draft, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   const bad = problem(d);
-  const test = () => run("test", () => api.indexers.test(d.name, specOf(d)), setCheck);
+  const test = () => run("test", () => indexers.test(d.name, specOf(d)), setCheck);
   const save = () =>
     run(
       "save",
-      () => api.indexers.save(d.name, specOf(d)),
+      () => indexers.save(d.name, specOf(d)),
       (x) => {
         onSaved(x);
         onClose();

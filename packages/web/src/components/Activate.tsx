@@ -1,6 +1,7 @@
 import { Check, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { toast } from "sonner";
+import { Link, useLocation } from "wouter";
 import { login } from "@/auth";
 import { CODE_LENGTH, CodeCells, CodeInput, normalizeCode, type Verdict } from "@/components/CodeInput";
 import { settingsPath } from "@/components/settings/Settings";
@@ -9,7 +10,9 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Screen } from "@/components/ui/screen";
 import { m as msg } from "@/paraglide/messages";
+import { ACTIVATE } from "@/routes";
 import type { DeviceView } from "@skoop/contract";
+import { useLive } from "@/api/status";
 
 type Props = { code: string; onClose: () => void };
 
@@ -174,4 +177,23 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       )}
     </Screen>
   );
+};
+
+// A TV asked for a code: offer to finish it here. The daemon sends six of
+// the eight symbols; the last two are read off the TV, so the prompt alone
+// cannot sign anything in. On /activate already, the code just lands.
+export const useDeviceSignIn = () => {
+  const [path, navigate] = useLocation();
+  const d = useLive((s) => s.device);
+  useEffect(() => {
+    if (!d) return;
+    const to = `${ACTIVATE}?code=${d.code}`;
+    if (path === ACTIVATE) return navigate(to, { replace: true });
+    toast(msg.tv_wants_to_sign_in({ name: d.device?.name ?? msg.a_tv() }), {
+      id: `device-${d.code}`,
+      description: d.device?.model,
+      duration: 60_000,
+      action: { label: msg.sign_in(), onClick: () => navigate(to) },
+    });
+  }, [d]);
 };

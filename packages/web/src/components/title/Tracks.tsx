@@ -1,10 +1,10 @@
 import { ChevronDown } from "lucide-react";
-import type { MediaFile } from "@/api";
 import { m as msg } from "@/paraglide/messages";
 import { asText, audioLabel } from "@/player/labels";
 import { AudioMenu, SubtitleTrackMenu } from "@/player/Menus";
 import { trackLabel } from "@/player/subtitles";
 import type { PlayOpts } from "@/routes";
+import type { MediaFile } from "@skoop/contract";
 
 // What the player will open with; the viewer changes it here before pressing Play.
 export type Picks = Pick<PlayOpts, "audio" | "sub">;

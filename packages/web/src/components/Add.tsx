@@ -3,7 +3,6 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
-import { api, type SearchHit } from "@/api";
 import { Poster } from "@/components/Poster";
 import { reportAdd } from "@/components/title/report";
 import { seedOf } from "@/components/title/seed";
@@ -16,6 +15,9 @@ import { cn } from "@/lib/utils";
 import { list, runtime, type Tab, years } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { addPath, titlePath } from "@/routes";
+import type { SearchHit } from "@skoop/contract";
+import { items } from "@/api/items";
+import { downloads } from "@/api/downloads";
 
 type Props = { q: string; kind: Tab; onClose: () => void };
 
@@ -53,7 +55,7 @@ const Hit = ({
   const [busy, run] = useTask();
   const grab = () =>
     run(
-      () => api.add({ imdbId: h.imdbId }),
+      () => downloads.add({ imdbId: h.imdbId }),
       (added) => {
         reportAdd(added, navigate);
         if (added.downloads.length) onAdded();
@@ -132,7 +134,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
     }
     setBusy(true);
     let stale = false;
-    void api.search(q, kind === "all" ? undefined : kind).then((r) => {
+    void items.search(q, kind === "all" ? undefined : kind).then((r) => {
       if (stale) return;
       setBusy(false);
       if (r.ok) setHits(r.data);

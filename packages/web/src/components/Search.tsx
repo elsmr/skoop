@@ -1,5 +1,5 @@
 import { Film, Play, Plus, Tv } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Poster } from "@/components/Poster";
 import { Kbd } from "@/components/Shortcuts";
 import {
@@ -12,7 +12,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { hint, MAC, SHORTCUTS, type ShortcutId } from "@/keys";
-import type { Title } from "@/model";
+import { NO_FILTERS, type Title, view } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 
 type Props = {
@@ -21,7 +21,6 @@ type Props = {
   titles: Title[];
   // What the home page's Continue watching row shows; fallback is what arrived last.
   resume: Title[];
-  recent: Title[];
   // The app's shortcut handlers; rows for them are derived from SHORTCUTS.
   actions: Partial<Record<ShortcutId, () => void>>;
   onPickTitle: (t: Title) => void;
@@ -54,7 +53,7 @@ const Row = ({ t, keys }: { t: Title; keys?: React.ReactNode }) => (
 
 // ⌘K answers "do I have it?"; empty, it offers what to pick up and where to
 // go. The last row hands anything else to Add.
-export const Search = ({ open, onOpenChange, titles, resume, recent, actions, onPickTitle, onPlay, onAdd }: Props) => {
+export const Search = ({ open, onOpenChange, titles, resume, actions, onPickTitle, onPlay, onAdd }: Props) => {
   const [q, setQ] = useState("");
   // cmdk's onSelect has no event; the input sees the modifier before Enter reaches it.
   const mod = useRef(false);
@@ -63,6 +62,7 @@ export const Search = ({ open, onOpenChange, titles, resume, recent, actions, on
     ? titles.filter((t) => t.title.toLowerCase().includes(needle) || String(t.year ?? "").includes(needle)).slice(0, 8)
     : [];
   const pickUp = needle ? [] : resume.slice(0, 4);
+  const recent = useMemo(() => view(titles, "all", NO_FILTERS, "added", "").slice(0, 4), [titles]);
   const added = needle || pickUp.length ? [] : recent;
   const commands = SHORTCUTS.filter(
     (s) =>

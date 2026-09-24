@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type Candidates, type ItemDetail, type MediaFile, type PlayLink } from "@/api";
+import type { Candidates, ItemDetail, MediaFile, PlayLink } from "@skoop/contract";
+import { items } from "@/api/items";
 
 // What the title page shows of one title: the detail, the media servers that
 // have it, the files on disk. `reload` fetches all three again; another title
@@ -10,12 +11,12 @@ export const useTitle = (imdbId: string) => {
   const [links, setLinks] = useState<PlayLink[]>();
   const [files, setFiles] = useState<MediaFile[]>();
   const reload = useCallback(() => {
-    void api.item(imdbId).then((r) => {
+    void items.get(imdbId).then((r) => {
       if (r.ok) setDetail(r.data);
       else toast.error(r.error.message);
     });
-    void api.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
-    void api.files(imdbId).then((r) => {
+    void items.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
+    void items.files(imdbId).then((r) => {
       setFiles(r.ok ? r.data : []);
       // Something to play: warm the player's chunk so Play does not wait on it.
       if (r.ok && r.data.length) void import("@/player/PlayerPage");
@@ -37,7 +38,7 @@ export const useCandidates = (imdbId: string, profile: string | undefined) => {
   const [cands, setCands] = useState<{ season?: number; data?: Candidates }>();
   const open = async (season?: number) => {
     setCands({ season });
-    const r = await api.candidates(imdbId, { season, quality: profile });
+    const r = await items.candidates(imdbId, { season, quality: profile });
     if (r.ok) setCands({ season, data: r.data });
     else {
       setCands(undefined);

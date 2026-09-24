@@ -1,9 +1,8 @@
 import { ArrowDown, ArrowUp, Check, Loader2, MoreHorizontal, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type Snapshot } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Eyebrow } from "@/components/ui/eyebrow";
 import {
@@ -18,6 +17,7 @@ import { cn } from "@/lib/utils";
 import {
   ago,
   clearActivity,
+  counts,
   dismiss,
   dismissRuns,
   eta,
@@ -25,17 +25,24 @@ import {
   hidden,
   isActive,
   left,
+  list,
+  markFailuresSeen,
   mbs,
   percent,
+  seenFailures,
+  type Title,
+  unseenFailures,
   useHidden,
 } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadRow, RunView } from "@skoop/contract";
+import type { DownloadRow, RunView, Snapshot } from "@skoop/contract";
+import { useLive } from "@/api/status";
+import { downloads } from "@/api/downloads";
 
 const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
 export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
-  const r = await api.abandon(j.id, keepFiles);
+  const r = await downloads.abandon(j.id, keepFiles);
   if (r.ok)
     toast(msg.removed({ name: label(j) }), {
       description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
@@ -44,7 +51,7 @@ export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
 };
 
 const pause = async (j: DownloadRow, paused: boolean) => {
-  const r = await api.pause(j.id, paused);
+  const r = await downloads.pause(j.id, paused);
   if (r.ok) toast(paused ? msg.paused_name({ name: label(j) }) : msg.resumed_name({ name: label(j) }));
   else
     toast.error(paused ? msg.could_not_pause({ name: label(j) }) : msg.could_not_resume({ name: label(j) }), {
@@ -318,15 +325,13 @@ type SheetProps = {
 export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
   const [all, setAll] = useState(false);
   const h = useHidden();
-  const downloads = snap?.downloads ?? [];
+  const jobs = snap?.downloads ?? [];
   const runs = snap?.runs ?? [];
-  const active = downloads.filter(isActive).toSorted((a, b) => b.id - a.id);
+  const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
   const processing = runs.filter((r) => r.pending > 0);
   // Downloads and enrichment runs that are over, interleaved by when.
   const recent = [
-    ...downloads
-      .filter((j) => !isActive(j) && !hidden(j, h.downloads, h))
-      .map((j) => ({ at: j.updatedAt, download: j })),
+    ...jobs.filter((j) => !isActive(j) && !hidden(j, h.downloads, h)).map((j) => ({ at: j.updatedAt, download: j })),
     ...runs.filter((r) => r.pending === 0 && !hidden(r, h.runs, h)).map((r) => ({ at: r.updatedAt, run: r })),
   ].toSorted((a, b) => b.at.localeCompare(a.at));
   const shown = all ? recent : recent.slice(0, 15);
@@ -406,3 +411,35 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
     </Sheet>
   );
 };
+
+// The header's Activity button: failures first, else what is actually
+// running; a queued backfill is not a number to shout. Failures count as seen
+// once Activity is opened, not on every snapshot while it is open.
+export const useActivityBadge = (open: boolean, titles: Title[]) => {
+  const snap = useLive((s) => s.snapshot);
+  const h = useHidden();
+  const [seen, setSeen] = useState(seenFailures);
+  useEffect(() => {
+    if (open) setSeen(markFailuresSeen(snap?.downloads ?? []));
+  }, [open, snap?.downloads]);
+  const n = counts(titles);
+  const jobs = snap?.downloads ?? [];
+  const unseen = unseenFailures(jobs, seen, h).length;
+  const downloading = jobs.filter((j) => j.state === "downloading").length;
+  const processing = (snap?.runs ?? []).filter((r) => r.pending > 0).length;
+  return {
+    label: list(
+      [
+        downloading ? msg.n_downloading({ count: downloading }) : "",
+        processing ? msg.n_processing({ count: processing }) : "",
+        n.seeding ? msg.n_seeding({ count: n.seeding }) : "",
+        unseen ? msg.n_failed({ count: unseen }) : "",
+        n.indexingFailed ? msg.n_indexing_failed({ count: n.indexingFailed }) : "",
+      ].filter(Boolean),
+    ),
+    alerts: unseen + n.indexingFailed,
+    running: downloading + processing,
+    seeding: n.seeding,
+  };
+};
+export type ActivityBadge = ReturnType<typeof useActivityBadge>;

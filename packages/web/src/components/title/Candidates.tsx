@@ -2,7 +2,6 @@ import { ChevronDown } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Link } from "wouter";
-import type { Candidates } from "@/api";
 import { can } from "@/auth";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { gb } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import type { Scored } from "@skoop/contract";
+import type { Scored, Candidates } from "@skoop/contract";
 
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 

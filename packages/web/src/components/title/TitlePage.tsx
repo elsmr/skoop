@@ -4,7 +4,6 @@ import { m as msg } from "@/paraglide/messages";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-import { type AddRequest, api, type MediaFile, mediaUrl, refreshWatch, useLive, useWatch } from "@/api";
 import { useShallow } from "zustand/react/shallow";
 import { useAudioLanguages, useLanguages, useMe, usePrefs } from "@/prefs";
 import { Ratings } from "@/components/Marks";
@@ -24,7 +23,7 @@ import { cap, date, gb, isActive, language, lastAired, list, runtime, some, toda
 import { defaultAudio, uniq } from "@/player/labels";
 import { defaultSub } from "@/player/subtitles";
 import type { PlayOpts } from "@/routes";
-import type { Follow, DownloadRow, SubsSummary, ImdbId } from "@skoop/contract";
+import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { scopeWords } from "./AutoDialog";
 import { CandidatesPanel } from "./Candidates";
 import { MoreMenu } from "./MoreMenu";
@@ -37,6 +36,12 @@ import { Seasons } from "./Seasons";
 import { useCandidates, useTitle } from "./useTitle";
 import type { Seed } from "./seed";
 import { AudioPick, type Picks, SubPick } from "./Tracks";
+import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
+import { useLive } from "@/api/status";
+import { items } from "@/api/items";
+import { downloads } from "@/api/downloads";
+import { follows } from "@/api/follows";
+import { mediaUrl } from "@/api/streams";
 
 type Props = {
   imdbId: ImdbId;
@@ -90,10 +95,10 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const kind = item?.kind ?? seed?.kind ?? "movie";
   const title = item?.title ?? seed?.title ?? "";
   const year = item ? years(item, lastAired(detail)) : seed?.year;
-  const downloads: DownloadRow[] = (snap?.downloads ?? []).filter((j) => j.imdbId === imdbId);
-  const follows: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
-  const follow = follows.find((f) => f.state !== "done") ?? follows[0];
-  const active = downloads.some(isActive);
+  const jobs: DownloadRow[] = (snap?.downloads ?? []).filter((j) => j.imdbId === imdbId);
+  const followed: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
+  const follow = followed.find((f) => f.state !== "done") ?? followed[0];
+  const active = jobs.some(isActive);
   const owned = detail?.owned ?? false;
   const chosenProfile = profile ?? detail?.profiles.default;
   const {
@@ -133,13 +138,13 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     open: (castTo) => target && onPlay(target, { on: castTo, ...chosen }),
   });
   const mark = async (key: string, watched: boolean) => {
-    const r = await api.watch.report(imdbId, key, { watched });
+    const r = await reportWatch(imdbId, key, { watched });
     if (!r.ok) toast.error(r.error.message);
     refreshWatch();
   };
   // Every file on disk, or one season's; the daemon picks the keys.
   const markAll = async (watched: boolean, season?: number) => {
-    const r = await api.watch.mark(imdbId, { watched, season });
+    const r = await markWatch(imdbId, { watched, season });
     if (!r.ok) toast.error(r.error.message);
     refreshWatch();
   };
@@ -168,7 +173,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
       : [];
   };
   const removeEpisode = async (key: string) => {
-    const r = await api.deleteEpisode(imdbId, key);
+    const r = await items.removeEpisode(imdbId, key);
     if (r.ok) toast(msg.deleted({ name: key }), { description: msg.files_count({ count: r.data.removed.length }) });
     else toast.error(r.error.message);
     load();
@@ -182,7 +187,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const add = (r: Omit<AddRequest, "imdbId">, key = "add") =>
     run(
       key,
-      () => api.add({ imdbId, quality: chosenProfile, ...r }),
+      () => downloads.add({ imdbId, quality: chosenProfile, ...r }),
       (added) => {
         reportAdd(added, navigate);
         closeCandidates();
@@ -197,7 +202,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   }, [detail !== undefined, owned]);
 
   const remove = async () => {
-    const r = await api.deleteTitle(imdbId);
+    const r = await items.remove(imdbId);
     if (!r.ok) return toast.error(r.error.message);
     toast(msg.deleted({ name: title }), {
       description: uniq([
@@ -209,18 +214,18 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   };
 
   const startAuto = async (scope: string) => {
-    const r = await api.follow({ imdbId, scope });
+    const r = await follows.add({ imdbId, scope });
     if (!r.ok) return toast.error(r.error.message);
     toast.success(msg.auto_download_on(), { description: cap(scopeWords(scope)) });
   };
   const setAuto = async (state: Follow["state"]) => {
     if (!follow) return;
-    const r = await api.setFollow(follow.id, state);
+    const r = await follows.set(follow.id, state);
     if (!r.ok) toast.error(r.error.message);
   };
   const stopAuto = async () => {
     if (!follow) return;
-    const r = await api.unfollow(follow.id);
+    const r = await follows.remove(follow.id);
     if (!r.ok) toast.error(r.error.message);
     else toast(msg.auto_download_off());
   };

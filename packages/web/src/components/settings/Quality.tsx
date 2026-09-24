@@ -1,7 +1,6 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, type ProfileLayer, type QualityOverlay, type QualityView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTask } from "@/lib/hooks";
 import {
@@ -19,6 +18,8 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
+import type { ProfileLayer, QualityOverlay, QualityView } from "@skoop/contract";
+import { quality } from "@/api/settings";
 
 // Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
 // order offered, the order picked is the preference.
@@ -111,7 +112,7 @@ const Editor = ({
     // Unset fields are undefined and drop out on the wire; an emptied label would not.
     const trimmed = layer.label ? layer : { ...layer, label: undefined };
     return run(
-      () => api.quality.set({ ...base, profiles: { ...base.profiles, [name]: trimmed } }),
+      () => quality.set({ ...base, profiles: { ...base.profiles, [name]: trimmed } }),
       (v) => {
         onSaved(v);
         onClose();
@@ -200,14 +201,14 @@ const Editor = ({
 // Web profiles sit next to the builtins and any from config.toml; only the
 // web ones are editable here, and the default only while config.toml leaves it unset.
 export const QualitySection = () => {
-  const [view, setView] = useFetched(() => api.quality.get());
+  const [view, setView] = useFetched(() => quality.get());
   const [editor, setEditor] = useState<{ id?: string }>();
   const [busy, run] = useTask();
   if (!view) return <Skeleton className="h-40" />;
   const locked = view.default.source === "config";
   const put = (overlay: QualityOverlay, done: string) =>
     run(
-      () => api.quality.set(overlay),
+      () => quality.set(overlay),
       (v) => {
         setView(v);
         toast.success(done);

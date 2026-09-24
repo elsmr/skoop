@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields health reads */
 import { expect, test } from "bun:test";
-import type { MediaFile } from "@/api";
 import { health } from "./Health";
+import type { MediaFile } from "@skoop/contract";
 
 const file = (o: Partial<MediaFile>) =>
   ({ key: "movie", indexed: true, trickplay: false, skips: [], subtitles: [], ...o }) as MediaFile;

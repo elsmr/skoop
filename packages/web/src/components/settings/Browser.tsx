@@ -1,7 +1,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Reorder } from "motion/react";
 import { type ReactNode, useRef, useState } from "react";
-import { type RatingSource, useLive } from "@/api";
 import { ImdbSquare, RATING_SOURCES, RtMark, TmdbMark } from "@/components/Marks";
 import { Eyebrow } from "@/components/ui/eyebrow";
 import { Field } from "@/components/ui/field";
@@ -25,6 +24,8 @@ import {
 
 import { LanguageTags } from "./LanguageTags";
 import { SubtitleStyleForm } from "./SubtitleStyleForm";
+import type { RatingSource } from "@skoop/contract";
+import { useLive } from "@/api/status";
 
 // Each tab says which of its settings stay on this screen and which follow
 // the account, so a choice made on the phone is not looked for on the laptop.

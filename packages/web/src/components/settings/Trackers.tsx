@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTask } from "@/lib/hooks";
 import { Locked } from "@/components/ui/field";
 import { m as msg } from "@/paraglide/messages";
 import { Empty } from "@/components/ui/list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { trackers } from "@/api/settings";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
 const lines = (text: string) => text.split(/\s+/).filter(Boolean);
 
 export const TrackersTab = () => {
-  const [view, setView] = useFetched(() => api.trackers.get());
+  const [view, setView] = useFetched(() => trackers.get());
   const [text, setText] = useState("");
   const [busy, run] = useTask();
   useEffect(() => view && setText(view.trackers.join("\n")), [view]);
@@ -21,7 +21,7 @@ export const TrackersTab = () => {
   const dirty = view !== undefined && list.join("\n") !== view.trackers.join("\n");
   const save = () =>
     run(
-      () => api.trackers.set(list),
+      () => trackers.set(list),
       (v) => {
         setView(v);
         toast.success(msg.trackers_saved());

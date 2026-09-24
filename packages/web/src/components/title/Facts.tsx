@@ -1,9 +1,8 @@
-import type { MediaFile } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { some } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { asText, audioLabel, channels, codecName, uniq } from "@/player/labels";
-import type { Stream } from "@skoop/contract";
+import type { Stream, MediaFile } from "@skoop/contract";
 
 // The ladder release names use (core: vocabulary/parse.ts resolutionOf);
 // width counts too, so a scope master reads as 4K.

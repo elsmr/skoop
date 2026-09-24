@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type CastState, type Indexing, type MediaFile, mediaUrl, type PlayLink, traceparent } from "@/api";
-import type { MediaItem, PlaybackEvent } from "@skoop/contract";
+import type { MediaItem, PlaybackEvent, CastState, Indexing, MediaFile, PlayLink } from "@skoop/contract";
 import { cn } from "@/lib/utils";
 import { percent } from "@/model";
 import { m as msg } from "@/paraglide/messages";
@@ -22,6 +21,9 @@ import { useProgress } from "@/player/useProgress";
 import { useRemote } from "@/player/useRemote";
 import { useSubtitles } from "@/player/useSubtitles";
 import { debug } from "@/debug";
+import { traceparent } from "@/api/http";
+import { reportPlayback, reportWatch } from "@/api/watch";
+import { mediaUrl } from "@/api/streams";
 
 type Props = {
   imdbId: string;
@@ -163,7 +165,7 @@ export const Player = ({
     const a = attempt.current;
     if (!a) return;
     const report = { position: video.current?.currentTime, ...e, message: e.message?.slice(0, 300), source: a.source };
-    void api.playback(imdbId, file.key, report, a.trace);
+    void reportPlayback(imdbId, file.key, report, a.trace);
   };
   const fail = (reason: string) => {
     tell({ event: "error", message: reason });
@@ -291,7 +293,7 @@ export const Player = ({
   const [declined, setDeclined] = useState(false);
   const offer = next && !declined && (ended || credits !== undefined);
   const playNext = () => {
-    void api.watch.report(imdbId, file.key, { watched: true }, attempt.current?.trace);
+    void reportWatch(imdbId, file.key, { watched: true }, attempt.current?.trace);
     next?.play();
   };
   const skip = (by: number) => {

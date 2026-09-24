@@ -1,5 +1,4 @@
 import { Check, Download, MoreHorizontal, Play, RotateCcw, Trash2 } from "lucide-react";
-import { type MediaFile, mediaUrl } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,10 +11,11 @@ import { Eyebrow } from "@/components/ui/eyebrow";
 import { date, gb, language, runtime } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { uniq } from "@/player/labels";
-import type { EpisodeView, WatchView } from "@skoop/contract";
+import type { EpisodeView, WatchView, MediaFile } from "@skoop/contract";
 import { Facts } from "./Facts";
 import { PlayButton, type PlayOption } from "./play";
 import { AudioPick, type Picks, SubPick } from "./Tracks";
+import { mediaUrl } from "@/api/streams";
 
 // The episode to watch next, with everything needed to watch it: still,
 // synopsis, the play controls, and what the file on disk is like.

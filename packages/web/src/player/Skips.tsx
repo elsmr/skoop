@@ -1,10 +1,10 @@
 import { Play, SkipForward } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Skip } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
+import type { Skip } from "@skoop/contract";
 
 export const introAt = (skips: readonly Skip[], t: number) =>
   skips.find((s) => s.kind === "intro" && s.end !== undefined && t >= s.start && t < s.end - 1);

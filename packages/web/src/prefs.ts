@@ -2,7 +2,6 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
-import { api, useLive, type UserPrefs } from "@/api";
 import { browserLanguages, percent, subtitleLanguages } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import {
@@ -14,6 +13,9 @@ import {
   type SubtitleStyle,
   subtitleStyle,
 } from "@skoop/subtitles";
+import type { UserPrefs } from "@skoop/contract";
+import { useLive } from "@/api/status";
+import { me } from "@/api/users";
 
 export { DEFAULT_SUBTITLES, DEFAULT_SUBTITLES_HDR, presetStyle, sameStyle, type SubtitleStyle, subtitleStyle };
 
@@ -153,14 +155,14 @@ export const usePrefsEffects = () => {
 export const useMe = create<{ me?: UserPrefs }>(() => ({}));
 export const setMe = async (patch: Partial<UserPrefs>) => {
   useMe.setState((s) => ({ me: { ...s.me, ...patch } }));
-  const r = await api.me.setPrefs(patch);
+  const r = await me.setPrefs(patch);
   if (r.ok) useMe.setState({ me: r.data });
   else toast.error(r.error.message);
 };
 // A user who never picked subtitle languages gets the browser's, saved so
 // what the daemon fetches is what the player would pick.
 export const loadMe = () =>
-  void api.me.prefs().then((r) => {
+  void me.prefs().then((r) => {
     if (!r.ok) return toast.error(r.error.message);
     useMe.setState({ me: r.data });
     const audio = r.data.audio === undefined ? legacyAudio() : undefined;

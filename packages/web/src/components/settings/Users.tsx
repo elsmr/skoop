@@ -1,6 +1,5 @@
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api, type Role, type UserView } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTask, useTasks } from "@/lib/hooks";
 import {
@@ -18,6 +17,8 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
+import type { Role, UserView } from "@skoop/contract";
+import { users } from "@/api/users";
 
 const ROLES: { id: Role; label: () => string; hint: () => string }[] = [
   { id: "viewer", label: msg.role_viewer, hint: msg.role_viewer_hint },
@@ -49,7 +50,7 @@ const PasswordDialog = ({
         : undefined;
   const submit = () =>
     run(
-      () => (forUser ? api.users.update(forUser.id, { password }) : api.users.create({ name, role, password })),
+      () => (forUser ? users.update(forUser.id, { password }) : users.create({ name, role, password })),
       (u) => {
         onDone(u);
         onClose();
@@ -108,17 +109,17 @@ const PasswordDialog = ({
 };
 
 export const UsersTab = () => {
-  const [list, setList] = useFetched(() => api.users.list());
+  const [list, setList] = useFetched(() => users.list());
   const [dialog, setDialog] = useState<{ forUser?: UserView }>();
   const [busy, run] = useTasks<number>();
   const put = (u: UserView) =>
     setList((l) => (l?.some((x) => x.id === u.id) ? l.map((x) => (x.id === u.id ? u : x)) : [...(l ?? []), u]));
-  const setRole = (u: UserView, role: Role) => run(u.id, () => api.users.update(u.id, { role }), put);
+  const setRole = (u: UserView, role: Role) => run(u.id, () => users.update(u.id, { role }), put);
   const remove = (u: UserView) => {
     if (!confirm(msg.remove_user_q({ name: u.name }))) return;
     return run(
       u.id,
-      () => api.users.remove(u.id),
+      () => users.remove(u.id),
       () => setList((l) => l?.filter((x) => x.id !== u.id)),
     );
   };

@@ -1,7 +1,6 @@
 import { Tv } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
-import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTasks } from "@/lib/hooks";
 import { List, ListRow } from "@/components/ui/list";
@@ -9,15 +8,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ago } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import { ACTIVATE } from "@/routes";
+import { me } from "@/api/users";
 
 // The TVs signed in as this user, each a token family the daemon can cut.
 export const DevicesTab = () => {
-  const [rows, , reload] = useFetched(() => api.me.devices());
+  const [rows, , reload] = useFetched(() => me.devices());
   const [busy, run] = useTasks<string>();
   const revoke = (family: string) =>
     run(
       family,
-      () => api.me.revokeDevice(family),
+      () => me.revokeDevice(family),
       () => {
         toast.success(msg.device_signed_out());
         reload();

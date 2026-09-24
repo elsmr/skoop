@@ -1,7 +1,6 @@
 import { Download, FastForward, Loader2, Play, RotateCcw, Rewind, Tv, Volume2, VolumeX } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import type { PlayLink } from "@/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { percent } from "@/model";
@@ -9,6 +8,7 @@ import { m as msg } from "@/paraglide/messages";
 import { PlayPause } from "@/player/Controls";
 import { clock } from "@/player/labels";
 import type { Flash } from "@/player/useChrome";
+import type { PlayLink } from "@skoop/contract";
 
 // What fills the player instead of the picture, and what sits over it.
 

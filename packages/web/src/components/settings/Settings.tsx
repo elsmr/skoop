@@ -10,7 +10,8 @@ import {
   Tv,
   Users as UsersIcon,
 } from "lucide-react";
-import { Link } from "wouter";
+import { useEffect } from "react";
+import { Link, useLocation } from "wouter";
 import { can } from "@/auth";
 import { Eyebrow } from "@/components/ui/eyebrow";
 import { Screen } from "@/components/ui/screen";
@@ -70,9 +71,15 @@ export const canSee = (tab: SettingsTab) => {
   return e !== undefined && (e.scope === undefined || can(e.scope));
 };
 
-type Props = { tab: SettingsTab; onClose: () => void };
+type Props = { tab: string; onClose: () => void };
 
-export const Settings = ({ tab, onClose }: Props) => {
+// An unknown or not-permitted tab lands on General.
+export const Settings = ({ tab: wanted, onClose }: Props) => {
+  const [, navigate] = useLocation();
+  const tab = isSettingsTab(wanted) && canSee(wanted) ? wanted : "general";
+  useEffect(() => {
+    if (tab !== wanted) navigate(settingsPath(), { replace: true });
+  }, [tab, wanted]);
   const groups = NAV.map((g) => ({ ...g, entries: g.entries.filter((e) => canSee(e.id)) })).filter(
     (g) => g.entries.length,
   );

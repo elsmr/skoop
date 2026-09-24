@@ -1,6 +1,5 @@
 import { FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api, type IndexerView } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFetched, useTasks } from "@/lib/hooks";
@@ -10,25 +9,27 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { m as msg } from "@/paraglide/messages";
 import { BLANK, CheckMark, type Draft, draftOf, IndexerEditor } from "./IndexerEditor";
+import type { IndexerView } from "@skoop/contract";
+import { indexers } from "@/api/settings";
 
 export const IndexersTab = () => {
-  const [list, setList] = useFetched(() => api.indexers.list());
+  const [list, setList] = useFetched(() => indexers.list());
   const [editing, setEditing] = useState<Draft & { isNew: boolean }>();
   const [busy, run] = useTasks<string>();
   const replace = (x: IndexerView) =>
     setList((l) => (l?.some((y) => y.name === x.name) ? l.map((y) => (y.name === x.name ? x : y)) : [...(l ?? []), x]));
-  const toggle = (x: IndexerView) => run(x.name, () => api.indexers.update(x.name, { enabled: !x.enabled }), replace);
+  const toggle = (x: IndexerView) => run(x.name, () => indexers.update(x.name, { enabled: !x.enabled }), replace);
   const test = (x: IndexerView) =>
     run(
       x.name,
-      () => api.indexers.test(x.name),
+      () => indexers.test(x.name),
       (check) => replace({ ...x, check }),
     );
   const remove = (x: IndexerView) => {
     if (!confirm(msg.remove_indexer_q({ name: x.name }))) return;
     void run(
       x.name,
-      () => api.indexers.remove(x.name),
+      () => indexers.remove(x.name),
       () => setList((l) => l?.filter((y) => y.name !== x.name)),
     );
   };

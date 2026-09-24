@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { type MediaFile, mediaUrl } from "@/api";
 import { clock } from "@/player/labels";
+import type { MediaFile } from "@skoop/contract";
+import { mediaUrl } from "@/api/streams";
 
 // Thumb size comes from the first sheet that loads: the enricher only records
 // the grid, and every sheet shares one geometry. A sheet is shown only once

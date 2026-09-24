@@ -1,11 +1,12 @@
 import { CircleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { api, type Check, type HealthReport, type LibraryView } from "@/api";
 import { can } from "@/auth";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import { m as msg } from "@/paraglide/messages";
+import type { Check, HealthReport, LibraryView } from "@skoop/contract";
+import { health, roots } from "@/api/settings";
 
 // What blocks downloads on a fresh install, for whoever can fix it. Reads the
 // daemon's local checks (no third-party calls) and goes away once they pass.
@@ -65,10 +66,10 @@ export const Setup = ({ refreshKey }: { refreshKey: unknown }) => {
   const allowed = can("settings:read");
   useEffect(() => {
     if (!allowed) return;
-    void api.health(false).then((r) => {
+    void health(false).then((r) => {
       if (r.ok) setReport(r.data);
     });
-    void api.roots.get().then((r) => {
+    void roots.get().then((r) => {
       if (r.ok) setLibrary(r.data);
     });
   }, [allowed, refreshKey]);

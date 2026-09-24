@@ -1,6 +1,5 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type Check, type HealthReport } from "@/api";
 import { Button } from "@/components/ui/button";
 import { useTask } from "@/lib/hooks";
 import { Eyebrow } from "@/components/ui/eyebrow";
@@ -9,6 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIcon } from "@/components/ui/status";
 import { ago, cap } from "@/model";
 import { m as msg } from "@/paraglide/messages";
+import type { Check, HealthReport } from "@skoop/contract";
+import { health } from "@/api/settings";
 
 const Mark = ({ ok }: { ok: Check["ok"] }) =>
   ok === true ? (
@@ -40,7 +41,7 @@ export const SystemTab = () => {
   const [busy, task] = useTask();
   const run = (remote: boolean) =>
     task(
-      () => api.health(remote),
+      () => health(remote),
       (data) => setReport({ data, remote }),
     );
   useEffect(() => void run(false), []);
