@@ -109,7 +109,4 @@ export const lift = <T>(r: R<T>): RA<T> => r.asyncAndThen((value) => okAsync(val
 
 export const present = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
 
-// JSON.parse as a result. `T` is the caller's word, not a check: this is where
-// bytes become a type, so it is the one place that trust is taken. With a
-// schema, it is `parseJsonWith` in @skoop/contract.
 export const parseJson = <T = unknown>(text: string, scope = "json"): R<T> => attempt(scope, (): T => JSON.parse(text));

@@ -10,11 +10,6 @@ import {
   type Tab,
 } from "@/library/filters";
 
-// The URL is the source of truth for where the user is. Library state lives
-// there too so a filtered, sorted view survives a reload and can be shared:
-//   /movies?sort=imdb&q=alien&active=1&from=1990&to=1999&imdb=7&runtime=long
-// Overlays (title, player, activity, settings) are paths of their own.
-
 export type LibraryState = { tab: Tab; f: Filters; sort: Sort; q: string };
 
 const TABS: Tab[] = ["all", "movie", "series"];
