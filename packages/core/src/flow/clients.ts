@@ -1,8 +1,8 @@
 import { externalDownloader } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
-import { CLIENTS_KEY, ClientsOverlay, getSetting } from "../db/settings";
-import { ok, type R } from "../result";
+import { CLIENTS_KEY, ClientsOverlay, deleteSetting, getSetting, putSetting } from "../db/settings";
+import { errAsync, fromSafe, invalid, lift, ok, okAsync, type R, type RA } from "../result";
 import type { Downloader } from "../types";
 
 // Where the external client comes from. An external client in config.toml is
@@ -33,3 +33,23 @@ export const activeDownloaders = (config: Config, db: Db, built: Downloader[]): 
   clientsView(config, db).map((view) =>
     view.source === "web" && view.external ? [externalDownloader(view.external.kind, view.external), ...built] : built,
   );
+
+const unlocked = (config: Config, db: Db): RA<ClientsView> =>
+  lift(clientsView(config, db)).andThen((view) =>
+    view.source === "config"
+      ? errAsync(invalid("the torrent client comes from config.toml; edit it there", "client_from_config"))
+      : okAsync(view),
+  );
+
+// An external client outranks builtin for every new download, so one that
+// does not answer is refused rather than saved.
+export const saveClients = (config: Config, db: Db, p: ClientsOverlay): RA<ClientsView> =>
+  unlocked(config, db)
+    .andThen(() => fromSafe(externalDownloader(p.kind, p).test()))
+    .andThen((check) =>
+      check.ok === false ? errAsync(invalid(check.detail ?? `${p.kind} did not answer`)) : okAsync(p),
+    )
+    .andThen((spec) => lift(putSetting(db, CLIENTS_KEY, spec).andThen(() => clientsView(config, db))));
+
+export const clearClients = (config: Config, db: Db): RA<ClientsView> =>
+  unlocked(config, db).andThen(() => lift(deleteSetting(db, CLIENTS_KEY).andThen(() => clientsView(config, db))));

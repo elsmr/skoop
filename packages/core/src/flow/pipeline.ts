@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import type { Adapters, Images } from "../adapters";
 import type { Config } from "../config";
 import {
@@ -64,7 +64,7 @@ import { templatesFrom } from "../vocabulary/naming";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
 import { findReleases, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
-import { wantMinutes } from "../plan/wants";
+import { planWants, wantMinutes } from "../plan/wants";
 
 export type Pipeline = ReturnType<typeof pipeline>;
 
@@ -73,6 +73,11 @@ export type Facts = {
   have: Set<string>;
   active: (string | null)[];
 };
+
+// What `POST /api/downloads` asks for: which seasons or episode of a title,
+// and the options every grab gets.
+export type Request = Omit<GrabOptions, "replace"> & { seasons?: number[]; episode?: number; replace?: boolean };
+export type Requested = { downloads: Download[]; skipped: { want: string; reason: string }[]; notes: string[] };
 
 export type GrabOptions = {
   quality?: string;
@@ -416,6 +421,50 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     }));
   };
 
+  // Rows another run holds are left to it; the rest start now, in the
+  // background. How many started.
+  const startEnrich = (rows: Enrichment[]): number => {
+    const fresh = rows.filter((r) => !claimed.has(r.id));
+    if (fresh.length) void enrich(fresh);
+    return fresh.length;
+  };
+
+  // The player asks for this when it meets a file without its essential
+  // enrichments; the rows run now, ahead of any backlog. A file whose rows
+  // are all queued keeps them where they are: the player asks every time it
+  // opens the file, and each ask must not be a new run.
+  const essential = adapters.enrichers.filter((e) => e.essential).map((e) => e.name);
+  const reindex = (item: MediaItem, key: string): RA<{ queued: number }> =>
+    filesOf(lib, item)
+      .andThen((fs) => {
+        const path = fs.find((f) => f.key === key)?.path;
+        return path ? okAsync(path) : errAsync(fail("not-found", `${item.imdbId} has no ${key}`));
+      })
+      .andThen((path) => {
+        const queued = listEnrichments(db, { pathPrefix: path })
+          .unwrapOr([])
+          .filter((r) => r.path === path && essential.includes(r.enricher) && r.state === "pending");
+        if (queued.length === essential.length) return okAsync(queued);
+        const rows: NewEnrichment[] = essential.map((enricher) => ({
+          downloadId: null,
+          enricher,
+          path,
+          originalName: basename(path),
+          releaseName: basename(path, extname(path)),
+          imdbId: item.imdbId,
+          episodeKey: null,
+        }));
+        const episodeKey = key === "movie" ? null : key;
+        return lift(
+          enqueue(
+            db,
+            { kind: "reindex", label: runLabel({ imdbId: item.imdbId, episodeKey }, item), downloadId: null },
+            rows,
+          ),
+        ).map((q) => q.rows.filter((r) => r.state === "pending"));
+      })
+      .map((pending) => ({ queued: startEnrich(pending) }));
+
   // The plan, written: `rows` is what is pending afterwards, so what a
   // caller should run.
   const queueEnrich = (req: EnrichRequest): RA<Queued & { skipped: Skipped[] }> =>
@@ -634,6 +683,33 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       active: inflight,
     }));
 
+  // The wants a request adds up to, each grabbed; what was not is said why.
+  const request = (item: MediaItem, r: Request): RA<Requested> =>
+    facts(item)
+      .map((f) =>
+        planWants({
+          item,
+          ...f,
+          seasons: r.seasons,
+          episode: r.episode,
+          replace: r.replace === true,
+          today: Temporal.Now.plainDateISO("UTC"),
+        }),
+      )
+      .andThen(({ wants, notes }) =>
+        traverse(wants, (w) =>
+          grab(w, r).map((res): { download: Download } | { skipped: Requested["skipped"][number] } =>
+            "download" in res
+              ? { download: res.download }
+              : { skipped: { want: wantKey(w) ?? "movie", reason: res.reason } },
+          ),
+        ).map((results) => ({
+          downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
+          skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
+          notes,
+        })),
+      );
+
   const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Download | undefined> =>
     downloader(clientName).andThen((d) =>
       active().asyncAndThen((downloads) => {
@@ -811,6 +887,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     deleteEpisode,
     profiles,
     grab,
+    request,
+    reindex,
     views,
     diskGate,
     add,
@@ -824,6 +902,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     enrich,
     planEnrich,
     queueEnrich,
+    startEnrich,
     claimed: (id: number) => claimed.has(id),
     inFlight: (): InFlight => running,
     watchEnrich,

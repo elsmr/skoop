@@ -22,6 +22,12 @@ export const failure =
 
 export const fail = (scope: string, message: string, cause?: unknown): Failure => ({ scope, message, cause });
 
+// A request the caller has to change: the API answers it with a 400.
+export const invalid = (message: string, code?: string, params?: Record<string, string | number>): Failure => ({
+  ...fail("invalid", message),
+  ...(code ? { code, params } : {}),
+});
+
 export type R<T> = Result<T, Failure>;
 export type RA<T> = ResultAsync<T, Failure>;
 

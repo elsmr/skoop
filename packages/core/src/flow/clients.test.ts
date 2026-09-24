@@ -5,7 +5,7 @@ import { CLIENTS_KEY, type ClientsOverlay, putSetting } from "../db/settings";
 import { errAsync, fail } from "../result";
 import { unwrap } from "../test";
 import type { Downloader } from "../types";
-import { activeDownloaders, clientsView } from "./clients";
+import { activeDownloaders, clearClients, clientsView, saveClients } from "./clients";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();
 const cfg = (clients: Record<string, unknown> = {}) => unwrap(parseConfig({ library: LIBRARY_DEFAULTS, clients }));
@@ -42,4 +42,12 @@ test("clients: config.toml locks the client and the web overlay is ignored", () 
     external: { kind: "transmission", url: "http://toml:9091" },
   });
   expect(activeDownloaders(config, db, [builtin])._unsafeUnwrap()).toEqual([builtin]);
+});
+
+test("clients: one from config.toml can be neither replaced nor cleared from the web", async () => {
+  const db = fresh();
+  const config = cfg({ transmission: { url: "http://toml:9091" } });
+  const locked = expect.objectContaining({ scope: "invalid", code: "client_from_config" });
+  expect(await saveClients(config, db, saved)).toBeErr(locked);
+  expect(await clearClients(config, db)).toBeErr(locked);
 });

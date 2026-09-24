@@ -1,8 +1,8 @@
 import type { Config, ProfileLayer } from "../config";
 import type { Db } from "../db";
-import { getSetting, QUALITY_KEY, QualityOverlay } from "../db/settings";
-import type { R } from "../result";
-import { BUILTIN, BUILTIN_LABELS, DEFAULT_PROFILE, type QualityConfig } from "../vocabulary/quality";
+import { getSetting, putSetting, QUALITY_KEY, QualityOverlay } from "../db/settings";
+import { err, invalid, type R } from "../result";
+import { BUILTIN, BUILTIN_LABELS, DEFAULT_PROFILE, namedProfile, type QualityConfig } from "../vocabulary/quality";
 
 // Where a profile, or the default, comes from. config.toml is the operator's
 // word: a profile named there hides a web one of the same id, and a default
@@ -51,3 +51,31 @@ export const qualityView = (config: Config, db: Db): R<QualityView> =>
       ],
     };
   });
+
+// The whole web overlay at once. Ids taken by a builtin or config.toml are
+// refused rather than silently hidden; the default has to resolve against
+// what will be in force, so a `base` loop or a deleted default fails here.
+export const saveQuality = (config: Config, db: Db, p: QualityOverlay): R<QualityView> => {
+  if (p.profile !== undefined && config.quality.profile !== undefined)
+    return err(invalid("the default profile comes from config.toml; edit it there", "profile_from_config"));
+  const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.quality.profiles);
+  if (taken)
+    return err(
+      invalid(
+        `'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`,
+        taken in BUILTIN ? "profile_is_builtin" : "profile_from_config_named",
+        { name: taken },
+      ),
+    );
+  const all = { ...p.profiles, ...config.quality.profiles };
+  const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
+    (id) => !namedProfile(id, all),
+  );
+  if (unresolved)
+    return err(
+      invalid(`'${unresolved}' does not resolve: unknown name or a base loop`, "profile_unresolved", {
+        name: unresolved,
+      }),
+    );
+  return putSetting(db, QUALITY_KEY, p).andThen(() => qualityView(config, db));
+};

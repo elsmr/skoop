@@ -3,7 +3,7 @@ import { applyEnv, LIBRARY_DEFAULTS, parseConfig } from "../config";
 import { openDb } from "../db";
 import { LIBRARY_KEY, putSetting } from "../db/settings";
 import { unwrap } from "../test";
-import { effectiveLibrary, libraryView } from "./library";
+import { effectiveLibrary, libraryView, saveLibrary } from "./library";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();
 const cfg = (library: Record<string, string>, env: NodeJS.ProcessEnv = {}) =>
@@ -32,4 +32,18 @@ test("library: env wins even when it names the default path", () => {
     movies: { path: LIBRARY_DEFAULTS.movies, source: "env" },
     series: { path: "/web/Shows", source: "web" },
   });
+});
+
+test("library: a root from config.toml or env is refused, nested roots too", async () => {
+  const db = fresh();
+  expect(await saveLibrary(cfg({ ...LIBRARY_DEFAULTS, movies: "/toml/Movies" }), db, { movies: "/web" }, {})).toBeErr(
+    expect.objectContaining({ scope: "invalid", message: "movies comes from config.toml; edit it there" }),
+  );
+  const env = { SKOOP_LIBRARY__SERIES: "/env/Series" };
+  expect(await saveLibrary(cfg(LIBRARY_DEFAULTS, env), db, { series: "/web" }, env)).toBeErr(
+    expect.objectContaining({ scope: "invalid", message: "series comes from SKOOP_LIBRARY__SERIES; edit it there" }),
+  );
+  expect(await saveLibrary(cfg(LIBRARY_DEFAULTS), db, { movies: "/lib", series: "/lib/Series" }, {})).toBeErr(
+    expect.objectContaining({ code: "roots_nested" }),
+  );
 });

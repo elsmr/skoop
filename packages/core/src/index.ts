@@ -42,10 +42,17 @@ export * from "./db/settings";
 export * from "./db/watch";
 export { IndexerSpec, type IndexerRow } from "./db/schema";
 export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
-export { activeIndexers, defaultTrackers, indexerEntries, type IndexerEntry } from "./flow/indexers";
-export { activeDownloaders, clientsView, type ClientsView } from "./flow/clients";
-export { effectiveLibrary, libraryView, type LibrarySource, type LibraryView } from "./flow/library";
-export { effectiveQuality, qualityView, type QualitySource, type QualityView } from "./flow/quality";
+export {
+  activeIndexers,
+  defaultTrackers,
+  indexerEntries,
+  saveIndexer,
+  webIndexer,
+  type IndexerEntry,
+} from "./flow/indexers";
+export { activeDownloaders, clearClients, clientsView, saveClients, type ClientsView } from "./flow/clients";
+export { effectiveLibrary, libraryView, saveLibrary, type LibrarySource, type LibraryView } from "./flow/library";
+export { effectiveQuality, qualityView, saveQuality, type QualitySource, type QualityView } from "./flow/quality";
 export { indexerFrom } from "./adapters";
 export {
   deleteFollow,
@@ -92,6 +99,8 @@ export {
   type EnrichRequest,
   type Facts,
   type GrabOptions,
+  type Request,
+  type Requested,
   type DownloadView,
   type Pipeline,
 } from "./flow/pipeline";
@@ -125,6 +134,7 @@ export {
   err,
   errAsync,
   fail,
+  invalid,
   fromSafe,
   lift,
   ok,

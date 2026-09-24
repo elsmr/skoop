@@ -2,10 +2,17 @@ import type { BunRequest } from "bun";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { readFileSync } from "node:fs";
-import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   activeTraceId,
+  clearClients,
+  invalid,
+  saveClients,
+  saveIndexer as saveIndexerOf,
+  saveLibrary,
+  saveQuality,
+  webIndexer as webIndexerOf,
   annotate,
   attemptAsync,
   ClientAdd,
@@ -23,10 +30,8 @@ import {
   createUser,
   type Db,
   defaultTrackers,
-  CLIENTS_KEY,
   ClientsOverlay,
   clientsView,
-  externalDownloader,
   fromSafe,
   getSetting,
   IMAGE_BACKDROPS,
@@ -52,35 +57,25 @@ import {
   nextUp,
   PASSWORD_MIN,
   paths,
-  putIndexer,
   putSetting,
   ROLES,
   setIndexerEnabled,
   TRACKERS_KEY,
   Trackers,
-  LIBRARY_KEY,
-  LibraryOverlay,
-  QUALITY_KEY,
   QualityOverlay,
   qualityView,
-  namedProfile,
-  BUILTIN,
   updateUser,
   USER_NAME,
   USER_NAME_MAX,
   type User,
   UserPrefs,
-  enqueue,
   episodeKey,
   seasonKey,
-  wantKey,
   errAsync,
   fail,
   type Enrichment,
-  type NewEnrichment,
   type Failure,
   listRuns,
-  runLabel,
   runViews,
   ffprobe,
   filesOf,
@@ -109,7 +104,6 @@ import {
   parseRelease,
   parseScope,
   type Pipeline,
-  planWants,
   publicUrl,
   ownOrigin,
   putProgress,
@@ -148,15 +142,10 @@ export type ApiDeps = {
   version?: string;
 };
 
-// `code` lets the web UI word the refusal in its own language; `message` is for everyone else.
-const bad = (message: string, code?: string, params?: Record<string, string | number>) => ({
-  ...fail("api", message),
-  ...(code ? { code, params } : {}),
-});
 const missing = (message: string) => fail("not-found", message);
 const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
 const status = (f: Failure) =>
-  f.scope === "api" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
+  f.scope === "api" || f.scope === "invalid" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
 // The failure behind a response, for the request wrapper to log; a 500 is
 // otherwise only visible to whoever received it.
 const failures = new WeakMap<Response, Failure>();
@@ -520,7 +509,6 @@ const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw
 
 const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
 const positiveParam = v.pipe(v.string(), v.transform(Number), positive);
-const today = () => Temporal.Now.plainDateISO("UTC");
 
 const Add = v.object({
   imdbId: ImdbId,
@@ -600,8 +588,6 @@ const userView = (u: User): T.UserView => ({
   role: u.role,
   createdAt: u.createdAt.toString(),
 });
-type Grabbed = { download: Download } | { skipped: { want: string; reason: string } };
-const wantLabel = (w: Want) => wantKey(w) ?? "movie";
 
 // Every route below names the scope it needs; unlisted ones (/health, hooks,
 // the page) are public. `/media` and `/events` are loaded by
@@ -834,28 +820,16 @@ export const api = ({
     );
   const indexerViews = (): RA<T.IndexerView[]> =>
     lift(indexerEntries(config, db)).map((entries) => entries.map((e) => ({ ...e, check: checks.get(e.name) })));
-  const webIndexer = (name: string) =>
-    lift(indexerEntries(config, db)).andThen((entries) => {
-      const e = entries.find((x) => x.name === name);
-      return !e
-        ? errAsync(missing(`no indexer '${name}'`))
-        : e.source === "config"
-          ? errAsync(bad(`'${name}' comes from config.toml; edit it there`, "indexer_from_config", { name }))
-          : okAsync(e);
-    });
+  const webIndexer = (name: string) => lift(webIndexerOf(config, db, name));
   const saveIndexer = (p: v.InferOutput<typeof IndexerBody>): RA<T.IndexerView> =>
-    lift(indexerEntries(config, db)).andThen((entries) =>
-      entries.some((e) => e.name === p.name && e.source === "config")
-        ? errAsync(bad(`'${p.name}' is defined in config.toml`, "indexer_from_config", { name: p.name }))
-        : lift(putIndexer(db, p.name, p.spec, p.enabled)).andThen((row) =>
-            testIndexer(p.name, p.spec).map((check) => ({
-              name: row.name,
-              source: "web" as const,
-              enabled: row.enabled,
-              spec: row.spec,
-              check,
-            })),
-          ),
+    lift(saveIndexerOf(config, db, p)).andThen((row) =>
+      testIndexer(p.name, p.spec).map((check) => ({
+        name: row.name,
+        source: "web" as const,
+        enabled: row.enabled,
+        spec: row.spec,
+        check,
+      })),
     );
 
   const healthReport = (remote: boolean): RA<T.HealthReport> =>
@@ -879,80 +853,8 @@ export const api = ({
     }));
 
   const libraryView_ = (): RA<T.LibraryView> => lift(libraryView(config, db));
-
   const qualityView_ = (): RA<T.QualityView> => lift(qualityView(config, db));
-  // The whole web overlay at once. Ids taken by a builtin or config.toml are
-  // refused rather than silently hidden; the default has to resolve against
-  // what will be in force, so a `base` loop or a deleted default fails here.
-  const saveQuality = (p: v.InferOutput<typeof QualityBody>): RA<T.QualityView> => {
-    if (p.profile !== undefined && config.quality.profile !== undefined)
-      return errAsync(bad("the default profile comes from config.toml; edit it there", "profile_from_config"));
-    const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.quality.profiles);
-    if (taken)
-      return errAsync(
-        bad(
-          `'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`,
-          taken in BUILTIN ? "profile_is_builtin" : "profile_from_config_named",
-          { name: taken },
-        ),
-      );
-    const all = { ...p.profiles, ...config.quality.profiles };
-    const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
-      (id) => !namedProfile(id, all),
-    );
-    if (unresolved)
-      return errAsync(
-        bad(`'${unresolved}' does not resolve: unknown name or a base loop`, "profile_unresolved", {
-          name: unresolved,
-        }),
-      );
-    return lift(putSetting(db, QUALITY_KEY, p)).andThen(qualityView_);
-  };
-
   const clientsView_ = (): RA<T.ClientsView> => lift(clientsView(config, db));
-  const lockedDownloads = () =>
-    clientsView_().andThen((view) =>
-      view.source === "config"
-        ? errAsync(bad("the torrent client comes from config.toml; edit it there", "client_from_config"))
-        : okAsync(view),
-    );
-  // An external client outranks builtin for every new download, so one that
-  // does not answer is refused rather than saved.
-  const saveClients = (p: v.InferOutput<typeof ClientsBody>): RA<T.ClientsView> =>
-    lockedDownloads()
-      .andThen(() => fromSafe(externalDownloader(p.kind, p).test()))
-      .andThen((check) => (check.ok === false ? errAsync(bad(check.detail ?? `${p.kind} did not answer`)) : okAsync(p)))
-      .andThen((spec) => lift(putSetting(db, CLIENTS_KEY, spec)))
-      .andThen(clientsView_);
-
-  // Created if missing (a bind mount is usually empty at first), then the
-  // same writability test doctor runs. Locked roots say where to edit instead.
-  const saveLibrary = (p: v.InferOutput<typeof LibraryBody>): RA<T.LibraryView> =>
-    libraryView_().andThen((view) => {
-      const keys = (["movies", "series"] as const).filter((k) => p[k] !== undefined);
-      const locked = keys.find((k) => view[k].source === "env" || view[k].source === "config");
-      if (locked)
-        return errAsync(
-          bad(
-            `${locked} comes from ${view[locked].source === "env" ? `SKOOP_LIBRARY__${locked.toUpperCase()}` : "config.toml"}; edit it there`,
-          ),
-        );
-      const next = { movies: p.movies ?? view.movies.path, series: p.series ?? view.series.path };
-      const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
-      if (inside(next.movies, next.series) || inside(next.series, next.movies))
-        return errAsync(bad("movies and series need separate folders, not one inside the other", "roots_nested"));
-      const usable = (dir: string) =>
-        attemptAsync(
-          "api",
-          mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
-        ).mapErr(() => bad(`${dir}: cannot create or not writable by the daemon`, "root_not_writable", { dir }));
-      return traverse(keys, (k) => usable(next[k]))
-        .andThen(() => lift(getSetting(db, LIBRARY_KEY, LibraryOverlay)))
-        .andThen((saved) =>
-          lift(putSetting(db, LIBRARY_KEY, { ...saved, ...Object.fromEntries(keys.map((k) => [k, next[k]])) })),
-        )
-        .andThen(libraryView_);
-    });
 
   // "/media/Mo" lists /media/* starting with "Mo"; "/media/" lists all of it.
   // Directories only, dotfolders only when asked for; an unreadable parent is
@@ -989,48 +891,14 @@ export const api = ({
       const owners = all.filter((u) => u.role === "owner");
       const losing = owners.some((u) => u.id === id) && nextRole !== "owner";
       return losing && owners.length === 1
-        ? errAsync(bad("the last owner cannot be removed or demoted", "last_owner"))
+        ? errAsync(invalid("the last owner cannot be removed or demoted", "last_owner"))
         : okAsync();
     });
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
 
-  const add = (r: v.InferOutput<typeof Add>): RA<T.AddResult> =>
-    item(r.imdbId).andThen((i) =>
-      pl
-        .facts(i)
-        .map((facts) =>
-          planWants({
-            item: i,
-            ...facts,
-            seasons: r.seasons,
-            episode: r.episode,
-            replace: r.replace === true,
-            today: today(),
-          }),
-        )
-        .andThen(({ wants, notes }) =>
-          traverse(wants, (w) =>
-            pl
-              .grab(w, {
-                quality: r.quality,
-                client: r.client,
-                replace: r.replace,
-                release: r.release,
-                by: { via: "web" },
-              })
-              .map((res): Grabbed =>
-                "download" in res
-                  ? { download: res.download }
-                  : { skipped: { want: wantLabel(w), reason: res.reason } },
-              ),
-          ).map((results) => ({
-            downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
-            skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
-            notes,
-          })),
-        ),
-    );
+  const add = ({ imdbId, ...r }: v.InferOutput<typeof Add>): RA<T.AddResult> =>
+    item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: "web" } }));
 
   // Titles imported outside skoop have no `items` row; rows cached before a
   // field existed lack it; images stored before a format was encoded here
@@ -1266,7 +1134,7 @@ export const api = ({
             .andThen((j) =>
               j.state !== "downloading"
                 ? errAsync(
-                    bad(`download ${j.id} is ${j.state}, not downloading`, "download_not_downloading", {
+                    invalid(`download ${j.id} is ${j.state}, not downloading`, "download_not_downloading", {
                       id: j.id,
                       state: j.state,
                     }),
@@ -1289,45 +1157,14 @@ export const api = ({
       ),
     },
     // The player asks for this when it meets a file without its essential
-    // enrichments; the rows run now, ahead of any backlog, and the snapshot
-    // carries their progress. Already running is not an error. A file whose
-    // rows are all queued keeps them where they are: the player asks every
-    // time it opens the file, and each ask must not be a new run.
+    // enrichments; the snapshot carries their progress. Already running is
+    // not an error.
     "/api/items/:imdb/index/:key": {
       POST: auth_.guard("library:read", (req: BunRequest<"/api/items/:imdb/index/:key">) =>
         respond(
           target(req.params)
-            .andThen(([id, key]) => ResultAsync.combine([item(id), files.path(id, key)]))
-            .andThen(([i, path]) => {
-              const have = listEnrichments(db, { pathPrefix: path })
-                .unwrapOr([])
-                .filter((r) => r.path === path && essential.has(r.enricher));
-              const queued = have.filter((r) => r.state === "pending");
-              if (queued.length === essential.size) return okAsync(queued);
-              const rows: NewEnrichment[] = [...essential].map((enricher) => ({
-                downloadId: null,
-                enricher,
-                path,
-                originalName: basename(path),
-                releaseName: basename(path, extname(path)),
-                imdbId: i.imdbId,
-                episodeKey: null,
-              }));
-              const key = req.params.key === "movie" ? null : req.params.key;
-              return lift(
-                enqueue(
-                  db,
-                  { kind: "reindex", label: runLabel({ imdbId: i.imdbId, episodeKey: key }, i), downloadId: null },
-                  rows,
-                ),
-              ).map((q) => q.rows.filter((r) => r.state === "pending"));
-            })
-            .map((pending) => {
-              const fresh = pending.filter((r) => !pl.claimed(r.id));
-              if (fresh.length) void pl.enrich(fresh);
-              publish();
-              return { queued: fresh.length };
-            }),
+            .andThen(([id, key]) => item(id).andThen((i) => pl.reindex(i, key)))
+            .andTee(publish),
         ),
       ),
     },
@@ -1338,14 +1175,13 @@ export const api = ({
       POST: auth_.guard("downloads:write", (req: Request) =>
         respond(
           body(req, EnrichBody)
-            .andThen((r) => pl.queueEnrich(r).mapErr((f) => (f.scope === "enrich" ? bad(f.message) : f)))
+            .andThen((r) => pl.queueEnrich(r).mapErr((f) => (f.scope === "enrich" ? invalid(f.message) : f)))
             .andThen(({ run, rows, skipped }) => {
-              const fresh = rows.filter((r) => !pl.claimed(r.id));
-              if (fresh.length) void pl.enrich(fresh);
+              const queued = pl.startEnrich(rows);
               publish();
               return (run ? runView(run.id) : okAsync(undefined)).map((view): T.Enriched => ({
                 run: view,
-                queued: fresh.length,
+                queued,
                 skipped,
               }));
             }),
@@ -1529,7 +1365,7 @@ export const api = ({
             .andThen((i) =>
               /^S\d+E\d+$/.test(req.params.key)
                 ? pl.deleteEpisode(i, req.params.key)
-                : errAsync(bad(`episode key like S01E02 expected, got ${req.params.key}`)),
+                : errAsync(invalid(`episode key like S01E02 expected, got ${req.params.key}`)),
             )
             .andTee(publish),
         ),
@@ -1754,7 +1590,7 @@ export const api = ({
           body(req, TrackersBody)
             .andThen((p) =>
               config.indexers.trackers.length
-                ? errAsync(bad("trackers come from config.toml; edit them there", "trackers_from_config"))
+                ? errAsync(invalid("trackers come from config.toml; edit them there", "trackers_from_config"))
                 : lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY)),
             )
             .andThen(trackersView),
@@ -1764,22 +1600,22 @@ export const api = ({
     // The external torrent client; none saved means builtin takes everything.
     "/api/settings/clients": {
       GET: auth_.guard("settings:read", () => respond(clientsView_())),
-      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, ClientsBody).andThen(saveClients))),
-      DELETE: auth_.guard("settings:write", () =>
-        respond(
-          lockedDownloads()
-            .andThen(() => lift(deleteSetting(db, CLIENTS_KEY)))
-            .andThen(clientsView_),
-        ),
+      PUT: auth_.guard("settings:write", (req: Request) =>
+        respond(body(req, ClientsBody).andThen((p) => saveClients(config, db, p))),
       ),
+      DELETE: auth_.guard("settings:write", () => respond(clearClients(config, db))),
     },
     "/api/settings/quality": {
       GET: auth_.guard("settings:read", () => respond(qualityView_())),
-      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, QualityBody).andThen(saveQuality))),
+      PUT: auth_.guard("settings:write", (req: Request) =>
+        respond(body(req, QualityBody).andThen((p) => lift(saveQuality(config, db, p)))),
+      ),
     },
     "/api/settings/library": {
       GET: auth_.guard("settings:read", () => respond(libraryView_())),
-      PUT: auth_.guard("settings:write", (req: Request) => respond(body(req, LibraryBody).andThen(saveLibrary))),
+      PUT: auth_.guard("settings:write", (req: Request) =>
+        respond(body(req, LibraryBody).andThen((p) => saveLibrary(config, db, p))),
+      ),
     },
     // Browsing the host's folders is the owner's business, like setting them.
     "/api/settings/library/dirs": {
