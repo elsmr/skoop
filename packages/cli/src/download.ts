@@ -42,7 +42,7 @@ import {
 } from "@skoop/core";
 import * as v from "valibot";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, toDaemon, usage } from "./main";
-import { choice, confirm, isTty, pick, pickMany } from "./prompt";
+import { choice, confirm, isTty, pick, pickMany, spinning } from "./prompt";
 import { downloadDetail, downloadList } from "./status";
 import { c, imdb, mark, titled } from "./style";
 
@@ -57,13 +57,15 @@ const parseSeasons = (raw: string | undefined): R<number[] | undefined> => {
 };
 
 // Ambiguity is broken by the library first: if exactly one candidate is
-// already on disk, that is the one being asked about.
+// already on disk, that is the one being asked about. With a `verb`, a title
+// picked without asking is confirmed in a terminal: a typo still finds a title.
 export const resolveItem = (
   pl: Pipeline,
   ctx: Ctx,
   title: string,
   year: number | undefined,
   kind?: Kind,
+  verb?: string,
 ): RA<MediaItem> =>
   ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).andThen(([items, inLibrary]) => {
     if (items.length === 0) return errAsync(fail("download", `nothing found for "${title}"`));
@@ -72,7 +74,12 @@ export const resolveItem = (
       confident(title, year, items) ??
       (held.length === 1 ? held[0] : undefined) ??
       (ctx.flags.yes === true ? plausible(title, items) : undefined);
-    if (sure) return okAsync(sure);
+    const ask = verb !== undefined && isTty() && ctx.flags.yes !== true && ctx.flags["dry-run"] !== true;
+    if (sure && !ask) return okAsync(sure);
+    if (sure)
+      return confirm(`${verb} ${label(sure)}?`).andThen((go) =>
+        go ? okAsync(sure) : errAsync(usage("nothing done", EXIT.ok)),
+      );
     const top = items.slice(0, 8);
     if (!isTty())
       return errAsync(
@@ -142,7 +149,9 @@ const added = (d: Download) => `${mark.ok} download ${d.id}: ${d.release.title} 
 
 // Search now, in the daemon: the follows named, or every active one.
 export const checkFollows = (ctx: Ctx, ids?: number[]): RA<Follow[]> =>
-  toDaemon(ctx, "follow", "/api/follows/check", Checked, { ids }).andThen((checked) =>
+  spinning(ids ? `Searching for follow #${ids.join(", #")}` : "Searching for every active follow", () =>
+    toDaemon(ctx, "follow", "/api/follows/check", Checked, { ids }),
+  ).andThen((checked) =>
     lift(
       Result.combine(
         checked.map((r) => {
@@ -249,15 +258,17 @@ const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R
 // One want, grabbed by the daemon: the release it picks, or the one picked
 // here (`release`, by info hash or title). `why` is its reason when it did not.
 const request = (ctx: Ctx, want: Want, release?: string): RA<{ got: Download[]; why?: string }> =>
-  toDaemon(ctx, "download", "/api/downloads", Added, {
-    imdbId: want.item.imdbId,
-    seasons: want.season === undefined ? undefined : [want.season],
-    episode: want.episode,
-    replace: ctx.flags.force === true,
-    quality: flag(ctx, "quality"),
-    client: flag(ctx, "client"),
-    release,
-  }).map((r) => {
+  spinning(`Searching for ${wantLabel(want)}`, () =>
+    toDaemon(ctx, "download", "/api/downloads", Added, {
+      imdbId: want.item.imdbId,
+      seasons: want.season === undefined ? undefined : [want.season],
+      episode: want.episode,
+      replace: ctx.flags.force === true,
+      quality: flag(ctx, "quality"),
+      client: flag(ctx, "client"),
+      release,
+    }),
+  ).map((r) => {
     for (const n of r.notes) console.error(n);
     return { got: downloadsOf(ctx, r.downloads), why: r.skipped[0]?.reason };
   });
@@ -281,7 +292,7 @@ const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download[]> =>
     const next = { retry: (c2: Ctx) => grab(pl, c2, want), take };
     const searched = (then: (found: Found) => RA<Download[]>) =>
       lift(pl.profileFor(want, quality)).andThen(({ name }) =>
-        pl.search(want, quality).andThen((found) => {
+        spinning(`Searching for ${wantLabel(want)}`, () => pl.search(want, quality)).andThen((found) => {
           if (ctx.flags["dry-run"] === true) explain(found.scored, name, ctx.json);
           return found.scored.some((s) => !s.rejected) ? then(found) : nothingAcceptable(pl, ctx, want, found, next);
         }),
@@ -441,7 +452,7 @@ export const download: Command = {
     const q = splitQuery(query);
     const item = id
       ? pl.meta.get(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("download", `${id} not found`))))
-      : resolveItem(pl, ctx, q.title, q.year, kind);
+      : resolveItem(pl, ctx, q.title, q.year, kind, "Download");
     const seasonFlag = parseSeasons(flag(ctx, "season")).map(
       (s) => s ?? (q.season === undefined ? undefined : [q.season]),
     );

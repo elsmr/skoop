@@ -233,12 +233,59 @@ const logTo = (cmd: Command, p: Parsed, telemetry: Telemetry) => {
 
 type Run = NonNullable<Command["run"]>;
 
+// Words people type for a command's name.
+const MEANT: Record<string, string> = {
+  list: "ls",
+  remove: "rm",
+  delete: "rm",
+  del: "rm",
+  info: "show",
+  view: "show",
+  get: "download",
+  add: "download",
+};
+
+const distance = (a: string, b: string): number => {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (const [i, ca] of [...a].entries()) {
+    const prev = [...row];
+    row[0] = i + 1;
+    for (const [j, cb] of [...b].entries())
+      row[j + 1] = Math.min((prev[j + 1] ?? 0) + 1, (row[j] ?? 0) + 1, (prev[j] ?? 0) + (ca === cb ? 0 : 1));
+  }
+  return row[b.length] ?? 0;
+};
+
+// The command a mistyped word most likely meant: a known synonym, or with
+// `nearMiss` a name a letter or two off. Not near misses where the word may be
+// a title: `follow chuck` is a series, not `follow check`.
+export const meant = (word: string, names: string[], nearMiss: boolean): string | undefined => {
+  const w = word.toLowerCase();
+  const synonym = MEANT[w];
+  if (synonym !== undefined && names.includes(synonym)) return synonym;
+  if (!nearMiss || w.length < 3) return undefined;
+  return names.find((n) => distance(w, n) <= (n.length > 4 ? 2 : 1));
+};
+
+// With a hint, the hint is the answer; without one, the help is.
+const unknown = (line: string, hint: string | undefined, help: string, titled = false) =>
+  usage(
+    hint === undefined
+      ? `unknown command 'skoop ${line}'\n\n${help}`
+      : `unknown command 'skoop ${line}': did you mean 'skoop ${hint}'?${titled ? ` For a title called "${line.split(" ").at(-1)}", add its year or use --imdb.` : ""}`,
+  );
+
 // What a parsed line asks for: help, a usage error, or the command's run.
 const decide = (cmd: Command, p: Parsed): R<Run> => {
   const [stray] = p.positionals;
   if (p.values.help === true || (!cmd.run && stray === undefined)) return err(usage(commandHelp(cmd), EXIT.ok));
-  if (cmd.subcommands && !cmd.args && stray !== undefined)
-    return err(usage(`unknown command 'skoop ${cmd.name} ${stray}'\n\n${commandHelp(cmd)}`));
+  const subs = (cmd.subcommands ?? []).map((s) => s.name);
+  if (stray !== undefined && subs.length && !cmd.args) {
+    const hint = meant(stray, subs, true);
+    return err(unknown(`${cmd.name} ${stray}`, hint && `${cmd.name} ${hint}`, commandHelp(cmd)));
+  }
+  const hint = stray !== undefined && p.positionals.length === 1 ? meant(stray, subs, false) : undefined;
+  if (hint) return err(unknown(`${cmd.name} ${stray}`, `${cmd.name} ${hint}`, commandHelp(cmd), true));
   return cmd.run ? ok(cmd.run) : err(usage(commandHelp(cmd)));
 };
 
@@ -285,7 +332,18 @@ export const run = (
     return errAsync(usage(rest.includes("--json") ? helpJson(commands) : overview(commands), EXIT.ok));
   if (name === "--version" || name === "-V" || name === "version") return errAsync(usage(VERSION, EXIT.ok));
   const found = resolve(commands, argv);
-  if (!found) return errAsync(usage(`unknown command '${name}'\n\n${overview(commands)}`));
+  if (!found)
+    return errAsync(
+      unknown(
+        name,
+        meant(
+          name,
+          commands.map((c) => c.name),
+          true,
+        ),
+        overview(commands),
+      ),
+    );
   const { cmd } = found;
   return parse(cmd, found.rest)
     .mapErr((f) => usage(`${f.message}\n\n${commandHelp(cmd)}`))

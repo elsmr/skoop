@@ -32,7 +32,7 @@ import {
 } from "@skoop/core";
 import { checkFollows, resolveItem, startFollow } from "./download";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
-import { confirm, isTty, pick } from "./prompt";
+import { confirm, isTty, pick, spinning } from "./prompt";
 import { ago } from "./style";
 import { c, imdb, mark, titled } from "./style";
 
@@ -187,7 +187,7 @@ const add = (ctx: Ctx): RA<number> => {
   const q = splitQuery(query);
   const item = id
     ? pl.meta.fresh(id, kind).andThen((i) => (i ? okAsync(i) : errAsync(fail("follow", `${id} not found`))))
-    : resolveItem(pl, ctx, q.title, q.year, kind);
+    : resolveItem(pl, ctx, q.title, q.year, kind, "Follow");
   return item
     .andThen((i) =>
       ResultAsync.combine([okAsync(i), i.kind === "movie" ? okAsync<Episode[]>([]) : pl.meta.episodes(i.imdbId)]),
@@ -217,7 +217,7 @@ const wantText = (w: { season?: number; episode?: number }) =>
   w.season === undefined ? "movie" : `${wantKey(w)}${w.episode === undefined ? " (pack)" : ""}`;
 
 const dryRun = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
-  pl.previewFollow(item, scope, flag(ctx, "quality")).map((p) => {
+  spinning(`Searching for ${item.title}`, () => pl.previewFollow(item, scope, flag(ctx, "quality"))).map((p) => {
     print(ctx.json, { item, scope, ...p }, () =>
       [
         `would follow ${item.title} · ${scopeLabel(scope)}${flag(ctx, "quality") ? ` · ${flag(ctx, "quality")}` : ""}`,

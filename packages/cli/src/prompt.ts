@@ -35,6 +35,17 @@ export const pickMany = <T>(message: string, options: Opt<T>[]): RA<T[]> =>
 export const confirm = (message: string, initialValue = true): RA<boolean> =>
   answer(p.confirm({ message, initialValue }));
 
+// A timer on stderr while slow work runs, so a search across indexers does not
+// look like a hang. Terminals only; cleared when the work settles either way.
+export const spinning = <T>(message: string, work: () => RA<T>): RA<T> => {
+  if (!isTty()) return work();
+  const s = p.spinner({ indicator: "timer", output: process.stderr });
+  s.start(message);
+  return work()
+    .andTee(() => s.clear())
+    .orTee(() => s.clear());
+};
+
 export const text = (
   message: string,
   {
