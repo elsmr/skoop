@@ -213,8 +213,8 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 `skoop daemon install` writes a user-level unit (`~/.config/systemd/user` on Linux,
 `~/Library/LaunchAgents` on macOS) pointing at this binary and starts `skoop daemon`.
 Nothing outside your home is touched, no root needed; `daemon uninstall` reverses it,
-`skoop status` / `daemon logs` show what it is doing (`logs` also finds a container named
-`skoop`, and renders the stored logfmt in colour on a terminal). On Linux run
+`skoop status` / `daemon logs` show what it is doing (`logs` renders the stored logfmt in
+colour on a terminal; in Docker it is `docker logs`). On Linux run
 `loginctl enable-linger` once so it survives logout. `init` offers this step.
 
 Logs are logfmt when piped or under a service manager, coloured on a terminal; `FORCE_COLOR=1`

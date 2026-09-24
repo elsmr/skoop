@@ -212,27 +212,19 @@ const uninstallService = (): RA<number> =>
         }),
     );
 
-// Where the daemon's output goes: the service unit while it is running, else
-// a container named skoop (the usual Docker setup on the same host). A unit
-// file left behind by an earlier install must not win over a live container.
 const exits0 = (cmd: string[]) =>
   attemptAsync("service", Bun.$`${cmd}`.quiet().nothrow())
     .map((out) => out.exitCode === 0)
     .orElse(() => okAsync(false));
-const logSource = (): RA<string[]> => {
-  const unit = binary()
+const logSource = (): RA<string[]> =>
+  binary()
     .andThen(unitFor)
     .asyncAndThen((u) => exits0(u.running).map((up) => (up ? u.logs : undefined)))
-    .orElse(() => okAsync(undefined));
-  const container = exits0(["docker", "container", "inspect", "skoop"]).map((up) =>
-    up ? ["docker", "logs", "-n", "100", "-f", "skoop"] : undefined,
-  );
-  return unit
-    .andThen((cmd) => (cmd ? okAsync(cmd) : container))
     .andThen((cmd) =>
-      cmd ? okAsync(cmd) : errAsync(fail("service", "no running skoop service and no `skoop` container found")),
+      cmd
+        ? okAsync(cmd)
+        : errAsync(fail("service", "no running skoop service (in Docker: docker logs -f <container>)")),
     );
-};
 
 // The stored lines are logfmt; on a terminal they are rendered the way the
 // daemon itself would have on one. Piped, or not logfmt: passed through.
@@ -243,7 +235,6 @@ const followLogs = (): RA<number> =>
     attemptAsync(
       "service",
       (async () => {
-        // Warnings went to the daemon's stderr; docker keeps the split, so merge here.
         const proc = Bun.spawn(["sh", "-c", 'exec "$@" 2>&1', "sh", ...cmd], { stdout: "pipe", stderr: "inherit" });
         const render = (line: string) => {
           const rec = color ? parseLogfmt(line) : undefined;
@@ -285,6 +276,6 @@ export const uninstall: Command = {
 
 export const logs: Command = {
   name: "logs",
-  summary: "follow the daemon's log: the service's, or a container named skoop",
+  summary: "follow the daemon service's log",
   run: followLogs,
 };
