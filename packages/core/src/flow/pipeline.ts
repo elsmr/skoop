@@ -738,11 +738,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
       .map(({ lists, subs }) => {
         const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));
+        const byDownload = Map.groupBy(subs, (e) => e.downloadId);
         return downloads.map((download) => ({
           download,
           item: getItem(db, download.imdbId).unwrapOr(undefined),
           torrent: torrents.get(download.clientId),
-          subs: subs.filter((e) => e.downloadId === download.id),
+          subs: byDownload.get(download.id) ?? [],
         }));
       });
 

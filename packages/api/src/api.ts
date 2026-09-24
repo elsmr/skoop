@@ -679,10 +679,10 @@ export const api = ({
   // Runs and downloads still going, and those that settled within the week: the
   // web shows nothing older, so the snapshot stops growing with the history.
   const RECENT = Temporal.Duration.from({ hours: 24 * 7 });
-  const recentDownloads = (rows: DownloadView[]) => {
+  const recentDownloads = (rows: Download[]) => {
     const since = Temporal.Now.instant().subtract(RECENT);
     return rows.filter(
-      ({ download }) =>
+      (download) =>
         download.state === "downloading" ||
         download.state === "imported" ||
         Temporal.Instant.compare(download.updatedAt, since) >= 0,
@@ -698,6 +698,7 @@ export const api = ({
 
   const snapshot = (): RA<T.Snapshot> =>
     lift(listDownloads(db))
+      .map(recentDownloads)
       .andThen(pl.views)
       .andThen((rows) =>
         ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
@@ -709,7 +710,7 @@ export const api = ({
             sdh: config.enrich.subtitles.sdh,
             enrichers: pl.enrichers.map((e) => e.name),
             follows,
-            downloads: recentDownloads(rows).map(rowOf),
+            downloads: rows.map(rowOf),
             indexing: indexing(enrichments),
             pending: extras(enrichments),
             runs: views,
