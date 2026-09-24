@@ -1,5 +1,5 @@
 import { connect, type TLSSocket } from "node:tls";
-import { err, errAsync, fail as failIn, ok, type R, type RA, Result, ResultAsync } from "@skoop/std/result";
+import { err, errAsync, fail as failIn, ok, parseJson, type R, type RA, ResultAsync } from "@skoop/std/result";
 
 export const fail = (message: string, cause?: unknown) => failIn("cast", message, cause);
 
@@ -130,12 +130,7 @@ export type Channel = {
   close: () => void;
 };
 
-const parseJson = (s: string): Record<string, unknown> | undefined => {
-  const r = Result.fromThrowable((): unknown => JSON.parse(s))();
-  return r.isOk() && typeof r.value === "object" && r.value !== null && !Array.isArray(r.value)
-    ? Object.fromEntries(Object.entries(r.value))
-    : undefined;
-};
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 const HEARTBEAT_MS = 5_000;
 const TIMEOUT_MS = 10_000;
@@ -185,8 +180,8 @@ export const open = (host: string, port = 8009): RA<Channel> =>
         const decoded = decode(raw);
         if (decoded.isErr()) continue;
         const message = decoded.value;
-        const data = parseJson(message.payload);
-        if (!data) continue;
+        const data = parseJson(message.payload).unwrapOr(undefined);
+        if (!isObject(data)) continue;
         if (message.namespace === NS.heartbeat) {
           if (data.type === "PING") send(message.source, NS.heartbeat, { type: "PONG" });
           continue;
