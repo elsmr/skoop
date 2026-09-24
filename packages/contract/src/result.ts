@@ -1,5 +1,6 @@
 import { err, ok, okAsync, Result, ResultAsync } from "neverthrow";
 import * as v from "valibot";
+import { parseJson } from "./json";
 
 export { err, errAsync, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 
@@ -46,8 +47,10 @@ export const parse =
       : err(fail(scope, r.issues.map((i) => `${v.getDotPath(i) ?? "(root)"}: ${i.message}`).join("; "), r.issues));
   };
 
-export const parseJson = <T>(scope: string, schema: v.GenericSchema<unknown, T>, text: string): R<T> =>
-  attempt(scope, (): unknown => JSON.parse(text)).andThen(parse(scope, schema));
+export const parseJsonWith = <T>(scope: string, schema: v.GenericSchema<unknown, T>, text: string): R<T> => {
+  const r = parseJson(text);
+  return r.ok ? parse(scope, schema)(r.data) : err(fail(scope, r.error));
+};
 
 export const describe = (f: Failure) => `${f.scope}: ${f.message}`;
 

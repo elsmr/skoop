@@ -1,3 +1,4 @@
+import { parseJson } from "@skoop/contract/json";
 import type { Grant } from "@skoop/contract";
 
 // The OAuth client side of the app: authorization code + PKCE against the
@@ -63,8 +64,8 @@ const isRemembered = (x: unknown): x is Remembered =>
   typeof x.scope === "string";
 const remembered = (): Remembered | undefined => {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
-    return isRemembered(raw) ? raw : undefined;
+    const raw = parseJson(localStorage.getItem(SESSION_KEY) ?? "null");
+    return raw.ok && isRemembered(raw.data) ? raw.data : undefined;
   } catch {
     return undefined;
   }
@@ -93,8 +94,8 @@ const tokenRequest = async (fields: Record<string, string>): Promise<Issued | un
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT, ...fields }),
   }).catch(() => undefined);
-  const body: unknown = res?.ok ? await res.json().catch(() => undefined) : undefined;
-  return isIssued(body) ? body : undefined;
+  const body = res?.ok ? parseJson(await res.text().catch(() => "")) : undefined;
+  return body?.ok && isIssued(body.data) ? body.data : undefined;
 };
 
 // Sends the browser to the daemon's authorize endpoint; the login page takes
@@ -145,9 +146,9 @@ const callback = async (): Promise<string | undefined> => {
   sessionStorage.removeItem(PKCE_KEY);
   const code = q.get("code");
   if (!saved || !code) return undefined;
-  const pkce: unknown = JSON.parse(saved);
-  if (!isPkce(pkce) || q.get("state") !== pkce.nonce) return undefined;
-  const { verifier, returnTo } = pkce;
+  const pkce = parseJson(saved);
+  if (!pkce.ok || !isPkce(pkce.data) || q.get("state") !== pkce.data.nonce) return undefined;
+  const { verifier, returnTo } = pkce.data;
   const issued = await tokenRequest({
     grant_type: "authorization_code",
     code,

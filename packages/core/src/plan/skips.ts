@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import * as v from "valibot";
-import { attemptAsync, okAsync, parseJson, type RA, type Skip, Skips } from "@skoop/contract";
+import { attemptAsync, okAsync, parseJsonWith, type RA, type Skip, Skips } from "@skoop/contract";
 import { derived } from "./trickplay";
 
 const SCOPE = "skips";
@@ -29,7 +29,7 @@ export const fresh = <T extends { size: number; mtimeMs: number }>(
 ) =>
   attemptAsync(SCOPE, Promise.all([stat(video), Bun.file(path).text()]))
     .andThen(([s, text]) =>
-      parseJson(SCOPE, schema, text).map((k) => (k.size === s.size && k.mtimeMs === s.mtimeMs ? k : undefined)),
+      parseJsonWith(SCOPE, schema, text).map((k) => (k.size === s.size && k.mtimeMs === s.mtimeMs ? k : undefined)),
     )
     .orElse(() => okAsync(undefined));
 

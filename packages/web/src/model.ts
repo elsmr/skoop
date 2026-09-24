@@ -1,3 +1,4 @@
+import { parseJson } from "@skoop/contract/json";
 import type {
   DownloadRow,
   EpisodeStats,
@@ -402,8 +403,8 @@ export const NONE_HIDDEN: Hidden = { downloads: new Set(), runs: new Set(), befo
 
 const KEYS = { downloads: "skoop.dismissed", runs: "skoop.dismissedRuns", before: "skoop.clearedAt" };
 const readIds = (key: string): ReadonlySet<number> => {
-  const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-  return new Set(Array.isArray(raw) ? raw.filter((x): x is number => typeof x === "number") : []);
+  const raw = parseJson(localStorage.getItem(key) ?? "[]");
+  return new Set(raw.ok && Array.isArray(raw.data) ? raw.data.filter((x): x is number => typeof x === "number") : []);
 };
 const read = (): Hidden => {
   try {

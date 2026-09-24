@@ -1,4 +1,5 @@
 import type { ApiError as WireError } from "@skoop/contract";
+import { parseJson } from "@skoop/contract/json";
 import { authFetch } from "@/auth";
 import { debug } from "@/debug";
 import { m as msg } from "@/paraglide/messages";
@@ -28,11 +29,15 @@ const worded = (e: ApiError): ApiError => {
 export const call = async <T>(path: string, init?: RequestInit): Promise<Res<T>> => {
   try {
     const res = await authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-    const body: unknown = await res.json().catch(() => undefined);
-    if (res.ok) return { ok: true, data: body as T };
+    const text = await res.text();
+    if (res.ok) {
+      const body = parseJson<T>(text);
+      return body.ok ? body : { ok: false, error: { scope: "http", message: body.error } };
+    }
+    const body = parseJson<{ error?: ApiError }>(text);
     const error =
-      typeof body === "object" && body !== null && "error" in body
-        ? worded(body.error as ApiError)
+      body.ok && body.data?.error
+        ? worded(body.data.error)
         : { scope: "http", message: `${res.status} ${res.statusText}` };
     debug("[api]", init?.method ?? "GET", path, res.status, error);
     return { ok: false, error };

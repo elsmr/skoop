@@ -18,7 +18,7 @@ const PACKAGES = {
   api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast"] },
   cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed"] },
   web: {
-    deps: ["@skoop/contract/ids", "@skoop/core/backoff", "@skoop/subtitles"],
+    deps: ["@skoop/contract/ids", "@skoop/contract/json", "@skoop/core/backoff", "@skoop/subtitles"],
     types: ["@skoop/contract"],
   },
   receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract"] },

@@ -1,3 +1,4 @@
+import { parseJson } from "@skoop/contract/json";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -80,9 +81,9 @@ const DEFAULT: Prefs = { theme: "system" };
 
 const read = (): Prefs => {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    if (typeof raw !== "object" || raw === null) return DEFAULT;
-    const r: Record<string, unknown> = { ...raw };
+    const raw = parseJson(localStorage.getItem(KEY) ?? "{}");
+    if (!raw.ok || typeof raw.data !== "object" || raw.data === null) return DEFAULT;
+    const r: Record<string, unknown> = { ...raw.data };
     return {
       theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
       player: typeof r.player === "string" ? r.player : undefined,
@@ -104,9 +105,9 @@ const codes = (raw: unknown) =>
 // them here moves them to the account.
 const legacyAudio = (): string[] | undefined => {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    if (typeof raw !== "object" || raw === null) return undefined;
-    const r: Record<string, unknown> = { ...raw };
+    const raw = parseJson(localStorage.getItem(KEY) ?? "{}");
+    if (!raw.ok || typeof raw.data !== "object" || raw.data === null) return undefined;
+    const r: Record<string, unknown> = { ...raw.data };
     return codes(r.audioLanguages);
   } catch {
     return undefined;

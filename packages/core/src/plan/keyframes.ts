@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { attemptAsync, okAsync, parseJson, type RA, Keyframes } from "@skoop/contract";
+import { attemptAsync, okAsync, parseJsonWith, type RA, Keyframes } from "@skoop/contract";
 import { derived } from "./trickplay";
 
 const SCOPE = "keyframes";
@@ -11,7 +11,7 @@ export const keyframesPath = (video: string) => derived(video, "keyframes.json")
 export const readKeyframes = (video: string): RA<Keyframes | undefined> =>
   attemptAsync(SCOPE, Promise.all([stat(video), Bun.file(keyframesPath(video)).text()]))
     .andThen(([s, text]) =>
-      parseJson(SCOPE, Keyframes, text).map((k) => (k.size === s.size && k.mtimeMs === s.mtimeMs ? k : undefined)),
+      parseJsonWith(SCOPE, Keyframes, text).map((k) => (k.size === s.size && k.mtimeMs === s.mtimeMs ? k : undefined)),
     )
     .orElse(() => okAsync(undefined));
 

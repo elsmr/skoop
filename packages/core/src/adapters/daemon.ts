@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../auth";
-import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "@skoop/contract";
+import { attemptAsync, err, fail, okAsync, parse, parseJsonWith, type RA } from "@skoop/contract";
 import { inSpan, SpanKind, SpanStatusCode, traceHeaders } from "../telemetry";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
@@ -15,7 +15,7 @@ const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() })
 
 // Routes answer `{ error: { message } }`; the auth guard answers `{ error: "…" }`.
 export const daemonReason = (body: string) =>
-  parseJson("daemon", v.object({ error: v.union([v.string(), v.object({ message: v.string() })]) }), body)
+  parseJsonWith("daemon", v.object({ error: v.union([v.string(), v.object({ message: v.string() })]) }), body)
     .map((e) => (typeof e.error === "string" ? e.error : e.error.message))
     .unwrapOr(body);
 

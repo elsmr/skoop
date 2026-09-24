@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import * as v from "valibot";
-import { attemptAsync, okAsync, parseJson, type RA } from "@skoop/contract";
+import { attemptAsync, okAsync, parseJsonWith, type RA } from "@skoop/contract";
 import { decodeArgs, type Hwaccel, scaleFilter } from "./hwaccel";
 
 export type TrickplayConfig = {
@@ -44,7 +44,7 @@ export const derivedOf = (video: string): RA<string[]> => {
 export const readTrickplay = (video: string): RA<TrickplayInfo | undefined> =>
   attemptAsync("trickplay", Promise.all([stat(video), Bun.file(trickplayPaths(video).info).text()]))
     .andThen(([s, text]) =>
-      parseJson("trickplay", TrickplayInfo, text).map((t) =>
+      parseJsonWith("trickplay", TrickplayInfo, text).map((t) =>
         t.size === undefined || t.size === s.size ? t : undefined,
       ),
     )

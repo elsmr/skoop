@@ -6,7 +6,7 @@ import {
   fail,
   lift,
   okAsync,
-  parseJson,
+  parseJsonWith,
   type RA,
   RunView,
   Skipped,
@@ -145,7 +145,7 @@ const follow = (res: Response, first: RunView): RA<RunView> => {
           .filter((l) => l.startsWith("data: "))
           .map((l) => l.slice(6))
           .join("");
-        const r = parseJson("enrich", Runs, data)
+        const r = parseJsonWith("enrich", Runs, data)
           .unwrapOr({ runs: [] })
           .runs.find((x) => x.id === first.id);
         if (!r) continue;

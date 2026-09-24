@@ -1,3 +1,4 @@
+import { parseJson } from "@skoop/contract/json";
 import type { OAuthStatus } from "@skoop/contract";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -25,8 +26,9 @@ const post = async (path: string, body: unknown) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data: { error?: string } = await res.json().catch(() => ({}));
-  return res.ok ? undefined : { status: res.status, message: data.error ?? `${res.status} ${res.statusText}` };
+  const data = parseJson<{ error?: string } | null>(await res.text().catch(() => ""));
+  const said = data.ok ? data.data?.error : undefined;
+  return res.ok ? undefined : { status: res.status, message: said ?? `${res.status} ${res.statusText}` };
 };
 
 // Server messages are lowercase sentences; the page speaks in sentence case.
@@ -132,8 +134,11 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
 
   useEffect(() => {
     void fetch("/oauth/status")
-      .then((r): Promise<unknown> => r.json())
-      .then((x) => (isStatus(x) ? setStatus(x) : setError(msg.unexpected_reply())))
+      .then((r) => r.text())
+      .then((text) => {
+        const x = parseJson(text);
+        return x.ok && isStatus(x.data) ? setStatus(x.data) : setError(msg.unexpected_reply());
+      })
       .catch(() => setError(msg.daemon_not_reachable()));
   }, []);
 
