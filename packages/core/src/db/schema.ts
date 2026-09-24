@@ -71,7 +71,14 @@ export const downloads = sqliteTable(
       .default(sql`'[]'`),
     ...stamps,
   },
-  (t) => [index("downloads_state").on(t.state), uniqueIndex("downloads_client").on(t.client, t.clientId)],
+  // A torrent in a client is one download while it is in flight; once that
+  // one is done or failed, the same torrent may be downloaded again.
+  (t) => [
+    index("downloads_state").on(t.state),
+    uniqueIndex("downloads_client")
+      .on(t.client, t.clientId)
+      .where(sql`${t.state} IN ('downloading', 'imported')`),
+  ],
 );
 
 export const events = sqliteTable(

@@ -77,6 +77,23 @@ test("pruning drops the events of downloads settled before the cutoff, nothing e
   expect(listEvents(db)).toBeOk(expect.arrayContaining([expect.objectContaining({ type: "follow.added" })]));
 });
 
+test("a torrent finished or given up on can be downloaded again; one in flight cannot", () => {
+  const db = setup();
+  const first = newDownload(db);
+  expect(transition(db, first.id, "downloading", "done")).toBeOk(true);
+  const again = newDownload(db);
+  expect(again.id).not.toBe(first.id);
+  expect(
+    insertDownload(db, {
+      imdbId: "tt0000001",
+      episodeKey: null,
+      release: { indexer: "x", title: "r" },
+      client: "transmission",
+      clientId: "1",
+    }),
+  ).toBeErr();
+});
+
 test("corrupt json column is a failure, not a crash", () => {
   const db = setup();
   const download = newDownload(db);

@@ -824,7 +824,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         return downloads.map((download) => ({
           download,
           item: getItem(db, download.imdbId).unwrapOr(undefined),
-          torrent: torrents.get(download.clientId),
+          // A finished download's torrent id may belong to a later download of the same torrent.
+          torrent:
+            download.state === "downloading" || download.state === "imported"
+              ? torrents.get(download.clientId)
+              : undefined,
           subs: byDownload.get(download.id) ?? [],
         }));
       });

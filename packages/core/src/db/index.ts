@@ -12,6 +12,7 @@ import followQuality from "../../drizzle/0004_follow_quality.sql" with { type: "
 import downloadsRename from "../../drizzle/0005_downloads.sql" with { type: "text" };
 import showsAreSeries from "../../drizzle/0006_series.sql" with { type: "text" };
 import eventsDownload from "../../drizzle/0007_events_download.sql" with { type: "text" };
+import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { type: "text" };
 import { attempt, err, fail, ok, type R } from "../result";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
@@ -47,6 +48,7 @@ export const migrations = [
   downloadsRename,
   showsAreSeries,
   eventsDownload,
+  downloadsClient,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
