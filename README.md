@@ -94,7 +94,7 @@ from the same validator the CLI uses (`bun run schema`). Any key:
 
 Only two things are required: the two `[library]` folders and at least one indexer (Cinemeta
 and TVmaze answer metadata without keys, the builtin engine downloads without a client). The
-daemon is needed for imports, follows and the web UI; everything else is optional. `doctor`
+daemon is needed for downloads, imports, follows and the web UI; everything else is optional. `doctor`
 marks what is still missing as *needed before skoop download works*, and the web UI's library page
 says the same until it is fixed.
 
