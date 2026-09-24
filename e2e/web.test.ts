@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { daemon, fakes, home, MOVIE, seeder, skoop, until } from "./harness";
+import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, skoop, until } from "./harness";
 
 const fake = fakes();
 const seed = await seeder();
@@ -29,6 +29,7 @@ afterAll(async () => {
   await d.stop();
   await seed.stop();
   fake.stop();
+  removeTempDirs();
 });
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {

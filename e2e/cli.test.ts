@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { daemon, fakes, home, MOVIE, seeder, SHOW, skoop, TWINS, until } from "./harness";
+import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, tempDir, TWINS, until } from "./harness";
 
 type Download = {
   id: number;
@@ -26,6 +25,7 @@ afterAll(async () => {
   await d.stop();
   await seed.stop();
   fake.stop();
+  removeTempDirs();
 });
 
 const downloads = async () => (await skoop(h, "download", "ls", "--json")).json<Download[]>();
@@ -33,7 +33,7 @@ const downloadIn = (id: number, ...states: string[]) =>
   until(async () => (await downloads()).find((j) => j.id === id && states.includes(j.state)));
 
 test("init --yes writes a config without prompting", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-init-"));
+  const dir = await tempDir("init");
   const r = await skoop({ ...h, env: { ...h.env, SKOOP_HOME: dir } }, "init", "--yes");
   const file = join(dir, "config.toml");
   expect(existsSync(file)).toBe(true);

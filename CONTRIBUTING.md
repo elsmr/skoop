@@ -13,7 +13,7 @@ bun run check             # oxlint + oxfmt --check + tsc for every package + uni
 ## Running it
 
 ```sh
-bun run dev:stack         # everything from source, reloading on edit
+bun run dev:stack         # everything from source, reloading on edit; --otel, --lan below
 bun run dev:docker        # the same on the image's Debian + ffmpeg; PORT= to move it off :5173
 bun run dev <command>     # the CLI alone, state in packages/cli/.dev
 bun run dev:web           # the UI alone with HMR, /api etc. proxied to SKOOP_DAEMON (default :5700)
@@ -23,11 +23,42 @@ bun run build:web         # packages/web/dist; `bun run dev daemon` serves it on
 `dev:stack` (`e2e/dev.ts`) is the fast path. It starts one `Bun.serve` that stands in for every
 provider — Cinemeta, a Torznab indexer, the poster host — an in-process rqbit session seeding a
 two-second test pattern, and a daemon on a fresh temporary `SKOOP_HOME` wired to both. It creates
-the owner (`dev` / `dev-password`), downloads a small fictional library, and puts the HMR server in
-front. Nothing reaches the internet: `SKOOP_E2E_UPSTREAM` makes `adapters/http.ts` and
-`adapters/images.ts` rewrite `https://host/path` to `$FAKE/host/path`, so every provider call lands
-on the fake. The daemon runs under `bun --watch` and the UI under Bun's HMR, so edits show up
-without a restart; Ctrl-C removes everything.
+the owner (`dev` / `dev-password`) and a viewer (`guest` / `guest-password`), downloads a small
+fictional library, and puts the HMR server in front. Nothing reaches the internet:
+`SKOOP_E2E_UPSTREAM` makes `adapters/http.ts` and `adapters/images.ts` rewrite `https://host/path`
+to `$FAKE/host/path`, so every provider call lands on the fake. The daemon runs under `bun --watch`
+and the UI under Bun's HMR, so edits show up without a restart; Ctrl-C stops everything and
+deletes its temporary directories.
+
+Each worktree gets a slot, kept in `.dev/slot`: web on 5173 + 10×slot, daemon on 5701 + 10×slot
+(never 5700, a real install's). Stacks in different worktrees run side by side, and a worktree
+keeps its addresses across restarts. `PORT` and `DAEMON_PORT` override. A new worktree needs only
+`bun install`.
+
+**The TV app.** The stack approves every TV sign-in as `dev`, so the app only needs the address:
+
+- the emulator: `10.0.2.2:<daemon port>`;
+- a box attached over adb: `localhost:<daemon port>`, forwarded by `adb reverse`, which the stack
+  sets up when it starts and removes when it stops;
+- a box on the network without adb: `bun run dev:stack --lan`, and pick the daemon from the list.
+  `--lan` listens on every interface, so `dev` / `dev-password` work from the whole network while
+  it runs.
+
+Only one stack sets up adb at a time: the first to start with a device attached takes
+`$(git rev-parse --git-common-dir)/skoop-tv.lock`, and the others print who holds it.
+
+**The Cast receiver** (`packages/receiver`). Releases are `bun run --cwd packages/receiver build`,
+served from Cloudflare Pages under app `41EBC311`. To try a change on a TV, register an unpublished
+Custom Receiver in the Cast Developer Console with its URL at
+`http://<this machine's LAN IP>:<port>/` (plain HTTP is allowed before publishing, `localhost` is not),
+and register the TV's Cast serial number there too. Then:
+
+```sh
+bun packages/receiver/index.html --host=0.0.0.0 --port=<port>   # development build: debug() logs kept
+SKOOP_CAST__APP_ID=<that app id> bun run dev:stack --lan        # the TV streams from the daemon, so --lan
+```
+
+Cast from the web app; the receiver's console is at `chrome://inspect` or `http://<TV IP>:9222`.
 
 The catalogue (`e2e/harness.ts`) is invented titles with ids below any real IMDb id. Each is there
 for a state: playable, stalled at 0%, followed with an unaired episode, catalogue-only for Add,
@@ -128,12 +159,27 @@ The web app and the receiver log only through their `debug()` (`src/debug.ts`), 
 builds compile away; oxlint refuses `console` anywhere else in them. The TV app uses `android.util.Log`
 (tag `skoop`), and R8 strips it from release builds.
 
-To look at all of it on the dev stack:
+To look at all of it on the dev stack, `bun run dev:stack --otel`. It starts ClickStack
+(`compose.dev.yml`, ~20 s cold, left running for the next stack) and exports to it; HyperDX is on
+:8080. Every worktree exports to the same instance, tagged `skoop.worktree=<directory name>`. The
+ClickHouse tables answer SQL too, which is quicker than the UI for an agent:
 
 ```sh
-docker compose -f compose.dev.yml --profile otel up -d clickstack    # ClickStack UI on :8080
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 bun run dev:stack
+q() { docker exec skoop-dev-clickstack-1 clickhouse-client -q "$1"; }
+W="ResourceAttributes['skoop.worktree'] = 'skoop'"                  # your worktree's directory name
+# slowest spans in the last 15 minutes
+q "SELECT SpanName, count() n, round(quantile(0.95)(Duration)/1e6) p95_ms FROM otel_traces
+   WHERE $W AND Timestamp > now() - INTERVAL 15 MINUTE GROUP BY SpanName ORDER BY p95_ms DESC LIMIT 20"
+# warnings and errors
+q "SELECT Timestamp, ServiceName, Body FROM otel_logs WHERE $W AND SeverityText IN ('warn', 'error')
+   ORDER BY Timestamp DESC LIMIT 50"
+# one trace, by the trace_id on a daemon.log line
+q "SELECT SpanName, round(Duration/1e6, 1) ms, SpanAttributes FROM otel_traces WHERE TraceId = '<id>' ORDER BY Timestamp"
+docker compose -f compose.dev.yml --profile otel down                # when done; nothing is kept
 ```
+
+`dev:docker` has no Docker inside it; set `OTEL_EXPORTER_OTLP_ENDPOINT=http://clickstack:4318`
+there instead (see `compose.dev.yml`).
 
 ## Commits
 

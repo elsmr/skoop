@@ -28,8 +28,7 @@ services:
 
   # ClickStack (HyperDX on ClickHouse, with an OTel collector) for looking at
   # what the daemon exports. Opt-in and throwaway: no login, nothing kept.
-  #   docker compose -f compose.dev.yml --profile otel up -d clickstack   → UI on :8080
-  #   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 bun run dev:stack
+  # `bun run dev:stack --otel` starts it and exports to it; UI on :8080. Shared by every worktree.
   clickstack:
     image: clickhouse/clickstack-local:latest
     profiles: [otel]

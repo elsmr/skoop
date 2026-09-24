@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fakes, home, MOVIE, skoop } from "./harness";
+import { fakes, home, MOVIE, removeTempDirs, skoop } from "./harness";
 
 // Budgets for the enrich passes. Shared runners are slow and noisy, so the
 // trickplay budget is not a number but a reference run on the same machine:
@@ -15,7 +15,10 @@ const dir = join(h.movies, `${MOVIE.name} (${MOVIE.year}) [imdbid-${MOVIE.imdb_i
 const video = join(dir, `${MOVIE.name} (${MOVIE.year}).mkv`);
 await mkdir(dir, { recursive: true });
 await Bun.$`ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=25 -t 90 -g 50 -c:v libx264 -preset ultrafast -pix_fmt yuv420p ${video}`.quiet();
-afterAll(() => fake.stop());
+afterAll(() => {
+  fake.stop();
+  removeTempDirs();
+});
 
 const timed = async (f: () => Promise<unknown>) => {
   const t0 = performance.now();

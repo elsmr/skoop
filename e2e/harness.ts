@@ -1,11 +1,22 @@
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { localUrl } from "@skoop/core";
 import { torrentFor } from "@skoop/core/test";
 import { RqbitSession } from "rqbit-napi";
 
 export const ROOT = resolve(import.meta.dir, "..");
+
+// Every temporary directory made here, for removeTempDirs once whatever writes to them has stopped:
+// dev.ts on exit, each e2e file in its afterAll (bun test fires no exit event).
+const made: string[] = [];
+export const removeTempDirs = () => made.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+export const tempDir = async (prefix: string) => {
+  const dir = await mkdtemp(join(tmpdir(), `skoop-e2e-${prefix}-`));
+  made.push(dir);
+  return dir;
+};
 
 const today = Temporal.Now.plainDateISO("UTC");
 const daysAgo = (n: number) => `${today.subtract({ days: n }).toString()}T00:00:00.000Z`;
@@ -260,7 +271,7 @@ const sampleVideo = async (dir: string) => {
 };
 
 export const seeder = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-seed-"));
+  const dir = await tempDir("seed");
   const sample = await sampleVideo(dir);
   const port = 40_000 + Math.floor(Math.random() * 20_000);
   const session = await RqbitSession.create(dir, { disableDht: true, enableUpnp: false, listenPort: port });
@@ -296,14 +307,16 @@ export type Home = {
 };
 
 // A throwaway SKOOP_HOME wired to the fakes and the in-process engine.
-// `origins`: extra addresses the daemon accepts requests for (the HMR server).
-export const home = async (fake: string, origins: string[] = []): Promise<Home> => {
-  const dir = await mkdtemp(join(tmpdir(), "skoop-e2e-home-"));
+// `origins`: the addresses the daemon accepts requests for beyond its own (the HMR server, an emulator).
+export const home = async (
+  fake: string,
+  { origins = [], listen = `127.0.0.1:${freePort()}` }: { origins?: string[]; listen?: string } = {},
+): Promise<Home> => {
+  const dir = await tempDir("home");
   const movies = join(dir, "Movies");
   const series = join(dir, "Series");
   const downloads = join(dir, "downloads");
   await Promise.all([movies, series, downloads].map((d) => mkdir(d)));
-  const listen = `127.0.0.1:${freePort()}`;
   await writeFile(
     join(dir, "config.toml"),
     [
@@ -326,10 +339,7 @@ export const home = async (fake: string, origins: string[] = []): Promise<Home> 
       `download_dir = ${JSON.stringify(downloads)}`,
       "[daemon]",
       `listen = "${listen}"`,
-      // 10.0.2.2 is the Android emulator's name for this loopback: the TV app under `dev:stack`.
-      ...(origins.length
-        ? [`origins = ${JSON.stringify([`http://${listen}`, `http://10.0.2.2:${listen.split(":")[1]}`, ...origins])}`]
-        : []),
+      ...(origins.length ? [`origins = ${JSON.stringify(origins)}`] : []),
       "",
     ].join("\n"),
   );
@@ -398,7 +408,7 @@ export const daemon = async (h: Home, bin = BIN) => {
     );
   void collect(p.stdout);
   void collect(p.stderr);
-  const url = `http://${h.listen}`;
+  const url = localUrl(h.listen);
   const up = await until(
     () =>
       fetch(`${url}/health`)
@@ -422,6 +432,16 @@ export const daemon = async (h: Home, bin = BIN) => {
     const body: { access_token?: string } = await res.json();
     if (!body.access_token) return Promise.reject(new Error(`token: ${res.status} ${JSON.stringify(body)}`));
     auth.bearer = body.access_token;
+  };
+  // The login session cookie, as the web app's sign-in page gets it.
+  const login = async (name: string, password: string) => {
+    const res = await fetch(`${url}/oauth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ name, password }),
+    });
+    if (!res.ok) return Promise.reject(new Error(`login: ${res.status} ${await res.text()}`));
+    return res.headers.get("set-cookie")?.split(";")[0] ?? "";
   };
   return {
     url,
@@ -447,21 +467,20 @@ export const daemon = async (h: Home, bin = BIN) => {
       });
       if (res.status !== 201) return Promise.reject(new Error(`claim: ${res.status} ${await res.text()}`));
     },
+    login,
     // d.api as a signed-in user: password login, then the code + PKCE flow the web app runs.
-    asUser: async (name: string, password: string) => {
-      const login = await fetch(`${url}/oauth/login`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-        body: JSON.stringify({ name, password }),
-      });
-      if (!login.ok) return Promise.reject(new Error(`login: ${login.status} ${await login.text()}`));
-      const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+    asUser: async (
+      name: string,
+      password: string,
+      scope = "library:read media:read downloads:write follows:write library:write",
+    ) => {
+      const cookie = await login(name, password);
       const verifier = "v".repeat(43);
       const q = new URLSearchParams({
         response_type: "code",
         client_id: "skoop-web",
         redirect_uri: `${url}/callback`,
-        scope: "library:read media:read downloads:write follows:write library:write",
+        scope,
         state: "s",
         code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
         code_challenge_method: "S256",

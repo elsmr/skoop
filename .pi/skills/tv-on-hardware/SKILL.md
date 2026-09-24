@@ -8,13 +8,15 @@ description: Build, install and debug the skoop Android TV app (packages/tv) on 
 The emulator proves navigation and the MediaSession plumbing; it has no Cast stack, no HDMI, no
 passthrough. Anything about launching from the phone, direct play, HDR or audio formats is only
 true once it ran on the box. Everything below was done on a Google TV Streamer (Android 14,
-MediaTek) against `https://skoop.example`; read `plans/tv-app.md` § Risks for what it found.
+MediaTek) against `https://skoop.example`.
 
 ## Rules
 
 - The box is the household's TV. Ask before starting playback, and stop when asked; never
   `adb reboot` without saying so — the adb connect port changes on every boot.
 - Deploying the daemon (`./deploy` in the main worktree) is the owner's call each time.
+- Other agents may be working too. Drive the box only while your dev stack holds
+  `$(git rev-parse --git-common-dir)/skoop-tv.lock` (its banner says who does); otherwise ask.
 - Never assume a frame is on screen: `screencap` returns black for the video SurfaceView on this
   box (protected output). Read state from `/api/cast`, `dumpsys` and `logcat`, or ask the owner.
 - Say "unverified" for anything you did not read off the box.

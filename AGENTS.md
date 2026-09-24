@@ -1,22 +1,32 @@
 # Working in this repo
 
 `README.md` is what it does, `CONTRIBUTING.md` is how it is built. This file is the part an
-agent needs first: how to prove a change against the running thing.
+agent needs first: how to prove a change, and how to share the machine with other agents.
 
-## Verify against the real thing
+## Verify
 
-Nothing ships on the strength of a unit test alone. Run the stack and use it.
+Match the proof to the change:
+
+- **Pure logic** — `vocabulary/`, `plan/`, a db query, a parser, a small fix with a unit test
+  beside it: the unit test and `bun run check` are enough.
+- **Anything a person or another process sees** — HTTP routes, CLI output, the UI, downloads,
+  casting, the TV: run the stack and use it as a user would.
 
 ```sh
-bun run dev:stack          # ~50 s. Fake providers, throwaway home, seeded library, daemon + UI from source
-# → prints: web http://localhost:5173 · daemon URL · SKOOP_HOME · sign in dev / dev-password · a CLI line
-bun run dev:docker         # same stack on the image's Debian + ffmpeg; PORT= to move it
+bun run dev:stack          # ~5 s. Fake providers, throwaway home, seeded library, daemon + UI from source
+bun run dev:stack --otel   # the same, exporting to ClickStack (started if needed; ~20 s cold)
+bun run dev:stack --lan    # the daemon on every interface, for a TV on the network
+bun run dev:docker         # the stack on the image's Debian + ffmpeg; PORT= to move it
 ```
 
-Daemon (`bun --watch`) and UI (HMR) reload on edit; the daemon's log is `$SKOOP_HOME/daemon.log`
-(the banner prints the `tail -f`), and `SKOOP_DAEMON__LOG_LEVEL=debug` shows every decision. For
-traces and metrics, see "Logs, traces and metrics" in `CONTRIBUTING.md`. Everything under `SKOOP_HOME` is disposable;
-Ctrl-C tears it all down. No real provider is reached: `SKOOP_E2E_UPSTREAM` points every
+The banner prints the web and daemon URLs, the users (`dev` / `dev-password` owner, `guest` /
+`guest-password` viewer), where a TV connects, `SKOOP_HOME`, the log's `tail -f` and a CLI line.
+Ports are per worktree (`.dev/slot`): 5173 and 5701 in the first, +10 for each worktree after.
+A TV that asks to sign in is approved as `dev` without anyone typing its code.
+
+Daemon (`bun --watch`) and UI (HMR) reload on edit; `SKOOP_DAEMON__LOG_LEVEL=debug` shows every
+decision. For traces, see "Logs, traces and metrics" in `CONTRIBUTING.md`. Everything under
+`SKOOP_HOME` is disposable; Ctrl-C tears it all down and deletes it. No real provider is reached: `SKOOP_E2E_UPSTREAM` points every
 outbound call at one fake (`e2e/harness.ts`), including poster fetches.
 
 Drive it as a user would — a browser for the UI (log in as `dev`, look at 1280 / 640 / 390 wide),
@@ -36,6 +46,16 @@ What the seeded library contains, and why each item is there:
 
 All fictional. Ids `tt0000001`–`tt0000012` sit below any real IMDb id. Add to `EXTRAS` in
 `e2e/harness.ts` when a state is missing; existing tests name only `MOVIE`, `SHOW`, `TWINS`.
+
+## Next to other agents
+
+- One worktree and branch per agent; the main checkout is the owner's.
+  `git worktree add ../skoop-<topic> -b <topic> && cd ../skoop-<topic> && bun install` takes a second.
+- Stop your stack with Ctrl-C or `kill <its pid>`. Never `pkill -f e2e/dev.ts`: that stops every
+  worktree's.
+- ClickStack is shared; your stack's data carries `skoop.worktree=<directory name>`.
+- There is one TV. Drive it only while your stack holds `$(git rev-parse --git-common-dir)/skoop-tv.lock`;
+  the banner says who does.
 
 ## Before a commit
 
