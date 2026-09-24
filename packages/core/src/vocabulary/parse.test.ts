@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type Parsed, parseRelease, standaloneEpisode } from "./parse";
+import type { Parsed } from "@skoop/contract";
+import { parseRelease, standaloneEpisode } from "./parse";
 
 const cases: [string, Partial<Parsed>][] = [
   [

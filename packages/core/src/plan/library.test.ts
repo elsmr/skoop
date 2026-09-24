@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ImdbId, MediaItem } from "../types";
+import type { ImdbId, MediaItem } from "@skoop/contract";
 
 const tt = (id: ImdbId) => id;
 import { owned } from "./library";

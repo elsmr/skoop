@@ -5,8 +5,16 @@ import type { Db } from "../db";
 import { listFollows } from "../db";
 import { freeBytes, gb, sameFilesystem } from "../plan/disk";
 import { isStale } from "../plan/scope";
-import { attemptAsync, fromSafe, okAsync, type RA } from "../result";
-import { type Check, type Downloader, type Group, GROUPS } from "../types";
+import {
+  attemptAsync,
+  fromSafe,
+  okAsync,
+  type RA,
+  type Check,
+  type Downloader,
+  type Group,
+  GROUPS,
+} from "@skoop/contract";
 import { activeDownloaders } from "./clients";
 import { activeIndexers } from "./indexers";
 import { effectiveLibrary } from "./library";

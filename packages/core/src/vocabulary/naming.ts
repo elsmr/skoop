@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import pupa from "pupa";
-import type { MediaItem } from "../types";
+import type { MediaItem } from "@skoop/contract";
 
 export const PRESETS = {
   jellyfin: {

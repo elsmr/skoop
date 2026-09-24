@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import * as v from "valibot";
-import { attemptAsync, okAsync, type RA } from "../result";
+import { attemptAsync, okAsync, type RA } from "@skoop/contract";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
 

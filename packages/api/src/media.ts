@@ -2,36 +2,38 @@ import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import {
   attemptAsync,
-  decodeSubtitle,
   errAsync,
   fail,
-  filesOf,
-  inSpan,
-  instruments,
   type Keyframes,
-  type MediaFile as CoreFile,
   isSdh,
-  log,
-  looks,
   type MediaInfo,
   type Stream,
   type MediaItem,
   okAsync,
-  type Pipeline,
-  PLAYABLE_CODECS,
   ResultAsync,
   type RA,
+  traverse,
+  type Skip,
+} from "@skoop/contract";
+import {
+  decodeSubtitle,
+  filesOf,
+  inSpan,
+  instruments,
+  type MediaFile as CoreFile,
+  log,
+  looks,
+  type Pipeline,
+  PLAYABLE_CODECS,
   segments,
   SpanStatusCode,
   startSpan,
   TEXT_CODECS,
-  traverse,
   readKeyframes,
   nudgeTiming,
   readSkips,
   readTiming,
   readTrickplay,
-  type Skip,
   type TimingTrack,
   type TrickplayInfo,
   trickplayPaths,
@@ -39,7 +41,7 @@ import {
 import { hls, type Layout } from "./hls";
 import { parseVtt, scaleVtt, vttSegment } from "./vtt";
 import type { ProbeCache } from "./scan";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 
 const SCOPE = "media";
 const TEXT_SIDECARS = new Set(["srt", "vtt", "ass", "ssa"]);

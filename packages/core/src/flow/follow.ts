@@ -10,9 +10,22 @@ import {
   type Scope,
 } from "../plan/scope";
 import { owned, type Roots } from "../plan/library";
-import { errAsync, fail, type Failure, lift, okAsync, type R, type RA, ResultAsync, traverse } from "../result";
-import type { Episode, MediaItem, Want } from "../types";
-import type { Follow, Download } from "../db/schema";
+import {
+  errAsync,
+  fail,
+  type Failure,
+  lift,
+  okAsync,
+  type R,
+  type RA,
+  ResultAsync,
+  traverse,
+  type Episode,
+  type MediaItem,
+  type Follow,
+  type Download,
+} from "@skoop/contract";
+import type { Want } from "../plan/wants";
 
 export type FollowConfig = { movie_wait_days: Temporal.Duration; check_hours: Temporal.Duration };
 

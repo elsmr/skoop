@@ -1,6 +1,15 @@
 import * as v from "valibot";
-import { attemptAsync, errAsync, fail, okAsync, parse, type RA } from "../../result";
-import type { SubtitleHit, SubtitleProvider, SubtitleQuery } from "../../types";
+import {
+  attemptAsync,
+  errAsync,
+  fail,
+  okAsync,
+  parse,
+  type RA,
+  type SubtitleHit,
+  type SubtitleProvider,
+  type SubtitleQuery,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request, statusOf } from "../http";
 

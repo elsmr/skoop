@@ -27,6 +27,16 @@ import {
 } from "@jmondi/oauth2-server";
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
+  Device,
+  type R,
+  DeviceDecision,
+  Login,
+  Claim,
+  type DeviceAsk,
+  type DeviceView,
+  type OAuthStatus,
+} from "@skoop/contract";
+import {
   CLIENTS,
   type Config,
   countPendingDeviceCodes,
@@ -37,8 +47,6 @@ import {
   decideDeviceCode,
   deleteDeviceCode,
   deleteSession,
-  Device,
-  DEVICE_NAME_MAX,
   DEVICE_GRANT,
   digest,
   annotate,
@@ -60,17 +68,13 @@ import {
   normalizeSetupCode,
   pollDeviceCode,
   publicUrl,
-  type R,
   revokeCode,
   revokeFamily,
   revokeToken,
   type AuthScope,
   scopesOf,
   secret,
-  PASSWORD_MIN,
   SETUP_CODE_LENGTH,
-  USER_NAME,
-  USER_NAME_MAX,
   isOwnOrigin,
   setupCode,
   setRefresh,
@@ -79,7 +83,6 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import * as v from "valibot";
-import type { DeviceAsk, DeviceView, OAuthStatus } from "./types";
 
 // `origin` is the daemon's address the caller came through: the issuer of
 // any token minted for them, and where a TV that connected fetches from.
@@ -417,13 +420,6 @@ const sameOrigin = (req: Request, origin: string) => {
   return req.headers.get("origin") === origin;
 };
 
-const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
-const Code = v.object({ token: v.string() });
-const Decision = v.object({
-  code: v.string(),
-  approve: v.boolean(),
-  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(DEVICE_NAME_MAX))),
-});
 // The TV's own account of itself, all optional and RFC 8628-extra; `id` and
 // `name` both present make a Device, anything less is no device.
 const deviceOf = (body: Record<string, unknown>): Device | null => {
@@ -436,11 +432,6 @@ const deviceOf = (body: Record<string, unknown>): Device | null => {
 };
 // A LAN full of strangers could otherwise fill the table; a household never has this many TVs waiting.
 const DEVICE_PENDING_MAX = 20;
-const Claim = v.object({
-  ...Code.entries,
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME)),
-  password: v.pipe(v.string(), v.minLength(PASSWORD_MIN)),
-});
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
@@ -757,7 +748,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin approval refused" });
         const user = sessionUser(req);
         if (!user) return json(401, { error: "sign in" });
-        const body = v.safeParse(Decision, await req.json().catch(() => undefined));
+        const body = v.safeParse(DeviceDecision, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "code and approve expected" });
         const done = take(
           decideDeviceCode(db, normalizeSetupCode(body.output.code), user.id, body.output.approve, body.output.name),
@@ -816,7 +807,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
-        const body = v.safeParse(Code, await req.json().catch(() => undefined));
+        const body = v.safeParse(v.pick(Claim, ["token"]), await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token expected" });
         return wrongCode(body.output.token) ?? new Response(null, { status: 204 });
       },

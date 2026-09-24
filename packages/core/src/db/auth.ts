@@ -1,7 +1,6 @@
 import { and, count, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
-import { type Role, secret } from "../auth";
-import { attempt, err, fail, ok, type R } from "../result";
-import type { Device } from "../types";
+import { type Role, attempt, err, fail, ok, type R, type Device } from "@skoop/contract";
+import { secret } from "../auth";
 import type { Db } from "./index";
 import {
   type OAuthCode,

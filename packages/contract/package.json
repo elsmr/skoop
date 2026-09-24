@@ -1,0 +1,17 @@
+{
+  "name": "@skoop/contract",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ids": "./src/ids.ts",
+    "./test": "./src/test.ts",
+    "./wire": "./src/wire.ts"
+  },
+  "dependencies": {
+    "neverthrow": "^8.2.0",
+    "valibot": "^1.5.0"
+  }
+}

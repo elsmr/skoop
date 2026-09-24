@@ -1,8 +1,17 @@
 import type { Images } from "../adapters";
 import { type Db, getItem, upsertItem } from "../db";
 import { log } from "../log";
-import { okAsync, type RA, settle } from "../result";
-import type { Episode, ImdbId, Kind, MediaItem, Metadata, MetadataService } from "../types";
+import {
+  okAsync,
+  type RA,
+  settle,
+  type Episode,
+  type ImdbId,
+  type Kind,
+  type MediaItem,
+  type Metadata,
+  type MetadataService,
+} from "@skoop/contract";
 
 // Later providers only fill gaps; the first provider that knows the item
 // decides its identity.

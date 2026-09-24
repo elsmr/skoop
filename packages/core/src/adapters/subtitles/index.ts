@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import type { SubtitleProvider } from "../../types";
+import type { SubtitleProvider } from "@skoop/contract";
 import { opensubtitles } from "./opensubtitles";
 import { subdl } from "./subdl";
 

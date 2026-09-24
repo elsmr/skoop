@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import "@skoop/core/test";
 import { disowned, fit, patchOf, pathOf, target } from "./cast";
-import type { MediaFile, Stream } from "./types";
+import type { MediaFile, Stream } from "@skoop/contract";
 
 const stream = (index: number, codec: string, type: Stream["type"]): Stream => ({
   index,

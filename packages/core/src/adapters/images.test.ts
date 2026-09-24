@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ImdbId, MediaItem } from "../types";
+import type { ImdbId, MediaItem } from "@skoop/contract";
 import { BACKDROPS, CACHE, images, POSTERS, THUMBS } from "./images";
 import "../test";
 

@@ -1,6 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { attempt, type R } from "../result";
-import type { ImdbId } from "../types";
+import { attempt, type R, type ImdbId } from "@skoop/contract";
 import type { Db } from "./index";
 import { type WatchRow, watch, watchHidden } from "./schema";
 

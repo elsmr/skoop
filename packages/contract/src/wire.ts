@@ -1,0 +1,120 @@
+// The API's shapes as a client holds them: responses after JSON, which turns
+// every Temporal value into its ISO string, and request bodies as sent, before
+// the daemon fills in defaults.
+import type * as v from "valibot";
+import type * as C from "./index";
+
+export type Wire<T> = T extends Temporal.Instant | Temporal.PlainDate
+  ? string
+  : T extends object
+    ? { [K in keyof T]: Wire<T[K]> }
+    : T;
+
+export type { ImdbId, Role, RatingSource, Group, QualitySource, LibrarySource, HookEvent } from "./index";
+
+export type Kind = Wire<C.Kind>;
+export type Resolution = Wire<C.Resolution>;
+export type Source = Wire<C.Source>;
+export type Hdr = Wire<C.Hdr>;
+export type Codec = Wire<C.Codec>;
+export type Parsed = Wire<C.Parsed>;
+export type MediaItem = Wire<C.MediaItem>;
+export type Episode = Wire<C.Episode>;
+export type LibraryEntry = Wire<C.LibraryEntry>;
+export type Release = Wire<C.Release>;
+export type Scored = Wire<C.Scored>;
+export type SearchOutcome = Wire<C.SearchOutcome>;
+export type DownloadState = Wire<C.DownloadState>;
+export type Torrent = Wire<C.Torrent>;
+export type Download = Wire<C.Download>;
+export type Event = Wire<C.Event>;
+export type RunKind = Wire<C.RunKind>;
+export type EnrichmentRun = Wire<C.EnrichmentRun>;
+export type EnrichmentState = Wire<C.EnrichmentState>;
+export type Enrichment = Wire<C.Enrichment>;
+export type FollowState = Wire<C.FollowState>;
+export type Follow = Wire<C.Follow>;
+export type RunView = Wire<C.RunView>;
+export type Skipped = Wire<C.Skipped>;
+export type Check = Wire<C.Check>;
+export type UserPrefs = Wire<C.UserPrefs>;
+export type Device = Wire<C.Device>;
+export type Stream = Wire<C.Stream>;
+export type MediaInfo = Wire<C.MediaInfo>;
+export type Keyframes = Wire<C.Keyframes>;
+export type Skip = Wire<C.Skip>;
+export type Skips = Wire<C.Skips>;
+export type QualityView = Wire<C.QualityView>;
+export type ClientsView = Wire<C.ClientsView>;
+export type LibraryView = Wire<C.LibraryView>;
+export type CustomIndexerConfig = Wire<C.CustomIndexerConfig>;
+export type TorznabIndexerConfig = Wire<C.TorznabIndexerConfig>;
+export type IndexerSpec = Wire<C.IndexerSpec>;
+export type IndexerEntry = Wire<C.IndexerEntry>;
+export type ApiError = Wire<C.ApiError>;
+export type Health = Wire<C.Health>;
+export type DownloadRow = Wire<C.DownloadRow>;
+export type DownloadDetail = Wire<C.DownloadDetail>;
+export type Indexing = Wire<C.Indexing>;
+export type Pending = Wire<C.Pending>;
+export type Snapshot = Wire<C.Snapshot>;
+export type Instance = Wire<C.Instance>;
+export type HealthReport = Wire<C.HealthReport>;
+export type Enriched = Wire<C.Enriched>;
+export type SearchHit = Wire<C.SearchHit>;
+export type EpisodeView = Wire<C.EpisodeView>;
+export type ItemDetail = Wire<C.ItemDetail>;
+export type PlayLink = Wire<C.PlayLink>;
+export type SubtitleTrack = Wire<C.SubtitleTrack>;
+export type MediaFile = Wire<C.MediaFile>;
+export type Deleted = Wire<C.Deleted>;
+export type Candidates = Wire<C.Candidates>;
+export type SubsSummary = Wire<C.SubsSummary>;
+export type MediaSummary = Wire<C.MediaSummary>;
+export type EpisodeStats = Wire<C.EpisodeStats>;
+export type LibraryRow = Wire<C.LibraryRow>;
+export type AddResult = Wire<C.AddResult>;
+export type IndexerView = Wire<C.IndexerView>;
+export type TrackersView = Wire<C.TrackersView>;
+export type DirsView = Wire<C.DirsView>;
+export type UserView = Wire<C.UserView>;
+export type DeviceView = Wire<C.DeviceView>;
+export type DeviceAsk = Wire<C.DeviceAsk>;
+export type DeviceSessionView = Wire<C.DeviceSessionView>;
+export type OAuthStatus = Wire<C.OAuthStatus>;
+export type Grant = Wire<C.Grant>;
+export type WatchView = Wire<C.WatchView>;
+export type WatchState = Wire<C.WatchState>;
+export type CastStyle = Wire<C.CastStyle>;
+export type CastCaps = Wire<C.CastCaps>;
+export type CastDevice = Wire<C.CastDevice>;
+export type CastSession = Wire<C.CastSession>;
+export type CastState = Wire<C.CastState>;
+export type SseEvent = Wire<C.SseEvent>;
+export type ReceiverTrack = Wire<C.ReceiverTrack>;
+export type ReceiverSubtitles = Wire<C.ReceiverSubtitles>;
+
+export type AddRequest = v.InferInput<typeof C.AddRequest>;
+export type FollowRequest = v.InferInput<typeof C.FollowRequest>;
+export type EnrichRequest = v.InferInput<typeof C.EnrichRequest>;
+export type IndexerSave = v.InferInput<typeof C.IndexerSave>;
+export type IndexerTest = v.InferInput<typeof C.IndexerTest>;
+export type IndexerPatch = v.InferInput<typeof C.IndexerPatch>;
+export type TrackersRequest = v.InferInput<typeof C.TrackersRequest>;
+export type ClientsRequest = v.InferInput<typeof C.ClientsRequest>;
+export type NewUser = v.InferInput<typeof C.NewUser>;
+export type UserPatch = v.InferInput<typeof C.UserPatch>;
+export type Login = v.InferInput<typeof C.Login>;
+export type Claim = v.InferInput<typeof C.Claim>;
+export type DeviceDecision = v.InferInput<typeof C.DeviceDecision>;
+export type WatchReport = v.InferInput<typeof C.WatchReport>;
+export type WatchMark = v.InferInput<typeof C.WatchMark>;
+export type PlaybackEvent = v.InferInput<typeof C.PlaybackEvent>;
+export type CastLoad = v.InferInput<typeof C.CastLoad>;
+export type CastSubtitles = v.InferInput<typeof C.CastSubtitles>;
+export type CastCommand = v.InferInput<typeof C.CastCommand>;
+export type SubtitleNudge = v.InferInput<typeof C.SubtitleNudge>;
+export type QualityOverlay = v.InferInput<typeof C.QualityOverlay>;
+export type LibraryOverlay = v.InferInput<typeof C.LibraryOverlay>;
+export type ProfileLayer = v.InferInput<typeof C.ProfileLayer>;
+export type ClientsOverlay = v.InferInput<typeof C.ClientsOverlay>;

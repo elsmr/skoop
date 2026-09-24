@@ -1,5 +1,5 @@
 import unhomoglyph from "unhomoglyph";
-import type { MediaItem } from "../types";
+import type { MediaItem } from "@skoop/contract";
 
 // Strict normalization: case, diacritics, punctuation, "&". Anything equal
 // after this is the same title for our purposes.

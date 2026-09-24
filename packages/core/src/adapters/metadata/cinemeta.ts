@@ -1,6 +1,5 @@
 import * as v from "valibot";
-import type { RA } from "../../result";
-import { type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
+import { type RA, type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson } from "../http";
 import { genres } from "../../vocabulary/parse";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { okAsync } from "@skoop/core";
+import { okAsync } from "@skoop/contract";
 import { type Command, EXIT, meant, resolve, run } from "./main";
 
 const leaf = (name: string): Command => ({ name, summary: `${name} it`, run: () => okAsync(EXIT.ok) });

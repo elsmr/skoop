@@ -1,7 +1,6 @@
 import { dirname } from "node:path";
 import * as v from "valibot";
-import { okAsync, ResultAsync } from "../../result";
-import type { Player } from "../../types";
+import { okAsync, ResultAsync, type Player } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request } from "../http";
 

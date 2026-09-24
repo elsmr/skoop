@@ -2,14 +2,22 @@ import { constants } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { type Config, LIBRARY_DEFAULTS } from "../config";
 import type { Db } from "../db";
-import { getSetting, LIBRARY_KEY, LibraryOverlay, putSetting } from "../db/settings";
-import { attemptAsync, errAsync, invalid, lift, type R, type RA, traverse } from "../result";
+import {
+  LibraryOverlay,
+  attemptAsync,
+  errAsync,
+  invalid,
+  lift,
+  type R,
+  type RA,
+  traverse,
+  type LibraryView,
+} from "@skoop/contract";
+import { getSetting, LIBRARY_KEY, putSetting } from "../db/settings";
 
 // Where a library root comes from, in order of precedence. config.toml and
 // env are the operator's word; the web app only gets a say while the file
 // still holds what `init --yes` wrote ("default").
-export type LibrarySource = "env" | "config" | "web" | "default";
-export type LibraryView = Record<"movies" | "series", { path: string; source: LibrarySource }>;
 
 const KEYS = ["movies", "series"] as const;
 const envVar = (key: (typeof KEYS)[number]) => `SKOOP_LIBRARY__${key.toUpperCase()}`;

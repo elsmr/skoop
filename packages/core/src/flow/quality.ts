@@ -1,17 +1,12 @@
-import type { Config, ProfileLayer } from "../config";
+import { type ProfileLayer, QualityOverlay, err, invalid, type R, type QualityView } from "@skoop/contract";
+import type { Config } from "../config";
 import type { Db } from "../db";
-import { getSetting, putSetting, QUALITY_KEY, QualityOverlay } from "../db/settings";
-import { err, invalid, type R } from "../result";
+import { getSetting, putSetting, QUALITY_KEY } from "../db/settings";
 import { BUILTIN, BUILTIN_LABELS, DEFAULT_PROFILE, namedProfile, type QualityConfig } from "../vocabulary/quality";
 
 // Where a profile, or the default, comes from. config.toml is the operator's
 // word: a profile named there hides a web one of the same id, and a default
 // set there locks the picker.
-export type QualitySource = "builtin" | "config" | "web";
-export type QualityView = {
-  default: { name: string; source: QualitySource | "default" };
-  profiles: { id: string; label: string; source: QualitySource; layer?: ProfileLayer }[];
-};
 
 const saved = (db: Db): R<QualityOverlay> =>
   getSetting(db, QUALITY_KEY, QualityOverlay).map((s) => s ?? { profiles: {} });

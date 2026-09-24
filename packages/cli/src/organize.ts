@@ -2,34 +2,36 @@ import { statSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
 import * as clack from "@clack/prompts";
 import {
+  attempt,
+  errAsync,
+  isImdbId,
+  type Kind,
+  type MediaItem,
+  type MetadataService,
+  okAsync,
+  type RA,
+  settle,
+  traverse,
+} from "@skoop/contract";
+import {
   type Applied,
   apply,
-  attempt,
   buildAdapters,
   gb,
   cached,
   CONFLICT,
   effectiveLibrary,
   emit,
-  errAsync,
-  isImdbId,
   isStrategy,
-  type Kind,
-  type MediaItem,
   metadataService,
-  type MetadataService,
   type Move,
   NO_MEDIA,
   norm,
-  okAsync,
   type Proposal,
   proposeAll,
-  type RA,
   type Resolution,
   scan,
-  settle,
   templatesFrom,
-  traverse,
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { isTty, pick, text } from "./prompt";

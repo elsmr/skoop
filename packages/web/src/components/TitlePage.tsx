@@ -79,7 +79,8 @@ import type {
   Stream,
   SubsSummary,
   WatchView,
-} from "@skoop/api";
+  ImdbId,
+} from "@skoop/contract/wire";
 
 // What the card or search hit already knew, so the header paints before the detail arrives.
 export type Seed = {
@@ -111,7 +112,7 @@ export const asSeed = (s: unknown): Seed | undefined => {
     : undefined;
 };
 type Props = {
-  imdbId: string;
+  imdbId: ImdbId;
   seed?: Seed;
   // The library card is already on screen, so the poster can fly from it.
   fromCard?: boolean;

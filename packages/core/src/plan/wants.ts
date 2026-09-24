@@ -1,6 +1,9 @@
-import type { Episode, MediaItem, Want } from "../types";
+import type { Episode, MediaItem } from "@skoop/contract";
 import { key, MOVIE, seasonKey } from "./library";
 import { FALLBACK_RUNTIME } from "../vocabulary/quality";
+
+// One thing to fetch: a film, a season, or a single episode of `item`.
+export type Want = { item: MediaItem; season?: number; episode?: number };
 
 export type WantPlan = { wants: Want[]; notes: string[] };
 

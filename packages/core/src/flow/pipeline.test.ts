@@ -2,9 +2,8 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
 import { openDb } from "../db";
-import { okAsync } from "../result";
+import { okAsync, type Episode, type Metadata } from "@skoop/contract";
 import { unwrap } from "../test";
-import type { Episode, Metadata } from "../types";
 import { pipeline } from "./pipeline";
 
 afterEach(() => setSystemTime());

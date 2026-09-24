@@ -1,0 +1,528 @@
+// What the daemon's HTTP API takes and gives. Request bodies are what the
+// daemon validates; responses are what it builds. `./wire` has the same
+// shapes as a client sees them after JSON.
+import * as v from "valibot";
+import {
+  Check,
+  Device,
+  DEVICE_NAME_MAX,
+  Download,
+  Enrichment,
+  Episode,
+  Event,
+  Follow,
+  ImdbId,
+  LibraryEntry,
+  MediaItem,
+  Parsed,
+  PASSWORD_MIN,
+  Resolution,
+  ROLES,
+  RunView,
+  Scored,
+  SearchOutcome,
+  Skip,
+  Skipped,
+  Stream,
+  Torrent,
+  USER_NAME,
+  USER_NAME_MAX,
+} from "./domain";
+import { ClientsOverlay, IndexerEntry, IndexerSpec, Trackers } from "./settings";
+
+export const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
+// A subtitle track of a file: `s` for a sidecar, `e` for an embedded one, then its index.
+export const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
+const nudge = v.pipe(v.number(), v.minValue(-600), v.maxValue(600));
+
+// `trace` names the request in the daemon's log (its trace_id), for bug reports.
+export const ApiError = v.object({
+  error: v.object({
+    scope: v.string(),
+    message: v.string(),
+    code: v.optional(v.string()),
+    params: v.optional(v.record(v.string(), v.union([v.string(), v.number()]))),
+    trace: v.optional(v.string()),
+  }),
+});
+export type ApiError = v.InferOutput<typeof ApiError>;
+
+// ---- status ----------------------------------------------------------------
+
+export const Health = v.object({
+  pid: v.number(),
+  startedAt: v.string(),
+  lastPass: v.optional(v.object({ at: v.string(), reason: v.string(), active: v.number() })),
+  lastHook: v.optional(
+    v.object({
+      at: v.string(),
+      client: v.string(),
+      torrent: v.string(),
+      event: v.string(),
+      download: v.optional(v.number()),
+    }),
+  ),
+  hooks: v.number(),
+  watching: v.array(v.string()),
+});
+export type Health = v.InferOutput<typeof Health>;
+
+// `reason` is the last failure/abandon event's explanation, for failed downloads.
+// `quality` is what the release name claims; the file on disk may say otherwise.
+export const DownloadRow = v.object({
+  ...Download.entries,
+  item: v.optional(MediaItem),
+  torrent: v.optional(Torrent),
+  subs: v.array(Enrichment),
+  reason: v.optional(v.string()),
+  quality: v.pick(Parsed, ["resolution", "source", "codec", "hdr"]),
+});
+export type DownloadRow = v.InferOutput<typeof DownloadRow>;
+export const DownloadDetail = v.object({ ...DownloadRow.entries, events: v.array(Event) });
+export type DownloadDetail = v.InferOutput<typeof DownloadDetail>;
+
+// An essential enrichment a file still lacks: queued, running (with a
+// ratio when the enricher reports one) or given up on. Until it is done the
+// file cannot be played in the web player.
+export const Indexing = v.object({
+  imdbId: v.string(),
+  episodeKey: v.nullable(v.string()),
+  name: v.string(),
+  state: v.picklist(["pending", "failed"]),
+  ratio: v.optional(v.number()),
+  error: v.optional(v.string()),
+});
+export type Indexing = v.InferOutput<typeof Indexing>;
+// A non-essential enrichment still queued for a file. Without a row the
+// enricher was never asked; the title page tells the two apart.
+export const Pending = v.object({ imdbId: v.string(), name: v.string(), enricher: v.string() });
+export type Pending = v.InferOutput<typeof Pending>;
+// `languages`: subtitle languages the daemon fetches (config), ISO 639-1;
+// `sdh`: whether it fetches hearing-impaired ones by default. A user's own
+// choices in /api/me/prefs add to both. `enrichers`: the ones configured,
+// by name. `runs`: every enrichment request still in progress, and those
+// that finished in the last week. `seedRatio`: the per-torrent target, what
+// an imported download's ratio counts toward.
+export const Snapshot = v.object({
+  daemon: Health,
+  seedRatio: v.number(),
+  downloads: v.array(DownloadRow),
+  follows: v.array(Follow),
+  players: v.array(v.string()),
+  languages: v.array(v.string()),
+  sdh: v.boolean(),
+  enrichers: v.array(v.string()),
+  indexing: v.array(Indexing),
+  pending: v.array(Pending),
+  runs: v.array(RunView),
+});
+export type Snapshot = v.InferOutput<typeof Snapshot>;
+
+export const Instance = v.object({
+  version: v.string(),
+  pid: v.number(),
+  startedAt: v.string(),
+  listen: v.string(),
+  configFile: v.string(),
+  dbFile: v.string(),
+});
+export type Instance = v.InferOutput<typeof Instance>;
+export const HealthReport = v.object({ instance: Instance, checks: v.array(Check), at: v.string() });
+export type HealthReport = v.InferOutput<typeof HealthReport>;
+
+// ---- enrichment ------------------------------------------------------------
+
+// POST /api/enrich: a directory, a download's files, or both; `only` names
+// enrichers, `force` redoes what is already done.
+export const EnrichRequest = v.object({
+  dir: v.optional(v.pipe(v.string(), v.startsWith("/"))),
+  downloadId: v.optional(positive),
+  only: v.optional(v.array(v.string())),
+  force: v.optional(v.boolean()),
+});
+export type EnrichRequest = v.InferOutput<typeof EnrichRequest>;
+// POST /api/enrich: the run the request made (absent when nothing was
+// left to do), and the files under `dir` that could not become rows.
+export const Enriched = v.object({ run: v.optional(RunView), queued: v.number(), skipped: v.array(Skipped) });
+export type Enriched = v.InferOutput<typeof Enriched>;
+
+// ---- titles ----------------------------------------------------------------
+
+export const SearchHit = v.object({ ...MediaItem.entries, inLibrary: v.boolean() });
+export type SearchHit = v.InferOutput<typeof SearchHit>;
+
+export const EpisodeView = v.object({ ...Episode.entries, key: v.string(), owned: v.boolean(), active: v.boolean() });
+export type EpisodeView = v.InferOutput<typeof EpisodeView>;
+export const ItemDetail = v.object({
+  item: MediaItem,
+  owned: v.boolean(),
+  seasons: v.array(v.object({ season: v.number(), episodes: v.array(EpisodeView) })),
+  // Quality profiles the user may pick, and the one this title gets by default.
+  profiles: v.object({ options: v.array(v.object({ id: v.string(), label: v.string() })), default: v.string() }),
+});
+export type ItemDetail = v.InferOutput<typeof ItemDetail>;
+
+export const PlayLink = v.object({ player: v.string(), url: v.string() });
+export type PlayLink = v.InferOutput<typeof PlayLink>;
+
+// One playable file of a title. `key` is "movie" or "S01E02". Sidecar
+// subtitles are served as WebVTT; embedded text tracks are listed so the UI can
+// say they exist, but only sidecars are served (extracting means reading the
+// whole file).
+export const SubtitleTrack = v.object({
+  id: v.string(),
+  source: v.picklist(["sidecar", "embedded"]),
+  codec: v.string(),
+  lang: v.optional(v.string()),
+  title: v.optional(v.string()),
+  forced: v.boolean(),
+  sdh: v.boolean(),
+  // Measured against the dialogue; absent until then. `rate` is already
+  // applied to the track as served; `offset` is seconds the player shows it
+  // later than its times say. `manual` is a viewer's nudge on top, kept with
+  // the file so it holds for everyone (PUT /media/:imdb/:key/subs/:id/offset).
+  timing: v.optional(v.object({ offset: v.number(), rate: v.number(), manual: v.optional(v.number()) })),
+});
+export type SubtitleTrack = v.InferOutput<typeof SubtitleTrack>;
+// PUT /media/:imdb/:key/subs/:id/offset
+export const SubtitleNudge = v.object({ seconds: nudge });
+export type SubtitleNudge = v.InferOutput<typeof SubtitleNudge>;
+export const MediaFile = v.object({
+  key: v.string(),
+  name: v.string(),
+  container: v.string(),
+  size: v.number(),
+  duration: v.optional(v.number()),
+  probed: v.boolean(),
+  // Has a keyframe index, so it can be served as HLS.
+  indexed: v.boolean(),
+  // Seconds the HLS remux adds to the file's timeline (media.ts remuxArgs);
+  // a cue timed against the file shows at its time plus this. Absent until indexed.
+  offset: v.optional(v.number()),
+  video: v.optional(Stream),
+  audio: v.array(Stream),
+  subtitles: v.array(SubtitleTrack),
+  trickplay: v.optional(v.object({ interval: v.number(), cols: v.number(), rows: v.number() })),
+  // Intro and credits as the skips enricher found them; empty until it has run.
+  skips: v.array(Skip),
+});
+export type MediaFile = v.InferOutput<typeof MediaFile>;
+export const Deleted = v.object({ folder: v.optional(v.string()), abandoned: v.number() });
+export type Deleted = v.InferOutput<typeof Deleted>;
+
+// `reason` is set when nothing is acceptable: why, in the pipeline's words
+// ("no indexers configured", "all 3 indexers failed: …").
+export const Candidates = v.object({
+  quality: v.string(),
+  candidates: v.array(Scored),
+  outcomes: v.array(SearchOutcome),
+  reason: v.optional(v.string()),
+});
+export type Candidates = v.InferOutput<typeof Candidates>;
+
+export const SubsSummary = v.object({ done: v.number(), pending: v.number(), failed: v.number() });
+export type SubsSummary = v.InferOutput<typeof SubsSummary>;
+// What the title's files add up to (scan.ts), filled in by the background scan.
+export const MediaSummary = v.object({
+  files: v.number(),
+  probed: v.number(),
+  sizeBytes: v.number(),
+  resolution: v.optional(Resolution),
+  hdr: v.boolean(),
+  dv: v.boolean(),
+  video: v.array(v.string()),
+  audio: v.array(v.string()),
+  // AC-3 / E-AC-3 / TrueHD / DTS: browsers other than Safari cannot decode these.
+  dolby: v.boolean(),
+  subs: v.picklist(["none", "sidecar", "embedded", "both"]),
+});
+export type MediaSummary = v.InferOutput<typeof MediaSummary>;
+// Series: aired episodes (to today) against what is on disk. `firstOwned` is
+// the lowest-numbered episode key on disk, what "play" on the card opens
+// before anything is watched.
+export const EpisodeStats = v.object({
+  aired: v.number(),
+  owned: v.number(),
+  seasons: v.number(),
+  latestAired: v.optional(v.string()),
+  firstOwned: v.optional(v.string()),
+});
+export type EpisodeStats = v.InferOutput<typeof EpisodeStats>;
+export const LibraryRow = v.object({
+  ...LibraryEntry.entries,
+  item: v.optional(MediaItem),
+  subs: v.optional(SubsSummary),
+  // Files of the title still waiting on an essential enrichment.
+  indexing: v.optional(v.number()),
+  media: v.optional(MediaSummary),
+  episodes: v.optional(EpisodeStats),
+  extras: v.optional(v.number()),
+});
+export type LibraryRow = v.InferOutput<typeof LibraryRow>;
+
+// ---- downloads and follows -------------------------------------------------
+
+export const AddRequest = v.object({
+  imdbId: ImdbId,
+  seasons: v.optional(v.array(positive)),
+  episode: v.optional(positive),
+  replace: v.optional(v.boolean()),
+  quality: v.optional(v.string()),
+  client: v.optional(v.string()),
+  // `releaseKey` of a candidate: info hash, else title.
+  release: v.optional(v.string()),
+});
+export type AddRequest = v.InferOutput<typeof AddRequest>;
+export const AddResult = v.object({
+  downloads: v.array(Download),
+  skipped: v.array(v.object({ want: v.string(), reason: v.string() })),
+  notes: v.array(v.string()),
+});
+export type AddResult = v.InferOutput<typeof AddResult>;
+
+export const FollowRequest = v.object({
+  imdbId: ImdbId,
+  scope: v.string(),
+  quality: v.optional(v.string()),
+  client: v.optional(v.string()),
+});
+export type FollowRequest = v.InferOutput<typeof FollowRequest>;
+
+// ---- settings --------------------------------------------------------------
+
+const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
+// The same shape config.toml takes, tagged with the kind; `enabled` only on save.
+export const IndexerSave = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.optional(v.boolean(), true) });
+export type IndexerSave = v.InferOutput<typeof IndexerSave>;
+// A test of an unsaved form, or of a saved one by name.
+export const IndexerTest = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
+export type IndexerTest = v.InferOutput<typeof IndexerTest>;
+export const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
+export type IndexerPatch = v.InferOutput<typeof IndexerPatch>;
+// Settings › Indexers. `check` is the last live test of this daemon process.
+export const IndexerView = v.object({ ...IndexerEntry.entries, check: v.optional(Check) });
+export type IndexerView = v.InferOutput<typeof IndexerView>;
+
+// The announce list in force; from `config` ([indexers].trackers) it is read-only.
+export const TrackersView = v.object({ trackers: v.array(v.string()), source: v.picklist(["config", "web"]) });
+export type TrackersView = v.InferOutput<typeof TrackersView>;
+export const TrackersRequest = v.object({ trackers: Trackers });
+export type TrackersRequest = v.InferOutput<typeof TrackersRequest>;
+
+export const ClientsRequest = v.object({ ...ClientsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
+export type ClientsRequest = v.InferOutput<typeof ClientsRequest>;
+
+// Subfolders matching what was typed so far, for the path picker.
+export const DirsView = v.object({ exists: v.boolean(), dirs: v.array(v.string()) });
+export type DirsView = v.InferOutput<typeof DirsView>;
+
+// ---- users -----------------------------------------------------------------
+
+const UserName = v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME));
+const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
+export const UserView = v.object({ id: v.number(), name: v.string(), role: v.picklist(ROLES), createdAt: v.string() });
+export type UserView = v.InferOutput<typeof UserView>;
+export const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
+export type NewUser = v.InferOutput<typeof NewUser>;
+export const UserPatch = v.object({
+  name: v.optional(UserName),
+  role: v.optional(v.picklist(ROLES)),
+  password: v.optional(Password),
+});
+export type UserPatch = v.InferOutput<typeof UserPatch>;
+
+export const Login = v.object({ name: v.pipe(v.string(), v.minLength(1)), password: v.string() });
+export type Login = v.InferOutput<typeof Login>;
+// The first owner, on a daemon nobody has claimed yet; `token` is the one it printed.
+export const Claim = v.object({ token: v.string(), name: UserName, password: Password });
+export type Claim = v.InferOutput<typeof Claim>;
+// /activate: the person's answer to a TV's code, and optionally a name for the TV.
+export const DeviceDecision = v.object({
+  code: v.string(),
+  approve: v.boolean(),
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(DEVICE_NAME_MAX))),
+});
+export type DeviceDecision = v.InferOutput<typeof DeviceDecision>;
+
+// GET /oauth/device?code=: the TV waiting on a code the person typed.
+// `device` is what the TV said about itself, unverified; shown so the person
+// approving can tell their own box from a stranger's.
+export const DeviceView = v.object({ client: v.string(), code: v.string(), device: v.optional(Device) });
+export type DeviceView = v.InferOutput<typeof DeviceView>;
+// SSE `device`: a TV has just asked for a code. `code` is the first six of
+// its eight symbols — enough to prefill /activate, the last two still have
+// to be read off the TV screen.
+export const DeviceAsk = v.object({ code: v.string(), device: v.optional(Device) });
+export type DeviceAsk = v.InferOutput<typeof DeviceAsk>;
+// GET /api/me/devices: one per TV signed in as this user. `lastActive` is the
+// last token refresh (ISO instant); `family` is what DELETE takes.
+export const DeviceSessionView = v.object({ family: v.string(), device: v.nullable(Device), lastActive: v.string() });
+export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
+// GET /oauth/status: what the login page needs before it renders.
+export const OAuthStatus = v.object({
+  claimable: v.boolean(),
+  user: v.nullable(v.object({ name: v.string(), role: v.picklist(ROLES) })),
+});
+export type OAuthStatus = v.InferOutput<typeof OAuthStatus>;
+// POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,
+// so this is the contract the web client checks against, not a type the server binds to.
+export const Grant = v.object({
+  access_token: v.string(),
+  expires_in: v.number(),
+  refresh_token: v.optional(v.string()),
+  scope: v.string(),
+});
+export type Grant = v.InferOutput<typeof Grant>;
+
+// ---- watching --------------------------------------------------------------
+
+// Where the caller stands in each file they have touched: partway
+// (`position` seconds in) or `watched`. Per user, so it is not part of the
+// shared library listing.
+export const WatchView = v.object({
+  imdbId: v.string(),
+  key: v.string(),
+  position: v.number(),
+  duration: v.nullable(v.number()),
+  watched: v.boolean(),
+  updatedAt: v.string(),
+});
+export type WatchView = v.InferOutput<typeof WatchView>;
+// `next` is, per show, the episode to offer next (core nextUp): only for
+// series with something watched. `hidden` is, per title taken off Continue
+// watching, when; it applies until a row of that title is newer. `resume`
+// is Continue watching, in order; `hidden` stays for TV apps that predate
+// it and work the row out themselves.
+export const WatchState = v.object({
+  rows: v.array(WatchView),
+  next: v.record(v.string(), v.string()),
+  hidden: v.record(v.string(), v.string()),
+  resume: v.array(v.string()),
+});
+export type WatchState = v.InferOutput<typeof WatchState>;
+// PUT /api/watch/:imdb/:key — a playback report (the daemon decides what it
+// means; a glance changes nothing) or a manual mark.
+export const WatchReport = v.union([
+  v.object({ position: v.pipe(v.number(), v.minValue(0)), duration: v.optional(v.pipe(v.number(), v.minValue(0))) }),
+  v.object({ watched: v.boolean() }),
+]);
+export type WatchReport = v.InferOutput<typeof WatchReport>;
+// PUT /api/watch/:imdb — mark every file on disk, or one season's; or take
+// the title off Continue watching.
+export const WatchMark = v.union([
+  v.object({ watched: v.boolean(), season: v.optional(positive) }),
+  v.object({ hidden: v.literal(true) }),
+]);
+export type WatchMark = v.InferOutput<typeof WatchMark>;
+// Short strings only: all of it goes into a log line.
+const Said = v.pipe(v.string(), v.maxLength(300));
+// POST /api/playback/:imdb/:key — what a player saw, logged under its
+// traceparent so it sits beside the requests it made. `fallback` is a
+// direct play that failed and is retried remuxed; `error` is one given up on.
+export const PlaybackEvent = v.object({
+  event: v.picklist(["start", "first_frame", "stall", "fallback", "error", "end"]),
+  source: v.picklist(["direct", "hls"]),
+  position: v.optional(v.pipe(v.number(), v.minValue(0))),
+  // How long it took: to the first frame, or the stall that just ended.
+  ms: v.optional(v.pipe(v.number(), v.minValue(0))),
+  code: v.optional(Said),
+  message: v.optional(Said),
+  video: v.optional(Said),
+  audio: v.optional(Said),
+  decoder: v.optional(Said),
+});
+export type PlaybackEvent = v.InferOutput<typeof PlaybackEvent>;
+
+// ---- cast ------------------------------------------------------------------
+
+// A screen's subtitle look, SDR and HDR. Keys are the web's SubtitleStyle;
+// the receiver validates them itself, so here it only has to be an object.
+export const CastStyle = v.object({
+  style: v.record(v.string(), v.unknown()),
+  styleHdr: v.record(v.string(), v.unknown()),
+});
+export type CastStyle = v.InferOutput<typeof CastStyle>;
+// `codecs` are ffmpeg names the TV decodes; `direct`: the TV demuxes the file
+// itself (the Android app), so it can take it as it is instead of the HLS remux.
+export const CastCaps = v.object({ codecs: v.array(v.string()), hdr: v.boolean(), direct: v.optional(v.boolean()) });
+export type CastCaps = v.InferOutput<typeof CastCaps>;
+// A Cast device on the LAN that can show video. `caps` arrives from skoop's
+// own receiver once it is running. `subtitles` is the TV's own style, kept by
+// the daemon: a screen's look is the screen's, whoever is casting to it.
+export const CastDevice = v.object({
+  id: v.string(),
+  name: v.string(),
+  model: v.string(),
+  caps: v.optional(CastCaps),
+  subtitles: v.optional(CastStyle),
+});
+export type CastDevice = v.InferOutput<typeof CastDevice>;
+// `time` is the TV's position when it last reported (`at`); the page
+// extrapolates from there while `state` is playing.
+export const CastSession = v.object({
+  device: v.string(),
+  state: v.picklist(["connecting", "idle", "playing", "paused", "buffering"]),
+  path: v.string(),
+  time: v.number(),
+  at: v.string(),
+  duration: v.optional(v.number()),
+  // Why playback stopped, when the TV said (finished, an error, cancelled).
+  reason: v.optional(v.string()),
+  subtitle: v.optional(v.string()),
+});
+export type CastSession = v.InferOutput<typeof CastSession>;
+export const CastState = v.object({ devices: v.array(CastDevice), sessions: v.array(CastSession) });
+export type CastState = v.InferOutput<typeof CastState>;
+// `subtitle` is a track id of the file. A style sent here becomes the TV's.
+const castSubtitles = {
+  subtitle: v.optional(v.nullable(SubId)),
+  offset: v.optional(nudge),
+  style: v.optional(v.record(v.string(), v.unknown())),
+  styleHdr: v.optional(v.record(v.string(), v.unknown())),
+};
+export const CastSubtitles = v.object(castSubtitles);
+export type CastSubtitles = v.InferOutput<typeof CastSubtitles>;
+// What the page itself would play, token included, so the daemon repeats no URL logic.
+const CastPath = v.pipe(
+  v.string(),
+  v.regex(/^\/media\/tt\d+\/(movie|S\d{2}E\d{2})\/(hls\/master\.m3u8|file)\?[^#]*\baccess_token=/),
+);
+export const CastLoad = v.object({
+  path: CastPath,
+  start: v.optional(v.pipe(v.number(), v.minValue(0))),
+  title: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  label: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  ...castSubtitles,
+});
+export type CastLoad = v.InferOutput<typeof CastLoad>;
+export const CastCommand = v.variant("type", [
+  v.object({ type: v.picklist(["play", "pause", "stop"]) }),
+  v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
+  v.object({ type: v.literal("subtitles"), ...castSubtitles }),
+]);
+export type CastCommand = v.InferOutput<typeof CastCommand>;
+
+// Daemon to receiver: LOAD.customData, and the body of a `subtitles` message.
+// `track: null` turns subtitles off; an absent key leaves that setting alone.
+export const ReceiverTrack = v.object({ url: v.string(), codec: v.optional(v.string()), embedded: v.boolean() });
+export type ReceiverTrack = v.InferOutput<typeof ReceiverTrack>;
+export const ReceiverSubtitles = v.object({
+  track: v.optional(v.nullable(ReceiverTrack)),
+  offset: v.optional(v.number()),
+  // The viewer's SDR and HDR preferences, over the matching defaults.
+  style: v.optional(v.record(v.string(), v.unknown())),
+  styleHdr: v.optional(v.record(v.string(), v.unknown())),
+  hdr: v.optional(v.boolean()),
+});
+export type ReceiverSubtitles = v.InferOutput<typeof ReceiverSubtitles>;
+
+// ---- events ----------------------------------------------------------------
+
+// SSE: `status` carries a Snapshot; `library` says the library listing
+// changed; `cast` is the devices and sessions after any change to either.
+export const SseEvent = v.variant("event", [
+  v.object({ event: v.literal("status"), data: Snapshot }),
+  v.object({ event: v.literal("library"), data: v.array(LibraryRow) }),
+  v.object({ event: v.literal("cast"), data: CastState }),
+]);
+export type SseEvent = v.InferOutput<typeof SseEvent>;

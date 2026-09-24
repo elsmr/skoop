@@ -13,7 +13,7 @@ import {
   trace,
 } from "@opentelemetry/api";
 import { ResultAsync } from "neverthrow";
-import type { Failure, RA } from "./result";
+import type { Failure, RA } from "@skoop/contract";
 
 export { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 export type { Attributes, Span } from "@opentelemetry/api";

@@ -1,39 +1,22 @@
 import type { BunRequest } from "bun";
+import { invalid, errAsync, isHookEvent, type Download, lift, okAsync, type RA, AddRequest } from "@skoop/contract";
 import {
-  invalid,
   annotate,
   ClientAdd,
   log,
   CLIENTS,
   type Db,
-  errAsync,
   getDownload,
-  ImdbId,
-  isHookEvent,
-  type Download,
   type DownloadView,
-  lift,
   listEnrichments,
   listEvents,
-  okAsync,
   parseRelease,
-  type RA,
 } from "@skoop/core";
 import * as v from "valibot";
 import type { Caller } from "./oauth";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, failures, idOf, missing, positive, urlOf } from "./http";
-
-const Add = v.object({
-  imdbId: ImdbId,
-  seasons: v.optional(v.array(positive)),
-  episode: v.optional(positive),
-  replace: v.optional(v.boolean()),
-  quality: v.optional(v.string()),
-  client: v.optional(v.string()),
-  release: v.optional(v.string()),
-});
+import { body, failures, idOf, missing, urlOf } from "./http";
 
 export const rowsOf = (db: Db) => {
   // Why a download failed lives in its events, not on the row.
@@ -76,7 +59,7 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
           ? lift(listEvents(db, row.download.id)).map((events) => ({ ...rowOf(row), events }))
           : errAsync(missing(`no download ${id}`));
       });
-  const add = ({ imdbId, ...r }: v.InferOutput<typeof Add>, c: Caller): RA<T.AddResult> =>
+  const add = ({ imdbId, ...r }: AddRequest, c: Caller): RA<T.AddResult> =>
     item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
   // client hook script. Nothing in it is trusted; the pipeline re-reads the
@@ -116,7 +99,7 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
     "/api/downloads": {
       POST: guard("downloads:write", (req: Request, _srv, caller) =>
         respond(
-          body(req, Add)
+          body(req, AddRequest)
             .andThen((r) => add(r, caller))
             .andTee(publish),
         ),

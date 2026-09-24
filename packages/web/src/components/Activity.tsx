@@ -29,7 +29,7 @@ import {
   useHidden,
 } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadRow, RunView } from "@skoop/api";
+import type { DownloadRow, RunView } from "@skoop/contract/wire";
 
 const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 

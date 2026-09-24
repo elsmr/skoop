@@ -1,31 +1,13 @@
 import type { BunRequest } from "bun";
-import {
-  deleteFollow,
-  errAsync,
-  FollowState,
-  getFollow,
-  ImdbId,
-  lift,
-  listFollows,
-  okAsync,
-  parseScope,
-  traverse,
-  updateFollow,
-} from "@skoop/core";
+import { errAsync, FollowState, lift, okAsync, traverse, FollowRequest, positive } from "@skoop/contract";
+import { deleteFollow, getFollow, listFollows, parseScope, updateFollow } from "@skoop/core";
 import * as v from "valibot";
 import type { Ctx } from "./api";
-import { body, idOf, missing, positive } from "./http";
-
-const NewFollow = v.object({
-  imdbId: ImdbId,
-  scope: v.string(),
-  quality: v.optional(v.string()),
-  client: v.optional(v.string()),
-});
+import { body, idOf, missing } from "./http";
 
 export const followRoutes = (ctx: Ctx) => {
   const { pl, db, guard, respond, publish, item } = ctx;
-  const follow = (r: v.InferOutput<typeof NewFollow>) =>
+  const follow = (r: FollowRequest) =>
     lift(parseScope(r.scope)).andThen((scope) =>
       item(r.imdbId).andThen((i) => pl.follow(i, scope, { quality: r.quality, client: r.client })),
     );
@@ -34,7 +16,7 @@ export const followRoutes = (ctx: Ctx) => {
   return {
     "/api/follows": {
       GET: guard("library:read", () => respond(lift(listFollows(db)))),
-      POST: guard("follows:write", (req: Request) => respond(body(req, NewFollow).andThen(follow).andTee(publish))),
+      POST: guard("follows:write", (req: Request) => respond(body(req, FollowRequest).andThen(follow).andTee(publish))),
     },
     // Search now instead of waiting for the timer: the follows named, or every
     // active one. Grabs happen here, where every other grab does.

@@ -1,8 +1,16 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
-import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "../result";
+import {
+  attemptAsync,
+  fromSafe,
+  okAsync,
+  type RA,
+  ResultAsync,
+  isImdbId,
+  type MediaItem,
+  type LibraryEntry,
+} from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import { isImdbId, type MediaItem } from "../types";
 import { parseRelease, SUBTITLE_EXT, VIDEO_EXT } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
 
@@ -80,7 +88,6 @@ export const filesOf = (roots: Roots, item: MediaItem): RA<MediaFile[]> =>
 
 // `addedAt` is the folder's mtime (ISO 8601): when the title landed, or was
 // last touched by an import. No index to keep in sync.
-export type LibraryEntry = { imdbId: MediaItem["imdbId"]; kind: MediaItem["kind"]; folder: string; addedAt?: string };
 
 // Every title the library holds, by the tag on its folder.
 export const libraryEntries = (roots: Roots): RA<LibraryEntry[]> =>

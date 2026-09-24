@@ -1,14 +1,14 @@
 import * as v from "valibot";
-import type { RA } from "./result";
+import { type ImdbId as Id, isImdbId } from "./ids";
 
 export const KINDS = ["movie", "series"] as const;
 export const Kind = v.picklist(KINDS);
 export type Kind = v.InferOutput<typeof Kind>;
 export const isKind = (s: string): s is Kind => KINDS.some((k) => k === s);
 
-export type ImdbId = `tt${string}`;
-export const isImdbId = (s: string): s is ImdbId => /^tt\d+$/.test(s);
-export const ImdbId = v.custom<ImdbId>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
+export { isImdbId } from "./ids";
+export type ImdbId = Id;
+export const ImdbId = v.custom<Id>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
 
 // A calendar day ("2026-09-14"): what release and air dates are. Bytes in,
 // Temporal.PlainDate out; PlainDate.toJSON() gives the same string back.
@@ -23,6 +23,60 @@ export const plainDate = (s: string | undefined): Temporal.PlainDate | undefined
   const r = v.safeParse(PlainDate, s);
   return r.success ? r.output : undefined;
 };
+// A moment: an ISO string on the wire, Temporal.Instant in code.
+export const Instant = v.pipe(
+  v.string(),
+  v.isoTimestamp(),
+  v.transform((s) => Temporal.Instant.from(s)),
+);
+
+export const ROLES = ["viewer", "manager", "owner"] as const;
+export type Role = (typeof ROLES)[number];
+// Account names: what fits in a URL, a shell and a login field without quoting.
+export const USER_NAME = /^[\w.-]+$/;
+export const USER_NAME_MAX = 64;
+export const PASSWORD_MIN = 8;
+
+// ---- release names ---------------------------------------------------------
+
+// Best first.
+export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "480p"] as const;
+export const Resolution = v.picklist(RESOLUTIONS);
+export type Resolution = v.InferOutput<typeof Resolution>;
+// What a quality profile may prefer; a cam is never preferred, only recognised.
+export const PREFERRED_SOURCES = ["remux", "bluray", "web", "hdtv", "dvd"] as const;
+export const SOURCES = [...PREFERRED_SOURCES, "cam"] as const;
+export const Source = v.picklist(SOURCES);
+export type Source = v.InferOutput<typeof Source>;
+// dv+hdr: Dolby Vision with an HDR10 base layer (plays everywhere); dv: DV
+// only (green/purple on non-DV displays); hdr: HDR10/HDR10+/HLG.
+export const HDRS = ["dv+hdr", "hdr", "sdr", "dv"] as const;
+export const Hdr = v.picklist(HDRS);
+export type Hdr = v.InferOutput<typeof Hdr>;
+export const CODECS = ["x265", "x264", "av1"] as const;
+export const Codec = v.picklist(CODECS);
+export type Codec = v.InferOutput<typeof Codec>;
+
+// What a release name says about itself.
+export const Parsed = v.object({
+  type: v.picklist(["movie", "episode", "season-pack", "unknown"]),
+  title: v.string(),
+  year: v.optional(v.number()),
+  season: v.optional(v.number()),
+  episodes: v.array(v.number()),
+  resolution: v.optional(Resolution),
+  source: v.optional(Source),
+  codec: v.optional(Codec),
+  hdr: Hdr,
+  // ISO 639-1 codes found in the name; "multi" for MULTi/DUAL. Empty means
+  // untagged, i.e. the original language.
+  audio: v.array(v.string()),
+  proper: v.boolean(),
+  group: v.optional(v.string()),
+});
+export type Parsed = v.InferOutput<typeof Parsed>;
+
+// ---- titles ----------------------------------------------------------------
 
 export const MediaItem = v.object({
   imdbId: ImdbId,
@@ -60,20 +114,29 @@ export const MediaItem = v.object({
 });
 export type MediaItem = v.InferOutput<typeof MediaItem>;
 
-// One thing to fetch: a film, a season, or a single episode of `item`.
-export type Want = { item: MediaItem; season?: number; episode?: number };
-
-export type Episode = {
-  season: number;
-  episode: number;
-  title?: string;
-  aired?: Temporal.PlainDate;
-  runtimeMin?: number;
+export const Episode = v.object({
+  season: v.number(),
+  episode: v.number(),
+  title: v.optional(v.string()),
+  aired: v.optional(PlainDate),
+  runtimeMin: v.optional(v.number()),
   // Provider's episode still, 0–10 score, and synopsis, when it has them.
-  still?: string;
-  rating?: number;
-  overview?: string;
-};
+  still: v.optional(v.string()),
+  rating: v.optional(v.number()),
+  overview: v.optional(v.string()),
+});
+export type Episode = v.InferOutput<typeof Episode>;
+
+// A title the library holds, by the `[imdbid-…]` tag on its folder.
+export const LibraryEntry = v.object({
+  imdbId: ImdbId,
+  kind: Kind,
+  folder: v.string(),
+  addedAt: v.optional(v.string()),
+});
+export type LibraryEntry = v.InferOutput<typeof LibraryEntry>;
+
+// ---- downloads -------------------------------------------------------------
 
 export const Release = v.object({
   indexer: v.string(),
@@ -85,6 +148,20 @@ export const Release = v.object({
   infoHash: v.optional(v.string()),
 });
 export type Release = v.InferOutput<typeof Release>;
+
+export const Scored = v.object({
+  release: Release,
+  parsed: Parsed,
+  score: v.number(),
+  mbps: v.optional(v.number()),
+  rejected: v.optional(v.string()),
+  reasons: v.array(v.string()),
+});
+export type Scored = v.InferOutput<typeof Scored>;
+
+// One indexer's answer to a search: how many releases, or why none.
+export const SearchOutcome = v.object({ indexer: v.string(), releases: v.number(), error: v.optional(v.string()) });
+export type SearchOutcome = v.InferOutput<typeof SearchOutcome>;
 
 export const DOWNLOAD_STATES = ["downloading", "imported", "done", "failed"] as const;
 export const DownloadState = v.picklist(DOWNLOAD_STATES);
@@ -111,14 +188,125 @@ export const HOOK_EVENTS = ["downloaded", "seeded"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 export const isHookEvent = (s: string): s is HookEvent => HOOK_EVENTS.some((e) => e === s);
 
-// `install` returns what it wrote or configured, for display. `status`
-// reports whether the client is pointed at us and, when a script is
-// involved, whether the client's user can actually run it.
-export type Hook = {
-  install(): RA<string[]>;
-  uninstall(): RA<void>;
-  status(): RA<{ installed: boolean; detail: string; problem?: string }>;
-};
+// ---- persisted rows --------------------------------------------------------
+// The shapes db/schema.ts stores. Its tables are checked against these, so a
+// column change that is not made here fails to compile.
+
+export const Download = v.object({
+  id: v.number(),
+  imdbId: ImdbId,
+  episodeKey: v.nullable(v.string()),
+  state: DownloadState,
+  release: Release,
+  client: v.string(),
+  clientId: v.string(),
+  paths: v.array(v.string()),
+  createdAt: Instant,
+  updatedAt: Instant,
+});
+export type Download = v.InferOutput<typeof Download>;
+
+export const Event = v.object({
+  id: v.number(),
+  ts: Instant,
+  downloadId: v.nullable(v.number()),
+  type: v.string(),
+  payload: v.record(v.string(), v.unknown()),
+});
+export type Event = v.InferOutput<typeof Event>;
+
+// What asked for a batch of enrichments: a download's import, `skoop library enrich` (or
+// its API route), or the player meeting a file it cannot play yet.
+export const RUN_KINDS = ["import", "manual", "reindex"] as const;
+export const RunKind = v.picklist(RUN_KINDS);
+export type RunKind = v.InferOutput<typeof RunKind>;
+
+export const EnrichmentRun = v.object({
+  id: v.number(),
+  kind: RunKind,
+  label: v.string(),
+  downloadId: v.nullable(v.number()),
+  createdAt: Instant,
+});
+export type EnrichmentRun = v.InferOutput<typeof EnrichmentRun>;
+
+export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as const;
+export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
+export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
+
+export const Enrichment = v.object({
+  id: v.number(),
+  downloadId: v.nullable(v.number()),
+  runId: v.number(),
+  enricher: v.string(),
+  path: v.string(),
+  originalName: v.string(),
+  releaseName: v.string(),
+  imdbId: ImdbId,
+  episodeKey: v.nullable(v.string()),
+  state: EnrichmentState,
+  attempts: v.number(),
+  nextAt: Instant,
+  lastError: v.nullable(v.string()),
+  durationMs: v.nullable(v.number()),
+  createdAt: Instant,
+  updatedAt: Instant,
+});
+export type Enrichment = v.InferOutput<typeof Enrichment>;
+
+export const FOLLOW_STATES = ["active", "paused", "done"] as const;
+export const FollowState = v.picklist(FOLLOW_STATES);
+export type FollowState = v.InferOutput<typeof FollowState>;
+
+export const Follow = v.object({
+  id: v.number(),
+  imdbId: ImdbId,
+  scope: v.string(),
+  since: v.nullable(PlainDate),
+  quality: v.nullable(v.string()),
+  client: v.nullable(v.string()),
+  state: FollowState,
+  releasableAt: v.nullable(PlainDate),
+  nextAt: Instant,
+  wantingSince: v.nullable(Instant),
+  lastCheckedAt: v.nullable(Instant),
+  lastFoundAt: v.nullable(Instant),
+  lastError: v.nullable(v.string()),
+  createdAt: Instant,
+  updatedAt: Instant,
+});
+export type Follow = v.InferOutput<typeof Follow>;
+
+// ---- enrichment ------------------------------------------------------------
+
+// One enrichment request's progress, read off its rows.
+export const RunView = v.object({
+  id: v.number(),
+  kind: RunKind,
+  label: v.string(),
+  downloadId: v.nullable(v.number()),
+  createdAt: v.string(),
+  // Newest row change: when a finished run finished.
+  updatedAt: v.string(),
+  total: v.number(),
+  // done or skipped (the file already had it).
+  done: v.number(),
+  failed: v.number(),
+  pending: v.number(),
+  waiting: v.number(),
+  running: v.array(v.object({ enricher: v.string(), name: v.string(), ratio: v.optional(v.number()) })),
+  failures: v.array(v.object({ enricher: v.string(), name: v.string(), error: v.optional(v.string()) })),
+  // Absent until there is a settled row of every enricher still to run,
+  // here or anywhere in the library.
+  etaMs: v.optional(v.number()),
+});
+export type RunView = v.InferOutput<typeof RunView>;
+
+// A file an enrichment request could not make a row for, and why.
+export const Skipped = v.object({ path: v.string(), reason: v.string() });
+export type Skipped = v.InferOutput<typeof Skipped>;
+
+// ---- doctor ----------------------------------------------------------------
 
 // Doctor's sections, in the order the pipeline runs: what must hold before
 // anything else, then finding, fetching, filing and finally serving media.
@@ -127,130 +315,16 @@ export type Group = (typeof GROUPS)[number];
 
 // "warn" is truthy on purpose: it never fails doctor/init, only colors differently.
 // `required`: `download` cannot work until this passes; everything else is optional.
-export type Check = { name: string; ok: boolean | "warn"; detail?: string; group?: Group; required?: boolean };
+export const Check = v.object({
+  name: v.string(),
+  ok: v.union([v.boolean(), v.literal("warn")]),
+  detail: v.optional(v.string()),
+  group: v.optional(v.picklist(GROUPS)),
+  required: v.optional(v.boolean()),
+});
+export type Check = v.InferOutput<typeof Check>;
 
-// Merged view over all configured `Metadata` providers, cached in `items`.
-export type MetadataService = {
-  search(query: string, kind?: Kind): RA<MediaItem[]>;
-  // `kind` when the caller knows it; otherwise the service works it out.
-  get(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
-  // Bypasses the items cache: status and release dates move.
-  fresh(imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined>;
-  episodes(imdbId: ImdbId): RA<Episode[]>;
-};
-
-export type Metadata = {
-  name: string;
-  kinds: Kind[];
-  search(query: string, kind?: Kind): RA<MediaItem[]>;
-  // An IMDb id alone does not say which; providers whose lookups are typed need it.
-  get(imdbId: ImdbId, kind: Kind): RA<MediaItem | undefined>;
-  episodes(imdbId: ImdbId): RA<Episode[]>;
-  test(): Promise<Check>;
-};
-
-export type Indexer = {
-  name: string;
-  search(query: string, kind: Kind): RA<Release[]>;
-  test(): Promise<Check>;
-};
-
-export type Downloader = {
-  name: string;
-  add(release: Release, opts: { seedRatio: number }): RA<string>;
-  list(): RA<Torrent[]>;
-  remove(clientId: string, deleteData: boolean): RA<void>;
-  // Absent where the process cannot reach the client's transfer state (the CLI's half of builtin).
-  pause?(clientId: string, paused: boolean): RA<void>;
-  hook(hookUrl: string): Hook;
-  downloadDir(): RA<string>;
-  test(): Promise<Check>;
-};
-
-export type Player = {
-  name: string;
-  refresh(paths: string[]): RA<void>;
-  // A URL that opens this title in the player's web UI, when it knows the title.
-  locate(item: MediaItem): RA<string | undefined>;
-  test(): Promise<Check>;
-};
-
-// Migration-time reads of a player's own state. Each is its own trait so an
-// adapter implements only what its API exposes; the importer asks per
-// capability with the guards. Skoop is the source of truth afterwards —
-// none of this is polled.
-export namespace Player {
-  export type Libraries = {
-    // Roots the player serves, by skoop's kinds. Several of one kind is
-    // allowed; the import picks the root and organizes the rest into it.
-    libraries(): RA<{ kind: Kind; paths: string[] }[]>;
-  };
-  export type Users = {
-    users(): RA<{ id: string; name: string; admin: boolean }[]>;
-  };
-  // One row per title or episode the user touched. `key` matches `watch.key`
-  // ("movie" or "S01E02"); seconds. Titles the player has no IMDb id for are
-  // skipped, not guessed.
-  export type ProgressRow = {
-    imdbId: ImdbId;
-    key: string;
-    position: number;
-    duration?: number;
-    watched: boolean;
-    updatedAt?: Temporal.Instant;
-  };
-  export type Progress = {
-    progress(userId: string): RA<ProgressRow[]>;
-  };
-
-  export const hasLibraries = <T extends object>(p: T): p is T & Libraries => "libraries" in p;
-  export const hasUsers = <T extends object>(p: T): p is T & Users => "users" in p;
-  export const hasProgress = <T extends object>(p: T): p is T & Progress => "progress" in p;
-}
-
-// One library file to transform after import. `originalName` is the file's
-// name inside the torrent and `releaseName` the torrent's; both survive the
-// rename so providers can be matched against the actual release. `languages`
-// and `sdh` are what signed-in users asked for, subtitle languages and plain
-// or hearing-impaired; the subtitles enricher adds the server defaults.
-export type Target = {
-  item: MediaItem;
-  season?: number;
-  episode?: number;
-  path: string;
-  originalName: string;
-  releaseName: string;
-  languages?: string[];
-  sdh?: boolean[];
-};
-
-// "retry": nothing to do yet (no subtitles published), try again later.
-export type Outcome = { status: "done" | "skipped" | "retry"; note?: string };
-
-// `essential`: the title cannot be played without it, so it runs ahead of
-// the rest and its absence is a state the UI shows. `onProgress` is a ratio,
-// reported only by enrichers that take long enough to need it.
-export type Enricher = {
-  name: string;
-  essential: boolean;
-  apply(t: Target, onProgress?: (ratio: number) => void): RA<Outcome>;
-  test(): Promise<Check>;
-};
-
-export const ENRICHMENT_STATES = ["pending", "done", "skipped", "failed"] as const;
-export const EnrichmentState = v.picklist(ENRICHMENT_STATES);
-export type EnrichmentState = v.InferOutput<typeof EnrichmentState>;
-
-// What asked for a batch of enrichments: a download's import, `skoop library enrich` (or
-// its API route), or the player meeting a file it cannot play yet.
-export const RUN_KINDS = ["import", "manual", "reindex"] as const;
-export type RunKind = (typeof RUN_KINDS)[number];
-
-export const FOLLOW_STATES = ["active", "paused", "done"] as const;
-export const FollowState = v.picklist(FOLLOW_STATES);
-export type FollowState = v.InferOutput<typeof FollowState>;
-
-export type SubtitleQuery = Target & { languages: string[]; hash?: string };
+// ---- users -----------------------------------------------------------------
 
 // What a signed-in user asked the daemon for, beyond the server config.
 // `languages`: subtitle languages to fetch (ISO 639-1), in order of
@@ -283,29 +357,7 @@ export const Device = v.object({
 });
 export type Device = v.InferOutput<typeof Device>;
 
-// One flavour of subtitle for a file: a language, plain or for the hard of
-// hearing (SDH). The two are different files and different wants.
-export type SubVariant = { lang: string; sdh: boolean };
-
-// `language` is ISO 639-1 (optionally "-REGION"), lowercase; adapters map
-// from provider codes.
-export type SubtitleHit = {
-  provider: string;
-  id: string;
-  language: string;
-  release: string;
-  hearingImpaired: boolean;
-  forced: boolean;
-  hashMatch: boolean;
-  machineTranslated: boolean;
-};
-
-export type SubtitleProvider = {
-  name: string;
-  search(q: SubtitleQuery): RA<SubtitleHit[]>;
-  download(hit: SubtitleHit): RA<Uint8Array>;
-  test(): Promise<Check>;
-};
+// ---- media files -----------------------------------------------------------
 
 // A schema, not just a type: probe results are cached on disk and read back.
 export const Stream = v.object({
@@ -366,16 +418,3 @@ export const Skips = v.object({
   mtimeMs: v.number(),
 });
 export type Skips = v.InferOutput<typeof Skips>;
-
-// What a video file contains; `undefined` when no prober (ffprobe) is
-// available, so only sidecars can be judged.
-export type Probe = {
-  streams(path: string): RA<MediaInfo | undefined>;
-  subtitleTracks(path: string): RA<SubVariant[] | undefined>;
-  // `duration` scales the progress of the full-read fallback; the cheap path reports none.
-  keyframes(
-    path: string,
-    duration?: number,
-    onProgress?: (ratio: number) => void,
-  ): RA<Pick<Keyframes, "offset" | "times"> | undefined>;
-};

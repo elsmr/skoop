@@ -1,5 +1,5 @@
 import { trace } from "@opentelemetry/api";
-import type { Failure } from "./result";
+import type { Failure } from "@skoop/contract";
 import { userOf } from "./telemetry";
 
 export type Level = "debug" | "info" | "warn" | "error";

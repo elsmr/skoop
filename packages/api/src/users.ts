@@ -2,41 +2,33 @@ import type { BunRequest } from "bun";
 import {
   invalid,
   attemptAsync,
+  UserPrefs,
+  errAsync,
+  fail,
+  lift,
+  okAsync,
+  type RA,
+  ResultAsync,
+  NewUser,
+  UserPatch,
+} from "@skoop/contract";
+import {
   CLIENTS,
   createUser,
   deleteUser,
   getUser,
   hashPassword,
   listUsers,
-  PASSWORD_MIN,
-  ROLES,
   updateUser,
-  USER_NAME,
-  USER_NAME_MAX,
   type User,
-  UserPrefs,
-  errAsync,
-  fail,
-  lift,
   listDeviceSessions,
-  okAsync,
-  type RA,
-  ResultAsync,
   revokeOwnFamily,
 } from "@skoop/core";
 import * as v from "valibot";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, idOf, me, missing } from "./http";
 
-const UserName = v.pipe(v.string(), v.minLength(1), v.maxLength(USER_NAME_MAX), v.regex(USER_NAME));
-const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
-const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
-const UserPatch = v.object({
-  name: v.optional(UserName),
-  role: v.optional(v.picklist(ROLES)),
-  password: v.optional(Password),
-});
 const userView = (u: User): T.UserView => ({
   id: u.id,
   name: u.name,

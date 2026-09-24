@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmod, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MediaItem } from "../types";
+import type { MediaItem } from "@skoop/contract";
 import { applyPlan, planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 import "../test";

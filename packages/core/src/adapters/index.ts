@@ -1,7 +1,15 @@
-import type { Config, CustomIndexerConfig, TorznabIndexerConfig } from "../config";
+import {
+  type CustomIndexerConfig,
+  type TorznabIndexerConfig,
+  present,
+  type Downloader,
+  type Enricher,
+  type Indexer,
+  type Metadata,
+  type Player,
+} from "@skoop/contract";
+import type { Config } from "../config";
 import { buildEnrichers } from "./enrichers";
-import { present } from "../result";
-import type { Downloader, Enricher, Indexer, Metadata, Player } from "../types";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
 import { type Accel, hwaccel } from "./hwaccel";
 import { qbittorrent } from "./downloaders/qbittorrent";

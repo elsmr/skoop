@@ -3,26 +3,28 @@ import { dirname, join } from "node:path";
 import * as p from "@clack/prompts";
 import {
   attemptAsync,
-  buildAdapters,
   type Check,
-  type Config,
   err,
   errAsync,
   fail,
   fromSafe,
-  hookUrl,
-  indexerFrom,
   IndexerSpec,
-  LIBRARY_DEFAULTS,
   okAsync,
   parse,
+  type RA,
+  traverse,
+} from "@skoop/contract";
+import {
+  buildAdapters,
+  type Config,
+  hookUrl,
+  indexerFrom,
+  LIBRARY_DEFAULTS,
   parseConfig,
   parseToml,
   paths,
   publicUrl,
-  type RA,
   SCHEMA_URL,
-  traverse,
 } from "@skoop/core";
 import { askOwner } from "./claim";
 import { blockers, collectChecks, reportChecks } from "./doctor";

@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields merge reads */
 import { expect, test } from "bun:test";
-import type { DownloadRow, LibraryRow, Snapshot } from "@skoop/api";
+import type { DownloadRow, LibraryRow, Snapshot } from "@skoop/contract/wire";
 import { type Hidden, hidden, left, merge, NONE_HIDDEN } from "./model";
 
 const row = { imdbId: "tt1", kind: "movie", folder: "A [imdbid-tt1]", addedAt: "2024-01-01" } as LibraryRow;

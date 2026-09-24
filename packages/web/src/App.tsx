@@ -11,6 +11,7 @@ import {
   Tv,
   WifiOff,
 } from "lucide-react";
+import { isImdbId } from "@skoop/contract/ids";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import { toast } from "sonner";
 import * as m from "motion/react-m";
@@ -83,7 +84,7 @@ import {
   tabOf,
   titlePath,
 } from "@/routes";
-import type { DownloadRow } from "@skoop/api";
+import type { DownloadRow } from "@skoop/contract/wire";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.
@@ -333,7 +334,8 @@ export const App = () => {
     if (!now && kept) setKept(undefined);
   }, [now === undefined]);
   const playParams = new URLSearchParams(now?.search);
-  const titleId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
+  const routeId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
+  const titleId = routeId !== undefined && isImdbId(routeId) ? routeId : undefined;
   const known = titles.find((t) => t.imdbId === titleId);
   // `back` is where the title was opened from when that is not the library (Add, with its query).
   const fromState = asSeed(window.history.state);

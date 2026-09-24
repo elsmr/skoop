@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { cliSecret, DEVICE_GRANT, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
-import type { DeviceAsk } from "./types";
+import type { DeviceAsk } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));

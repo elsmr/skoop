@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { LIBRARY_DEFAULTS, parseConfig } from "../config";
 import { openDb } from "../db";
-import { CLIENTS_KEY, type ClientsOverlay, putSetting } from "../db/settings";
-import { errAsync, fail } from "../result";
+import { type ClientsOverlay, errAsync, fail, type Downloader } from "@skoop/contract";
+import { CLIENTS_KEY, putSetting } from "../db/settings";
 import { unwrap } from "../test";
-import type { Downloader } from "../types";
 import { activeDownloaders, clearClients, clientsView, saveClients } from "./clients";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();

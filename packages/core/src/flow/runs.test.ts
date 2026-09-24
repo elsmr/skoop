@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Enrichment, EnrichmentRun } from "../db/schema";
+import type { Enrichment, EnrichmentRun } from "@skoop/contract";
 import { runViews } from "./runs";
 
 const now = Temporal.Instant.from("2026-01-01T12:00:00Z");

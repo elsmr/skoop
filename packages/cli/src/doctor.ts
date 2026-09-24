@@ -1,6 +1,7 @@
-import { byGroup, type Check, collectChecks as coreChecks, type RA } from "@skoop/core";
+import type { Check, RA } from "@skoop/contract";
+import { byGroup, collectChecks as coreChecks } from "@skoop/core";
 import { type Command, type Ctx, EXIT, print } from "./main";
-import type { Health } from "@skoop/api";
+import type { Health } from "@skoop/contract/wire";
 import { health, lingerHint } from "./service";
 import { c, mark, section } from "./style";
 

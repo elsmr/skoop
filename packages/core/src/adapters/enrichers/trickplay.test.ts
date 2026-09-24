@@ -3,7 +3,7 @@ import { mkdtemp, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trickplayPaths } from "../../plan/trickplay";
-import type { Target } from "../../types";
+import type { Target } from "@skoop/contract";
 import { trickplayEnricher } from "./trickplay";
 import { hwaccel } from "../hwaccel";
 import { ffprobe } from "../probe";

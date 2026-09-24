@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Episode, ImdbId, MediaItem } from "../types";
+import type { Episode, ImdbId, MediaItem } from "@skoop/contract";
 
 const tt = (id: ImdbId) => id;
 import { planWants, wantMinutes } from "./wants";

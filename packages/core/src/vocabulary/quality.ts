@@ -1,5 +1,14 @@
-import type { Release } from "../types";
-import { type Codec, type Hdr, type Parsed, parseRelease, RESOLUTIONS, type Resolution, type Source } from "./parse";
+import {
+  type Release,
+  type Codec,
+  type Hdr,
+  RESOLUTIONS,
+  type Resolution,
+  type Source,
+  type Scored,
+  type ProfileLayer,
+} from "@skoop/contract";
+import { parseRelease } from "./parse";
 
 export type Kind = "movie" | "episode";
 
@@ -20,21 +29,6 @@ export type Profile = {
   // Mbps window per resolution; a resolution without one has no size check.
   bitrate: Partial<Record<Resolution, Window>>;
 };
-
-// Loose shape as it comes from config: every key optional, unknown strings
-// tolerated at the type level and validated by `resolveProfile`.
-export type ProfileInput = Partial<{
-  label: string;
-  base: string;
-  resolutions: string[];
-  hdr: string[];
-  sources: string[];
-  codecs: string[];
-  audio: string[];
-  reject: string[];
-  min_seeders: number;
-  bitrate: Record<string, Partial<Window>>;
-}>;
 
 const REJECT = ["cam", "hdts", "telesync", "telecine", "hdcam", "korsub", "hc"];
 
@@ -92,23 +86,16 @@ export const BUILTINS = { uhd: UHD, hd: HD, compact: COMPACT };
 
 export const DEFAULT_PROFILE = "uhd";
 
-const HDRS: Hdr[] = ["dv+hdr", "dv", "hdr", "sdr"];
-const SOURCES: Source[] = ["remux", "bluray", "web", "hdtv", "dvd", "cam"];
-const CODECS: Codec[] = ["x265", "x264", "av1"];
-
-const only = <T extends string>(known: readonly T[], xs: string[] | undefined): T[] | undefined =>
-  xs?.filter((x): x is T => known.some((k) => k === x));
-
 // Layers, most specific last: builtin ← named profile (and its `base`) ←
 // `[quality]` keys ← per-kind ← per-title / --quality. Each layer replaces
 // whole keys; `bitrate` merges per resolution.
-export const layer = (base: Profile, over: ProfileInput | undefined): Profile =>
+export const layer = (base: Profile, over: ProfileLayer | undefined): Profile =>
   over
     ? {
-        resolutions: only<Resolution>(RESOLUTIONS, over.resolutions) ?? base.resolutions,
-        hdr: only<Hdr>(HDRS, over.hdr) ?? base.hdr,
-        sources: only<Source>(SOURCES, over.sources) ?? base.sources,
-        codecs: only<Codec>(CODECS, over.codecs) ?? base.codecs,
+        resolutions: over.resolutions ?? base.resolutions,
+        hdr: over.hdr ?? base.hdr,
+        sources: over.sources ?? base.sources,
+        codecs: over.codecs ?? base.codecs,
         audio: over.audio ?? base.audio,
         reject: over.reject ?? base.reject,
         min_seeders: over.min_seeders ?? base.min_seeders,
@@ -133,7 +120,7 @@ export const layer = (base: Profile, over: ProfileInput | undefined): Profile =>
 // `base` chain that loops back is unknown.
 export const namedProfile = (
   name: string,
-  user: Record<string, ProfileInput>,
+  user: Record<string, ProfileLayer>,
   seen: ReadonlySet<string> = new Set(),
 ): Profile | undefined => {
   const builtin = BUILTIN[name];
@@ -145,17 +132,17 @@ export const namedProfile = (
   return base ? layer(base, u) : undefined;
 };
 
-export type QualityConfig = ProfileInput & {
+export type QualityConfig = ProfileLayer & {
   profile?: string;
-  movie?: ProfileInput;
-  episode?: ProfileInput;
+  movie?: ProfileLayer;
+  episode?: ProfileLayer;
 };
 
 // Which named profile applies (title pin > --quality > [quality].profile >
 // default), then the global `[quality]` and per-kind keys as tweaks on top.
 export const resolveProfile = (
   quality: QualityConfig,
-  profiles: Record<string, ProfileInput>,
+  profiles: Record<string, ProfileLayer>,
   kind: Kind,
   pick: { title?: string; flag?: string } = {},
 ): { name: string; profile: Profile } | { name: string; profile?: undefined } => {
@@ -166,15 +153,6 @@ export const resolveProfile = (
 };
 
 export const FALLBACK_RUNTIME: Record<Kind, number> = { movie: 110, episode: 45 };
-
-export type Scored = {
-  release: Release;
-  parsed: Parsed;
-  score: number;
-  mbps?: number;
-  rejected?: string;
-  reasons: string[];
-};
 
 const rankScore = (list: string[], value: string | undefined, weight: number) => {
   const i = value ? list.indexOf(value) : -1;

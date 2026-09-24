@@ -1,5 +1,4 @@
-import { describe, type RA } from "../result";
-import type { Check } from "../types";
+import { describe, type RA, type Check } from "@skoop/contract";
 
 export const toCheck = <T>(name: string, r: RA<T>, detail: (v: T) => string = () => "ok"): Promise<Check> =>
   r.match(

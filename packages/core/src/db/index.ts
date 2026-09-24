@@ -13,25 +13,28 @@ import downloadsRename from "../../drizzle/0005_downloads.sql" with { type: "tex
 import showsAreSeries from "../../drizzle/0006_series.sql" with { type: "text" };
 import eventsDownload from "../../drizzle/0007_events_download.sql" with { type: "text" };
 import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { type: "text" };
-import { attempt, err, fail, ok, type R } from "../result";
-import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import {
+  attempt,
+  err,
+  fail,
+  ok,
+  type R,
   type Enrichment,
   type EnrichmentRun,
-  enrichmentRuns,
-  enrichments,
   type Event,
-  events,
   type Follow,
-  follows,
-  items,
   type Download,
-  downloads,
-} from "./schema";
-import type { EnrichmentState, FollowState, ImdbId, DownloadState, MediaItem, Release } from "../types";
+  type EnrichmentState,
+  type FollowState,
+  type ImdbId,
+  type DownloadState,
+  type MediaItem,
+  type Release,
+} from "@skoop/contract";
+import { activeTraceId, SpanKind, startSpan } from "../telemetry";
+import { enrichmentRuns, enrichments, events, follows, items, downloads } from "./schema";
 
 export type Db = BunSQLiteDatabase & { $client: Database };
-export type { Enrichment, EnrichmentRun, Event, Follow, Download } from "./schema";
 
 const SCOPE = "db";
 

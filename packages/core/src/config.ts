@@ -1,10 +1,23 @@
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
-import { attempt, attemptAsync, err, fail, ok, parse, type R, type RA } from "./result";
-import { doc, enrichSchemas } from "./adapters/enrichers";
+import {
+  attempt,
+  attemptAsync,
+  Client,
+  CustomIndexerSchema,
+  doc,
+  err,
+  fail,
+  ok,
+  parse,
+  ProfileLayer,
+  type R,
+  type RA,
+  TorznabIndexerSchema,
+} from "@skoop/contract";
+import { enrichSchemas } from "./adapters/enrichers";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
-import { Kind } from "./types";
 
 // Users write plain numbers in the unit the key names; code gets a Duration.
 const duration = (unit: "minutes" | "hours" | "days") =>
@@ -12,55 +25,6 @@ const duration = (unit: "minutes" | "hours" | "days") =>
     v.number(),
     v.transform((n) => Temporal.Duration.from({ [unit]: n })),
   );
-
-const window = doc(
-  v.partial(v.strictObject({ min: v.number(), max: v.number() })),
-  "Bitrate window in Mbps for one resolution; releases outside it are rejected, higher inside it scores more.",
-);
-
-const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "480p"] as const;
-const HDR = ["dv+hdr", "hdr", "sdr", "dv"] as const;
-const SOURCES = ["remux", "bluray", "web", "hdtv", "dvd"] as const;
-const CODECS = ["x265", "x264", "av1"] as const;
-
-// One layer of a quality profile; see core/quality.ts for semantics.
-export const ProfileLayer = v.partial(
-  v.strictObject({
-    label: doc(v.string(), "Name shown where a profile is chosen (web UI); defaults to the key."),
-    base: doc(v.string(), "Profile this one starts from: uhd (default), hd, compact, or another of yours."),
-    resolutions: doc(
-      v.array(v.picklist(RESOLUTIONS)),
-      "Preference order, best first (100 points per step). A resolution not listed is rejected.",
-    ),
-    hdr: doc(
-      v.array(v.picklist(HDR)),
-      "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected.",
-    ),
-    sources: doc(
-      v.array(v.picklist(SOURCES)),
-      "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected.",
-    ),
-    codecs: doc(v.array(v.picklist(CODECS)), "Preference order (10 per step). Not listed = rejected."),
-    audio: doc(
-      v.array(v.string()),
-      'Wanted audio languages as ISO 639-1 codes, e.g. ["en", "nl"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral.',
-    ),
-    reject: doc(v.array(v.string()), "Words that reject a release outright when they appear as a token in its name."),
-    min_seeders: doc(v.number(), "Releases with fewer seeders are rejected."),
-    bitrate: doc(v.record(v.picklist(RESOLUTIONS), window), "Per-resolution bitrate windows in Mbps."),
-    mb_per_min: doc(
-      v.never('mb_per_min is gone: use bitrate = { "1080p" = { min = 2, max = 25 } } in Mbps'),
-      'Removed. Use bitrate = { "1080p" = { min = 2, max = 25 } } in Mbps.',
-    ),
-  }),
-);
-
-const client = v.strictObject({
-  url: doc(v.string(), "RPC / WebUI URL, e.g. http://127.0.0.1:9091"),
-  user: v.optional(v.string()),
-  pass: v.optional(v.string()),
-  download_dir: v.optional(doc(v.string(), "Override the client's download directory as seen from this machine.")),
-});
 
 const builtin = v.strictObject({
   download_dir: v.optional(
@@ -80,42 +44,6 @@ const builtin = v.strictObject({
 });
 
 const optionalRecord = <T extends v.GenericSchema>(s: T) => v.optional(v.record(v.string(), s), {});
-
-// One indexer's settings, as written in config.toml or saved from the web
-// (db.indexers stores the same shape).
-export const CustomIndexerSchema = v.strictObject({
-  url: doc(v.string(), "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."),
-  format: doc(v.picklist(["json", "rss"]), "Response format."),
-  kinds: v.optional(doc(v.array(Kind), "What this site is searched for."), ["movie", "series"]),
-  cat: v.optional(
-    doc(
-      v.strictObject({ movie: v.optional(v.string()), series: v.optional(v.string()) }),
-      "Category id per kind, filled into {cat}.",
-    ),
-  ),
-  trackers: v.optional(
-    doc(
-      v.array(v.string()),
-      "Announce URLs added to magnets built from a bare hash. Default: [indexers].trackers, or the list saved in the web app.",
-    ),
-    [],
-  ),
-  items: v.optional(doc(v.string(), "json: dot path to the result array. Omit when the body is the array.")),
-  title: v.optional(doc(v.string(), "json: dot path within an item; rss: element name. Default: title.")),
-  hash: v.optional(doc(v.string(), "Info hash field. At least one of hash, magnet, link is needed.")),
-  magnet: v.optional(doc(v.string(), "Magnet URI field. rss default: <link> when it is a magnet.")),
-  link: v.optional(doc(v.string(), ".torrent URL field. rss default: <enclosure>, else an http <link>.")),
-  size: v.optional(
-    doc(v.string(), "Size field: bytes or a '1.5 GiB' string. rss default: <size> or enclosure length."),
-  ),
-  seeders: v.optional(doc(v.string(), "Seeder count field. rss default: the torznab seeders attribute.")),
-});
-export const TorznabIndexerSchema = v.strictObject({
-  url: doc(v.string(), "Torznab endpoint, e.g. Jackett's /api/v2.0/indexers/all/results/torznab"),
-  api_key: v.string(),
-});
-export type CustomIndexerConfig = v.InferOutput<typeof CustomIndexerSchema>;
-export type TorznabIndexerConfig = v.InferOutput<typeof TorznabIndexerSchema>;
 
 // Referenced by the #:schema line init writes; generated by bun run schema.
 export const SCHEMA_URL = "https://raw.githubusercontent.com/elsmr/skoop/main/schema/config.json";
@@ -241,8 +169,8 @@ const Raw = v.strictObject({
   clients: v.optional(
     doc(
       v.strictObject({
-        transmission: v.optional(client),
-        qbittorrent: v.optional(client),
+        transmission: v.optional(Client),
+        qbittorrent: v.optional(Client),
         builtin: v.optional(builtin),
       }),
       "Torrent clients. `builtin` (an engine inside the skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
@@ -497,7 +425,6 @@ export const localUrl = (listen: string) => {
 };
 
 export type Config = v.InferOutput<typeof ConfigSchema>;
-export type ProfileLayer = v.InferOutput<typeof ProfileLayer>;
 
 const xdg = (envVar: string, fallback: string) => process.env[envVar] ?? join(homedir(), fallback);
 

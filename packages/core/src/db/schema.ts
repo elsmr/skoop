@@ -1,19 +1,24 @@
 import { sql } from "drizzle-orm";
 import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import * as v from "valibot";
-import { ROLES } from "../auth";
-import { CustomIndexerSchema, TorznabIndexerSchema } from "../config";
 import {
+  type Download,
+  DOWNLOAD_STATES,
+  Device,
+  type Enrichment,
   ENRICHMENT_STATES,
+  type EnrichmentRun,
+  type Event,
+  type Follow,
   FOLLOW_STATES,
   type ImdbId,
-  DOWNLOAD_STATES,
+  IndexerSpec,
   MediaItem,
   Release,
+  ROLES,
   RUN_KINDS,
   UserPrefs,
-  Device,
-} from "../types";
+} from "@skoop/contract";
 
 // Every entity the tool persists, once. `drizzle-kit generate` derives the
 // migrations under ../drizzle from this file; `$inferSelect` derives the types
@@ -165,14 +170,7 @@ export const follows = sqliteTable(
 );
 
 // ---- auth ------------------------------------------------------------------
-// Indexers added from the web app, alongside those in config.toml. Same
-// shape as the config tables, tagged with which one.
-export const IndexerSpec = v.variant("kind", [
-  v.object({ kind: v.literal("custom"), ...CustomIndexerSchema.entries }),
-  v.object({ kind: v.literal("torznab"), ...TorznabIndexerSchema.entries }),
-]);
-export type IndexerSpec = v.InferOutput<typeof IndexerSpec>;
-
+// Indexers added from the web app, alongside those in config.toml.
 export const indexers = sqliteTable("indexers", {
   name: text().primaryKey(),
   enabled: integer({ mode: "boolean" }).notNull().default(true),
@@ -308,9 +306,16 @@ export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type OAuthToken = typeof oauthTokens.$inferSelect;
 export type OAuthDeviceCode = typeof oauthDeviceCodes.$inferSelect;
-export type Download = typeof downloads.$inferSelect;
-export type Event = typeof events.$inferSelect;
-export type Enrichment = typeof enrichments.$inferSelect;
-export type EnrichmentRun = typeof enrichmentRuns.$inferSelect;
-export type Follow = typeof follows.$inferSelect;
+
+// Rows that leave the process are defined in @skoop/contract; each table must
+// read back exactly that shape.
+type Flat<T> = { [K in keyof T]: T[K] };
+type Same<A, B> = (<T>() => T extends Flat<A> ? 1 : 2) extends <T>() => T extends Flat<B> ? 1 : 2 ? true : false;
+const _conforms: Record<"downloads" | "events" | "enrichments" | "enrichmentRuns" | "follows", true> = {
+  downloads: true satisfies Same<typeof downloads.$inferSelect, Download>,
+  events: true satisfies Same<typeof events.$inferSelect, Event>,
+  enrichments: true satisfies Same<typeof enrichments.$inferSelect, Enrichment>,
+  enrichmentRuns: true satisfies Same<typeof enrichmentRuns.$inferSelect, EnrichmentRun>,
+  follows: true satisfies Same<typeof follows.$inferSelect, Follow>,
+};
 export type IndexerRow = typeof indexers.$inferSelect;

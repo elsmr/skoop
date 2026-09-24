@@ -1,6 +1,16 @@
 import { stat } from "node:fs/promises";
 import {
   attemptAsync,
+  MediaInfo,
+  type MediaItem,
+  okAsync,
+  parse,
+  type Probe,
+  type RA,
+  RESOLUTIONS,
+  traverse,
+} from "@skoop/contract";
+import {
   type Db,
   episodeKey,
   filesOf,
@@ -8,20 +18,12 @@ import {
   libraryEntries,
   log,
   type MediaFile,
-  MediaInfo,
-  type MediaItem,
-  okAsync,
-  parse,
   type Pipeline,
-  type Probe,
-  type RA,
-  RESOLUTIONS,
   resolutionOf,
   PLAYABLE_CODECS,
-  traverse,
 } from "@skoop/core";
 import * as v from "valibot";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 
 const SCOPE = "scan";
 const PROGRESS_MS = 1_000;

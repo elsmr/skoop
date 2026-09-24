@@ -7,7 +7,7 @@ import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
-import type { DeviceView } from "@skoop/api";
+import type { DeviceView } from "@skoop/contract/wire";
 
 type Props = { code: string; onClose: () => void };
 

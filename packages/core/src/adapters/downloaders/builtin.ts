@@ -4,8 +4,23 @@ import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
 import { paths } from "../../config";
 import { daemonClient } from "../daemon";
-import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "../../result";
-import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "../../types";
+import {
+  attemptAsync,
+  err,
+  errAsync,
+  fail,
+  fromSafe,
+  ok,
+  okAsync,
+  present,
+  type RA,
+  settle,
+  type Downloader,
+  type Hook,
+  type HookEvent,
+  Release,
+  Torrent,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 
 export type BuiltinCfg = { download_dir: string; listen_port?: number; download_kbs?: number; upload_kbs?: number };

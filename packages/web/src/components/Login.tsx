@@ -1,4 +1,4 @@
-import type { OAuthStatus } from "@skoop/api";
+import type { OAuthStatus } from "@skoop/contract/wire";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";

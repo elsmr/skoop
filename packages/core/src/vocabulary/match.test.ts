@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ImdbId, MediaItem } from "../types";
+import type { ImdbId, MediaItem } from "@skoop/contract";
 import { confident, dice, levenshtein, loose, looseVariants, norm, plausible, rankMatches } from "./match";
 
 const item = (id: ImdbId, title: string, year?: number): MediaItem => ({

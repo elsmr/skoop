@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
-import type { SubtitleQuery } from "../../types";
+import type { SubtitleQuery } from "@skoop/contract";
 import { opensubtitles, searchParams as osParams, toHit as osHit } from "./opensubtitles";
 import { searchParams as subdlParams, subdl, toHit as subdlHit, unzip } from "./subdl";
 import "../../test";

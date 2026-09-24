@@ -2,9 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { okAsync } from "../result";
+import { okAsync, type MediaItem, type MetadataService } from "@skoop/contract";
 import { unwrap } from "../test";
-import type { MediaItem, MetadataService } from "../types";
 import { templatesFrom } from "../vocabulary/naming";
 import { apply, CONFLICT, type Proposal, proposeAll, scan } from "./organize";
 

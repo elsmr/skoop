@@ -1,5 +1,15 @@
 import type { BunRequest } from "bun";
 import {
+  lift,
+  type MediaItem,
+  okAsync,
+  type RA,
+  ResultAsync,
+  WatchReport,
+  WatchMark,
+  PlaybackEvent,
+} from "@skoop/contract";
+import {
   log,
   type Level,
   hideWatch,
@@ -11,36 +21,13 @@ import {
   filesOf,
   getItem,
   libraryIds,
-  lift,
-  type MediaItem,
-  okAsync,
   putProgress,
-  type RA,
-  ResultAsync,
   setWatched,
 } from "@skoop/core";
-import * as v from "valibot";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, imdbOf, me, positive, target } from "./http";
+import { body, imdbOf, me, target } from "./http";
 
-const WatchReport = v.union([
-  v.object({ position: v.pipe(v.number(), v.minValue(0)), duration: v.optional(v.pipe(v.number(), v.minValue(0))) }),
-  v.object({ watched: v.boolean() }),
-]);
-// Short strings only: all of it goes into a log line.
-const Said = v.pipe(v.string(), v.maxLength(300));
-const PlaybackEvent = v.object({
-  event: v.picklist(["start", "first_frame", "stall", "fallback", "error", "end"]),
-  source: v.picklist(["direct", "hls"]),
-  position: v.optional(v.pipe(v.number(), v.minValue(0))),
-  ms: v.optional(v.pipe(v.number(), v.minValue(0))),
-  code: v.optional(Said),
-  message: v.optional(Said),
-  video: v.optional(Said),
-  audio: v.optional(Said),
-  decoder: v.optional(Said),
-});
 const PLAYBACK_LEVEL: Record<T.PlaybackEvent["event"], Level> = {
   start: "info",
   first_frame: "info",
@@ -49,10 +36,6 @@ const PLAYBACK_LEVEL: Record<T.PlaybackEvent["event"], Level> = {
   error: "error",
   end: "info",
 };
-const WatchMark = v.union([
-  v.object({ watched: v.boolean(), season: v.optional(positive) }),
-  v.object({ hidden: v.literal(true) }),
-]);
 
 export const watchRoutes = (ctx: Ctx) => {
   const { pl, db, guard, respond, item } = ctx;

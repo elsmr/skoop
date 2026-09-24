@@ -2,13 +2,11 @@ import { configIndexerSpecs, indexerFrom, type IndexerSpec } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import type { IndexerRow } from "../db/schema";
-import { getSetting, listIndexers, putIndexer, TRACKERS_KEY, Trackers } from "../db/settings";
-import { err, fail, invalid, ok, type R } from "../result";
-import type { Indexer } from "../types";
+import { Trackers, err, fail, invalid, ok, type R, type Indexer, type IndexerEntry } from "@skoop/contract";
+import { getSetting, listIndexers, putIndexer, TRACKERS_KEY } from "../db/settings";
 
 // Every indexer the daemon knows: config.toml's (read-only from the web) and
 // the ones saved from the web, which can be switched off without deleting.
-export type IndexerEntry = { name: string; source: "config" | "web"; enabled: boolean; spec: IndexerSpec };
 
 export const indexerEntries = (config: Config, db: Db): R<IndexerEntry[]> =>
   listIndexers(db).map((rows) => [

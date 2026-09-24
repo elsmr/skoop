@@ -1,5 +1,5 @@
-import { err, fail, ok, type R } from "../result";
-import type { Episode, FollowState, MediaItem, Want } from "../types";
+import { err, fail, ok, type R, type Episode, type FollowState, type MediaItem } from "@skoop/contract";
+import type { Want } from "./wants";
 import { key, MOVIE, seasonKey } from "./library";
 import { planWants, type WantPlan } from "./wants";
 

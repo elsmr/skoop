@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HookEvent } from "../../types";
+import type { HookEvent } from "@skoop/contract";
 import { torrentFor, unwrap } from "../../test";
 import { engine, keyOf } from "./builtin";
 

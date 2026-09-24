@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { MediaItem } from "../types";
+import type { MediaItem } from "@skoop/contract";
 import { episodeRelPath, movieRelPath, PRESETS, templatesFrom, validateTemplate } from "./naming";
 
 const movie: MediaItem = {

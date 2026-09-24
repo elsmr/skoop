@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  activeTraceId,
   attemptAsync,
-  inSpanAsync,
-  instruments,
-  log,
-  seconds as elapsed,
-  SpanKind,
-  SpanStatusCode,
   errAsync,
   fail,
   type Failure,
@@ -19,6 +12,16 @@ import {
   type R,
   type RA,
   ResultAsync,
+  positive,
+} from "@skoop/contract";
+import {
+  activeTraceId,
+  inSpanAsync,
+  instruments,
+  log,
+  seconds as elapsed,
+  SpanKind,
+  SpanStatusCode,
 } from "@skoop/core";
 import * as v from "valibot";
 import type { Caller } from "./oauth";
@@ -214,7 +217,6 @@ export const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V
   parse("api", schema)(Object.fromEntries(urlOf(req).searchParams));
 export const idOf = (raw: string): R<number> => parse("api", v.pipe(v.string(), v.transform(Number), v.integer()))(raw);
 export const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw);
-export const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
 export const positiveParam = v.pipe(v.string(), v.transform(Number), positive);
 
 export const target = (p: { imdb: string; key: string }) =>

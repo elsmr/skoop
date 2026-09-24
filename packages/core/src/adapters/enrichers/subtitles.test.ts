@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { okAsync } from "../../result";
-import type { Probe, SubtitleHit, SubtitleProvider, Target } from "../../types";
+import { okAsync, type Probe, type SubtitleHit, type SubtitleProvider, type Target } from "@skoop/contract";
 import { subtitlesEnricher } from "./subtitles";
 import "../../test";
 

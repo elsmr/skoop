@@ -1,11 +1,11 @@
 import { log } from "../log";
-import { fromSafe, type RA } from "../result";
+import { fromSafe, type RA, type Indexer, type Release, type Scored, type SearchOutcome } from "@skoop/contract";
+import type { Want } from "./wants";
 import { instruments, seconds } from "../telemetry";
-import type { Indexer, Release, Want } from "../types";
 import { seasonKey, wantKey } from "./library";
 import { norm } from "../vocabulary/match";
 import { parseRelease } from "../vocabulary/parse";
-import { type Profile, rank, type Scored } from "../vocabulary/quality";
+import { type Profile, rank } from "../vocabulary/quality";
 
 const queries = ({ item, season, episode }: Want): string[] => {
   const base = item.title;
@@ -50,10 +50,9 @@ export type SearchInput = {
 
 // What each indexer contributed, so "nothing found" can say why: no indexers,
 // indexers down, or releases that were not this title.
-export type Outcome = { indexer: string; releases: number; error?: string };
-export type Found = { scored: Scored[]; outcomes: Outcome[] };
+export type Found = { scored: Scored[]; outcomes: SearchOutcome[] };
 
-const outcome = (i: Indexer, want: Want): Promise<Outcome & { list: Release[] }> => {
+const outcome = (i: Indexer, want: Want): Promise<SearchOutcome & { list: Release[] }> => {
   const start = performance.now();
   const qs = queries(want);
   return Promise.all(qs.map((q) => i.search(q, want.item.kind))).then((rs) => {

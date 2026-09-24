@@ -1,7 +1,16 @@
 import { inflateRawSync } from "node:zlib";
 import * as v from "valibot";
-import { attempt, attemptAsync, err, fail, ok, type R } from "../../result";
-import type { SubtitleHit, SubtitleProvider, SubtitleQuery } from "../../types";
+import {
+  attempt,
+  attemptAsync,
+  err,
+  fail,
+  ok,
+  type R,
+  type SubtitleHit,
+  type SubtitleProvider,
+  type SubtitleQuery,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request } from "../http";
 

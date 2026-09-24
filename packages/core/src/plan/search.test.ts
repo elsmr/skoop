@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { errAsync, fail, okAsync } from "../result";
-import type { Indexer, MediaItem, Release } from "../types";
+import { errAsync, fail, okAsync, type Indexer, type MediaItem, type Release } from "@skoop/contract";
 import { BUILTINS } from "../vocabulary/quality";
 import { findReleases, matches } from "./search";
 

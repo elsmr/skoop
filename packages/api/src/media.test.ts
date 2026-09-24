@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Stream } from "@skoop/core";
+import type { Stream } from "@skoop/contract";
 import { hlsCodecs, stripsDolbyVision, toVtt } from "./media";
 
 const s = (p: Partial<Stream> & Pick<Stream, "type" | "codec">): Stream => ({

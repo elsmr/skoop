@@ -14,9 +14,10 @@ import {
   type R,
   type RA,
   traverse,
-} from "../result";
+  type Kind,
+  type MediaItem,
+} from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import type { Kind, MediaItem } from "../types";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, SUBTITLE_EXT, subtitleSuffix, VIDEO_EXT } from "../vocabulary/parse";
 

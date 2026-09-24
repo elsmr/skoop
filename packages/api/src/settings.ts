@@ -2,49 +2,45 @@ import type { BunRequest } from "bun";
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
-  clearClients,
   invalid,
+  attemptAsync,
+  fromSafe,
+  QualityOverlay,
+  errAsync,
+  lift,
+  type RA,
+  IndexerSave,
+  IndexerTest,
+  IndexerPatch,
+  TrackersRequest,
+  ClientsRequest,
+} from "@skoop/contract";
+import {
+  clearClients,
   saveClients,
   saveIndexer as saveIndexerOf,
   saveLibrary,
   saveQuality,
   webIndexer as webIndexerOf,
-  attemptAsync,
   collectChecks,
   defaultTrackers,
-  ClientsOverlay,
   clientsView,
-  fromSafe,
   libraryView,
   deleteIndexer,
   deleteSetting,
   indexerEntries,
   indexerFrom,
-  IndexerSpec,
   paths,
   putSetting,
   setIndexerEnabled,
   TRACKERS_KEY,
-  Trackers,
-  QualityOverlay,
   qualityView,
-  errAsync,
-  lift,
-  type RA,
 } from "@skoop/core";
 import * as v from "valibot";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, missing, query, urlOf } from "./http";
 
-const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(/^[a-z0-9][a-z0-9_-]*$/i));
-// The same shape config.toml takes, tagged with the kind; `enabled` only on save.
-const IndexerBody = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.optional(v.boolean(), true) });
-const IndexerTestBody = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
-const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
-const TrackersBody = v.object({ trackers: Trackers });
-const QualityBody = QualityOverlay;
-const ClientsBody = v.object({ ...ClientsOverlay.entries, url: v.pipe(v.string(), v.trim(), v.url()) });
 const Absolute = v.pipe(v.string(), v.trim(), v.check(isAbsolute, "an absolute path"));
 const LibraryBody = v.partial(
   v.object({ movies: v.pipe(Absolute, v.transform(resolve)), series: v.pipe(Absolute, v.transform(resolve)) }),
@@ -63,7 +59,7 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
   const indexerViews = (): RA<T.IndexerView[]> =>
     lift(indexerEntries(config, db)).map((entries) => entries.map((e) => ({ ...e, check: checks.get(e.name) })));
   const webIndexer = (name: string) => lift(webIndexerOf(config, db, name));
-  const saveIndexer = (p: v.InferOutput<typeof IndexerBody>): RA<T.IndexerView> =>
+  const saveIndexer = (p: IndexerSave): RA<T.IndexerView> =>
     lift(saveIndexerOf(config, db, p)).andThen((row) =>
       testIndexer(p.name, p.spec).map((check) => ({
         name: row.name,
@@ -123,13 +119,13 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
   return {
     "/api/indexers": {
       GET: guard("settings:read", () => respond(indexerViews())),
-      POST: guard("settings:write", (req: Request) => respond(body(req, IndexerBody).andThen(saveIndexer))),
+      POST: guard("settings:write", (req: Request) => respond(body(req, IndexerSave).andThen(saveIndexer))),
     },
     // A form being filled in (spec given) or a saved one by name.
     "/api/indexers/test": {
       POST: guard("settings:write", (req: Request) =>
         respond(
-          body(req, IndexerTestBody).andThen((p) =>
+          body(req, IndexerTest).andThen((p) =>
             p.spec
               ? testIndexer(p.name, p.spec)
               : lift(indexerEntries(config, db)).andThen((entries) => {
@@ -169,7 +165,7 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
       GET: guard("settings:read", () => respond(trackersView())),
       PUT: guard("settings:write", (req: Request) =>
         respond(
-          body(req, TrackersBody)
+          body(req, TrackersRequest)
             .andThen((p) =>
               config.indexers.trackers.length
                 ? errAsync(invalid("trackers come from config.toml; edit them there", "trackers_from_config"))
@@ -183,14 +179,14 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
     "/api/settings/clients": {
       GET: guard("settings:read", () => respond(clientsView_())),
       PUT: guard("settings:write", (req: Request) =>
-        respond(body(req, ClientsBody).andThen((p) => saveClients(config, db, p))),
+        respond(body(req, ClientsRequest).andThen((p) => saveClients(config, db, p))),
       ),
       DELETE: guard("settings:write", () => respond(clearClients(config, db))),
     },
     "/api/settings/quality": {
       GET: guard("settings:read", () => respond(qualityView_())),
       PUT: guard("settings:write", (req: Request) =>
-        respond(body(req, QualityBody).andThen((p) => lift(saveQuality(config, db, p)))),
+        respond(body(req, QualityOverlay).andThen((p) => lift(saveQuality(config, db, p)))),
       ),
     },
     "/api/settings/library": {

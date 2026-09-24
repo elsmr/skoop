@@ -1,6 +1,5 @@
 import * as v from "valibot";
-import { okAsync } from "../../result";
-import type { Indexer, Kind, Release } from "../../types";
+import { okAsync, type Indexer, type Kind, type Release } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, getText } from "../http";
 import { parseSize, rssItems } from "../rss";

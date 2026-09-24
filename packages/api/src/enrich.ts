@@ -1,16 +1,8 @@
 import type { BunRequest } from "bun";
-import { invalid, okAsync, type RA } from "@skoop/core";
-import * as v from "valibot";
-import type * as T from "./types";
+import { invalid, okAsync, type RA, EnrichRequest } from "@skoop/contract";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, positive, target } from "./http";
-
-const EnrichBody = v.object({
-  dir: v.optional(v.pipe(v.string(), v.startsWith("/"))),
-  downloadId: v.optional(positive),
-  only: v.optional(v.array(v.string())),
-  force: v.optional(v.boolean()),
-});
+import { body, target } from "./http";
 
 export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | undefined>) => {
   const { pl, guard, respond, publish, item } = ctx;
@@ -33,7 +25,7 @@ export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | u
     "/api/enrich": {
       POST: guard("downloads:write", (req: Request) =>
         respond(
-          body(req, EnrichBody)
+          body(req, EnrichRequest)
             .andThen((r) => pl.queueEnrich(r).mapErr((f) => (f.scope === "enrich" ? invalid(f.message) : f)))
             .andThen(({ run, rows, skipped }) => {
               const queued = pl.startEnrich(rows);

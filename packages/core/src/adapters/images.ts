@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { log } from "../log";
-import { attemptAsync, errAsync, fail, okAsync, type RA } from "../result";
+import { attemptAsync, errAsync, fail, okAsync, type RA, type MediaItem } from "@skoop/contract";
 import { inSpan, SpanKind } from "../telemetry";
-import type { MediaItem } from "../types";
 import { upstream as fakeable } from "./http";
 
 const SCOPE = "images";

@@ -2,7 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import * as p from "@clack/prompts";
-import { err, fail, type Failure, fromSafe, ok, okAsync, type RA } from "@skoop/core";
+import { err, fail, type Failure, fromSafe, ok, okAsync, type RA } from "@skoop/contract";
 import { EXIT } from "./main";
 
 export const isTty = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);

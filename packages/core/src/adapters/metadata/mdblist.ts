@@ -1,6 +1,5 @@
 import * as v from "valibot";
-import { errAsync, okAsync } from "../../result";
-import { ImdbId, type Kind, type MediaItem, type Metadata } from "../../types";
+import { errAsync, okAsync, ImdbId, type Kind, type MediaItem, type Metadata } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, statusOf } from "../http";
 

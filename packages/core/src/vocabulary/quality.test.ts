@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Release } from "../types";
+import type { Release } from "@skoop/contract";
 import { BUILTINS, layer, namedProfile, rank, resolveProfile, score } from "./quality";
 
 const { uhd, hd, compact } = BUILTINS;

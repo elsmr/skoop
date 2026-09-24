@@ -1,6 +1,5 @@
 import type { Config } from "../../config";
-import { present } from "../../result";
-import type { Enricher } from "../../types";
+import { present, type Enricher } from "@skoop/contract";
 import { keyframes } from "./keyframes";
 import type { EnricherDeps } from "./module";
 import { skips } from "./skips";
@@ -8,7 +7,7 @@ import { subtitles } from "./subtitles";
 import { timing } from "./timing";
 import { trickplay } from "./trickplay";
 
-export { doc, type EnricherDeps, type EnricherModule } from "./module";
+export { type EnricherDeps, type EnricherModule } from "./module";
 
 // Adding an enricher is one module beside this file and one entry in each
 // list. Each module names its own `[enrich.<key>]` block; ConfigSchema

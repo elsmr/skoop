@@ -10,6 +10,7 @@ import {
   type SubtitleStyle,
   subtitleStyle,
 } from "@skoop/subtitles";
+import type { ReceiverSubtitles, ReceiverTrack } from "@skoop/contract/wire";
 import type { PlayerData } from "chromecast-caf-receiver/cast.framework.ui";
 import { debug } from "./debug";
 import { ui } from "./ui";
@@ -18,15 +19,10 @@ import { ui } from "./ui";
 // what the TV can decode, the daemon steers subtitles.
 const NS = "urn:x-cast:skoop";
 
-// What the daemon puts in LOAD.customData and in `subtitles` messages.
-type Track = { url: string; codec?: string; embedded: boolean };
-type Subtitles = {
-  track?: Track | null;
-  offset?: number;
-  // The viewer's SDR and HDR preferences, over the matching defaults.
+// The daemon's ReceiverSubtitles, with the style keys this receiver knows.
+type Subtitles = Omit<ReceiverSubtitles, "style" | "styleHdr"> & {
   style?: Partial<SubtitleStyle>;
   styleHdr?: Partial<SubtitleStyle>;
-  hdr?: boolean;
 };
 
 const context = cast.framework.CastReceiverContext.getInstance();
@@ -69,7 +65,7 @@ const canvas = document.getElementById("bitmaps");
 const hdrScreen = context.canDisplayType("video/mp4", "hvc1.2.4.L153.B0", 3840, 2160);
 
 const state: {
-  track?: Track;
+  track?: ReceiverTrack;
   cues: Cue[];
   windows: Set<number>;
   offset: number;

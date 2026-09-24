@@ -1,6 +1,14 @@
 import * as v from "valibot";
-import { attempt, errAsync, present, ResultAsync } from "../../result";
-import { type ImdbId, isImdbId, type Kind, type Player } from "../../types";
+import {
+  attempt,
+  errAsync,
+  present,
+  ResultAsync,
+  type ImdbId,
+  isImdbId,
+  type Kind,
+  type Player,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, request, statusOf } from "../http";
 

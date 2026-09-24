@@ -1,33 +1,10 @@
 import { basename } from "node:path";
-import * as v from "valibot";
-import type { Enrichment, EnrichmentRun } from "../db/schema";
-import { RUN_KINDS } from "../types";
+import type { Enrichment, EnrichmentRun, RunView } from "@skoop/contract";
 
 // One request's standing, read off its rows. `pending` is what will run
 // without anyone doing anything (running or due); `waiting` is what sits in
 // backoff for a later pass, and is not in the ETA. A schema because the CLI
 // reads it back off the daemon's wire.
-export const RunView = v.object({
-  id: v.number(),
-  kind: v.picklist(RUN_KINDS),
-  label: v.string(),
-  downloadId: v.nullable(v.number()),
-  createdAt: v.string(),
-  // Newest row change: when a finished run finished.
-  updatedAt: v.string(),
-  total: v.number(),
-  // done or skipped (the file already had it).
-  done: v.number(),
-  failed: v.number(),
-  pending: v.number(),
-  waiting: v.number(),
-  running: v.array(v.object({ enricher: v.string(), name: v.string(), ratio: v.optional(v.number()) })),
-  failures: v.array(v.object({ enricher: v.string(), name: v.string(), error: v.optional(v.string()) })),
-  // Absent until there is a settled row of every enricher still to run,
-  // here or anywhere in the library.
-  etaMs: v.optional(v.number()),
-});
-export type RunView = v.InferOutput<typeof RunView>;
 
 // Row id → progress ratio for rows an enricher is on right now; the ratio
 // is undefined for enrichers that do not report one.

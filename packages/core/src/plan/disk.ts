@@ -1,5 +1,5 @@
 import { statfs } from "node:fs/promises";
-import { attemptAsync, okAsync, type RA } from "../result";
+import { attemptAsync, okAsync, type RA } from "@skoop/contract";
 
 // Unknown free space is not an error: the caller decides whether to trust it.
 export const freeBytes = (dir: string): RA<number | undefined> =>

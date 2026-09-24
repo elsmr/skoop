@@ -9,30 +9,23 @@ import {
 } from "@skoop/cast";
 import type { BunRequest } from "bun";
 import { hostname } from "node:os";
+import { errAsync, fail, fromSafe, lift, okAsync, type RA, CastLoad, CastCommand, CastStyle } from "@skoop/contract";
 import {
-  errAsync,
-  fail,
-  fromSafe,
   getItem,
   getSetting,
   IMAGE_POSTERS,
   lanAddresses,
-  lift,
   listenPort,
   log,
-  okAsync,
   ownOrigin,
   publicUrl,
   putSetting,
-  type RA,
 } from "@skoop/core";
-import * as v from "valibot";
 import type { Ctx } from "./api";
 import { body, imdbOf, missing } from "./http";
 import { IMAGES, STORED_NAME } from "./images";
 import type { Media } from "./media";
-import { SubId } from "./streams";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 
 export type CastDeps = {
   // Where the TV fetches media from: the daemon at the address that reached the TV.
@@ -347,7 +340,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       });
   };
 
-  const trackOf = (via: string, t: Target, f: T.MediaFile, id: string | null | undefined) => {
+  const trackOf = (via: string, t: Target, f: T.MediaFile, id: string | null | undefined): T.ReceiverTrack | null => {
     if (!id) return null;
     const s = f.subtitles.find((x) => x.id === id);
     if (!s) return null;
@@ -411,7 +404,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
                 offset: o.offset ?? 0,
                 ...(style.get(id) ?? { style: {}, styleHdr: {} }),
                 hdr: f.video?.hdr !== undefined,
-              },
+              } satisfies T.ReceiverSubtitles,
             });
           }),
       )
@@ -439,7 +432,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
           ...(o.offset !== undefined ? { offset: o.offset } : {}),
           ...(o.style !== undefined ? { style: o.style } : {}),
           ...(o.styleHdr !== undefined ? { styleHdr: o.styleHdr } : {}),
-        });
+        } satisfies T.ReceiverSubtitles & { type: "subtitles" });
         if (o.subtitle !== undefined) update(id, { subtitle: o.subtitle ?? undefined });
         return state();
       });
@@ -479,33 +472,8 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
 };
 
 const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
-// What the page itself would play, token included, so the daemon repeats no URL logic.
-const CastPath = v.pipe(
-  v.string(),
-  v.regex(/^\/media\/tt\d+\/(movie|S\d{2}E\d{2})\/(hls\/master\.m3u8|file)\?[^#]*\baccess_token=/),
-);
-// The receiver validates style keys itself; here it only has to be an object.
-const CastSubtitles = {
-  subtitle: v.optional(v.nullable(SubId)),
-  offset: v.optional(v.pipe(v.number(), v.minValue(-600), v.maxValue(600))),
-  style: v.optional(v.record(v.string(), v.unknown())),
-  styleHdr: v.optional(v.record(v.string(), v.unknown())),
-};
-const CastLoad = v.object({
-  path: CastPath,
-  start: v.optional(v.pipe(v.number(), v.minValue(0))),
-  title: v.optional(v.pipe(v.string(), v.maxLength(200))),
-  label: v.optional(v.pipe(v.string(), v.maxLength(200))),
-  ...CastSubtitles,
-});
-const CastStyle = v.object({ style: v.record(v.string(), v.unknown()), styleHdr: v.record(v.string(), v.unknown()) });
 // The style a TV keeps, in the settings table under its device id.
 const castStyleKey = (id: string) => `cast.${id}.subtitles`;
-const CastCommand = v.variant("type", [
-  v.object({ type: v.picklist(["play", "pause", "stop"]) }),
-  v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
-  v.object({ type: v.literal("subtitles"), ...CastSubtitles }),
-]);
 
 export const castApi = (
   ctx: Ctx,

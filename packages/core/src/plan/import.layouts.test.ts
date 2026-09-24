@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MediaItem } from "../types";
+import type { MediaItem } from "@skoop/contract";
 import { planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 

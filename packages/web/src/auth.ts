@@ -1,4 +1,4 @@
-import type { Grant } from "@skoop/api";
+import type { Grant } from "@skoop/contract/wire";
 
 // The OAuth client side of the app: authorization code + PKCE against the
 // daemon. From this page the token endpoint answers with httpOnly cookies

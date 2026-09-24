@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ImdbId } from "../../types";
+import type { ImdbId } from "@skoop/contract";
 import { toProgress } from "./jellyfin";
 import "../../test";
 

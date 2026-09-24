@@ -1,14 +1,24 @@
 import { externalDownloader } from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
-import { CLIENTS_KEY, ClientsOverlay, deleteSetting, getSetting, putSetting } from "../db/settings";
-import { errAsync, fromSafe, invalid, lift, ok, okAsync, type R, type RA } from "../result";
-import type { Downloader } from "../types";
+import {
+  ClientsOverlay,
+  errAsync,
+  fromSafe,
+  invalid,
+  lift,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+  type Downloader,
+  type ClientsView,
+} from "@skoop/contract";
+import { CLIENTS_KEY, deleteSetting, getSetting, putSetting } from "../db/settings";
 
 // Where the external client comes from. An external client in config.toml is
 // the operator's word and locks this; "builtin" means none is set anywhere
 // and the daemon's own engine takes every download.
-export type ClientsView = { source: "config" | "web" | "builtin"; external?: ClientsOverlay };
 
 const fromConfig = (config: Config): ClientsOverlay | undefined =>
   config.clients.transmission

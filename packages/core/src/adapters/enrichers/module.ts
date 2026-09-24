@@ -1,10 +1,6 @@
 import * as v from "valibot";
-import type { Enricher, Probe } from "../../types";
+import type { Enricher, Probe } from "@skoop/contract";
 import type { Accel } from "../hwaccel";
-
-// Descriptions double as editor hover text: schema/config.json is generated
-// from ConfigSchema (bun run schema) and referenced by `#:schema` in config.toml.
-export const doc = <T extends v.GenericSchema>(schema: T, text: string) => v.pipe(schema, v.description(text));
 
 export type EnricherDeps = {
   ffmpeg: string | undefined;

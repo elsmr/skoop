@@ -35,34 +35,36 @@ import {
   serialize,
   settle,
   traverse,
-} from "../result";
+  type Downloader,
+  type Episode,
+  type HookEvent,
+  type ImdbId,
+  type MediaItem,
+  type MetadataService,
+  type Torrent,
+  type Enrichment,
+  type Follow,
+  type Download,
+  type Skipped,
+  type Scored,
+} from "@skoop/contract";
+import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
-import type { Downloader, Episode, HookEvent, ImdbId, MediaItem, MetadataService, Torrent, Want } from "../types";
-import type { Enrichment, Follow, Download } from "../db/schema";
 import { freeBytes } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { effectiveLibrary } from "./library";
 import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./clients";
 import { derivedOf } from "../plan/trickplay";
-import {
-  backfillRows,
-  type EnrichHooks,
-  enqueue,
-  enrichmentsFor,
-  type Queued,
-  runAll,
-  runLabel,
-  type Skipped,
-} from "./enrich";
+import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, runAll, runLabel } from "./enrich";
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { releasableAt, type Scope, scopeText } from "../plan/scope";
 import { type Applied, applyPlan, planImport, type Strategy } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
-import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile, type Scored } from "../vocabulary/quality";
+import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
 import { findReleases, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
 import { planWants, wantMinutes } from "../plan/wants";

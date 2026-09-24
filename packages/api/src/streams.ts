@@ -1,5 +1,5 @@
 import type { BunRequest } from "bun";
-import { errAsync, fail, lift, parse, ResultAsync } from "@skoop/core";
+import { errAsync, fail, lift, parse, ResultAsync, SubId, SubtitleNudge } from "@skoop/contract";
 import * as v from "valibot";
 import type { Ctx } from "./api";
 import { body, passthrough, query, served, target, TRACEPARENT, urlOf } from "./http";
@@ -10,8 +10,6 @@ import type { HlsOptions, Media } from "./media";
 // also takes the token in the query.
 const seconds = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
 const Window = v.object({ from: v.optional(seconds, "0"), to: v.optional(seconds, "600") });
-export const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
-const Nudge = v.object({ seconds: v.pipe(v.number(), v.minValue(-600), v.maxValue(600)) });
 // `s` tells two players on one file apart; the page picks it at random.
 const HlsQuery = v.pipe(
   v.object({
@@ -125,9 +123,11 @@ export const mediaRoutes = ({ guard, respond }: Ctx, files: Media) => ({
   "/media/:imdb/:key/subs/:id/offset": {
     PUT: guard("watch", (req: BunRequest<"/media/:imdb/:key/subs/:id/offset">) =>
       respond(
-        ResultAsync.combine([target(req.params), lift(parse("api", SubId)(req.params.id)), body(req, Nudge)]).andThen(
-          ([[id, key], sub, nudge]) => files.nudge(id, key, sub, nudge.seconds),
-        ),
+        ResultAsync.combine([
+          target(req.params),
+          lift(parse("api", SubId)(req.params.id)),
+          body(req, SubtitleNudge),
+        ]).andThen(([[id, key], sub, nudge]) => files.nudge(id, key, sub, nudge.seconds)),
       ),
     ),
   },

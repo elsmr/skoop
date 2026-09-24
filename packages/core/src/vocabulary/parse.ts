@@ -1,8 +1,5 @@
 import { basename, dirname } from "node:path";
-
-// Best first.
-export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "480p"] as const;
-export type Resolution = (typeof RESOLUTIONS)[number];
+import { type Codec, type Hdr, type Parsed, RESOLUTIONS, type Resolution, type Source } from "@skoop/contract";
 
 // Pixel dimensions onto the ladder release names use. Width counts too:
 // a 3840×1600 scope master is 2160p, and 480p is the floor for anything SD.
@@ -19,28 +16,6 @@ export const resolutionOf = (height: number | undefined, width: number | undefin
           : px >= 700
             ? "720p"
             : "480p";
-};
-export type Source = "remux" | "bluray" | "web" | "hdtv" | "dvd" | "cam";
-// dv+hdr: Dolby Vision with an HDR10 base layer (plays everywhere); dv: DV
-// only (green/purple on non-DV displays); hdr: HDR10/HDR10+/HLG.
-export type Hdr = "dv+hdr" | "dv" | "hdr" | "sdr";
-export type Codec = "x265" | "x264" | "av1";
-
-export type Parsed = {
-  type: "movie" | "episode" | "season-pack" | "unknown";
-  title: string;
-  year?: number;
-  season?: number;
-  episodes: number[];
-  resolution?: Resolution;
-  source?: Source;
-  codec?: Codec;
-  hdr: Hdr;
-  // ISO 639-1 codes found in the name; "multi" for MULTi/DUAL. Empty means
-  // untagged, i.e. the original language.
-  audio: string[];
-  proper: boolean;
-  group?: string;
 };
 
 const SEP = "[ ._\\-]";

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 import { openDb } from "./index";
+import { Trackers } from "@skoop/contract";
 import {
   deleteIndexer,
   deleteSetting,
@@ -9,7 +10,6 @@ import {
   putIndexer,
   putSetting,
   setIndexerEnabled,
-  Trackers,
 } from "./settings";
 
 const fresh = () => openDb(":memory:")._unsafeUnwrap();

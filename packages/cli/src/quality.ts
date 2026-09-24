@@ -1,17 +1,5 @@
-import {
-  attemptAsync,
-  BUILTIN,
-  effectiveQuality,
-  errAsync,
-  isImdbId,
-  type MediaItem,
-  namedProfile,
-  okAsync,
-  paths,
-  type Profile,
-  type RA,
-  splitQuery,
-} from "@skoop/core";
+import { attemptAsync, errAsync, isImdbId, type MediaItem, okAsync, type RA } from "@skoop/contract";
+import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile, splitQuery } from "@skoop/core";
 import { resolveItem } from "./download";
 import { type Command, type Ctx, EXIT, flag, type Option, pipelineOf, print, usage } from "./main";
 import { c, titled } from "./style";

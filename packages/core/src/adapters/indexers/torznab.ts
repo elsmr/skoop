@@ -1,4 +1,4 @@
-import type { Indexer, Kind, Release } from "../../types";
+import type { Indexer, Kind, Release } from "@skoop/contract";
 import { toCheck } from "../check";
 import { getText, qs } from "../http";
 import { parseSize, type RssItem, rssItems } from "../rss";

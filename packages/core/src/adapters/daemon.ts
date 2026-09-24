@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../auth";
 import { localUrl } from "../config";
-import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "../result";
+import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "@skoop/contract";
 import { inSpan, SpanKind, SpanStatusCode, traceHeaders } from "../telemetry";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });

@@ -1,4 +1,5 @@
-import { annotate, attemptAsync, err, fail, inSpan, log, ok, type R, type RA, type Segment } from "@skoop/core";
+import { attemptAsync, err, fail, ok, type R, type RA } from "@skoop/contract";
+import { annotate, inSpan, log, type Segment } from "@skoop/core";
 import { type Box, boxes } from "./mp4";
 
 const SCOPE = "hls";

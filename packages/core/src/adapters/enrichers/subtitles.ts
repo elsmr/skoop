@@ -10,8 +10,20 @@ import {
   subtitlePath,
 } from "../../plan/subtitles";
 import { log } from "../../log";
-import { attemptAsync, okAsync, type RA, settle, traverse } from "../../result";
-import type { Check, Enricher, Probe, SubtitleHit, SubtitleProvider, SubVariant, Target } from "../../types";
+import {
+  attemptAsync,
+  okAsync,
+  type RA,
+  settle,
+  traverse,
+  type Check,
+  type Enricher,
+  type Probe,
+  type SubtitleHit,
+  type SubtitleProvider,
+  type SubVariant,
+  type Target,
+} from "@skoop/contract";
 import { ProvidersSchema, subtitleProviders } from "../subtitles";
 import type { EnricherModule } from "./module";
 

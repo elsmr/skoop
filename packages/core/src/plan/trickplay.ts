@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import * as v from "valibot";
-import { attemptAsync, okAsync, parseJson, type RA } from "../result";
+import { attemptAsync, okAsync, parseJson, type RA } from "@skoop/contract";
 import { decodeArgs, type Hwaccel, scaleFilter } from "./hwaccel";
 
 export type TrickplayConfig = {

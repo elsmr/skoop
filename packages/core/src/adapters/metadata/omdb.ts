@@ -1,6 +1,17 @@
 import * as v from "valibot";
-import { err, fail, ok, present, settle } from "../../result";
-import { type Episode, ImdbId, type Kind, type MediaItem, type Metadata, plainDate } from "../../types";
+import {
+  err,
+  fail,
+  ok,
+  present,
+  settle,
+  type Episode,
+  ImdbId,
+  type Kind,
+  type MediaItem,
+  type Metadata,
+  plainDate,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs } from "../http";
 import { genres, LANGUAGES } from "../../vocabulary/parse";

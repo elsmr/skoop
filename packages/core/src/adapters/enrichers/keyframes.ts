@@ -2,9 +2,19 @@ import { mkdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as v from "valibot";
 import { keyframesPath, readKeyframes } from "../../plan/keyframes";
-import { attemptAsync, okAsync, type RA } from "../../result";
-import type { Check, Enricher, Keyframes, Outcome, Probe, Target } from "../../types";
-import { doc, type EnricherModule } from "./module";
+import {
+  attemptAsync,
+  okAsync,
+  type RA,
+  type Check,
+  type Enricher,
+  type Keyframes,
+  type EnrichOutcome,
+  type Probe,
+  type Target,
+  doc,
+} from "@skoop/contract";
+import type { EnricherModule } from "./module";
 
 const SCOPE = "keyframes";
 
@@ -18,13 +28,13 @@ const schema = v.optional(
 
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
-const MISSING: Outcome = { status: "skipped", note: "ffprobe or ffmpeg not found" };
+const MISSING: EnrichOutcome = { status: "skipped", note: "ffprobe or ffmpeg not found" };
 
 // Without it the daemon cannot serve the file as HLS, so it is essential.
 // The file's own Cues make it cheap; the fallback reads the whole file and
 // is what the progress is for.
 export const keyframesEnricher = (probe: Probe & { available: boolean }): Enricher => {
-  const run = (t: Target, onProgress: (ratio: number) => void): RA<Outcome> => {
+  const run = (t: Target, onProgress: (ratio: number) => void): RA<EnrichOutcome> => {
     const out = keyframesPath(t.path);
     return fs(stat(t.path)).andThen((s) =>
       probe
@@ -34,7 +44,7 @@ export const keyframesEnricher = (probe: Probe & { available: boolean }): Enrich
           if (index === undefined) return okAsync(MISSING);
           const full: Keyframes = { ...index, size: s.size, mtimeMs: s.mtimeMs };
           return fs(mkdir(dirname(out), { recursive: true }).then(() => Bun.write(out, JSON.stringify(full)))).map(
-            (): Outcome => ({ status: "done", note: `${index.times.length} keyframes` }),
+            (): EnrichOutcome => ({ status: "done", note: `${index.times.length} keyframes` }),
           );
         }),
     );

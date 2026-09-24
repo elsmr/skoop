@@ -4,7 +4,7 @@ import { HoverCard } from "radix-ui";
 import { m as msg } from "@/paraglide/messages";
 import { useState } from "react";
 import type { MediaFile } from "@/api";
-import type { MediaItem } from "@skoop/api";
+import type { MediaItem } from "@skoop/contract/wire";
 import { Ratings } from "@/components/Marks";
 import { Poster } from "@/components/Poster";
 import { Tip } from "@/components/Shortcuts";

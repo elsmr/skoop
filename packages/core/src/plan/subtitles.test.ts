@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SubtitleHit } from "../types";
+import type { SubtitleHit } from "@skoop/contract";
 import {
   decodeSubtitle,
   hashFile,

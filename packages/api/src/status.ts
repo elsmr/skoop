@@ -1,19 +1,7 @@
 import { basename } from "node:path";
-import {
-  log,
-  type Enrichment,
-  listRuns,
-  runViews,
-  type Download,
-  lift,
-  listEnrichments,
-  listFollows,
-  listDownloads,
-  type R,
-  type RA,
-  ResultAsync,
-} from "@skoop/core";
-import type * as T from "./types";
+import { type Enrichment, type Download, lift, type R, type RA, ResultAsync } from "@skoop/contract";
+import { log, listRuns, runViews, listEnrichments, listFollows, listDownloads } from "@skoop/core";
+import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { rowsOf } from "./downloads";
 

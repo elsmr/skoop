@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Images } from "../adapters";
 import { configureLog } from "../log";
-import { errAsync, fail, okAsync } from "../result";
-import type { ImdbId, MediaItem, Metadata } from "../types";
+import { errAsync, fail, okAsync, type ImdbId, type MediaItem, type Metadata } from "@skoop/contract";
 import { openDb } from "../db";
 import { cached, merge, metadataService } from "./metadata";
 import "../test";

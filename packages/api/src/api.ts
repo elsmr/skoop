@@ -1,21 +1,10 @@
-import {
-  gauge,
-  type Config,
-  type Db,
-  type Images,
-  errAsync,
-  ffprobe,
-  listDownloads,
-  type MediaItem,
-  okAsync,
-  type Pipeline,
-  type RA,
-} from "@skoop/core";
+import { errAsync, type MediaItem, okAsync, type RA } from "@skoop/contract";
+import { gauge, type Config, type Db, type Images, ffprobe, listDownloads, type Pipeline } from "@skoop/core";
 import { media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache } from "./scan";
 import { channel } from "./sse";
-import type * as T from "./types";
+import type * as T from "@skoop/contract";
 import { downloadRoutes } from "./downloads";
 import { enrichRoutes } from "./enrich";
 import { followRoutes } from "./follows";

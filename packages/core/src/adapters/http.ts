@@ -3,7 +3,7 @@ import * as v from "valibot";
 import { backoff } from "../backoff";
 import { log } from "../log";
 import { inSpan, instruments, seconds, SpanKind, traceHeaders } from "../telemetry";
-import { attemptAsync, err, errAsync, type Failure, failure, fromSafe, ok, parse, type RA } from "../result";
+import { attemptAsync, err, errAsync, type Failure, failure, fromSafe, ok, parse, type RA } from "@skoop/contract";
 
 const UA = "skoop/0.1 (+https://github.com/elsmr/skoop)";
 

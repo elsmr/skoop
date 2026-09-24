@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",
+    "@skoop/contract": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "neverthrow": "^8.2.0",
     "pupa": "^3.3.0",

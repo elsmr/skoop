@@ -3,7 +3,7 @@ import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { skipsPath } from "../../plan/skips";
-import type { Skip, Target } from "../../types";
+import type { Skip, Target } from "@skoop/contract";
 import { skipsEnricher } from "./skips";
 import "../../test";
 

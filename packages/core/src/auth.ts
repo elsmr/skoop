@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { attemptAsync, type RA } from "./result";
+import { attemptAsync, type RA, type Role } from "@skoop/contract";
 
 // Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
 // them. Routes check a scope, never a role, so a token can carry less than
@@ -21,9 +21,6 @@ export const SCOPES = [
 ] as const;
 // `Scope` is taken by follows; this is the OAuth one.
 export type AuthScope = (typeof SCOPES)[number];
-
-export const ROLES = ["viewer", "manager", "owner"] as const;
-export type Role = (typeof ROLES)[number];
 
 const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "watch"];
 const MANAGER: readonly AuthScope[] = [...VIEWER, "downloads:write", "follows:write", "library:write"];
@@ -53,11 +50,6 @@ export const CLIENTS = {
   cli: { id: "skoop-cli", grants: ["client_credentials"], scopes: CLI },
   tv: { id: "skoop-tv", grants: ["custom:device_code", "refresh_token"], scopes: OWNER },
 } as const;
-
-// Account names: what fits in a URL, a shell and a login field without quoting.
-export const USER_NAME = /^[\w.-]+$/;
-export const USER_NAME_MAX = 64;
-export const PASSWORD_MIN = 8;
 
 export const hashPassword = (plain: string) => Bun.password.hash(plain, { algorithm: "argon2id" });
 export const verifyPassword = (plain: string, hash: string) => Bun.password.verify(plain, hash);

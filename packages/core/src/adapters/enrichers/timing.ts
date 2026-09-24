@@ -15,10 +15,22 @@ import {
   timingPath,
   type Track,
 } from "../../plan/timing";
-import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../../result";
-import type { Check, Enricher, Outcome, Target } from "../../types";
+import {
+  attempt,
+  attemptAsync,
+  err,
+  fail,
+  okAsync,
+  parse,
+  type RA,
+  type Check,
+  type Enricher,
+  type EnrichOutcome,
+  type Target,
+  doc,
+} from "@skoop/contract";
 import { run as spawnRun } from "../process";
-import { doc, type EnricherModule } from "./module";
+import type { EnricherModule } from "./module";
 
 const SCOPE = "subtitle_timing";
 
@@ -134,7 +146,7 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
         : { offset: 0, rate: 1, confidence: a.confidence, ...kind };
     });
 
-  const detect = (t: Target): RA<Outcome> =>
+  const detect = (t: Target): RA<EnrichOutcome> =>
     ResultAsync.combine([sidecarsOf(t.path), probe(t.path), readTiming(t.path)]).andThen(([names, p, have]) => {
       const tracks = [
         ...names.map((n) => ({ key: n, label: n.slice(stem(t.path).length + 1), text: () => sidecarText(t.path, n) })),
@@ -146,15 +158,15 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
       ];
       // Retrying waits for the subtitles enricher; without one, nothing is coming.
       if (tracks.length === 0)
-        return okAsync<Outcome>(
+        return okAsync<EnrichOutcome>(
           fetchesSubtitles
             ? { status: "retry", note: "no text subtitles yet" }
             : { status: "skipped", note: "no text subtitles, and no subtitle provider configured" },
         );
       // Timed before cues were counted: measured again, the speech is cached.
       const pending = tracks.filter((x) => have?.tracks[x.key]?.cues === undefined);
-      if (pending.length === 0) return okAsync<Outcome>({ status: "skipped", note: "already timed" });
-      if (p.audio === undefined) return okAsync<Outcome>({ status: "skipped", note: "no audio track" });
+      if (pending.length === 0) return okAsync<EnrichOutcome>({ status: "skipped", note: "already timed" });
+      if (p.audio === undefined) return okAsync<EnrichOutcome>({ status: "skipped", note: "no audio track" });
       const centre = hasCentre(p.audio.channel_layout);
       // A timing.json holding only a viewer's nudge has not been listened to yet.
       const ref = have?.speech.length
@@ -177,7 +189,7 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
               size: s.size,
               mtimeMs: s.mtimeMs,
             };
-            return fs(Bun.write(timingPath(t.path), JSON.stringify(next))).map((): Outcome => ({
+            return fs(Bun.write(timingPath(t.path), JSON.stringify(next))).map((): EnrichOutcome => ({
               status: "done",
               note: found.map(([x, a]) => describe(x.label, a)).join(", "),
             }));

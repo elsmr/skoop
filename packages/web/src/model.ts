@@ -10,8 +10,8 @@ import type {
   Snapshot,
   SubsSummary,
   WatchState,
-} from "@skoop/api";
-import type { DownloadRow } from "@skoop/api";
+} from "@skoop/contract/wire";
+import type { DownloadRow } from "@skoop/contract/wire";
 import { useSyncExternalStore } from "react";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";

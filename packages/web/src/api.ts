@@ -14,6 +14,8 @@ import type {
   Deleted,
   ClientsView,
   QualityView,
+  QualityOverlay,
+  ProfileLayer,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -22,7 +24,7 @@ import type {
   ItemDetail,
   Download,
   DownloadDetail,
-  Outcome,
+  SearchOutcome,
   PlayLink,
   LibraryRow,
   MediaFile,
@@ -44,16 +46,12 @@ import type {
   WatchReport,
   WatchState,
   WatchView,
-} from "@skoop/api";
+} from "@skoop/contract/wire";
 import { backoff } from "@skoop/core/backoff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authFetch, login, session, withToken } from "@/auth";
 import { debug } from "@/debug";
 import { m as msg } from "@/paraglide/messages";
-
-// The web's part of QualityView, sent back whole.
-export type ProfileLayer = NonNullable<QualityView["profiles"][number]["layer"]>;
-export type QualityOverlay = { profile?: string; profiles: Record<string, ProfileLayer> };
 
 export type {
   AddRequest,
@@ -67,6 +65,8 @@ export type {
   Deleted,
   ClientsView,
   QualityView,
+  QualityOverlay,
+  ProfileLayer,
   HealthReport,
   IndexerSpec,
   IndexerView,
@@ -76,7 +76,7 @@ export type {
   DownloadDetail,
   LibraryRow,
   MediaFile,
-  Outcome,
+  SearchOutcome,
   PlayLink,
   Role,
   SearchHit,

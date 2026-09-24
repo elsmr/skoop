@@ -1,6 +1,15 @@
 import * as v from "valibot";
-import { errAsync, okAsync, present } from "../../result";
-import { type Episode, type ImdbId, isImdbId, type MediaItem, type Metadata, plainDate } from "../../types";
+import {
+  errAsync,
+  okAsync,
+  present,
+  type Episode,
+  type ImdbId,
+  isImdbId,
+  type MediaItem,
+  type Metadata,
+  plainDate,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { getJson, qs, statusOf } from "../http";
 import { genres, LANGUAGES } from "../../vocabulary/parse";

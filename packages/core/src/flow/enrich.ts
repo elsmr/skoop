@@ -1,5 +1,4 @@
 import { basename, extname, relative } from "node:path";
-import * as v from "valibot";
 import {
   claimEnrichment,
   type Db,
@@ -15,9 +14,28 @@ import {
 import { listUsers } from "../db/auth";
 import { log } from "../log";
 import { inSpan, instruments } from "../telemetry";
-import { attemptAsync, describe, lift, ok, okAsync, type R, type RA, Result, ResultAsync, traverse } from "../result";
-import type { Enricher, ImdbId, MediaItem, MetadataService, Outcome, Target } from "../types";
-import type { Enrichment, EnrichmentRun, Download } from "../db/schema";
+import {
+  attemptAsync,
+  describe,
+  lift,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+  Result,
+  ResultAsync,
+  traverse,
+  type Enricher,
+  type ImdbId,
+  type MediaItem,
+  type MetadataService,
+  type EnrichOutcome,
+  type Target,
+  type Enrichment,
+  type EnrichmentRun,
+  type Download,
+  type Skipped,
+} from "@skoop/contract";
 import type { Applied } from "../plan/import";
 import { imdbTag, walk } from "../plan/library";
 import { later } from "../plan/scope";
@@ -73,9 +91,6 @@ export const enqueue = (db: Db, run: NewRun, news: (NewEnrichment | Enrichment)[
       rows.some((x) => x.runId === r.id) ? ok({ run: r, rows }) : deleteEmptyRun(db, r.id).map(() => ({ rows })),
     ),
   );
-
-export const Skipped = v.object({ path: v.string(), reason: v.string() });
-export type Skipped = v.InferOutput<typeof Skipped>;
 
 // The `[imdbid-tt…]` tag sits on the title folder; anything under it inherits.
 const tagIn = (path: string): ImdbId | undefined =>
@@ -141,7 +156,7 @@ export const targetOf = (e: Enrichment, item: MediaItem): Target => {
 
 type Settle = Omit<Parameters<typeof settleEnrichment>[2], "durationMs">;
 
-const settlement = (e: Enrichment, o: Outcome, deadline: Temporal.Duration): Settle => {
+const settlement = (e: Enrichment, o: EnrichOutcome, deadline: Temporal.Duration): Settle => {
   if (o.status !== "retry") return { state: o.status };
   return expired(e, deadline)
     ? { state: "failed", error: `gave up: ${o.note ?? "nothing found"}` }
@@ -191,7 +206,7 @@ const attemptClaimed = (
   hooks: EnrichHooks,
 ): RA<Enrichment> => {
   const started = performance.now();
-  const record = (o: Outcome, to: Settle) => {
+  const record = (o: EnrichOutcome, to: Settle) => {
     const took = (performance.now() - started) / 1000;
     instruments.enrich().record(took, { "skoop.enricher": e.enricher, "skoop.enrich.state": to.state });
     log.debug("enrich.settled", {
@@ -232,7 +247,7 @@ const attemptClaimed = (
           scope: f.scope,
           err: f.message,
         });
-        return okAsync<Outcome>({ status: "retry", note: describe(f) });
+        return okAsync<EnrichOutcome>({ status: "retry", note: describe(f) });
       })
       .andThen((o) => record(o, settlement(e, o, deadline)));
   });

@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
 import { type Db, dueEnrichments, insertDownload, listEnrichments, listEvents, openDb, upsertItem } from "../db";
-import { errAsync, fail, okAsync, ResultAsync } from "../result";
-import type { Enricher, Outcome } from "../types";
-import type { Enrichment } from "../db/schema";
+import {
+  errAsync,
+  fail,
+  okAsync,
+  ResultAsync,
+  type Enricher,
+  type EnrichOutcome,
+  type Enrichment,
+  lift,
+} from "@skoop/contract";
 import { enqueue, enrichmentsFor, expired, nextAttempt, runAll, targetOf } from "./enrich";
 import { listRuns } from "../db";
-import { lift } from "../result";
 import { unwrap } from "../test";
 
 const runDue = (db: Db, enrichers: Enricher[], deadlineDays: number) =>
@@ -58,7 +64,7 @@ const applied = [
   },
 ];
 
-const fake = (outcome: Outcome | "fail" | "throw"): Enricher => ({
+const fake = (outcome: EnrichOutcome | "fail" | "throw"): Enricher => ({
   name: "subtitles",
   essential: false,
   apply: () =>

@@ -13,7 +13,7 @@ import {
   transition,
   upsertItem,
 } from "./index";
-import { parse } from "../result";
+import { parse } from "@skoop/contract";
 import { unwrap } from "../test";
 
 const setup = () => {

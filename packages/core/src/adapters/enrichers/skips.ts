@@ -18,12 +18,25 @@ import {
   sharedRun,
   skipsPath,
 } from "../../plan/skips";
-import { attempt, attemptAsync, err, fail, okAsync, parse, type RA } from "../../result";
-import type { Check, Enricher, Outcome, Skip, Target } from "../../types";
+import {
+  attempt,
+  attemptAsync,
+  err,
+  fail,
+  okAsync,
+  parse,
+  type RA,
+  type Check,
+  type Enricher,
+  type EnrichOutcome,
+  type Skip,
+  type Target,
+  doc,
+} from "@skoop/contract";
 import { parseRelease, VIDEO_EXT } from "../../vocabulary/parse";
 import { getJson } from "../http";
 import { run as spawnRun } from "../process";
-import { doc, type EnricherModule } from "./module";
+import type { EnricherModule } from "./module";
 
 const SCOPE = "skips";
 
@@ -332,10 +345,10 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
   const keep = (path: string, skips: Skip[]) => stamp(path).andThen((st) => write(skipsPath(path), { skips, ...st }));
 
   // `known`: what a sibling already taught this file; only the rest is looked for.
-  const detect = (t: Target, known: Skip[]): RA<Outcome> =>
+  const detect = (t: Target, known: Skip[]): RA<EnrichOutcome> =>
     probe(t.path).andThen(({ duration, chapters }) => {
       if (duration === undefined || duration < MIN_FILE)
-        return okAsync<Outcome>({ status: "skipped", note: "too short to have an intro" });
+        return okAsync<EnrichOutcome>({ status: "skipped", note: "too short to have an intro" });
       const own = merge([...known, ...fromChapters(chapters)]);
       const fromSiblings: RA<Shared | "alone" | undefined> =
         t.item.kind === "series" && missing(own).length ? shared(t, duration) : okAsync(undefined);
@@ -348,7 +361,7 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
             const skips = merge([...found, ...hs]);
             // Nothing yet, and a second episode could change that: leave the row for later.
             if (skips.length === 0 && sh === "alone")
-              return okAsync<Outcome>({ status: "retry", note: "waiting for a second episode" });
+              return okAsync<EnrichOutcome>({ status: "retry", note: "waiting for a second episode" });
             // The sibling learned the same thing; spare it the wait for its own row.
             const teach =
               sh && sh !== "alone" && sh.theirs.length
@@ -358,7 +371,7 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
                 : okAsync(undefined);
             return keep(t.path, skips)
               .andThen(() => teach)
-              .map((): Outcome => ({ status: "done", note: describe(skips) }));
+              .map((): EnrichOutcome => ({ status: "done", note: describe(skips) }));
           });
       });
     });
