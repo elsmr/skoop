@@ -298,7 +298,7 @@ export const mediaUrl = {
 export const useWatch = (): [WatchState | undefined, () => void] => {
   const [state, setState] = useState<WatchState | undefined>(undefined);
   const refresh = useCallback(() => {
-    void api.watch.get().then((r) => setState(r.ok ? r.data : { rows: [], next: {}, hidden: {} }));
+    void api.watch.get().then((r) => setState(r.ok ? r.data : { rows: [], next: {}, hidden: {}, resume: [] }));
   }, []);
   return [state, refresh];
 };

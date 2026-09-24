@@ -544,8 +544,9 @@ test("watch: reports become progress or done, marks cover a season, next follows
     rows: { key: string; position: number; watched: boolean }[];
     next: unknown;
     hidden: Record<string, string>;
+    resume: string[];
   }> => (await fetch(url("/api/watch"))).json();
-  expect(await state()).toEqual({ rows: [], next: {}, hidden: {} });
+  expect(await state()).toEqual({ rows: [], next: {}, hidden: {}, resume: [] });
 
   const put = (path: string, body: unknown) => fetch(url(path), json("PUT", body));
   expect((await put("/api/watch/tt0000009/S01E01", { position: 30, duration: 2400 })).status).toBe(200);
@@ -556,13 +557,14 @@ test("watch: reports become progress or done, marks cover a season, next follows
   expect(await state()).toMatchObject({
     rows: [{ key: "S01E01", position: 0, watched: true }],
     next: { tt0000009: "S01E02" },
+    resume: ["tt0000009"],
   });
   await put("/api/watch/tt0000009/S01E02", { watched: true });
   expect((await state()).next).toEqual({ tt0000009: "S01E03" });
   await put("/api/watch/tt0000009", { watched: true, season: 1 });
   expect(await state()).toMatchObject({ rows: [{ key: "S01E01" }, { key: "S01E02" }, { key: "S01E03" }], next: {} });
   await put("/api/watch/tt0000009", { watched: false });
-  expect(await state()).toEqual({ rows: [], next: {}, hidden: {} });
+  expect(await state()).toEqual({ rows: [], next: {}, hidden: {}, resume: [] });
 
   expect((await put("/api/watch/tt0000009", { hidden: true })).status).toBe(200);
   expect((await state()).hidden.tt0000009).toMatch(/^\d{4}-/);

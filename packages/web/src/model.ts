@@ -10,7 +10,6 @@ import type {
   Snapshot,
   SubsSummary,
   WatchState,
-  WatchView,
 } from "@skoop/api";
 import type { DownloadRow } from "@skoop/api";
 import { useSyncExternalStore } from "react";
@@ -145,29 +144,10 @@ export const playKey = (t: Title, watch?: WatchState) => (playable(t.media) ? ta
 // This user's partway row for the file the card would play.
 export const partwayMark = (t: Title, watch: WatchState | undefined, key: string | undefined) =>
   watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === key && !r.watched && r.position > 0);
-// Titles with something to pick up: a movie left partway, or a show with an
-// episode to offer next. Most recently touched first. One the user took off
-// the row stays off until they touch it again.
+// Continue watching, in the order the daemon worked out.
 export const continueWatching = (titles: readonly Title[], watch: WatchState | undefined): Title[] => {
-  if (!watch) return [];
-  const touched = (t: Title): WatchView | undefined =>
-    t.kind === "movie"
-      ? partwayMark(t, watch, "movie")
-      : watch.next[t.imdbId] === undefined
-        ? undefined
-        : watch.rows.filter((r) => r.imdbId === t.imdbId).toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  const hidden = (t: Title, at: string) => {
-    const h = watch.hidden[t.imdbId];
-    return h !== undefined && at <= h;
-  };
-  return titles
-    .filter((t) => t.onDisk)
-    .flatMap((t) => {
-      const m = touched(t);
-      return m && !hidden(t, m.updatedAt) ? [{ t, at: m.updatedAt }] : [];
-    })
-    .toSorted((a, b) => b.at.localeCompare(a.at))
-    .map((x) => x.t);
+  const byId = new Map(titles.map((t) => [t.imdbId, t]));
+  return (watch?.resume ?? []).flatMap((id) => byId.get(id) ?? []);
 };
 export const freshEpisode = (t: Title, now = Date.now()) =>
   t.episodes?.latestAired !== undefined && now - new Date(t.episodes.latestAired).getTime() < 7 * DAY;

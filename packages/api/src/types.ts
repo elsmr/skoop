@@ -256,7 +256,14 @@ export type WatchView = {
   watched: boolean;
   updatedAt: string;
 };
-export type WatchState = { rows: WatchView[]; next: Record<string, string>; hidden: Record<string, string> };
+// `resume` is Continue watching, in order; `hidden` stays for TV apps that
+// predate it and work the row out themselves.
+export type WatchState = {
+  rows: WatchView[];
+  next: Record<string, string>;
+  hidden: Record<string, string>;
+  resume: string[];
+};
 // PUT /api/watch/:imdb/:key — a playback report (the daemon decides what it
 // means; a glance changes nothing) or a manual mark.
 export type WatchReport = { position: number; duration?: number } | { watched: boolean };

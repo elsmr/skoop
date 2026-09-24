@@ -55,6 +55,7 @@ import {
   listUsers,
   listWatch,
   nextUp,
+  resume,
   PASSWORD_MIN,
   paths,
   putSetting,
@@ -763,29 +764,35 @@ export const api = ({
       .andThen((i) => filesOf(pl.lib, i))
       .map((fs) => fs.map((f) => f.key).filter((k) => season === undefined || k.startsWith(seasonKey(season))));
   const watchState = (userId: number): RA<T.WatchState> =>
-    ResultAsync.combine([lift(listWatch(db, userId)), lift(listHidden(db, userId))]).andThen(([rows, hidden]) => {
-      const shows = [...new Set(rows.filter((r) => r.key !== "movie").map((r) => r.imdbId))];
-      return ResultAsync.combine(
-        shows.map((id) =>
-          keysOnDisk(id)
-            .orElse(() => okAsync([]))
-            .map(
-              (owned) =>
-                [
-                  id,
-                  nextUp(
-                    owned,
-                    rows.filter((r) => r.imdbId === id),
-                  ),
-                ] as const,
-            ),
-        ),
-      ).map((pairs) => ({
-        rows: rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toString() })),
-        next: Object.fromEntries(pairs.flatMap(([id, k]) => (k === undefined ? [] : [[id, k]]))),
-        hidden: Object.fromEntries(hidden.map((h) => [h.imdbId, h.hiddenAt.toString()])),
-      }));
-    });
+    ResultAsync.combine([lift(listWatch(db, userId)), lift(listHidden(db, userId)), libraryIds(pl.lib)]).andThen(
+      ([rows, hidden, onDisk]) => {
+        const series = [...new Set(rows.filter((r) => r.key !== "movie").map((r) => r.imdbId))];
+        return ResultAsync.combine(
+          series.map((id) =>
+            keysOnDisk(id)
+              .orElse(() => okAsync([]))
+              .map(
+                (owned) =>
+                  [
+                    id,
+                    nextUp(
+                      owned,
+                      rows.filter((r) => r.imdbId === id),
+                    ),
+                  ] as const,
+              ),
+          ),
+        ).map((pairs) => {
+          const next = Object.fromEntries(pairs.flatMap(([id, k]) => (k === undefined ? [] : [[id, k]])));
+          return {
+            rows: rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toString() })),
+            next,
+            hidden: Object.fromEntries(hidden.map((h) => [h.imdbId, h.hiddenAt.toString()])),
+            resume: resume(rows, next, hidden, onDisk),
+          };
+        });
+      },
+    );
 
   const search = (q: string, kind?: MediaItem["kind"]): RA<T.SearchHit[]> => {
     const { title } = splitQuery(q);

@@ -215,6 +215,8 @@ data class WatchState(
   val rows: List<WatchView> = emptyList(),
   val next: Map<String, String> = emptyMap(),
   val hidden: Map<String, String> = emptyMap(),
+  // Continue watching, in order, as the daemon works it out.
+  val resume: List<String> = emptyList(),
 ) {
   fun partway(imdbId: String, key: String?): WatchView? = rows.firstOrNull {
     it.imdbId == imdbId && it.key == key && !it.watched && it.position > 0
@@ -225,21 +227,9 @@ data class WatchState(
 fun targetKey(t: LibraryRow, watch: WatchState?): String? =
   if (!t.onDisk) null else if (t.kind == "movie") "movie" else watch?.next?.get(t.imdbId) ?: t.episodes?.firstOwned
 
-// Titles with something to pick up, most recently touched first (model.ts continueWatching).
 fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRow> {
-  if (watch == null) return emptyList()
-  return rows
-    .filter { it.onDisk }
-    .mapNotNull { t ->
-      val touched =
-        if (t.kind == "movie") watch.partway(t.imdbId, "movie")
-        else if (watch.next[t.imdbId] == null) null
-        else watch.rows.filter { it.imdbId == t.imdbId }.maxByOrNull { it.updatedAt }
-      val hiddenAt = watch.hidden[t.imdbId]
-      if (touched == null || (hiddenAt != null && touched.updatedAt <= hiddenAt)) null else t to touched.updatedAt
-    }
-    .sortedByDescending { it.second }
-    .map { it.first }
+  val byId = rows.associateBy { it.imdbId }
+  return watch?.resume.orEmpty().mapNotNull { byId[it] }
 }
 
 fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60}h ${it % 60}min" else "${it}min" }

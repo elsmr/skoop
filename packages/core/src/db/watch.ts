@@ -42,6 +42,32 @@ export const nextUp = (
   return watched.size === 0 ? undefined : owned.toSorted().find((k) => !watched.has(k));
 };
 
+// Continue watching: titles on disk with a movie left partway or a series
+// with an episode to offer next, most recently touched first. One taken off
+// the row stays off until it is touched again.
+export const resume = (
+  rows: readonly Pick<WatchRow, "imdbId" | "key" | "position" | "watched" | "updatedAt">[],
+  next: Readonly<Record<string, string>>,
+  hidden: readonly { imdbId: string; hiddenAt: Temporal.Instant }[],
+  onDisk: ReadonlySet<string>,
+): string[] => {
+  const hiddenAt = new Map(hidden.map((h) => [h.imdbId, h.hiddenAt]));
+  const latest = new Map<string, Temporal.Instant>();
+  for (const r of rows) {
+    const counts = r.key === "movie" ? !r.watched && r.position > 0 : next[r.imdbId] !== undefined;
+    const seen = latest.get(r.imdbId);
+    if (counts && onDisk.has(r.imdbId) && (!seen || Temporal.Instant.compare(r.updatedAt, seen) > 0))
+      latest.set(r.imdbId, r.updatedAt);
+  }
+  return [...latest]
+    .filter(([id, at]) => {
+      const h = hiddenAt.get(id);
+      return h === undefined || Temporal.Instant.compare(at, h) > 0;
+    })
+    .toSorted(([, a], [, b]) => Temporal.Instant.compare(b, a))
+    .map(([id]) => id);
+};
+
 export const listWatch = (db: Db, userId: number): R<WatchRow[]> =>
   attempt(SCOPE, () => db.select().from(watch).where(eq(watch.userId, userId)).all());
 

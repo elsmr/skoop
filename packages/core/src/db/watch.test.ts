@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createUser, deleteUser } from "./auth";
 import { openDb } from "./index";
-import { judge, listWatch, nextUp, putProgress, setWatched, type Verdict } from "./watch";
+import { judge, listWatch, nextUp, putProgress, resume, setWatched, type Verdict } from "./watch";
 
 const tt = "tt0000001" as const;
 
@@ -87,4 +87,27 @@ test("watch rows: progress, marks, and the cascade", () => {
   ).toEqual(["S01E02"]);
   deleteUser(db, u.id)._unsafeUnwrap();
   expect(listWatch(db, u.id)._unsafeUnwrap()).toEqual([]);
+});
+
+test("resume: partway movies and series with a next episode on disk, most recent first", () => {
+  const at = (day: string) => Temporal.Instant.from(`2024-01-${day}T00:00:00Z`);
+  const rows: {
+    imdbId: `tt${string}`;
+    key: string;
+    position: number;
+    watched: boolean;
+    updatedAt: Temporal.Instant;
+  }[] = [
+    { imdbId: "tt0000011", key: "movie", position: 600, watched: false, updatedAt: at("02") },
+    { imdbId: "tt0000012", key: "movie", position: 0, watched: true, updatedAt: at("09") },
+    { imdbId: "tt0000021", key: "S01E01", position: 0, watched: true, updatedAt: at("05") },
+    { imdbId: "tt0000022", key: "S01E01", position: 0, watched: true, updatedAt: at("08") },
+    { imdbId: "tt0000013", key: "movie", position: 600, watched: false, updatedAt: at("07") },
+  ];
+  const onDisk = new Set(["tt0000011", "tt0000012", "tt0000021", "tt0000022"]);
+  const next = { tt0000021: "S01E02" };
+  expect(resume(rows, next, [], onDisk)).toEqual(["tt0000021", "tt0000011"]);
+  const hid = (day: string) => resume(rows, next, [{ imdbId: "tt0000021", hiddenAt: at(day) }], onDisk);
+  expect(hid("05")).toEqual(["tt0000011"]);
+  expect(hid("04")).toEqual(["tt0000021", "tt0000011"]);
 });
