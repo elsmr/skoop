@@ -1,11 +1,13 @@
-import { ArrowLeft, Check, Loader2, Tv } from "lucide-react";
+import { Check, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { login } from "@/auth";
 import { CODE_LENGTH, CodeCells, CodeInput, normalizeCode, type Verdict } from "@/components/CodeInput";
 import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Screen } from "@/components/ui/screen";
 import { m as msg } from "@/paraglide/messages";
 import type { DeviceView } from "@skoop/contract";
 
@@ -41,13 +43,6 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     setError(undefined);
     setStep({ kind: "typing" });
   }, [initial]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const call = async (res: Promise<Response>): Promise<Response | undefined> => {
     setBusy(true);
@@ -98,101 +93,85 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   };
 
   return (
-    <>
-      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
-        <div className="mx-auto flex h-12 max-w-5xl items-center gap-2 px-4 sm:px-6">
-          <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
-          </Button>
-          <span className="text-sm font-medium">{msg.sign_in_a_tv_title()}</span>
-        </div>
-      </div>
-
-      <main id="main" className="mx-auto max-w-md px-4 pb-16 pt-10 sm:px-6" tabIndex={-1}>
-        {step.kind === "typing" && (
-          <div className="space-y-6">
-            <p className="text-sm text-muted-foreground">
-              {initial && normalizeCode(initial).length < CODE_LENGTH
-                ? msg.finish_code_from_tv()
-                : msg.activate_intro()}
-            </p>
-            <CodeInput
-              value={code}
-              verdict={verdict}
-              shakes={shakes}
-              onChange={type}
-              label={msg.code_from_the_tv()}
-              onSubmit={() => void look()}
-            />
-            <p className="text-sm text-muted-foreground">
-              <Link href={settingsPath("devices")} className="underline underline-offset-2">
-                {msg.tvs_signed_in_as_you()}
-              </Link>
-            </p>
-          </div>
-        )}
-        {step.kind === "found" && (
-          <div className="space-y-5">
-            <CodeCells value={normalizeCode(step.device.code)} small />
-            <div className="flex items-center gap-3 rounded-md border p-4">
-              <Tv aria-hidden className="size-6 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <div className="truncate font-medium">{step.device.device?.name ?? step.device.client}</div>
-                <div className="truncate text-sm text-muted-foreground">
-                  {step.device.device?.model ?? step.device.client}
-                </div>
-              </div>
-            </div>
-            {step.device.device && (
-              <div className="space-y-1.5">
-                <label htmlFor="device-name" className="text-sm">
-                  {msg.device_name()}
-                </label>
-                <Input
-                  id="device-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={64}
-                  autoComplete="off"
-                />
-              </div>
-            )}
-            <p className="text-sm text-muted-foreground">{msg.sign_this_tv_in()}</p>
-            <p className="text-sm text-muted-foreground">{msg.only_your_own_tv()}</p>
-            <div className="flex gap-2">
-              <Button className="flex-1" disabled={busy} onClick={() => void decide(true)}>
-                {busy ? <Loader2 aria-hidden className="size-4 animate-spin" /> : msg.sign_in()}
-              </Button>
-              <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
-                {msg.decline()}
-              </Button>
-            </div>
-          </div>
-        )}
-        {step.kind === "done" && (
-          <div className="space-y-4 text-center">
-            <Check aria-hidden className="mx-auto size-8 text-primary" />
-            <p className="text-sm">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
-            <div className="flex justify-center gap-2">
-              {step.approved && (
-                <Button asChild>
-                  <Link href={settingsPath("devices")}>
-                    <Tv aria-hidden className="size-4" /> {msg.devices()}
-                  </Link>
-                </Button>
-              )}
-              <Button variant="outline" onClick={onClose}>
-                {msg.back_to_the_library()}
-              </Button>
-            </div>
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="mt-4 text-sm text-destructive">
-            {error}
+    <Screen back={msg.library()} onClose={onClose} title={msg.sign_in_a_tv_title()} className="max-w-md pt-10">
+      {step.kind === "typing" && (
+        <div className="space-y-6">
+          <p className="text-sm text-muted-foreground">
+            {initial && normalizeCode(initial).length < CODE_LENGTH ? msg.finish_code_from_tv() : msg.activate_intro()}
           </p>
-        )}
-      </main>
-    </>
+          <CodeInput
+            value={code}
+            verdict={verdict}
+            shakes={shakes}
+            onChange={type}
+            label={msg.code_from_the_tv()}
+            onSubmit={() => void look()}
+          />
+          <p className="text-sm text-muted-foreground">
+            <Link href={settingsPath("devices")} className="underline underline-offset-2">
+              {msg.tvs_signed_in_as_you()}
+            </Link>
+          </p>
+        </div>
+      )}
+      {step.kind === "found" && (
+        <div className="space-y-5">
+          <CodeCells value={normalizeCode(step.device.code)} small />
+          <div className="flex items-center gap-3 rounded-md border p-4">
+            <Tv aria-hidden className="size-6 shrink-0 text-muted-foreground" />
+            <div className="min-w-0">
+              <div className="truncate font-medium">{step.device.device?.name ?? step.device.client}</div>
+              <div className="truncate text-sm text-muted-foreground">
+                {step.device.device?.model ?? step.device.client}
+              </div>
+            </div>
+          </div>
+          {step.device.device && (
+            <Field label={msg.device_name()} htmlFor="device-name">
+              <Input
+                id="device-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={64}
+                autoComplete="off"
+              />
+            </Field>
+          )}
+          <p className="text-sm text-muted-foreground">{msg.sign_this_tv_in()}</p>
+          <p className="text-sm text-muted-foreground">{msg.only_your_own_tv()}</p>
+          <div className="flex gap-2">
+            <Button className="flex-1" loading={busy} onClick={() => void decide(true)}>
+              {msg.sign_in()}
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+              {msg.decline()}
+            </Button>
+          </div>
+        </div>
+      )}
+      {step.kind === "done" && (
+        <div className="space-y-4 text-center">
+          <Check aria-hidden className="mx-auto size-8 text-primary" />
+          <p className="text-sm">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
+          <div className="flex justify-center gap-2">
+            {step.approved && (
+              <Button asChild>
+                <Link href={settingsPath("devices")}>
+                  <Tv aria-hidden className="size-4" /> {msg.devices()}
+                </Link>
+              </Button>
+            )}
+            <Button variant="outline" onClick={onClose}>
+              {msg.back_to_the_library()}
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </Screen>
   );
 };

@@ -20,6 +20,9 @@ const PLAY = ["M6 4 L13 8.125 L13 15.875 L6 20 Z", "M13 8.125 L20 12 L20 12 L13 
 const PAUSE = ["M6 4 L10 4 L10 20 L6 20 Z", "M14 4 L18 4 L18 20 L14 20 Z"];
 const morph = { type: "spring", stiffness: 500, damping: 34 } as const;
 
+// The picture is the subject: chrome over it sits back until pointed at.
+export const CONTROL = "text-white/70 hover:bg-white/10 hover:text-white focus-visible:text-white";
+
 export const PlayPause = ({ paused, from, className }: { paused: boolean; from?: boolean; className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
     {[0, 1].map((i) => (

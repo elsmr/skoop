@@ -3,12 +3,9 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Link } from "wouter";
 import { api, type Candidates, type ItemDetail, type WatchView } from "@/api";
-import { can } from "@/auth";
-import { PlayIcon } from "@/components/Marks";
-import { settingsPath } from "@/components/settings/Settings";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,133 +14,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { gb, runtime, today } from "@/model";
+import { date, runtime, today } from "@/model";
 import { m as msg } from "@/paraglide/messages";
-import { getLocale } from "@/paraglide/runtime";
-import type { Scored } from "@skoop/contract";
+import { CandidateList } from "./Candidates";
+import { PlayItem, type PlayOption } from "./play";
 
 type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];
 
-// One way to play a file: ours run in place, servers and the user's app open a link.
-export type PlayOption = { id: string; label: string; href?: string; run?: () => void };
-export const PlayItem = ({ o }: { o: PlayOption }) =>
-  o.href ? (
-    <DropdownMenuItem asChild>
-      <a href={o.href} target={o.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-        <PlayIcon id={o.id} /> {o.label}
-      </a>
-    </DropdownMenuItem>
-  ) : (
-    <DropdownMenuItem onClick={o.run}>
-      <PlayIcon id={o.id} /> {o.label}
-    </DropdownMenuItem>
-  );
-
-export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
-const fmt = new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "short", year: "numeric" });
-const shortDate = (iso: string) => fmt.format(new Date(`${iso}T00:00:00`));
-
-// Nothing to offer: say which of the three reasons, and where to fix it.
-const NoCandidates = ({ c }: { c: Candidates }) => {
-  const failed = c.outcomes.filter((o) => o.error);
-  const noIndexers = c.outcomes.length === 0;
-  const fix = can("settings:write") ? (
-    <Link href={settingsPath("indexers")} className="underline underline-offset-2">
-      {msg.settings_indexers()}
-    </Link>
-  ) : (
-    msg.ask_owner_for_indexer()
-  );
-  return (
-    <div role="status" className="space-y-1.5 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-      <div className="text-foreground">{c.reason ?? msg.nothing_found()}</div>
-      {noIndexers && (
-        <div>
-          {msg.nowhere_to_search()} {fix}.
-        </div>
-      )}
-      {!noIndexers && failed.length > 0 && (
-        <ul className="space-y-0.5">
-          {failed.map((o) => (
-            <li key={o.indexer} className="truncate">
-              <span className="font-medium text-foreground">{o.indexer}</span>: {o.error}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!noIndexers && failed.length === c.outcomes.length && (
-        <div>
-          {msg.check_them_in()} {fix}.
-        </div>
-      )}
-      {!noIndexers && failed.length < c.outcomes.length && (
-        <div>{msg.searched_n_indexers({ count: c.outcomes.length - failed.length })}</div>
-      )}
-    </div>
-  );
-};
-
-const Candidate = ({ s, onPick, busy }: { s: Scored; onPick: (key: string) => void; busy?: string }) => {
-  const key = releaseKey(s.release);
-  return (
-    <li className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-60")}>
-      <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-mono text-[11px]">{s.release.title}</div>
-        <div className="truncate text-muted-foreground">
-          {s.rejected ?? s.reasons.join(" · ")}
-          {s.release.sizeBytes ? ` · ${gb(s.release.sizeBytes)}` : ""}
-          {s.release.seeders !== undefined ? ` · ${msg.n_seeders({ count: s.release.seeders })}` : ""}
-        </div>
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-7 text-xs"
-        disabled={busy !== undefined}
-        onClick={() => onPick(key)}
-      >
-        {busy === key ? <Loader2 className="size-3 animate-spin" /> : msg.use()}
-      </Button>
-    </li>
-  );
-};
-
-// What the profile accepts, then what it turned away behind a disclosure;
-// either can be picked by hand.
-export const CandidateList = ({ c, onPick, busy }: { c: Candidates; onPick: (key: string) => void; busy?: string }) => {
-  const ok = c.candidates.filter((s) => !s.rejected).slice(0, 15);
-  const out = c.candidates.filter((s) => s.rejected).slice(0, 25);
-  if (c.candidates.length === 0) return <NoCandidates c={c} />;
-  return (
-    <div className="space-y-2 text-xs">
-      {ok.length > 0 ? (
-        <ul className="divide-y rounded-lg border">
-          {ok.map((s) => (
-            <Candidate key={releaseKey(s.release)} s={s} onPick={onPick} busy={busy} />
-          ))}
-        </ul>
-      ) : (
-        <NoCandidates c={c} />
-      )}
-      {out.length > 0 && (
-        <details className="group">
-          <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-muted-foreground hover:text-foreground">
-            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
-            {msg.n_outside_this_profile({ count: out.length })}
-          </summary>
-          <ul className="mt-1 divide-y rounded-lg border">
-            {out.map((s) => (
-              <Candidate key={releaseKey(s.release)} s={s} onPick={onPick} busy={busy} />
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  );
-};
 
 type Props = {
   imdbId: string;
@@ -223,7 +102,7 @@ const Row = ({
   const isAired = aired(e);
   const options = players?.(e.key) ?? [];
   const first = options[0];
-  const facts = [runtime(e.runtimeMin), e.aired ? shortDate(e.aired) : msg.tba()].filter(Boolean);
+  const facts = [runtime(e.runtimeMin), e.aired ? date(e.aired) : msg.tba()].filter(Boolean);
   const state = mark?.watched
     ? msg.state_watched()
     : e.owned
@@ -276,14 +155,15 @@ const Row = ({
           </span>
         ) : !e.owned && isAired ? (
           <Button
-            size="sm"
+            size="xs"
             variant="ghost"
-            className="h-7 shrink-0 text-xs"
+            className="shrink-0"
             disabled={busy !== undefined}
+            loading={busy === key}
+            icon={<Download />}
             aria-label={msg.download_key({ key: e.key })}
             onClick={() => onAdd({ seasons: [season], episode: e.episode }, key)}
           >
-            {busy === key ? <Loader2 className="size-3 animate-spin" /> : <Download className="size-3.5" />}
             {msg.download()}
           </Button>
         ) : null}
@@ -291,9 +171,9 @@ const Row = ({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                size="icon"
+                size="icon-xs"
                 variant="ghost"
-                className="size-7 shrink-0 opacity-0 transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100 data-[state=open]:opacity-100"
+                className="shrink-0 opacity-0 transition-opacity group-hover/ep:opacity-100 group-focus-within/ep:opacity-100 data-[state=open]:opacity-100"
                 aria-label={msg.more_for({ key: e.key })}
               >
                 <MoreHorizontal className="size-4" />
@@ -336,7 +216,7 @@ const Row = ({
             className="mt-2 overflow-hidden pl-[6.75rem]"
           >
             {cands === "loading" ? (
-              <div className="shimmer h-16 rounded-lg" />
+              <Skeleton className="h-16" />
             ) : (
               <CandidateList
                 c={cands}
@@ -442,18 +322,14 @@ export const Seasons = ({
               </button>
               {missing > 1 && (
                 <Button
-                  size="sm"
+                  size="xs"
                   variant="ghost"
-                  className="h-7 text-xs"
                   disabled={busy !== undefined}
+                  loading={busy === `s${s.season}`}
+                  icon={<Download />}
                   aria-label={msg.download_missing_from_season({ count: missing, n: s.season })}
                   onClick={() => onAdd({ seasons: [s.season] }, `s${s.season}`)}
                 >
-                  {busy === `s${s.season}` ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Download className="size-3.5" />
-                  )}
                   {msg.download_n({ count: missing })}
                 </Button>
               )}
@@ -461,9 +337,9 @@ export const Seasons = ({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      size="icon"
+                      size="icon-xs"
                       variant="ghost"
-                      className="size-7 shrink-0"
+                      className="shrink-0"
                       aria-label={msg.more_for_season({ n: s.season })}
                     >
                       <MoreHorizontal className="size-4" />

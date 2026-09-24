@@ -1,21 +1,23 @@
-import { CheckCircle2, CircleAlert, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { api, type Check, type HealthReport } from "@/api";
 import { Button } from "@/components/ui/button";
-import { ago } from "@/model";
+import { useTask } from "@/lib/hooks";
+import { Eyebrow } from "@/components/ui/eyebrow";
+import { List } from "@/components/ui/list";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusIcon } from "@/components/ui/status";
+import { ago, cap } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 
 const Mark = ({ ok }: { ok: Check["ok"] }) =>
   ok === true ? (
-    <CheckCircle2 aria-label={msg.check_ok()} className="size-4 shrink-0 text-success" />
+    <StatusIcon status="ok" label={msg.check_ok()} />
   ) : ok === "warn" ? (
-    <TriangleAlert aria-label={msg.check_warning()} className="size-4 shrink-0 text-warning" />
+    <StatusIcon status="warn" label={msg.check_warning()} />
   ) : (
-    <CircleAlert aria-label={msg.state_failed()} className="size-4 shrink-0 text-destructive" />
+    <StatusIcon status="bad" label={msg.state_failed()} />
   );
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // "3 ok" when a section is clean, otherwise only what is wrong with it.
 const Tally = ({ checks }: { checks: Check[] }) => {
@@ -35,16 +37,14 @@ const Tally = ({ checks }: { checks: Check[] }) => {
 // called only when asked, since that can take a while and hits third parties.
 export const SystemTab = () => {
   const [report, setReport] = useState<{ data: HealthReport; remote: boolean }>();
-  const [busy, setBusy] = useState(false);
-  const run = async (remote: boolean) => {
-    setBusy(true);
-    const r = await api.health(remote);
-    setBusy(false);
-    if (r.ok) setReport({ data: r.data, remote });
-    else toast.error(r.error.message);
-  };
+  const [busy, task] = useTask();
+  const run = (remote: boolean) =>
+    task(
+      () => api.health(remote),
+      (data) => setReport({ data, remote }),
+    );
   useEffect(() => void run(false), []);
-  if (!report) return <div className="shimmer h-48 rounded-lg" />;
+  if (!report) return <Skeleton className="h-48" />;
   const { instance, checks, at } = report.data;
   const groups = [...Map.groupBy(checks, (c) => c.group ?? "other")];
   const failed = checks.filter((c) => c.ok === false).length;
@@ -79,17 +79,17 @@ export const SystemTab = () => {
           )}
           {warned ? `, ${msg.n_warned({ count: warned })}` : ""} · {msg.ran_ago({ ago: ago(at) })}
         </div>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(true)}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {msg.check_services()}
+        <Button size="sm" variant="outline" loading={busy} icon={<RefreshCw />} onClick={() => void run(true)}>
+          {msg.check_services()}
         </Button>
       </div>
       {groups.map(([group, xs]) => (
         <section key={group} aria-label={group}>
-          <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Eyebrow className="mb-1.5">
             {cap(group)}
             <Tally checks={xs} />
-          </h3>
-          <ul className="divide-y rounded-lg border">
+          </Eyebrow>
+          <List>
             {(xs ?? []).map((c, i) => (
               <li key={`${c.name}-${i}`} className="flex items-start gap-3 px-3 py-2 text-sm">
                 <Mark ok={c.ok} />
@@ -104,7 +104,7 @@ export const SystemTab = () => {
                 </span>
               </li>
             ))}
-          </ul>
+          </List>
         </section>
       ))}
     </div>

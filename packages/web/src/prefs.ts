@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
-import { api, type UserPrefs } from "@/api";
-import { browserLanguages, percent } from "@/model";
+import { api, useLive, type UserPrefs } from "@/api";
+import { browserLanguages, percent, subtitleLanguages } from "@/model";
 import { m as msg } from "@/paraglide/messages";
 import {
   applySubtitles,
@@ -120,52 +122,63 @@ export const applyTheme = (t: Theme) => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#040404" : "#ffffff");
 };
 
-export const usePrefs = () => {
-  const [prefs, setState] = useState<Prefs>(read);
-  const set = (patch: Partial<Prefs>) => {
-    const next = { ...prefs, ...patch };
-    localStorage.setItem(KEY, JSON.stringify(next));
-    setState(next);
-  };
-  useEffect(() => applySubtitles({ ...DEFAULT_SUBTITLES, ...prefs.subtitles }), [prefs.subtitles]);
-  useEffect(
-    () => applySubtitles({ ...DEFAULT_SUBTITLES_HDR, ...prefs.subtitlesHdr }, "subtitle-hdr"),
-    [prefs.subtitlesHdr],
+// This browser's choices, kept in localStorage.
+export const usePrefs = create<Prefs>(read);
+export const setPrefs = (patch: Partial<Prefs>) => {
+  const next = { ...usePrefs.getState(), ...patch };
+  localStorage.setItem(KEY, JSON.stringify(next));
+  usePrefs.setState(next, true);
+};
+export const resolvedTheme = (t: Theme): "light" | "dark" => (t === "system" ? (dark().matches ? "dark" : "light") : t);
+
+// The page follows the stored theme and subtitle styles; mounted once, by App.
+export const usePrefsEffects = () => {
+  const { theme, subtitles, subtitlesHdr } = usePrefs(
+    useShallow((p) => ({ theme: p.theme, subtitles: p.subtitles, subtitlesHdr: p.subtitlesHdr })),
   );
+  useEffect(() => applySubtitles({ ...DEFAULT_SUBTITLES, ...subtitles }), [subtitles]);
+  useEffect(() => applySubtitles({ ...DEFAULT_SUBTITLES_HDR, ...subtitlesHdr }, "subtitle-hdr"), [subtitlesHdr]);
   useEffect(() => {
-    applyTheme(prefs.theme);
-    if (prefs.theme !== "system") return;
+    applyTheme(theme);
+    if (theme !== "system") return;
     const mq = dark();
     const onChange = () => applyTheme("system");
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, [prefs.theme]);
-  const resolved: "light" | "dark" = prefs.theme === "system" ? (dark().matches ? "dark" : "light") : prefs.theme;
-  return { prefs, set, resolved };
+  }, [theme]);
 };
 
 // The signed-in user's choices, kept on the daemon so they follow the person
-// between browsers. A user who never picked subtitle languages gets the
-// browser's, saved so what the daemon fetches is what the player would pick.
-export const useMePrefs = () => {
-  const [me, setState] = useState<UserPrefs>();
-  const set = async (patch: Partial<UserPrefs>) => {
-    setState((cur) => ({ ...cur, ...patch }));
-    const r = await api.me.setPrefs(patch);
-    if (r.ok) setState(r.data);
-    else toast.error(r.error.message);
-  };
-  useEffect(() => {
-    void api.me.prefs().then((r) => {
-      if (!r.ok) return toast.error(r.error.message);
-      setState(r.data);
-      const audio = r.data.audio === undefined ? legacyAudio() : undefined;
-      const patch = {
-        ...(r.data.languages === undefined ? { languages: browserLanguages() } : {}),
-        ...(audio ? { audio } : {}),
-      };
-      if (Object.keys(patch).length) void set(patch);
-    });
-  }, []);
-  return { me, set };
+// between browsers.
+export const useMe = create<{ me?: UserPrefs }>(() => ({}));
+export const setMe = async (patch: Partial<UserPrefs>) => {
+  useMe.setState((s) => ({ me: { ...s.me, ...patch } }));
+  const r = await api.me.setPrefs(patch);
+  if (r.ok) useMe.setState({ me: r.data });
+  else toast.error(r.error.message);
+};
+// A user who never picked subtitle languages gets the browser's, saved so
+// what the daemon fetches is what the player would pick.
+export const loadMe = () =>
+  void api.me.prefs().then((r) => {
+    if (!r.ok) return toast.error(r.error.message);
+    useMe.setState({ me: r.data });
+    const audio = r.data.audio === undefined ? legacyAudio() : undefined;
+    const patch = {
+      ...(r.data.languages === undefined ? { languages: browserLanguages() } : {}),
+      ...(audio ? { audio } : {}),
+    };
+    if (Object.keys(patch).length) void setMe(patch);
+  });
+
+// The languages the track pickers start on, in order: the account's, else the
+// browser's, else (for subtitles) what the daemon fetches.
+export const useLanguages = () => {
+  const mine = useMe((s) => s.me?.languages);
+  const server = useLive((l) => l.snapshot?.languages);
+  return useMemo(() => subtitleLanguages(mine, server), [mine, server]);
+};
+export const useAudioLanguages = () => {
+  const mine = useMe((s) => s.me?.audio);
+  return useMemo(() => mine ?? browserLanguages(), [mine]);
 };

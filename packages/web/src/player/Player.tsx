@@ -1,51 +1,26 @@
-import {
-  Download,
-  FastForward,
-  Loader2,
-  Maximize,
-  Minimize,
-  PictureInPicture2,
-  Play,
-  Rewind,
-  RotateCcw,
-  Tv,
-  Volume2,
-  VolumeX,
-  X,
-} from "lucide-react";
-import { AnimatePresence } from "motion/react";
-import * as m from "motion/react-m";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import {
-  api,
-  type CastState,
-  type Indexing,
-  type ItemDetail,
-  type MediaFile,
-  mediaUrl,
-  type PlayLink,
-  traceparent,
-  type WatchState,
-} from "@/api";
+import { api, type CastState, type Indexing, type MediaFile, mediaUrl, type PlayLink, traceparent } from "@/api";
 import type { MediaItem, PlaybackEvent } from "@skoop/contract";
-import { Tip } from "@/components/Shortcuts";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { lastAired, percent } from "@/model";
+import { percent } from "@/model";
 import { m as msg } from "@/paraglide/messages";
+import { BottomBar, TopBar } from "@/player/Bars";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
-import { PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
-import { clock, defaultAudio } from "@/player/labels";
-import { AudioMenu, PlayOnMenu, SubtitleMenu } from "@/player/Menus";
+import { CONTROL } from "@/player/Controls";
+import { defaultAudio } from "@/player/labels";
 import { feed, native } from "@/player/hls";
+import { keyAction } from "@/player/keys";
 import { Mini } from "@/player/Mini";
+import { BigPlay, Buffering, FlashBubble, OnTv, Preparing, Unplayable } from "@/player/Overlays";
 import { Remote } from "@/player/Remote";
-import { useCast } from "@/player/useCast";
-import { useRemote } from "@/player/useRemote";
 import { creditsAt, introAt, NextUp, SkipIntro } from "@/player/Skips";
+import { useCast, useCastSubtitles } from "@/player/useCast";
+import { useFlash, useFullscreen, useIdle, usePip } from "@/player/useChrome";
+import { ahead, useHold } from "@/player/useHold";
+import { useMediaSession } from "@/player/useMediaSession";
+import { useProgress } from "@/player/useProgress";
+import { useRemote } from "@/player/useRemote";
 import { useSubtitles } from "@/player/useSubtitles";
-import type { Prefs } from "@/prefs";
 import { debug } from "@/debug";
 
 type Props = {
@@ -63,9 +38,6 @@ type Props = {
   // Tracks the opener picked; otherwise the language preferences decide.
   audio?: number;
   sub?: string | null;
-  // Subtitle styling is edited from the player and saved with the rest.
-  prefs: Prefs;
-  onPrefs: (patch: Partial<Prefs>) => void;
   start?: number;
   // Called every few seconds of playback and on pause, so the position can outlive the page.
   onProgress?: (seconds: number) => void;
@@ -90,22 +62,6 @@ type Props = {
   castTo?: string;
 };
 
-// Seconds of media buffered past the playhead.
-const ahead = (v: HTMLVideoElement) => {
-  const { buffered: b, currentTime: t } = v;
-  const at = [...Array(b.length).keys()].find((i) => b.start(i) <= t + 0.5 && t <= b.end(i));
-  return at === undefined ? 0 : b.end(at) - t;
-};
-// The browser resumes from a stall on the first frame it gets, so a segment
-// arriving late shows as a flicker of spinner and video; instead a stall
-// holds until this much is in hand. A paused element may stop fetching
-// before that, hence the cap on how long to wait for it.
-const MIN_AHEAD = 5;
-const HOLD_MAX = 8_000;
-
-// Skips keep their key across presses so the bubble stays put and the total climbs.
-type Flash = { key: number; icon: "play" | "pause" | "fwd" | "back" | "vol" | "mute"; text?: string; skipped?: number };
-
 export const Player = ({
   imdbId,
   title,
@@ -118,8 +74,6 @@ export const Player = ({
   audioLanguages,
   audio,
   sub: initialSub,
-  prefs,
-  onPrefs,
   start: startAt = 0,
   onProgress,
   onClose,
@@ -193,24 +147,7 @@ export const Player = ({
   });
   const casting = cast.session !== undefined || cast.starting !== undefined;
   const onTv = casting || remote.state === "connected";
-  // The subtitle menu keeps working while the TV plays: what changes here is
-  // sent along, but not on the render that started the cast (the load had it).
-  const wasCasting = useRef(false);
-  // The TV's own CC button picks too; the session says what it picked and the
-  // menu follows, without echoing the pick back.
-  const tvSub = cast.session && cast.session.state !== "connecting" ? cast.session.subtitle : undefined;
-  useEffect(() => {
-    if (cast.session && cast.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
-  }, [tvSub]);
-  useEffect(() => {
-    if (wasCasting.current && subs.sub !== cast.session?.subtitle) cast.subtitles({ subtitle: subs.sub ?? null });
-  }, [subs.sub]);
-  useEffect(() => {
-    if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
-  }, [subs.offset, lift]);
-  useEffect(() => {
-    wasCasting.current = casting;
-  }, [casting]);
+  useCastSubtitles(cast, casting, subs, lift);
   // Why nothing is playing: the browser refused to start without a gesture (a
   // fresh load of this URL), or the source failed at runtime. One or the other.
   const [halt, setHalt] = useState<{ kind: "blocked" } | { kind: "failed"; reason: string } | undefined>(undefined);
@@ -236,35 +173,12 @@ export const Player = ({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
-  const [full, setFull] = useState(false);
-  const [idle, setIdle] = useState(false);
-  const [flash, setFlash] = useState<Flash>();
-  const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { idle, wake } = useIdle();
+  const { flash, show, skipped } = useFlash();
+  const fullscreen = useFullscreen(shell);
   const resumeAt = useRef(startAt);
   const attached = useRef(false);
-  // Set while a stall holds playback (paused under the hood, not for the user).
-  const hold = useRef<{ timer: ReturnType<typeof setInterval>; resuming: boolean }>(undefined);
-  const release = () => {
-    if (hold.current) clearInterval(hold.current.timer);
-    hold.current = undefined;
-  };
-  const stall = (v: HTMLVideoElement) => {
-    if (hold.current || v.paused) return;
-    const since = Date.now();
-    const timer = setInterval(() => {
-      if (!hold.current || hold.current.resuming) return;
-      const got = ahead(v);
-      const need = Math.min(MIN_AHEAD, (v.duration || Infinity) - v.currentTime - 0.5);
-      if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
-      hold.current = { ...hold.current, resuming: true };
-      void v.play().catch(() => {
-        release();
-        setPaused(true);
-      });
-    }, 200);
-    hold.current = { timer, resuming: false };
-    v.pause();
-  };
+  const { hold, release, stall } = useHold(() => setPaused(true));
   // While the slider is held, timeupdate must not overwrite its value or
   // pointerup seeks to where playback was.
   const scrubbing = useRef(false);
@@ -370,8 +284,6 @@ export const Player = ({
     [duration, casting, cast.seek],
   );
 
-  const show = (icon: Flash["icon"], text?: string) => setFlash({ key: Date.now(), icon, text });
-
   const intro = introAt(file.skips, time);
   const credits = creditsAt(file.skips, time);
   const [ended, setEnded] = useState(false);
@@ -384,16 +296,7 @@ export const Player = ({
   };
   const skip = (by: number) => {
     seek(time + by);
-    const icon = by > 0 ? "fwd" : "back";
-    setFlash((f) => {
-      const total = (f?.icon === icon ? (f.skipped ?? 0) : 0) + by;
-      return {
-        key: f?.icon === icon ? f.key : Date.now(),
-        icon,
-        skipped: total,
-        text: `${total > 0 ? "+" : "−"}${Math.abs(total)}s`,
-      };
-    });
+    skipped(by);
   };
   const toggle = () => {
     if (casting) {
@@ -422,10 +325,6 @@ export const Player = ({
     setMuted((x) => !x);
     show(muted ? "vol" : "mute", muted ? percent(volume) : undefined);
   };
-  const fullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void shell.current?.requestFullscreen();
-  };
 
   const onError = () => {
     const message = video.current?.error?.message || msg.playback_failed();
@@ -441,180 +340,65 @@ export const Player = ({
     el.playbackRate = rate;
   }, [el, volume, muted, rate]);
 
-  useEffect(() => {
-    const onFull = () => setFull(document.fullscreenElement !== null);
-    document.addEventListener("fullscreenchange", onFull);
-    return () => document.removeEventListener("fullscreenchange", onFull);
-  }, []);
+  // Entering the browser's floating window from the full player leaves the
+  // page, as the corner would; the window is the corner then. The overlay
+  // cannot follow, so the browser draws the track meanwhile.
+  const pip = usePip(el, casting, (on) => {
+    onPip?.(on);
+    subs.present(on);
+    if (on && !mini) onClose();
+  });
 
-  // The browser's own floating window. Entering it from the full player
-  // leaves the page, as the corner would; the window is the corner then.
-  // The overlay cannot follow, so the browser draws the track meanwhile.
-  const [pip, setPip] = useState(false);
-  const canPip = !casting && el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
-  const enterPip = () => void el?.requestPictureInPicture().catch(() => undefined);
-  useEffect(() => {
-    if (!el) return;
-    const enter = () => {
-      setPip(true);
-      onPip?.(true);
-      subs.present(true);
-      if (!mini) onClose();
-    };
-    const leave = () => {
-      setPip(false);
-      onPip?.(false);
-      subs.present(false);
-    };
-    el.addEventListener("enterpictureinpicture", enter);
-    el.addEventListener("leavepictureinpicture", leave);
-    return () => {
-      el.removeEventListener("enterpictureinpicture", enter);
-      el.removeEventListener("leavepictureinpicture", leave);
-    };
-  }, [el, mini]);
+  useMediaSession({
+    title,
+    label,
+    poster: item?.poster,
+    time,
+    duration,
+    rate,
+    paused,
+    actions: { toggle, skip, seek, next: next ? playNext : undefined },
+  });
 
-  // What the OS shows for this playback (Now Playing, lock screen, the
-  // picture-in-picture window's buttons, hardware keys) and what those do.
-  // Handlers read the latest closures through a ref, so they are set once.
-  const actions = useRef({ toggle, skip, seek, next: next ? playNext : undefined, paused });
-  actions.current = { toggle, skip, seek, next: next ? playNext : undefined, paused };
-  useEffect(() => {
-    const ms = navigator.mediaSession;
-    if (!ms) return;
-    ms.metadata = new MediaMetadata({
-      title,
-      artist: label ?? "",
-      artwork: item?.poster ? [{ src: item.poster }] : [],
-    });
-  }, [title, label, item?.poster]);
-  useEffect(() => {
-    const ms = navigator.mediaSession;
-    if (!ms) return;
-    const a = actions;
-    const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-      ["play", () => a.current.paused && a.current.toggle()],
-      ["pause", () => !a.current.paused && a.current.toggle()],
-      ["seekbackward", (d) => a.current.skip(-(d.seekOffset ?? 10))],
-      ["seekforward", (d) => a.current.skip(d.seekOffset ?? 10)],
-      ["seekto", (d) => d.seekTime !== undefined && a.current.seek(d.seekTime)],
-      ["nexttrack", next ? () => a.current.next?.() : null],
-    ];
-    // A browser that lacks an action throws on it; the rest still register.
-    for (const [action, h] of handlers)
-      try {
-        ms.setActionHandler(action, h);
-      } catch {
-        /* not supported */
-      }
-    return () => {
-      for (const [action] of handlers)
-        try {
-          ms.setActionHandler(action, null);
-        } catch {
-          /* not supported */
-        }
-    };
-  }, [next !== undefined]);
-  useEffect(() => {
-    const ms = navigator.mediaSession;
-    if (!ms?.setPositionState || !Number.isFinite(duration) || duration <= 0) return;
-    try {
-      ms.setPositionState({ duration, playbackRate: rate, position: Math.min(time, duration) });
-      ms.playbackState = paused ? "paused" : "playing";
-    } catch {
-      /* a position past the duration during a source swap */
-    }
-  }, [Math.floor(time), duration, rate, paused]);
-  useEffect(() => {
-    if (!flash) return;
-    const t = setTimeout(() => setFlash(undefined), 700);
-    return () => clearTimeout(t);
-  }, [flash]);
+  // Without the corner, closing the remote stops the TV too, which stays
+  // connected for the next cast.
+  useProgress({
+    imdbId,
+    file,
+    time,
+    paused,
+    duration,
+    at: () => (casting ? time : attached.current ? (video.current?.currentTime ?? time) : undefined),
+    last: () => (casting ? time : (video.current?.currentTime ?? time)),
+    trace: () => attempt.current?.trace,
+    onProgress,
+    onLeave: () => !keep && cast.leave(),
+  });
 
-  const wake = () => {
-    setIdle(false);
-    clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => setIdle(true), 3_000);
-  };
-  useEffect(() => () => clearTimeout(idleTimer.current), []);
-
-  // Every ten seconds of playback and on each pause, not every timeupdate:
-  // the caller writes this to the URL, which browsers rate-limit.
-  // Into the credits is watched, whatever the daemon's own rule would say of the position.
-  const tick = Math.floor(time / 10);
-  const report = (t: number) => {
-    onProgress?.(t);
-    void api.watch.report(
-      imdbId,
-      file.key,
-      creditsAt(file.skips, t) ? { watched: true } : { position: t, duration: duration || undefined },
-      attempt.current?.trace,
-    );
-  };
-  useEffect(() => {
-    if (casting) report(time);
-    else if (attached.current) report(video.current?.currentTime ?? time);
-  }, [tick, paused]);
-  // Closing mid-episode is the position that matters most; the last tick
-  // may be nine seconds stale. Without the corner, closing the remote stops
-  // the TV too, which stays connected for the next cast.
-  const latest = useRef({ time, casting, duration, leave: cast.leave });
-  latest.current = { time, casting, duration, leave: cast.leave };
-  useEffect(
-    () => () => {
-      const { time: t, casting: c, duration: d, leave } = latest.current;
-      if (!keep) leave();
-      const at = c ? t : (video.current?.currentTime ?? t);
-      if (at > 0)
-        void api.watch.report(
-          imdbId,
-          file.key,
-          creditsAt(file.skips, at) ? { watched: true } : { position: at, duration: d || undefined },
-          attempt.current?.trace,
-        );
-    },
-    [],
-  );
-
-  // YouTube's keys.
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // Menus own their keys (arrows, Escape, typeahead).
-    if (
-      e.target instanceof HTMLElement &&
-      (e.target.tagName === "INPUT" || e.target.closest("[role=menu],[role=dialog]"))
-    )
-      return;
-    const v = video.current;
-    // Volume, mute and full screen are the <video>'s; while the TV plays they have nothing to act on.
-    const local: Record<string, () => void> = casting
-      ? {}
-      : { ArrowUp: () => setVol(volume + 0.05), ArrowDown: () => setVol(volume - 0.05), m: mute, f: fullscreen };
-    const handlers: Record<string, () => void> = {
-      ...local,
-      Escape: () => (mini ? onDismiss?.() : document.fullscreenElement ? void document.exitFullscreen() : onClose()),
-      " ": toggle,
-      k: toggle,
-      j: () => skip(-10),
-      l: () => skip(10),
-      ArrowLeft: () => skip(-5),
-      ArrowRight: () => skip(5),
-      c: subs.cycle,
-      s: () => intro?.end !== undefined && seek(intro.end),
-      n: () => offer && playNext(),
-      Home: () => seek(0),
-      End: () => seek(duration - 1),
-      ",": () => v?.paused && seek(time - 1 / 24),
-      ".": () => v?.paused && seek(time + 1 / 24),
-      "<": () => setRate((r) => Math.max(0.25, r - 0.25)),
-      ">": () => setRate((r) => Math.min(2, r + 0.25)),
-    };
-    const digit = /^[0-9]$/.test(e.key) ? Number(e.key) : undefined;
-    const h = digit !== undefined ? () => seek((duration * digit) / 10) : handlers[e.key];
-    if (!h) return;
+    const act = keyAction(e, {
+      local: !casting,
+      mini,
+      canStep: video.current?.paused ?? false,
+      time,
+      duration,
+      volume,
+      intro: intro?.end,
+      toggle,
+      skip,
+      seek,
+      setVolume: setVol,
+      mute,
+      fullscreen: fullscreen.toggle,
+      cycleSubtitles: subs.cycle,
+      rate: setRate,
+      next: offer ? playNext : undefined,
+      close: onClose,
+      dismiss: onDismiss,
+    });
+    if (!act) return;
     e.preventDefault();
-    h();
+    act();
     wake();
   };
 
@@ -642,14 +426,8 @@ export const Player = ({
     setHalt(undefined);
     setSource(plan(file, audioIdx));
   };
-  // The picture is the subject: chrome sits back until pointed at.
-  const controls = "text-white/70 hover:bg-white/10 hover:text-white focus-visible:text-white";
-  const glass = "border border-white/10 bg-black/40 glass";
-  const skipping = flash?.icon === "fwd" || flash?.icon === "back";
-  // The gradients only fade; what sits on them drifts and scales too, so no scaled edge shows.
   const away = idle && !paused;
-  const fade = "transition-opacity duration-300 ease-out";
-  const drift = "transition-[translate,scale] duration-300 ease-out";
+  const shown = !unplayable && !preparing;
 
   return (
     <main
@@ -673,38 +451,14 @@ export const Player = ({
         onTouchStart={wake}
       >
         {preparing && !unplayable ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-            <Loader2 className="size-8 animate-spin text-white/70" />
-            <p className="text-white/80">
-              {indexing?.ratio === undefined
-                ? msg.preparing_for_playback()
-                : `${msg.preparing_for_playback_progress()} · ${percent(indexing.ratio)}`}
-            </p>
-            <p className="max-w-md text-balance text-sm text-white/50">{msg.preparing_hint()}</p>
-          </div>
+          <Preparing ratio={indexing?.ratio} />
         ) : unplayable ? (
-          <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-            <p className="max-w-md text-balance text-white/80">{unplayable}</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {halt?.kind === "failed" && (
-                <Button variant="secondary" size="sm" onClick={retry}>
-                  <RotateCcw className="size-4" /> {msg.try_again()}
-                </Button>
-              )}
-              {links?.map((l) => (
-                <Button key={l.player} variant="secondary" size="sm" asChild>
-                  <a href={l.url} target="_blank" rel="noreferrer">
-                    <Play className="size-4" /> {msg.open_in({ name: l.player })}
-                  </a>
-                </Button>
-              ))}
-              <Button variant="secondary" size="sm" asChild>
-                <a href={mediaUrl.file(imdbId, file.key, { download: true })}>
-                  <Download className="size-4" /> {msg.download()}
-                </a>
-              </Button>
-            </div>
-          </div>
+          <Unplayable
+            reason={unplayable}
+            links={links}
+            download={mediaUrl.file(imdbId, file.key, { download: true })}
+            onRetry={halt?.kind === "failed" ? retry : undefined}
+          />
         ) : (
           // Kept mounted while the TV plays: it holds AirPlay availability and
           // resumes from the TV's position when casting ends.
@@ -713,7 +467,7 @@ export const Player = ({
             className={cn("h-full w-full", casting && "hidden")}
             playsInline
             onClick={toggle}
-            onDoubleClick={fullscreen}
+            onDoubleClick={fullscreen.toggle}
             onError={onError}
             onPlay={() => {
               setPaused(false);
@@ -782,16 +536,16 @@ export const Player = ({
             waiting={waiting}
             time={time}
             duration={duration}
-            pip={canPip && !pip}
+            pip={pip.can && !pip.pip}
             onToggle={toggle}
             onStop={cast.stop}
-            onPip={enterPip}
+            onPip={pip.enter}
             onExpand={() => onExpand?.()}
             onDismiss={() => onDismiss?.()}
           />
         )}
 
-        {!mini && casting && !unplayable && !preparing && (
+        {!mini && casting && shown && (
           <Remote
             imdbId={imdbId}
             file={file}
@@ -801,8 +555,6 @@ export const Player = ({
             cast={cast}
             airplay={remote}
             subs={subs}
-            prefs={prefs}
-            onPrefs={onPrefs}
             time={time}
             duration={duration}
             paused={paused}
@@ -811,56 +563,17 @@ export const Player = ({
             onSeek={seek}
             onSkip={skip}
             onToggle={toggle}
-            className={controls}
+            className={CONTROL}
           />
         )}
 
-        {!mini &&
-          (blocked || (paused && !waiting && !unplayable && !preparing)) &&
-          !casting &&
-          flash?.icon !== "pause" && (
-            <Button
-              variant="glass"
-              onClick={toggle}
-              aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
-              className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
-            >
-              <Play className="size-10 fill-current" />
-            </Button>
-          )}
+        {!mini && (blocked || (paused && !waiting && shown)) && !casting && flash?.icon !== "pause" && (
+          <BigPlay time={time} onPlay={toggle} />
+        )}
 
-        <AnimatePresence>
-          {flash && !casting && !mini && (
-            <m.div
-              key={flash.key}
-              initial={skipping ? { opacity: 0 } : { opacity: 0.9, scale: 0.8 }}
-              animate={skipping ? { opacity: 1 } : { opacity: 0, scale: 1.4 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: skipping ? 0.15 : 0.7, ease: "easeOut" }}
-              className={cn(
-                "pointer-events-none absolute top-1/2 flex size-20 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full text-white",
-                glass,
-                flash.icon === "back"
-                  ? "left-[12%]"
-                  : flash.icon === "fwd"
-                    ? "right-[12%]"
-                    : "left-1/2 -translate-x-1/2",
-              )}
-              aria-hidden
-            >
-              {(flash.icon === "play" || flash.icon === "pause") && (
-                <PlayPause paused={flash.icon === "play"} from={flash.icon !== "play"} className="size-8" />
-              )}
-              {flash.icon === "fwd" && <FastForward className="size-8 fill-current" />}
-              {flash.icon === "back" && <Rewind className="size-8 fill-current" />}
-              {flash.icon === "vol" && <Volume2 className="size-8" />}
-              {flash.icon === "mute" && <VolumeX className="size-8" />}
-              {flash.text && <span className="text-xs font-medium tabular-nums">{flash.text}</span>}
-            </m.div>
-          )}
-        </AnimatePresence>
+        <FlashBubble flash={!casting && !mini ? flash : undefined} />
 
-        {!unplayable && !preparing && !mini && (
+        {shown && !mini && (
           <canvas
             ref={subs.canvas}
             aria-hidden
@@ -868,7 +581,7 @@ export const Player = ({
             className={cn("subtitles pointer-events-none absolute inset-0 h-full w-full", onTv && "hidden")}
           />
         )}
-        {!unplayable && !preparing && !mini && (
+        {shown && !mini && (
           <div
             ref={subs.overlay}
             aria-live="off"
@@ -883,133 +596,60 @@ export const Player = ({
         )}
 
         {!mini && !casting && remote.state !== "none" && remote.state !== "available" && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
-            <Tv className="size-10" />
-            <p>{remote.state === "connected" ? msg.playing_on_tv() : msg.connecting()}</p>
-          </div>
+          <OnTv connected={remote.state === "connected"} />
         )}
 
-        {!mini && waiting && !casting && !unplayable && !preparing && !flash && !blocked && (
-          <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />
-        )}
+        {!mini && waiting && !casting && shown && !flash && !blocked && <Buffering />}
 
         {!mini && (
-          <div
-            className={cn(
-              "absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12",
-              fade,
-              away && "opacity-0",
-            )}
-          >
-            <div className={cn("flex origin-top items-start gap-3", drift, away && "-translate-y-2 scale-98")}>
-              {casting ? (
-                <div className="flex-1" />
-              ) : (
-                <TitleInfo item={item} lastAired={aired} title={title} label={label} onWake={wake} />
-              )}
-              <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className={controls}
-                  onClick={onClose}
-                  aria-label={msg.close_player()}
-                >
-                  <X className="size-5" />
-                </Button>
-              </Tip>
-            </div>
-          </div>
+          <TopBar
+            away={away}
+            casting={casting}
+            item={item}
+            lastAired={aired}
+            title={title}
+            label={label}
+            keep={keep}
+            onWake={wake}
+            onClose={onClose}
+          />
         )}
 
-        {!mini && !unplayable && !preparing && !casting && (
-          <div
-            className={cn(
-              "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3",
-              fade,
-              away && "opacity-0",
-            )}
-          >
-            <div className={cn("origin-bottom space-y-1", drift, away && "translate-y-2 scale-98")}>
-              <Scrubber
-                imdbId={imdbId}
-                file={file}
-                time={time}
-                buffered={buffered}
-                duration={duration}
-                scrubbing={scrubbing}
-                onChange={setTime}
-                onSeek={seek}
-              />
-              <div className="flex items-center gap-1">
-                <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className={controls}
-                    onClick={toggle}
-                    aria-label={paused ? msg.play() : msg.pause()}
-                  >
-                    <PlayPause paused={paused} className="size-5" />
-                  </Button>
-                </Tip>
-                <Volume volume={volume} muted={muted} onVolume={setVol} onMute={mute} className={controls} />
-                <span className="ml-1 flex items-center gap-1 text-xs tabular-nums text-white/70">
-                  <TimeField time={time} onSeek={seek} />
-                  <span className="text-white/50">/ {clock(duration)}</span>
-                </span>
-                {rate !== 1 && <span className="ml-2 text-xs text-white/60">{rate}×</span>}
-                <div className="ml-auto flex items-center gap-1">
-                  {file.audio.length > 1 && (
-                    <AudioMenu
-                      file={file}
-                      audioIdx={audioIdx}
-                      className={controls}
-                      onPick={(i) => {
-                        resumeAt.current = time;
-                        setAudioIdx(i);
-                        setSource(plan(file, i));
-                      }}
-                    />
-                  )}
-                  {file.subtitles.length > 0 && remote.state !== "connected" && (
-                    <SubtitleMenu file={file} subs={subs} prefs={prefs} onPrefs={onPrefs} className={controls} />
-                  )}
-                  {(cast.devices.length > 0 || remote.state !== "none") && (
-                    <PlayOnMenu cast={cast} remote={remote} className={controls} />
-                  )}
-                  {canPip && (
-                    <Tip label={msg.picture_in_picture()}>
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        className={controls}
-                        onClick={enterPip}
-                        aria-label={msg.picture_in_picture()}
-                      >
-                        <PictureInPicture2 className="size-5" />
-                      </Button>
-                    </Tip>
-                  )}
-                  <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={["f"]}>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      className={controls}
-                      onClick={fullscreen}
-                      aria-label={full ? msg.exit_full_screen() : msg.full_screen()}
-                    >
-                      {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-                    </Button>
-                  </Tip>
-                </div>
-              </div>
-            </div>
-          </div>
+        {!mini && shown && !casting && (
+          <BottomBar
+            away={away}
+            imdbId={imdbId}
+            file={file}
+            time={time}
+            buffered={buffered}
+            duration={duration}
+            scrubbing={scrubbing}
+            onTime={setTime}
+            onSeek={seek}
+            paused={paused}
+            onToggle={toggle}
+            volume={volume}
+            muted={muted}
+            onVolume={setVol}
+            onMute={mute}
+            rate={rate}
+            audioIdx={audioIdx}
+            onAudio={(i) => {
+              resumeAt.current = time;
+              setAudioIdx(i);
+              setSource(plan(file, i));
+            }}
+            subs={subs}
+            cast={cast}
+            remote={remote}
+            pip={pip.can ? pip.enter : undefined}
+            full={fullscreen.full}
+            onFullscreen={fullscreen.toggle}
+          />
         )}
 
         {/* After the controls, so it sits above their gradient, not under it. */}
-        {!mini && (intro || offer) && !unplayable && !preparing && (
+        {!mini && (intro || offer) && shown && (
           <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
             {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
             {offer && next && (
@@ -1030,167 +670,5 @@ export const Player = ({
         )}
       </div>
     </main>
-  );
-};
-
-// The /title/:imdbId/play/:key route: finds the file behind the key, then
-// hands it to the player. `start` comes from ?t=, written back through
-// `onProgress` so a reload resumes. The sheet hands over the file it already
-// listed through history.state, so the first render can mount <video>;
-// without it (a fresh load) the files are fetched.
-const isFile = (s: unknown, key: string): s is MediaFile => {
-  if (typeof s !== "object" || s === null) return false;
-  const o: Record<string, unknown> = { ...s };
-  return (
-    o.key === key &&
-    typeof o.name === "string" &&
-    typeof o.container === "string" &&
-    typeof o.size === "number" &&
-    typeof o.probed === "boolean" &&
-    Array.isArray(o.audio) &&
-    Array.isArray(o.subtitles)
-  );
-};
-
-export const PlayerPage = ({
-  imdbId,
-  fileKey,
-  hint,
-  languages,
-  audioLanguages,
-  audio,
-  sub,
-  prefs,
-  onPrefs,
-  start,
-  onProgress,
-  onClose,
-  mini,
-  onExpand,
-  onDismiss,
-  onPip,
-  onPlay,
-  indexing,
-  cast,
-  watch,
-  castTo,
-}: {
-  imdbId: string;
-  fileKey: string;
-  // The file already in hand, when the opener could not put it in history.state.
-  hint?: MediaFile;
-  // See Player: the corner, and the way in and out of it.
-  mini?: boolean;
-  onExpand?: () => void;
-  onDismiss?: () => void;
-  onPip?: (on: boolean) => void;
-  // Another file of the same title, from the credits of this one.
-  onPlay: (file: MediaFile) => void;
-  languages: string[];
-  audioLanguages: string[];
-  // From ?a= and ?s=, when the title page picked tracks.
-  audio?: number;
-  sub?: string | null;
-  prefs: Prefs;
-  onPrefs: (patch: Partial<Prefs>) => void;
-  // From ?t=; without it the daemon's saved position, once `watch` has loaded.
-  start?: number;
-  watch?: WatchState;
-  onProgress: (seconds: number) => void;
-  onClose: () => void;
-  // The daemon's indexing rows, for the preparing screen's progress.
-  indexing: Indexing[];
-  cast?: CastState;
-  castTo?: string;
-}) => {
-  const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
-  const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
-    const hinted: unknown = hint ?? window.history.state;
-    return isFile(hinted, fileKey) ? [hinted] : undefined;
-  });
-  const [links, setLinks] = useState<PlayLink[] | undefined>(undefined);
-  useEffect(() => {
-    void api.item(imdbId).then((r) => (r.ok ? setDetail(r.data) : toast.error(r.error.message)));
-    void api.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
-  }, [imdbId]);
-  // A fresh file object would re-attach the source and restart playback, so
-  // the hinted file stays as it is; the full list is only for what comes next.
-  const [all, setAll] = useState<MediaFile[]>([]);
-  useEffect(() => {
-    void api.files(imdbId).then((r) => {
-      if (!r.ok) return setFiles((fs) => fs ?? []);
-      setAll(r.data);
-      setFiles((fs) => fs ?? r.data);
-    });
-  }, [imdbId]);
-  const file = files?.find((f) => f.key === fileKey);
-  // While the daemon indexes, ask again until the file says it is done; the
-  // player remounts on that flip and plays.
-  const [awaiting, setAwaiting] = useState(false);
-  useEffect(() => {
-    if (!awaiting || file?.indexed) return;
-    const t = setInterval(() => void api.files(imdbId).then((r) => r.ok && setFiles(r.data)), 1_500);
-    return () => clearInterval(t);
-  }, [awaiting, file?.indexed, imdbId]);
-  const onIndex = () => {
-    setAwaiting(true);
-    void api.index(imdbId, fileKey);
-  };
-  const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
-  if (files && !file)
-    return (
-      <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
-        <div className="space-y-4">
-          <p className="text-white/80">
-            {detail
-              ? msg.nothing_to_play_for_of({ key: fileKey, title: detail.item.title })
-              : msg.nothing_to_play_for({ key: fileKey })}
-          </p>
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            {msg.back_to_the_title()}
-          </Button>
-        </div>
-      </main>
-    );
-  if (!file || (start === undefined && watch === undefined))
-    return <main className="absolute inset-0 bg-black" aria-busy />;
-  const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
-  // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
-  const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
-  const next = after && {
-    key: after.key,
-    seasonLeft: all.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
-    play: () => onPlay(after),
-  };
-  return (
-    <Player
-      key={String(file.indexed)}
-      imdbId={imdbId}
-      title={detail?.item.title ?? ""}
-      label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
-      item={detail?.item}
-      lastAired={lastAired(detail)}
-      file={file}
-      links={links}
-      languages={languages}
-      audioLanguages={audioLanguages}
-      audio={audio}
-      sub={sub}
-      prefs={prefs}
-      onPrefs={onPrefs}
-      start={start ?? saved}
-      onProgress={onProgress}
-      onClose={onClose}
-      mini={mini}
-      onExpand={onExpand}
-      onDismiss={onDismiss}
-      onPip={onPip}
-      keep={prefs.miniPlayer ?? true}
-      nextUp={next}
-      indexing={indexing.find((x) => x.imdbId === imdbId && x.name === file.name)}
-      onIndex={onIndex}
-      cast={cast}
-      castTo={castTo}
-    />
   );
 };

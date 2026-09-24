@@ -1,14 +1,17 @@
-import { ArrowLeft, Download, Loader2, Search as SearchIcon } from "lucide-react";
+import { Download, Loader2, Search as SearchIcon } from "lucide-react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
 import { api, type SearchHit } from "@/api";
 import { Poster } from "@/components/Poster";
-import { reportAdd, seedOf } from "@/components/TitlePage";
+import { reportAdd } from "@/components/title/report";
+import { seedOf } from "@/components/title/seed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useTask } from "@/lib/hooks";
+import { Screen } from "@/components/ui/screen";
 import { cn } from "@/lib/utils";
 import { list, runtime, type Tab, years } from "@/model";
 import { m as msg } from "@/paraglide/messages";
@@ -47,15 +50,15 @@ const Hit = ({
   onAdded: () => void;
 }) => {
   const [, navigate] = useLocation();
-  const [busy, setBusy] = useState(false);
-  const grab = async () => {
-    setBusy(true);
-    const r = await api.add({ imdbId: h.imdbId });
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error.message);
-    reportAdd(r.data, navigate);
-    if (r.data.downloads.length) onAdded();
-  };
+  const [busy, run] = useTask();
+  const grab = () =>
+    run(
+      () => api.add({ imdbId: h.imdbId }),
+      (added) => {
+        reportAdd(added, navigate);
+        if (added.downloads.length) onAdded();
+      },
+    );
   return (
     <li className="group relative flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50 has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-ring">
       <Link
@@ -83,13 +86,13 @@ const Hit = ({
       ) : (
         h.kind === "movie" && (
           <Button
-            size="sm"
+            size="xs"
             variant="secondary"
-            className="relative h-7 shrink-0 text-xs"
-            disabled={busy}
+            className="relative shrink-0"
+            loading={busy}
+            icon={<Download />}
             onClick={() => void grab()}
           >
-            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
             {msg.download()}
           </Button>
         )
@@ -110,14 +113,6 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
   const listRef = useRef<HTMLUListElement>(null);
   const needle = draft.trim();
   const here = addPath({ q, kind });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   useEffect(() => input.current?.focus(), []);
   useEffect(() => setDraft(q), [q]);
@@ -168,89 +163,79 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
   };
 
   return (
-    <>
-      <div className="sticky top-0 z-30 border-b bg-background/55 glass">
-        <div className="mx-auto flex h-12 max-w-2xl items-center px-4 sm:px-6">
-          <Button size="sm" variant="ghost" className="-ml-2 gap-1.5 text-muted-foreground" onClick={onClose}>
-            <ArrowLeft aria-hidden className="size-4" /> {msg.library()}
-          </Button>
-        </div>
+    <Screen back={msg.library()} onClose={onClose} width="2xl" className="pt-6">
+      <h1 className="text-2xl leading-tight font-semibold tracking-tight">{msg.add_a_movie_or_series()}</h1>
+
+      <div className="relative mt-4">
+        <label htmlFor="add-q" className="sr-only">
+          {msg.find_a_movie_or_series()}
+        </label>
+        <Input
+          ref={input}
+          id="add-q"
+          type="search"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => move(e, -1)}
+          placeholder={msg.add_placeholder()}
+          autoComplete="off"
+          className="h-11 bg-input/20 pl-10 text-base"
+        />
+        {busy ? (
+          <Loader2 aria-hidden className="absolute left-3.5 top-3.5 size-4 animate-spin text-muted-foreground" />
+        ) : (
+          <SearchIcon
+            aria-hidden
+            className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-muted-foreground"
+          />
+        )}
       </div>
 
-      <main id="main" className="mx-auto max-w-2xl px-4 pb-16 pt-6 sm:px-6" tabIndex={-1}>
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{msg.add_a_movie_or_series()}</h1>
+      <div role="radiogroup" aria-label={msg.kind()} className="-mx-2.5 mt-3 flex items-center gap-0.5 border-b pb-3">
+        {KINDS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            role="radio"
+            aria-checked={kind === k.id}
+            onClick={() => navigate(addPath({ q: needle, kind: k.id }), { replace: true })}
+            className={cn(
+              "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+              kind === k.id && "text-foreground",
+            )}
+          >
+            {k.label()}
+            {kind === k.id && (
+              <m.span
+                aria-hidden
+                layoutId="add-kind"
+                className="absolute inset-x-2 -bottom-[13px] h-0.5 rounded-full bg-primary"
+                transition={{ type: "spring", stiffness: 500, damping: 40 }}
+              />
+            )}
+          </button>
+        ))}
+      </div>
 
-        <div className="relative mt-4">
-          <label htmlFor="add-q" className="sr-only">
-            {msg.find_a_movie_or_series()}
-          </label>
-          <Input
-            ref={input}
-            id="add-q"
-            type="search"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => move(e, -1)}
-            placeholder={msg.add_placeholder()}
-            autoComplete="off"
-            className="h-11 bg-input/20 pl-10 text-base"
-          />
-          {busy ? (
-            <Loader2 aria-hidden className="absolute left-3.5 top-3.5 size-4 animate-spin text-muted-foreground" />
-          ) : (
-            <SearchIcon
-              aria-hidden
-              className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-muted-foreground"
-            />
-          )}
-        </div>
-
-        <div role="radiogroup" aria-label={msg.kind()} className="-mx-2.5 mt-3 flex items-center gap-0.5 border-b pb-3">
-          {KINDS.map((k) => (
-            <button
-              key={k.id}
-              type="button"
-              role="radio"
-              aria-checked={kind === k.id}
-              onClick={() => navigate(addPath({ q: needle, kind: k.id }), { replace: true })}
-              className={cn(
-                "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
-                kind === k.id && "text-foreground",
-              )}
-            >
-              {k.label()}
-              {kind === k.id && (
-                <m.span
-                  aria-hidden
-                  layoutId="add-kind"
-                  className="absolute inset-x-2 -bottom-[13px] h-0.5 rounded-full bg-primary"
-                  transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                />
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4">
-          {shown === undefined ? (
-            q.length < 2 && <p className="text-sm text-muted-foreground">{msg.add_intro()}</p>
-          ) : shown.length === 0 ? (
-            !busy && <p className="text-sm text-muted-foreground">{msg.nothing_found_for({ query: q })}</p>
-          ) : (
-            <ul ref={listRef} className="-mx-2 space-y-0.5" aria-label={msg.results()}>
-              {shown.map((h, i) => (
-                <Hit
-                  key={h.imdbId}
-                  h={h}
-                  back={here}
-                  onKeyDown={(e) => move(e, i)}
-                  onAdded={() => setAdded((s) => new Set([...s, h.imdbId]))}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      </main>
-    </>
+      <div className="mt-4">
+        {shown === undefined ? (
+          q.length < 2 && <p className="text-sm text-muted-foreground">{msg.add_intro()}</p>
+        ) : shown.length === 0 ? (
+          !busy && <p className="text-sm text-muted-foreground">{msg.nothing_found_for({ query: q })}</p>
+        ) : (
+          <ul ref={listRef} className="-mx-2 space-y-0.5" aria-label={msg.results()}>
+            {shown.map((h, i) => (
+              <Hit
+                key={h.imdbId}
+                h={h}
+                back={here}
+                onKeyDown={(e) => move(e, i)}
+                onAdded={() => setAdded((s) => new Set([...s, h.imdbId]))}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </Screen>
   );
 };

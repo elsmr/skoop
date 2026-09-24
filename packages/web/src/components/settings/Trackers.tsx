@@ -1,39 +1,33 @@
-import { Loader2, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, type TrackersView } from "@/api";
-import { Tip } from "@/components/Shortcuts";
+import { api } from "@/api";
 import { Button } from "@/components/ui/button";
+import { useFetched, useTask } from "@/lib/hooks";
+import { Locked } from "@/components/ui/field";
 import { m as msg } from "@/paraglide/messages";
-import { Empty } from "./fields";
+import { Empty } from "@/components/ui/list";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
 const lines = (text: string) => text.split(/\s+/).filter(Boolean);
 
 export const TrackersTab = () => {
-  const [view, setView] = useState<TrackersView>();
+  const [view, setView] = useFetched(() => api.trackers.get());
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void api.trackers.get().then((r) => {
-      if (!r.ok) return toast.error(r.error.message);
-      setView(r.data);
-      setText(r.data.trackers.join("\n"));
-    });
-  }, []);
+  const [busy, run] = useTask();
+  useEffect(() => view && setText(view.trackers.join("\n")), [view]);
   const list = lines(text);
   const bad = list.filter((t) => !OK.test(t));
   const dirty = view !== undefined && list.join("\n") !== view.trackers.join("\n");
-  const save = async () => {
-    setBusy(true);
-    const r = await api.trackers.set(list);
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error.message);
-    setView(r.data);
-    setText(r.data.trackers.join("\n"));
-    toast.success(msg.trackers_saved());
-  };
-  if (!view) return <div className="shimmer h-40 rounded-lg" />;
+  const save = () =>
+    run(
+      () => api.trackers.set(list),
+      (v) => {
+        setView(v);
+        toast.success(msg.trackers_saved());
+      },
+    );
+  if (!view) return <Skeleton className="h-40" />;
   const locked = view.source === "config";
   return (
     <div className="space-y-4">
@@ -59,14 +53,14 @@ export const TrackersTab = () => {
           )}
         </div>
         {locked ? (
-          <Tip label={msg.set_in_config_toml()}>
-            <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
-              <Lock aria-label={msg.name_set_in_config_toml({ name: msg.trackers() })} className="size-4" />
-            </span>
-          </Tip>
+          <Locked
+            tip={msg.set_in_config_toml()}
+            label={msg.name_set_in_config_toml({ name: msg.trackers() })}
+            size="sm"
+          />
         ) : (
-          <Button size="sm" disabled={!dirty || bad.length > 0 || busy} onClick={() => void save()}>
-            {busy && <Loader2 className="size-4 animate-spin" />} {msg.save()}
+          <Button size="sm" disabled={!dirty || bad.length > 0} loading={busy} onClick={() => void save()}>
+            {msg.save()}
           </Button>
         )}
       </div>

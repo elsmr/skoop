@@ -254,8 +254,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         />
       </m.div>
       <m.div variants={rise} transition={row(2)}>
-        <Button type="submit" size="lg" className="h-11 w-full text-base" disabled={busy}>
-          {busy && <Loader2 className="size-4 animate-spin" />}
+        <Button type="submit" size="lg" className="h-11 w-full text-base" loading={busy}>
           {claim ? msg.create_owner_account_button() : msg.sign_in()}
         </Button>
       </m.div>

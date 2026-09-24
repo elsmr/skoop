@@ -1,60 +1,32 @@
-import {
-  Activity,
-  ArrowUpDown,
-  Github,
-  Keyboard,
-  LogOut,
-  MoreHorizontal,
-  Plus,
-  Settings2,
-  Search as SearchIcon,
-  Tv,
-  WifiOff,
-} from "lucide-react";
 import { isImdbId } from "@skoop/contract/ids";
-import { AnimatePresence, LayoutGroup } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useLocation, useRoute, useSearch } from "wouter";
-import { type MediaFile, useLive, useWatch } from "@/api";
-import { logout } from "@/auth";
+import { useLocation, useRoute, useSearch } from "wouter";
+import { connectLive, type MediaFile, refreshWatch, useLive, useWatch } from "@/api";
 import { ActivatePage } from "@/components/Activate";
 import { ActivitySheet } from "@/components/Activity";
 import { AddPage } from "@/components/Add";
 import { Setup } from "@/components/Setup";
-import { FiltersMenu } from "@/components/Filters";
-import { Logo, Wordmark } from "@/components/Logo";
 import { Search } from "@/components/Search";
 import { canSee, isSettingsTab, Settings, settingsPath, type SettingsTab } from "@/components/settings/Settings";
-import { Kbd, ShortcutsDialog, Tip } from "@/components/Shortcuts";
-import { TitleCard } from "@/components/TitleCard";
-import { asSeed, type Seed, seedOf, TitlePage } from "@/components/TitlePage";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { ShortcutsDialog } from "@/components/Shortcuts";
+import { FilterBar, LibraryGrid, LibraryHeader, useFilterBar } from "@/components/Library";
+import { asSeed, type Seed, seedOf } from "@/components/title/seed";
+import { TitlePage } from "@/components/title/TitlePage";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { gridKeyNav, hint, useShortcuts } from "@/keys";
+import { useShortcuts } from "@/keys";
 import { cn } from "@/lib/utils";
-import { useMePrefs, usePrefs } from "@/prefs";
+import { loadMe, resolvedTheme, usePrefs, usePrefsEffects } from "@/prefs";
 import {
   activeFilterCount,
-  browserLanguages,
   continueWatching,
   counts,
   facets,
   type Filters,
-  isSort,
   list,
   markFailuresSeen,
   merge,
@@ -62,8 +34,6 @@ import {
   playKey,
   seenFailures,
   type Sort,
-  SORTS,
-  subtitleLanguages,
   type Tab,
   type Title,
   unseenFailures,
@@ -88,19 +58,7 @@ import type { DownloadRow } from "@skoop/contract";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.
-const PlayerPage = lazy(() => import("@/player/Player").then((mod) => ({ default: mod.PlayerPage })));
-
-const TABS: { id: Tab; label: () => string }[] = [
-  { id: "all", label: msg.home },
-  { id: "movie", label: msg.movies },
-  { id: "series", label: msg.series },
-];
-const KIND_LABEL: Record<Title["kind"], () => string> = { movie: msg.movies, series: msg.series };
-
-// The tray stays put; only the arrow moves while something is downloading.
-const ActivityIcon = ({ active }: { active: boolean }) => (
-  <Activity aria-hidden className={cn("size-4", active && "animate-trace")} />
-);
+const PlayerPage = lazy(() => import("@/player/PlayerPage").then((mod) => ({ default: mod.PlayerPage })));
 
 // A full page over the library. The library stays mounted underneath (its
 // scroll survives, and the card is there for the poster to return to) but
@@ -130,27 +88,6 @@ const Page = ({ children, covered }: { children: ReactNode; covered?: boolean })
   );
 };
 
-// One desktop row of the widest grid; the rest lazy-load on scroll.
-const EAGER_POSTERS = 8;
-const GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]";
-
-// Same box as the real section: the All tab has a visible group heading, the others hide it.
-const Skeleton = ({ heading }: { heading: boolean }) => (
-  <div aria-hidden>
-    {heading && <div className="shimmer mb-4 h-7 w-24 rounded" />}
-    <div className={GRID}>
-      {Array.from({ length: 12 }, (_, i) => (
-        <div key={i}>
-          <div className="shimmer aspect-[2/3] rounded-lg" />
-          <div className="shimmer mt-2 h-[17.5px] w-3/4 rounded" />
-          <div className="shimmer mt-1 h-3 w-1/3 rounded" />
-        </div>
-      ))}
-    </div>
-  </div>
-);
-
 export const App = () => {
   const live = useLive();
   const [path, navigate] = useLocation();
@@ -158,7 +95,10 @@ export const App = () => {
   const [, titleRoute] = useRoute("/title/:imdbId");
   const [, playRoute] = useRoute("/title/:imdbId/play/:key");
   const [onSettings, settingsRoute] = useRoute("/settings/:tab?");
-  const [watch, refreshWatch] = useWatch();
+  const watch = useWatch((s) => s.watch);
+  useEffect(connectLive, []);
+  useEffect(loadMe, []);
+  usePrefsEffects();
   // The player reports as it goes; the title page underneath catches up when it
   // closes. A page loaded straight onto the player still needs its saved position.
   const playing = playRoute !== null;
@@ -194,39 +134,7 @@ export const App = () => {
   }, [draft]);
 
   const [searching, setSearching] = useState(false);
-  // The filter bar is an edge case: tucked above the grid, pulled in by
-  // scrolling up at the top or by ⌘F, and pinned while anything is set so a
-  // narrowed list always shows its cause.
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [filterFocus, setFilterFocus] = useState(0);
-  const filterRef = useRef<HTMLInputElement>(null);
-  const filterPinned = q !== "" || sort !== "title" || activeFilterCount(f) > 0;
-  const showFilter = filterOpen || filterPinned;
-  useEffect(() => {
-    if (filterFocus > 0) filterRef.current?.focus();
-  }, [filterFocus]);
-  useEffect(() => {
-    if (!onLibrary) return;
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY < 0 && window.scrollY === 0) setFilterOpen(true);
-      else if (e.deltaY > 0 && document.activeElement !== filterRef.current) setFilterOpen(false);
-    };
-    const touch = { y: 0 };
-    const onTouchStart = (e: TouchEvent) => {
-      touch.y = e.touches[0]?.clientY ?? 0;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (window.scrollY === 0 && (e.touches[0]?.clientY ?? 0) - touch.y > 40) setFilterOpen(true);
-    };
-    window.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("touchstart", onTouchStart, { passive: true });
-    window.addEventListener("touchmove", onTouchMove, { passive: true });
-    return () => {
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("touchstart", onTouchStart);
-      window.removeEventListener("touchmove", onTouchMove);
-    };
-  }, [onLibrary]);
+  const filter = useFilterBar(onLibrary, q !== "" || sort !== "title" || activeFilterCount(f) > 0);
   const [help, setHelp] = useState(false);
   const activity = path === ACTIVITY;
   const adding = path === ADD;
@@ -259,9 +167,7 @@ export const App = () => {
   useEffect(() => {
     if (onSettings && (!isSettingsTab(wantedTab) || !canSee(settingsTab))) navigate(settingsPath(), { replace: true });
   }, [onSettings, wantedTab, settingsTab]);
-  const { prefs, set: setPrefs, resolved } = usePrefs();
-  const { me, set: setMe } = useMePrefs();
-  const languages = subtitleLanguages(me?.languages, live.snapshot?.languages);
+  const prefs = usePrefs();
   const [seen, setSeen] = useState(seenFailures);
 
   const hidden = useHidden();
@@ -352,8 +258,7 @@ export const App = () => {
             search: () => setSearching((s) => !s),
             filter: () => {
               if (!onLibrary) navigate(libUrl);
-              setFilterOpen(true);
-              setFilterFocus((c) => c + 1);
+              filter.reveal();
             },
             add: () => openAdd(),
             activity: openActivity,
@@ -403,139 +308,20 @@ export const App = () => {
       </a>
 
       <div inert={page || undefined}>
-        <header className="sticky top-0 z-30 border-b bg-background/55 glass">
-          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
-            <h1 className="text-2xl text-primary">
-              <Link
-                href={HOME}
-                className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              >
-                <Logo aria-hidden className="size-8" />
-                <Wordmark />
-              </Link>
-            </h1>
-            <nav
-              aria-label={msg.library()}
-              className="order-last -mx-2.5 flex w-full items-center gap-0.5 sm:order-none sm:mx-0 sm:ml-2 sm:w-auto"
-            >
-              {TABS.map((t, i) => (
-                <Tip key={t.id} label={t.label()} keys={[String(i + 1)]} side="bottom">
-                  <Link
-                    href={libraryPath({ ...lib, tab: t.id })}
-                    aria-current={tab === t.id ? "page" : undefined}
-                    className={cn(
-                      "relative rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
-                      tab === t.id && "text-foreground",
-                    )}
-                  >
-                    {t.label()}
-                    {tab === t.id && (
-                      <m.span
-                        aria-hidden
-                        layoutId="tab"
-                        className="absolute inset-x-2 -bottom-[13px] h-0.5 rounded-full bg-primary"
-                        transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                      />
-                    )}
-                  </Link>
-                </Tip>
-              ))}
-            </nav>
-
-            <div className="ml-auto flex items-center gap-2">
-              <Tip label={msg.search_your_library()} keys={["Meta+k"]} side="bottom">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-8"
-                  onClick={() => setSearching(true)}
-                  aria-keyshortcuts="Meta+K"
-                  aria-label={msg.search()}
-                >
-                  <SearchIcon aria-hidden className="size-4" />
-                </Button>
-              </Tip>
-              <Tip label={msg.add_a_movie_or_series()} keys={["a"]} side="bottom">
-                <Button
-                  size="icon"
-                  className="size-8"
-                  onClick={() => openAdd()}
-                  aria-keyshortcuts="A"
-                  aria-label={msg.add_a_movie_or_series()}
-                >
-                  <Plus aria-hidden className="size-4" />
-                </Button>
-              </Tip>
-              <Tip label={msg.activity()} keys={["d"]} side="bottom">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="relative size-8"
-                  onClick={openActivity}
-                  aria-label={activityLabel ? `${msg.activity()}: ${activityLabel}` : msg.activity()}
-                  aria-keyshortcuts="D"
-                >
-                  <ActivityIcon active={dl.length > 0 || processing > 0} />
-                  {alerts > 0 || dl.length + processing > 0 ? (
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-medium tabular-nums",
-                        alerts > 0 ? "bg-destructive text-foreground" : "bg-info text-background",
-                      )}
-                    >
-                      {alerts || dl.length + processing}
-                    </span>
-                  ) : (
-                    n.seeding > 0 && (
-                      <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-success" />
-                    )
-                  )}
-                </Button>
-              </Tip>
-              {!live.connected && (
-                <span role="status" title={live.error?.message ?? msg.reconnecting()} className="text-warning">
-                  <WifiOff aria-hidden className="size-4" />
-                  <span className="sr-only">{msg.connection_lost_retrying()}</span>
-                </span>
-              )}
-              <DropdownMenu>
-                <Tip label={msg.more()} side="bottom">
-                  <DropdownMenuTrigger asChild>
-                    <Button size="icon" variant="ghost" className="size-8" aria-label={msg.more()}>
-                      <MoreHorizontal aria-hidden className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </Tip>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <Link href={SETTINGS}>
-                      <Settings2 aria-hidden className="size-4" /> {msg.settings_ellipsis()}
-                      <Kbd className="ml-auto">{hint("settings")}</Kbd>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setHelp(true)}>
-                    <Keyboard aria-hidden className="size-4" /> {msg.keyboard_shortcuts()}
-                    <Kbd className="ml-auto">?</Kbd>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href={ACTIVATE}>
-                      <Tv aria-hidden className="size-4" /> {msg.sign_in_a_tv()}
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => void logout()}>
-                    <LogOut aria-hidden className="size-4" /> {msg.sign_out()}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <a href="https://github.com/elsmr/skoop" target="_blank" rel="noreferrer">
-                      <Github aria-hidden className="size-4" /> GitHub
-                    </a>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        </header>
+        <LibraryHeader
+          lib={lib}
+          tab={tab}
+          activityLabel={activityLabel}
+          alerts={alerts}
+          running={dl.length + processing}
+          seeding={n.seeding}
+          connected={live.connected}
+          error={live.error?.message}
+          onSearch={() => setSearching(true)}
+          onAdd={() => openAdd()}
+          onActivity={openActivity}
+          onHelp={() => setHelp(true)}
+        />
 
         <main id="main" className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6" tabIndex={-1}>
           <p className="sr-only" role="status" aria-live="polite">
@@ -544,138 +330,30 @@ export const App = () => {
 
           <Setup refreshKey={onSettings} />
 
-          <m.div
-            role="group"
-            aria-label={msg.filter_and_sort()}
-            inert={showFilter ? undefined : true}
-            initial={false}
-            animate={{
-              height: showFilter ? "auto" : 0,
-              marginBottom: showFilter ? 24 : 0,
-              opacity: showFilter ? 1 : 0,
-            }}
-            transition={{ type: "spring", stiffness: 500, damping: 40 }}
-            className="flex flex-wrap items-center gap-2 overflow-hidden"
-          >
-            <div className="relative">
-              <label htmlFor="filter" className="sr-only">
-                {msg.filter_by_title()}
-              </label>
-              <Input
-                id="filter"
-                type="search"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape" || draft !== "") return;
-                  e.currentTarget.blur();
-                  setFilterOpen(false);
-                }}
-                ref={filterRef}
-                placeholder={msg.filter()}
-                className="h-8 w-44 bg-input/20 pl-8 text-sm md:w-60"
-              />
-              <SearchIcon
-                aria-hidden
-                className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground"
-              />
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-normal text-muted-foreground">
-                  <ArrowUpDown aria-hidden className="size-3.5" />
-                  {SORTS.find((x) => x.id === sort)?.label()}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuLabel>{msg.sort_by()}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(isSort(v) ? v : "title")}>
-                  {SORTS.map((x) => (
-                    <DropdownMenuRadioItem key={x.id} value={x.id}>
-                      {x.label()}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <FiltersMenu tab={tab} f={f} setF={setF} facet={facet} />
-            <span className="ml-auto text-xs tabular-nums text-muted-foreground" aria-live="polite">
-              {loading ? "" : msg.n_titles({ count: shown.length })}
-            </span>
-          </m.div>
+          <FilterBar
+            show={filter.show}
+            inputRef={filter.ref}
+            onClose={filter.close}
+            draft={draft}
+            onDraft={setDraft}
+            sort={sort}
+            onSort={setSort}
+            tab={tab}
+            f={f}
+            setF={setF}
+            facet={facet}
+            count={loading ? undefined : shown.length}
+          />
 
-          {loading ? (
-            <Skeleton heading={tab === "all"} />
-          ) : shown.length === 0 ? (
-            <p className="py-24 text-center text-sm text-muted-foreground">
-              {titles.length === 0 ? (
-                <>
-                  {msg.nothing_in_library_yet()}{" "}
-                  <button type="button" className="underline" onClick={() => openAdd()}>
-                    {msg.add_a_title()}
-                  </button>
-                  .
-                </>
-              ) : (
-                msg.nothing_matches()
-              )}
-            </p>
-          ) : (
-            <LayoutGroup>
-              <div className="space-y-12">
-                {resume.length > 0 && (
-                  <section aria-labelledby="h-resume">
-                    <h2 id="h-resume" className="mb-4 text-lg font-semibold tracking-tight">
-                      {msg.continue_watching()}
-                    </h2>
-                    <ul className={GRID} onKeyDown={gridKeyNav}>
-                      {resume.map((t) => (
-                        <TitleCard
-                          key={t.imdbId}
-                          t={t}
-                          direct={(prefs.player ?? "builtin") === "builtin"}
-                          watch={watch}
-                          onWatch={refreshWatch}
-                          ratings={me?.ratings}
-                          resume
-                          shared={false}
-                          eager
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {groups.map((g) => (
-                  <section key={g.kind} aria-labelledby={`h-${g.kind}`}>
-                    <h2
-                      id={`h-${g.kind}`}
-                      className={cn("mb-4 text-lg font-semibold tracking-tight", tab !== "all" && "sr-only")}
-                    >
-                      {KIND_LABEL[g.kind]()}{" "}
-                      <span className="ml-1 text-sm font-normal tabular-nums text-muted-foreground">
-                        {g.items.length}
-                      </span>
-                    </h2>
-                    <m.ul layout className={GRID} onKeyDown={gridKeyNav}>
-                      <AnimatePresence mode="popLayout" initial={false}>
-                        {g.items.map((t, i) => (
-                          <TitleCard
-                            key={t.imdbId}
-                            t={t}
-                            direct={(prefs.player ?? "builtin") === "builtin"}
-                            watch={watch}
-                            onWatch={refreshWatch}
-                            ratings={me?.ratings}
-                            eager={g === groups[0] && i < EAGER_POSTERS}
-                          />
-                        ))}
-                      </AnimatePresence>
-                    </m.ul>
-                  </section>
-                ))}
-              </div>
-            </LayoutGroup>
-          )}
+          <LibraryGrid
+            loading={loading}
+            empty={titles.length === 0}
+            nothing={shown.length === 0}
+            tab={tab}
+            resume={resume}
+            groups={groups}
+            onAdd={() => openAdd()}
+          />
         </main>
       </div>
 
@@ -686,16 +364,7 @@ export const App = () => {
               imdbId={titleId}
               seed={seed}
               fromCard={known !== undefined}
-              snap={live.snapshot}
               subs={known?.subs}
-              player={prefs.player}
-              customPlayer={prefs.customPlayer}
-              ratings={me?.ratings}
-              languages={languages}
-              audioLanguages={me?.audio ?? browserLanguages()}
-              watch={watch}
-              onWatch={refreshWatch}
-              cast={live.cast}
               onPlay={(file, o) => navigate(playPath(titleId, file.key, o), { state: file })}
               onClose={() => navigate(seed?.back ?? libUrl)}
             />
@@ -713,16 +382,7 @@ export const App = () => {
         )}
         {prefsOpen && (
           <Page key="settings">
-            <Settings
-              tab={canSee(settingsTab) ? settingsTab : "general"}
-              onClose={() => navigate(libUrl)}
-              prefs={prefs}
-              onChange={setPrefs}
-              players={live.snapshot?.players ?? []}
-              me={me}
-              onMe={setMe}
-              sdhDefault={live.snapshot?.sdh ?? false}
-            />
+            <Settings tab={canSee(settingsTab) ? settingsTab : "general"} onClose={() => navigate(libUrl)} />
           </Page>
         )}
       </AnimatePresence>
@@ -758,16 +418,9 @@ export const App = () => {
               imdbId={now.imdbId}
               fileKey={now.key}
               hint={now.hint}
-              languages={languages}
-              audioLanguages={me?.audio ?? browserLanguages()}
-              prefs={prefs}
-              onPrefs={setPrefs}
               start={playParams.has("t") ? Number(playParams.get("t")) : undefined}
               audio={playParams.has("a") ? Number(playParams.get("a")) : undefined}
               sub={playParams.has("s") ? playParams.get("s") || null : undefined}
-              indexing={live.snapshot?.indexing ?? []}
-              cast={live.cast}
-              watch={watch}
               castTo={playParams.get("on") ?? undefined}
               mini={!playRoute}
               onPip={setPip}
@@ -806,7 +459,7 @@ export const App = () => {
         onAdd={openAdd}
       />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
-      <Toaster position="bottom-left" theme={resolved} />
+      <Toaster position="bottom-left" theme={resolvedTheme(prefs.theme)} />
     </TooltipProvider>
   );
 };

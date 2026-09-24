@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type CastDevice, type CastSession, type CastState, type CastSubtitles } from "@/api";
 
@@ -147,4 +147,31 @@ export const useCast = (o: {
     dismiss: () => setChosen(undefined),
     subtitles: (s) => command({ type: "subtitles", ...s }),
   };
+};
+
+// The subtitle menu keeps working while the TV plays: what changes here is
+// sent along, but not on the render that started the cast (the load had it).
+// The TV's own CC button picks too; the session says what it picked and the
+// menu follows, without echoing the pick back. `lift` is the remux's shift
+// of the timeline, which the TV's offset must include.
+export const useCastSubtitles = (
+  cast: Cast,
+  casting: boolean,
+  subs: { sub: string | undefined; setSub: (id: string | undefined) => void; offset: number },
+  lift: number,
+) => {
+  const wasCasting = useRef(false);
+  const tvSub = cast.session && cast.session.state !== "connecting" ? cast.session.subtitle : undefined;
+  useEffect(() => {
+    if (cast.session && cast.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
+  }, [tvSub]);
+  useEffect(() => {
+    if (wasCasting.current && subs.sub !== cast.session?.subtitle) cast.subtitles({ subtitle: subs.sub ?? null });
+  }, [subs.sub]);
+  useEffect(() => {
+    if (wasCasting.current) cast.subtitles({ offset: subs.offset + lift });
+  }, [subs.offset, lift]);
+  useEffect(() => {
+    wasCasting.current = casting;
+  }, [casting]);
 };

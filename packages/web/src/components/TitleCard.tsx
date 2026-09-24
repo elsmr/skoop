@@ -13,9 +13,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { scopeWords, seedOf } from "@/components/TitlePage";
+import { scopeWords } from "@/components/title/AutoDialog";
+import { seedOf } from "@/components/title/seed";
+import { refreshWatch, useWatch } from "@/api";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { clock } from "@/player/labels";
 import {
@@ -36,26 +38,8 @@ import {
   years,
 } from "@/model";
 import { m as msg } from "@/paraglide/messages";
+import { useMe, usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
-import type { RatingSource, WatchState } from "@skoop/contract";
-
-const Badge = ({ className, children, tip }: { className?: string; children: React.ReactNode; tip: string }) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <span
-        role="img"
-        aria-label={tip}
-        className={cn(
-          "flex h-6 items-center gap-1 rounded-full bg-black/55 px-1.5 text-[11px] font-medium text-white/90 glass",
-          className,
-        )}
-      >
-        {children}
-      </span>
-    </TooltipTrigger>
-    <TooltipContent side="bottom">{tip}</TooltipContent>
-  </Tooltip>
-);
 
 const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.8 } as const;
 
@@ -64,32 +48,27 @@ const REVEAL =
   "opacity-0 transition-[opacity,transform] duration-200 ease-out group-focus-within:opacity-100 group-hover:opacity-100";
 
 // `t` keeps its identity across snapshots unless something shown here changed
-// (model.ts merge). `direct`: the built-in player is preferred, so the card
-// offers Play; otherwise the player choice lives on the title page.
+// (model.ts merge).
 export const TitleCard = memo(
   ({
     t,
-    direct,
     eager,
-    watch,
-    onWatch,
     resume = false,
     shared = true,
-    ratings: show,
   }: {
     t: Title;
-    direct: boolean;
     eager?: boolean;
-    // Rating sources to show on hover; unset = all.
-    ratings?: RatingSource[];
-    watch?: WatchState;
-    // Called after a mark from the card's menu; without it there is no menu.
-    onWatch?: () => void;
     // In the Continue watching row, which the menu can take the title off.
     resume?: boolean;
     // The poster flies to the title page; a second card for the same title must not compete for it.
     shared?: boolean;
   }) => {
+    // The built-in player is preferred, so the card offers Play; otherwise
+    // the player choice lives on the title page.
+    const direct = usePrefs((p) => (p.player ?? "builtin") === "builtin");
+    const watch = useWatch((s) => s.watch);
+    // Rating sources to show on hover; unset = all.
+    const show = useMe((s) => s.me?.ratings);
     const target = targetKey(t, watch);
     const key = direct ? playKey(t, watch) : undefined;
     const mark = partwayMark(t, watch, key);
@@ -117,7 +96,7 @@ export const TitleCard = memo(
     const put = async (p: Promise<Res<unknown>>) => {
       const r = await p;
       if (!r.ok) toast.error(r.error.message);
-      onWatch?.();
+      refreshWatch();
     };
     const what = key === undefined || key === "movie" ? t.title : msg.key_of_title({ key, title: t.title });
     // Warm what the click will need once the pointer settles, not on every pass
@@ -128,7 +107,7 @@ export const TitleCard = memo(
       clearTimeout(hover.current);
       hover.current = setTimeout(() => {
         prefetchItem(t.imdbId);
-        if (key) void import("@/player/Player");
+        if (key) void import("@/player/PlayerPage");
       }, 150);
     };
     const cool = () => clearTimeout(hover.current);
@@ -202,6 +181,8 @@ export const TitleCard = memo(
               <div className="flex flex-wrap gap-1">
                 {following && (
                   <Badge
+                    variant="glass"
+                    role="img"
                     tip={
                       waiting
                         ? msg.auto_download_from({ date: following.releasableAt ?? "" })
@@ -213,17 +194,32 @@ export const TitleCard = memo(
                   </Badge>
                 )}
                 {seeding > 0 && !p && (
-                  <Badge tip={`Seeding ${seeding} · In your library`} className="text-success">
+                  <Badge
+                    variant="glass"
+                    role="img"
+                    tip={`Seeding ${seeding} · In your library`}
+                    className="text-success"
+                  >
                     <ArrowUp className="size-3" />
                   </Badge>
                 )}
                 {failed.length > 0 && (
-                  <Badge tip={`${failed.length} failed · Open for details`} className="text-destructive">
+                  <Badge
+                    variant="glass"
+                    role="img"
+                    tip={`${failed.length} failed · Open for details`}
+                    className="text-destructive"
+                  >
                     <TriangleAlert className="size-3" />
                   </Badge>
                 )}
                 {indexingFailed(t) && (
-                  <Badge tip="Indexing failed · Cannot be played in the browser" className="text-destructive">
+                  <Badge
+                    variant="glass"
+                    role="img"
+                    tip="Indexing failed · Cannot be played in the browser"
+                    className="text-destructive"
+                  >
                     <TriangleAlert className="size-3" />
                   </Badge>
                 )}
@@ -309,7 +305,7 @@ export const TitleCard = memo(
         </Link>
 
         {/* Siblings of the card link (anchors do not nest), laid over the poster. */}
-        {onWatch && target && !p && (
+        {target && !p && (
           <span className="pointer-events-none absolute right-2 top-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -318,7 +314,7 @@ export const TitleCard = memo(
                   size="icon-xs"
                   aria-label={msg.more_for({ key: t.title })}
                   className={cn(
-                    "pointer-events-auto rounded-full focus-visible:opacity-100 data-[state=open]:opacity-100",
+                    "pointer-events-auto size-6 rounded-full focus-visible:opacity-100 data-[state=open]:opacity-100",
                     REVEAL,
                   )}
                 >

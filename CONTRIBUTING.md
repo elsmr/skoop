@@ -89,7 +89,7 @@ every PR, and `bench` on main.
 
 A Bun workspace. `packages/contract` is every shape that crosses a boundary; `packages/core` is the
 library; `packages/cli` is the binary and the only thing that talks to a terminal; `packages/api` is
-everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion), bundled into
+everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion, zustand), bundled into
 static files the binary embeds and `@skoop/api` serves from memory; `cast`, `subtitles` and
 `receiver` are what their names say; `tv` is the Android TV app.
 
@@ -159,6 +159,12 @@ Spans and metrics go through `packages/core/src/telemetry.ts`: `inSpan` around a
 counters, `gauge` for a count that already lives somewhere. Everything is a no-op until
 `cli/src/telemetry.ts` installs the SDK; without an OTLP endpoint only trace ids are made, so the ids
 in the logs work for everyone.
+
+In the web app, state lives in the URL where it can (routes, library filters), in a page while only
+that page needs it, and otherwise in one of a few zustand stores: `useLive` and `useWatch` (`api.ts`,
+what the daemon pushes and this user's positions), `usePrefs` and `useMe` (`prefs.ts`, this browser's
+choices and the account's), `useHidden` (`model.ts`). Read a store with a selector, so a component
+re-renders only for the slice it shows; `App` opens the one SSE connection (`connectLive`).
 
 The web app and the receiver log only through their `debug()` (`src/debug.ts`), which production
 builds compile away; oxlint refuses `console` anywhere else in them. The TV app uses `android.util.Log`

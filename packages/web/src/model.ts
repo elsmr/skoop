@@ -12,7 +12,7 @@ import type {
   SubsSummary,
   WatchState,
 } from "@skoop/contract";
-import { useSyncExternalStore } from "react";
+import { create } from "zustand";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
 
@@ -416,28 +416,24 @@ const read = (): Hidden => {
     return NONE_HIDDEN;
   }
 };
-let state = read();
-const watchers = new Set<() => void>();
+export const useHidden = create<Hidden>(read);
 const set = (next: Hidden) => {
-  state = next;
   localStorage.setItem(KEYS.downloads, JSON.stringify([...next.downloads]));
   localStorage.setItem(KEYS.runs, JSON.stringify([...next.runs]));
   localStorage.setItem(KEYS.before, String(next.before));
-  for (const w of watchers) w();
+  useHidden.setState(next, true);
 };
-export const dismiss = (ids: number[]) => set({ ...state, downloads: new Set([...state.downloads, ...ids]) });
-export const dismissRuns = (ids: number[]) => set({ ...state, runs: new Set([...state.runs, ...ids]) });
+export const dismiss = (ids: number[]) => {
+  const h = useHidden.getState();
+  set({ ...h, downloads: new Set([...h.downloads, ...ids]) });
+};
+export const dismissRuns = (ids: number[]) => {
+  const h = useHidden.getState();
+  set({ ...h, runs: new Set([...h.runs, ...ids]) });
+};
 // The line is the newest row shown, in server time, so clock skew cannot
 // leave a row behind. Ids below the line are redundant once it moves.
 export const clearActivity = (upTo: string) => set({ downloads: new Set(), runs: new Set(), before: utc(upTo) });
-export const useHidden = () =>
-  useSyncExternalStore(
-    (cb) => {
-      watchers.add(cb);
-      return () => watchers.delete(cb);
-    },
-    () => state,
-  );
 
 export const counts = (titles: Title[]) => ({
   downloading: titles.flatMap((t) => t.downloads).filter((j) => j.state === "downloading").length,
@@ -481,6 +477,12 @@ export const gb = (bytes: number | undefined) => (bytes ? unit("gigabyte").forma
 export const mbs = (bps: number | undefined) => (bps ? unit("megabyte-per-second").format(bps / 1e6) : "");
 export const list = (xs: string[]) => new Intl.ListFormat(getLocale(), { type: "unit" }).format(xs);
 export const percent = (ratio: number) => new Intl.NumberFormat(getLocale(), { style: "percent" }).format(ratio);
+// Up to `max` names, then how many more.
+export const some = (xs: string[], max: number) =>
+  xs.length > max ? msg.list_and_more({ list: list(xs.slice(0, max)), count: xs.length - max }) : list(xs);
+// A calendar day (YYYY-MM-DD) as "3 Mar 2024", in the viewer's order.
+export const date = (iso: string) =>
+  new Date(`${iso}T00:00`).toLocaleDateString(getLocale(), { year: "numeric", month: "short", day: "numeric" });
 // "40s", "12m", "2h 20m": a time left, coarse on purpose.
 export const left = (s: number) => {
   if (s < 90) return duration({ seconds: Math.round(s) });

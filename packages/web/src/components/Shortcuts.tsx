@@ -3,6 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { keyLabel, native, SHORTCUTS, type Shortcut } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
+import { Eyebrow } from "@/components/ui/eyebrow";
 
 // `dark`: sits on a tooltip, whose colours are inverted.
 export const Kbd = ({
@@ -77,7 +78,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
       <div className="grid gap-6 sm:grid-cols-2">
         {GROUPS.map((g) => (
           <section key={g.id}>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.label()}</h3>
+            <Eyebrow className="mb-2">{g.label()}</Eyebrow>
             <dl className="space-y-1.5">
               {SHORTCUTS.filter((s) => s.group === g.id).map((s) => (
                 <div key={s.id} className="flex items-center justify-between gap-3 text-sm">
@@ -93,7 +94,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           </section>
         ))}
         <section>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.navigate()}</h3>
+          <Eyebrow className="mb-2">{msg.navigate()}</Eyebrow>
           <dl className="space-y-1.5">
             {NAV.map(([k, label]) => (
               <div key={k} className="flex items-center justify-between gap-3 text-sm">

@@ -1,0 +1,159 @@
+import { useEffect, useState } from "react";
+import { api, type MediaFile, type PlayLink, useLive, useWatch } from "@/api";
+import { Button } from "@/components/ui/button";
+import { useFetched } from "@/lib/hooks";
+import { lastAired } from "@/model";
+import { m as msg } from "@/paraglide/messages";
+import { Player } from "@/player/Player";
+import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
+
+// The /title/:imdbId/play/:key route: finds the file behind the key, then
+// hands it to the player. `start` comes from ?t=, written back through
+// `onProgress` so a reload resumes. The sheet hands over the file it already
+// listed through history.state, so the first render can mount <video>;
+// without it (a fresh load) the files are fetched.
+const isFile = (s: unknown, key: string): s is MediaFile => {
+  if (typeof s !== "object" || s === null) return false;
+  const o: Record<string, unknown> = { ...s };
+  return (
+    o.key === key &&
+    typeof o.name === "string" &&
+    typeof o.container === "string" &&
+    typeof o.size === "number" &&
+    typeof o.probed === "boolean" &&
+    Array.isArray(o.audio) &&
+    Array.isArray(o.subtitles)
+  );
+};
+
+export const PlayerPage = ({
+  imdbId,
+  fileKey,
+  hint,
+  audio,
+  sub,
+  start,
+  onProgress,
+  onClose,
+  mini,
+  onExpand,
+  onDismiss,
+  onPip,
+  onPlay,
+  castTo,
+}: {
+  imdbId: string;
+  fileKey: string;
+  // The file already in hand, when the opener could not put it in history.state.
+  hint?: MediaFile;
+  // See Player: the corner, and the way in and out of it.
+  mini?: boolean;
+  onExpand?: () => void;
+  onDismiss?: () => void;
+  onPip?: (on: boolean) => void;
+  // Another file of the same title, from the credits of this one.
+  onPlay: (file: MediaFile) => void;
+  // From ?a= and ?s=, when the title page picked tracks.
+  audio?: number;
+  sub?: string | null;
+  // From ?t=; without it the daemon's saved position, once `watch` has loaded.
+  start?: number;
+  onProgress: (seconds: number) => void;
+  onClose: () => void;
+  castTo?: string;
+}) => {
+  const languages = useLanguages();
+  const audioLanguages = useAudioLanguages();
+  const keep = usePrefs((p) => p.miniPlayer ?? true);
+  const cast = useLive((l) => l.cast);
+  const watch = useWatch((s) => s.watch);
+  // The daemon's indexing rows, for the preparing screen's progress.
+  const indexing = useLive((l) => l.snapshot?.indexing);
+  const [detail] = useFetched(() => api.item(imdbId), [imdbId]);
+  const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
+    const hinted: unknown = hint ?? window.history.state;
+    return isFile(hinted, fileKey) ? [hinted] : undefined;
+  });
+  const [links, setLinks] = useState<PlayLink[] | undefined>(undefined);
+  useEffect(() => {
+    void api.play(imdbId).then((r) => setLinks(r.ok ? r.data : []));
+  }, [imdbId]);
+  // A fresh file object would re-attach the source and restart playback, so
+  // the hinted file stays as it is; the full list is only for what comes next.
+  const [all, setAll] = useState<MediaFile[]>([]);
+  useEffect(() => {
+    void api.files(imdbId).then((r) => {
+      if (!r.ok) return setFiles((fs) => fs ?? []);
+      setAll(r.data);
+      setFiles((fs) => fs ?? r.data);
+    });
+  }, [imdbId]);
+  const file = files?.find((f) => f.key === fileKey);
+  // While the daemon indexes, ask again until the file says it is done; the
+  // player remounts on that flip and plays.
+  const [awaiting, setAwaiting] = useState(false);
+  useEffect(() => {
+    if (!awaiting || file?.indexed) return;
+    const t = setInterval(() => void api.files(imdbId).then((r) => r.ok && setFiles(r.data)), 1_500);
+    return () => clearInterval(t);
+  }, [awaiting, file?.indexed, imdbId]);
+  const onIndex = () => {
+    setAwaiting(true);
+    void api.index(imdbId, fileKey);
+  };
+  const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
+  if (files && !file)
+    return (
+      <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
+        <div className="space-y-4">
+          <p className="text-white/80">
+            {detail
+              ? msg.nothing_to_play_for_of({ key: fileKey, title: detail.item.title })
+              : msg.nothing_to_play_for({ key: fileKey })}
+          </p>
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            {msg.back_to_the_title()}
+          </Button>
+        </div>
+      </main>
+    );
+  if (!file || (start === undefined && watch === undefined))
+    return <main className="absolute inset-0 bg-black" aria-busy />;
+  const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
+  // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
+  const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+  const next = after && {
+    key: after.key,
+    seasonLeft: all.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
+    play: () => onPlay(after),
+  };
+  return (
+    <Player
+      key={String(file.indexed)}
+      imdbId={imdbId}
+      title={detail?.item.title ?? ""}
+      label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
+      item={detail?.item}
+      lastAired={lastAired(detail)}
+      file={file}
+      links={links}
+      languages={languages}
+      audioLanguages={audioLanguages}
+      audio={audio}
+      sub={sub}
+      start={start ?? saved}
+      onProgress={onProgress}
+      onClose={onClose}
+      mini={mini}
+      onExpand={onExpand}
+      onDismiss={onDismiss}
+      onPip={onPip}
+      keep={keep}
+      nextUp={next}
+      indexing={indexing?.find((x) => x.imdbId === imdbId && x.name === file.name)}
+      onIndex={onIndex}
+      cast={cast}
+      castTo={castTo}
+    />
+  );
+};

@@ -1,9 +1,9 @@
-import { Loader2, Lock, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { api, type ProfileLayer, type QualityOverlay, type QualityView } from "@/api";
-import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
+import { useFetched, useTask } from "@/lib/hooks";
 import {
   Dialog,
   DialogContent,
@@ -12,10 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, Locked } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { List, ListRow } from "@/components/ui/list";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
-import { Field, Row, selectClass } from "./fields";
 
 // Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
 // order offered, the order picked is the preference.
@@ -98,21 +101,22 @@ const Editor = ({
   const existing = id ? view.profiles.find((p) => p.id === id)?.layer : undefined;
   const [name, setName] = useState(id ?? "");
   const [layer, setLayer] = useState<ProfileLayer>(existing ?? { base: view.default.name });
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useTask();
   const set = (patch: Partial<ProfileLayer>) => setLayer((l) => ({ ...l, ...patch }));
   const setRanked = (key: RankedKey, next: string[] | undefined) => setLayer((l) => ({ ...l, [key]: next }));
   const taken = !id && view.profiles.some((p) => p.id === name);
   const bad = !ID.test(name) ? msg.profile_bad_id() : taken ? msg.name_exists({ name }) : undefined;
-  const save = async () => {
-    setBusy(true);
+  const save = () => {
     const base = overlayOf(view);
     // Unset fields are undefined and drop out on the wire; an emptied label would not.
     const trimmed = layer.label ? layer : { ...layer, label: undefined };
-    const r = await api.quality.set({ ...base, profiles: { ...base.profiles, [name]: trimmed } });
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error.message);
-    onSaved(r.data);
-    onClose();
+    return run(
+      () => api.quality.set({ ...base, profiles: { ...base.profiles, [name]: trimmed } }),
+      (v) => {
+        onSaved(v);
+        onClose();
+      },
+    );
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -151,12 +155,7 @@ const Editor = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label={msg.base()} htmlFor="q-base">
-              <select
-                id="q-base"
-                value={layer.base ?? "uhd"}
-                onChange={(e) => set({ base: e.target.value })}
-                className={selectClass}
-              >
+              <Select id="q-base" value={layer.base ?? "uhd"} onChange={(e) => set({ base: e.target.value })}>
                 {view.profiles
                   .filter((p) => p.id !== name)
                   .map((p) => (
@@ -164,7 +163,7 @@ const Editor = ({
                       {p.label}
                     </option>
                   ))}
-              </select>
+              </Select>
             </Field>
             <Field label={msg.min_seeders()} htmlFor="q-seeders">
               <Input
@@ -188,8 +187,8 @@ const Editor = ({
           ))}
           <DialogFooter className="items-center sm:justify-between">
             <span className="text-xs text-muted-foreground">{name && bad}</span>
-            <Button type="submit" size="sm" disabled={!!bad || busy}>
-              {busy && <Loader2 className="size-4 animate-spin" />} {msg.save()}
+            <Button type="submit" size="sm" disabled={!!bad} loading={busy}>
+              {msg.save()}
             </Button>
           </DialogFooter>
         </form>
@@ -201,22 +200,19 @@ const Editor = ({
 // Web profiles sit next to the builtins and any from config.toml; only the
 // web ones are editable here, and the default only while config.toml leaves it unset.
 export const QualitySection = () => {
-  const [view, setView] = useState<QualityView>();
+  const [view, setView] = useFetched(() => api.quality.get());
   const [editor, setEditor] = useState<{ id?: string }>();
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void api.quality.get().then((r) => (r.ok ? setView(r.data) : toast.error(r.error.message)));
-  }, []);
-  if (!view) return <div className="shimmer h-40 rounded-lg" />;
+  const [busy, run] = useTask();
+  if (!view) return <Skeleton className="h-40" />;
   const locked = view.default.source === "config";
-  const put = async (overlay: QualityOverlay, done: string) => {
-    setBusy(true);
-    const r = await api.quality.set(overlay);
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error.message);
-    setView(r.data);
-    toast.success(done);
-  };
+  const put = (overlay: QualityOverlay, done: string) =>
+    run(
+      () => api.quality.set(overlay),
+      (v) => {
+        setView(v);
+        toast.success(done);
+      },
+    );
   const setDefault = (name: string) => put({ ...overlayOf(view), profile: name }, msg.new_downloads_use({ name }));
   const remove = (id: string) => {
     if (!confirm(msg.remove_profile_q({ name: id }))) return;
@@ -228,37 +224,30 @@ export const QualitySection = () => {
     <div className="space-y-4">
       <Field label={msg.default_profile_label()} hint={msg.default_profile_hint()} htmlFor="q-default">
         <div className="flex items-center gap-2">
-          <select
+          <Select
             id="q-default"
             value={view.default.name}
             disabled={locked || busy}
             onChange={(e) => void setDefault(e.target.value)}
-            className={selectClass}
           >
             {view.profiles.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
             ))}
-          </select>
-          {locked && (
-            <Tip label={msg.set_in_config_toml()}>
-              <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" tabIndex={0}>
-                <Lock aria-label={msg.set_in_config_toml_short()} className="size-4" />
-              </span>
-            </Tip>
-          )}
+          </Select>
+          {locked && <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} />}
         </div>
       </Field>
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm">{msg.profiles()}</span>
-        <Button size="sm" variant="outline" onClick={() => setEditor({})}>
-          <Plus className="size-4" /> {msg.add()}
+        <Button size="sm" variant="outline" icon={<Plus />} onClick={() => setEditor({})}>
+          {msg.add()}
         </Button>
       </div>
-      <ul className="divide-y rounded-lg border">
+      <List>
         {view.profiles.map((p) => (
-          <Row
+          <ListRow
             key={p.id}
             title={
               <>
@@ -270,18 +259,17 @@ export const QualitySection = () => {
             {p.source === "web" ? (
               <>
                 <Button
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
-                  className="size-8"
                   aria-label={msg.edit_name({ name: p.id })}
                   onClick={() => setEditor({ id: p.id })}
                 >
                   <Pencil className="size-4" />
                 </Button>
                 <Button
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
-                  className="size-8 text-muted-foreground hover:text-destructive"
+                  className="text-muted-foreground hover:text-destructive"
                   aria-label={msg.remove_name({ name: p.id })}
                   disabled={busy || p.id === view.default.name}
                   onClick={() => void remove(p.id)}
@@ -291,16 +279,12 @@ export const QualitySection = () => {
               </>
             ) : (
               p.source === "config" && (
-                <Tip label={msg.set_in_config_toml()}>
-                  <span className="flex size-8 items-center justify-center text-muted-foreground" tabIndex={0}>
-                    <Lock aria-label={msg.set_in_config_toml_short()} className="size-4" />
-                  </span>
-                </Tip>
+                <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} size="sm" />
               )
             )}
-          </Row>
+          </ListRow>
         ))}
-      </ul>
+      </List>
       {editor && <Editor view={view} id={editor.id} onClose={() => setEditor(undefined)} onSaved={setView} />}
     </div>
   );

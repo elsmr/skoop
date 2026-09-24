@@ -48,7 +48,7 @@ import type {
   WatchView,
 } from "@skoop/contract";
 import { backoff } from "@skoop/core/backoff";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import { authFetch, login, session, withToken } from "@/auth";
 import { debug } from "@/debug";
 import { m as msg } from "@/paraglide/messages";
@@ -292,16 +292,14 @@ export const mediaUrl = {
   sheet: (imdbId: string, key: string, n: number) => `/media/${imdbId}/${key}/trickplay/${n}`,
 };
 
-// The signed-in user's positions and marks, fetched by the caller: on mount
-// and when playback ends (App.tsx). A failed fetch reads as nothing watched
-// so nothing waits on it.
-export const useWatch = (): [WatchState | undefined, () => void] => {
-  const [state, setState] = useState<WatchState | undefined>(undefined);
-  const refresh = useCallback(() => {
-    void api.watch.get().then((r) => setState(r.ok ? r.data : { rows: [], next: {}, hidden: {}, resume: [] }));
-  }, []);
-  return [state, refresh];
-};
+// The signed-in user's positions and marks, fetched on mount and when
+// playback ends (App.tsx). A failed fetch reads as nothing watched so nothing
+// waits on it.
+export const useWatch = create<{ watch?: WatchState }>(() => ({}));
+export const refreshWatch = () =>
+  void api.watch
+    .get()
+    .then((r) => useWatch.setState({ watch: r.ok ? r.data : { rows: [], next: {}, hidden: {}, resume: [] } }));
 
 export type Live = {
   snapshot?: Snapshot;
@@ -312,79 +310,68 @@ export type Live = {
   connected: boolean;
   error?: ApiError;
 };
+export const useLive = create<Live>(() => ({ connected: false }));
 
-// One EventSource for the whole app. The daemon pushes a full snapshot on
-// every change (and every few seconds while downloading) and the library
-// listing when a background metadata refresh lands; the initial state is a
-// plain fetch so the page renders before the stream settles. When the
-// stream drops, poll until it is back, less and less often.
+// One EventSource for the whole app, opened by App and closed by what this
+// returns. The daemon pushes a full snapshot on every change (and every few
+// seconds while downloading) and the library listing when a background
+// metadata refresh lands; the initial state is a plain fetch so the page
+// renders before the stream settles. When the stream drops, poll until it is
+// back, less and less often.
 const RETRY = { baseMs: 2_000, maxMs: 30_000 };
-export const useLive = (): Live => {
-  const [live, setLive] = useState<Live>({ connected: false });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => {
-    const load = () => {
-      void api
-        .status()
-        .then((r) => setLive((l) => (r.ok ? { ...l, snapshot: r.data, error: undefined } : { ...l, error: r.error })));
-      void api.library().then((r) => setLive((l) => (r.ok ? { ...l, library: r.data } : l)));
-      void api.cast.state().then((r) => setLive((l) => (r.ok ? { ...l, cast: r.data } : l)));
-    };
+export const connectLive = () => {
+  const set = useLive.setState;
+  const load = () => {
+    void api.status().then((r) => set(r.ok ? { snapshot: r.data, error: undefined } : { error: r.error }));
+    void api.library().then((r) => r.ok && set({ library: r.data }));
+    void api.cast.state().then((r) => r.ok && set({ cast: r.data }));
+  };
+  load();
+  // The cookie authenticates the stream. A 401 (the cookie lapsed while
+  // the tab slept) ends the browser's own reconnection, so the stream is
+  // reopened once the session is renewed.
+  const timer = { current: undefined as ReturnType<typeof setTimeout> | undefined };
+  const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined, fails: 0 };
+  const es = { current: undefined as EventSource | undefined, closed: false, opened: false };
+  const poll = () => {
     load();
-    // The cookie authenticates the stream. A 401 (the cookie lapsed while
-    // the tab slept) ends the browser's own reconnection, so the stream is
-    // reopened once the session is renewed.
-    const lost = { t: undefined as ReturnType<typeof setTimeout> | undefined, fails: 0 };
-    const es = { current: undefined as EventSource | undefined, closed: false, opened: false };
-    const poll = () => {
-      load();
-      timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
-    };
-    const connect = () => {
-      if (es.closed) return;
-      const next = new EventSource("/events");
-      es.current = next;
-      next.addEventListener("open", () => {
-        clearTimeout(timer.current);
-        timer.current = undefined;
-        lost.fails = 0;
-        clearTimeout(lost.t);
-        setLive((l) => ({ ...l, connected: true }));
-        // A reconnect may have missed pushes; the first open has nothing to catch up on.
-        if (es.opened) load();
-        es.opened = true;
-      });
-      next.addEventListener("status", (e: MessageEvent<string>) =>
-        setLive((l) => ({ ...l, snapshot: JSON.parse(e.data) as Snapshot, error: undefined })),
-      );
-      next.addEventListener("library", (e: MessageEvent<string>) =>
-        setLive((l) => ({ ...l, library: JSON.parse(e.data) as LibraryRow[] })),
-      );
-      next.addEventListener("cast", (e: MessageEvent<string>) =>
-        setLive((l) => ({ ...l, cast: JSON.parse(e.data) as CastState })),
-      );
-      next.addEventListener("device", (e: MessageEvent<string>) =>
-        setLive((l) => ({ ...l, device: JSON.parse(e.data) as DeviceAsk })),
-      );
-      // Only a lasting outage is worth an icon.
-      next.addEventListener("error", () => {
-        debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });
-        clearTimeout(lost.t);
-        lost.t = setTimeout(() => setLive((l) => ({ ...l, connected: false })), 3_000);
-        if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
-        if (next.readyState === EventSource.CLOSED)
-          setTimeout(() => void session().then((ok) => (ok ? connect() : login())), backoff(lost.fails, RETRY));
-      });
-    };
-    connect();
-    return () => {
-      es.closed = true;
-      es.current?.close();
+    timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
+  };
+  const connect = () => {
+    if (es.closed) return;
+    const next = new EventSource("/events");
+    es.current = next;
+    next.addEventListener("open", () => {
       clearTimeout(timer.current);
+      timer.current = undefined;
+      lost.fails = 0;
       clearTimeout(lost.t);
-    };
-  }, []);
-
-  return live;
+      set({ connected: true });
+      // A reconnect may have missed pushes; the first open has nothing to catch up on.
+      if (es.opened) load();
+      es.opened = true;
+    });
+    next.addEventListener("status", (e: MessageEvent<string>) =>
+      set({ snapshot: JSON.parse(e.data) as Snapshot, error: undefined }),
+    );
+    next.addEventListener("library", (e: MessageEvent<string>) => set({ library: JSON.parse(e.data) as LibraryRow[] }));
+    next.addEventListener("cast", (e: MessageEvent<string>) => set({ cast: JSON.parse(e.data) as CastState }));
+    next.addEventListener("device", (e: MessageEvent<string>) => set({ device: JSON.parse(e.data) as DeviceAsk }));
+    // Only a lasting outage is worth an icon.
+    next.addEventListener("error", () => {
+      debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });
+      clearTimeout(lost.t);
+      lost.t = setTimeout(() => set({ connected: false }), 3_000);
+      if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
+      if (next.readyState === EventSource.CLOSED)
+        setTimeout(() => void session().then((ok) => (ok ? connect() : login())), backoff(lost.fails, RETRY));
+    });
+  };
+  connect();
+  return () => {
+    es.closed = true;
+    es.current?.close();
+    clearTimeout(timer.current);
+    clearTimeout(lost.t);
+  };
 };

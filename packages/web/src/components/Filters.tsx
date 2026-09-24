@@ -129,7 +129,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
               inputMode="numeric"
               placeholder={msg.year_from()}
               aria-label={msg.from_year()}
-              className="h-7 text-xs"
+              size="sm"
               value={f.years.from ?? ""}
               onChange={(e) => setYear("from", e.target.value)}
             />
@@ -139,7 +139,7 @@ export const FiltersMenu = ({ tab, f, setF, facet }: Props) => {
               inputMode="numeric"
               placeholder={msg.year_to()}
               aria-label={msg.to_year()}
-              className="h-7 text-xs"
+              size="sm"
               value={f.years.to ?? ""}
               onChange={(e) => setYear("to", e.target.value)}
             />

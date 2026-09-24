@@ -1,0 +1,26 @@
+/* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields health reads */
+import { expect, test } from "bun:test";
+import type { MediaFile } from "@/api";
+import { health } from "./Health";
+
+const file = (o: Partial<MediaFile>) =>
+  ({ key: "movie", indexed: true, trickplay: false, skips: [], subtitles: [], ...o }) as MediaFile;
+const lines = (files: MediaFile[], o: Partial<Parameters<typeof health>[0]> = {}) =>
+  health({ files, indexing: [], pending: [], enrichers: new Set(), wanted: [], ...o }).map((l) => l.status);
+
+test("health reads playback as ok once indexed and bad when indexing failed", () => {
+  expect(lines([file({})])[0]).toBe("ok");
+  expect(lines([file({ indexed: false })])[0]).toBe("busy");
+  expect(
+    lines([file({ indexed: false })], {
+      indexing: [{ imdbId: "tt1", episodeKey: null, name: "movie.mkv", state: "failed", error: "x" }] as Parameters<
+        typeof health
+      >[0]["indexing"],
+    })[0],
+  ).toBe("bad");
+});
+
+test("health lists an enricher only when the daemon runs it", () => {
+  expect(lines([file({})])).toHaveLength(3);
+  expect(lines([file({})], { enrichers: new Set(["trickplay", "skips"]) })).toHaveLength(5);
+});

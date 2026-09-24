@@ -1,14 +1,15 @@
-import { Loader2, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type ClientsView } from "@/api";
-import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
+import { useFetched, useTask } from "@/lib/hooks";
+import { Field, Locked } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
-import { Field, selectClass } from "./fields";
 
 type External = NonNullable<ClientsView["external"]>;
 type Kind = External["kind"] | "builtin";
@@ -22,17 +23,11 @@ const empty = (kind: External["kind"]): External => ({ kind, url: "" });
 // Saving an external client tests it first; the daemon refuses one that does
 // not answer, since it would take every download from then on.
 export const DownloadsTab = () => {
-  const [view, setView] = useState<ClientsView>();
+  const [view, setView] = useFetched(() => api.clients.get());
   const [draft, setDraft] = useState<External | undefined>();
-  const [busy, setBusy] = useState(false);
-  const load = (v: ClientsView) => {
-    setView(v);
-    setDraft(v.external);
-  };
-  useEffect(() => {
-    void api.clients.get().then((r) => (r.ok ? load(r.data) : toast.error(r.error.message)));
-  }, []);
-  if (!view) return <div className="shimmer h-40 rounded-lg" />;
+  const [busy, run] = useTask();
+  useEffect(() => setDraft(view?.external), [view]);
+  if (!view) return <Skeleton className="h-40" />;
   const locked = view.source === "config";
   const kind: Kind = draft?.kind ?? "builtin";
   const dirty = JSON.stringify(draft) !== JSON.stringify(view.external);
@@ -46,19 +41,19 @@ export const DownloadsTab = () => {
     ...(pass ? { pass } : {}),
     ...(download_dir ? { download_dir } : {}),
   });
-  const save = async () => {
-    setBusy(true);
-    const r = draft ? await api.clients.set(trim(draft)) : await api.clients.clear();
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error.message);
-    load(r.data);
-    toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));
-  };
+  const save = () =>
+    run(
+      () => (draft ? api.clients.set(trim(draft)) : api.clients.clear()),
+      (v) => {
+        setView(v);
+        toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));
+      },
+    );
   return (
     <div className="space-y-4">
       <Field label={msg.client()} htmlFor="dl-kind">
         <div className="flex items-center gap-2">
-          <select
+          <Select
             id="dl-kind"
             value={kind}
             disabled={locked}
@@ -66,19 +61,12 @@ export const DownloadsTab = () => {
               const k = KINDS.find((x) => x === e.target.value) ?? "builtin";
               setDraft(k === "builtin" ? undefined : view.external?.kind === k ? view.external : empty(k));
             }}
-            className={selectClass}
           >
             <option value="builtin">{msg.builtin_client()}</option>
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
-          </select>
-          {locked && (
-            <Tip label={msg.set_in_config_toml()}>
-              <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" tabIndex={0}>
-                <Lock aria-label={msg.set_in_config_toml_short()} className="size-4" />
-              </span>
-            </Tip>
-          )}
+          </Select>
+          {locked && <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} />}
         </div>
       </Field>
       {draft && (
@@ -127,8 +115,8 @@ export const DownloadsTab = () => {
       )}
       {!locked && (
         <div className="flex justify-end">
-          <Button size="sm" disabled={!dirty || !valid || busy} onClick={() => void save()}>
-            {busy && <Loader2 className="size-4 animate-spin" />} {draft ? msg.test_and_save() : msg.save()}
+          <Button size="sm" disabled={!dirty || !valid} loading={busy} onClick={() => void save()}>
+            {draft ? msg.test_and_save() : msg.save()}
           </Button>
         </div>
       )}

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api, type Snapshot } from "@/api";
 import { Button } from "@/components/ui/button";
+import { Eyebrow } from "@/components/ui/eyebrow";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -167,8 +168,8 @@ const Row = ({
     {onDismiss && (
       <Button
         variant="ghost"
-        size="icon"
-        className="size-7 shrink-0 text-muted-foreground"
+        size="icon-xs"
+        className="shrink-0 text-muted-foreground"
         aria-label={msg.dismiss_name({ name: label(j) })}
         onClick={() => onDismiss(j)}
       >
@@ -178,12 +179,7 @@ const Row = ({
     {isActive(j) && (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label={msg.actions_for({ name: label(j) })}
-          >
+          <Button variant="ghost" size="icon-xs" className="shrink-0" aria-label={msg.actions_for({ name: label(j) })}>
             <MoreHorizontal aria-hidden className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -299,8 +295,8 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
       {onDismiss && (
         <Button
           variant="ghost"
-          size="icon"
-          className="size-7 shrink-0 text-muted-foreground"
+          size="icon-xs"
+          className="shrink-0 text-muted-foreground"
           aria-label={msg.dismiss_name({ name: r.label })}
           onClick={() => onDismiss(r)}
         >
@@ -343,7 +339,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
         </SheetHeader>
         <div className="space-y-6 px-4 pb-6">
           <section>
-            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.active()}</h3>
+            <Eyebrow className="mb-1">{msg.active()}</Eyebrow>
             {active.length === 0 ? (
               <p className="py-3 text-sm text-muted-foreground">{msg.nothing_in_flight()}</p>
             ) : (
@@ -358,9 +354,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
           </section>
           {processing.length > 0 && (
             <section>
-              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {msg.processing()}
-              </h3>
+              <Eyebrow className="mb-1">{msg.processing()}</Eyebrow>
               <ul className="divide-y">
                 <AnimatePresence initial={false}>
                   {processing.map((r) => (
@@ -372,7 +366,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
           )}
           <section>
             <div className="mb-1 flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{msg.recent()}</h3>
+              <Eyebrow>{msg.recent()}</Eyebrow>
               {recent.length > 0 && (
                 <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground" onClick={clear}>
                   {msg.clear()}
@@ -400,12 +394,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
                   </AnimatePresence>
                 </ul>
                 {recent.length > shown.length && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mt-2 h-7 text-xs text-muted-foreground"
-                    onClick={() => setAll(true)}
-                  >
+                  <Button variant="ghost" size="xs" className="mt-2 text-muted-foreground" onClick={() => setAll(true)}>
                     {msg.show_all_n({ count: recent.length })}
                   </Button>
                 )}

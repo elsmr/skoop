@@ -8,11 +8,11 @@ import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { Dots, PlayPause, Scrubber, TimeField } from "@/player/Controls";
 import { clock } from "@/player/labels";
-import { PlayOnMenu, SubtitleMenu } from "@/player/Menus";
+import { PlayOnMenu } from "@/player/Menus";
+import { SubtitleMenu } from "@/player/SubtitleMenu";
 import type { Cast } from "@/player/useCast";
 import type { Remote as AirPlay } from "@/player/useRemote";
 import type { useSubtitles } from "@/player/useSubtitles";
-import type { Prefs } from "@/prefs";
 import { m as msg } from "@/paraglide/messages";
 
 // Skip icons drawn as a number in a circle-arrow, the way TV remotes label them.
@@ -52,8 +52,6 @@ export const Remote = ({
   cast,
   airplay,
   subs,
-  prefs,
-  onPrefs,
   time,
   duration,
   paused,
@@ -72,8 +70,6 @@ export const Remote = ({
   cast: Cast;
   airplay: AirPlay;
   subs: ReturnType<typeof useSubtitles>;
-  prefs: Prefs;
-  onPrefs: (patch: Partial<Prefs>) => void;
   time: number;
   duration: number;
   paused: boolean;
@@ -186,8 +182,6 @@ export const Remote = ({
             <SubtitleMenu
               file={file}
               subs={subs}
-              prefs={prefs}
-              onPrefs={onPrefs}
               tv={cast.session && cast.device ? { device: cast.device, set: cast.subtitles } : undefined}
               className={className}
             />
