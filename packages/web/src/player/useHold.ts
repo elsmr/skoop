@@ -1,5 +1,5 @@
 import { attemptAsync } from "@skoop/std/result";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 
 // Seconds of media buffered past the playhead.
 export const ahead = (v: HTMLVideoElement) => {
@@ -18,10 +18,10 @@ const HOLD_MAX = 8_000;
 // the user. `onGiveUp` runs when the resume is refused.
 export const useHold = (onGiveUp: () => void) => {
   const hold = useRef<{ timer: ReturnType<typeof setInterval>; resuming: boolean }>(undefined);
-  const release = () => {
+  const release = useCallback(() => {
     if (hold.current) clearInterval(hold.current.timer);
     hold.current = undefined;
-  };
+  }, []);
   const stall = (v: HTMLVideoElement) => {
     if (hold.current || v.paused) return;
     const since = Date.now();

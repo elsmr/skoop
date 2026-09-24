@@ -3,6 +3,7 @@ import { CLIENTS, readCliSecret } from "../auth";
 import { parse, parseJsonWith } from "@skoop/contract";
 import { inSpan, SpanKind, SpanStatusCode, traceHeaders } from "../telemetry";
 import { attemptAsync, err, fail, okAsync, type RA } from "@skoop/std/result";
+import type { FetchInit } from "./http";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
 
@@ -25,7 +26,7 @@ export const daemonClient = (scope: string, base: string, secretPath: string, un
   const down = () => fail(scope, unreachable);
   // Loopback, so not adapters/http.ts; still a client span, and the daemon's
   // side joins it. No timeout for a stream: it is read for as long as the run lasts.
-  const send = (url: string, init: RequestInit, timeoutMs?: number): RA<Response> => {
+  const send = (url: string, init: FetchInit, timeoutMs?: number): RA<Response> => {
     const method = (init.method ?? "GET").toUpperCase();
     const path = url.split("?")[0] ?? url;
     return inSpan(
@@ -48,7 +49,7 @@ export const daemonClient = (scope: string, base: string, secretPath: string, un
           }),
     );
   };
-  const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}): RA<T> =>
+  const http = <T>(url: string, schema: v.GenericSchema<unknown, T>, init: FetchInit = {}): RA<T> =>
     send(url, init, 30_000).andThen((res) =>
       res.ok
         ? attemptAsync<unknown>(scope, res.json()).andThen(parse(scope, schema))
@@ -82,7 +83,7 @@ export const daemonClient = (scope: string, base: string, secretPath: string, un
             return t.access_token;
           });
   // `path` is absolute on the daemon: "/api/…".
-  const call = <T>(path: string, schema: v.GenericSchema<unknown, T>, init: RequestInit = {}): RA<T> =>
+  const call = <T>(path: string, schema: v.GenericSchema<unknown, T>, init: FetchInit = {}): RA<T> =>
     token().andThen((bearer) =>
       http(path, schema, {
         ...init,

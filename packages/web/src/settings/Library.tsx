@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { useFetched, useTask } from "@/shared/hooks";
@@ -17,16 +17,18 @@ const lockedBy = (key: (typeof KEYS)[number], source: LibraryView["movies"]["sou
 
 export const LibraryTab = () => {
   const [view, setView] = useFetched(() => roots.get());
-  const [draft, setDraft] = useState<Record<(typeof KEYS)[number], string>>({ movies: "", series: "" });
+  // The folders the user edited; the rest show what is saved.
+  const [edits, setDraft] = useState<Partial<Record<(typeof KEYS)[number], string>>>({});
   const [busy, run] = useTask();
-  useEffect(() => view && setDraft({ movies: view.movies.path, series: view.series.path }), [view]);
   if (!view) return <Skeleton className="h-24" />;
-  const changed = KEYS.filter((k) => draft[k] !== view[k].path && !lockedBy(k, view[k].source));
+  const draft = (k: (typeof KEYS)[number]) => edits[k] ?? view[k].path;
+  const changed = KEYS.filter((k) => draft(k) !== view[k].path && !lockedBy(k, view[k].source));
   const save = () =>
     run(
-      () => roots.set(Object.fromEntries(changed.map((k) => [k, draft[k]]))),
+      () => roots.set(Object.fromEntries(changed.map((k) => [k, draft(k)]))),
       (v) => {
         setView(v);
+        setDraft({});
         toast.success(msg.library_folders_saved());
       },
     );
@@ -43,7 +45,7 @@ export const LibraryTab = () => {
               <div className="flex items-start gap-2">
                 <PathInput
                   label={msg.kind_folder({ kind: NAME[k]().toLowerCase() })}
-                  value={draft[k]}
+                  value={draft(k)}
                   onChange={(next) => setDraft((d) => ({ ...d, [k]: next }))}
                   readOnly={locked !== undefined}
                 />

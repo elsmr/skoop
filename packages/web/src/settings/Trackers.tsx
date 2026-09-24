@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { useFetched, useTask } from "@/shared/hooks";
@@ -13,9 +13,10 @@ const lines = (text: string) => text.split(/\s+/).filter(Boolean);
 
 export const TrackersTab = () => {
   const [view, setView] = useFetched(() => trackers.get());
-  const [text, setText] = useState("");
+  // What the user typed; untouched, the saved list.
+  const [draft, setText] = useState<string>();
   const [busy, run] = useTask();
-  useEffect(() => view && setText(view.trackers.join("\n")), [view]);
+  const text = draft ?? view?.trackers.join("\n") ?? "";
   const list = lines(text);
   const bad = list.filter((t) => !OK.test(t));
   const dirty = view !== undefined && list.join("\n") !== view.trackers.join("\n");
@@ -24,6 +25,7 @@ export const TrackersTab = () => {
       () => trackers.set(list),
       (v) => {
         setView(v);
+        setText(undefined);
         toast.success(msg.trackers_saved());
       },
     );

@@ -84,7 +84,7 @@ const Row = ({
   "onAdd" | "onChanged" | "players" | "onMark"
 >) => {
   const [cands, setCands] = useState<Candidates | "loading" | undefined>(undefined);
-  const key = `${e.key}`;
+  const key = e.key;
   const choose = async () => {
     if (cands) return setCands(undefined);
     setCands("loading");

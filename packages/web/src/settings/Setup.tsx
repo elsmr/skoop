@@ -60,7 +60,7 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
   );
 };
 
-export const Setup = ({ refreshKey }: { refreshKey: unknown }) => {
+export const Setup = () => {
   const [report, setReport] = useState<HealthReport>();
   const [library, setLibrary] = useState<LibraryView>();
   const allowed = can("settings:read");
@@ -68,7 +68,7 @@ export const Setup = ({ refreshKey }: { refreshKey: unknown }) => {
     if (!allowed) return;
     void health(false).map(setReport);
     void roots.get().map(setLibrary);
-  }, [allowed, refreshKey]);
+  }, [allowed]);
   const blocked = report?.checks.filter((c) => c.required && c.ok === false) ?? [];
   if (!report || !blocked.length) return null;
   return (

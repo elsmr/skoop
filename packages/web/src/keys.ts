@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { m as msg } from "@/paraglide/messages";
 
 // Every shortcut is declared here once; the help dialog, button hints and
@@ -87,22 +87,22 @@ const dialogOpen = () => document.querySelector('[role="dialog"][data-state="ope
 // Single-key shortcuts stay quiet while typing or while a dialog/sheet is
 // open (Radix owns Escape, Tab and arrows there); modifier chords always fire.
 export const useShortcuts = (handlers: Partial<Record<ShortcutId, () => void>>) => {
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.repeat) return;
+    const chord = chordOf(e);
+    const hit = SHORTCUTS.find((s) => s.keys.includes(chord));
+    if (!hit) return;
+    const modified = e.metaKey || e.ctrlKey;
+    if (!modified && (typing(e.target) || dialogOpen())) return;
+    const run = handlers[hit.id];
+    if (!run) return;
+    e.preventDefault();
+    run();
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat) return;
-      const chord = chordOf(e);
-      const hit = SHORTCUTS.find((s) => s.keys.includes(chord));
-      if (!hit) return;
-      const modified = e.metaKey || e.ctrlKey;
-      if (!modified && (typing(e.target) || dialogOpen())) return;
-      const run = handlers[hit.id];
-      if (!run) return;
-      e.preventDefault();
-      run();
-    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handlers]);
+  }, []);
 };
 
 // Roving focus for a CSS grid of focusable cards: arrows move by one card

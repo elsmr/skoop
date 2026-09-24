@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields merge reads */
+/* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields merge reads */
 import { expect, test } from "bun:test";
 import type { DownloadRow, LibraryRow, Snapshot } from "@skoop/contract";
 import { NONE_HIDDEN } from "../activity/dismissed";

@@ -1,5 +1,5 @@
 import { Film, Play, Plus, Tv } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Poster } from "@/shared/Poster";
 import { Kbd } from "@/shared/Shortcuts";
 import {
@@ -77,9 +77,12 @@ export const Search = ({ open, onOpenChange, titles, resume, actions, onPickTitl
     actions[id]?.();
   };
 
-  useEffect(() => {
+  // Closed, however it closes, the next open starts empty.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (!open) setQ("");
-  }, [open]);
+  }
 
   return (
     <CommandDialog

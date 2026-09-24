@@ -49,6 +49,7 @@ export const report = (r: RunView) =>
     `${r.done} done · ${r.failed} failed${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.pending ? ` · ${r.pending} still queued` : ""}`,
   ].join("\n");
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- isTTY is undefined off a terminal, whatever its type says
 const tty = Boolean(process.stderr.isTTY);
 const status = (line: string) => tty && process.stderr.write(`\r\x1b[K  ${line}`);
 const clearStatus = () => tty && process.stderr.write("\r\x1b[K");

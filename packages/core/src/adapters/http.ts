@@ -17,7 +17,9 @@ import {
 
 const UA = "skoop/0.1 (+https://github.com/elsmr/skoop)";
 
-export type HttpInit = RequestInit & { timeoutMs?: number; retries?: number };
+// Headers as a plain record: spread into a new one, a Headers or tuple list would silently drop its entries.
+export type FetchInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+export type HttpInit = FetchInit & { timeoutMs?: number; retries?: number };
 
 type Retry = { attempts: number; baseMs: number; maxMs: number };
 const DEFAULT_RETRY: Retry = { attempts: 4, baseMs: 500, maxMs: 15000 };

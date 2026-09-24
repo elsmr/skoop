@@ -293,7 +293,7 @@ export const seeder = async () => {
 const freePort = () => {
   const s = Bun.serve({ port: 0, fetch: () => new Response() });
   const port = s.port ?? 0;
-  s.stop(true);
+  void s.stop(true);
   return port;
 };
 
@@ -448,7 +448,10 @@ export const daemon = async (h: Home, bin = BIN) => {
     up,
     setupCode,
     bearer: () => auth.bearer,
-    api: <T>(path: string, init: RequestInit = {}): Promise<T> =>
+    api: <T>(
+      path: string,
+      init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+    ): Promise<T> =>
       fetch(url + path, { ...init, headers: { authorization: `Bearer ${auth.bearer}`, ...init.headers } }).then((r) =>
         r.json(),
       ),

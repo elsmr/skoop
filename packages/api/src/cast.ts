@@ -155,7 +155,7 @@ const asCaps = (data: Record<string, unknown>): T.CastCaps | undefined =>
     : undefined;
 const asError = (data: Record<string, unknown>): string | undefined =>
   data.type === "error"
-    ? `tv error ${String(data.code ?? "?")}${data.reason ? ` ${String(data.reason)}` : ""}`
+    ? `tv error ${typeof data.code === "number" ? data.code : "?"}${typeof data.reason === "string" ? ` ${data.reason}` : ""}`
     : undefined;
 
 // A device found on the LAN; `until` is when its mDNS record expires.

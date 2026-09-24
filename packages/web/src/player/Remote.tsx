@@ -54,7 +54,7 @@ export const Remote = ({
   time,
   duration,
   paused,
-  scrubbing,
+  onScrub,
   onTime,
   onSeek,
   onSkip,
@@ -72,7 +72,7 @@ export const Remote = ({
   time: number;
   duration: number;
   paused: boolean;
-  scrubbing: React.RefObject<boolean>;
+  onScrub: (on: boolean) => void;
   onTime: (t: number) => void;
   onSeek: (t: number) => void;
   onSkip: (by: number) => void;
@@ -140,7 +140,7 @@ export const Remote = ({
           file={file}
           time={time}
           duration={duration}
-          scrubbing={scrubbing}
+          onScrub={onScrub}
           onChange={onTime}
           onSeek={onSeek}
         />

@@ -229,7 +229,7 @@ const stop = async () => {
   reversed.forEach((s) => Bun.spawnSync([ADB, "-s", s, "reverse", "--remove", `tcp:${DAEMON_PORT}`]));
   await d.stop();
   await seed.stop();
-  fake.stop();
+  await fake.stop();
   process.exit(0);
 };
 process.on("SIGINT", stop);

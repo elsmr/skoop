@@ -15,8 +15,8 @@ const dir = join(h.movies, `${MOVIE.name} (${MOVIE.year}) [imdbid-${MOVIE.imdb_i
 const video = join(dir, `${MOVIE.name} (${MOVIE.year}).mkv`);
 await mkdir(dir, { recursive: true });
 await Bun.$`ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=25 -t 90 -g 50 -c:v libx264 -preset ultrafast -pix_fmt yuv420p ${video}`.quiet();
-afterAll(() => {
-  fake.stop();
+afterAll(async () => {
+  await fake.stop();
   removeTempDirs();
 });
 

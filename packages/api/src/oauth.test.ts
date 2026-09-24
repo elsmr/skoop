@@ -337,7 +337,7 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   expect(
     out.headers
       .getSetCookie()
-      .map((c) => c.split("=")[0])
+      .map((c) => c.slice(0, c.indexOf("=")))
       .toSorted(),
   ).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
   expect((await page({ grant_type: "refresh_token" }, jar(rotated))).status).toBe(400);
@@ -372,7 +372,7 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
     const forged = { method: "POST", headers: { "x-forwarded-host": "evil.example" } };
     expect((await fetch(`${at}/oauth/login`, forged)).status).toBe(400);
   } finally {
-    srv.stop(true);
+    await srv.stop(true);
   }
 });
 
@@ -402,7 +402,7 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
     expect(elsewhere.status).toBe(401);
     expect((await fetch(`${at}/media/x`, { headers: { host: `${ip}:7789` } })).status).toBe(400);
   } finally {
-    srv.stop(true);
+    await srv.stop(true);
   }
 });
 

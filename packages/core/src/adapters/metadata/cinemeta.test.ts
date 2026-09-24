@@ -39,11 +39,12 @@ test("a show asked for as a movie is Cinemeta's stub: not found under that kind,
   const calls: string[] = [];
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
-      (url: string | URL | Request) => {
-        calls.push(new URL(String(url)).pathname);
+      (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        calls.push(url.pathname);
         return Promise.resolve(
           Response.json(
-            String(url).includes("/meta/movie/")
+            url.pathname.includes("/meta/movie/")
               ? { meta: { id: "tt0944947", type: "movie", name: "Game of Thrones", releaseInfo: "2011–2019" } }
               : { meta: { imdb_id: "tt0944947", type: "series", name: "Game of Thrones", year: "2011" } },
           ),

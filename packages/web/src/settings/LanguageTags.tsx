@@ -77,12 +77,14 @@ export const LanguageTags = ({
         {matches.length > 0 && (
           <ul
             id={`${id}-list`}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- the ARIA combobox pattern
             role="listbox"
             className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/80 p-1 text-sm shadow-md glass"
           >
             {matches.map((c, i) => (
               <li
                 key={c}
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- the ARIA combobox pattern
                 role="option"
                 aria-selected={i === cursor}
                 onMouseDown={(e) => (e.preventDefault(), add(c))}

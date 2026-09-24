@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import * as m from "motion/react-m";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { logout } from "@/auth/session";
 import type { ActivityBadge } from "@/activity/Activity";
@@ -232,9 +232,8 @@ export const useLibraryUrl = () => {
   const search = useSearch();
   const onLibrary = tabOf(path) !== undefined;
   const [libUrl, setLibUrl] = useState(HOME);
-  useEffect(() => {
-    if (onLibrary) setLibUrl(path + (search ? `?${search}` : ""));
-  }, [onLibrary, path, search]);
+  const here = path + (search ? `?${search}` : "");
+  if (onLibrary && libUrl !== here) setLibUrl(here);
   const lib = useMemo(() => {
     const [p = "/", s = ""] = onLibrary ? [path, search] : libUrl.split("?");
     return parseLibrary(p, s);
@@ -245,12 +244,18 @@ export const useLibraryUrl = () => {
   // Typing filters at once; the URL follows after a pause, since browsers
   // rate-limit replaceState and Safari throws past its budget.
   const [draft, setDraft] = useState(lib.q);
-  useEffect(() => setDraft(lib.q), [lib.q]);
+  // Back and forward move the URL under the box.
+  const [shownQ, setShownQ] = useState(lib.q);
+  if (lib.q !== shownQ) {
+    setShownQ(lib.q);
+    setDraft(lib.q);
+  }
+  const follow = useEffectEvent((q: string) => setLib({ q }));
   useEffect(() => {
     if (draft === lib.q) return;
-    const t = setTimeout(() => setLib({ q: draft }), 250);
+    const t = setTimeout(() => follow(draft), 250);
     return () => clearTimeout(t);
-  }, [draft]);
+  }, [draft, lib.q]);
   return { lib, libUrl, onLibrary, setLib, draft, setDraft };
 };
 
@@ -260,12 +265,15 @@ export const useTitles = () => {
   const library = useLive((s) => s.library);
   const snapshot = useLive((s) => s.snapshot);
   const hidden = useHidden();
-  const prev = useRef<Title[]>([]);
-  return useMemo(() => {
-    const next = merge(library, snapshot, hidden, prev.current);
-    prev.current = next;
-    return next;
-  }, [library, snapshot, hidden]);
+  const [merged, setMerged] = useState(() => ({
+    library,
+    snapshot,
+    hidden,
+    titles: merge(library, snapshot, hidden, []),
+  }));
+  if (merged.library !== library || merged.snapshot !== snapshot || merged.hidden !== hidden)
+    setMerged({ library, snapshot, hidden, titles: merge(library, snapshot, hidden, merged.titles) });
+  return merged.titles;
 };
 
 // What the grid shows for the URL's view and the filter text being typed.

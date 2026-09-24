@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { basename } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
@@ -12,7 +13,7 @@ const SHOW = "/lib/Shows/Quiet Signal (2020) [imdbid-tt0000002]";
 
 const under = (root: string, names: string[]) => names.map((n) => `${root}/${n}`);
 const dsts = (plan: ReturnType<typeof planImport>) => plan.moves.map((m) => m.dst).toSorted();
-const skipped = (plan: ReturnType<typeof planImport>) => plan.skipped.map((s) => s.file.split("/").pop()).toSorted();
+const skipped = (plan: ReturnType<typeof planImport>) => plan.skipped.map((s) => basename(s.file)).toSorted();
 
 describe("movie layouts", () => {
   test("scene release: video, nfo, sample, proof", () => {

@@ -16,10 +16,10 @@ export const isRecentFailure = (j: DownloadRow, h: Hidden, now = Date.now()) =>
 // highest failed download id seen, kept in localStorage; the rows stay in Recent.
 const SEEN = "skoop.failuresSeen";
 export const seenFailures = () => Number(localStorage.getItem(SEEN) ?? 0);
+export const newestFailure = (downloads: DownloadRow[]) => Math.max(0, ...downloads.filter(isFailure).map((j) => j.id));
 export const markFailuresSeen = (downloads: DownloadRow[]) => {
-  const top = Math.max(0, ...downloads.filter(isFailure).map((j) => j.id));
+  const top = newestFailure(downloads);
   if (top > seenFailures()) localStorage.setItem(SEEN, String(top));
-  return top;
 };
 export const unseenFailures = (downloads: DownloadRow[], seen: number, h: Hidden) =>
   downloads.filter((j) => isFailure(j) && j.id > seen && !hidden(j, h.downloads, h));

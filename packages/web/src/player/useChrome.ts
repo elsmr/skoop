@@ -1,5 +1,5 @@
 import { attemptAsync } from "@skoop/std/result";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 
 // The player's controls sit back after this long without the pointer or a key.
 export const useIdle = (ms = 3_000) => {
@@ -63,18 +63,14 @@ export const useFlash = () => {
 // the latest one is called, so it may close over anything.
 export const usePip = (el: HTMLVideoElement | null, casting: boolean, onChange: (on: boolean) => void) => {
   const [pip, setPip] = useState(false);
-  const latest = useRef(onChange);
-  latest.current = onChange;
+  const changed = useEffectEvent((on: boolean) => {
+    setPip(on);
+    onChange(on);
+  });
   useEffect(() => {
     if (!el) return;
-    const enter = () => {
-      setPip(true);
-      latest.current(true);
-    };
-    const leave = () => {
-      setPip(false);
-      latest.current(false);
-    };
+    const enter = () => changed(true);
+    const leave = () => changed(false);
     el.addEventListener("enterpictureinpicture", enter);
     el.addEventListener("leavepictureinpicture", leave);
     return () => {
@@ -82,6 +78,7 @@ export const usePip = (el: HTMLVideoElement | null, casting: boolean, onChange: 
       el.removeEventListener("leavepictureinpicture", leave);
     };
   }, [el]);
+  // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- undefined in Firefox, whatever its type says
   const can = !casting && el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
   const enter = () => void (el && attemptAsync("pip", el.requestPictureInPicture()));
   return { pip, can, enter };

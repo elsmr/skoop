@@ -134,6 +134,7 @@ export const TitleInfo = ({
         <HoverCard.Root openDelay={300} closeDelay={150}>
           <HoverCard.Trigger asChild>
             <div
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users can open the hover card
               tabIndex={0}
               className="max-w-full w-fit cursor-default rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-white/60"
             >
@@ -250,8 +251,8 @@ export const Volume = ({
   );
 };
 
-// The position slider with the trickplay preview above it. `scrubbing` is
-// held while the thumb is, so timeupdate does not overwrite the value and
+// The position slider with the trickplay preview above it. `onScrub` hears
+// the thumb held and let go, so the clock does not move under it and
 // pointerup seeks to where the thumb was left.
 export const Scrubber = ({
   imdbId,
@@ -259,7 +260,7 @@ export const Scrubber = ({
   time,
   buffered = 0,
   duration,
-  scrubbing,
+  onScrub,
   onChange,
   onSeek,
 }: {
@@ -268,7 +269,7 @@ export const Scrubber = ({
   time: number;
   buffered?: number;
   duration: number;
-  scrubbing: React.RefObject<boolean>;
+  onScrub: (on: boolean) => void;
   onChange: (t: number) => void;
   onSeek: (t: number) => void;
 }) => {
@@ -292,19 +293,17 @@ export const Scrubber = ({
           setHover({ at: (x / r.width) * duration, x });
         }}
         onPointerLeave={() => setHover(undefined)}
-        onPointerDown={() => {
-          scrubbing.current = true;
-        }}
+        onPointerDown={() => onScrub(true)}
         onPointerUp={(e) => {
-          scrubbing.current = false;
+          onScrub(false);
           onSeek(Number(e.currentTarget.value));
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
-          scrubbing.current = true;
+          onScrub(true);
         }}
         onKeyUp={(e) => {
-          scrubbing.current = false;
+          onScrub(false);
           if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) onSeek(Number(e.currentTarget.value));
         }}
         className="slider scrubber bare block w-full"

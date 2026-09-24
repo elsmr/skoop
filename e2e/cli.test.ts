@@ -24,7 +24,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await d.stop();
   await seed.stop();
-  fake.stop();
+  await fake.stop();
   removeTempDirs();
 });
 
@@ -93,7 +93,7 @@ test("get show --season: one download per aired episode, season layout", async (
   const r = await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes", "--json");
   expect(r.code).toBe(0);
   const got = r.json<Download[]>();
-  expect(got.map((j) => j.episodeKey).toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
+  expect(got.map((j) => j.episodeKey ?? "").toSorted()).toEqual(["S01E01", "S01E02", "S01E03"]);
   expect(await seasonFiles(3)).toEqual([1, 2, 3].map((n) => `Quiet Signal S01E0${n}.mkv`));
   for (const j of got) expect(await downloadIn(j.id, "done")).toBeDefined();
 });

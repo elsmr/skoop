@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RA } from "@skoop/std/result";
 
@@ -24,21 +24,27 @@ export const useTask = () => {
   return [busy !== undefined, <T>(call: () => RA<T>, onOk?: (data: T) => void) => run("busy", call, onOk)] as const;
 };
 
-// What the daemon has for `deps`, fetched on mount and when they change; a
-// failure is a toast and leaves the data unset. `reload` fetches again. A
-// response that lands after `deps` moved on is dropped.
-export const useFetched = <T>(call: () => RA<T>, deps: readonly unknown[] = []) => {
+// What the daemon has, fetched on mount; a failure is a toast and leaves the
+// data unset. `reload` fetches again, and only the latest answer lands.
+// Something else to fetch is another mount: key the component on it.
+export const useFetched = <T>(call: () => RA<T>) => {
   const [data, setData] = useState<T>();
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    const live = { current: true };
+  const latest = useRef({ n: 0 });
+  const load = () => {
+    const at = latest.current;
+    const n = ++at.n;
     void call().match(
-      (d) => live.current && setData(d),
-      (f) => live.current && toast.error(f.message),
+      (d) => at.n === n && setData(d),
+      (f) => at.n === n && toast.error(f.message),
     );
+  };
+  const onMount = useEffectEvent(load);
+  useEffect(() => {
+    const at = latest.current;
+    onMount();
     return () => {
-      live.current = false;
+      at.n++;
     };
-  }, [...deps, round]);
-  return [data, setData, () => setRound((n) => n + 1)] as const;
+  }, []);
+  return [data, setData, load] as const;
 };

@@ -59,7 +59,7 @@ const LANDSCAPE = await source(3840, 2160);
 const serveUpstream = () => {
   const calls: string[] = [];
   const fake = (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : input.toString();
     calls.push(url);
     return Promise.resolve(
       new Response(url.includes("original") || url.includes("w1280") ? LANDSCAPE : PORTRAIT, {

@@ -1,5 +1,5 @@
 import { Check, Rss } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Select } from "@/shared/ui/select";
@@ -35,9 +35,10 @@ export const AutoDialog = ({
   onPick: (scope: string) => void;
 }) => {
   const latest = seasons.at(-1);
-  const [season, setSeason] = useState<number | undefined>(latest);
+  // The season picked for "the last two"; until one is, the newest.
+  const [picked, setSeason] = useState<number>();
   const [scope, setScope] = useState("new");
-  useEffect(() => setSeason(latest), [latest]);
+  const season = picked ?? latest;
   const choices: Choice[] = [
     {
       scope: "new",

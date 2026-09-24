@@ -1,5 +1,4 @@
 import { Maximize, Minimize, PictureInPicture2, X } from "lucide-react";
-import type { RefObject } from "react";
 import { Tip } from "@/shared/Shortcuts";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
@@ -73,7 +72,7 @@ export const BottomBar = ({
   time,
   buffered,
   duration,
-  scrubbing,
+  onScrub,
   onTime,
   onSeek,
   paused,
@@ -98,7 +97,7 @@ export const BottomBar = ({
   time: number;
   buffered: number;
   duration: number;
-  scrubbing: RefObject<boolean>;
+  onScrub: (on: boolean) => void;
   onTime: (t: number) => void;
   onSeek: (t: number) => void;
   paused: boolean;
@@ -132,7 +131,7 @@ export const BottomBar = ({
         time={time}
         buffered={buffered}
         duration={duration}
-        scrubbing={scrubbing}
+        onScrub={onScrub}
         onChange={onTime}
         onSeek={onSeek}
       />

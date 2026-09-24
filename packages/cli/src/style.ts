@@ -2,7 +2,8 @@
 export const color =
   process.env.FORCE_COLOR !== undefined
     ? process.env.FORCE_COLOR !== "0"
-    : Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+    : // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- isTTY is undefined off a terminal, whatever its type says
+      Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
 const enabled = color;
 
 const wrap =

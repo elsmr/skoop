@@ -30,7 +30,7 @@ const inTime = (iso: string, now = Temporal.Now.instant()) => {
   if (d.sign <= 0) return "now";
   if (d.hours === 0) return `in ${d.minutes}m`;
   if (d.hours < 24) return `in ${d.hours}h`;
-  return `on ${dayOf(ts)}`;
+  return `on ${dayOf(ts).toString()}`;
 };
 
 const describe = (
@@ -50,7 +50,7 @@ const describe = (
           ? `waits for release ${f.releasableAt}`
           : isStale(f, cfg.stale_days, now)
             ? c.yellow(
-                `stale: wanting since ${f.wantingSince ? dayOf(Temporal.Instant.from(f.wantingSince)) : "?"}${f.lastError ? ` (${f.lastError})` : ""}`,
+                `stale: wanting since ${f.wantingSince ? dayOf(Temporal.Instant.from(f.wantingSince)).toString() : "?"}${f.lastError ? ` (${f.lastError})` : ""}`,
               )
             : [
                 f.lastFoundAt ? `last grab ${ago(f.lastFoundAt, now)}` : undefined,

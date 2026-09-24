@@ -59,7 +59,7 @@ export const reportChecks = (checks: Check[], json: boolean): number => {
   const blocked = blockers(checks);
   print(json, checks, () =>
     [
-      ...Object.entries(Object.groupBy(checks, (check) => check.group ?? "other")).map(([group, xs = []]) =>
+      ...Object.entries(Object.groupBy(checks, (check) => check.group ?? "other")).map(([group, xs]) =>
         section(`${group} · ${summary(xs, false)}`, xs.map(row)).join("\n"),
       ),
       blocked.length

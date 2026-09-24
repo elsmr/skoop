@@ -1,5 +1,5 @@
 import { attemptAsync } from "@skoop/std/result";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MediaItem, PlaybackEvent, CastState, Indexing, MediaFile, PlayLink } from "@skoop/contract";
 import { cn } from "@/shared/utils";
 import { percent } from "@/shared/format";
@@ -105,7 +105,9 @@ export const Player = ({
     if (!mini) page.current?.focus();
   }, [mini]);
   const engine = useRef<ReturnType<typeof feed> | undefined>(undefined);
-  const viewer = useRef(Math.random().toString(36).slice(2, 10));
+  // Whether the <video> has had a source; a cast or a retry starts it over.
+  const attached = useRef(false);
+  const [viewer] = useState(() => Math.random().toString(36).slice(2, 10));
   const [audioIdx, setAudioIdx] = useState(() =>
     audio !== undefined && audio < file.audio.length ? audio : defaultAudio(file, audioLanguages),
   );
@@ -116,13 +118,15 @@ export const Player = ({
   });
   // Direct play runs on the file's own timeline; the remux lifts it.
   const lift = source.mode === "hls" ? (file.offset ?? 0) : 0;
-  const subs = useSubtitles(el, imdbId, file, languages, lift, initialSub);
+  const overlay = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const subs = useSubtitles(el, imdbId, file, languages, lift, { overlay, canvas }, initialSub);
   // Chromecast in Chrome, AirPlay in WebKit: the browser's own picker, and
   // the <video> keeps proxying play, pause and seek to the TV.
   const remote = useRemote(el, source.mode);
-  const [time, setTime] = useState(startAt);
+  const [localTime, setTime] = useState(startAt);
   const [buffered, setBuffered] = useState(0);
-  const [paused, setPaused] = useState(true);
+  const [localPaused, setPaused] = useState(true);
   // Chromecast through the daemon: the TV plays what this page would, and
   // the controls below drive it instead of the <video>.
   const cast = useCast({
@@ -135,7 +139,7 @@ export const Player = ({
       source.mode === "direct"
         ? mediaUrl.file(imdbId, file.key)
         : mediaUrl.hls(imdbId, file.key, {
-            viewer: `tv-${viewer.current}`,
+            viewer: `tv-${viewer}`,
             audio: file.audio[audioIdx]?.index,
             aac: source.mode === "hls" && source.aac,
             sub: subs.sub,
@@ -148,6 +152,13 @@ export const Player = ({
     startOn: castTo,
   });
   const casting = cast.session !== undefined || cast.starting !== undefined;
+  // While the slider is held, the clock must not move under it or the
+  // release seeks to where playback was.
+  const [scrubbing, setScrubbing] = useState(false);
+  // While the TV reports, the page shows the TV; a connecting session has no position yet.
+  const mirroring = cast.phase !== "connecting";
+  const time = mirroring && !scrubbing ? cast.time : localTime;
+  const paused = mirroring ? !cast.playing : localPaused;
   const onTv = casting || remote.state === "connected";
   useCastSubtitles(cast, casting, subs, lift);
   // Why nothing is playing: the browser refused to start without a gesture (a
@@ -161,17 +172,29 @@ export const Player = ({
     framed: boolean;
     stalled?: number;
   }>(undefined);
-  const tell = (e: Omit<PlaybackEvent, "source">) => {
-    const a = attempt.current;
-    if (!a) return;
-    const report = { position: video.current?.currentTime, ...e, message: e.message?.slice(0, 300), source: a.source };
-    void reportPlayback(imdbId, file.key, report, a.trace);
-  };
-  const fail = (reason: string) => {
-    tell({ event: "error", message: reason });
-    setHalt({ kind: "failed", reason });
-  };
-  const [waiting, setWaiting] = useState(true);
+  const tell = useCallback(
+    (e: Omit<PlaybackEvent, "source">) => {
+      const a = attempt.current;
+      if (!a) return;
+      const report = {
+        position: video.current?.currentTime,
+        ...e,
+        message: e.message?.slice(0, 300),
+        source: a.source,
+      };
+      void reportPlayback(imdbId, file.key, report, a.trace);
+    },
+    [imdbId, file.key],
+  );
+  const fail = useCallback(
+    (reason: string) => {
+      tell({ event: "error", message: reason });
+      setHalt({ kind: "failed", reason });
+    },
+    [tell],
+  );
+  const [localWaiting, setWaiting] = useState(true);
+  const waiting = mirroring ? cast.phase === "buffering" : localWaiting;
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
@@ -179,13 +202,9 @@ export const Player = ({
   const { flash, show, skipped } = useFlash();
   const fullscreen = useFullscreen(shell);
   const resumeAt = useRef(startAt);
-  const attached = useRef(false);
   const { hold, release, stall } = useHold(() => setPaused(true));
-  // While the slider is held, timeupdate must not overwrite its value or
-  // pointerup seeks to where playback was.
-  const scrubbing = useRef(false);
 
-  const duration = file.duration ?? video.current?.duration ?? 0;
+  const duration = file.duration ?? el?.duration ?? 0;
 
   // Direct play that the browser rejects (an MKV it will not demux, a codec
   // it misreported) falls back to the remux — whether it says so with an
@@ -202,13 +221,15 @@ export const Player = ({
       }
       fail(plan2?.mode === "unplayable" ? plan2.reason : why);
     },
-    [file, audioIdx],
+    [file, audioIdx, tell, fail],
   );
+  // The track on when a source attaches; changing it later does not re-attach.
+  const subAtAttach = useEffectEvent(() => subs.sub);
   // Attach the chosen source to the one <video>; re-run when the plan or the
   // audio track changes, resuming where playback was.
   useEffect(() => {
-    const v = el;
-    if (!v || casting || source.mode === "unplayable" || source.mode === "indexing") return;
+    const v = video.current;
+    if (!el || !v || casting || source.mode === "unplayable" || source.mode === "indexing") return;
     const at = resumeAt.current;
     const wasPlaying = !v.paused || !attached.current;
     attached.current = true;
@@ -227,10 +248,10 @@ export const Player = ({
     } else {
       engine.current = feed(v, {
         url: mediaUrl.hls(imdbId, file.key, {
-          viewer: viewer.current,
+          viewer,
           audio: file.audio[audioIdx]?.index,
           aac: source.aac,
-          sub: subs.sub,
+          sub: subAtAttach(),
           master: native(),
           trace,
         }),
@@ -252,39 +273,37 @@ export const Player = ({
       engine.current = undefined;
       attempt.current = undefined;
     };
-  }, [el, source, audioIdx, imdbId, file, fallback, casting]);
+  }, [el, source, audioIdx, imdbId, file, fallback, casting, tell, fail, hold, release, viewer]);
 
-  // While the TV plays, the page mirrors it; when it stops, local playback
-  // picks up from where the TV was — or, if it never got the file, from
-  // where this page was. A connecting session has no position yet.
+  // When the TV stops, local playback picks up from where the TV was — or,
+  // if it never got the file, from where this page was.
   const castTime = useRef(0);
   useEffect(() => {
-    if (cast.phase === "connecting") return;
-    castTime.current = cast.time;
-    if (!scrubbing.current) setTime(cast.time);
-    setPaused(!cast.playing);
-    setWaiting(cast.phase === "buffering");
-  }, [cast.phase, cast.time, cast.playing]);
+    if (mirroring) castTime.current = cast.time;
+  }, [mirroring, cast.time]);
+  const castFrom = useEffectEvent(() => (attached.current ? (video.current?.currentTime ?? time) : time));
   useEffect(() => {
     if (!casting) return;
-    castTime.current = attached.current ? (video.current?.currentTime ?? time) : time;
+    castTime.current = castFrom();
     video.current?.pause();
-    setPaused(true);
     return () => {
       resumeAt.current = castTime.current;
       attached.current = false;
+      setTime(castTime.current);
     };
   }, [casting]);
 
-  const seek = useCallback(
-    (t: number) => {
-      const target = Math.min(Math.max(0, t), duration || t);
-      setTime(target);
-      if (casting) return cast.seek(target);
-      if (video.current) video.current.currentTime = target;
-    },
-    [duration, casting, cast.seek],
-  );
+  const seek = (t: number) => {
+    const target = Math.min(Math.max(0, t), duration || t);
+    setTime(target);
+    if (casting) return cast.seek(target);
+    if (video.current) video.current.currentTime = target;
+  };
+  // The slider starts from the clock as shown, the TV's while it plays.
+  const scrub = (on: boolean) => {
+    if (on && !scrubbing) setTime(time);
+    setScrubbing(on);
+  };
 
   const intro = introAt(file.skips, time);
   const credits = creditsAt(file.skips, time);
@@ -336,10 +355,11 @@ export const Player = ({
 
   // React does not reliably reflect these as attributes.
   useEffect(() => {
-    if (!el) return;
-    el.volume = volume;
-    el.muted = muted;
-    el.playbackRate = rate;
+    const v = video.current;
+    if (!el || !v) return;
+    v.volume = volume;
+    v.muted = muted;
+    v.playbackRate = rate;
   }, [el, volume, muted, rate]);
 
   // Entering the browser's floating window from the full player leaves the
@@ -405,8 +425,9 @@ export const Player = ({
   };
 
   // Once: the daemon dedupes, but the page should not nag on every render.
+  const index = useEffectEvent(() => onIndex?.());
   useEffect(() => {
-    if (source.mode === "indexing") onIndex?.();
+    if (source.mode === "indexing") index();
   }, [source.mode]);
 
   const preparing = source.mode === "indexing" && halt?.kind !== "failed";
@@ -505,7 +526,7 @@ export const Player = ({
               const t = e.currentTarget.currentTime;
               // A hold pauses the element, which fires timeupdate before the
               // resume seek has happened: the position would read 0.
-              if (!scrubbing.current && !hold.current) setTime(t);
+              if (!scrubbing && !hold.current) setTime(t);
               setBuffered(t + ahead(e.currentTarget));
               subs.tick();
             }}
@@ -560,7 +581,7 @@ export const Player = ({
             time={time}
             duration={duration}
             paused={paused}
-            scrubbing={scrubbing}
+            onScrub={scrub}
             onTime={setTime}
             onSeek={seek}
             onSkip={skip}
@@ -577,7 +598,7 @@ export const Player = ({
 
         {shown && !mini && (
           <canvas
-            ref={subs.canvas}
+            ref={canvas}
             aria-hidden
             data-hdr={subs.hdr ? "" : undefined}
             className={cn("subtitles pointer-events-none absolute inset-0 h-full w-full", onTv && "hidden")}
@@ -585,7 +606,7 @@ export const Player = ({
         )}
         {shown && !mini && (
           <div
-            ref={subs.overlay}
+            ref={overlay}
             aria-live="off"
             data-hdr={subs.hdr ? "" : undefined}
             className={cn(
@@ -625,7 +646,7 @@ export const Player = ({
             time={time}
             buffered={buffered}
             duration={duration}
-            scrubbing={scrubbing}
+            onScrub={scrub}
             onTime={setTime}
             onSeek={seek}
             paused={paused}

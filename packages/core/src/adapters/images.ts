@@ -179,7 +179,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
                 stdout: "ignore",
                 stderr: "pipe",
               });
-              proc.stdin.write(bytes);
+              await proc.stdin.write(bytes);
               await proc.stdin.end();
               return Promise.all([new Response(proc.stderr).text(), proc.exited]);
             })(),

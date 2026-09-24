@@ -15,6 +15,7 @@ import {
   dismissRuns,
   hidden,
   markFailuresSeen,
+  newestFailure,
   seenFailures,
   unseenFailures,
   useHidden,
@@ -408,11 +409,13 @@ export const useActivityBadge = (open: boolean, titles: Title[]) => {
   const snap = useLive((s) => s.snapshot);
   const h = useHidden();
   const [seen, setSeen] = useState(seenFailures);
+  const jobs = snap?.downloads ?? [];
+  const newest = newestFailure(jobs);
+  if (open && newest > seen) setSeen(newest);
   useEffect(() => {
-    if (open) setSeen(markFailuresSeen(snap?.downloads ?? []));
+    if (open) markFailuresSeen(snap?.downloads ?? []);
   }, [open, snap?.downloads]);
   const n = counts(titles);
-  const jobs = snap?.downloads ?? [];
   const unseen = unseenFailures(jobs, seen, h).length;
   const downloading = jobs.filter((j) => j.state === "downloading").length;
   const processing = (snap?.runs ?? []).filter((r) => r.pending > 0).length;

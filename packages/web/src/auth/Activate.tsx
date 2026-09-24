@@ -1,6 +1,6 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
 import { Check, Tv } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
 import { login } from "@/auth/session";
@@ -32,7 +32,8 @@ type Step = { kind: "typing" } | { kind: "found"; device: DeviceView } | { kind:
 export const ActivatePage = ({ code: initial, onClose }: Props) => {
   const [code, setCode] = useState(normalizeCode(initial));
   const [step, setStep] = useState<Step>({ kind: "typing" });
-  const [busy, setBusy] = useState(false);
+  // Opened with a whole code (the TV's QR link), it is looked up at once.
+  const [busy, setBusy] = useState(() => normalizeCode(initial).length === CODE_LENGTH);
   const [error, setError] = useState<string | undefined>(undefined);
   // What the person will call the TV; the TV's own suggestion until edited.
   const [name, setName] = useState("");
@@ -40,17 +41,22 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   const verdict: Verdict = busy ? "checking" : error && step.kind === "typing" ? "bad" : "typing";
   // A prompt from the daemon lands a partial code while the page is open;
   // a decision in progress is left alone.
-  useEffect(() => {
+  const [landed, setLanded] = useState(initial);
+  if (initial !== landed) {
+    setLanded(initial);
     const next = normalizeCode(initial);
-    if (!next || step.kind === "found") return;
-    setCode(next);
-    setError(undefined);
-    setStep({ kind: "typing" });
-  }, [initial]);
+    if (next && step.kind !== "found") {
+      setCode(next);
+      setError(undefined);
+      setStep({ kind: "typing" });
+    }
+  }
 
-  const call = async (res: Promise<Response>): Promise<Response | undefined> => {
+  const start = () => {
     setBusy(true);
     setError(undefined);
+  };
+  const call = async (res: Promise<Response>): Promise<Response | undefined> => {
     const r = await attemptAsync("activate", res).unwrapOr(undefined);
     setBusy(false);
     if (r?.status === 401) return login();
@@ -58,8 +64,8 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     return r;
   };
 
-  const look = async () => {
-    const r = await call(fetch(`/oauth/device?code=${code}`));
+  const look = async (value: string) => {
+    const r = await call(fetch(`/oauth/device?code=${value}`));
     if (!r) return;
     if (r.status === 404) {
       setShakes((n) => n + 1);
@@ -74,16 +80,24 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     setName(body.device?.name ?? "");
     setStep({ kind: "found", device: body });
   };
-  // A full code looks itself up; a wrong one clears the moment the next symbol is typed.
-  useEffect(() => {
-    if (step.kind === "typing" && code.length === CODE_LENGTH && !busy && !error) void look();
-  }, [code, step.kind]);
+  // A full code looks itself up, typed or opened with; a wrong one clears the
+  // moment the next symbol is typed.
   const type = (v: string) => {
     setError(undefined);
     setCode(v);
+    if (step.kind === "typing" && v.length === CODE_LENGTH && !busy) {
+      start();
+      void look(v);
+    }
   };
+  const onOpen = useEffectEvent(() => {
+    if (busy) void look(code);
+  });
+  // oxlint-disable-next-line react/set-state-in-effect -- look sets state only once its fetch answers
+  useEffect(() => onOpen(), []);
 
   const decide = async (approve: boolean) => {
+    start();
     const r = await call(
       fetch("/oauth/device", {
         method: "POST",
@@ -113,7 +127,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
             shakes={shakes}
             onChange={type}
             label={msg.code_from_the_tv()}
-            onSubmit={() => void look()}
+            onSubmit={() => (start(), void look(code))}
           />
           <p className="text-sm text-muted-foreground">
             <Link href={settingsPath("devices")} className="underline underline-offset-2">
@@ -189,9 +203,8 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
 // cannot sign anything in. On /activate already, the code just lands.
 export const useDeviceSignIn = () => {
   const [path, navigate] = useLocation();
-  const d = useLive((s) => s.device);
-  useEffect(() => {
-    if (!d) return;
+  const asked = useLive((s) => s.device);
+  const onAsk = useEffectEvent((d: NonNullable<typeof asked>) => {
     const to = `${ACTIVATE}?code=${d.code}`;
     if (path === ACTIVATE) return navigate(to, { replace: true });
     toast(msg.tv_wants_to_sign_in({ name: d.device?.name ?? msg.a_tv() }), {
@@ -200,5 +213,8 @@ export const useDeviceSignIn = () => {
       duration: 60_000,
       action: { label: msg.sign_in(), onClick: () => navigate(to) },
     });
-  }, [d]);
+  });
+  useEffect(() => {
+    if (asked) onAsk(asked);
+  }, [asked]);
 };

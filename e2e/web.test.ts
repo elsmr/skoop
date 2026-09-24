@@ -28,7 +28,7 @@ afterAll(async () => {
   await browser.close();
   await d.stop();
   await seed.stop();
-  fake.stop();
+  await fake.stop();
   removeTempDirs();
 });
 

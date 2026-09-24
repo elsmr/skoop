@@ -12,7 +12,7 @@ export function Wordmark({ className }: { className?: string }) {
     <span className={className}>
       <span className="sr-only">Skoop</span>
       <span aria-hidden className="wordmark">
-        {[..."Skoop"].map((ch, i) => (
+        {"Skoop".split("").map((ch, i) => (
           <span key={i}>{ch}</span>
         ))}
       </span>

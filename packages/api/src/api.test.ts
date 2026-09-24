@@ -58,11 +58,11 @@ const bearer = await ownerToken(
 );
 // Every API call below is made as the owner; the token is in the header
 // where fetch can put it and in the query where a media element would.
-const fetch = (input: string, init: RequestInit = {}) =>
+const fetch = (input: string, init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) =>
   globalThis.fetch(input, { ...init, headers: { authorization: `Bearer ${bearer}`, ...init.headers } });
 afterAll(() => {
   a.close();
-  server.stop(true);
+  void server.stop(true);
   void offline.stop();
   delete process.env.SKOOP_E2E_UPSTREAM;
 });

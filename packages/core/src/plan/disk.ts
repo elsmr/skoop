@@ -4,7 +4,7 @@ import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 // Unknown free space is not an error: the caller decides whether to trust it.
 export const freeBytes = (dir: string): RA<number | undefined> =>
   attemptAsync("disk", statfs(dir))
-    .map((s): number | undefined => Number(s.bavail) * Number(s.bsize))
+    .map((s): number | undefined => s.bavail * s.bsize)
     .orElse(() => okAsync(undefined));
 
 export const sameFilesystem = (a: string, b: string): RA<boolean> =>

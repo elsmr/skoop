@@ -22,7 +22,9 @@ const worded = (e: Failure): Failure => {
   return word ? { ...e, message: word(e.params ?? {}) } : e;
 };
 
-export const call = <T>(path: string, init?: RequestInit): RA<T> =>
+type Init = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
+export const call = <T>(path: string, init?: Init): RA<T> =>
   attemptAsync(
     "network",
     authFetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } }),
@@ -37,7 +39,7 @@ export const call = <T>(path: string, init?: RequestInit): RA<T> =>
     })
     .orTee((f) => console.debug("[api]", init?.method ?? "GET", path, f));
 
-export const json = (body: unknown, method = "POST"): RequestInit => ({ method, body: JSON.stringify(body) });
+export const json = (body: unknown, method = "POST"): Init => ({ method, body: JSON.stringify(body) });
 
 // A W3C traceparent for one playback attempt, so its requests and the events
 // it reports are one trace in the daemon's telemetry. Flagged sampled: the

@@ -1,5 +1,5 @@
 import { Play, SkipForward } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Tip } from "@/shared/Shortcuts";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
@@ -47,9 +47,10 @@ export const NextUp = ({
   className?: string;
 }) => {
   const [left, setLeft] = useState(seconds);
+  const onZero = useEffectEvent(onPlay);
   useEffect(() => {
     if (left === undefined || paused) return;
-    if (left <= 0) return onPlay();
+    if (left <= 0) return onZero();
     const t = setTimeout(() => setLeft(left - 1), 1000);
     return () => clearTimeout(t);
   }, [left, paused]);

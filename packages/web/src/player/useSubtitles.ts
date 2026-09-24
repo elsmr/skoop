@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { paint } from "@skoop/subtitles";
 import { type Active, cues, defaultSub, preferred } from "@/player/subtitles";
@@ -31,8 +31,11 @@ export const useSubtitles = (
   file: MediaFile,
   languages: string[],
   lift: number,
+  // Where text cues and bitmap cues are drawn; the caller renders both.
+  boxes: { overlay: RefObject<HTMLDivElement | null>; canvas: RefObject<HTMLCanvasElement | null> },
   initial?: string | null,
 ) => {
+  const { overlay, canvas } = boxes;
   const wanted = preferred(file, languages);
   const [sub, setSub] = useState<string | undefined>(() =>
     initial === undefined ? defaultSub(file, languages) : file.subtitles.find((s) => s.id === initial)?.id,
@@ -40,8 +43,6 @@ export const useSubtitles = (
   const [all, setAll] = useState(wanted.length === 0);
   const offered = all ? file.subtitles : wanted;
   const engine = useRef<ReturnType<typeof cues>>(undefined);
-  const overlay = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const active = useRef<Active[]>([]);
   // Subtitles get their HDR style only when the picture is HDR and so is the screen.
   const hdr = useHdrScreen() && file.video?.hdr !== undefined;
@@ -76,7 +77,7 @@ export const useSubtitles = (
     });
     engine.current.show(sub);
     if (sub !== undefined) engine.current.offset(sub, offset + lift);
-  }, [el, sub, offset, lift, imdbId, file]);
+  }, [el, sub, offset, lift, imdbId, file, overlay, canvas]);
   // Safari lists the HLS master's subtitle renditions as tracks and would
   // draw them itself; they exist for a TV, the page draws its own.
   useEffect(() => {
@@ -99,7 +100,7 @@ export const useSubtitles = (
     const ro = new ResizeObserver(() => paint(c, active.current));
     ro.observe(c);
     return () => ro.disconnect();
-  }, [el]);
+  }, [el, canvas]);
 
   const cycle = () => {
     const ids = offered.map((s) => s.id);
@@ -120,8 +121,6 @@ export const useSubtitles = (
     cycle,
     tick,
     present: (native: boolean) => engine.current?.present(native),
-    overlay,
-    canvas,
     hdr,
     offset,
     auto,

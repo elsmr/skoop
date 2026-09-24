@@ -289,7 +289,7 @@ const start = (
             unwatch?.();
             for (const w of watchers) w.close();
             a.close();
-            srv.stop();
+            void srv.stop();
             void (eng ? eng.stop() : Promise.resolve()).then(() => resolve(EXIT.ok));
           };
           process.once("SIGINT", () => stop("SIGINT"));

@@ -640,7 +640,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const jar = (field: string, cookie: string) =>
           fromPage && raw.body[field] === undefined ? { [field]: cookieOf(req, cookie) } : {};
         const oreq = new OAuthRequest({
-          ...raw,
+          headers: raw.headers,
+          query: raw.query,
           body: {
             ...raw.body,
             ...(grant === "refresh_token" ? jar("refresh_token", REFRESH_COOKIE) : {}),
@@ -658,7 +659,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const session = grant === "authorization_code" || grant === "refresh_token";
         if (!fromPage || !session || res.status !== 200) return responseToVanilla(res);
         const { access_token, refresh_token, ...body } = res.body;
-        const out = responseToVanilla(new OAuthResponse({ ...res, body }));
+        const out = responseToVanilla(new OAuthResponse({ status: res.status, headers: res.headers, body }));
         out.headers.append(
           "Set-Cookie",
           cookieHeader(ACCESS_COOKIE, "/", String(access_token), origin, Number(body.expires_in)),

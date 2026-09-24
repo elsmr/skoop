@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields health reads */
+/* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields health reads */
 import { expect, test } from "bun:test";
 import { health } from "./Health";
 import type { MediaFile } from "@skoop/contract";

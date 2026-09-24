@@ -372,7 +372,7 @@ if (import.meta.main) {
   };
   process.on("uncaughtException", crash("uncaught exception"));
   process.on("unhandledRejection", crash("unhandled rejection"));
-  run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
+  void run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
     const code = exitCode(f);
     (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
     exit(code);

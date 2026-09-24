@@ -5,6 +5,7 @@ import * as p from "@clack/prompts";
 import { EXIT } from "./main";
 import { err, fail, type Failure, fromSafe, ok, okAsync, type RA } from "@skoop/std/result";
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- isTTY is undefined off a terminal, whatever its type says
 export const isTty = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 // Exit 3: a decision is needed. The candidates go to the output so a script

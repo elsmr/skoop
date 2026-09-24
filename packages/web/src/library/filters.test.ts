@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/consistent-type-assertions -- fixtures carry only the fields view reads */
+/* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields view reads */
 import { expect, test } from "bun:test";
 import { activeFilterCount, NO_FILTERS, view } from "./filters";
 import type { Title } from "./model";

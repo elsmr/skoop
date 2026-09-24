@@ -7,7 +7,7 @@ const seen: string[] = [];
 
 const serve = (body: string) => {
   const fake = (url: string | URL | Request) => {
-    seen.push(String(url));
+    seen.push(url instanceof Request ? url.url : url.toString());
     return Promise.resolve(new Response(body, { status: 200 }));
   };
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));

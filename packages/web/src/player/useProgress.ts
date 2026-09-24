@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { creditsAt } from "@/player/Skips";
 import type { MediaFile } from "@skoop/contract";
 import { reportWatch } from "@/api/watch";
@@ -30,23 +30,19 @@ export const useProgress = (o: {
       o.trace(),
     );
   const tick = Math.floor(o.time / 10);
-  useEffect(() => {
+  const report = useEffectEvent(() => {
     const t = o.at();
     if (t === undefined) return;
     o.onProgress?.(t);
     tell(t, o.duration);
-  }, [tick, o.paused]);
+  });
+  useEffect(() => report(), [tick, o.paused]);
   // Closing mid-episode is the position that matters most; the last tick
   // may be nine seconds stale.
-  const latest = useRef(o);
-  latest.current = o;
-  useEffect(
-    () => () => {
-      const l = latest.current;
-      l.onLeave();
-      const t = l.last();
-      if (t > 0) tell(t, l.duration);
-    },
-    [],
-  );
+  const leave = useEffectEvent(() => {
+    o.onLeave();
+    const t = o.last();
+    if (t > 0) tell(t, o.duration);
+  });
+  useEffect(() => () => leave(), []);
 };

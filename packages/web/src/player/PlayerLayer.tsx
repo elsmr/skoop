@@ -1,5 +1,5 @@
 import * as m from "motion/react-m";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
 import { useLocation, useRoute, useSearch } from "wouter";
 import { cn } from "@/shared/utils";
 import { usePrefs } from "@/prefs";
@@ -20,9 +20,8 @@ export const usePlayerOver = () => {
   const [, titleRoute] = useRoute(TITLE_ROUTE);
   const [, playRoute] = useRoute(PLAY_ROUTE);
   const [over, setOver] = useState<PlayerOver>("title");
-  useEffect(() => {
-    if (!playRoute) setOver(titleRoute ? "title" : "library");
-  }, [playRoute !== null, titleRoute !== null]);
+  const under: PlayerOver = titleRoute ? "title" : "library";
+  if (!playRoute && over !== under) setOver(under);
   return over;
 };
 
@@ -35,27 +34,25 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
   // The player reports as it goes; the title page underneath catches up when it
   // closes. A page loaded straight onto the player still needs its saved position.
   const playing = playRoute !== null;
-  useEffect(() => {
+  const refresh = useEffectEvent(() => {
     if (!playing || watch === undefined) refreshWatch();
-  }, [playing]);
+  });
+  useEffect(() => refresh(), [playing]);
   // What plays. On its route it is the route; off it, what the route last
   // named, kept while the corner (or the browser's own floating window)
   // shows it. `search` is the opener's word (?t= ?a= ?s= ?on=), read on
   // mount only, so it is frozen with the file rather than followed.
   const [kept, setKept] = useState<{ imdbId: string; key: string; search: string; hint?: MediaFile }>();
   const [pip, setPip] = useState(false);
-  useEffect(() => {
-    if (playRoute) setKept({ imdbId: playRoute.imdbId, key: playRoute.key, search });
-  }, [playRoute?.imdbId, playRoute?.key]);
+  if (playRoute && (kept?.imdbId !== playRoute.imdbId || kept.key !== playRoute.key))
+    setKept({ imdbId: playRoute.imdbId, key: playRoute.key, search });
   const now = playRoute
     ? { imdbId: playRoute.imdbId, key: playRoute.key, search: kept?.key === playRoute.key ? kept.search : search }
     : miniPlayer || pip
       ? kept
       : undefined;
   // Unmounted is forgotten: the next visit to the same file reads its own search.
-  useEffect(() => {
-    if (!now && kept) setKept(undefined);
-  }, [now === undefined]);
+  if (!now && kept) setKept(undefined);
   if (!now) return null;
   const params = new URLSearchParams(now.search);
 

@@ -109,49 +109,49 @@ const Hit = ({
 export const AddPage = ({ q, kind, onClose }: Props) => {
   const [, navigate] = useLocation();
   const [draft, setDraft] = useState(q);
-  const [hits, setHits] = useState<SearchHit[] | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
+  // The latest answer and the search it answers; the previous one stays up while the next runs.
+  const [found, setFound] = useState<{ search: string; hits: SearchHit[] }>();
   const [added, setAdded] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const needle = draft.trim();
   const here = addPath({ q, kind });
+  const searchable = q.length >= 2;
+  const hits = searchable ? found?.hits : undefined;
+  const busy = searchable && found?.search !== here;
 
   useEffect(() => input.current?.focus(), []);
-  useEffect(() => setDraft(q), [q]);
+  // Back and forward move the URL under the box.
+  const [shownQ, setShownQ] = useState(q);
+  if (q !== shownQ) {
+    setShownQ(q);
+    setDraft(q);
+  }
 
   // The URL follows the box after a pause; the search runs off the URL.
   useEffect(() => {
     if (needle === q) return;
     const t = setTimeout(() => navigate(addPath({ q: needle, kind }), { replace: true }), 300);
     return () => clearTimeout(t);
-  }, [needle]);
+  }, [needle, q, kind, navigate]);
 
   useEffect(() => {
-    if (q.length < 2) {
-      setHits(undefined);
-      setBusy(false);
-      return;
-    }
-    setBusy(true);
+    if (!searchable) return;
     let stale = false;
     void items.search(q, kind === "all" ? undefined : kind).match(
-      (found) => {
-        if (stale) return;
-        setBusy(false);
-        setHits(found);
+      (answer) => {
+        if (!stale) setFound({ search: here, hits: answer });
       },
       (f) => {
         if (stale) return;
-        setBusy(false);
-        setHits([]);
+        setFound({ search: here, hits: [] });
         toast.error(f.message);
       },
     );
     return () => {
       stale = true;
     };
-  }, [q, kind]);
+  }, [searchable, q, kind, here]);
 
   const shown = hits?.map((h) => (added.has(h.imdbId) ? { ...h, inLibrary: true } : h));
 

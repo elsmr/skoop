@@ -1,5 +1,5 @@
 import { type RA } from "@skoop/std/result";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { CastDevice, CastSession, CastState, CastSubtitles } from "@skoop/contract";
 import { cast } from "@/api/cast";
@@ -70,37 +70,29 @@ export const useCast = (o: {
   const session =
     sessions.find((s) => s.device === chosen && ours(s)) ??
     sessions.find((s) => s.device !== stopping && s.path.startsWith(mine) && s.state !== "idle");
-  useEffect(() => {
-    if (!o.state) return;
-    if (chosen && !loading && !sessions.some((s) => s.device === chosen && ours(s))) setChosen(undefined);
-    if (stopping && !sessions.some((s) => s.device === stopping && s.state !== "idle")) setStopping(undefined);
-  }, [chosen, loading, stopping, o.state]);
+  // A picked device whose session is gone, and a stop the TV has confirmed, are let go.
+  if (o.state && chosen && !loading && !sessions.some((s) => s.device === chosen && ours(s))) setChosen(undefined);
+  if (o.state && stopping && !sessions.some((s) => s.device === stopping && s.state !== "idle")) setStopping(undefined);
   const phase: Phase =
     !session || (session.state === "idle" && loading && !session.reason) ? "connecting" : session.state;
 
   // A seek shows at once and holds until the TV reports past it.
   const [override, setOverride] = useState<{ at: number; time: number }>();
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const playing = session?.state === "playing";
   useEffect(() => {
     if (!playing) return;
     const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, [playing]);
-  useEffect(() => {
-    if (override && session && Date.parse(session.at) > override.at) setOverride(undefined);
-  }, [session?.at]);
+  if (override && session && Date.parse(session.at) > override.at) setOverride(undefined);
 
   const run = (p: RA<unknown>) => void p.orTee((f) => toast.error(f.message));
   const command = (c: Parameters<typeof cast.command>[1]) => {
     if (session) run(cast.command(session.device, c));
   };
 
-  const start = (deviceId: string) => {
-    setChosen(deviceId);
-    setLoading(true);
-    setStopping(undefined);
-    setOverride(undefined);
+  const load = (deviceId: string) =>
     run(
       cast
         .load(deviceId, {
@@ -116,10 +108,18 @@ export const useCast = (o: {
           setChosen(undefined);
         }),
     );
+  const start = (deviceId: string) => {
+    setChosen(deviceId);
+    setLoading(true);
+    setStopping(undefined);
+    setOverride(undefined);
+    load(deviceId);
   };
-  useEffect(() => {
-    if (o.startOn) start(o.startOn);
-  }, []);
+  // Opened to cast, the state above already says so; only the load is left.
+  const loadOnOpen = useEffectEvent(() => {
+    if (o.startOn) load(o.startOn);
+  });
+  useEffect(() => loadOnOpen(), []);
 
   const live = session && session.state !== "idle" && session.state !== "connecting";
   return {
@@ -162,16 +162,20 @@ export const useCastSubtitles = (
   lift: number,
 ) => {
   const wasCasting = useRef(false);
-  const tvSub = tv.session && tv.session.state !== "connecting" ? tv.session.subtitle : undefined;
-  useEffect(() => {
-    if (tv.session && tv.session.state !== "connecting" && tvSub !== subs.sub) subs.setSub(tvSub);
-  }, [tvSub]);
-  useEffect(() => {
-    if (wasCasting.current && subs.sub !== tv.session?.subtitle) tv.subtitles({ subtitle: subs.sub ?? null });
-  }, [subs.sub]);
-  useEffect(() => {
-    if (wasCasting.current) tv.subtitles({ offset: subs.offset + lift });
-  }, [subs.offset, lift]);
+  const reporting = tv.session !== undefined && tv.session.state !== "connecting";
+  const tvSub = reporting ? tv.session?.subtitle : undefined;
+  const picked = useEffectEvent((id: string | undefined) => {
+    if (reporting && id !== subs.sub) subs.setSub(id);
+  });
+  useEffect(() => picked(tvSub), [tvSub]);
+  const sendSub = useEffectEvent((id: string | undefined) => {
+    if (wasCasting.current && id !== tv.session?.subtitle) tv.subtitles({ subtitle: id ?? null });
+  });
+  useEffect(() => sendSub(subs.sub), [subs.sub]);
+  const sendOffset = useEffectEvent((offset: number) => {
+    if (wasCasting.current) tv.subtitles({ offset });
+  });
+  useEffect(() => sendOffset(subs.offset + lift), [subs.offset, lift]);
   useEffect(() => {
     wasCasting.current = casting;
   }, [casting]);

@@ -51,6 +51,7 @@ function Locked({ tip, label, size = "default" }: { tip: string; label: string; 
     <Tooltip>
       <TooltipTrigger asChild>
         <span
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users can open the tooltip
           tabIndex={0}
           className={cn(
             "flex shrink-0 items-center justify-center text-muted-foreground",

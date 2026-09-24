@@ -72,7 +72,7 @@ export const PlayerPage = ({
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.
   const indexing = useLive((l) => l.snapshot?.indexing);
-  const [detail] = useFetched(() => items.get(imdbId), [imdbId]);
+  const [detail] = useFetched(() => items.get(imdbId));
   const [files, setFiles] = useState<MediaFile[] | undefined>(() => {
     const hinted: unknown = hint ?? window.history.state;
     return isFile(hinted, fileKey) ? [hinted] : undefined;

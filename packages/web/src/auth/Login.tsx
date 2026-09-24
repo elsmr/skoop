@@ -4,7 +4,7 @@ import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Popover } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CODE_LENGTH, CodeInput, normalizeCode, type Verdict } from "@/auth/CodeInput";
 import { Logo, Wordmark } from "@/shared/Logo";
 import { Button } from "@/shared/ui/button";
@@ -42,15 +42,17 @@ const post = (path: string, body: unknown): Promise<{ status: number; message: s
 // Every place the setup code turns up. A popover rather than a tooltip so a
 // tap opens it too; hover is wired by hand because Radix popovers only click.
 const codeSources = [
-  [msg.code_source_server, <code>skoop claim</code>],
-  [msg.code_source_docker, <code>docker exec -it skoop skoop claim</code>],
-  [
-    msg.code_source_logs,
-    <>
-      <code>skoop daemon logs</code> {msg.or()} <code>docker logs skoop</code>
-    </>,
-  ],
-] as const;
+  { where: msg.code_source_server, how: <code>skoop claim</code> },
+  { where: msg.code_source_docker, how: <code>docker exec -it skoop skoop claim</code> },
+  {
+    where: msg.code_source_logs,
+    how: (
+      <>
+        <code>skoop daemon logs</code> {msg.or()} <code>docker logs skoop</code>
+      </>
+    ),
+  },
+];
 const CLOSE_MS = 150;
 
 const WhereElse = () => {
@@ -95,7 +97,7 @@ const WhereElse = () => {
             {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
           </p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            {codeSources.map(([where, how]) => (
+            {codeSources.map(({ where, how }) => (
               <div key={where()} className="contents">
                 <dt className="text-neutral-400">{where()}</dt>
                 <dd>{how}</dd>
@@ -138,19 +140,6 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const [entered, setEntered] = useState(false);
   const row = (i: number) => (entered ? spring : { ...spring, delay: 0.3 + i * 0.07 });
 
-  useEffect(() => {
-    void attemptAsync(
-      "login",
-      fetch("/oauth/status").then((r) => r.text()),
-    ).match(
-      (text) => {
-        const x = parseJson(text).unwrapOr(undefined);
-        return isStatus(x) ? setStatus(x) : setError(msg.unexpected_reply());
-      },
-      () => setError(msg.daemon_not_reachable()),
-    );
-  }, []);
-
   const claim = status?.claimable ?? false;
 
   const check = async (value: string) => {
@@ -175,17 +164,38 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     }, 500);
   };
 
-  // A code handed over in the URL is checked as soon as the page knows it may claim.
+  // Signed in with nothing to claim, this page has no work; a code handed
+  // over in the URL is checked as soon as the page knows it may claim.
+  const onStatus = useEffectEvent((s: OAuthStatus) => {
+    setStatus(s);
+    if (s.user !== null && !s.claimable) onDone();
+    else if (s.claimable && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
+  });
   useEffect(() => {
-    if (claim && step === "code" && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
-    // `check` is stable enough: it only closes over setters.
-  }, [claim, step, verdict, code]);
+    const live = { current: true };
+    void attemptAsync(
+      "login",
+      fetch("/oauth/status").then((r) => r.text()),
+    ).match(
+      (text) => {
+        if (!live.current) return;
+        const x = parseJson(text).unwrapOr(undefined);
+        return isStatus(x) ? onStatus(x) : setError(msg.unexpected_reply());
+      },
+      () => live.current && setError(msg.daemon_not_reachable()),
+    );
+    return () => {
+      live.current = false;
+    };
+  }, []);
 
-  // Signed in and nothing to claim: this page has no download.
+  // A full code is checked as it lands.
+  const typed = (value: string) => {
+    setCode(value);
+    if (claim && verdict === "typing" && value.length === CODE_LENGTH) void check(value);
+  };
+
   const done = status !== undefined && status.user !== null && !status.claimable;
-  useEffect(() => {
-    if (done) onDone();
-  }, [done]);
 
   if (!status || done)
     return error ? (
@@ -223,7 +233,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const codeStep = (
     <>
       <m.div variants={rise} transition={row(0)}>
-        <CodeInput value={code} verdict={verdict} shakes={shakes} onChange={setCode} />
+        <CodeInput value={code} verdict={verdict} shakes={shakes} onChange={typed} />
       </m.div>
       <m.div variants={rise} transition={row(1)} className="h-5 text-center text-sm text-muted-foreground">
         {verdict === "checking" && (

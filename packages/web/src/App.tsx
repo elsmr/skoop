@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useDeviceSignIn } from "@/auth/Activate";
 import { ActivitySheet, useActivityBadge } from "@/activity/Activity";
@@ -75,31 +75,25 @@ export const App = () => {
   const playerOver = usePlayerOver();
   const overlay = useOverlay(playerOver);
 
-  // Shared by the key handler and the ⌘K palette.
-  const actions = useMemo(
-    () =>
-      // The player owns the keyboard on its route.
-      playRoute
-        ? {}
-        : {
-            search: () => setSearching((s) => !s),
-            filter: () => {
-              if (!onLibrary) navigate(libUrl);
-              filter.reveal();
-            },
-            add: () => openAdd(),
-            activity: openActivity,
-            settings: () => navigate(SETTINGS),
-            help: () => setHelp((h) => !h),
-            "tab.all": () => setTab("all"),
-            "tab.movie": () => setTab("movie"),
-            "tab.series": () => setTab("series"),
-            "toggle.active": () => toggle("active"),
-            "toggle.following": () => toggle("following"),
-          },
-    // Tab and filter handlers close over the current library URL; the map is cheap to rebuild.
-    [playRoute !== null, lib],
-  );
+  // Shared by the key handler and the ⌘K palette. The player owns the keyboard on its route.
+  const actions = playRoute
+    ? {}
+    : {
+        search: () => setSearching((s) => !s),
+        filter: () => {
+          if (!onLibrary) navigate(libUrl);
+          filter.reveal();
+        },
+        add: () => openAdd(),
+        activity: openActivity,
+        settings: () => navigate(SETTINGS),
+        help: () => setHelp((h) => !h),
+        "tab.all": () => setTab("all"),
+        "tab.movie": () => setTab("movie"),
+        "tab.series": () => setTab("series"),
+        "toggle.active": () => toggle("active"),
+        "toggle.following": () => toggle("following"),
+      };
   useShortcuts(actions);
   const play = (t: Title) => {
     const key = (prefs.player ?? "builtin") === "builtin" ? playKey(t, watch) : undefined;
@@ -141,7 +135,8 @@ export const App = () => {
             {badge.label}
           </p>
 
-          <Setup refreshKey={overlay.settings !== undefined} />
+          {/* Asked again as settings opens and closes, where what it lists gets fixed. */}
+          <Setup key={String(overlay.settings !== undefined)} />
 
           <FilterBar
             show={filter.show}

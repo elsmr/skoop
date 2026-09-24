@@ -37,7 +37,7 @@ else {
 
   afterAll(async () => {
     await Promise.all([eng.stop(), seeder.stop()]);
-    server.stop(true);
+    await server.stop(true);
     delete process.env.SKOOP_E2E_UPSTREAM;
   });
 

@@ -2,7 +2,7 @@ import { present } from "@skoop/std/result";
 import { Download, Pause, RotateCcw, Rss } from "lucide-react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { useShallow } from "zustand/react/shallow";
@@ -90,8 +90,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   // Tracks chosen on this page, for the file they were chosen on.
   const [picked, setPicked] = useState<({ key: string } & Picks) | undefined>(undefined);
 
-  useEffect(() => setProfile(undefined), [imdbId]);
-
   useEscape(onClose);
 
   const item = detail?.item;
@@ -104,12 +102,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const active = jobs.some(isActive);
   const owned = detail?.owned ?? false;
   const chosenProfile = profile ?? detail?.profiles.default;
-  const {
-    cands,
-    open: fetchCandidates,
-    toggle: showCandidates,
-    close: closeCandidates,
-  } = useCandidates(imdbId, chosenProfile);
   const profileLabel = detail?.profiles.options.find((o) => o.id === chosenProfile)?.label ?? chosenProfile;
   // Aired, not on disk, not on its way: what "Download missing" would fetch.
   const missing =
@@ -185,6 +177,13 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     follow?.releasableAt !== null &&
     follow?.releasableAt !== undefined &&
     follow.releasableAt > today();
+  // A movie not yet in the library has nothing else to show, and whether
+  // anything fits is the question the page exists to answer.
+  const {
+    cands,
+    toggle: showCandidates,
+    close: closeCandidates,
+  } = useCandidates(imdbId, chosenProfile, detail !== undefined && kind === "movie" && !owned && !notOut && !active);
 
   const add = (r: Omit<AddRequest, "imdbId">, key = "add") =>
     run(
@@ -196,12 +195,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
         load();
       },
     );
-
-  // A movie not yet in the library has nothing else to show, and whether
-  // anything fits is the question the page exists to answer.
-  useEffect(() => {
-    if (detail && kind === "movie" && !owned && !notOut && !active) void fetchCandidates();
-  }, [detail !== undefined, owned]);
 
   const remove = async () => {
     await items.remove(imdbId).match(
@@ -346,7 +339,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                         {kind === "movie" && !cands && (
                           <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => void showCandidates()}>
+                            <DropdownMenuItem onClick={() => showCandidates()}>
                               {msg.choose_release_yourself()}
                             </DropdownMenuItem>
                           </>
@@ -377,7 +370,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   replace={
                     kind === "movie" && owned
                       ? {
-                          run: () => void showCandidates(),
+                          run: () => showCandidates(),
                           file: target && {
                             href: mediaUrl.file(imdbId, target.key, { download: true }),
                             size: target.size,

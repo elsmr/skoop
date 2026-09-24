@@ -1,5 +1,5 @@
 import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { useTask } from "@/shared/hooks";
 import { Eyebrow } from "@/shared/ui/eyebrow";
@@ -44,7 +44,8 @@ export const SystemTab = () => {
       () => health(remote),
       (data) => setReport({ data, remote }),
     );
-  useEffect(() => void run(false), []);
+  const onMount = useEffectEvent(() => void run(false));
+  useEffect(() => onMount(), []);
   if (!report) return <Skeleton className="h-48" />;
   const { instance, checks, at } = report.data;
   const groups = [...Map.groupBy(checks, (c) => c.group ?? "other")];

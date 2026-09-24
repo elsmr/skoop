@@ -23,7 +23,11 @@ export const walk = (dir: string): RA<string[]> =>
     .orElse(() => okAsync([]))
     .andThen((entries) =>
       fromSafe(
-        Promise.all(entries.map((e) => (e.isDirectory() ? walk(join(dir, e.name)).unwrapOr([]) : [join(dir, e.name)]))),
+        Promise.all(
+          entries.map((e) =>
+            e.isDirectory() ? walk(join(dir, e.name)).unwrapOr([]) : Promise.resolve([join(dir, e.name)]),
+          ),
+        ),
       ),
     )
     .map((nested) => nested.flat());

@@ -79,7 +79,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
   const tab = isSettingsTab(wanted) && canSee(wanted) ? wanted : "general";
   useEffect(() => {
     if (tab !== wanted) navigate(settingsPath(), { replace: true });
-  }, [tab, wanted]);
+  }, [tab, wanted, navigate]);
   const groups = NAV.map((g) => ({ ...g, entries: g.entries.filter((e) => canSee(e.id)) })).filter(
     (g) => g.entries.length,
   );

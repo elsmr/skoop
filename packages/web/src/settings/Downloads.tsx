@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { useFetched, useTask } from "@/shared/hooks";
@@ -25,15 +25,17 @@ const empty = (kind: External["kind"]): External => ({ kind, url: "" });
 // not answer, since it would take every download from then on.
 export const DownloadsTab = () => {
   const [view, setView] = useFetched(() => clients.get());
-  const [draft, setDraft] = useState<External | undefined>();
+  // Undefined until the user edits; then their client, or none for the built-in engine.
+  const [edit, setEdit] = useState<{ external: External | undefined }>();
   const [busy, run] = useTask();
-  useEffect(() => setDraft(view?.external), [view]);
   if (!view) return <Skeleton className="h-40" />;
+  const draft = edit ? edit.external : view.external;
+  const setDraft = (external: External | undefined) => setEdit({ external });
   const locked = view.source === "config";
   const kind: Kind = draft?.kind ?? "builtin";
   const dirty = JSON.stringify(draft) !== JSON.stringify(view.external);
   const valid = draft === undefined || /^https?:\/\/\S+$/.test(draft.url.trim());
-  const set = (patch: Partial<External>) => setDraft((d: External | undefined) => (d ? { ...d, ...patch } : d));
+  const set = (patch: Partial<External>) => setDraft(draft ? { ...draft, ...patch } : draft);
   // Empty optionals are dropped so the saved shape matches config.toml's.
   const trim = ({ url, user, pass, download_dir, ...rest }: External): External => ({
     ...rest,
@@ -47,6 +49,7 @@ export const DownloadsTab = () => {
       () => (draft ? clients.set(trim(draft)) : clients.clear()),
       (v) => {
         setView(v);
+        setEdit(undefined);
         toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));
       },
     );

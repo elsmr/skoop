@@ -1,6 +1,9 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "jsx-a11y"],
+  "options": {
+    "typeAware": true
+  },
   "jsPlugins": ["./lint/skoop.js"],
   "categories": {
     "correctness": "error",
@@ -33,6 +36,23 @@
         "varsIgnorePattern": "^_"
       }
     ],
+    "typescript/no-misused-spread": [
+      "error",
+      {
+        "allow": [{ "from": "lib", "name": "string" }]
+      }
+    ],
+    "typescript/consistent-return": "off",
+    "typescript/unbound-method": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/memo-dependencies": "off",
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/media-has-caption": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
     "no-control-regex": "off",
     "no-underscore-dangle": "off",
     "unicorn/consistent-function-scoping": "off",
@@ -48,6 +68,7 @@
         "typescript/consistent-type-assertions": "off",
         "typescript/no-non-null-assertion": "off",
         "typescript/no-explicit-any": "off",
+        "typescript/no-unsafe-type-assertion": "off",
         "no-unused-vars": "off"
       }
     },

@@ -96,7 +96,7 @@ export const opensubtitles = (cfg: { api_key: string; user: string; pass: string
 
   const download = (hit: SubtitleHit): RA<Uint8Array> => {
     if (state.pausedUntil && Temporal.Instant.compare(Temporal.Now.instant(), state.pausedUntil) < 0)
-      return errAsync(fail(SCOPE, `daily quota exhausted until ${state.pausedUntil}`));
+      return errAsync(fail(SCOPE, `daily quota exhausted until ${state.pausedUntil.toString()}`));
     return login()
       .andThen((s) =>
         request(SCOPE, `https://${s.host}/api/v1/download`, {
