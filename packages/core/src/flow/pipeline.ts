@@ -117,19 +117,22 @@ const torrentFor = (d: Downloader, download: Download): RA<Torrent> =>
     return t ? ok(t) : err(fail(d.name, `torrent ${download.clientId} not found for download ${download.id}`));
   });
 
+const EPISODES_KEPT_MS = 60_000;
+
 export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images) => {
   const uncached = cached(db, metadataService(adapters.metadata), images);
-  // Not persisted (episode lists grow), but within one process `download` asks for
-  // the same list once to plan seasons and once more per season to score.
-  const episodeLists = new Map<ImdbId, RA<Episode[]>>();
+  // Not persisted (episode lists grow). One request asks for the same list
+  // once to plan seasons and once more per season to score; a minute covers
+  // that, and a daemon that runs for weeks still sees episodes listed since.
+  const episodeLists = new Map<ImdbId, { at: number; list: RA<Episode[]> }>();
   const meta: MetadataService = {
     ...uncached,
     episodes: (imdbId) => {
       const hit = episodeLists.get(imdbId);
-      if (hit) return hit;
-      const fetched = uncached.episodes(imdbId).orTee(() => episodeLists.delete(imdbId));
-      episodeLists.set(imdbId, fetched);
-      return fetched;
+      if (hit && Date.now() - hit.at < EPISODES_KEPT_MS) return hit.list;
+      const list = uncached.episodes(imdbId).orTee(() => episodeLists.delete(imdbId));
+      episodeLists.set(imdbId, { at: Date.now(), list });
+      return list;
     },
   };
   // Getters, so a root moved from the web app applies to the next import
