@@ -11,6 +11,8 @@ const rqbit = await import("rqbit-napi").then((m) => m.RqbitSession).catch(() =>
 
 if (!rqbit) test.skip("rqbit-napi binding does not load on this host", () => {});
 else {
+  // The engine joins no real swarm under test; the seeder is handed over as a magnet peer.
+  process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
   const port = () => 40_000 + Math.floor(Math.random() * 20_000);
   const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
   const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
@@ -36,6 +38,7 @@ else {
   afterAll(async () => {
     await Promise.all([eng.stop(), seeder.stop()]);
     server.stop(true);
+    delete process.env.SKOOP_E2E_UPSTREAM;
   });
 
   test("keyOf: infoHash, magnet, neither", () => {

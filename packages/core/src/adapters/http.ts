@@ -46,6 +46,10 @@ export const upstream = (url: string) => {
   return `${fake}/${u.host}${u.pathname}${u.search}`;
 };
 
+// Under test the fake is the whole world, so nothing is announced or looked
+// for on real networks either: no DHT, no UPnP, no mDNS.
+export const underTest = (): boolean => Boolean(process.env.SKOOP_E2E_UPSTREAM);
+
 // Host and path only: provider keys ride in query strings (apikey=, api_key=).
 const redacted = (url: string) => {
   const u = new URL(url);

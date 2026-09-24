@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
 import { daemonClient } from "../daemon";
+import { underTest } from "../http";
 import {
   attemptAsync,
   err,
@@ -93,9 +94,10 @@ export const engine = (cfg: BuiltinCfg, stateDir: string): RA<Engine> =>
           SCOPE,
           RqbitSession.create(cfg.download_dir, {
             listenPort,
-            enableUpnp: true,
+            enableUpnp: !underTest(),
             fastresume: true,
-            disableDhtPersistence: false,
+            disableDht: underTest(),
+            disableDhtPersistence: underTest(),
             dhtConfigFilename: join(stateDir, "dht.json"),
           }),
         ),

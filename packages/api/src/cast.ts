@@ -20,6 +20,7 @@ import {
   ownOrigin,
   publicUrl,
   putSetting,
+  underTest,
 } from "@skoop/core";
 import type { Ctx } from "./api";
 import { body, imdbOf, missing } from "./http";
@@ -183,21 +184,23 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
   };
   const announce = () => publish(state());
 
-  const discovery = discover(
-    (found) => {
-      const before = devices.get(found.id);
-      const now = { ...before, ...found, until: Date.now() + found.ttl * 1000 };
-      devices.set(found.id, now);
-      if (!before || before.name !== found.name || before.host !== found.host) {
-        log.debug("cast.device", { id: found.id, name: found.name, host: found.host, video: found.video });
-        announce();
-      }
-      // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
-      if (found.running === RUNNING && !live.has(found.id)) void open(now, "joined");
-    },
-    (e) => log.warn("cast discovery failed", { err: e.message }),
-    advert,
-  );
+  const discovery = underTest()
+    ? { ask: () => {}, close: () => {} }
+    : discover(
+        (found) => {
+          const before = devices.get(found.id);
+          const now = { ...before, ...found, until: Date.now() + found.ttl * 1000 };
+          devices.set(found.id, now);
+          if (!before || before.name !== found.name || before.host !== found.host) {
+            log.debug("cast.device", { id: found.id, name: found.name, host: found.host, video: found.video });
+            announce();
+          }
+          // The app opened on the TV itself: joined, so what it plays shows here and a phone can take it over.
+          if (found.running === RUNNING && !live.has(found.id)) void open(now, "joined");
+        },
+        (e) => log.warn("cast discovery failed", { err: e.message }),
+        advert,
+      );
   const ask = () => {
     if (Date.now() - clock.asked < ASK_EVERY_MS) return;
     clock.asked = Date.now();

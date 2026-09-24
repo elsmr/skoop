@@ -19,6 +19,11 @@ import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { ownerToken } from "./fixtures/login";
 
+// Every provider answers 404 here, and the Cast discovery stays shut: the
+// daemon under test reaches nothing beyond this machine.
+const offline = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
+process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
+
 // A real pipeline over an empty in-memory db and empty library roots, no
 // clients configured: enough to exercise routing, validation and joins.
 const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
@@ -58,6 +63,8 @@ const fetch = (input: string, init: RequestInit = {}) =>
 afterAll(() => {
   a.close();
   server.stop(true);
+  void offline.stop();
+  delete process.env.SKOOP_E2E_UPSTREAM;
 });
 
 test("status joins daemon health, follows and downloads", async () => {
@@ -485,12 +492,7 @@ test("health lists the instance and local checks; ?remote adds the services", as
   expect(h.instance.pid).toBe(process.pid);
   expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
   expect(h.checks.map((c) => c.name)).not.toContain("cinemeta");
-  // The services' own answers do not matter here, only that they are asked.
-  const offline = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
-  process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
   const r: Report = await (await fetch(url("/api/health?remote"))).json();
-  delete process.env.SKOOP_E2E_UPSTREAM;
-  void offline.stop();
   expect(r.checks.map((c) => c.name)).toContain("cinemeta");
 });
 

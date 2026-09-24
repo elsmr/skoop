@@ -26,7 +26,8 @@ two-second test pattern, and a daemon on a fresh temporary `SKOOP_HOME` wired to
 the owner (`dev` / `dev-password`) and a viewer (`guest` / `guest-password`), downloads a small
 fictional library, and puts the HMR server in front. Nothing reaches the internet:
 `SKOOP_E2E_UPSTREAM` makes `adapters/http.ts` and `adapters/images.ts` rewrite `https://host/path`
-to `$FAKE/host/path`, so every provider call lands on the fake. The daemon runs under `bun --watch`
+to `$FAKE/host/path`, so every provider call lands on the fake, and keeps the torrent engine off
+the DHT and UPnP and Cast off mDNS (a TV on `--lan` types the address the banner prints). The daemon runs under `bun --watch`
 and the UI under Bun's HMR, so edits show up without a restart; Ctrl-C stops everything and
 deletes its temporary directories.
 
