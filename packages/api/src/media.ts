@@ -754,3 +754,5 @@ const assToVtt = (text: string): string => {
     });
   return `WEBVTT\n\n${cues.join("\n\n")}\n`;
 };
+
+export type Media = ReturnType<typeof media>;

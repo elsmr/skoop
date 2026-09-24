@@ -74,8 +74,9 @@ index.ts                  the public surface cli and api import
 ```
 
 The daemon's whole HTTP surface — `/health`, `/hooks`, `/api`, `/events`, `/images`, the web app —
-is `@skoop/api`; `skoop daemon` only boots the pipeline, watches directories, runs the timer and
-calls `Bun.serve` on it.
+is `@skoop/api`: one file of routes per resource (`downloads.ts`, `items.ts`, `settings.ts`, …),
+the plumbing they share in `http.ts`, and `api.ts` putting them together. `skoop daemon` only boots
+the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
 Errors are values (`neverthrow`); `throw` is a lint error and only exists inside `result.ts`.
 Anything that arrives as bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before
@@ -100,7 +101,8 @@ Levels mean something:
 - **debug**: the decisions and the I/O behind them — provider calls, rankings, spawned binaries, every request.
 
 A failure that is handled and carried past is `log.failure(f)` (warn unless told otherwise). A
-failure that becomes a 5xx is logged once, by the request wrapper in `api.ts`, never by the handler.
+failure that becomes a 5xx is logged once, by the request wrapper in `api/src/http.ts`, never by the
+handler.
 Never log a URL's query string or a header: provider keys and access tokens ride there.
 
 Spans and metrics go through `packages/core/src/telemetry.ts`: `inSpan` around a unit of work

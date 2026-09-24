@@ -7,7 +7,31 @@ import {
   type MediaStatus,
   type Session,
 } from "@skoop/cast";
-import { errAsync, fail, fromSafe, log, okAsync, type RA } from "@skoop/core";
+import type { BunRequest } from "bun";
+import { hostname } from "node:os";
+import {
+  errAsync,
+  fail,
+  fromSafe,
+  getItem,
+  getSetting,
+  IMAGE_POSTERS,
+  lanAddresses,
+  lift,
+  listenPort,
+  log,
+  okAsync,
+  ownOrigin,
+  publicUrl,
+  putSetting,
+  type RA,
+} from "@skoop/core";
+import * as v from "valibot";
+import type { Ctx } from "./api";
+import { body, imdbOf, missing } from "./http";
+import { IMAGES, STORED_NAME } from "./images";
+import type { Media } from "./media";
+import { SubId } from "./streams";
 import type * as T from "./types";
 
 export type CastDeps = {
@@ -450,6 +474,107 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       clearInterval(refresh);
       discovery.close();
       for (const l of live.values()) void l.session?.quit();
+    },
+  };
+};
+
+const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
+// What the page itself would play, token included, so the daemon repeats no URL logic.
+const CastPath = v.pipe(
+  v.string(),
+  v.regex(/^\/media\/tt\d+\/(movie|S\d{2}E\d{2})\/(hls\/master\.m3u8|file)\?[^#]*\baccess_token=/),
+);
+// The receiver validates style keys itself; here it only has to be an object.
+const CastSubtitles = {
+  subtitle: v.optional(v.nullable(SubId)),
+  offset: v.optional(v.pipe(v.number(), v.minValue(-600), v.maxValue(600))),
+  style: v.optional(v.record(v.string(), v.unknown())),
+  styleHdr: v.optional(v.record(v.string(), v.unknown())),
+};
+const CastLoad = v.object({
+  path: CastPath,
+  start: v.optional(v.pipe(v.number(), v.minValue(0))),
+  title: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  label: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  ...CastSubtitles,
+});
+const CastStyle = v.object({ style: v.record(v.string(), v.unknown()), styleHdr: v.record(v.string(), v.unknown()) });
+// The style a TV keeps, in the settings table under its device id.
+const castStyleKey = (id: string) => `cast.${id}.subtitles`;
+const CastCommand = v.variant("type", [
+  v.object({ type: v.picklist(["play", "pause", "stop"]) }),
+  v.object({ type: v.literal("seek"), seconds: v.pipe(v.number(), v.minValue(0)) }),
+  v.object({ type: v.literal("subtitles"), ...CastSubtitles }),
+]);
+
+export const castApi = (
+  ctx: Ctx,
+  files: Media,
+  mediaToken: (issuer: string, caller: { userId?: number }) => Promise<string>,
+) => {
+  const { db, config, guard, respond, sse } = ctx;
+  const cast = caster({
+    base: (address) => ownOrigin(config, address),
+    token: (origin, userId) => mediaToken(origin, { userId }),
+    appId: () => config.cast.app_id,
+    file: (imdbId, key) =>
+      lift(imdbOf(imdbId))
+        .andThen(files.files)
+        .andThen((fs) => {
+          const f = fs.find((x) => x.key === key);
+          return f ? okAsync(f) : errAsync(missing(`no ${key} for ${imdbId}`));
+        }),
+    poster: (imdbId) => {
+      const name = imdbOf(imdbId)
+        .andThen((id) => getItem(db, id))
+        .unwrapOr(undefined)?.poster;
+      return name && STORED_NAME.test(name) ? `${IMAGES}/${IMAGE_POSTERS}/${name}` : undefined;
+    },
+    publish: (s) => sse.publish("cast", s),
+    watched: () => sse.size() > 0,
+    // The TV app browses for this; `url` is only there when a proxy fronts the daemon,
+    // since the A record already says where the daemon itself listens.
+    advert: (() => {
+      const short = hostname().split(".")[0] ?? "skoop";
+      const front = config.daemon.origins ? publicUrl(config) : undefined;
+      const reachable = front !== undefined && !LOOPBACK_HOST.test(new URL(front).hostname);
+      return {
+        service: "_skoop._tcp.local",
+        instance: short,
+        port: listenPort(config),
+        txt: { name: short, ...(reachable ? { url: front } : {}) },
+        addresses: lanAddresses,
+      };
+    })(),
+    style: {
+      get: (id) => getSetting(db, castStyleKey(id), CastStyle).unwrapOr(undefined),
+      put: (id, s) => putSetting(db, castStyleKey(id), s).mapErr(log.failure),
+    },
+  });
+  return {
+    cast,
+    routes: {
+      // The TV fetches the stream itself, so the caller's media token rides in `path`.
+      "/api/cast": {
+        GET: guard("media:read", () => {
+          cast.ask();
+          return Response.json(cast.state());
+        }),
+      },
+      "/api/cast/:device/load": {
+        POST: guard("media:read", (req: BunRequest<"/api/cast/:device/load">, _srv, caller) =>
+          respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o, caller.userId))),
+        ),
+      },
+      "/api/cast/:device": {
+        POST: guard("media:read", (req: BunRequest<"/api/cast/:device">) =>
+          respond(
+            body(req, CastCommand).andThen((c) =>
+              c.type === "subtitles" ? cast.subtitles(req.params.device, c) : cast.command(req.params.device, c),
+            ),
+          ),
+        ),
+      },
     },
   };
 };
