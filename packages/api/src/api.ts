@@ -904,8 +904,8 @@ export const api = ({
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
 
-  const add = ({ imdbId, ...r }: v.InferOutput<typeof Add>): RA<T.AddResult> =>
-    item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: "web" } }));
+  const add = ({ imdbId, ...r }: v.InferOutput<typeof Add>, c: Caller): RA<T.AddResult> =>
+    item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
 
   // Titles imported outside skoop have no `items` row; rows cached before a
   // field existed lack it; images stored before a format was encoded here
@@ -1120,7 +1120,13 @@ export const api = ({
     "/hooks/:client/:torrent/:event": { POST: hook },
     "/api/status": { GET: auth_.guard("library:read", () => respond(snapshot())) },
     "/api/downloads": {
-      POST: auth_.guard("downloads:write", (req: Request) => respond(body(req, Add).andThen(add).andTee(publish))),
+      POST: auth_.guard("downloads:write", (req: Request, _srv, caller) =>
+        respond(
+          body(req, Add)
+            .andThen((r) => add(r, caller))
+            .andTee(publish),
+        ),
+      ),
     },
     "/api/downloads/:id": {
       GET: auth_.guard("library:read", (req: BunRequest<"/api/downloads/:id">) =>
@@ -1418,6 +1424,20 @@ export const api = ({
       GET: auth_.guard("library:read", () => respond(lift(listFollows(db)))),
       POST: auth_.guard("follows:write", (req: Request) =>
         respond(body(req, NewFollow).andThen(follow).andTee(publish)),
+      ),
+    },
+    // Search now instead of waiting for the timer: the follows named, or every
+    // active one. Grabs happen here, where every other grab does.
+    "/api/follows/check": {
+      POST: auth_.guard("follows:write", (req: Request) =>
+        respond(
+          body(req, v.object({ ids: v.optional(v.array(positive)) }))
+            .andThen(({ ids }) =>
+              ids === undefined ? lift(listFollows(db, { state: "active" })) : traverse(ids, (id) => followById(id)),
+            )
+            .andThen((rows) => pl.runFollows(rows, { fresh: true }))
+            .andTee(publish),
+        ),
       ),
     },
     "/api/follows/:id": {

@@ -103,6 +103,7 @@ export {
   type Requested,
   type DownloadView,
   type Pipeline,
+  releaseKey,
 } from "./flow/pipeline";
 export { freeBytes, gb, sameFilesystem } from "./plan/disk";
 export { isStrategy, type Applied, type Move } from "./plan/import";
@@ -122,7 +123,7 @@ export {
   type Sidecar,
 } from "./plan/library";
 export { CONFLICT, NO_MEDIA, apply, proposeAll, scan, type Proposal, type Resolution } from "./plan/organize";
-export { dayOf, isStale, parseScope, releasableAt, scopeLabel, type Scope } from "./plan/scope";
+export { dayOf, isStale, parseScope, releasableAt, scopeLabel, scopeText, type Scope } from "./plan/scope";
 export { splitQuery, type Found, type Outcome } from "./plan/search";
 export { planWants } from "./plan/wants";
 export {

@@ -30,7 +30,7 @@ import {
   updateFollow,
   wantKey,
 } from "@skoop/core";
-import { reportFollows, resolveItem, startFollow } from "./download";
+import { checkFollows, resolveItem, startFollow } from "./download";
 import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { confirm, isTty, pick } from "./prompt";
 import { ago } from "./style";
@@ -129,17 +129,13 @@ const remove = (ctx: Ctx, raws: string[]): RA<number> => {
   });
 };
 
-const checkNow = (ctx: Ctx, raw: string | undefined): RA<number> => {
-  const pl = pipelineOf(ctx);
-  const rows = raw === undefined ? listFollows(ctx.db, { state: "active" }) : target(ctx, raw).map((f) => [f]);
-  return lift(rows)
-    .andThen((fs) => pl.runFollows(fs))
-    .map((results) => {
-      for (const r of results) console.log(followLine(ctx, r.follow));
-      reportFollows(results);
+const checkNow = (ctx: Ctx, raw: string | undefined): RA<number> =>
+  lift(raw === undefined ? ok(undefined) : target(ctx, raw).map((f) => [f.id]))
+    .andThen((ids) => checkFollows(ctx, ids))
+    .map((fs) => {
+      for (const f of fs) console.log(followLine(ctx, f));
       return EXIT.ok;
     });
-};
 
 const seasonsOf = (eps: Episode[]) => [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
 
@@ -208,11 +204,11 @@ const add = (ctx: Ctx): RA<number> => {
           )
         : okAsync({ i, scope }),
     )
-    .andThen(({ i, scope }) => (ctx.flags["dry-run"] === true ? dryRun(pl, ctx, i, scope) : start(pl, ctx, i, scope)));
+    .andThen(({ i, scope }) => (ctx.flags["dry-run"] === true ? dryRun(pl, ctx, i, scope) : start(ctx, i, scope)));
 };
 
-const start = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
-  startFollow(pl, ctx, item, scope).map((f) => {
+const start = (ctx: Ctx, item: MediaItem, scope: Scope): RA<number> =>
+  startFollow(ctx, item, scope).map((f) => {
     print(ctx.json, f, () => followLine(ctx, f));
     return EXIT.ok;
   });

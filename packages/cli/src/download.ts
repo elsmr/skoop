@@ -2,16 +2,15 @@ import {
   BUILTIN,
   confident,
   effectiveQuality,
-  emit,
   type Episode,
   err,
   errAsync,
   getDownload,
+  getFollow,
   fail,
   paths,
   publicUrl,
   type Follow,
-  type FollowResult,
   type Found,
   isImdbId,
   isKind,
@@ -29,17 +28,20 @@ import {
   type R,
   type RA,
   releasableAt,
+  releaseKey,
   Result,
   ResultAsync,
   type Scope,
   scopeLabel,
+  scopeText,
   type Scored,
   splitQuery,
   traverse,
   wantKey,
   type Want,
 } from "@skoop/core";
-import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
+import * as v from "valibot";
+import { type Command, commandHelp, type Ctx, EXIT, flag, pipelineOf, print, toDaemon, usage } from "./main";
 import { choice, confirm, isTty, pick, pickMany } from "./prompt";
 import { downloadDetail, downloadList } from "./status";
 import { c, imdb, mark, titled } from "./style";
@@ -123,25 +125,47 @@ const explain = (scored: Scored[], profileName: string, json: boolean) =>
         ].join("\n"),
   );
 
-export const reportFollows = (results: FollowResult[]) => {
-  for (const r of results) {
-    for (const n of r.notes) console.error(`  ${n}`);
-    for (const j of r.downloads) console.log(`${mark.ok} download ${j.id}: ${j.release.title} → ${j.client}`);
-  }
-};
+// What the daemon answers with; the rows are read back from the database it wrote.
+const Ids = v.array(v.object({ id: v.number() }));
+const Checked = v.array(v.object({ follow: v.object({ id: v.number() }), downloads: Ids, notes: v.array(v.string()) }));
+const Added = v.object({
+  downloads: Ids,
+  skipped: v.array(v.object({ want: v.string(), reason: v.string() })),
+  notes: v.array(v.string()),
+});
+const downloadsOf = (ctx: Ctx, ids: v.InferOutput<typeof Ids>): Download[] =>
+  ids.flatMap(({ id }) => getDownload(ctx.db, id).unwrapOr(undefined) ?? []);
+const followOf = (ctx: Ctx, id: number): R<Follow> =>
+  getFollow(ctx.db, id).andThen((f) => (f ? ok(f) : err(fail("follow", `no follow #${id}`))));
+
+const added = (d: Download) => `${mark.ok} download ${d.id}: ${d.release.title} → ${d.client}`;
+
+// Search now, in the daemon: the follows named, or every active one.
+export const checkFollows = (ctx: Ctx, ids?: number[]): RA<Follow[]> =>
+  toDaemon(ctx, "follow", "/api/follows/check", Checked, { ids }).andThen((checked) =>
+    lift(
+      Result.combine(
+        checked.map((r) => {
+          for (const n of r.notes) console.error(`  ${n}`);
+          for (const d of downloadsOf(ctx, r.downloads)) console.log(added(d));
+          return followOf(ctx, r.follow.id);
+        }),
+      ),
+    ),
+  );
 
 // Create (or revive) and run once, so a backlog scope starts grabbing now
 // and a movie says what it is waiting for.
-export const startFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem, scope: Scope): RA<Follow> =>
-  pl.follow(item, scope, { quality: flag(ctx, "quality"), client: flag(ctx, "client") }).andThen((f) =>
-    pl.runFollows([f]).map((results) => {
-      console.error(
-        `${mark.ok} following ${item.title} · ${scopeLabel(scope)}  ${c.dim(`(#${f.id}; skoop follow ls)`)}`,
-      );
-      reportFollows(results);
-      return results[0]?.follow ?? f;
-    }),
-  );
+export const startFollow = (ctx: Ctx, item: MediaItem, scope: Scope): RA<Follow> =>
+  toDaemon(ctx, "follow", "/api/follows", v.object({ id: v.number() }), {
+    imdbId: item.imdbId,
+    scope: scopeText(scope),
+    quality: flag(ctx, "quality"),
+    client: flag(ctx, "client"),
+  }).andThen(({ id }) => {
+    console.error(`${mark.ok} following ${item.title} · ${scopeLabel(scope)}  ${c.dim(`(#${id}; skoop follow ls)`)}`);
+    return checkFollows(ctx, [id]).andThen(() => lift(followOf(ctx, id)));
+  });
 
 // The follow a want maps onto when the user chooses to wait for it.
 const scopeOf = (w: Want): Scope =>
@@ -164,7 +188,13 @@ const rankList = (scored: Scored[]) =>
 
 // Nothing passed the profile. A terminal asks; a script is told what would
 // have decided.
-const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA<Scored | undefined> => {
+const nothingAcceptable = (
+  pl: Pipeline,
+  ctx: Ctx,
+  want: Want,
+  found: Found,
+  next: { retry: (ctx: Ctx) => RA<Download[]>; take: (s: Scored) => RA<Download[]> },
+): RA<Download[]> => {
   const what = wantLabel(want);
   const { scored } = found;
   const summary = `${pl.emptyReason(found)} for ${what}`;
@@ -192,34 +222,22 @@ const nothingAcceptable = (pl: Pipeline, ctx: Ctx, want: Want, found: Found): RA
     { value: "profile", label: "Try another quality profile" },
     ...(scored.length ? [{ value: "pick" as const, label: "Pick one anyway", hint: "overrides the profile" }] : []),
     { value: "quit", label: "Quit" },
-  ]).andThen((what2): RA<Scored | undefined> => {
+  ]).andThen((what2): RA<Download[]> => {
     switch (what2) {
       case "wait":
-        return startFollow(pl, ctx, want.item, scopeOf(want)).map(() => undefined);
+        return startFollow(ctx, want.item, scopeOf(want)).map(() => []);
       case "profile":
         return pick(
           "Which profile?",
           profiles.map((p) => ({ value: p, label: p })),
-        ).andThen((p) => choose(pl, { ...ctx, flags: { ...ctx.flags, quality: p } }, want));
+        ).andThen((p) => next.retry({ ...ctx, flags: { ...ctx.flags, quality: p } }));
       case "pick":
-        return pick("Which release?", rankList(scored));
+        return pick("Which release?", rankList(scored)).andThen(next.take);
       case "quit":
-        return okAsync(undefined);
+        return okAsync([]);
     }
   });
 };
-
-const choose = (pl: Pipeline, ctx: Ctx, want: Want): RA<Scored | undefined> =>
-  lift(pl.profileFor(want, flag(ctx, "quality"))).andThen(({ name }) =>
-    pl.search(want, flag(ctx, "quality")).andThen((found) => {
-      const { scored } = found;
-      if (ctx.flags["dry-run"] === true) explain(scored, name, ctx.json);
-      const viable = scored.filter((s) => !s.rejected);
-      if (viable.length === 0) return nothingAcceptable(pl, ctx, want, found);
-      if (ctx.flags.pick === true && isTty()) return pick("Which release?", rankList(viable));
-      return pl.downloader(flag(ctx, "client")).andThen((d) => pl.diskGate(d, scored));
-    }),
-  );
 
 const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R<number | undefined> => {
   if (!raw) return ok(undefined);
@@ -228,26 +246,65 @@ const parseEpisode = (raw: string | undefined, seasons: number[] | undefined): R
   return seasons?.length === 1 ? ok(n) : err(fail("usage", "--episode needs exactly one --season"));
 };
 
-const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download | undefined> =>
-  pl.existing(want).asyncAndThen((dup) => {
+// One want, grabbed by the daemon: the release it picks, or the one picked
+// here (`release`, by info hash or title). `why` is its reason when it did not.
+const request = (ctx: Ctx, want: Want, release?: string): RA<{ got: Download[]; why?: string }> =>
+  toDaemon(ctx, "download", "/api/downloads", Added, {
+    imdbId: want.item.imdbId,
+    seasons: want.season === undefined ? undefined : [want.season],
+    episode: want.episode,
+    replace: ctx.flags.force === true,
+    quality: flag(ctx, "quality"),
+    client: flag(ctx, "client"),
+    release,
+  }).map((r) => {
+    for (const n of r.notes) console.error(n);
+    return { got: downloadsOf(ctx, r.downloads), why: r.skipped[0]?.reason };
+  });
+const said = ({ got, why }: { got: Download[]; why?: string }, want: Want) => {
+  if (!got.length && why !== undefined) console.error(`${want.item.title} ${why}`);
+  return got;
+};
+
+// Only a dry run, --pick, or a daemon that found nothing acceptable searches
+// here; otherwise the daemon searches once and picks.
+const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download[]> =>
+  pl.existing(want).asyncAndThen((dup): RA<Download[]> => {
     if (dup && ctx.flags.force !== true) {
       console.error(
         `already ${dup.state}: ${dup.release.title}${dup.paths[0] ? ` → ${dup.paths[0]}` : ""} (download ${dup.id}; --force to fetch anyway)`,
       );
-      return okAsync(undefined);
+      return okAsync([]);
     }
-    return choose(pl, ctx, want).andThen((chosen): RA<Download | undefined> => {
-      if (!chosen) return okAsync(undefined);
-      if (ctx.flags["dry-run"] === true) {
-        console.error(`would add: ${chosen.release.title}  ${c.dim(`score ${chosen.score}`)}`);
-        return okAsync(undefined);
-      }
-      return pl
-        .add(want, chosen, flag(ctx, "client"))
-        .andThen((download) =>
-          emit(ctx.db, "download.requested", { query: ctx.positionals.join(" ") }, download.id).map(() => download),
-        );
-    });
+    const quality = flag(ctx, "quality");
+    const take = (s: Scored) => request(ctx, want, releaseKey(s.release)).map((r) => said(r, want));
+    const next = { retry: (c2: Ctx) => grab(pl, c2, want), take };
+    const searched = (then: (found: Found) => RA<Download[]>) =>
+      lift(pl.profileFor(want, quality)).andThen(({ name }) =>
+        pl.search(want, quality).andThen((found) => {
+          if (ctx.flags["dry-run"] === true) explain(found.scored, name, ctx.json);
+          return found.scored.some((s) => !s.rejected) ? then(found) : nothingAcceptable(pl, ctx, want, found, next);
+        }),
+      );
+    if (ctx.flags["dry-run"] === true)
+      return searched((found) =>
+        pl
+          .downloader(flag(ctx, "client"))
+          .andThen((d) => pl.diskGate(d, found.scored))
+          .map((s) => {
+            console.error(`would add: ${s.release.title}  ${c.dim(`score ${s.score}`)}`);
+            return [];
+          }),
+      );
+    if (ctx.flags.pick === true && isTty())
+      return searched((found) =>
+        pick("Which release?", rankList(found.scored.filter((s) => !s.rejected))).andThen(take),
+      );
+    return request(ctx, want).andThen((r) =>
+      r.got.length || r.why === undefined || / already /.test(r.why)
+        ? okAsync(said(r, want))
+        : searched(() => errAsync(fail("download", `${want.item.title} ${r.why}`))),
+    );
   });
 
 // A movie before its digital/disc date has only cams to offer. Say so and
@@ -269,7 +326,7 @@ const unreleased = (pl: Pipeline, ctx: Ctx, raw: MediaItem): RA<MediaItem | unde
       !isTty() || ctx.flags.yes === true ? okAsync(false) : confirm("Follow it and grab a release when it is out?");
     return wait.andThen((go) =>
       go
-        ? startFollow(pl, ctx, item, { kind: "movie" }).map(() => undefined)
+        ? startFollow(ctx, item, { kind: "movie" }).map(() => undefined)
         : errAsync(fail("download", "not released yet; skoop follow to wait, --force to search anyway")),
     );
   });
@@ -281,7 +338,7 @@ const offerFollow = (pl: Pipeline, ctx: Ctx, item: MediaItem): RA<void> => {
     if (existing.length) return okAsync(undefined);
     const go = isTty() && ctx.flags.yes !== true ? confirm(`Follow ${item.title} for new episodes?`) : okAsync(false);
     return go.andThen((yes) =>
-      yes ? startFollow(pl, ctx, item, { kind: "new" }).map(() => undefined) : okAsync(undefined),
+      yes ? startFollow(ctx, item, { kind: "new" }).map(() => undefined) : okAsync(undefined),
     );
   });
 };
@@ -409,14 +466,12 @@ export const download: Command = {
         )
         .andThen(({ plan: { wants, notes } }) => {
           for (const n of notes) console.error(n);
-          return traverse(wants, (w) => grab(pl, ctx, w)).andThen((maybe) => offerFollow(pl, ctx, i).map(() => maybe));
+          return traverse(wants, (w) => grab(pl, ctx, w)).andThen((got) =>
+            offerFollow(pl, ctx, i).map(() => got.flat()),
+          );
         })
-        .map((maybe) => {
-          const downloads = maybe.filter((j) => j !== undefined);
-          if (downloads.length || ctx.json)
-            print(ctx.json, downloads, () =>
-              downloads.map((j) => `✓ download ${j.id}: ${j.release.title} → ${j.client}`).join("\n"),
-            );
+        .map((downloads) => {
+          if (downloads.length || ctx.json) print(ctx.json, downloads, () => downloads.map(added).join("\n"));
           return EXIT.ok;
         });
     return item.andThen((i) => unreleased(pl, ctx, i)).andThen((i) => (i ? fetch(i) : okAsync(EXIT.ok)));

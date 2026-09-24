@@ -5,6 +5,7 @@ import {
   boot,
   type Config,
   configureLog,
+  daemonClient,
   type Db,
   describe,
   err,
@@ -21,6 +22,7 @@ import {
   type R,
   type RA,
 } from "@skoop/core";
+import * as v from "valibot";
 import { version as VERSION } from "../package.json";
 import { terminal } from "./log";
 import { startTelemetry, type Telemetry } from "./telemetry";
@@ -44,6 +46,25 @@ export type Ctx = {
 };
 
 export const pipelineOf = (ctx: Ctx) => boot(ctx.config, ctx.db).pipeline;
+
+// Grabs happen in the daemon, where the pipeline serialises them with every
+// hook, timer and web request; a second pipeline here would race it. Without
+// a daemon nothing would ever import what was grabbed, so none is an error.
+export const toDaemon = <T>(
+  ctx: Ctx,
+  scope: string,
+  path: string,
+  schema: v.GenericSchema<unknown, T>,
+  body: unknown,
+) => {
+  const listen = ctx.config.daemon.listen;
+  return daemonClient(
+    scope,
+    listen,
+    paths.cliSecret,
+    `daemon at ${listen} not reachable; start it with skoop daemon, or register it with skoop daemon install`,
+  ).call(path, schema, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+};
 
 export const print = (json: boolean, value: unknown, text: () => string) =>
   console.log(json ? JSON.stringify(value, null, 2) : text());

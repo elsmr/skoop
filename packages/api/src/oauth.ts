@@ -83,7 +83,8 @@ import type { DeviceAsk, DeviceView, OAuthStatus } from "./types";
 
 // `origin` is the daemon's address the caller came through: the issuer of
 // any token minted for them, and where a TV that connected fetches from.
-export type Caller = { userId?: number; origin: string };
+// `client` is the OAuth client the token was issued to.
+export type Caller = { userId?: number; origin: string; client?: string };
 
 export type OAuthDeps = {
   db: Db;
@@ -907,7 +908,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         ...(payload.via === "cast" ? { "skoop.via": "cast" as const } : {}),
       };
       annotate(user);
-      return withUser(user, () => handler(req, srv, { userId, origin }));
+      const client = typeof payload.cid === "string" ? payload.cid : undefined;
+      return withUser(user, () => handler(req, srv, { userId, origin, client }));
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets

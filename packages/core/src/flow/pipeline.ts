@@ -108,7 +108,8 @@ const downloadAttributes = (download: Download) => ({
   "skoop.key": download.episodeKey ?? "movie",
   "skoop.torrent": download.clientId,
 });
-const releaseKey = (r: Download["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+// How a release is named when pinned: its info hash, else its title.
+export const releaseKey = (r: Download["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 
 const torrentFor = (d: Downloader, download: Download): RA<Torrent> =>
   d.list().andThen((ts) => {
@@ -557,8 +558,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   // Never fails a pass: a metadata or indexer outage is logged and the rows
   // stay due.
-  const runFollowRows = (rows: Follow[]): RA<FollowResult[]> =>
-    runFollows(db, followDeps, rows)
+  // `fresh` is someone asking to check now: the episode lists are fetched
+  // again, not taken from this process's memo.
+  const runFollowRows = (rows: Follow[], o: { fresh?: boolean } = {}): RA<FollowResult[]> =>
+    runFollows(db, o.fresh ? { ...followDeps, episodes: uncached.episodes } : followDeps, rows)
       .andTee((results) => {
         for (const r of results)
           log.debug("follow.check", {
@@ -572,7 +575,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       })
       .orElse((f) => (log.failure(f), okAsync([])));
 
-  const followDue = (): RA<FollowResult[]> => lift(dueFollows(db)).andThen(runFollowRows);
+  const followDue = (): RA<FollowResult[]> => lift(dueFollows(db)).andThen((rows) => runFollowRows(rows));
 
   // Dry run: the plan plus the release each want would get, nothing written.
   const previewFollowNow = (raw: MediaItem, scope: Scope, profile?: string) =>
@@ -891,7 +894,6 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     reindex,
     views,
     diskGate,
-    add,
     existing,
     facts,
     downloader,
