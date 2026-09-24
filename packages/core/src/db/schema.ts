@@ -74,15 +74,19 @@ export const downloads = sqliteTable(
   (t) => [index("downloads_state").on(t.state), uniqueIndex("downloads_client").on(t.client, t.clientId)],
 );
 
-export const events = sqliteTable("events", {
-  id: integer().primaryKey(),
-  ts: instant("ts").notNull().default(now),
-  downloadId: integer("download_id").references(() => downloads.id),
-  type: text().notNull(),
-  payload: json(v.record(v.string(), v.unknown()))()
-    .notNull()
-    .default(sql`'{}'`),
-});
+export const events = sqliteTable(
+  "events",
+  {
+    id: integer().primaryKey(),
+    ts: instant("ts").notNull().default(now),
+    downloadId: integer("download_id").references(() => downloads.id),
+    type: text().notNull(),
+    payload: json(v.record(v.string(), v.unknown()))()
+      .notNull()
+      .default(sql`'{}'`),
+  },
+  (t) => [index("events_download").on(t.downloadId)],
+);
 
 // One request to enrich files, as it was made. Rows point at the run that
 // last asked for them; a run's progress is read off its rows, so it holds

@@ -27,6 +27,7 @@ import {
   okAsync,
   paths,
   pruneAuth,
+  pruneEvents,
   type RA,
   ResultAsync,
   seconds,
@@ -67,6 +68,8 @@ const parseListen = (listen: string) => {
 };
 
 const WARN = /\.(failed|abandoned)$/;
+// How long a settled download keeps its history for `download show`.
+const EVENTS_KEPT = Temporal.Duration.from({ hours: 90 * 24 });
 
 // The events table is the log of record; the daemon echoes anything new
 // after each pass or hook, so `download` from another shell shows up here too.
@@ -180,6 +183,7 @@ const start = (
     const began = performance.now();
     return inSpan("reconcile", { attributes: { "skoop.reason": reason } }, (span) => {
       pruneAuth(ctx.db).mapErr(log.failure);
+      pruneEvents(ctx.db, Temporal.Now.instant().subtract(EVENTS_KEPT)).mapErr(log.failure);
       return (eng ? restore(ctx, eng) : okAsync([]))
         .andThen(() => pl.processAll())
         .andTee((downloads) => span.setAttribute("skoop.downloads.active", downloads.length));

@@ -61,6 +61,7 @@ export {
   listDownloads,
   listRuns,
   openDb,
+  pruneEvents,
   updateFollow,
   upsertItem,
   type Db,

@@ -9,6 +9,7 @@ import {
   listDownloads,
   migrations,
   openDb,
+  pruneEvents,
   transition,
   upsertItem,
 } from "./index";
@@ -48,6 +49,32 @@ test("events attach to downloads", () => {
   const download = newDownload(db);
   expect(emit(db, "download.created", { a: 1 }, download.id)).toBeOk();
   expect(listEvents(db, download.id)).toBeOk([expect.objectContaining({ type: "download.created" })]);
+});
+
+test("pruning drops the events of downloads settled before the cutoff, nothing else", () => {
+  const db = setup();
+  const [old, recent, active] = ["1", "2", "3"].map((clientId) =>
+    unwrap(
+      insertDownload(db, {
+        imdbId: "tt0000001",
+        episodeKey: null,
+        release: { indexer: "x", title: clientId },
+        client: "transmission",
+        clientId,
+      }),
+    ),
+  );
+  if (!old || !recent || !active) return expect.unreachable();
+  for (const d of [old, recent, active]) expect(emit(db, "download.added", {}, d.id)).toBeOk();
+  expect(emit(db, "follow.added", {})).toBeOk();
+  expect(transition(db, old.id, "downloading", "failed")).toBeOk(true);
+  expect(transition(db, recent.id, "downloading", "failed")).toBeOk(true);
+  db.$client.run("UPDATE downloads SET updated_at = unixepoch() - 100 * 86400 WHERE id = ?", [old.id]);
+  expect(pruneEvents(db, Temporal.Now.instant().subtract({ hours: 90 * 24 }))).toBeOk();
+  expect(listEvents(db, old.id)).toBeOk([]);
+  expect(listEvents(db, recent.id)).toBeOk([expect.objectContaining({ type: "download.added" })]);
+  expect(listEvents(db, active.id)).toBeOk([expect.objectContaining({ type: "download.added" })]);
+  expect(listEvents(db)).toBeOk(expect.arrayContaining([expect.objectContaining({ type: "follow.added" })]));
 });
 
 test("corrupt json column is a failure, not a crash", () => {

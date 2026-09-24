@@ -1,0 +1,1 @@
+CREATE INDEX `events_download` ON `events` (`download_id`);
