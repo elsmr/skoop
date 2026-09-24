@@ -24,6 +24,7 @@ import * as v from "valibot";
 import type * as T from "./types";
 
 const SCOPE = "scan";
+const PROGRESS_MS = 1_000;
 
 // ffprobe costs ~50 ms per file and its answer only changes when the file
 // does, so results live in memory keyed by path, mtime and size, and on disk
@@ -153,6 +154,9 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
     await probes.ready;
     const entries = (await libraryEntries(pl.lib)).unwrapOr([]);
     let n = 0;
+    // Each report rebuilds and pushes the whole library; a warm pass over a
+    // big one finishes titles faster than that is worth doing.
+    let reported = start;
     for (const e of entries) {
       const item = getItem(db, e.imdbId).unwrapOr(undefined);
       if (!item) continue;
@@ -164,7 +168,11 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
       const c = await countEpisodes(item);
       if (c.isOk() && c.value) episodes.set(e.imdbId, c.value);
       else if (c.isErr()) log.failure(c.error);
-      if (++n % 10 === 0) onProgress();
+      n += 1;
+      if (performance.now() - reported >= PROGRESS_MS) {
+        reported = performance.now();
+        onProgress();
+      }
     }
     log.debug("library scanned", { titles: n, ms: Math.round(performance.now() - start) });
     onProgress();
