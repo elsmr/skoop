@@ -1,5 +1,5 @@
 import { errAsync, type MediaItem, okAsync, type RA } from "@skoop/contract";
-import { gauge, type Config, type Db, type Images, ffprobe, listDownloads, type Pipeline } from "@skoop/core";
+import { gauge, type Config, type Db, type Images, ffprobe, listDownloads, log, type Pipeline } from "@skoop/core";
 import { media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache } from "./scan";
@@ -66,7 +66,15 @@ export const api = ({
   auth,
   version = "dev",
 }: ApiDeps) => {
-  const raw = channel();
+  const raw = channel(() =>
+    auth_.pendingAsks().match(
+      (asks) => asks.map((d) => ["device", d] as const),
+      (f) => {
+        log.failure(f);
+        return [];
+      },
+    ),
+  );
   const localize = localizer(pictures);
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };

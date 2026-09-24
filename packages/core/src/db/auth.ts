@@ -117,15 +117,13 @@ export const revokeCode = (db: Db, code: string): R<void> =>
 // ---- device codes (RFC 8628) -----------------------------------------------
 
 // Expired rows go with each new one; nothing else needs a timer.
-export const countPendingDeviceCodes = (db: Db): R<number> =>
-  attempt(
-    SCOPE,
-    () =>
-      db
-        .select({ n: count() })
-        .from(oauthDeviceCodes)
-        .where(and(eq(oauthDeviceCodes.state, "pending"), gt(oauthDeviceCodes.expiresAt, now())))
-        .get()?.n ?? 0,
+export const pendingDeviceCodes = (db: Db): R<OAuthDeviceCode[]> =>
+  attempt(SCOPE, () =>
+    db
+      .select()
+      .from(oauthDeviceCodes)
+      .where(and(eq(oauthDeviceCodes.state, "pending"), gt(oauthDeviceCodes.expiresAt, now())))
+      .all(),
   );
 
 export const insertDeviceCode = (

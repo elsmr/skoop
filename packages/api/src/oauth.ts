@@ -39,7 +39,6 @@ import {
 import {
   CLIENTS,
   type Config,
-  countPendingDeviceCodes,
   countUsers,
   createSession,
   createUser,
@@ -66,6 +65,7 @@ import {
   insertToken,
   isScope,
   normalizeSetupCode,
+  pendingDeviceCodes,
   pollDeviceCode,
   publicUrl,
   revokeCode,
@@ -422,6 +422,11 @@ const sameOrigin = (req: Request, origin: string) => {
 
 // The TV's own account of itself, all optional and RFC 8628-extra; `id` and
 // `name` both present make a Device, anything less is no device.
+// Six of the eight symbols: the last two are read off the TV, so the prompt alone cannot sign anything in.
+const deviceAsk = (userCode: string, device: Device | null): DeviceAsk => ({
+  code: userCode.slice(0, 6),
+  ...(device ? { device } : {}),
+});
 const deviceOf = (body: Record<string, unknown>): Device | null => {
   const parsed = v.safeParse(Device, {
     id: body.device_id,
@@ -707,14 +712,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
-        if (take(countPendingDeviceCodes(db)) >= DEVICE_PENDING_MAX)
+        if (take(pendingDeviceCodes(db)).length >= DEVICE_PENDING_MAX)
           throw OAuthException.badRequest("too many devices are waiting to sign in; try again in a few minutes");
         const deviceCode = secret();
         const userCode = setupCode();
         const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
         const device = deviceOf(raw.body);
         take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt, device }));
-        onDevicePending?.({ code: userCode.slice(0, 6), ...(device ? { device } : {}) });
+        onDevicePending?.(deviceAsk(userCode, device));
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
           device_code: deviceCode,
@@ -922,5 +927,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     });
   };
 
-  return { routes, guard, mediaToken, setupToken: () => state.setup };
+  // Asks still open, for a web app that opens after the TV asked.
+  const pendingAsks = (): R<DeviceAsk[]> =>
+    pendingDeviceCodes(db).map((cs) => cs.map((c) => deviceAsk(c.userCode, c.device)));
+  return { routes, guard, mediaToken, pendingAsks, setupToken: () => state.setup };
 };

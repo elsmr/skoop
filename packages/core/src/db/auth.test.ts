@@ -14,6 +14,7 @@ import {
   scopesOf,
   hasScope,
   insertDeviceCode,
+  pendingDeviceCodes,
   getDeviceCodeByUserCode,
   decideDeviceCode,
   pollDeviceCode,
@@ -21,7 +22,6 @@ import {
   setTokenDevice,
   listDeviceSessions,
   revokeOwnFamily,
-  countPendingDeviceCodes,
 } from "../index";
 
 test("auth tables and queries round-trip", () => {
@@ -80,7 +80,11 @@ test("device codes: approve, poll, expire", () => {
     expiresAt: soon,
     device: { id: "box-1", name: "Living room", model: "Google TV Streamer" },
   })._unsafeUnwrap();
-  expect(countPendingDeviceCodes(db)._unsafeUnwrap()).toBe(1);
+  expect(
+    pendingDeviceCodes(db)
+      ._unsafeUnwrap()
+      .map((c) => c.userCode),
+  ).toEqual(["ABCD2345"]);
   expect(getDeviceCodeByUserCode(db, "ABCD2345")._unsafeUnwrap()?.clientId).toBe("skoop-tv");
   const first = pollDeviceCode(db, "dev1")._unsafeUnwrap();
   expect(first?.state).toBe("pending");

@@ -241,6 +241,7 @@ export const App = () => {
     const to = `${ACTIVATE}?code=${d.code}`;
     if (activating) return navigate(to, { replace: true });
     toast(msg.tv_wants_to_sign_in({ name: d.device?.name ?? msg.a_tv() }), {
+      id: `device-${d.code}`,
       description: d.device?.model,
       duration: 60_000,
       action: { label: msg.sign_in(), onClick: () => navigate(to) },
