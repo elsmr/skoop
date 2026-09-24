@@ -16,6 +16,8 @@ const out = await Bun.build({
   splitting: true,
   sourcemap: "linked",
   define: { "process.env.NODE_ENV": '"production"' },
+  // Every console.debug and its arguments, not just the output: releases carry no debug lines.
+  drop: ["console.debug"],
   // The app routes client-side; asset links must not depend on the page's path.
   publicPath: "/",
   naming: { chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]", entry: "[name].[ext]" },

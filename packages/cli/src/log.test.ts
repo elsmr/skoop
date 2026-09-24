@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { configureLog, log, withUser } from "@skoop/core";
 import { format, parseLogfmt } from "./log";
-import { startTelemetry } from "./telemetry";
+import { relayTarget, startTelemetry } from "./telemetry";
 
 test("a line logged under a request names its user, across an await", async () => {
   startTelemetry({ name: "skoop-test", version: "0" });
@@ -41,4 +41,21 @@ test("parseLogfmt reads back a stored line, with or without a journal prefix", (
   expect(rec?.msg).toBe("no owner yet");
   expect(rec?.fields).toEqual({ code: "S3AP-HD2X", url: "http://x:5700/claim?token=S3APHD2X" });
   expect(parseLogfmt("plain text")).toBeUndefined();
+});
+
+test("the web app's telemetry is relayed where the daemon's own goes, tagged like it", () => {
+  expect(relayTarget({})).toBeUndefined();
+  expect(
+    relayTarget({
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://c:4318/",
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: "http://l/logs",
+      OTEL_EXPORTER_OTLP_HEADERS: "authorization=k",
+      OTEL_RESOURCE_ATTRIBUTES: "service.name=skoop,skoop.worktree=w",
+    }),
+  ).toEqual({
+    traces: "http://c:4318/v1/traces",
+    logs: "http://l/logs",
+    headers: { authorization: "k" },
+    resource: { "skoop.worktree": "w" },
+  });
 });

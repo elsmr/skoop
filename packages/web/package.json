@@ -9,6 +9,7 @@
     "typecheck": "bun i18n.ts && bunx tsc --noEmit -p ."
   },
   "dependencies": {
+    "@hyperdx/browser": "^0.26.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",

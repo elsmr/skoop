@@ -55,7 +55,7 @@ Custom Receiver in the Cast Developer Console with its URL at
 and register the TV's Cast serial number there too. Then:
 
 ```sh
-bun packages/receiver/index.html --host=0.0.0.0 --port=<port>   # development build: debug() logs kept
+bun packages/receiver/index.html --host=0.0.0.0 --port=<port>   # development build: console.debug kept
 SKOOP_CAST__APP_ID=<that app id> bun run dev:stack --lan        # the TV streams from the daemon, so --lan
 ```
 
@@ -166,9 +166,14 @@ what the daemon pushes and this user's positions), `usePrefs` and `useMe` (`pref
 choices and the account's), `useHidden` (`model.ts`). Read a store with a selector, so a component
 re-renders only for the slice it shows; `App` opens the one SSE connection (`connectLive`).
 
-The web app and the receiver log only through their `debug()` (`src/debug.ts`), which production
-builds compile away; oxlint refuses `console` anywhere else in them. The TV app uses `android.util.Log`
-(tag `skoop`), and R8 strips it from release builds.
+The web app and the receiver log only with `console.debug`; oxlint refuses the rest of `console`, and
+their `build.ts` drops every call, arguments included, so a release carries none. The TV app uses
+`android.util.Log` (tag `skoop`), and R8 strips it from release builds.
+
+When the daemon runs at debug and exports, the web app exports too: `/api/telemetry` says so, the
+page then loads the HyperDX browser SDK (a chunk of its own, fetched by nobody else) and sends spans,
+console lines and session replays to `/otel/v1/*`, which the daemon relays to its own collector
+(`api/src/otel.ts`). Its requests join the daemon's traces; sessions are in `hyperdx_sessions`.
 
 To look at all of it on the dev stack, `bun run dev:stack --otel`. It starts ClickStack
 (`compose.dev.yml`, ~20 s cold, left running for the next stack) and exports to it; HyperDX is on

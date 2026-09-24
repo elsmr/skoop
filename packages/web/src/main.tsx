@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { LOGIN, login, ready } from "./auth";
+import { startTelemetry } from "./telemetry";
 import { Login } from "./components/Login";
 import { getLocale } from "./paraglide/runtime";
 
@@ -37,4 +38,5 @@ else
   void ready().then((path) => {
     if (location.pathname + location.search !== path) history.replaceState(null, "", path);
     render(<App />);
+    void startTelemetry();
   });

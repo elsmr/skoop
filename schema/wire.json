@@ -3803,6 +3803,27 @@
         "sdh"
       ]
     },
+    "TelemetryView": {
+      "type": "object",
+      "properties": {
+        "export": {
+          "type": "boolean"
+        },
+        "resource": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "export",
+        "resource"
+      ]
+    },
     "TimeWindow": {
       "type": "object",
       "properties": {

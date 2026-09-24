@@ -20,7 +20,6 @@ import { useMediaSession } from "@/player/useMediaSession";
 import { useProgress } from "@/player/useProgress";
 import { useRemote } from "@/player/useRemote";
 import { useSubtitles } from "@/player/useSubtitles";
-import { debug } from "@/debug";
 import { traceparent } from "@/api/http";
 import { reportPlayback, reportWatch } from "@/api/watch";
 import { mediaUrl } from "@/api/streams";
@@ -111,7 +110,7 @@ export const Player = ({
   );
   const [source, setSource] = useState<Source>(() => {
     const p = plan(file, audioIdx);
-    debug("[player] open", file.name, p);
+    console.debug("[player] open", file.name, p);
     return p;
   });
   // Direct play runs on the file's own timeline; the remux lifts it.
@@ -197,7 +196,7 @@ export const Player = ({
       const vc = file.video ? videoCodec(file.video) : undefined;
       const plan2 = vc ? remux(file, vc, file.audio[audioIdx]) : undefined;
       if (plan2?.mode === "hls" || plan2?.mode === "indexing") {
-        debug(`[player] direct play failed (${why}); ${plan2.mode === "hls" ? "remuxing" : "indexing first"}`);
+        console.debug(`[player] direct play failed (${why}); ${plan2.mode === "hls" ? "remuxing" : "indexing first"}`);
         return setSource(plan2);
       }
       fail(plan2?.mode === "unplayable" ? plan2.reason : why);
@@ -215,7 +214,7 @@ export const Player = ({
     const trace = traceparent();
     attempt.current = { trace, source: source.mode, began: performance.now(), framed: false };
     tell({ event: "start", position: at, video: file.video?.codec, audio: file.audio[audioIdx]?.codec });
-    debug(`[player] ${source.mode}${source.mode === "hls" && source.aac ? " (audio → AAC)" : ""}`);
+    console.debug(`[player] ${source.mode}${source.mode === "hls" && source.aac ? " (audio → AAC)" : ""}`);
     const watchdog =
       source.mode === "direct"
         ? setTimeout(() => {

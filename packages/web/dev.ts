@@ -36,6 +36,7 @@ const server = Bun.serve({
     "/images/*": proxy,
     "/media/*": proxy,
     "/oauth/*": proxy,
+    "/otel/*": proxy,
     "/.well-known/*": proxy,
     "/*": index,
   },

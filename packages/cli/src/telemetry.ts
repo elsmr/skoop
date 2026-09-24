@@ -1,7 +1,7 @@
 import { context, metrics, propagation, trace } from "@opentelemetry/api";
 import { type AnyValue, type AnyValueMap, logs, SeverityNumber } from "@opentelemetry/api-logs";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { W3CTraceContextPropagator } from "@opentelemetry/core";
+import { parseKeyPairsIntoRecord, W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
@@ -9,6 +9,7 @@ import { detectResources, envDetector, resourceFromAttributes } from "@opentelem
 import { BatchLogRecordProcessor, LoggerProvider } from "@opentelemetry/sdk-logs";
 import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { AlwaysOffSampler, BatchSpanProcessor, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import type { OtlpRelay } from "@skoop/api";
 import { type Level, type Sink, userOf } from "@skoop/core";
 
 // The standard OTEL_* variables, read by the exporters themselves; any
@@ -21,6 +22,19 @@ const exporting = (env = process.env) =>
     env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
     env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
   ].some(Boolean);
+
+// The collector the exporters above send to, resolved as they do it, so the
+// web app's telemetry can be relayed there too (api/src/otel.ts).
+export const relayTarget = (env = process.env): OtlpRelay | undefined => {
+  if (!exporting(env)) return undefined;
+  const base = env.OTEL_EXPORTER_OTLP_ENDPOINT?.replace(/\/$/, "");
+  const tracesTo = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? (base && `${base}/v1/traces`);
+  const logsTo = env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT ?? (base && `${base}/v1/logs`);
+  const { "service.name": _, ...resource } = parseKeyPairsIntoRecord(env.OTEL_RESOURCE_ATTRIBUTES);
+  return tracesTo && logsTo
+    ? { traces: tracesTo, logs: logsTo, headers: parseKeyPairsIntoRecord(env.OTEL_EXPORTER_OTLP_HEADERS), resource }
+    : undefined;
+};
 
 const SEVERITY: Record<Level, SeverityNumber> = {
   debug: SeverityNumber.DEBUG,

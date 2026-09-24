@@ -5,7 +5,6 @@ import { create } from "zustand";
 import { cast } from "@/api/cast";
 import { type ApiError, call } from "@/api/http";
 import { login, session } from "@/auth";
-import { debug } from "@/debug";
 
 export type Live = {
   snapshot?: Snapshot;
@@ -82,7 +81,7 @@ export const connectLive = () => {
     });
     // Only a lasting outage is worth an icon.
     next.addEventListener("error", () => {
-      debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });
+      console.debug("[events] lost", { closed: next.readyState === EventSource.CLOSED, fails: lost.fails });
       clearTimeout(lost.t);
       lost.t = setTimeout(() => set({ connected: false }), 3_000);
       if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));

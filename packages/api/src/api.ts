@@ -12,6 +12,7 @@ import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
 import { itemsApi } from "./items";
 import { mediaRoutes } from "./streams";
+import { otelApi, type OtlpRelay } from "./otel";
 import { castApi } from "./cast";
 import { settingsRoutes } from "./settings";
 import { statusApi } from "./status";
@@ -34,6 +35,8 @@ export type ApiDeps = {
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
   // Shown in Settings › System; the binary's package version.
   version?: string;
+  // Where the web app's telemetry is relayed; the web app exports nothing when absent.
+  otlp?: OtlpRelay;
 };
 
 // What every route module is handed: the pipeline and stores, the auth guard,
@@ -65,6 +68,7 @@ export const api = ({
   afterHook,
   auth,
   version = "dev",
+  otlp,
 }: ApiDeps) => {
   const raw = channel(() =>
     auth_.pendingAsks().match(
@@ -108,6 +112,7 @@ export const api = ({
   const items = itemsApi(ctx, files, probes, pictures);
   const { cast, routes: castRoutes } = castApi(ctx, files, auth_.mediaToken);
   const web = webApp(webFiles, config);
+  const otel = otelApi(ctx, otlp);
   const routes = {
     ...web.routes,
     ...status.routes,
@@ -121,6 +126,7 @@ export const api = ({
     ...userRoutes(ctx),
     ...settingsRoutes(ctx, version),
     ...castRoutes,
+    ...otel.routes,
   };
   gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
   gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
@@ -132,7 +138,7 @@ export const api = ({
     })),
   );
   return {
-    routes: observe({ ...compressed(routes), ...auth_.routes }),
+    routes: { ...observe({ ...compressed(routes), ...auth_.routes }), ...otel.relay },
     fallback: observed("*", web.fallback),
     health,
     web: web.present,

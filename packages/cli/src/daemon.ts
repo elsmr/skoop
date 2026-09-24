@@ -43,6 +43,7 @@ import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
 import { type Command, type Ctx, EXIT } from "./main";
 import { install, logs, uninstall } from "./service";
+import { relayTarget } from "./telemetry";
 
 // The web build, when there is one: always in the compiled binary; in a
 // source checkout only after `bun run build:web`, otherwise the daemon is
@@ -179,6 +180,8 @@ const start = (
     afterHook: echo,
     auth,
     version: VERSION,
+    // The web app loads its telemetry SDK only when this is set: debug, and exporting.
+    otlp: log.enabled("debug") ? relayTarget() : undefined,
   });
 
   const pass = (reason: string) => {

@@ -7,8 +7,9 @@ const out = await Bun.build({
   outdir: "./dist",
   minify: true,
   sourcemap: "none",
-  // Strips every debug() body (src/debug.ts); the TV logs nothing in a release.
   define: { "process.env.NODE_ENV": '"production"' },
+  // Every console.debug and its arguments; the TV logs nothing in a release.
+  drop: ["console.debug"],
   publicPath: "/",
   naming: { chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]", entry: "[name].[ext]" },
 });

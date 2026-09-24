@@ -138,6 +138,10 @@ export const Instance = v.object({
 export type Instance = v.InferOutput<typeof Instance>;
 export const HealthReport = v.object({ instance: Instance, checks: v.array(Check), at: v.string() });
 export type HealthReport = v.InferOutput<typeof HealthReport>;
+// GET /api/telemetry: whether the web app exports through /otel/* (the daemon
+// at debug, and exporting itself), and the resource attributes to tag it with.
+export const TelemetryView = v.object({ export: v.boolean(), resource: v.record(v.string(), v.string()) });
+export type TelemetryView = v.InferOutput<typeof TelemetryView>;
 
 // ---- enrichment ------------------------------------------------------------
 
