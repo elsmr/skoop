@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Empty, Field, Row, selectClass, Switch } from "./Settings";
+import { Empty, Field, Row, selectClass, Switch } from "./fields";
 
 // The form's shape: strings throughout, turned into a spec on save. Empty
 // optional fields are dropped so the daemon sees the same thing config.toml

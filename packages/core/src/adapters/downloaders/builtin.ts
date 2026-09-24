@@ -2,7 +2,6 @@ import { mkdir, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
-import { paths } from "../../config";
 import { daemonClient } from "../daemon";
 import {
   attemptAsync,
@@ -238,10 +237,10 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
 export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
 
 // Every other process's half: the CLI reaches the engine through the daemon.
-export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
+export const builtinRemote = (daemon: { listen: string; url: string; secret: string }, cfg: BuiltinCfg): Downloader => {
   const base = "/api/client/torrents";
-  const unreachable = `daemon at ${listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop daemon install)`;
-  const { call } = daemonClient(SCOPE, listen, paths.cliSecret, unreachable);
+  const unreachable = `daemon at ${daemon.listen} not reachable; the builtin client runs inside it (skoop daemon, or skoop daemon install)`;
+  const { call } = daemonClient(SCOPE, daemon.url, daemon.secret, unreachable);
   return {
     name: SCOPE,
     add: (release, opts) =>
@@ -262,14 +261,14 @@ export const builtinRemote = (listen: string, cfg: BuiltinCfg): Downloader => {
         SCOPE,
         attemptAsync(
           SCOPE,
-          fetch(`http://${listen}/health`, {
+          fetch(`http://${daemon.listen}/health`, {
             headers: { "User-Agent": `skoop/0.1 (${SCOPE})` },
             signal: AbortSignal.timeout(3_000),
           }),
         )
           .mapErr(() => fail(SCOPE, unreachable))
           .andThen((res) => (res.ok ? ok(undefined) : err(fail(SCOPE, `daemon: HTTP ${res.status}`)))),
-        () => `via daemon at ${listen} · downloads to ${cfg.download_dir}`,
+        () => `via daemon at ${daemon.listen} · downloads to ${cfg.download_dir}`,
       ),
   };
 };

@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { m as msg } from "@/paraglide/messages";
-import { Field, Row, selectClass } from "./Settings";
+import { Field, Row, selectClass } from "./fields";
 
 // Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
 // order offered, the order picked is the preference.

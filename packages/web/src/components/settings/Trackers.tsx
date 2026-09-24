@@ -5,7 +5,7 @@ import { api, type TrackersView } from "@/api";
 import { Tip } from "@/components/Shortcuts";
 import { Button } from "@/components/ui/button";
 import { m as msg } from "@/paraglide/messages";
-import { Empty } from "./Settings";
+import { Empty } from "./fields";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
 const lines = (text: string) => text.split(/\s+/).filter(Boolean);

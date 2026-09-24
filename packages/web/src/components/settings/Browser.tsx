@@ -18,7 +18,7 @@ import {
   type SubtitleStyle,
   type Theme,
 } from "@/prefs";
-import { Switch } from "./Settings";
+import { Switch } from "./fields";
 
 type Props = {
   prefs: Prefs;

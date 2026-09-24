@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import { Field, Row, selectClass } from "./Settings";
+import { Field, Row, selectClass } from "./fields";
 
 const ROLES: { id: Role; label: () => string; hint: () => string }[] = [
   { id: "viewer", label: msg.role_viewer, hint: msg.role_viewer_hint },

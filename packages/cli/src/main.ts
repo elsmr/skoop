@@ -12,6 +12,7 @@ import {
   log,
   openDb,
   parseConfig,
+  localUrl,
   paths,
 } from "@skoop/core";
 import * as v from "valibot";
@@ -52,7 +53,7 @@ export const toDaemon = <T>(
   const listen = ctx.config.daemon.listen;
   return daemonClient(
     scope,
-    listen,
+    localUrl(listen),
     paths.cliSecret,
     `daemon at ${listen} not reachable; start it with skoop daemon, or register it with skoop daemon install`,
   ).call(path, schema, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

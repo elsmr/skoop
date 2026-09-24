@@ -1,4 +1,4 @@
-import type { Config } from "../../config";
+import type * as v from "valibot";
 import { present, type Enricher } from "@skoop/contract";
 import { keyframes } from "./keyframes";
 import type { EnricherDeps } from "./module";
@@ -22,7 +22,10 @@ export const enrichSchemas = {
 
 const ENRICHERS = [subtitles, trickplay, keyframes, skips, timing];
 
-export const buildEnrichers = (enrich: Config["enrich"], deps: Omit<EnricherDeps, "fetchesSubtitles">): Enricher[] => {
+// The parsed `[enrich]` section: each module's own block.
+type Enrich = { [K in keyof typeof enrichSchemas]: v.InferOutput<(typeof enrichSchemas)[K]> };
+
+export const buildEnrichers = (enrich: Enrich, deps: Omit<EnricherDeps, "fetchesSubtitles">): Enricher[] => {
   const fetcher = subtitles.build(enrich, { ...deps, fetchesSubtitles: false });
   const full = { ...deps, fetchesSubtitles: fetcher !== undefined };
   return present(ENRICHERS.map((m) => (m === subtitles ? fetcher : m.build(enrich, full))));

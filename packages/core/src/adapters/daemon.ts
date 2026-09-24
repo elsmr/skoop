@@ -1,6 +1,5 @@
 import * as v from "valibot";
 import { CLIENTS, readCliSecret } from "../auth";
-import { localUrl } from "../config";
 import { attemptAsync, err, fail, okAsync, parse, parseJson, type RA } from "@skoop/contract";
 import { inSpan, SpanKind, SpanStatusCode, traceHeaders } from "../telemetry";
 
@@ -20,8 +19,8 @@ export const daemonReason = (body: string) =>
     .map((e) => (typeof e.error === "string" ? e.error : e.error.message))
     .unwrapOr(body);
 
-export const daemonClient = (scope: string, listen: string, secretPath: string, unreachable: string) => {
-  const base = localUrl(listen);
+// `base` is the daemon's own loopback URL (config localUrl).
+export const daemonClient = (scope: string, base: string, secretPath: string, unreachable: string) => {
   const down = () => fail(scope, unreachable);
   // Loopback, so not adapters/http.ts; still a client span, and the daemon's
   // side joins it. No timeout for a stream: it is read for as long as the run lasts.

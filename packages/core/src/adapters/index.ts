@@ -8,7 +8,7 @@ import {
   type Metadata,
   type Player,
 } from "@skoop/contract";
-import type { Config } from "../config";
+import { type Config, localUrl, paths } from "../config";
 import { buildEnrichers } from "./enrichers";
 import { builtinLocal, builtinRemote, type Engine } from "./downloaders/builtin";
 import { type Accel, hwaccel } from "./hwaccel";
@@ -84,7 +84,12 @@ export const buildAdapters = (
     c.clients.transmission && externalDownloader("transmission", c.clients.transmission),
     c.clients.qbittorrent && externalDownloader("qbittorrent", c.clients.qbittorrent),
     c.clients.builtin &&
-      (engine ? builtinLocal(engine, c.clients.builtin) : builtinRemote(c.daemon.listen, c.clients.builtin)),
+      (engine
+        ? builtinLocal(engine, c.clients.builtin)
+        : builtinRemote(
+            { listen: c.daemon.listen, url: localUrl(c.daemon.listen), secret: paths.cliSecret },
+            c.clients.builtin,
+          )),
   ]),
   players: present([c.players.jellyfin && jellyfin(c.players.jellyfin), c.players.plex && plex(c.players.plex)]),
   enrichers: buildEnrichers(c.enrich, {

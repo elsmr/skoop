@@ -22,7 +22,7 @@ import {
   listDeviceSessions,
   revokeOwnFamily,
   countPendingDeviceCodes,
-} from "@skoop/core";
+} from "../index";
 
 test("auth tables and queries round-trip", () => {
   const db = openDb(":memory:")._unsafeUnwrap();

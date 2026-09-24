@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
-import { Field, selectClass } from "./Settings";
+import { Field, selectClass } from "./fields";
 
 type External = NonNullable<ClientsView["external"]>;
 type Kind = External["kind"] | "builtin";

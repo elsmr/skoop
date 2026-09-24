@@ -19,6 +19,7 @@ import {
   isDaemonError,
   listEnrichments,
   listRuns,
+  localUrl,
   paths,
   runViews,
 } from "@skoop/core";
@@ -85,7 +86,12 @@ const Runs = v.object({ runs: v.array(RunView) });
 // is a reason to do the work here instead.
 const viaDaemon = (ctx: Ctx, req: EnrichRequest): RA<number> => {
   const listen = ctx.config.daemon.listen;
-  const { call, stream } = daemonClient("enrich", listen, paths.cliSecret, `daemon at ${listen} not reachable`);
+  const { call, stream } = daemonClient(
+    "enrich",
+    localUrl(listen),
+    paths.cliSecret,
+    `daemon at ${listen} not reachable`,
+  );
   return call("/api/enrich", Enriched, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

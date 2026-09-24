@@ -25,6 +25,7 @@ import {
   listDownloads,
   listRuns,
   parseRelease,
+  localUrl,
   paths,
   runViews,
   subtitleProviders,
@@ -127,7 +128,7 @@ const processing = (ctx: Ctx, up: boolean): RA<RunView[]> => {
     );
   };
   const listen = ctx.config.daemon.listen;
-  const remote = daemonClient("status", listen, paths.cliSecret, `daemon at ${listen} not reachable`)
+  const remote = daemonClient("status", localUrl(listen), paths.cliSecret, `daemon at ${listen} not reachable`)
     .call("/api/status", v.object({ runs: v.array(RunView) }))
     .map((s) => s.runs);
   return (up ? remote.orElse(fromDb) : fromDb()).map((runs) => runs.filter((r) => r.pending > 0));
