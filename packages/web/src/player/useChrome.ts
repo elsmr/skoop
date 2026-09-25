@@ -1,14 +1,16 @@
 import { attemptAsync } from "@skoop/std/result";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 
-// The player's controls sit back after this long without the pointer or a key.
-export const useIdle = (ms = 3_000) => {
+// The player's controls sit back after this long without the pointer or a key,
+// but not while a menu or tooltip inside `el` is open: Radix marks their
+// triggers `data-state="open"`, `"delayed-open"` or `"instant-open"`.
+export const useIdle = (el: RefObject<HTMLElement | null>, ms = 3_000) => {
   const [idle, setIdle] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wake = () => {
     setIdle(false);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setIdle(true), ms);
+    timer.current = setTimeout(() => (el.current?.querySelector('[data-state$="open"]') ? wake() : setIdle(true)), ms);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   return { idle, wake };
