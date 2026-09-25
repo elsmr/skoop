@@ -154,10 +154,10 @@ export const api = ({
       ...(all ? [{ value: all.cpuSeconds, attributes: { source: "cgroup" } }] : []),
     ];
   });
-  gauge("skoop.memory.usage", "Resident memory in bytes; the cgroup's excludes page cache", () => {
+  gauge("skoop.memory.usage", "Private (anon) memory in bytes where a cgroup is read, else the daemon's RSS", () => {
     const all = cgroup?.();
     return [
-      { value: process.memoryUsage().rss, attributes: { source: "daemon" } },
+      { value: all?.daemonMemoryBytes ?? process.memoryUsage().rss, attributes: { source: "daemon" } },
       ...(all ? [{ value: all.memoryBytes, attributes: { source: "cgroup" } }] : []),
     ];
   });

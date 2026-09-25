@@ -48,11 +48,18 @@ export const statValue = (stat: string, key: string): number | undefined => {
   return v === undefined ? undefined : Number(v);
 };
 
-export type CgroupUsage = { cpuSeconds: number; memoryBytes: number };
+// RssAnon from /proc/<pid>/status, in bytes.
+export const rssAnon = (status: string): number | undefined => {
+  const kb = /^RssAnon:\s+(\d+) kB$/m.exec(status)?.[1];
+  return kb === undefined ? undefined : Number(kb) * 1024;
+};
+
+export type CgroupUsage = { cpuSeconds: number; memoryBytes: number; daemonMemoryBytes: number };
 
 // skoop and every child it spawned, from cgroup v2; undefined off Linux or
-// when the cgroup is shared. Memory is `anon`: the rest of the cgroup's charge
-// is page cache from the files it streams, which the kernel takes back freely.
+// when the cgroup is shared. Memory is `anon` for both the cgroup and the
+// daemon: file pages (streamed media, the binary itself) are charged to whichever
+// cgroup touched them first, so RSS against the cgroup's total is meaningless.
 export const cgroupUsage = (): (() => CgroupUsage | undefined) | undefined => {
   const path = attempt("cgroup", () => readFileSync("/proc/self/cgroup", "utf8"))
     .map(ownCgroup)
@@ -60,11 +67,16 @@ export const cgroupUsage = (): (() => CgroupUsage | undefined) | undefined => {
   if (path === undefined) return undefined;
   const dir = `/sys/fs/cgroup${path === "/" ? "" : path}`;
   return () =>
-    attempt("cgroup", () => [readFileSync(`${dir}/cpu.stat`, "utf8"), readFileSync(`${dir}/memory.stat`, "utf8")])
-      .map(([cpu = "", memory = ""]) => {
+    attempt("cgroup", () =>
+      [`${dir}/cpu.stat`, `${dir}/memory.stat`, "/proc/self/status"].map((f) => readFileSync(f, "utf8")),
+    )
+      .map(([cpu = "", memory = "", status = ""]) => {
         const usec = statValue(cpu, "usage_usec");
         const anon = statValue(memory, "anon");
-        return usec === undefined || anon === undefined ? undefined : { cpuSeconds: usec / 1e6, memoryBytes: anon };
+        const own = rssAnon(status);
+        return usec === undefined || anon === undefined || own === undefined
+          ? undefined
+          : { cpuSeconds: usec / 1e6, memoryBytes: anon, daemonMemoryBytes: own };
       })
       .unwrapOr(undefined);
 };

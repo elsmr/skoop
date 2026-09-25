@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ownCgroup, statValue } from "./process";
+import { ownCgroup, rssAnon, statValue } from "./process";
 
 test("a container's cgroup and the installed unit's are skoop's own", () => {
   expect(ownCgroup("0::/\n")).toBe("/");
@@ -17,4 +17,9 @@ test("stat values are read by exact key", () => {
   expect(statValue(stat, "anon")).toBe(69058560);
   expect(statValue("usage_usec 623259888\nuser_usec 1\n", "usage_usec")).toBe(623259888);
   expect(statValue(stat, "shmem")).toBeUndefined();
+});
+
+test("the daemon's anon memory is read from its status, in bytes", () => {
+  expect(rssAnon("VmRSS:\t   85988 kB\nRssAnon:\t   36604 kB\nRssFile:\t   49384 kB\n")).toBe(36604 * 1024);
+  expect(rssAnon("VmRSS:\t   85988 kB\n")).toBeUndefined();
 });
