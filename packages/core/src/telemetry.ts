@@ -118,18 +118,23 @@ export const gauge = (name: string, description: string, read: () => { value: nu
       for (const o of read()) r.observe(o.value, o.attributes);
     });
 
-// A running total read when the exporter asks, like `gauge`: CPU seconds.
-export const cumulative = (
-  name: string,
-  description: string,
-  unit: string,
-  read: () => { value: number; attributes?: Attributes }[],
-) =>
-  meter()
-    .createObservableCounter(name, { description, unit })
-    .addCallback((r) => {
-      for (const o of read()) r.observe(o.value, o.attributes);
-    });
+// A running total of CPU seconds turned into the fraction of one core used
+// since the previous call, so a chart reads the same at any bucket width.
+// Undefined on the first call and whenever the total cannot be read.
+export const utilization = (read: () => number | undefined, now = () => performance.now()) => {
+  const last = { cpu: read(), at: now() };
+  return (): number | undefined => {
+    const cpu = read();
+    const at = now();
+    const used =
+      cpu === undefined || last.cpu === undefined || at <= last.at
+        ? undefined
+        : (cpu - last.cpu) / ((at - last.at) / 1000);
+    last.cpu = cpu;
+    last.at = at;
+    return used;
+  };
+};
 
 // A finished child's CPU. Bun's cpuTime is microseconds as a bigint although
 // its types say number. Its maxRSS is left out: on Linux a spawned child's

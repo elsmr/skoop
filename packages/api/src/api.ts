@@ -1,8 +1,8 @@
 import type { MediaItem } from "@skoop/contract";
 import {
   cgroupUsage,
-  cumulative,
   gauge,
+  utilization,
   type Config,
   type Db,
   type Images,
@@ -146,14 +146,17 @@ export const api = ({
   // `daemon` is skoop's own process; `cgroup` adds every child it spawned
   // (ffmpeg, ffprobe), where the platform can tell (core adapters/process.ts).
   const cgroup = cgroupUsage();
-  cumulative("skoop.cpu.time", "CPU time (user + system)", "s", () => {
+  const daemonCpu = utilization(() => {
     const { user, system } = process.cpuUsage();
-    const all = cgroup?.();
-    return [
-      { value: (user + system) / 1e6, attributes: { source: "daemon" } },
-      ...(all ? [{ value: all.cpuSeconds, attributes: { source: "cgroup" } }] : []),
-    ];
+    return (user + system) / 1e6;
   });
+  const cgroupCpu = utilization(() => cgroup?.()?.cpuSeconds);
+  gauge("skoop.cpu.utilization", "CPU since the last export, as a fraction of one core", () =>
+    [
+      { value: daemonCpu(), attributes: { source: "daemon" } },
+      { value: cgroupCpu(), attributes: { source: "cgroup" } },
+    ].flatMap(({ value, attributes }) => (value === undefined ? [] : [{ value, attributes }])),
+  );
   gauge("skoop.memory.usage", "Private (anon) memory in bytes where a cgroup is read, else the daemon's RSS", () => {
     const all = cgroup?.();
     return [
