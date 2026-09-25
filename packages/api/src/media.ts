@@ -24,7 +24,7 @@ import {
   type TrickplayInfo,
   trickplayPaths,
 } from "@skoop/core";
-import { hls, type Layout } from "./hls";
+import { type Body, hls, type Layout } from "./hls";
 import { parseVtt, scaleVtt, vttSegment } from "./vtt";
 import type { ProbeCache } from "./scan";
 import { attemptAsync, errAsync, fail, okAsync, ResultAsync, type RA, traverse } from "@skoop/std/result";
@@ -479,6 +479,14 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
         })
       : new Response(bytes, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
 
+  // A segment streams without a length. A player resuming mid-segment asks
+  // from the byte it reached, which needs the whole to answer with a range;
+  // that is the segment handed out last, already whole.
+  const served = async (body: Body, from: number): Promise<Response> =>
+    from > 0 ? mp4(new Uint8Array(await new Response(body).arrayBuffer()), from) : mp4body(body);
+  const mp4body = (body: Body) =>
+    new Response(body, { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store" } });
+
   // Finding a file walks its title's folder and reads its sidecars, and a
   // player asks for a segment every few seconds; the answer holds for as
   // long as one stat says the file is the one it was.
@@ -530,7 +538,9 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     signal: AbortSignal,
     from = 0,
   ): RA<Response> =>
-    target(imdbId, key, o).andThen((t) => runs.segment(o.viewer, t, n, signal).map((bytes) => mp4(bytes, from)));
+    target(imdbId, key, o).andThen((t) =>
+      runs.segment(o.viewer, t, n, signal).andThen((body) => attemptAsync(SCOPE, served(body, from))),
+    );
 
   // ffmpeg tied to a request (killed when the client goes away) or to an HLS
   // run (killed by it); stderr logged when it dies on its own.

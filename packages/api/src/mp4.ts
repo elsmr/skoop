@@ -3,9 +3,13 @@
 // presentation time of its first video sample. With `frag_discont` and
 // `-copyts` those times are the file's own, so a fragment can be matched to
 // the keyframe it starts on.
+type Bytes = Uint8Array<ArrayBuffer>;
+
 export type Box =
   | { kind: "init"; bytes: Uint8Array<ArrayBuffer> }
-  | { kind: "fragment"; pts: number; bytes: Uint8Array<ArrayBuffer> }
+  // A fragment is the moof and the pieces its mdat arrived in, never joined:
+  // a GOP of 4K video is megabytes, and it only ever goes back out a socket.
+  | { kind: "fragment"; pts: number; parts: Bytes[] }
   | { kind: "error"; message: string };
 
 const ascii = (b: Uint8Array, o: number) => String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
@@ -80,41 +84,45 @@ const fragmentPts = (moof: Uint8Array, track: { id: number; timescale: number })
   return (dts + cts) / track.timescale;
 };
 
-const concat = (chunks: Uint8Array[], length: number) => {
+const concat = (chunks: Uint8Array[], length: number): Bytes => {
   const out = new Uint8Array(length);
   chunks.reduce((o, c) => (out.set(c, o), o + c.length), 0);
   return out;
 };
 
-// The first `n` bytes of `chunks`, copied only when they span more than one.
-const front = (chunks: Uint8Array[], n: number): Uint8Array => {
-  const first = chunks[0];
-  if (first && first.length >= n) return first.subarray(0, n);
-  const out = new Uint8Array(n);
-  chunks.reduce((o, c) => (o < n && out.set(c.subarray(0, n - o), o), o + c.length), 0);
-  return out;
-};
+// `chunks` cut after byte `n`, as views: nothing is copied.
+const split = (chunks: Bytes[], n: number) =>
+  chunks.reduce<{ head: Bytes[]; rest: Bytes[]; left: number }>(
+    ({ head, rest, left }, c) =>
+      left === 0
+        ? { head, rest: [...rest, c], left }
+        : left >= c.length
+          ? { head: [...head, c], rest, left: left - c.length }
+          : { head: [...head, c.subarray(0, left)], rest: [...rest, c.subarray(left)], left: 0 },
+    { head: [], rest: [], left: n },
+  );
 
-const dropFront = (chunks: Uint8Array[], n: number): Uint8Array[] =>
-  chunks.reduce<{ out: Uint8Array[]; skip: number }>(
-    ({ out, skip }, c) =>
-      skip >= c.length ? { out, skip: skip - c.length } : { out: [...out, skip ? c.subarray(skip) : c], skip: 0 },
-    { out: [], skip: n },
-  ).out;
+// One piece stays a view; several are joined.
+const join = (parts: Bytes[]): Bytes =>
+  parts.length === 1 && parts[0]
+    ? parts[0]
+    : concat(
+        parts,
+        parts.reduce((n, p) => n + p.length, 0),
+      );
 
 // Top-level boxes as they complete. Unknown top-level boxes (an `mfra`
 // trailer) are dropped; a `moof` without a readable video time ends the
 // stream with an error box.
-export async function* boxes(body: ReadableStream<Uint8Array>): AsyncGenerator<Box> {
+export async function* boxes(body: ReadableStream<Bytes>): AsyncGenerator<Box> {
   const reader = body.getReader();
   // What has been read but is not yet a whole box stays as the chunks it came
-  // in, joined once the box is complete: joining on every read copied a GOP's
-  // mdat (megabytes) once per 64 KiB that arrived.
+  // in: joining on every read copied a GOP's mdat once per 64 KiB that arrived.
   const state: {
-    pending: Uint8Array[];
+    pending: Bytes[];
     length: number;
-    init: Uint8Array[];
-    moof?: Uint8Array;
+    init: Bytes[];
+    moof?: Bytes;
     track?: { id: number; timescale: number };
   } = { pending: [], length: 0, init: [] };
   // Closing the pipe when the consumer is done with it is what lets a
@@ -126,23 +134,25 @@ export async function* boxes(body: ReadableStream<Uint8Array>): AsyncGenerator<B
       state.pending.push(value);
       state.length += value.length;
       for (;;) {
-        const h = state.length < 16 ? undefined : header(front(state.pending, 16), 0);
+        const h = state.length < 16 ? undefined : header(join(split(state.pending, 16).head), 0);
         if (!h || h.size < 8 || state.length < h.size) break;
-        const box = front(state.pending, h.size);
-        state.pending = dropFront(state.pending, h.size);
+        const { head: box, rest } = split(state.pending, h.size);
+        state.pending = rest;
         state.length -= h.size;
-        if (h.type === "ftyp") state.init = [box];
+        if (h.type === "ftyp") state.init = box;
         else if (h.type === "moov") {
-          state.track = videoTrack(box);
+          const moov = join(box);
+          state.track = videoTrack(moov);
           if (!state.track) return yield { kind: "error", message: "fragmented MP4 has no video track" };
+          const init = [...state.init, moov];
           yield {
             kind: "init",
             bytes: concat(
-              [...state.init, box],
-              state.init.reduce((n, c) => n + c.length, box.length),
+              init,
+              init.reduce((n, c) => n + c.length, 0),
             ),
           };
-        } else if (h.type === "moof") state.moof = box;
+        } else if (h.type === "moof") state.moof = join(box);
         else if (h.type === "mdat" && state.moof && state.track) {
           const pts = fragmentPts(state.moof, state.track);
           if (pts === undefined || pts < 0)
@@ -150,7 +160,7 @@ export async function* boxes(body: ReadableStream<Uint8Array>): AsyncGenerator<B
               kind: "error",
               message: pts === undefined ? "moof without video tfdt" : `negative time ${pts}`,
             };
-          yield { kind: "fragment", pts, bytes: concat([state.moof, box], state.moof.length + box.length) };
+          yield { kind: "fragment", pts, parts: [state.moof, ...box] };
           state.moof = undefined;
         }
       }

@@ -35,19 +35,18 @@ type Slot = {
   chain: Promise<unknown>;
   run?: Run;
   timer?: ReturnType<typeof setTimeout>;
-  last?: { n: number; bytes: Uint8Array<ArrayBuffer> };
+  last?: { n: number; parts: Uint8Array<ArrayBuffer>[] };
 };
 
-const concat = (parts: Uint8Array[]) => {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  parts.reduce((o, p) => (out.set(p, o), o + p.length), 0);
-  return out;
-};
+// A segment as it is served: streamed while its run remuxes it, or whole
+// when it is the one handed out last, asked for again.
+export type Body = ReadableStream<Uint8Array> | Blob;
 
 // Serves HLS segments out of live ffmpeg pipes. A segment is the fragments
-// whose first video time falls inside it; the pipe is read only as far as
-// the segment being served, so ffmpeg blocks on the socket instead of
-// remuxing the whole film into memory. Sequential requests reuse the run;
+// whose first video time falls inside it, streamed out as each one arrives
+// once the first is in hand, so a bad start is still an HTTP error; the pipe
+// is read only as far as the segment being served, so ffmpeg blocks on the
+// socket instead of remuxing the whole film into memory. Sequential requests reuse the run;
 // anything else (a seek) kills it and starts one at the keyframe before the
 // asked segment. The init segment is the same for every run on a file, so
 // the first one seen is kept.
@@ -110,11 +109,17 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   // The segment is complete once the fragment of its last keyframe is in
   // hand; the remux flushes that one the moment the next segment starts,
   // whereas waiting for the next segment's fragment would cost a GOP more.
-  const collect = async (t: Target, run: Run, seg: Segment, n: number): Promise<R<Uint8Array<ArrayBuffer>>> => {
+  const collect = async (
+    t: Target,
+    run: Run,
+    seg: Segment,
+    n: number,
+    emit: (parts: Uint8Array<ArrayBuffer>[]) => void,
+  ): Promise<R<Uint8Array<ArrayBuffer>[]>> => {
     const lo = seg.start + t.layout.offset - EPS;
     const hi = seg.end + t.layout.offset - EPS;
     const last = (t.layout.times.findLast((k) => k < seg.end) ?? seg.start) + t.layout.offset - EPS;
-    const parts: Uint8Array[] = [];
+    const parts: Uint8Array<ArrayBuffer>[] = [];
     for (let next = run.carry ? ok(run.carry) : await pull(t, run); ; next = await pull(t, run)) {
       if (next.isErr()) return err(next.error);
       const frag = next.value;
@@ -122,7 +127,10 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
         run.carry = frag;
         break;
       }
-      if (frag.pts >= lo) parts.push(frag.bytes);
+      if (frag.pts >= lo) {
+        parts.push(...frag.parts);
+        emit(frag.parts);
+      }
       if (frag.pts >= last) {
         run.carry = undefined;
         break;
@@ -130,17 +138,26 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     }
     run.cursor = n + 1;
     return parts.length
-      ? ok(concat(parts))
+      ? ok(parts)
       : err(fail(SCOPE, `no fragments for segment ${n} (${seg.start}–${seg.end}s): keyframe index is stale`));
   };
 
-  const read = async (t: Target, slot: Slot, n: number, signal?: AbortSignal): Promise<R<Uint8Array<ArrayBuffer>>> => {
+  // `started` gets the body as soon as there is one; the promise settles
+  // when the segment is complete, which is when the next request may run.
+  const read = async (
+    t: Target,
+    slot: Slot,
+    n: number,
+    signal: AbortSignal | undefined,
+    started: (body: Body) => void,
+  ): Promise<R<void>> => {
     const seg = t.layout.segments[n];
     if (!seg) return err(fail("not-found", `no segment ${n}`));
     if (signal?.aborted) return err(fail(SCOPE, `segment ${n} request aborted`));
     if (slot.last?.n === n) {
       annotate({ "skoop.hls.run": "repeat" });
-      return ok(slot.last.bytes);
+      started(new Blob(slot.last.parts));
+      return ok(undefined);
     }
     annotate({ "skoop.hls.run": slot.run?.cursor === n ? "reused" : slot.run ? "restarted" : "started" });
     if (slot.run?.cursor !== n) {
@@ -148,9 +165,22 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
       slot.run = start(t, n);
     }
     const run = slot.run;
-    const r = await guard(slot, run, `segment ${n}`, signal, () => collect(t, run, seg, n));
-    if (r.isOk()) slot.last = { n, bytes: r.value };
-    return r;
+    // Pushed as the remux produces it, not pulled by the client: a slow
+    // client must not hold ffmpeg or trip the stall timeout. A client that
+    // hangs up cancels the stream; its request's signal stops the run.
+    const out: { c?: ReadableStreamDefaultController<Uint8Array>; gone?: boolean } = {};
+    const emit = (parts: Uint8Array<ArrayBuffer>[]) => {
+      if (!out.c && !out.gone)
+        started(new ReadableStream({ start: (c) => void (out.c = c), cancel: () => void (out.gone = true) }));
+      if (!out.gone) for (const p of parts) out.c?.enqueue(p);
+    };
+    const r = await guard(slot, run, `segment ${n}`, signal, () => collect(t, run, seg, n, emit));
+    if (r.isOk()) slot.last = { n, parts: r.value };
+    if (!out.gone) {
+      if (r.isOk()) out.c?.close();
+      else out.c?.error(new Error(r.error.message));
+    }
+    return r.map(() => undefined);
   };
 
   // A viewer that gives up on a request has seeked away, and a run that
@@ -190,14 +220,24 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     // `viewer` separates two players on the same file.
     // The span tells the wait behind this viewer's previous request from the
     // remux itself, and whether this segment cost a new ffmpeg.
-    segment: (viewer: string, t: Target, n: number, signal?: AbortSignal): RA<Uint8Array<ArrayBuffer>> => {
+    // The span covers the whole remux and says how long the first byte took;
+    // the caller has the body from then on.
+    segment: (viewer: string, t: Target, n: number, signal?: AbortSignal): RA<Body> => {
       const asked = performance.now();
-      return inSpan("hls segment", { attributes: { "skoop.hls.segment": n } }, () =>
+      const body = Promise.withResolvers<R<Body>>();
+      void inSpan("hls segment", { attributes: { "skoop.hls.segment": n } }, (span) =>
         queue(`${viewer}|${fileKey(t)}`, (slot) => {
           annotate({ "skoop.hls.queued_ms": Math.round(performance.now() - asked) });
-          return read(t, slot, n, signal);
+          return read(t, slot, n, signal, (b) => {
+            span.setAttribute("skoop.hls.first_byte_ms", Math.round(performance.now() - asked));
+            body.resolve(ok(b));
+          });
         }),
+      ).match(
+        () => body.resolve(err(fail(SCOPE, `segment ${n} produced nothing`))),
+        (f) => body.resolve(err(f)),
       );
+      return attemptAsync(SCOPE, body.promise).andThen((r) => r);
     },
     init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>
       queue(`${viewer}|${fileKey(t)}`, async (slot) => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ffprobe, segments } from "@skoop/core";
 import "@skoop/core/test";
-import { hls, type Layout } from "./hls";
+import { type Body, hls, type Layout } from "./hls";
 import { boxes } from "./mp4";
 
 const ffmpeg = Bun.which("ffmpeg") ?? "";
@@ -83,9 +83,11 @@ const args = (path: string, offset: number, o: { ss?: number; aac: boolean }) =>
   "pipe:1",
 ];
 
+const bytes = async (b: Body) => new Uint8Array(await new Response(b).arrayBuffer());
+
 // Fragment times of a segment, read through the same splitter behind its init.
-const times = async (init: Uint8Array<ArrayBuffer>, bytes: Uint8Array<ArrayBuffer>) => {
-  const out = await Array.fromAsync(boxes(new Blob([init, bytes]).stream()));
+const times = async (init: Uint8Array<ArrayBuffer>, segment: Uint8Array<ArrayBuffer>) => {
+  const out = await Array.fromAsync(boxes(new Blob([init, segment]).stream()));
   return out.flatMap((b) => (b.kind === "fragment" ? [b.pts] : []));
 };
 
@@ -116,29 +118,29 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(String.fromCharCode(...init.subarray(4, 8))).toBe("ftyp");
   expect(await times(init, new Uint8Array())).toEqual([]);
 
-  const s0 = (await runs.segment("a", t, 0))._unsafeUnwrap();
-  const s1 = (await runs.segment("a", t, 1))._unsafeUnwrap();
+  const s0 = await bytes((await runs.segment("a", t, 0))._unsafeUnwrap());
+  const s1 = await bytes((await runs.segment("a", t, 1))._unsafeUnwrap());
   expect(await times(init, s0)).toEqual(pts(0, 1, 2));
   expect(await times(init, s1)).toEqual(pts(3, 4, 5));
   expect(spawned).toEqual([undefined]);
 
   // Asked again for the segment it just served (a player resuming a lost
   // connection), the run stands and the bytes are the same ones.
-  expect((await runs.segment("a", t, 1))._unsafeUnwrap()).toBe(s1);
+  expect(await bytes((await runs.segment("a", t, 1))._unsafeUnwrap())).toEqual(s1);
   expect(spawned).toEqual([undefined]);
 
   // A jump: new run asked for just past segment 3's keyframe (fftools seeks
   // ~130 ms early on Matroska with B-frames), landing on it, not the one before.
-  const s3 = (await runs.segment("a", t, 3))._unsafeUnwrap();
+  const s3 = await bytes((await runs.segment("a", t, 3))._unsafeUnwrap());
   expect(await times(init, s3)).toEqual(pts(9));
   expect(spawned).toEqual([undefined, ss(9)]);
 
   // Another viewer on the same file gets its own run; the init is shared.
-  const s2 = (await runs.segment("b", t, 2))._unsafeUnwrap();
+  const s2 = await bytes((await runs.segment("b", t, 2))._unsafeUnwrap());
   expect(await times(init, s2)).toEqual(pts(6, 7, 8));
   expect(spawned).toEqual([undefined, ss(9), ss(6)]);
   // Its segment came back once its own last fragment had, not the next one's.
-  const seq = (await runs.segment("b", t, 3))._unsafeUnwrap();
+  const seq = await bytes((await runs.segment("b", t, 3))._unsafeUnwrap());
   expect(await times(init, seq)).toEqual(pts(9));
   expect(spawned.length).toBe(3);
   expect((await runs.init("b", t))._unsafeUnwrap()).toBe(init);
@@ -177,9 +179,17 @@ test.skipIf(!ffmpeg || !probe.available)(
     const behind = runs.segment("a", t, 3);
     while (procs.length < 2) await Bun.sleep(1);
     ac.abort();
-    expect((await first).isErr()).toBe(true);
+    // Aborted before its first fragment it fails outright; after, its stream does.
+    const r = await first;
+    expect(
+      r.isErr() ||
+        (await bytes(r.value).then(
+          () => false,
+          () => true,
+        )),
+    ).toBe(true);
     const last = Math.round(((c.layout.times[9] ?? 0) + c.layout.offset) * 1000) / 1000;
-    expect(await times(init, (await behind)._unsafeUnwrap())).toEqual([last]);
+    expect(await times(init, await bytes((await behind)._unsafeUnwrap()))).toEqual([last]);
     expect(procs.length).toBe(3);
     expect(procs[1]?.killed).toBe(true);
     // A request whose client is already gone does not spawn at all.

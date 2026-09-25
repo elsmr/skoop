@@ -7,8 +7,8 @@ import { type Box, boxes } from "./mp4";
 // early, so the first fragment is at 0.
 const FIXTURE = join(import.meta.dir, "fixtures/frag.mp4");
 
-const chunked = (bytes: Uint8Array, size: number) =>
-  new ReadableStream<Uint8Array>({
+const chunked = (bytes: Uint8Array<ArrayBuffer>, size: number) =>
+  new ReadableStream<Uint8Array<ArrayBuffer>>({
     start: (c) => {
       for (let o = 0; o < bytes.length; o += size) c.enqueue(bytes.subarray(o, o + size));
       c.close();
@@ -23,7 +23,13 @@ test("boxes: init once, one fragment per GOP with absolute pts, regardless of ch
     expect(out.flatMap((b) => (b.kind === "fragment" ? [b.pts] : []))).toEqual([0.4, 2.4, 4.4, 6.4]);
     // Everything but the mfra trailer ffmpeg appends.
     const mfra = new DataView(bytes.buffer).getUint32(bytes.length - 4);
-    expect(out.reduce((n, b) => n + (b.kind === "error" ? 0 : b.bytes.length), 0)).toBe(bytes.length - mfra);
+    expect(
+      out.reduce(
+        (n, b) =>
+          n + (b.kind === "error" ? 0 : b.kind === "init" ? b.bytes.length : b.parts.reduce((m, p) => m + p.length, 0)),
+        0,
+      ),
+    ).toBe(bytes.length - mfra);
     const init = out[0];
     expect(init?.kind === "init" && String.fromCharCode(...init.bytes.subarray(4, 8))).toBe("ftyp");
   }
@@ -43,7 +49,7 @@ test("boxes: a stream without a video track is an error box", async () => {
 test("boxes: a consumer that returns early cancels the source", async () => {
   const bytes = new Uint8Array(await Bun.file(FIXTURE).arrayBuffer());
   let cancelled = false;
-  const src = new ReadableStream<Uint8Array>({
+  const src = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start: (c) => c.enqueue(bytes),
     cancel: () => {
       cancelled = true;
