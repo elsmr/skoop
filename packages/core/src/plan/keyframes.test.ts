@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { keyframesPath, segments } from "./keyframes";
 
-test("segments: 1 s GOPs group into 6 s, tail closes at duration", () => {
+test("segments: 1 s GOPs group into 4 s, tail closes at duration", () => {
   const kf = Array.from({ length: 20 }, (_, i) => i);
   expect(segments({ times: kf }, 19.5)).toEqual([
-    { start: 0, end: 6 },
-    { start: 6, end: 12 },
-    { start: 12, end: 18 },
-    { start: 18, end: 19.5 },
+    { start: 0, end: 4 },
+    { start: 4, end: 8 },
+    { start: 8, end: 12 },
+    { start: 12, end: 16 },
+    { start: 16, end: 19.5 },
   ]);
 });
 
@@ -21,7 +22,7 @@ test("segments: long GOPs are never split, short tail is absorbed when duration 
 
 test("segments: millisecond keyframe times exactly a target apart still close the run", () => {
   const kf = [0, 2.005, 4.005, 6.005, 8.005, 10.005, 12.005, 14.005, 16.005, 18.005];
-  expect(segments({ times: kf }, 20).map((s) => s.start)).toEqual([0, 6.005, 12.005, 18.005]);
+  expect(segments({ times: kf }, 20).map((s) => s.start)).toEqual([0, 4.005, 8.005, 12.005, 16.005]);
 });
 
 test("keyframesPath: sibling of trickplay under .skoop", () => {

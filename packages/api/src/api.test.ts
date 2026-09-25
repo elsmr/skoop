@@ -303,21 +303,23 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(playlist.headers.get("content-type")).toBe("application/vnd.apple.mpegurl");
     expect(playlist.headers.get("access-control-allow-origin")).toBe("*");
     // The tail closes at the probed duration, which includes the audio's last frame.
-    // Older ffmpeg (4.x) puts keyframes 5 ms late, so 6 s runs read 6.005.
-    const lines = (await playlist.text()).split("\n").map((l) => l.replace(/^#EXTINF:6\.00\d,$/, "#EXTINF:6.000,"));
-    expect(lines[10]).toMatch(/^#EXTINF:(1\.9|2\.0)\d\d,$/);
-    expect(lines.toSpliced(10, 1)).toEqual([
+    // Older ffmpeg (4.x) puts keyframes 5 ms late, so 4 s runs read 4.005.
+    const lines = (await playlist.text()).split("\n").map((l) => l.replace(/^#EXTINF:4\.00\d,$/, "#EXTINF:4.000,"));
+    expect(lines[12]).toMatch(/^#EXTINF:(1\.9|2\.0)\d\d,$/);
+    expect(lines.toSpliced(12, 1)).toEqual([
       "#EXTM3U",
       "#EXT-X-VERSION:7",
-      "#EXT-X-TARGETDURATION:6",
+      "#EXT-X-TARGETDURATION:4",
       "#EXT-X-PLAYLIST-TYPE:VOD",
       "#EXT-X-INDEPENDENT-SEGMENTS",
       '#EXT-X-MAP:URI="init.mp4?s=a"',
-      "#EXTINF:6.000,",
+      "#EXTINF:4.000,",
       "0.m4s?s=a",
-      "#EXTINF:6.000,",
+      "#EXTINF:4.000,",
       "1.m4s?s=a",
+      "#EXTINF:4.000,",
       "2.m4s?s=a",
+      "3.m4s?s=a",
       "#EXT-X-ENDLIST",
       "",
     ]);
@@ -339,7 +341,7 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
       chmodSync(join(root, "m"), 0o755),
     );
     expect(unlisted.status).toBe(200);
-    expect((await fetch(url("/media/tt0000002/movie/hls/3.m4s?s=a"))).status).toBe(404);
+    expect((await fetch(url("/media/tt0000002/movie/hls/4.m4s?s=a"))).status).toBe(404);
     expect((await fetch(url("/media/tt0000002/movie/hls/evil.txt?s=a"))).status).toBe(400);
 
     // Subtitle renditions: a sidecar becomes a track in the master and a VTT
@@ -364,14 +366,19 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     const injected = url(`/media/tt0000002/movie/hls/index.m3u8?s=a&traceparent=${tp}%0A%23EXT-X-ENDLIST`);
     expect((await fetch(injected)).status).toBe(400);
     const subs = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/index.m3u8?s=a"))).text();
-    expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual(["0.vtt?s=a", "1.vtt?s=a", "2.vtt?s=a"]);
+    expect(subs.split("\n").filter((l) => l.endsWith(".vtt?s=a"))).toEqual([
+      "0.vtt?s=a",
+      "1.vtt?s=a",
+      "2.vtt?s=a",
+      "3.vtt?s=a",
+    ]);
     const vtt1 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/1.vtt?s=a"))).text();
     expect(vtt1).toMatch(
       /^WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\d+,LOCAL:00:00:00.000\n\n00:00:07.000 --> 00:00:08.000\nHi\n$/,
     );
-    const vtt2 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/2.vtt?s=a"))).text();
-    expect(vtt2).toContain("Bye");
-    expect(vtt2).not.toContain("Hi");
+    const vtt3 = await (await fetch(url("/media/tt0000002/movie/hls/subs/s0/3.vtt?s=a"))).text();
+    expect(vtt3).toContain("Bye");
+    expect(vtt3).not.toContain("Hi");
   },
 );
 

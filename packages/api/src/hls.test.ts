@@ -52,7 +52,7 @@ const clip = async (size = "32x18") => {
   expect(await gen.exited).toBe(0);
   const kf = (await probe.keyframes(path))._unsafeUnwrap();
   if (!kf) return undefined;
-  return { path, layout: { offset: kf.offset, times: kf.times, segments: segments(kf, 20) } };
+  return { path, layout: { offset: kf.offset, times: kf.times, segments: segments(kf, 20, 6) } };
 };
 
 const args = (path: string, offset: number, o: { ss?: number; aac: boolean }) => [

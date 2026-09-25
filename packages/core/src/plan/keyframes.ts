@@ -22,11 +22,13 @@ export type Segment = { start: number; end: number };
 // and the playlist declares every segment's exact length up front, so the
 // layout is a pure function of the index: keyframes grouped into runs of at
 // least `target` seconds, the last closing at the file's end. A file with 1 s
-// GOPs gets 6 s segments, one with 10 s GOPs gets 10 s segments.
+// GOPs gets 4 s segments, one with 10 s GOPs gets 10 s segments. A segment is
+// remuxed before a player can have it, so its length is the wait on every
+// start and seek: 4 s keeps the common 2 s and 4 s GOPs at one or two apiece.
 // Keyframe times are millisecond ticks read back as floats, so a run that is
 // exactly \`target\` long can come out a hair short: allow half a tick.
 const TICK = 0.0005;
-export const segments = (keyframes: Pick<Keyframes, "times">, duration: number, target = 6): Segment[] => {
+export const segments = (keyframes: Pick<Keyframes, "times">, duration: number, target = 4): Segment[] => {
   const [first, ...rest] = keyframes.times;
   if (first === undefined) return [];
   const out: Segment[] = [];
