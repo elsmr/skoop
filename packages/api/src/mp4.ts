@@ -86,27 +86,51 @@ const concat = (chunks: Uint8Array[], length: number) => {
   return out;
 };
 
+// The first `n` bytes of `chunks`, copied only when they span more than one.
+const front = (chunks: Uint8Array[], n: number): Uint8Array => {
+  const first = chunks[0];
+  if (first && first.length >= n) return first.subarray(0, n);
+  const out = new Uint8Array(n);
+  chunks.reduce((o, c) => (o < n && out.set(c.subarray(0, n - o), o), o + c.length), 0);
+  return out;
+};
+
+const dropFront = (chunks: Uint8Array[], n: number): Uint8Array[] =>
+  chunks.reduce<{ out: Uint8Array[]; skip: number }>(
+    ({ out, skip }, c) =>
+      skip >= c.length ? { out, skip: skip - c.length } : { out: [...out, skip ? c.subarray(skip) : c], skip: 0 },
+    { out: [], skip: n },
+  ).out;
+
 // Top-level boxes as they complete. Unknown top-level boxes (an `mfra`
 // trailer) are dropped; a `moof` without a readable video time ends the
 // stream with an error box.
 export async function* boxes(body: ReadableStream<Uint8Array>): AsyncGenerator<Box> {
   const reader = body.getReader();
-  const state: { buf: Uint8Array; init: Uint8Array[]; moof?: Uint8Array; track?: { id: number; timescale: number } } = {
-    buf: new Uint8Array(0),
-    init: [],
-  };
+  // What has been read but is not yet a whole box stays as the chunks it came
+  // in, joined once the box is complete: joining on every read copied a GOP's
+  // mdat (megabytes) once per 64 KiB that arrived.
+  const state: {
+    pending: Uint8Array[];
+    length: number;
+    init: Uint8Array[];
+    moof?: Uint8Array;
+    track?: { id: number; timescale: number };
+  } = { pending: [], length: 0, init: [] };
   // Closing the pipe when the consumer is done with it is what lets a
   // writer blocked on it (ffmpeg between segments) notice and exit.
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
-      state.buf = state.buf.length ? concat([state.buf, value], state.buf.length + value.length) : value;
+      state.pending.push(value);
+      state.length += value.length;
       for (;;) {
-        const h = header(state.buf, 0);
-        if (!h || h.size < 8 || state.buf.length < h.size) break;
-        const box = state.buf.subarray(0, h.size);
-        state.buf = state.buf.subarray(h.size);
+        const h = state.length < 16 ? undefined : header(front(state.pending, 16), 0);
+        if (!h || h.size < 8 || state.length < h.size) break;
+        const box = front(state.pending, h.size);
+        state.pending = dropFront(state.pending, h.size);
+        state.length -= h.size;
         if (h.type === "ftyp") state.init = [box];
         else if (h.type === "moov") {
           state.track = videoTrack(box);
