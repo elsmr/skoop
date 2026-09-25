@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as v from "valibot";
 import {
   emit,
+  getAnswers,
   getDownload,
   insertDownload,
   listEvents,
@@ -136,4 +137,15 @@ test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
 test("every generated migration is imported", async () => {
   const journal = await Bun.file(new URL("../../drizzle/meta/_journal.json", import.meta.url)).json();
   expect(migrations).toHaveLength(journal.entries.length);
+});
+
+test("an item written without answers keeps them only while its data is unchanged", () => {
+  const db = setup();
+  const item = { imdbId: "tt0000001" as const, kind: "movie" as const, title: "Harbor Lights", year: 1988, ids: {} };
+  const answered = { tmdb: { at: "2026-01-01T00:00:00Z", found: true } };
+  unwrap(upsertItem(db, item, answered));
+  unwrap(upsertItem(db, item));
+  expect(getAnswers(db, "tt0000001")).toBeOk(answered);
+  unwrap(upsertItem(db, { ...item, year: 1989 }));
+  expect(getAnswers(db, "tt0000001")).toBeOk(undefined);
 });

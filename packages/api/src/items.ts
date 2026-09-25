@@ -65,22 +65,30 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
         })),
       );
     });
-  // Titles imported outside skoop have no `items` row; rows cached before a
-  // field existed lack it; images stored before a format was encoded here
-  // lack files. All are re-read from the providers once per daemon lifetime,
-  // in the background, and the new listing announced over SSE.
+  // A title is read again from the providers only when that could change
+  // it: it has no `items` row, its images are missing on disk, or a
+  // configured provider has not answered for it (added since, or failed
+  // last time). A provider that answered without a field (no Rotten
+  // Tomatoes score for a series) is not asked again. A row that does not
+  // record who answered falls back to whether a field is missing. At most
+  // once per daemon lifetime, in the background, the new listing announced
+  // over SSE.
   const refreshed = new Set<MediaItem["imdbId"]>();
   const refresh = (rows: T.LibraryRow[]) => {
     const scored = config.metadata.omdb !== undefined || config.metadata.mdblist !== undefined;
+    const incomplete = (i: MediaItem) =>
+      i.poster === undefined ||
+      (config.metadata.tmdb !== undefined && i.thumb === undefined) ||
+      i.ratings === undefined ||
+      i.genres === undefined ||
+      i.cast === undefined ||
+      (scored && (i.ratings.rottenTomatoes === undefined || i.ratings.imdb === undefined));
+    const unanswered = (r: T.LibraryRow, i: MediaItem) => {
+      const missing = pl.meta.unanswered(r.imdbId, r.kind);
+      return missing === undefined ? incomplete(i) : missing.length > 0;
+    };
     const stale = async (r: T.LibraryRow) =>
-      r.item === undefined ||
-      r.item.poster === undefined ||
-      (config.metadata.tmdb !== undefined && r.item.thumb === undefined) ||
-      r.item.ratings === undefined ||
-      r.item.genres === undefined ||
-      r.item.cast === undefined ||
-      (scored && (r.item.ratings.rottenTomatoes === undefined || r.item.ratings.imdb === undefined)) ||
-      !(await pictures.complete(r.item));
+      r.item === undefined || unanswered(r, r.item) || !(await pictures.complete(r.item));
     void (async () => {
       const fresh = rows.filter((r) => !refreshed.has(r.imdbId));
       const flags = await Promise.all(fresh.map(stale));

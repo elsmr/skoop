@@ -1,8 +1,9 @@
 import type { Images } from "../adapters";
-import { type Db, getItem, upsertItem } from "../db";
+import { type Db, getAnswers, getItem, upsertItem } from "../db";
+import type { Answers } from "../db/schema";
 import { log } from "../log";
-import type { Episode, ImdbId, Kind, MediaItem, Metadata, MetadataService } from "@skoop/contract";
-import { okAsync, type RA, settle } from "@skoop/std/result";
+import type { Episode, ImdbId, Kind, MediaItem, Metadata } from "@skoop/contract";
+import { fromSafe, okAsync, type RA, settle } from "@skoop/std/result";
 
 // Later providers only fill gaps; the first provider that knows the item
 // decides its identity.
@@ -34,35 +35,54 @@ const mergeAll = (lists: MediaItem[][]): MediaItem[] => {
 
 const supports = (p: Metadata, kind?: Kind) => kind === undefined || p.kinds.includes(kind);
 
-export const metadataService = (providers: Metadata[]): MetadataService => {
-  const as = (imdbId: ImdbId, kind: Kind) =>
-    settle(
-      providers.filter((p) => supports(p, kind)).map((p) => p.get(imdbId, kind)),
-      log.failure,
-    ).map((items) => {
-      const found = items.filter((i): i is MediaItem => i !== undefined);
-      return found.length ? found.reduce(merge) : undefined;
+type Lookup = { item?: MediaItem; answered: Answers };
+
+export const metadataService = (providers: Metadata[]) => {
+  const as = (imdbId: ImdbId, kind: Kind): RA<Lookup> =>
+    fromSafe(
+      Promise.all(
+        providers
+          .filter((p) => supports(p, kind))
+          .map((p) =>
+            p.get(imdbId, kind).match(
+              (item) => ({ name: p.name, answer: { item } }),
+              (f) => (log.failure(f), { name: p.name, answer: undefined }),
+            ),
+          ),
+      ),
+    ).map((rs) => {
+      const at = Temporal.Now.instant().toString();
+      const found = rs.flatMap((r) => (r.answer?.item ? [r.answer.item] : []));
+      return {
+        item: found.length ? found.reduce(merge) : undefined,
+        answered: Object.fromEntries(
+          rs.flatMap((r) => (r.answer ? [[r.name, { at, found: r.answer.item !== undefined }]] : [])),
+        ),
+      };
     });
   // Kind unknown: asked as a movie first. A provider that does not care
   // about kind answers either way and names the real one, which is then
   // asked for properly so the typed providers contribute too.
-  const get = (imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined> =>
+  const lookup = (imdbId: ImdbId, kind?: Kind): RA<Lookup> =>
     kind
       ? as(imdbId, kind)
-      : as(imdbId, "movie").andThen((item) =>
-          item === undefined ? as(imdbId, "series") : item.kind === "movie" ? okAsync(item) : as(imdbId, item.kind),
+      : as(imdbId, "movie").andThen((r) =>
+          r.item === undefined ? as(imdbId, "series") : r.item.kind === "movie" ? okAsync(r) : as(imdbId, r.item.kind),
         );
+  const get = (imdbId: ImdbId, kind?: Kind): RA<MediaItem | undefined> => lookup(imdbId, kind).map((r) => r.item);
   return {
     // Provider order is preserved in the merged list so the configured favourite
     // ranks first when titles tie.
-    search: (query, kind) =>
+    search: (query: string, kind?: Kind) =>
       settle(
         providers.filter((p) => supports(p, kind)).map((p) => p.search(query, kind)),
         log.failure,
       ).map(mergeAll),
     get,
     fresh: get,
-    episodes: (imdbId) =>
+    lookup,
+    names: (kind: Kind) => providers.filter((p) => supports(p, kind)).map((p) => p.name),
+    episodes: (imdbId: ImdbId) =>
       providers
         .filter((p) => supports(p, "series"))
         .reduce<RA<Episode[]>>(
@@ -82,25 +102,32 @@ export const metadataService = (providers: Metadata[]): MetadataService => {
 // The images travel with the item: stored before the row is written, kept
 // from the previous row when a provider round-trip finds them unchanged.
 // Without a store the provider URLs are saved as they are.
-export const cached = (db: Db, meta: MetadataService, images?: Images): MetadataService => {
-  const save = (item: MediaItem | undefined, prev?: MediaItem): RA<MediaItem | undefined> =>
+export const cached = (db: Db, meta: ReturnType<typeof metadataService>, images?: Images) => {
+  const save = ({ item, answered }: Lookup, prev?: MediaItem): RA<MediaItem | undefined> =>
     item === undefined
       ? okAsync(undefined)
       : (images ? images.store(item, prev) : okAsync(item)).andTee((it) =>
-          upsertItem(db, it).mapErr((f) => log.failure(f, "error")),
+          upsertItem(db, it, answered).mapErr((f) => log.failure(f, "error")),
         );
   const fresh = (imdbId: ImdbId, kind?: Kind) =>
-    meta.get(imdbId, kind).andThen((item) =>
-      item === undefined
+    meta.lookup(imdbId, kind).andThen((r) =>
+      r.item === undefined
         ? okAsync(undefined)
         : getItem(db, imdbId)
-            .asyncAndThen((prev) => save(item, prev))
-            .orElse(() => save(item)),
+            .asyncAndThen((prev) => save(r, prev))
+            .orElse(() => save(r)),
     );
   return {
     ...meta,
-    get: (imdbId, kind) => getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId, kind))),
+    get: (imdbId: ImdbId, kind?: Kind) =>
+      getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId, kind))),
     fresh,
+    // Providers for `kind` that have not answered for the stored row, which
+    // asking again could change; undefined when the row does not say.
+    unanswered: (imdbId: ImdbId, kind: Kind): string[] | undefined =>
+      getAnswers(db, imdbId)
+        .map((a) => (a === undefined ? undefined : meta.names(kind).filter((n) => !(n in a))))
+        .unwrapOr(undefined),
   };
 };
 

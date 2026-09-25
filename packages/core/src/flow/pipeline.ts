@@ -26,7 +26,6 @@ import {
   type HookEvent,
   type ImdbId,
   type MediaItem,
-  type MetadataService,
   type Torrent,
   type Enrichment,
   type Follow,
@@ -130,9 +129,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // once to plan seasons and once more per season to score; a minute covers
   // that, and a daemon that runs for weeks still sees episodes listed since.
   const episodeLists = new Map<ImdbId, { at: number; list: RA<Episode[]> }>();
-  const meta: MetadataService = {
+  const meta = {
     ...uncached,
-    episodes: (imdbId) => {
+    episodes: (imdbId: ImdbId): RA<Episode[]> => {
       const hit = episodeLists.get(imdbId);
       if (hit && Date.now() - hit.at < EPISODES_KEPT_MS) return hit.list;
       const list = uncached.episodes(imdbId).orTee(() => episodeLists.delete(imdbId));

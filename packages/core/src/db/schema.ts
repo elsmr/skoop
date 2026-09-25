@@ -59,10 +59,18 @@ const isoStamps = {
 
 const imdbId = () => text("imdb_id").$type<ImdbId>();
 
+// The metadata providers that answered for a row's data, and when: `found`
+// is false when one answered that it does not know the title. A provider
+// that failed is absent, so it is asked again. Null when the data came from
+// anywhere else (a search hit, an older binary): who answered is unknown.
+export const Answers = v.record(v.string(), v.object({ at: v.string(), found: v.boolean() }));
+export type Answers = v.InferOutput<typeof Answers>;
+
 export const items = sqliteTable("items", {
   imdbId: imdbId().primaryKey(),
   data: json(MediaItem)().notNull(),
   fetchedAt: instant("fetched_at").notNull().default(now),
+  sources: json(Answers)(),
 });
 
 export const downloads = sqliteTable(

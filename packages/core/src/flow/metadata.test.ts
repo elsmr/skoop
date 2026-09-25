@@ -114,3 +114,18 @@ test("cached: images are stored before the row is written, with the previous row
   // Without a store the provider URL is what gets saved.
   expect(await cached(db, svc).fresh(tt1)).toBeOk(expect.objectContaining({ poster: "https://image.tmdb.org/p.jpg" }));
 });
+
+test("cached: a provider that answered is not unanswered, found or not; one that failed is", async () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  configureLog({ sinks: [], level: "error" });
+  const svc = metadataService([
+    provider("knows", [item("tt1")]),
+    provider("never-heard", []),
+    { ...provider("down", [item("tt1")]), get: () => errAsync(fail("down", "timeout")) },
+  ]);
+  const c = cached(db, svc);
+  expect(c.unanswered(tt1, "movie")).toBeUndefined();
+  await c.fresh(tt1, "movie");
+  expect(c.unanswered(tt1, "movie")).toEqual(["down"]);
+  configureLog({ sinks: [], level: "info" });
+});

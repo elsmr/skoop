@@ -13,6 +13,7 @@ import downloadsRename from "../../drizzle/0005_downloads.sql" with { type: "tex
 import showsAreSeries from "../../drizzle/0006_series.sql" with { type: "text" };
 import eventsDownload from "../../drizzle/0007_events_download.sql" with { type: "text" };
 import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { type: "text" };
+import itemSources from "../../drizzle/0009_item_sources.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -27,7 +28,7 @@ import type {
   Release,
 } from "@skoop/contract";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
-import { enrichmentRuns, enrichments, events, follows, items, downloads } from "./schema";
+import { type Answers, enrichmentRuns, enrichments, events, follows, items, downloads } from "./schema";
 import { attempt, err, fail, ok, type R } from "@skoop/std/result";
 
 export type Db = BunSQLiteDatabase & { $client: Database };
@@ -48,6 +49,7 @@ export const migrations = [
   showsAreSeries,
   eventsDownload,
   downloadsClient,
+  itemSources,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
@@ -107,16 +109,29 @@ export const openDb = (path: string): R<Db> =>
 
 // ---- items -----------------------------------------------------------------
 
-export const upsertItem = (db: Db, item: MediaItem): R<void> =>
+// `answered` names the providers the item came from. Without it the row's
+// record of them survives only if the data is unchanged: a search hit
+// written over a full record must not pass for what the providers said.
+export const upsertItem = (db: Db, item: MediaItem, answered?: Answers): R<void> =>
   attempt("db.items", () => {
     db.insert(items)
-      .values({ imdbId: item.imdbId, data: item })
+      .values({ imdbId: item.imdbId, data: item, sources: answered ?? null })
       .onConflictDoUpdate({
         target: items.imdbId,
-        set: { data: item, fetchedAt: Temporal.Now.instant() },
+        set: {
+          data: item,
+          fetchedAt: Temporal.Now.instant(),
+          sources: answered ?? sql`CASE WHEN ${items.data} = excluded.data THEN ${items.sources} END`,
+        },
       })
       .run();
   });
+
+export const getAnswers = (db: Db, imdbId: ImdbId): R<Answers | undefined> =>
+  attempt(
+    "db.items",
+    () => db.select({ sources: items.sources }).from(items).where(eq(items.imdbId, imdbId)).get()?.sources ?? undefined,
+  );
 
 export const getItem = (db: Db, imdbId: ImdbId): R<MediaItem | undefined> =>
   attempt("db.items", () => db.select({ data: items.data }).from(items).where(eq(items.imdbId, imdbId)).get()?.data);
