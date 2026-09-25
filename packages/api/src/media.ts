@@ -5,7 +5,6 @@ import {
   decodeSubtitle,
   filesOf,
   inSpan,
-  instruments,
   type MediaFile as CoreFile,
   log,
   looks,
@@ -20,6 +19,7 @@ import {
   readSkips,
   readTiming,
   readTrickplay,
+  recordProcess,
   type TimingTrack,
   type TrickplayInfo,
   trickplayPaths,
@@ -549,10 +549,10 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       signal?.removeEventListener("abort", stop);
       const ms = Math.round(performance.now() - start);
       const failed = code !== 0 && !signal?.aborted && !proc.killed;
-      span.setAttributes({ "process.exit.code": code, "skoop.killed": proc.killed });
+      span.setAttribute("skoop.killed", proc.killed);
+      recordProcess(span, name, code, ms / 1000, proc.resourceUsage());
       if (failed) span.setStatus({ code: SpanStatusCode.ERROR, message: `${name} exited ${code}` });
       span.end();
-      instruments.process().record(ms / 1000, { "process.executable.name": name, "process.exit.code": code });
       if (failed)
         void new Response(proc.stderr)
           .text()

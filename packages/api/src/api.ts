@@ -1,5 +1,16 @@
 import type { MediaItem } from "@skoop/contract";
-import { gauge, type Config, type Db, type Images, ffprobe, listDownloads, log, type Pipeline } from "@skoop/core";
+import {
+  cgroupUsage,
+  cumulative,
+  gauge,
+  type Config,
+  type Db,
+  type Images,
+  ffprobe,
+  listDownloads,
+  log,
+  type Pipeline,
+} from "@skoop/core";
 import { media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache } from "./scan";
@@ -132,6 +143,24 @@ export const api = ({
   gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
   gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
   gauge("skoop.cast.sessions", "Cast sessions", () => [{ value: cast.state().sessions.length }]);
+  // `daemon` is skoop's own process; `cgroup` adds every child it spawned
+  // (ffmpeg, ffprobe), where the platform can tell (core adapters/process.ts).
+  const cgroup = cgroupUsage();
+  cumulative("skoop.cpu.time", "CPU time (user + system)", "s", () => {
+    const { user, system } = process.cpuUsage();
+    const all = cgroup?.();
+    return [
+      { value: (user + system) / 1e6, attributes: { source: "daemon" } },
+      ...(all ? [{ value: all.cpuSeconds, attributes: { source: "cgroup" } }] : []),
+    ];
+  });
+  gauge("skoop.memory.usage", "Resident memory in bytes; the cgroup's excludes page cache", () => {
+    const all = cgroup?.();
+    return [
+      { value: process.memoryUsage().rss, attributes: { source: "daemon" } },
+      ...(all ? [{ value: all.memoryBytes, attributes: { source: "cgroup" } }] : []),
+    ];
+  });
   gauge("skoop.downloads", "Downloads by state", () =>
     Object.entries(Object.groupBy(listDownloads(db).unwrapOr([]), (j) => j.state)).map(([downloadState, js]) => ({
       value: js?.length ?? 0,

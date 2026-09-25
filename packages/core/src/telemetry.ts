@@ -101,6 +101,7 @@ export const instruments = {
   httpServer: histogram("http.server.request.duration", "Daemon HTTP requests"),
   httpClient: histogram("http.client.request.duration", "Outbound provider requests, per attempt"),
   process: histogram("skoop.process.duration", "External binaries (ffmpeg, ffprobe, mkvextract)"),
+  processCpu: histogram("skoop.process.cpu", "CPU time (user + system) of external binaries"),
   reconcile: histogram("skoop.reconcile.duration", "Reconcile passes"),
   enrich: histogram("skoop.enrich.duration", "Enrichment runs"),
   search: histogram("skoop.search.duration", "Indexer searches"),
@@ -116,5 +117,37 @@ export const gauge = (name: string, description: string, read: () => { value: nu
     .addCallback((r) => {
       for (const o of read()) r.observe(o.value, o.attributes);
     });
+
+// A running total read when the exporter asks, like `gauge`: CPU seconds.
+export const cumulative = (
+  name: string,
+  description: string,
+  unit: string,
+  read: () => { value: number; attributes?: Attributes }[],
+) =>
+  meter()
+    .createObservableCounter(name, { description, unit })
+    .addCallback((r) => {
+      for (const o of read()) r.observe(o.value, o.attributes);
+    });
+
+// A finished child's CPU. Bun's cpuTime is microseconds as a bigint although
+// its types say number. Its maxRSS is left out: on Linux a spawned child's
+// peak starts at the parent's resident size, so it reports the daemon's.
+export const recordProcess = (
+  span: Span,
+  name: string,
+  code: number,
+  elapsed: number,
+  usage: { cpuTime: { total: number | bigint } } | undefined,
+) => {
+  const attributes = { "process.executable.name": name, "process.exit.code": code };
+  span.setAttribute("process.exit.code", code);
+  instruments.process().record(elapsed, attributes);
+  if (!usage) return;
+  const cpu = Number(usage.cpuTime.total) / 1e6;
+  span.setAttribute("skoop.process.cpu", cpu);
+  instruments.processCpu().record(cpu, attributes);
+};
 
 export const seconds = (start: number) => (performance.now() - start) / 1000;
