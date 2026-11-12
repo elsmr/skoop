@@ -56,11 +56,13 @@ const source = async (w: number, h: number): Promise<Blob> => {
 const PORTRAIT = await source(1200, 1800);
 const LANDSCAPE = await source(3840, 2160);
 
-const serveUpstream = () => {
+const serveUpstream = (redirects: Record<string, string> = {}) => {
   const calls: string[] = [];
   const fake = (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
     calls.push(url);
+    const location = redirects[url];
+    if (location) return Promise.resolve(new Response(null, { status: 307, headers: { location } }));
     return Promise.resolve(
       new Response(url.includes("original") || url.includes("w1280") ? LANDSCAPE : PORTRAIT, {
         headers: { "content-type": "image/jpeg" },
@@ -184,6 +186,21 @@ test("cache: a registered url is fetched on first request, concurrent misses sha
 
   expect((await s.cachedPath("0".repeat(64)))._unsafeUnwrapErr().scope).toBe("not-found");
   expect((await s.cachedPath("../x"))._unsafeUnwrapErr().scope).toBe("not-found");
+});
+
+test("cache: a redirect is followed while it stays on the provider hosts", async () => {
+  const d = await dir();
+  const moved = "https://images.metahub.space/poster/small/tt1/img";
+  const away = "https://images.metahub.space/poster/small/tt2/img";
+  const calls = serveUpstream({
+    [moved]: "https://live.metahub.space/poster/small/tt1/img",
+    [away]: "https://evil.example/x.jpg",
+  });
+  const s = store(d);
+
+  expect(await s.cachedPath(s.cache(moved) ?? "", JPEG)).toBeOk();
+  expect(await s.cachedPath(s.cache(away) ?? "", JPEG)).toBeErr();
+  expect(calls).toEqual([moved, "https://live.metahub.space/poster/small/tt1/img", away]);
 });
 
 test("cache: a landscape still keeps card width and a portrait hit keeps poster height", async () => {

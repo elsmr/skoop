@@ -134,7 +134,9 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
     Promise.all(Object.values(TYPES).map((ext) => rm(`${stem}.${ext}`, { force: true }))).then(() => undefined);
 
   // Not adapters/http.ts (no retries, no redirects), so its own client span.
-  const upstream = (url: string): RA<Uint8Array> => {
+  // Redirects are followed by hand: each hop must stay on the allowed hosts
+  // (metahub sends posters on to live.metahub.space).
+  const upstream = (url: string, hops = 5): RA<Uint8Array> => {
     const host = URL.canParse(url) ? new URL(url).host : "?";
     const attributes = { "http.request.method": "GET", "server.address": host, "skoop.provider": SCOPE };
     return inSpan(`GET ${host}`, { kind: SpanKind.CLIENT, attributes }, (span) =>
@@ -143,11 +145,17 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
         fetch(fakeable(url), {
           headers: { Accept: "image/*" },
           signal: AbortSignal.timeout(20_000),
-          // A redirect could leave the allow-listed hosts.
-          redirect: "error",
+          redirect: "manual",
         }),
       ).andThen((res) => {
         span.setAttribute("http.response.status_code", res.status);
+        const location = res.headers.get("location");
+        if (res.status >= 300 && res.status < 400 && location) {
+          const next = URL.canParse(location, url) ? new URL(location, url).href : location;
+          if (!allowed(next)) return errAsync(fail(SCOPE, `${url}: redirected off the provider hosts to ${next}`));
+          if (hops === 0) return errAsync(fail(SCOPE, `${url}: too many redirects`));
+          return upstream(next, hops - 1);
+        }
         return res.ok && res.headers.get("content-type")?.startsWith("image/")
           ? attemptAsync(SCOPE, res.bytes())
           : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`));
