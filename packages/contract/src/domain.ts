@@ -177,6 +177,8 @@ export const Torrent = v.object({
   downloaded: v.boolean(),
   seeded: v.boolean(),
   paused: v.optional(v.boolean()),
+  // Handed to the client, which has no metadata for it yet.
+  queued: v.optional(v.boolean()),
   downloadDir: v.string(),
   files: v.array(v.string()),
 });

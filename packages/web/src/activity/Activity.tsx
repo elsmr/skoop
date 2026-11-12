@@ -97,7 +97,7 @@ const subline = (j: DownloadRow) => {
   if (j.state === "downloading")
     return j.torrent
       ? [
-          j.torrent.paused ? msg.paused() : mbs(j.torrent.rateDown) || "—",
+          j.torrent.queued ? msg.fetching_metadata() : j.torrent.paused ? msg.paused() : mbs(j.torrent.rateDown) || "—",
           eta(j) ? msg.time_left({ time: eta(j) }) : "",
           ...quality(j),
         ]
@@ -183,7 +183,7 @@ const Row = ({
         <DropdownMenuContent align="end">
           {j.state === "downloading" ? (
             <>
-              {j.torrent && (
+              {j.torrent && !j.torrent.queued && (
                 <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
                   {j.torrent.paused ? msg.resume() : msg.pause()}
                 </DropdownMenuItem>

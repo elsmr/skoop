@@ -331,6 +331,7 @@
   "state_done": "Done",
   "state_failed": "Failed",
   "paused": "Paused",
+  "fetching_metadata": "Fetching metadata",
   "time_left": "{time} left",
   "not_in_client": "Not in client",
   "seeding": "Seeding",

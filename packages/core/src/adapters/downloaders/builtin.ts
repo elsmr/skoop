@@ -2,6 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { TorrentStats } from "rqbit-napi";
 import * as v from "valibot";
+import { log } from "../../log";
 import { daemonClient } from "../daemon";
 import { underTest } from "../http";
 import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "@skoop/contract";
@@ -35,6 +36,8 @@ const filesUnder = (root: string, name: string): Promise<string[]> =>
   );
 
 export type Engine = {
+  // Returns once rqbit has the torrent or `graceMs` has passed, whichever is
+  // first; a torrent still fetching its metadata then lists as queued.
   add(release: Release, opts: { seedRatio: number }): RA<string>;
   // `add` for a download the db already has: a failure keeps the torrent listed
   // as queued (so reconcile does not take it for vanished) and the next
@@ -51,7 +54,10 @@ export type Engine = {
 };
 
 // `paused` lives here: rqbit's stats do not say whether a torrent is live.
-type Entry = { id: number | undefined; seedRatio: number; release: Release; paused?: boolean };
+// `adding` while an addTorrent call for it is outstanding.
+type Entry = { id: number | undefined; seedRatio: number; release: Release; paused?: boolean; adding?: boolean };
+
+export type Timings = { graceMs?: number; attemptMs?: number };
 
 // Loaded here, not at the top: the native binding needs a recent glibc, and
 // every CLI command imports this module whether or not the engine is used.
@@ -68,7 +74,11 @@ const peerPort = (file: string): Promise<number> =>
       return n;
     });
 
-export const engine = (cfg: BuiltinCfg, stateDir: string): RA<Engine> =>
+export const engine = (
+  cfg: BuiltinCfg,
+  stateDir: string,
+  { graceMs = 5_000, attemptMs = 5 * 60_000 }: Timings = {},
+): RA<Engine> =>
   attemptAsync(SCOPE, mkdir(cfg.download_dir, { recursive: true }))
     .andThen(() =>
       attemptAsync(SCOPE, cfg.listen_port ? Promise.resolve(cfg.listen_port) : peerPort(join(stateDir, "peer-port"))),
@@ -122,6 +132,7 @@ export const engine = (cfg: BuiltinCfg, stateDir: string): RA<Engine> =>
         seeded: false,
         downloadDir: cfg.download_dir,
         files: [],
+        queued: true,
       });
 
       const one = (key: string, e: Entry): RA<Torrent | undefined> =>
@@ -137,24 +148,50 @@ export const engine = (cfg: BuiltinCfg, stateDir: string): RA<Engine> =>
 
       const stop = () => session.stop();
 
+      const settled = (key: string, id: number | undefined) => {
+        const e = entries.get(key);
+        if (e && e.id === undefined) entries.set(key, { ...e, id, adding: false });
+        // Abandoned while its metadata was on the way.
+        else if (!e && id !== undefined) void session.deleteTorrent(id, false).catch(() => undefined);
+      };
+
+      // rqbit's addTorrent resolves only once a magnet's metadata is in, which
+      // can take minutes or, with a wedged session, never happen. The call runs
+      // on in the background; an attempt that outlives `attemptMs` is given up
+      // on, so the next `restore` makes another.
       // overwrite is rqbit's "may reuse files already on disk", which a
       // re-add after restart and a hardlinked import both rely on.
+      const start = (key: string, source: string, release: Release, seedRatio: number): Promise<number> => {
+        entries.set(key, { id: undefined, seedRatio, release, adding: true });
+        const attempt = session.addTorrent(source, { overwrite: true, initialPeers: peersOf(release.magnet) });
+        const timer = setTimeout(() => {
+          settled(key, undefined);
+          log.warn("builtin: no metadata yet; the next pass adds it again", { torrent: key, ms: attemptMs });
+        }, attemptMs);
+        void attempt.then(
+          (id) => settled(key, id),
+          (cause) => {
+            settled(key, undefined);
+            log.failure(fail(SCOPE, `adding ${release.title}`, cause));
+          },
+        );
+        void attempt.catch(() => undefined).finally(() => clearTimeout(timer));
+        return attempt;
+      };
+
       const add: Engine["add"] = (release, opts) => {
         const key = keyOf(release);
         const source = release.magnet ?? release.url;
         if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
         if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-        if (entries.get(key)?.id !== undefined) return okAsync(key);
-        return attemptAsync(
-          SCOPE,
-          session.addTorrent(source, {
-            overwrite: true,
-            initialPeers: peersOf(release.magnet),
-          }),
-        ).map((id) => {
-          entries.set(key, { id, seedRatio: opts.seedRatio, release });
-          return key;
-        });
+        const e = entries.get(key);
+        if (e?.id !== undefined || e?.adding) return okAsync(key);
+        const attempt = start(key, source, release, opts.seedRatio);
+        return attemptAsync(SCOPE, Promise.race([attempt, Bun.sleep(graceMs)]))
+          .map(() => key)
+          .orTee(() => {
+            if (entries.get(key)?.id === undefined) entries.delete(key);
+          });
       };
 
       return {

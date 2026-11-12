@@ -3871,6 +3871,9 @@
         "paused": {
           "type": "boolean"
         },
+        "queued": {
+          "type": "boolean"
+        },
         "downloadDir": {
           "type": "string"
         },

@@ -835,6 +835,7 @@ data class Torrent(
   val downloaded: Boolean,
   val seeded: Boolean,
   val paused: Boolean? = null,
+  val queued: Boolean? = null,
   val downloadDir: String,
   val files: List<String>,
 )

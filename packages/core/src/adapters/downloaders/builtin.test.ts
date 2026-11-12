@@ -96,6 +96,28 @@ else {
     expect(await eng.list()).toBeOk([]);
   }, 40_000);
 
+  test("add: a magnet no peer answers is queued without waiting for its metadata, and can be removed", async () => {
+    const hash = "0123456789abcdef0123456789abcdef01234567";
+    const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => {} } });
+    const stuck = {
+      indexer: "test",
+      title: "stuck",
+      magnet: `magnet:?xt=urn:btih:${hash}&x.pe=127.0.0.1:${silent.port}`,
+    };
+    const slow = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, leechDir, { graceMs: 200 }));
+    const started = Date.now();
+    expect(await slow.add(stuck, { seedRatio: 0 })).toBeOk(hash);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await slow.add(stuck, { seedRatio: 0 })).toBeOk(hash);
+    expect(await slow.list()).toBeOk([
+      expect.objectContaining({ clientId: hash, name: "stuck", queued: true, progress: 0, files: [] }),
+    ]);
+    expect(await slow.remove(hash, true)).toBeOk();
+    expect(await slow.list()).toBeOk([]);
+    await slow.stop();
+    silent.stop(true);
+  }, 20_000);
+
   test("pause: reported on the torrent, undone by resume, refused for a queued entry", async () => {
     expect(await eng.pause(infoHash, true)).toBeErr();
     unwrap(await eng.add(release, { seedRatio: 0 }));
