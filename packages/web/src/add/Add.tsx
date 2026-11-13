@@ -5,18 +5,19 @@ import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
 import { Poster } from "@/shared/Poster";
 import { reportAdd } from "@/title/report";
+import { ChooseReleaseIcon, ReleasePicker } from "@/title/ReleasePicker";
 import { seedOf } from "@/title/seed";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
-import { useTask } from "@/shared/hooks";
+import { useTasks } from "@/shared/hooks";
 import { Screen } from "@/shared/ui/screen";
 import { cn } from "@/shared/utils";
 import { type Tab } from "@/library/filters";
 import { list, runtime, years } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { addPath, titlePath } from "@/routes";
-import type { SearchHit } from "@skoop/contract";
+import type { AddRequest, ItemDetail, SearchHit } from "@skoop/contract";
 import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
 
@@ -39,8 +40,8 @@ const meta = (h: SearchHit) =>
     .join(" · ");
 
 // One result. The row opens the title page, which owns every way of getting
-// the title; a movie also gets the one-click default grab right here, since
-// that is what most adds are. Series don't: which seasons is the question.
+// the title; the one-click default grab (every aired season of a series) and
+// choosing the release by hand are right here, since that is what most adds are.
 const Hit = ({
   h,
   back,
@@ -53,12 +54,17 @@ const Hit = ({
   onAdded: () => void;
 }) => {
   const [, navigate] = useLocation();
-  const [busy, run] = useTask();
-  const grab = () =>
+  // "grab", "choose", or the release key being started from the picker.
+  const [busy, run] = useTasks<string>();
+  // The title's seasons and profiles, fetched when the picker opens.
+  const [choosing, setChoosing] = useState<ItemDetail>();
+  const add = (r: Omit<AddRequest, "imdbId">, key: string) =>
     run(
-      () => downloads.add({ imdbId: h.imdbId }),
+      key,
+      () => downloads.add({ imdbId: h.imdbId, ...r }),
       (added) => {
         reportAdd(added, navigate);
+        setChoosing(undefined);
         if (added.downloads.length) onAdded();
       },
     );
@@ -87,18 +93,43 @@ const Hit = ({
           {msg.in_library()}
         </Badge>
       ) : (
-        h.kind === "movie" && (
+        <>
           <Button
             size="xs"
             variant="secondary"
             className="relative shrink-0"
-            loading={busy}
+            disabled={busy !== undefined}
+            loading={busy === "grab"}
             icon={<Download />}
-            onClick={() => void grab()}
+            onClick={() => void add({}, "grab")}
           >
             {msg.download()}
           </Button>
-        )
+          <ChooseReleaseIcon
+            label={msg.choose_release_for({ name: h.year ? `${h.title} (${years(h)})` : h.title })}
+            loading={busy === "choose"}
+            onClick={() => void run("choose", () => items.get(h.imdbId), setChoosing)}
+          />
+        </>
+      )}
+      {choosing && (
+        <ReleasePicker
+          detail={choosing}
+          want={{ imdbId: h.imdbId }}
+          busy={busy}
+          onPick={(p) =>
+            void add(
+              {
+                release: p.release,
+                replace: true,
+                quality: p.quality,
+                seasons: p.season === undefined ? undefined : [p.season],
+              },
+              p.release,
+            )
+          }
+          onClose={() => setChoosing(undefined)}
+        />
       )}
     </li>
   );

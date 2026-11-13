@@ -1,10 +1,19 @@
-import { Check, ChevronDown, Download, Loader2, MoreHorizontal, Play, Star, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  List as ListIcon,
+  Loader2,
+  MoreHorizontal,
+  Play,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
-import { Skeleton } from "@/shared/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,9 +25,9 @@ import { cn } from "@/shared/utils";
 import { date, runtime } from "@/shared/format";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
-import { CandidateList } from "./Candidates";
+import { ChooseReleaseIcon } from "./ReleasePicker";
 import { PlayItem, type PlayOption } from "./play";
-import type { Candidates, ItemDetail, WatchView } from "@skoop/contract";
+import type { ItemDetail, WatchView } from "@skoop/contract";
 import { items } from "@/api/items";
 
 type Season = ItemDetail["seasons"][number];
@@ -30,8 +39,10 @@ type Props = {
   imdbId: string;
   seasons: Season[];
   busy?: string;
-  // seasons/episode/replace/release as the api takes them
-  onAdd: (r: { seasons?: number[]; episode?: number; replace?: boolean; release?: string }, key: string) => void;
+  // seasons/episode as the api takes them
+  onAdd: (r: { seasons?: number[]; episode?: number }, key: string) => void;
+  // Opens the release picker on one season or one episode of it.
+  onChoose: (want: { season: number; episode?: number }) => void;
   onChanged: () => void;
   // Ways to play an episode, preferred first; empty when its file is not on disk.
   players?: (key: string) => PlayOption[];
@@ -67,13 +78,15 @@ const Still = ({ e, dim, mark }: { e: Ep; dim: boolean; mark?: WatchView }) => (
 );
 
 // One episode: still, number, title, then the facts that matter most; the
-// visible action is Play or Download, the rest waits behind "…" on hover.
+// visible actions are Play or Download and Choose release, the rest waits
+// behind "…" on hover.
 const Row = ({
   imdbId,
   season,
   e,
   busy,
   onAdd,
+  onChoose,
   onChanged,
   players,
   isNext,
@@ -81,18 +94,9 @@ const Row = ({
   onMark,
 }: { imdbId: string; season: number; e: Ep; busy?: string; mark?: WatchView; isNext: boolean } & Pick<
   Props,
-  "onAdd" | "onChanged" | "players" | "onMark"
+  "onAdd" | "onChoose" | "onChanged" | "players" | "onMark"
 >) => {
-  const [cands, setCands] = useState<Candidates | "loading" | undefined>(undefined);
   const key = e.key;
-  const choose = async () => {
-    if (cands) return setCands(undefined);
-    setCands("loading");
-    await items.candidates(imdbId, { season, episode: e.episode }).match(setCands, (f) => {
-      setCands(undefined);
-      toast.error(f.message);
-    });
-  };
   const remove = async () => {
     await items.removeEpisode(imdbId, e.key).match(
       (d) => toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: d.removed.length }) }),
@@ -168,7 +172,13 @@ const Row = ({
             {msg.download()}
           </Button>
         ) : null}
-        {(e.owned || isAired) && (
+        {!e.active && (e.owned || isAired) && (
+          <ChooseReleaseIcon
+            label={msg.choose_release_for({ name: e.key })}
+            onClick={() => onChoose({ season, episode: e.episode })}
+          />
+        )}
+        {e.owned && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -194,9 +204,6 @@ const Row = ({
                   {mark?.watched ? msg.mark_unwatched() : msg.mark_watched()}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => void choose()}>
-                {e.owned ? msg.replace_with_another_release() : msg.choose_release_yourself()}
-              </DropdownMenuItem>
               {e.owned && (
                 <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
                   <Trash2 className="size-4" /> {msg.delete_episode()}
@@ -206,31 +213,6 @@ const Row = ({
           </DropdownMenu>
         )}
       </div>
-      <AnimatePresence initial={false}>
-        {cands && (
-          <m.div
-            key="c"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="mt-2 overflow-hidden pl-[6.75rem]"
-          >
-            {cands === "loading" ? (
-              <Skeleton className="h-16" />
-            ) : (
-              <CandidateList
-                c={cands}
-                busy={busy}
-                onPick={(rk) => {
-                  setCands(undefined);
-                  onAdd({ seasons: [season], episode: e.episode, replace: true, release: rk }, key);
-                }}
-              />
-            )}
-          </m.div>
-        )}
-      </AnimatePresence>
     </li>
   );
 };
@@ -265,14 +247,15 @@ const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; child
   );
 };
 
-// One section per season: a Download for what is missing in the heading, the
-// episodes underneath. Seasons with nothing on disk start collapsed, and so
+// One section per season: a Download for what is missing and Choose release
+// in the heading, the episodes underneath. Seasons with nothing on disk start collapsed, and so
 // do fully watched ones while something else is left to watch.
 export const Seasons = ({
   imdbId,
   seasons,
   busy,
   onAdd,
+  onChoose,
   onChanged,
   players,
   next,
@@ -315,8 +298,8 @@ export const Seasons = ({
                 <ChevronDown
                   className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !isOpen && "-rotate-90")}
                 />
-                <h3 className="font-medium">{msg.season_n({ n: s.season })}</h3>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <h3 className="shrink-0 font-medium">{msg.season_n({ n: s.season })}</h3>
+                <span className="truncate text-xs tabular-nums text-muted-foreground">
                   {have}/{s.episodes.length}
                   {missing ? ` · ${msg.n_missing({ count: missing })}` : ""}
                 </span>
@@ -332,6 +315,19 @@ export const Seasons = ({
                   onClick={() => onAdd({ seasons: [s.season] }, `s${s.season}`)}
                 >
                   {msg.download_n({ count: missing })}
+                </Button>
+              )}
+              {s.episodes.some(aired) && (
+                // On a phone the heading has no room for the words: the row's list icon instead.
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="max-sm:size-7 max-sm:px-0"
+                  icon={<ListIcon className="sm:hidden" />}
+                  aria-label={msg.choose_release_for({ name: msg.season_n({ n: s.season }) })}
+                  onClick={() => onChoose({ season: s.season })}
+                >
+                  <span className="max-sm:hidden">{msg.choose_release()}</span>
                 </Button>
               )}
               {have > 0 && onMarkSeason && (
@@ -372,6 +368,7 @@ export const Seasons = ({
                       e={e}
                       busy={busy}
                       onAdd={onAdd}
+                      onChoose={onChoose}
                       onChanged={onChanged}
                       players={players}
                       isNext={e.key === next}

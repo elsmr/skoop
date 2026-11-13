@@ -72,7 +72,7 @@ test("library wall shows the imported title", async () => {
   await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, Movie, In library/ }));
 });
 
-test("⌘K hands off to Add; a picked result lists candidates by profile and Download adds a download", async () => {
+test("⌘K hands off to Add; a picked result offers its releases by profile and Download adds a download", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);
   await visible(page.getByRole("button", { name: "Search" }));
@@ -82,14 +82,13 @@ test("⌘K hands off to Add; a picked result lists candidates by profile and Dow
   await page.waitForURL(/\/add\?q=northern$/);
 
   await page.getByRole("link", { name: /Northern Lights \(2010\)/ }).click();
-  // The list follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
-  await visible(page.getByText("1080p · 1 of 1 acceptable"));
-  await page.getByRole("button", { name: "Quality profile" }).click();
-  await page.getByRole("menuitemradio", { name: /^Compact/ }).click();
-  await visible(page.getByText("1 outside this profile"));
-  await page.getByRole("menuitemradio", { name: /^1080p/ }).click();
+  // The picker follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
+  await page.getByRole("button", { name: "Choose release", exact: true }).click();
+  const picker = page.getByRole("dialog");
+  await visible(picker.getByText("1 of 1 acceptable"));
+  await picker.getByRole("combobox", { name: "Quality profile" }).selectOption({ label: "Compact 1080p, x265" });
+  await visible(picker.getByText("1 outside this profile"));
   await page.keyboard.press("Escape");
-  await visible(page.getByText("1080p · 1 of 1 acceptable"));
 
   const added = page.waitForResponse((r) => r.url().endsWith("/api/downloads") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Download", exact: true }).click();

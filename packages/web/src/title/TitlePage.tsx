@@ -13,13 +13,7 @@ import { Button } from "@/shared/ui/button";
 import { useTasks } from "@/shared/hooks";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { BackButton, useEscape } from "@/shared/ui/screen";
-import {
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-} from "@/shared/ui/dropdown-menu";
+import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/shared/ui/dropdown-menu";
 import { cap, date, gb, lastAired, list, runtime, some, years } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { isActive, today } from "@/library/model";
@@ -28,7 +22,7 @@ import { defaultSub } from "@/player/subtitles";
 import type { PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { scopeWords } from "./AutoDialog";
-import { CandidatesPanel } from "./Candidates";
+import { ReleasePicker } from "./ReleasePicker";
 import { MoreMenu } from "./MoreMenu";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
@@ -36,7 +30,7 @@ import { NextUp } from "./NextUp";
 import { PlayButton, type PlayOption, playOptions, Split } from "./play";
 import { reportAdd } from "./report";
 import { Seasons } from "./Seasons";
-import { useCandidates, useTitle } from "./useTitle";
+import { useTitle } from "./useTitle";
 import type { Seed } from "./seed";
 import { AudioPick, type Picks, SubPick } from "./Tracks";
 import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
@@ -89,6 +83,8 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const [profile, setProfile] = useState<string | undefined>(undefined);
   // Tracks chosen on this page, for the file they were chosen on.
   const [picked, setPicked] = useState<({ key: string } & Picks) | undefined>(undefined);
+  // The want the release picker is open on; unset while closed.
+  const [choosing, setChoosing] = useState<{ season?: number; episode?: number }>();
 
   useEscape(onClose);
 
@@ -177,21 +173,13 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     follow?.releasableAt !== null &&
     follow?.releasableAt !== undefined &&
     follow.releasableAt > today();
-  // A movie not yet in the library has nothing else to show, and whether
-  // anything fits is the question the page exists to answer.
-  const {
-    cands,
-    toggle: showCandidates,
-    close: closeCandidates,
-  } = useCandidates(imdbId, chosenProfile, detail !== undefined && kind === "movie" && !owned && !notOut && !active);
-
   const add = (r: Omit<AddRequest, "imdbId">, key = "add") =>
     run(
       key,
       () => downloads.add({ imdbId, quality: chosenProfile, ...r }),
       (added) => {
         reportAdd(added, navigate);
-        closeCandidates();
+        setChoosing(undefined);
         load();
       },
     );
@@ -247,8 +235,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const secondary = first ? "secondary" : "default";
   const grabLabel = kind === "movie" ? (active ? msg.downloading() : msg.download()) : msg.download_missing();
   const grab = (kind === "movie" && !owned && !notOut) || (kind === "series" && missing > 0);
-  // The list has come back and nothing in it passes the profile.
-  const noFit = cands?.data !== undefined && cands.data.candidates.every((c) => c.rejected);
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
   // The first day it was out anywhere.
   const released = present([
@@ -325,7 +311,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                         size="sm"
                         variant={secondary}
                         className="rounded-r-none"
-                        disabled={busy !== undefined || (kind === "movie" && (active || noFit))}
+                        disabled={busy !== undefined || (kind === "movie" && active)}
                         loading={busy === "add"}
                         icon={<Download />}
                         onClick={() => void add({})}
@@ -333,20 +319,13 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                         {grabLabel}
                       </Button>
                     }
-                    menu={
-                      <>
-                        {profileMenu}
-                        {kind === "movie" && !cands && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => showCandidates()}>
-                              {msg.choose_release_yourself()}
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </>
-                    }
+                    menu={profileMenu}
                   />
+                )}
+                {grab && kind === "movie" && (
+                  <Button size="sm" variant="ghost" disabled={active} onClick={() => setChoosing({})}>
+                    {msg.choose_release()}
+                  </Button>
                 )}
 
                 {kind === "movie" && !follow && !owned && notOut && (
@@ -370,7 +349,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   replace={
                     kind === "movie" && owned
                       ? {
-                          run: () => showCandidates(),
+                          run: () => setChoosing({}),
                           file: target && {
                             href: mediaUrl.file(imdbId, target.key, { download: true }),
                             size: target.size,
@@ -443,14 +422,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                 ) : (
                   <Skeleton className="h-20" />
                 )}
-                {kind === "movie" && (
-                  <CandidatesPanel
-                    cands={cands?.season === undefined ? cands : undefined}
-                    profile={profileLabel}
-                    busy={busy}
-                    onPick={(key) => void add({ release: key, replace: true }, key)}
-                  />
-                )}
               </m.div>
 
               {kind === "series" && (
@@ -461,6 +432,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                       seasons={detail.seasons}
                       busy={busy}
                       onAdd={(r, key) => void add(r, key)}
+                      onChoose={setChoosing}
                       onChanged={load}
                       marks={marks}
                       onMark={(key, watched) => void mark(key, watched)}
@@ -519,6 +491,27 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
           </m.dl>
         </div>
       </main>
+      {choosing && detail && (
+        <ReleasePicker
+          detail={detail}
+          want={{ imdbId, ...choosing }}
+          profile={chosenProfile}
+          busy={busy}
+          onPick={(p) =>
+            void add(
+              {
+                release: p.release,
+                replace: true,
+                quality: p.quality,
+                seasons: p.season === undefined ? undefined : [p.season],
+                episode: p.episode,
+              },
+              p.release,
+            )
+          }
+          onClose={() => setChoosing(undefined)}
+        />
+      )}
     </>
   );
 };
