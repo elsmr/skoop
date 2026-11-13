@@ -206,6 +206,14 @@ export const markProgress = (db: Db, id: number, bytes: number): R<Download> =>
       .get(),
   ).andThen((row) => (row ? ok(row) : err(fail("db.downloads", `download ${id} vanished`))));
 
+export const restartClocks = (db: Db, client: string): R<void> =>
+  attempt("db.downloads", () => {
+    db.update(downloads)
+      .set({ progressAt: Temporal.Now.instant().toString() })
+      .where(and(eq(downloads.client, client), eq(downloads.state, "downloading")))
+      .run();
+  });
+
 // ---- events ----------------------------------------------------------------
 
 export const emit = (db: Db, type: string, payload: Record<string, unknown> = {}, downloadId?: number): R<void> =>

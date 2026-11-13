@@ -61,6 +61,7 @@ export {
   listRuns,
   openDb,
   pruneEvents,
+  restartClocks,
   updateFollow,
   upsertItem,
   type Db,

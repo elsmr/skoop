@@ -11,6 +11,7 @@ import {
   migrations,
   openDb,
   pruneEvents,
+  restartClocks,
   transition,
   upsertItem,
 } from "./index";
@@ -23,14 +24,14 @@ const setup = () => {
   return db;
 };
 
-const newDownload = (db: ReturnType<typeof setup>) =>
+const newDownload = (db: ReturnType<typeof setup>, client = "transmission", clientId = "1") =>
   unwrap(
     insertDownload(db, {
       imdbId: "tt0000001",
       episodeKey: null,
       release: { indexer: "x", title: "r" },
-      client: "transmission",
-      clientId: "1",
+      client,
+      clientId,
     }),
   );
 
@@ -43,6 +44,18 @@ test("download lifecycle with compare-and-set transitions", () => {
   expect(getDownload(db, download.id)).toBeOk(expect.objectContaining({ paths: ["/a"] }));
   expect(transition(db, download.id, "imported", "done")).toBeOk(true);
   expect(listDownloads(db, ["done"])).toBeOk([expect.objectContaining({ id: download.id })]);
+});
+
+test("restarting a client's stuck clocks touches only its downloads in flight", () => {
+  const db = setup();
+  const external = newDownload(db, "transmission", "1");
+  const builtin = newDownload(db, "builtin", "2");
+  const settled = newDownload(db, "builtin", "3");
+  expect(transition(db, settled.id, "downloading", "failed")).toBeOk(true);
+  expect(restartClocks(db, "builtin")).toBeOk();
+  const at = (id: number) => unwrap(getDownload(db, id))?.progressAt;
+  expect([at(external.id), at(settled.id)]).toEqual([null, null]);
+  expect(at(builtin.id)).toEqual(expect.any(String));
 });
 
 test("events attach to downloads", () => {

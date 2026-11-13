@@ -22,6 +22,7 @@ import {
   paths,
   pruneAuth,
   pruneEvents,
+  restartClocks,
   seconds,
   signingKey,
   subtitleProviders,
@@ -138,6 +139,8 @@ const start = (
   once: boolean,
 ): RA<number> => {
   const pictures = images(join(paths.dataDir, "images"), ctx.config.images);
+  // The in-process engine was down with the daemon; external clients kept going.
+  if (eng) restartClocks(ctx.db, "builtin").mapErr(log.failure);
   const { adapters, pipeline: pl } = boot(ctx.config, ctx.db, eng, pictures);
   const names = <T extends { name: string }>(xs: T[]) => xs.map((x) => x.name);
   log.info("starting", {
