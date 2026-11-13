@@ -176,3 +176,33 @@ test("swap: with no other release the download is left as it was", async () => {
   expect(w.state(old)).toBe("downloading");
   expect(w.removed).toEqual([]);
 });
+
+test("stuck: a download with no new bytes for handoff.stuck_after_min is swapped by a pass; paused and progressing ones are not", async () => {
+  const w = world();
+  const stuck = await w.grab(HARBOR, "AAA");
+  const paused = await w.grab(PAPER, "AAA");
+  const moving = await w.grab(SIXTEEN, "AAA");
+  w.progress(paused, 0.1, { paused: true });
+  w.progress(moving, 0.1);
+  unwrap(await w.pl.processAll());
+  w.later(31);
+  w.progress(moving, 0.2);
+  unwrap(await w.pl.processAll());
+  expect([w.state(stuck), w.state(paused), w.state(moving)]).toEqual(["failed", "downloading", "downloading"]);
+  expect(w.events(stuck).map((e) => e.type)).toEqual(expect.arrayContaining(["download.stuck", "download.swapped"]));
+  expect(w.events(paused).map((e) => e.type)).not.toContain("download.stuck");
+  expect(w.torrents.has(keyOf(HARBOR, "BBB"))).toBe(true);
+});
+
+test("stuck: with no other release the download fails, saying so", async () => {
+  const w = world();
+  const stuck = await w.grab(LONE, "AAA");
+  w.later(31);
+  unwrap(await w.pl.processAll());
+  expect(w.state(stuck)).toBe("failed");
+  expect(w.events(stuck).at(-1)).toMatchObject({
+    type: "download.failed",
+    payload: { reason: "stuck 30 min; no other release" },
+  });
+  expect(w.removed).toEqual([stuck.clientId]);
+});

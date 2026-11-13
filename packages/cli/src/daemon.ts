@@ -60,7 +60,7 @@ const parseListen = (listen: string) => {
   return { hostname: hostname || "127.0.0.1", port: Number(port) || 5700 };
 };
 
-const WARN = /\.(failed|abandoned)$/;
+const WARN = /\.(failed|abandoned|stuck)$/;
 // How long a settled download keeps its history for `download show`.
 const EVENTS_KEPT = Temporal.Duration.from({ hours: 90 * 24 });
 

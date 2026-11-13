@@ -901,6 +901,19 @@
             "type": "string"
           }
         },
+        "progressBytes": {
+          "type": "number"
+        },
+        "progressAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "$ref": "#/$defs/Instant"
         },
@@ -917,6 +930,8 @@
         "client",
         "clientId",
         "paths",
+        "progressBytes",
+        "progressAt",
         "createdAt",
         "updatedAt"
       ]
@@ -957,6 +972,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "progressBytes": {
+          "type": "number"
+        },
+        "progressAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "createdAt": {
           "$ref": "#/$defs/Instant"
@@ -1015,6 +1043,8 @@
         "client",
         "clientId",
         "paths",
+        "progressBytes",
+        "progressAt",
         "createdAt",
         "updatedAt",
         "subs",
@@ -1058,6 +1088,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "progressBytes": {
+          "type": "number"
+        },
+        "progressAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "createdAt": {
           "$ref": "#/$defs/Instant"
@@ -1110,6 +1153,8 @@
         "client",
         "clientId",
         "paths",
+        "progressBytes",
+        "progressAt",
         "createdAt",
         "updatedAt",
         "subs",

@@ -14,6 +14,7 @@ import showsAreSeries from "../../drizzle/0006_series.sql" with { type: "text" }
 import eventsDownload from "../../drizzle/0007_events_download.sql" with { type: "text" };
 import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { type: "text" };
 import itemSources from "../../drizzle/0009_item_sources.sql" with { type: "text" };
+import downloadProgress from "../../drizzle/0010_download_progress.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -50,6 +51,7 @@ export const migrations = [
   eventsDownload,
   downloadsClient,
   itemSources,
+  downloadProgress,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
@@ -192,6 +194,17 @@ export const transition = (db: Db, id: number, from: DownloadState, to: Download
         .returning({ id: downloads.id })
         .all().length === 1,
   );
+
+// Restarts the stuck clock; `updatedAt` stays the time of the last state change.
+export const markProgress = (db: Db, id: number, bytes: number): R<Download> =>
+  attempt("db.downloads", () =>
+    db
+      .update(downloads)
+      .set({ progressBytes: bytes, progressAt: Temporal.Now.instant().toString() })
+      .where(eq(downloads.id, id))
+      .returning()
+      .get(),
+  ).andThen((row) => (row ? ok(row) : err(fail("db.downloads", `download ${id} vanished`))));
 
 // ---- events ----------------------------------------------------------------
 

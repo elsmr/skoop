@@ -40,6 +40,11 @@
           "type": "number",
           "description": "Per-torrent ratio limit set on add; the torrent and its data are removed once reached.",
           "default": 1
+        },
+        "stuck_after_min": {
+          "type": "number",
+          "description": "Minutes without a new byte (fetching metadata included, paused excluded) before a download is swapped for another release, or failed when there is none. 0: never.",
+          "default": 30
         }
       },
       "required": [],

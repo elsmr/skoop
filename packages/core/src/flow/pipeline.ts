@@ -12,6 +12,7 @@ import {
   insertDownload,
   listEnrichments,
   listDownloads,
+  markProgress,
   type NewEnrichment,
   type NewRun,
   requireDownload,
@@ -802,7 +803,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                       .filter((j) => j.client === d.name)
                       .map((j) => {
                         const t = ts.find((x) => x.clientId === j.clientId);
-                        return t ? advance(j, t, d) : vanished(j);
+                        if (!t) return vanished(j);
+                        return tick(j, t).andThen((fresh) => (stuck(fresh, t) ? unstick(fresh) : advance(fresh, t, d)));
                       }),
                     log.failure,
                   ),
@@ -876,6 +878,36 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           : drop(download, true, "download.swapped", { to: r.download.id, reason: o.reason }).map(() => r.download),
       );
   };
+
+  // New bytes restart the stuck clock. A paused download's clock is held at
+  // now, so one resumed after hours gets the whole window again.
+  const tick = (j: Download, t: Torrent): RA<Download> => {
+    const bytes = Math.round(t.progress * (t.sizeBytes ?? 0));
+    return j.state === "downloading" && (bytes > j.progressBytes || t.paused)
+      ? lift(markProgress(db, j.id, Math.max(bytes, j.progressBytes)))
+      : okAsync(j);
+  };
+
+  const stuckAfter = config.handoff.stuck_after_min.total("minutes");
+  const stuck = (j: Download, t: Torrent) =>
+    stuckAfter > 0 &&
+    j.state === "downloading" &&
+    !t.paused &&
+    !t.downloaded &&
+    Temporal.Instant.from(j.progressAt ?? j.createdAt)
+      .until(Temporal.Now.instant())
+      .total("minutes") >= stuckAfter;
+
+  // Any failure but an empty search leaves the download for the next pass.
+  const unstick = (j: Download): RA<Download> =>
+    lift(emit(db, "download.stuck", { minutes: stuckAfter }, j.id))
+      .andThen(() => swap(j, { reason: `stuck ${stuckAfter} min` }))
+      .andThen(() => requireDownload(db, j.id))
+      .orElse((f) =>
+        f.code === "nothing_to_swap"
+          ? drop(j, true, "download.failed", { reason: `stuck ${stuckAfter} min; no other release` })
+          : errAsync(f),
+      );
 
   const pause = (download: Download, paused: boolean): RA<Download> =>
     downloader(download.client)

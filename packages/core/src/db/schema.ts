@@ -88,6 +88,8 @@ export const downloads = sqliteTable(
     paths: json(v.array(v.string()))()
       .notNull()
       .default(sql`'[]'`),
+    progressBytes: integer("progress_bytes").notNull().default(0),
+    progressAt: isoInstant("progress_at"),
     ...isoStamps,
   },
   // A torrent in a client is one download while it is in flight; once that

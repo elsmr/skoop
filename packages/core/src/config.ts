@@ -62,6 +62,13 @@ const Raw = v.strictObject({
           doc(v.number(), "Per-torrent ratio limit set on add; the torrent and its data are removed once reached."),
           1,
         ),
+        stuck_after_min: v.optional(
+          doc(
+            duration("minutes"),
+            "Minutes without a new byte (fetching metadata included, paused excluded) before a download is swapped for another release, or failed when there is none. 0: never.",
+          ),
+          30,
+        ),
       }),
       "How a finished download becomes a library file.",
     ),

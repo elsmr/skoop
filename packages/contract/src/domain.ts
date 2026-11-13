@@ -201,6 +201,10 @@ export const Download = v.object({
   client: v.string(),
   clientId: v.string(),
   paths: v.array(v.string()),
+  // The most bytes a pass has seen, and when it first saw them; null until
+  // the first, so a download that never starts is timed from `createdAt`.
+  progressBytes: v.number(),
+  progressAt: v.nullable(Instant),
   createdAt: Instant,
   updatedAt: Instant,
 });
