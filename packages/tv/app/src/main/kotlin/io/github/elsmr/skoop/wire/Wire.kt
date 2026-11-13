@@ -819,6 +819,8 @@ data class SubtitleTrack(
   val timing: Timing? = null,
 )
 
+@Serializable data class SwapRequest(val release: String? = null)
+
 @Serializable data class TelemetryView(val export: Boolean, val resource: Map<String, String>)
 
 @Serializable data class TimeWindow(val from: String? = null, val to: String? = null)

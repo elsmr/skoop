@@ -1,5 +1,5 @@
 import type { BunRequest } from "bun";
-import { invalid, isHookEvent, type Download, AddRequest, PauseRequest } from "@skoop/contract";
+import { invalid, isHookEvent, type Download, AddRequest, PauseRequest, SwapRequest } from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -25,9 +25,14 @@ export const rowsOf = (db: Db) => {
     const last = listEvents(db, j.id)
       .unwrapOr([])
       .toReversed()
-      .find((e) => /\.(failed|abandoned)$/.test(e.type));
+      .find((e) => /\.(failed|abandoned|swapped)$/.test(e.type));
     if (!last) return undefined;
     if (last.type === "download.abandoned") return "removed";
+    if (last.type === "download.swapped") {
+      const to = Number(last.payload.to);
+      const title = getDownload(db, to).unwrapOr(undefined)?.release.title;
+      return title ? `swapped for ${title}` : "swapped";
+    }
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
@@ -131,6 +136,16 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
                   )
                 : body(req, PauseRequest).andThen((p) => pl.pause(j, p.paused)),
             )
+            .andTee(publish),
+        ),
+      ),
+    },
+    "/api/downloads/:id/swap": {
+      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/swap">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(download)
+            .andThen((j) => body(req, SwapRequest).andThen((s) => pl.swap(j, { release: s.release, reason: "manual" })))
             .andTee(publish),
         ),
       ),

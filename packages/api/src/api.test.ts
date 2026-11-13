@@ -177,6 +177,7 @@ test("validation failures are 400 with the field named", async () => {
 
 test("unknown ids are 404", async () => {
   expect((await fetch(url("/api/downloads/42"))).status).toBe(404);
+  expect((await fetch(url("/api/downloads/42/swap"), { method: "POST", body: "{}" })).status).toBe(404);
   expect((await fetch(url("/api/follows/42"), { method: "DELETE" })).status).toBe(404);
   expect((await fetch(url("/api/downloads/abc"))).status).toBe(400);
 });

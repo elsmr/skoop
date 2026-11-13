@@ -322,6 +322,9 @@ export type AddResult = v.InferOutput<typeof AddResult>;
 // PATCH /api/downloads/:id
 export const PauseRequest = v.object({ paused: v.boolean() });
 export type PauseRequest = v.InferInput<typeof PauseRequest>;
+// POST /api/downloads/:id/swap: the `releaseKey` to swap to; without one, the best other release.
+export const SwapRequest = v.object({ release: v.optional(v.string()) });
+export type SwapRequest = v.InferInput<typeof SwapRequest>;
 
 export const FollowRequest = v.object({
   imdbId: ImdbId,

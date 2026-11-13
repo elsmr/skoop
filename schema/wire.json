@@ -3803,6 +3803,15 @@
         "sdh"
       ]
     },
+    "SwapRequest": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
     "TelemetryView": {
       "type": "object",
       "properties": {
