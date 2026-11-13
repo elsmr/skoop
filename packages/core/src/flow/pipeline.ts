@@ -99,8 +99,9 @@ export type GrabOptions = {
   by: Record<string, unknown>;
 };
 
-// `unanswered`: no indexer answered the search, so nothing is known to be left.
-export type Grabbed = { download: Download } | { reason: string; unanswered?: boolean };
+// `code` says why nothing was added when the caller acts on it: no indexer
+// answered (nothing is known to be left), or none of the answers was acceptable.
+export type Grabbed = { download: Download } | { reason: string; code?: "indexers_down" | "none_acceptable" };
 
 export type DownloadView = {
   download: Download;
@@ -537,7 +538,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         if (!picked && scored.every((s) => s.rejected))
           return okAsync({
             reason: `${what}: ${emptyReason(found)}`,
-            unanswered: found.outcomes.every((x) => x.error),
+            code: found.outcomes.every((x) => x.error) ? "indexers_down" : "none_acceptable",
           });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
@@ -561,12 +562,35 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       });
     });
 
+  // A season nobody released as a pack comes episode by episode: the aired
+  // ones not on disk or on their way.
+  const grabWant = (w: Want, o: GrabOptions): RA<{ want: Want; grabbed: Grabbed }[]> => {
+    const season = w.season;
+    return grab(w, o).andThen((grabbed) =>
+      "code" in grabbed && grabbed.code === "none_acceptable" && season !== undefined && w.episode === undefined
+        ? facts(w.item).andThen((f) =>
+            traverse(
+              planWants({
+                item: w.item,
+                ...f,
+                seasons: [season],
+                replace: false,
+                packs: false,
+                today: Temporal.Now.plainDateISO("UTC"),
+              }).wants,
+              (e) => grab(e, o).map((g) => ({ want: e, grabbed: g })),
+            ),
+          )
+        : okAsync([{ want: w, grabbed }]),
+    );
+  };
+
   const grabFor: FollowDeps["grab"] = (w, f) =>
-    grab(w, {
+    grabWant(w, {
       quality: f.quality ?? undefined,
       client: f.client ?? undefined,
       by: { follow: f.id },
-    });
+    }).map((rs) => rs.map((r) => r.grabbed));
 
   const followDeps: FollowDeps = {
     fresh: meta.fresh,
@@ -754,16 +778,21 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .andThen(({ wants, notes }) =>
         traverse(wants, (w) =>
-          grab(w, r).map((res): { download: Download } | { skipped: Requested["skipped"][number] } =>
-            "download" in res
-              ? { download: res.download }
-              : { skipped: { want: wantKey(w) ?? "movie", reason: res.reason } },
+          grabWant(w, r).map((rs) =>
+            rs.map(({ want, grabbed }): { download: Download } | { skipped: Requested["skipped"][number] } =>
+              "download" in grabbed
+                ? { download: grabbed.download }
+                : { skipped: { want: wantKey(want) ?? "movie", reason: grabbed.reason } },
+            ),
           ),
-        ).map((results) => ({
-          downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
-          skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
-          notes,
-        })),
+        ).map((nested) => {
+          const results = nested.flat();
+          return {
+            downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
+            skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
+            notes,
+          };
+        }),
       );
 
   const onHook = (clientName: string, clientId: string, event: HookEvent): RA<Download | undefined> =>
@@ -891,7 +920,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .andThen((r) =>
         "reason" in r
-          ? errAsync(invalid(r.reason, r.unanswered ? "indexers_down" : "nothing_to_swap", { id: download.id }))
+          ? errAsync(invalid(r.reason, r.code === "indexers_down" ? r.code : "nothing_to_swap", { id: download.id }))
           : drop(download, true, "download.swapped", { to: r.download.id, reason: o.reason }).map(() => r.download),
       );
   };

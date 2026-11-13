@@ -4,8 +4,10 @@ import { parseConfig } from "../config";
 import { getDownload, listEvents, openDb } from "../db";
 import type { Download, Downloader, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import { unwrap } from "../test";
+import { freeBytes } from "../plan/disk";
 import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
+import { tmpdir } from "node:os";
 
 afterEach(() => {
   setSystemTime();
@@ -55,13 +57,29 @@ const PAPER = movie("tt0000003", "Paper Moons");
 const SIXTEEN = movie("tt0000004", "Sixteen Below");
 const LONE = movie("tt0000005", "Last Train");
 const PINNED = movie("tt0000006", "Orbital Decay");
+const ROOMY = movie("tt0000007", "Roomy");
+const SHOW: MediaItem = {
+  imdbId: "tt0000002",
+  kind: "series",
+  title: "Quiet Signal",
+  year: 2017,
+  runtimeMin: 60,
+  ids: {},
+};
 
 // Releases rank by seeders: the first of each title is the best.
-const offer = (item: MediaItem, group: string, seeders: number, tags = "1080p.WEB-DL.x264") => ({
+const offer = (item: MediaItem, group: string, seeders: number, tags = "1080p.WEB-DL.x264", size = "6 GB") => ({
   title: `${item.title.replaceAll(" ", ".")}.2017.${tags}-${group}`,
   hash: Bun.hash(`${item.imdbId}${group}`).toString(16).padStart(40, "0"),
-  size: "6 GB",
+  size,
   seeders,
+});
+// Quiet Signal has only single-episode releases, the first too big for a tight disk.
+const episodeOffer = (e: number, size: string) => ({
+  title: `Quiet.Signal.S01E0${e}.1080p.WEB-DL.x264-AAA`,
+  hash: Bun.hash(`${SHOW.imdbId}E${e}`).toString(16).padStart(40, "0"),
+  size,
+  seeders: 90,
 });
 const OFFERS = [
   offer(HARBOR, "AAA", 90),
@@ -75,10 +93,20 @@ const OFFERS = [
   offer(PINNED, "AAA", 90, "1080p.WEB-DL.x265"),
   offer(PINNED, "BBB", 50, "2160p.WEB-DL.x265"),
   offer(PINNED, "CCC", 10, "1080p.WEB-DL.x265"),
+  offer(ROOMY, "AAA", 90, "1080p.WEB-DL.x264", "18 GB"),
+  offer(ROOMY, "BBB", 50, "1080p.WEB-DL.x264", "4 GB"),
+  episodeOffer(1, "10 GB"),
+  episodeOffer(2, "2 GB"),
+  episodeOffer(3, "2 GB"),
 ];
+const EPISODES: Episode[] = [1, 2, 3].map((episode) => ({ season: 1, episode }));
 const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
-const world = () => {
+// `room`: what the download dir may hold before disk.min_free_gb is reached;
+// without it the dir does not exist, so free space is unknown and anything fits.
+const world = async (o: { room?: number } = {}) => {
+  const dir = o.room === undefined ? "/nonexistent" : tmpdir();
+  const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(() => Promise.resolve(indexer.down ? new Response("down", { status: 404 }) : Response.json(OFFERS)), {
@@ -101,7 +129,7 @@ const world = () => {
         downloaded: false,
         seeded: false,
         queued: true,
-        downloadDir: "/nonexistent",
+        downloadDir: dir,
         files: [],
       });
       return okAsync(clientId);
@@ -117,12 +145,13 @@ const world = () => {
       uninstall: () => okAsync(undefined),
       status: () => okAsync({ installed: false, detail: "" }),
     }),
-    downloadDir: () => okAsync("/nonexistent"),
+    downloadDir: () => okAsync(dir),
     test: () => Promise.resolve({ name: "fake", ok: true }),
   };
   const config = unwrap(
     parseConfig({
       library: { movies: "/m", series: "/s" },
+      ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
       indexers: {
         custom: {
           fake: {
@@ -137,7 +166,15 @@ const world = () => {
     }),
   );
   const db = unwrap(openDb(":memory:"));
-  const pl = pipeline(config, { ...buildAdapters(config), downloaders: [client] }, db);
+  const metadata: Metadata = {
+    name: "fake",
+    kinds: ["series"],
+    search: () => okAsync([]),
+    get: () => okAsync(undefined),
+    episodes: () => okAsync(EPISODES),
+    test: () => Promise.resolve({ name: "fake", ok: true }),
+  };
+  const pl = pipeline(config, { ...buildAdapters(config), downloaders: [client], metadata: [metadata] }, db);
   const grab = async (item: MediaItem, group: string, quality?: string): Promise<Download> => {
     const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), quality, by: {} }));
     if (!("download" in r)) return expect.unreachable(r.reason);
@@ -154,7 +191,7 @@ const world = () => {
 };
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {
-  const w = world();
+  const w = await world();
   const old = await w.grab(HARBOR, "AAA");
   const next = unwrap(await w.pl.swap(old, { release: keyOf(HARBOR, "CCC"), reason: "manual" }));
   expect(next.release.infoHash).toBe(keyOf(HARBOR, "CCC"));
@@ -168,7 +205,7 @@ test("swap: a named release replaces the download, whose torrent and data go", a
 });
 
 test("swap: without a release, the best one left that is neither the current nor one that failed before", async () => {
-  const w = world();
+  const w = await world();
   const burned = await w.grab(HARBOR, "BBB");
   unwrap(await w.pl.abandon(burned, true));
   const old = await w.grab(HARBOR, "AAA");
@@ -177,7 +214,7 @@ test("swap: without a release, the best one left that is neither the current nor
 });
 
 test("swap: with no other release the download is left as it was", async () => {
-  const w = world();
+  const w = await world();
   const old = await w.grab(LONE, "AAA");
   expect(await w.pl.swap(old, { reason: "manual" })).toBeErr(expect.objectContaining({ scope: "invalid" }));
   expect(w.state(old)).toBe("downloading");
@@ -185,14 +222,14 @@ test("swap: with no other release the download is left as it was", async () => {
 });
 
 test("swap: searches with the profile the download was grabbed with", async () => {
-  const w = world();
+  const w = await world();
   const old = await w.grab(PINNED, "AAA", "hd");
   const next = unwrap(await w.pl.swap(old, { reason: "manual" }));
   expect(next.release.infoHash).toBe(keyOf(PINNED, "CCC"));
 });
 
 test("stuck: a download with no new bytes for handoff.stuck_after_min is swapped by a pass; paused and progressing ones are not", async () => {
-  const w = world();
+  const w = await world();
   const stuck = await w.grab(HARBOR, "AAA");
   const paused = await w.grab(PAPER, "AAA");
   const moving = await w.grab(SIXTEEN, "AAA");
@@ -209,7 +246,7 @@ test("stuck: a download with no new bytes for handoff.stuck_after_min is swapped
 });
 
 test("stuck: with no other release the download fails, saying so", async () => {
-  const w = world();
+  const w = await world();
   const stuck = await w.grab(LONE, "AAA");
   w.later(31);
   unwrap(await w.pl.processAll());
@@ -222,7 +259,7 @@ test("stuck: with no other release the download fails, saying so", async () => {
 });
 
 test("stuck: while every indexer is down the download is left for the next pass, and stuck is said once", async () => {
-  const w = world();
+  const w = await world();
   const stuck = await w.grab(LONE, "AAA");
   w.indexer.down = true;
   w.later(31);
@@ -231,4 +268,13 @@ test("stuck: while every indexer is down the download is left for the next pass,
   expect(w.state(stuck)).toBe("downloading");
   expect(w.removed).toEqual([]);
   expect(w.events(stuck).filter((e) => e.type === "download.stuck")).toHaveLength(1);
+});
+
+// ---- requests and disk space ----------------------------------------------
+
+test("request: a season with no season pack is fetched one download per aired episode", async () => {
+  const w = await world();
+  const r = unwrap(await w.pl.request(SHOW, { seasons: [1], by: {} }));
+  expect(r.downloads.map((d) => d.episodeKey)).toEqual(["S01E01", "S01E02", "S01E03"]);
+  expect(r.skipped).toEqual([]);
 });

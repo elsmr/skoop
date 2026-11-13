@@ -18,12 +18,13 @@ import { errAsync, fail, type Failure, lift, okAsync, type R, type RA, ResultAsy
 export type FollowConfig = { movie_wait_days: Temporal.Duration; check_hours: Temporal.Duration };
 
 // What the runner needs from the pipeline. `grab` returns the download, or a
-// reason nothing was added (no acceptable release, disk full).
+// reason nothing was added (no acceptable release, disk full); several when a
+// season comes episode by episode.
 export type FollowDeps = {
   fresh: (imdbId: MediaItem["imdbId"]) => RA<MediaItem | undefined>;
   episodes: (imdbId: MediaItem["imdbId"]) => RA<Episode[]>;
   inFlight: (imdbId: MediaItem["imdbId"]) => R<(string | null)[]>;
-  grab: (want: Want, follow: Follow) => RA<{ download: Download } | { reason: string }>;
+  grab: (want: Want, follow: Follow) => RA<({ download: Download } | { reason: string })[]>;
   lib: Roots;
   config: FollowConfig;
 };
@@ -111,7 +112,8 @@ export const runFollow = (db: Db, deps: FollowDeps, f: Follow, now = Temporal.No
             return lift(event("done", { title: item.title })).andThen(() =>
               settle({ state: "done", releasableAt: releasable, wantingSince: null, lastError: null }, [], ["done"]),
             );
-          return traverse(plan.wants, (w) => deps.grab(w, f)).andThen((outcomes) => {
+          return traverse(plan.wants, (w) => deps.grab(w, f)).andThen((grabbed) => {
+            const outcomes = grabbed.flat();
             const downloads = outcomes.flatMap((o) => ("download" in o ? [o.download] : []));
             const reasons = outcomes.flatMap((o) => ("reason" in o ? [o.reason] : []));
             const nextAt = nextCheck(
