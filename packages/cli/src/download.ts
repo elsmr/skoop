@@ -216,6 +216,7 @@ const request = (ctx: Ctx, want: Want, release?: string): RA<{ got: Download[]; 
       seasons: want.season === undefined ? undefined : [want.season],
       episode: want.episode,
       replace: ctx.flags.force === true,
+      force: ctx.flags.force === true,
       quality: flag(ctx, "quality"),
       client: flag(ctx, "client"),
       release,
@@ -254,6 +255,7 @@ const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download[]> =>
         pl
           .downloader(flag(ctx, "client"))
           .andThen((d) => pl.diskGate(d, found.scored))
+          .andThen((g) => ("reason" in g ? errAsync(fail("disk", g.reason)) : okAsync(g.chosen)))
           .map((s) => {
             console.error(`would add: ${s.release.title}  ${c.dim(`score ${s.score}`)}`);
             return [];
@@ -370,7 +372,7 @@ export const download: Command = {
     force: {
       type: "boolean",
       default: false,
-      description: "fetch even if already in the library, or not released yet",
+      description: "fetch even if already in the library, not released yet, or a picked release won't fit on disk",
     },
     client: { type: "string", description: "torrent client to use when several are configured" },
     quality: {

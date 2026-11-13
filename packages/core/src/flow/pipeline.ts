@@ -38,7 +38,7 @@ import {
 import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
-import { freeBytes } from "../plan/disk";
+import { freeBytes, gb } from "../plan/disk";
 import { filesOf, folderOf, owned, wantKey } from "../plan/library";
 import { effectiveLibrary } from "./library";
 import { effectiveQuality, qualityView } from "./quality";
@@ -96,12 +96,17 @@ export type GrabOptions = {
   release?: string;
   // The release being swapped away from: never the pick, though still downloading.
   skip?: string;
+  // A named `release` is added even when it leaves less than disk.min_free_gb free.
+  force?: boolean;
   by: Record<string, unknown>;
 };
 
 // `code` says why nothing was added when the caller acts on it: no indexer
-// answered (nothing is known to be left), or none of the answers was acceptable.
-export type Grabbed = { download: Download } | { reason: string; code?: "indexers_down" | "none_acceptable" };
+// answered (nothing is known to be left), none of the answers was acceptable,
+// or no acceptable one fits on disk. `note` is what the pick passed over.
+export type Grabbed =
+  | { download: Download; note?: string }
+  | { reason: string; code?: "indexers_down" | "none_acceptable" | "no_space" };
 
 export type DownloadView = {
   download: Download;
@@ -263,37 +268,30 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       downloads.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0),
     );
 
-  // Reserve room for what is still downloading, and for the copy fallback
-  // when the library sits on another filesystem.
-  const fits = (dir: string, size: number): RA<boolean> =>
-    freeBytes(dir).andThen((free) =>
-      free === undefined
-        ? ok(true)
-        : inFlightBytes().map((inFlight) => free - inFlight - size >= config.disk.min_free_gb * 1e9),
-    );
+  const keep = config.disk.min_free_gb * 1e9;
+  // Free bytes in the download dir once what is still downloading has
+  // arrived. Undefined when the disk cannot say, and then everything fits:
+  // there is no better information.
+  const room = (d: Downloader): RA<number | undefined> =>
+    d
+      .downloadDir()
+      .andThen(freeBytes)
+      .andThen((free) => (free === undefined ? okAsync(undefined) : lift(inFlightBytes()).map((n) => free - n)));
+  // `keep` also leaves room for the copy fallback when the library sits on
+  // another filesystem. A release of unknown size counts as nothing, for want
+  // of anything better.
+  const fits = (free: number | undefined, s: Scored) => free === undefined || free - (s.release.sizeBytes ?? 0) >= keep;
 
-  const diskGate = (d: Downloader, scored: Scored[]): RA<Scored> =>
-    d.downloadDir().andThen((dir) =>
-      scored
-        .filter((s) => !s.rejected)
-        .reduce<RA<Scored | undefined>>(
-          (acc, s) =>
-            acc.andThen((found) =>
-              found ? okAsync(found) : fits(dir, s.release.sizeBytes ?? 0).map((room) => (room ? s : undefined)),
-            ),
-          okAsync(undefined),
-        )
-        .andThen((s) =>
-          s
-            ? ok(s)
-            : err(
-                fail(
-                  "disk",
-                  `no candidate fits: need ${config.disk.min_free_gb} GB free in ${dir} after in-flight downloads`,
-                ),
-              ),
-        ),
-    );
+  // The best acceptable release that fits, and the better ones passed over for space.
+  const diskGate = (d: Downloader, scored: Scored[]): RA<{ chosen: Scored; passed: Scored[] } | { reason: string }> =>
+    room(d).map((free) => {
+      const acceptable = scored.filter((s) => !s.rejected);
+      const i = acceptable.findIndex((s) => fits(free, s));
+      const chosen = i < 0 ? undefined : acceptable[i];
+      return chosen
+        ? { chosen, passed: acceptable.slice(0, i) }
+        : { reason: `no release fits: ${gb(free ?? 0)} free, ${gb(keep)} kept free` };
+    });
 
   // A span per download: one `download` can add a season's worth, and each download's later
   // traces are found by the id this span carries.
@@ -506,10 +504,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       })),
     );
 
-  // Same path as `download`, minus the prompts: nothing acceptable is a reason to
-  // keep waiting, not an error; disk and client trouble are. `release` picks
-  // a specific candidate (by info hash or title) instead of the top one;
-  // `by` is recorded on the download.requested event.
+  // Same path as `download`, minus the prompts: nothing acceptable, or nothing
+  // that fits on disk, is a reason to keep waiting, not an error; client
+  // trouble is. `release` picks a specific candidate (by info hash or title)
+  // instead of the top one; `by` is recorded on the download.requested event.
   const grab = (w: Want, o: GrabOptions): RA<Grabbed> =>
     grabOnce(w, o).andTee((r) => {
       if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
@@ -540,27 +538,47 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             reason: `${what}: ${emptyReason(found)}`,
             code: found.outcomes.every((x) => x.error) ? "indexers_down" : "none_acceptable",
           });
-        return downloader(o.client)
-          .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
-          .andThen((chosen): RA<Grabbed> => {
-            // A torrent still in flight is that download's; adding it again would
-            // only hand the client back the torrent it has.
-            const held = active()
-              .unwrapOr([])
-              .find((x) => releaseKey(x.release) === releaseKey(chosen.release));
-            if (held) return okAsync({ reason: `${what}: ${chosen.release.title} is already download ${held.id}` });
-            return add(w, chosen, o.client)
-              .andThen((download) =>
-                emit(db, "download.requested", o.quality ? { ...o.by, quality: o.quality } : o.by, download.id).map(
-                  () => ({ download }),
-                ),
-              )
-              .orElse((f) =>
-                f.code === "already_downloading" ? okAsync({ reason: `${what}: ${f.message}` }) : errAsync(f),
-              );
-          });
+        return downloader(o.client).andThen((d): RA<Grabbed> => {
+          if (!picked)
+            return diskGate(d, scored).andThen((g) =>
+              "reason" in g
+                ? okAsync({ reason: `${what}: ${g.reason}`, code: "no_space" as const })
+                : addChosen(w, o, g.chosen, passedNote(what, g.passed)),
+            );
+          if (o.force) return addChosen(w, o, picked);
+          return room(d).andThen((free) =>
+            fits(free, picked)
+              ? addChosen(w, o, picked)
+              : okAsync({
+                  reason: `${what}: needs ${gb(picked.release.sizeBytes ?? 0)}, ${gb(free ?? 0)} free, ${gb(keep)} kept free`,
+                  code: "no_space" as const,
+                }),
+          );
+        });
       });
     });
+
+  const passedNote = (what: string, passed: Scored[]) => {
+    const [best] = passed;
+    return best && `${what}: ${best.release.title} (${gb(best.release.sizeBytes ?? 0)}) skipped, not enough space`;
+  };
+
+  const addChosen = (w: Want, o: GrabOptions, chosen: Scored, note?: string): RA<Grabbed> => {
+    const what = wantKey(w) ?? "movie";
+    // A torrent still in flight is that download's; adding it again would
+    // only hand the client back the torrent it has.
+    const held = active()
+      .unwrapOr([])
+      .find((x) => releaseKey(x.release) === releaseKey(chosen.release));
+    if (held) return okAsync({ reason: `${what}: ${chosen.release.title} is already download ${held.id}` });
+    return add(w, chosen, o.client)
+      .andThen((download) =>
+        emit(db, "download.requested", o.quality ? { ...o.by, quality: o.quality } : o.by, download.id).map(() =>
+          note ? { download, note } : { download },
+        ),
+      )
+      .orElse((f) => (f.code === "already_downloading" ? okAsync({ reason: `${what}: ${f.message}` }) : errAsync(f)));
+  };
 
   // A season nobody released as a pack comes episode by episode: the aired
   // ones not on disk or on their way.
@@ -779,9 +797,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen(({ wants, notes }) =>
         traverse(wants, (w) =>
           grabWant(w, r).map((rs) =>
-            rs.map(({ want, grabbed }): { download: Download } | { skipped: Requested["skipped"][number] } =>
+            rs.map(({ want, grabbed }): Grabbed | { skipped: Requested["skipped"][number] } =>
               "download" in grabbed
-                ? { download: grabbed.download }
+                ? { download: grabbed.download, note: grabbed.note }
                 : { skipped: { want: wantKey(want) ?? "movie", reason: grabbed.reason } },
             ),
           ),
@@ -790,7 +808,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           return {
             downloads: results.flatMap((x) => ("download" in x ? [x.download] : [])),
             skipped: results.flatMap((x) => ("skipped" in x ? [x.skipped] : [])),
-            notes,
+            notes: [...notes, ...results.flatMap((x) => ("note" in x && x.note ? [x.note] : []))],
           };
         }),
       );
@@ -886,7 +904,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // Another release of the same want, in place of a download still in flight:
   // `release` when named, else the best left. The new torrent goes in first,
   // so a grab that fails leaves the old download as it was.
-  const swap = (download: Download, o: { release?: string; reason: string }): RA<Download> => {
+  const swap = (download: Download, o: { release?: string; reason: string; force?: boolean }): RA<Download> => {
     if (download.state !== "downloading")
       return errAsync(
         invalid(`download ${download.id} is ${download.state}, not downloading`, "download_not_downloading", {
@@ -911,6 +929,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           {
             replace: true,
             release: o.release,
+            force: o.force,
             quality: typeof quality === "string" ? quality : undefined,
             client: download.client,
             skip: releaseKey(download.release),
@@ -920,7 +939,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .andThen((r) =>
         "reason" in r
-          ? errAsync(invalid(r.reason, r.code === "indexers_down" ? r.code : "nothing_to_swap", { id: download.id }))
+          ? errAsync(
+              invalid(r.reason, r.code === "indexers_down" || r.code === "no_space" ? r.code : "nothing_to_swap", {
+                id: download.id,
+              }),
+            )
           : drop(download, true, "download.swapped", { to: r.download.id, reason: o.reason }).map(() => r.download),
       );
   };

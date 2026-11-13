@@ -145,7 +145,11 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
         respond(
           lift(idOf(req.params.id))
             .andThen(download)
-            .andThen((j) => body(req, SwapRequest).andThen((s) => pl.swap(j, { release: s.release, reason: "manual" })))
+            .andThen((j) =>
+              body(req, SwapRequest).andThen((s) =>
+                pl.swap(j, { release: s.release, force: s.force, reason: "manual" }),
+              ),
+            )
             .andTee(publish),
         ),
       ),

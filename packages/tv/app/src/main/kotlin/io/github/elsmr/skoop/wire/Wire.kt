@@ -18,6 +18,7 @@ data class AddRequest(
   val quality: String? = null,
   val client: String? = null,
   val release: String? = null,
+  val force: Boolean? = null,
 )
 
 @Serializable data class AddResultSkipped(val want: String, val reason: String)
@@ -825,7 +826,7 @@ data class SubtitleTrack(
   val timing: Timing? = null,
 )
 
-@Serializable data class SwapRequest(val release: String? = null)
+@Serializable data class SwapRequest(val release: String? = null, val force: Boolean? = null)
 
 @Serializable data class TelemetryView(val export: Boolean, val resource: Map<String, String>)
 

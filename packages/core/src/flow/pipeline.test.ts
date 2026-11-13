@@ -278,3 +278,45 @@ test("request: a season with no season pack is fetched one download per aired ep
   expect(r.downloads.map((d) => d.episodeKey)).toEqual(["S01E01", "S01E02", "S01E03"]);
   expect(r.skipped).toEqual([]);
 });
+
+test("request: when no release fits on disk the want is skipped saying why, not failed", async () => {
+  const w = await world({ room: -1e15 });
+  const r = unwrap(await w.pl.request(HARBOR, { by: {} }));
+  expect(r.downloads).toEqual([]);
+  expect(r.skipped).toEqual([
+    { want: "movie", reason: expect.stringMatching(/^movie: no release fits: [\d.]+ GB free, [\d.]+ GB kept free$/) },
+  ]);
+});
+
+test("request: an episode too big for the disk is skipped and the rest of the season still comes", async () => {
+  const w = await world({ room: 6e9 });
+  const r = unwrap(await w.pl.request(SHOW, { seasons: [1], by: {} }));
+  expect(r.downloads.map((d) => d.episodeKey)).toEqual(["S01E02", "S01E03"]);
+  expect(r.skipped).toEqual([{ want: "S01E01", reason: expect.stringContaining("no release fits") }]);
+});
+
+test("request: a better release passed over for space is named in the notes", async () => {
+  const w = await world({ room: 6e9 });
+  const r = unwrap(await w.pl.request(ROOMY, { by: {} }));
+  expect(r.downloads.map((d) => d.release.infoHash)).toEqual([keyOf(ROOMY, "BBB")]);
+  expect(r.notes).toEqual(["movie: Roomy.2017.1080p.WEB-DL.x264-AAA (18.0 GB) skipped, not enough space"]);
+});
+
+test("request: a picked release that does not fit is refused unless forced; a swap to it too", async () => {
+  const w = await world({ room: -1e15 });
+  const pick = { release: keyOf(HARBOR, "AAA"), by: {} };
+  const refused = unwrap(await w.pl.request(HARBOR, pick));
+  expect(refused.downloads).toEqual([]);
+  expect(refused.skipped).toEqual([
+    { want: "movie", reason: expect.stringMatching(/^movie: needs 6.0 GB, [-\d.]+ GB free/) },
+  ]);
+  const forced = unwrap(await w.pl.request(HARBOR, { ...pick, force: true }));
+  expect(forced.downloads.map((d) => d.release.infoHash)).toEqual([keyOf(HARBOR, "AAA")]);
+  const [old] = forced.downloads;
+  if (!old) return expect.unreachable();
+  const to = keyOf(HARBOR, "BBB");
+  expect(await w.pl.swap(old, { release: to, reason: "manual" })).toBeErr(
+    expect.objectContaining({ code: "no_space" }),
+  );
+  expect(unwrap(await w.pl.swap(old, { release: to, reason: "manual", force: true })).release.infoHash).toBe(to);
+});

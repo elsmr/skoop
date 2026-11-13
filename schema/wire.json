@@ -35,6 +35,9 @@
         },
         "release": {
           "type": "string"
+        },
+        "force": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -3853,6 +3856,9 @@
       "properties": {
         "release": {
           "type": "string"
+        },
+        "force": {
+          "type": "boolean"
         }
       },
       "required": []

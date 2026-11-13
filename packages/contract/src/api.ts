@@ -311,6 +311,8 @@ export const AddRequest = v.object({
   client: v.optional(v.string()),
   // `releaseKey` of a candidate: info hash, else title.
   release: v.optional(v.string()),
+  // Add `release` even when it leaves less than disk.min_free_gb free.
+  force: v.optional(v.boolean()),
 });
 export type AddRequest = v.InferInput<typeof AddRequest>;
 export const AddResult = v.object({
@@ -323,7 +325,8 @@ export type AddResult = v.InferOutput<typeof AddResult>;
 export const PauseRequest = v.object({ paused: v.boolean() });
 export type PauseRequest = v.InferInput<typeof PauseRequest>;
 // POST /api/downloads/:id/swap: the `releaseKey` to swap to; without one, the best other release.
-export const SwapRequest = v.object({ release: v.optional(v.string()) });
+// `force` as on AddRequest.
+export const SwapRequest = v.object({ release: v.optional(v.string()), force: v.optional(v.boolean()) });
 export type SwapRequest = v.InferInput<typeof SwapRequest>;
 
 export const FollowRequest = v.object({
