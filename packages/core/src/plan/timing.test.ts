@@ -12,6 +12,7 @@ import {
   soundsOf,
   speechFrom,
   timingPath,
+  untimed,
 } from "./timing";
 
 // Dialogue-shaped: lines of 1–4 s with gaps of 0.3–6 s, seeded.
@@ -149,4 +150,29 @@ describe("nudgeTiming", () => {
       tracks: { e2: { offset: 0.2 } },
     });
   });
+});
+
+test("untimed: a new track, one timed before cues were counted, and a sidecar replaced under the same name", () => {
+  const timed = { offset: 0, rate: 1, confidence: 0.9, cues: 900 };
+  const have = {
+    duration: 3000,
+    speech: [],
+    tracks: {
+      "x.en.srt": { ...timed, source: "39671:1" },
+      e3: timed,
+      "x.de.srt": { offset: 0, rate: 1, confidence: 0.9 },
+    },
+    size: 1,
+    mtimeMs: 1,
+  };
+  const keys = (ts: { key: string; source?: string }[]) => untimed(ts, have).map((t) => t.key);
+  expect(keys([{ key: "x.en.srt", source: "39671:1" }, { key: "e3" }])).toEqual([]);
+  expect(keys([{ key: "x.en.srt", source: "52201:2" }])).toEqual(["x.en.srt"]);
+  expect(
+    keys([
+      { key: "x.de.srt", source: "10:1" },
+      { key: "x.fr.srt", source: "10:1" },
+    ]),
+  ).toEqual(["x.de.srt", "x.fr.srt"]);
+  expect(untimed([{ key: "e3" }], undefined).map((t) => t.key)).toEqual(["e3"]);
 });

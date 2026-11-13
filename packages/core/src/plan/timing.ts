@@ -29,6 +29,9 @@ export const Track = v.object({
   confidence: v.number(),
   cues: v.optional(v.number()),
   sounds: v.optional(v.number()),
+  // A sidecar's `<size>:<mtimeMs>` when it was timed; another file under the
+  // same name is timed again. Embedded tracks change only with the video.
+  source: v.optional(v.string()),
 });
 export type Track = v.InferOutput<typeof Track>;
 export const Timing = v.object({
@@ -47,6 +50,14 @@ export const Timing = v.object({
 export type Timing = v.InferOutput<typeof Timing>;
 
 export const readTiming = (video: string): RA<Timing | undefined> => fresh(video, Timing, timingPath(video));
+
+// The tracks still to measure: new ones, ones timed before cues were
+// counted, and sidecars replaced since.
+export const untimed = <T extends { key: string; source?: string }>(tracks: T[], have: Timing | undefined): T[] =>
+  tracks.filter((x) => {
+    const t = have?.tracks[x.key];
+    return t?.cues === undefined || t.source !== x.source;
+  });
 
 // Before the enricher has listened to the file there is no timing.json; the
 // nudge goes into one with no speech, which the enricher fills in later.

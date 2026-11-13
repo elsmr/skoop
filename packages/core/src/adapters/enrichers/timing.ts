@@ -13,6 +13,7 @@ import {
   type Timing,
   timingPath,
   type Track,
+  untimed,
 } from "../../plan/timing";
 import { parse, type Check, type Enricher, type EnrichOutcome, type Target, doc } from "@skoop/contract";
 import { run as spawnRun } from "../process";
@@ -58,9 +59,13 @@ const Probe = v.object({
 
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
-const sidecarsOf = (video: string): RA<string[]> =>
-  fs(readdir(dirname(video))).map((names) =>
-    names.filter((n) => TEXT_SIDECARS.has(extname(n).slice(1).toLowerCase()) && n.startsWith(`${stem(video)}.`)),
+const sidecarsOf = (video: string): RA<{ name: string; source: string }[]> =>
+  fs(readdir(dirname(video))).andThen((names) =>
+    ResultAsync.combine(
+      names
+        .filter((n) => TEXT_SIDECARS.has(extname(n).slice(1).toLowerCase()) && n.startsWith(`${stem(video)}.`))
+        .map((name) => fs(stat(join(dirname(video), name))).map((s) => ({ name, source: `${s.size}:${s.mtimeMs}` }))),
+    ),
   );
 
 const signed = (s: number) => `${s >= 0 ? "+" : "−"}${Math.abs(s).toFixed(2)}s`;
@@ -136,9 +141,15 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
   const detect = (t: Target): RA<EnrichOutcome> =>
     ResultAsync.combine([sidecarsOf(t.path), probe(t.path), readTiming(t.path)]).andThen(([names, p, have]) => {
       const tracks = [
-        ...names.map((n) => ({ key: n, label: n.slice(stem(t.path).length + 1), text: () => sidecarText(t.path, n) })),
+        ...names.map(({ name, source }) => ({
+          key: name,
+          source,
+          label: name.slice(stem(t.path).length + 1),
+          text: () => sidecarText(t.path, name),
+        })),
         ...p.texts.map((s) => ({
           key: `e${s.index}`,
+          source: undefined,
           label: `#${s.index}`,
           text: () => embeddedText(t.path, s.index),
         })),
@@ -150,8 +161,9 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
             ? { status: "retry", note: "no text subtitles yet" }
             : { status: "skipped", note: "no text subtitles, and no subtitle provider configured" },
         );
-      // Timed before cues were counted: measured again, the speech is cached.
-      const pending = tracks.filter((x) => have?.tracks[x.key]?.cues === undefined);
+      // Measured again (the speech is cached) when timed before cues were
+      // counted, or when the sidecar was replaced.
+      const pending = untimed(tracks, have);
       if (pending.length === 0) return okAsync<EnrichOutcome>({ status: "skipped", note: "already timed" });
       if (p.audio === undefined) return okAsync<EnrichOutcome>({ status: "skipped", note: "no audio track" });
       const centre = hasCentre(p.audio.channel_layout);
@@ -171,7 +183,10 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
             const next: Timing = {
               duration: r.duration,
               speech: r.speech,
-              tracks: { ...have?.tracks, ...Object.fromEntries(found.map(([x, a]) => [x.key, a])) },
+              tracks: {
+                ...have?.tracks,
+                ...Object.fromEntries(found.map(([x, a]) => [x.key, { ...a, source: x.source }])),
+              },
               manual: have?.manual,
               size: s.size,
               mtimeMs: s.mtimeMs,
