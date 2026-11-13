@@ -6,7 +6,7 @@ import { Select } from "@/shared/ui/select";
 import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 
-const s00 = (n: number) => `S${String(n).padStart(2, "0")}`;
+export const s00 = (n: number) => `S${String(n).padStart(2, "0")}`;
 
 // Human words for a follow scope (core: plan/scope.ts).
 export const scopeWords = (scope: string) => {

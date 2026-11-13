@@ -140,7 +140,10 @@
       }
     }
   ],
-  "choose_release_yourself": "Choose the release yourself…",
+  "choose_release": "Choose release",
+  "choose_release_for": "Choose release for {name}",
+  "current_release": "Current",
+  "season": "Season",
   "download_when_available": "Download when available",
   "more_actions": "More actions",
   "replace_with_another_release": "Replace with another release…",
