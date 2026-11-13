@@ -116,6 +116,20 @@ test("subdl: single files, packs with unpacked episode, packs without", () => {
   });
 });
 
+test("subdl: a full-season pack whose files carry no episode is not taken for one episode", () => {
+  const pack = {
+    url: "/subtitle/1538926-1121384.zip",
+    language: "EN",
+    release_name: "Small Town Radio.S01.BDRip-Bluray.x264-GRP",
+    full_season: true,
+    episode_from: null,
+    episode_end: 0,
+    unpack_files: Array.from({ length: 10 }, (_, i) => ({ episode: 0, url: `/subtitle/Ox5zVxsPfW/${i}` })),
+  };
+  expect(subdlHit(pack, 7)).toBeUndefined();
+  expect(subdlHit({ ...pack, unpack_files: [{ episode: 7, url: "/e7.srt" }] }, 7)).toMatchObject({ id: "/e7.srt" });
+});
+
 const le16 = (n: number) => [n & 0xff, (n >> 8) & 0xff];
 const le32 = (n: number) => [...le16(n & 0xffff), ...le16(Math.floor(n / 65536))];
 

@@ -23,6 +23,7 @@ const Item = v.object({
   comment: v.optional(v.nullable(v.string())),
   releases: v.optional(v.array(v.string())),
   release_name: v.optional(v.string()),
+  full_season: v.optional(v.nullable(v.boolean())),
   episode_from: v.optional(v.nullable(v.number())),
   episode_end: v.optional(v.nullable(v.number())),
   unpack_files: v.optional(v.array(v.object({ episode: v.optional(v.nullable(v.number())), url: v.string() }))),
@@ -37,7 +38,9 @@ const Body = v.object({
 // its whole-season zip is not worth pulling for one subtitle.
 export const toHit = (item: v.InferOutput<typeof Item>, episode: number | undefined): SubtitleHit | undefined => {
   const files = item.unpack_files ?? [];
-  const range = (item.episode_from ?? 0) !== (item.episode_end ?? 0);
+  // A season pack may say so only through full_season: episode_from null and
+  // episode_end 0 read as the same episode.
+  const range = item.full_season === true || (item.episode_from ?? 0) !== (item.episode_end ?? 0);
   const direct = files.find((f) => f.episode === episode) ?? (files.length === 1 && !range ? files[0] : undefined);
   const url = direct?.url ?? (range ? undefined : item.url);
   if (!url) return undefined;
