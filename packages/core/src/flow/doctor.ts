@@ -119,6 +119,18 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
   const probe: Check[] = subtitleProviders(config.enrich.subtitles).length
     ? [{ ...ffprobeCheck(), group: "media" }]
     : [];
+  // Without a provider the subtitles enricher never runs, and nothing else says so.
+  const noSubtitles: Check[] =
+    config.enrich.subtitles.languages.length && !subtitleProviders(config.enrich.subtitles).length
+      ? [
+          {
+            name: "subtitles",
+            ok: "warn",
+            detail: `${config.enrich.subtitles.languages.join(", ")} wanted, no provider to fetch them: add [enrich.subtitles.subdl] api_key (free at subdl.com) or [enrich.subtitles.opensubtitles]`,
+            group: "media",
+          },
+        ]
+      : [];
   const noIndexers: Check[] = indexers.length
     ? []
     : [
@@ -165,6 +177,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
           ...checks,
           ...noIndexers,
           ...probe,
+          ...noSubtitles,
           ...follows,
         ]),
       ),
