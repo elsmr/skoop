@@ -126,7 +126,10 @@ export const subdl = (cfg: { api_key: string }): SubtitleProvider => {
       request(SCOPE, `${DL}${hit.id}`)
         .andThen((res) => attemptAsync(SCOPE, res.bytes()))
         .andThen((bytes) => {
-          if (SUBTITLE_FILE.test(hit.id)) return ok(bytes);
+          // Unpacked episode links (/subtitle/<id>/<id>) serve the file itself
+          // under a URL with no extension, so the bytes decide, not the URL.
+          const zipped = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+          if (!zipped) return ok(bytes);
           return unzip(bytes).andThen((files) => {
             const sub = files.find((f) => SUBTITLE_FILE.test(f.name)) ?? files[0];
             return sub ? ok(sub.data) : err(fail(SCOPE, "empty archive"));

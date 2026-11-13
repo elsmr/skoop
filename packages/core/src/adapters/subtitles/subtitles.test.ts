@@ -211,3 +211,18 @@ test("subdl: download picks the subtitle out of the archive", async () => {
   });
   expect(got.map((b) => new TextDecoder().decode(b))).toBeOk("sub");
 });
+
+test("subdl: an unpacked episode link with no extension serves the subtitle itself", async () => {
+  script([() => new Response("1\r\n00:00:12,698 --> 00:00:14,323\r\nWhat the hell?\r\n")]);
+  const got = await subdl({ api_key: "k" }).download({
+    provider: "subdl",
+    id: "/subtitle/Vcsshb5tsb/DmqrnZVBMn",
+    language: "en",
+    release: "",
+    hearingImpaired: false,
+    forced: false,
+    hashMatch: false,
+    machineTranslated: false,
+  });
+  expect(got.map((b) => new TextDecoder().decode(b))).toBeOk(expect.stringContaining("What the hell?"));
+});
