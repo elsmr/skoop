@@ -10,6 +10,7 @@ import {
   movieHash,
   normalizeLanguage,
   rankHits,
+  readsAs,
   sidecarSubtitles,
   subtitlePath,
 } from "./subtitles";
@@ -118,4 +119,31 @@ test("moviehash: size plus little-endian words; too small is undefined", async (
   const file = join(dir, "v.mkv");
   await writeFile(file, Buffer.concat([Buffer.from(head), Buffer.alloc(65536)]));
   expect(await hashFile(file)).toBeOk("0000000000020001");
+});
+
+const cues = (lines: string[]) =>
+  Array.from(
+    { length: 40 },
+    (_, i) =>
+      `${i + 1}\n00:00:${String(i).padStart(2, "0")},000 --> 00:00:${String(i).padStart(2, "0")},900\n${lines[i % lines.length]}\n`,
+  ).join("\n");
+const english = cues([
+  "What the hell is that?",
+  "I don't know, but we have to go.",
+  "Is it in the car?",
+  "You and me, we can do this.",
+]);
+const romanian = cues([
+  "Nu vi se reproșează nimic, deci dacă dumneavoastră...",
+  "E mai grav de atât.",
+  "Trebuie dus la veterinar.",
+  "Fetele au școală, dragă, și nu pot să vină.",
+]);
+
+test("readsAs: a track labelled with one language and written in another is caught", () => {
+  expect(readsAs(english, "en")).toBe(true);
+  expect(readsAs(romanian, "en")).toBe(false);
+  expect(readsAs(romanian, "ro")).toBe(true);
+  expect(readsAs(romanian, "ja")).toBe(true);
+  expect(readsAs("1\n00:00:01,000 --> 00:00:02,000\nOK.\n", "de")).toBe(true);
 });

@@ -106,3 +106,35 @@ test("enricher: a user's sdh choice adds to the server default", async () => {
   expect(await Bun.file(join(dir, "v.en.srt")).exists()).toBe(true);
   expect(await Bun.file(join(dir, "v.en.sdh.srt")).exists()).toBe(true);
 });
+
+test("enricher: a hit labelled en that reads as another language is passed over for the next", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ds-sub-"));
+  const path = join(dir, "Small Town Radio S01E02.mkv");
+  await writeFile(path, "");
+  const srt = (line: string) =>
+    Array.from(
+      { length: 30 },
+      (_, i) =>
+        `${i + 1}\n00:00:${String(i).padStart(2, "0")},000 --> 00:00:${String(i).padStart(2, "0")},900\n${line}\n`,
+    ).join("\n");
+  const bodies: Record<string, string> = {
+    ro: srt("Nu vi se reproșează nimic, deci dacă e mai grav, să nu fie."),
+    en: srt("What the hell is that? I don't know, but we have to go."),
+  };
+  const p: SubtitleProvider = {
+    name: "p",
+    search: () => okAsync([hit({ id: "ro", release: "SiGMA" }), hit({ id: "en", release: "EPSiLON" })]),
+    download: (h) => okAsync(new TextEncoder().encode(bodies[h.id] ?? "")),
+    test: () => Promise.resolve({ name: "p", ok: true }),
+  };
+  const t: Target = {
+    item: { imdbId: "tt0000032", kind: "series", title: "Small Town Radio", ids: {} },
+    path,
+    ...target,
+  };
+  expect(await subtitlesEnricher({ languages: ["en"], sdh: false }, [p], noProbe).apply(t)).toBeOk({
+    status: "done",
+    note: "en:p",
+  });
+  expect(await Bun.file(join(dir, "Small Town Radio S01E02.en.srt")).text()).toContain("What the hell");
+});

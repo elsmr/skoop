@@ -60,6 +60,39 @@ export const normalizeLanguage = (code: string) => {
   return /^[a-z]{3}$/.test(c) ? new Intl.Locale(c).language : c;
 };
 
+// The commonest words of the languages most often mislabelled on subtitle
+// sites; a language not listed is taken at its label.
+const COMMON: Record<string, Set<string>> = Object.fromEntries(
+  Object.entries({
+    en: "the you i to a and it is that what this of we in not me my your have be are don't was",
+    de: "ich du nicht das ist die und der sie es wir zu was ein mit den sich mir auf",
+    fr: "je de le la est pas vous et que les un tu une il ce en des qui ça",
+    es: "que de no el la es y a en lo un por qué me se los te las con",
+    it: "che non di è il la un e per mi sono ti ma ho cosa lo una se",
+    pt: "que não o de a e é um eu você se do da para com uma me os",
+    nl: "ik de het je niet een is dat en van wat we hij zijn op met",
+    ro: "nu și să e o ce în eu la de că un pe mai ești am este ne",
+    pl: "nie to się w jest że na i co z mi ja tak do jak ale",
+    sv: "jag det är inte du att och en som har vi på med för vad",
+  }).map(([lang, words]) => [lang, new Set(words.split(" ").filter(Boolean))]),
+);
+
+// Whether a subtitle's text is in `lang`: no other listed language's common
+// words outnumber its own. Too little text to tell reads as yes.
+export const readsAs = (text: string, lang: string): boolean => {
+  const own = COMMON[normalizeLanguage(lang)];
+  const words = text
+    .split("\n")
+    .filter((l) => !/^\d+$|-->/.test(l.trim()))
+    .join(" ")
+    .toLowerCase()
+    .match(/[\p{L}']+/gu);
+  if (!own || !words || words.length < 50) return true;
+  const hits = (set: Set<string>) => words.filter((w) => set.has(w)).length;
+  const mine = hits(own);
+  return Object.values(COMMON).every((set) => set === own || hits(set) <= mine);
+};
+
 export const missingSubtitles = (wanted: SubVariant[], present: SubVariant[]): SubVariant[] =>
   wanted.filter((w) => !present.some((p) => normalizeLanguage(p.lang) === w.lang && p.sdh === w.sdh));
 

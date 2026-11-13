@@ -6,6 +6,7 @@ import {
   hashFile,
   missingSubtitles,
   rankHits,
+  readsAs,
   sidecarSubtitles,
   subtitlePath,
 } from "../../plan/subtitles";
@@ -25,9 +26,20 @@ const firstDownload = (providers: SubtitleProvider[], ranked: SubtitleHit[]) =>
         if (found) return okAsync(found);
         const p = providers.find((x) => x.name === hit.provider);
         if (!p) return okAsync(undefined);
+        // Uploaders mislabel languages; a file that reads as another one is
+        // passed over for the next hit.
         return p
           .download(hit)
-          .map((bytes) => ({ hit, text: decodeSubtitle(bytes) }))
+          .map((bytes) => decodeSubtitle(bytes))
+          .map((text) => {
+            if (readsAs(text, hit.language)) return { hit, text };
+            log.warn("subtitles: labelled one language, reads as another; skipped", {
+              provider: hit.provider,
+              release: hit.release,
+              language: hit.language,
+            });
+            return undefined;
+          })
           .orElse((f) => (log.failure(f), okAsync(undefined)));
       }),
     okAsync(undefined),
