@@ -14,6 +14,7 @@ import {
   dismiss,
   dismissRuns,
   hidden,
+  isFailure,
   markFailuresSeen,
   newestFailure,
   seenFailures,
@@ -99,7 +100,7 @@ const StateIcon = ({ j }: { j: DownloadRow }) => (
     ) : j.state === "done" ? (
       <Check className="size-3.5 text-success" />
     ) : (
-      <X className="size-3.5 text-destructive" />
+      <X className={cn("size-3.5", isFailure(j) ? "text-destructive" : "text-muted-foreground")} />
     )}
   </span>
 );
@@ -200,9 +201,7 @@ const Row = ({
           className="mt-1.5 h-1"
         />
       )}
-      <div
-        className={cn("mt-0.5 truncate text-xs text-muted-foreground", j.state === "failed" && "text-destructive/80")}
-      >
+      <div className={cn("mt-0.5 truncate text-xs text-muted-foreground", isFailure(j) && "text-destructive/80")}>
         {subline(j)}
       </div>
     </button>

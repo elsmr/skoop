@@ -7,8 +7,10 @@ const DAY = 86_400_000;
 const utc = (ts: string) => Date.parse(ts);
 
 // A failure shows on the card for a day, then only in the title's history.
-// Removing a download yourself is recorded as failed too; that is not news.
-export const isFailure = (j: DownloadRow) => j.state === "failed" && j.reason !== "removed";
+// Removing a download yourself, or swapping it for another release, is
+// recorded as failed too; that is not news.
+export const isFailure = (j: Pick<DownloadRow, "state" | "reason">) =>
+  j.state === "failed" && j.reason !== "removed" && !j.reason?.startsWith("swapped");
 export const isRecentFailure = (j: DownloadRow, h: Hidden, now = Date.now()) =>
   isFailure(j) && now - utc(j.updatedAt) < DAY && !hidden(j, h.downloads, h);
 
