@@ -80,7 +80,11 @@ export type Facts = {
 
 // What `POST /api/downloads` asks for: which seasons or episode of a title,
 // and the options every grab gets.
-export type Request = Omit<GrabOptions, "replace"> & { seasons?: number[]; episode?: number; replace?: boolean };
+export type Request = Omit<GrabOptions, "replace" | "skip"> & {
+  seasons?: number[];
+  episode?: number;
+  replace?: boolean;
+};
 export type Requested = { downloads: Download[]; skipped: { want: string; reason: string }[]; notes: string[] };
 
 export type GrabOptions = {
@@ -88,6 +92,8 @@ export type GrabOptions = {
   client?: string;
   replace?: boolean;
   release?: string;
+  // The release being swapped away from: never the pick, though still downloading.
+  skip?: string;
   by: Record<string, unknown>;
 };
 
@@ -510,7 +516,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         return okAsync({
           reason: `${what} already ${dup.state} (download ${dup.id})`,
         });
-      return search(w, o.quality).andThen((found) => {
+      return search(w, o.quality).andThen((searched) => {
+        const found = {
+          ...searched,
+          scored: searched.scored.map((s) =>
+            releaseKey(s.release) === o.skip ? { ...s, score: -1, rejected: "downloading now" } : s,
+          ),
+        };
         const { scored } = found;
         const picked = o.release === undefined ? undefined : scored.find((s) => releaseKey(s.release) === o.release);
         if (o.release !== undefined && !picked)
@@ -814,15 +826,56 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // run the same due enrichments twice (racing ffmpeg on one file).
   const processAll = coalesce(reconcile);
 
-  const abandon = (download: Download, deleteData: boolean): RA<Download> =>
+  // The torrent out of its client and the download failed, `type` saying why.
+  const drop = (download: Download, deleteData: boolean, type: string, payload: Record<string, unknown>) =>
     downloader(download.client)
       .andThen((d) => d.remove(download.clientId, deleteData))
       .orElse((f) => (f.scope === "client" ? okAsync(undefined) : errAsync(f)))
       .andThen(() =>
         transition(db, download.id, download.state, "failed")
-          .andThen((won) => (won ? emit(db, "download.abandoned", { deleteData }, download.id) : ok(undefined)))
+          .andThen((won) => (won ? emit(db, type, payload, download.id) : ok(undefined)))
           .andThen(() => requireDownload(db, download.id)),
       );
+
+  const abandon = (download: Download, deleteData: boolean): RA<Download> =>
+    drop(download, deleteData, "download.abandoned", { deleteData });
+
+  // Another release of the same want, in place of a download still in flight:
+  // `release` when named, else the best left. The new torrent goes in first,
+  // so a grab that fails leaves the old download as it was.
+  const swap = (download: Download, o: { release?: string; reason: string }): RA<Download> => {
+    if (download.state !== "downloading")
+      return errAsync(
+        invalid(`download ${download.id} is ${download.state}, not downloading`, "download_not_downloading", {
+          id: download.id,
+          state: download.state,
+        }),
+      );
+    const key = download.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
+    return lift(getItem(db, download.imdbId))
+      .andThen((item) => (item ? okAsync(item) : errAsync(fail("swap", `item ${download.imdbId} missing`))))
+      .andThen((item) =>
+        grab(
+          {
+            item,
+            season: key?.[1] ? Number(key[1]) : undefined,
+            episode: key?.[2] ? Number(key[2]) : undefined,
+          },
+          {
+            replace: true,
+            release: o.release,
+            client: download.client,
+            skip: releaseKey(download.release),
+            by: { swap: download.id, reason: o.reason },
+          },
+        ),
+      )
+      .andThen((r) =>
+        "reason" in r
+          ? errAsync(invalid(r.reason, "nothing_to_swap", { id: download.id }))
+          : drop(download, true, "download.swapped", { to: r.download.id, reason: o.reason }).map(() => r.download),
+      );
+  };
 
   const pause = (download: Download, paused: boolean): RA<Download> =>
     downloader(download.client)
@@ -946,6 +999,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     previewFollow: previewFollowNow,
     runFollows: runFollowRows,
     abandon,
+    swap,
     pause,
     profileFor,
     lib,

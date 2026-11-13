@@ -1,13 +1,16 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
-import { openDb } from "../db";
-import type { Episode, Metadata } from "@skoop/contract";
+import { getDownload, listEvents, openDb } from "../db";
+import type { Download, Downloader, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import { unwrap } from "../test";
 import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
 
-afterEach(() => setSystemTime());
+afterEach(() => {
+  setSystemTime();
+  mock.restore();
+});
 
 test("a series' episode list is asked for again once the one in hand is minutes old", async () => {
   const config = unwrap(parseConfig({ library: { movies: "/m", series: "/s" } }));
@@ -36,4 +39,140 @@ test("a series' episode list is asked for again once the one in hand is minutes 
   expect(asked).toHaveLength(1);
   setSystemTime(new Date(Date.now() + 10 * 60_000));
   expect(await pl.meta.episodes("tt0000002")).toBeOk(listed[1]);
+});
+
+// ---- swap and stuck downloads ---------------------------------------------
+
+const movie = (imdbId: `tt${string}`, title: string): MediaItem => ({
+  imdbId,
+  kind: "movie",
+  title,
+  year: 2017,
+  ids: {},
+});
+const HARBOR = movie("tt0000001", "Harbor Lights");
+const PAPER = movie("tt0000003", "Paper Moons");
+const SIXTEEN = movie("tt0000004", "Sixteen Below");
+const LONE = movie("tt0000005", "Last Train");
+
+// Releases rank by seeders: the first of each title is the best.
+const offer = (item: MediaItem, group: string, seeders: number) => ({
+  title: `${item.title.replaceAll(" ", ".")}.2017.1080p.WEB-DL.x264-${group}`,
+  hash: Bun.hash(`${item.imdbId}${group}`).toString(16).padStart(40, "0"),
+  size: "6 GB",
+  seeders,
+});
+const OFFERS = [
+  offer(HARBOR, "AAA", 90),
+  offer(HARBOR, "BBB", 50),
+  offer(HARBOR, "CCC", 10),
+  offer(PAPER, "AAA", 90),
+  offer(PAPER, "BBB", 50),
+  offer(SIXTEEN, "AAA", 90),
+  offer(SIXTEEN, "BBB", 50),
+  offer(LONE, "AAA", 90),
+];
+const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
+
+const world = () => {
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => Promise.resolve(Response.json(OFFERS)), { preconnect: fetch.preconnect }),
+  );
+  const torrents = new Map<string, Torrent>();
+  const removed: string[] = [];
+  const client: Downloader = {
+    name: "fake",
+    add: (r) => {
+      const clientId = r.infoHash ?? r.title;
+      torrents.set(clientId, {
+        clientId,
+        name: r.title,
+        hash: clientId,
+        progress: 0,
+        sizeBytes: 6e9,
+        ratio: 0,
+        downloaded: false,
+        seeded: false,
+        queued: true,
+        downloadDir: "/nonexistent",
+        files: [],
+      });
+      return okAsync(clientId);
+    },
+    list: () => okAsync([...torrents.values()]),
+    remove: (clientId) => {
+      torrents.delete(clientId);
+      removed.push(clientId);
+      return okAsync(undefined);
+    },
+    hook: () => ({
+      install: () => okAsync([]),
+      uninstall: () => okAsync(undefined),
+      status: () => okAsync({ installed: false, detail: "" }),
+    }),
+    downloadDir: () => okAsync("/nonexistent"),
+    test: () => Promise.resolve({ name: "fake", ok: true }),
+  };
+  const config = unwrap(
+    parseConfig({
+      library: { movies: "/m", series: "/s" },
+      indexers: {
+        custom: {
+          fake: {
+            url: "https://indexer.example/s?q={query}",
+            format: "json",
+            hash: "hash",
+            size: "size",
+            seeders: "seeders",
+          },
+        },
+      },
+    }),
+  );
+  const db = unwrap(openDb(":memory:"));
+  const pl = pipeline(config, { ...buildAdapters(config), downloaders: [client] }, db);
+  const grab = async (item: MediaItem, group: string): Promise<Download> => {
+    const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), by: {} }));
+    if (!("download" in r)) return expect.unreachable(r.reason);
+    return r.download;
+  };
+  const progress = (d: Download, ratio: number, more: Partial<Torrent> = {}) => {
+    const t = torrents.get(d.clientId);
+    if (t) torrents.set(d.clientId, { ...t, progress: ratio, queued: false, ...more });
+  };
+  const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
+  const events = (d: Download) => unwrap(listEvents(db, d.id));
+  const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
+  return { pl, db, torrents, removed, grab, progress, state, events, later };
+};
+
+test("swap: a named release replaces the download, whose torrent and data go", async () => {
+  const w = world();
+  const old = await w.grab(HARBOR, "AAA");
+  const next = unwrap(await w.pl.swap(old, { release: keyOf(HARBOR, "CCC"), reason: "manual" }));
+  expect(next.release.infoHash).toBe(keyOf(HARBOR, "CCC"));
+  expect(next.state).toBe("downloading");
+  expect(w.state(old)).toBe("failed");
+  expect(w.removed).toEqual([old.clientId]);
+  expect(w.events(old).at(-1)).toMatchObject({ type: "download.swapped", payload: { to: next.id, reason: "manual" } });
+  expect(w.events(next)).toContainEqual(
+    expect.objectContaining({ type: "download.requested", payload: { swap: old.id, reason: "manual" } }),
+  );
+});
+
+test("swap: without a release, the best one left that is neither the current nor one that failed before", async () => {
+  const w = world();
+  const burned = await w.grab(HARBOR, "BBB");
+  unwrap(await w.pl.abandon(burned, true));
+  const old = await w.grab(HARBOR, "AAA");
+  const next = unwrap(await w.pl.swap(old, { reason: "manual" }));
+  expect(next.release.infoHash).toBe(keyOf(HARBOR, "CCC"));
+});
+
+test("swap: with no other release the download is left as it was", async () => {
+  const w = world();
+  const old = await w.grab(LONE, "AAA");
+  expect(await w.pl.swap(old, { reason: "manual" })).toBeErr(expect.objectContaining({ scope: "invalid" }));
+  expect(w.state(old)).toBe("downloading");
+  expect(w.removed).toEqual([]);
 });
