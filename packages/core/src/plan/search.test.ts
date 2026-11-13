@@ -15,9 +15,9 @@ test("movie matches title+year, rejects other years, episodes and other titles",
   expect(matches({ item: movie }, rel("Harbor.Nights.2017.1080p.WEB"))).toBe(false);
 });
 
-test("show season wants packs or episodes of that season", () => {
+test("show season wants packs of that season, not its single episodes", () => {
   expect(matches({ item: show, season: 1 }, rel("Quiet.Signal.S01.1080p.WEB"))).toBe(true);
-  expect(matches({ item: show, season: 1 }, rel("Quiet.Signal.S01E03.1080p.WEB"))).toBe(true);
+  expect(matches({ item: show, season: 1 }, rel("Quiet.Signal.S01E03.1080p.WEB"))).toBe(false);
   expect(matches({ item: show, season: 2 }, rel("Quiet.Signal.S01.1080p.WEB"))).toBe(false);
   expect(matches({ item: show, season: 1, episode: 3 }, rel("Quiet.Signal.S01E03.1080p.WEB"))).toBe(true);
   expect(matches({ item: show, season: 1, episode: 3 }, rel("Quiet.Signal.S01.1080p.WEB"))).toBe(false);

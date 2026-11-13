@@ -37,8 +37,8 @@ export const matches = (want: Want, release: Release): boolean => {
       (p.year === undefined || item.year === undefined || Math.abs(p.year - item.year) <= 1)
     );
   if (episode !== undefined) return p.type === "episode" && p.season === season && p.episodes.includes(episode);
-  if (season !== undefined)
-    return (p.type === "season-pack" && p.season === season) || (p.type === "episode" && p.season === season);
+  // One episode would be recorded as the whole season.
+  if (season !== undefined) return p.type === "season-pack" && p.season === season;
   return p.type === "season-pack" || p.type === "episode";
 };
 
