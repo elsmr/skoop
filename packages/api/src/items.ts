@@ -57,12 +57,21 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
     item(imdbId).andThen((i) => {
       const want: Want = { item: i, season: o.season, episode: o.episode };
       return lift(pl.profileFor(want, o.quality)).andThen(({ name }) =>
-        pl.search(want, o.quality).map((found) => ({
-          quality: name,
-          candidates: found.scored,
-          outcomes: found.outcomes,
-          reason: found.scored.every((s) => s.rejected) ? pl.emptyReason(found) : undefined,
-        })),
+        pl.search(want, o.quality).andThen((found) =>
+          pl
+            .downloader()
+            .andThen(pl.room)
+            // No client configured: no download dir to measure.
+            .orElse(() => okAsync(undefined))
+            .map((free) => ({
+              quality: name,
+              candidates: found.scored,
+              outcomes: found.outcomes,
+              reason: found.scored.every((s) => s.rejected) ? pl.emptyReason(found) : undefined,
+              free,
+              keep: pl.keep,
+            })),
+        ),
       );
     });
   // A title is read again from the providers only when that could change

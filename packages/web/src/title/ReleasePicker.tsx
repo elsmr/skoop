@@ -62,37 +62,62 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
   );
 };
 
-type ListProps = { onPick: (key: string) => void; busy?: string; current?: string };
+// `force` once the user has said to download a release that won't fit.
+type ListProps = { onPick: (key: string, force: boolean) => void; busy?: string; current?: string };
 
-const Candidate = ({ s, onPick, busy, current }: { s: Scored } & ListProps) => {
+// Bytes as GB, nothing and less shown as zero.
+const space = (bytes: number) => gb(Math.max(bytes, 1));
+// The daemon's rule (Candidates in the contract), so a pick it would refuse asks first.
+const fitsOn = (c: Candidates, s: Scored) => c.free === undefined || c.free - (s.release.sizeBytes ?? 0) >= c.keep;
+
+const Candidate = ({ s, c, onPick, busy, current }: { s: Scored; c: Candidates } & ListProps) => {
   const key = releaseKey(s.release);
+  const fits = fitsOn(c, s);
+  const [asking, setAsking] = useState(false);
   return (
     <li className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-60")}>
       <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-mono text-[11px]">{s.release.title}</div>
-        <div className="truncate text-muted-foreground">
-          {[
-            s.release.sizeBytes ? gb(s.release.sizeBytes) : undefined,
-            s.release.seeders === undefined ? undefined : msg.n_seeders({ count: s.release.seeders }),
-            s.rejected ?? s.reasons.join(" · "),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
+        {asking ? (
+          <div role="alert" className="text-destructive">
+            {msg.needs_download_anyway({
+              need: space(s.release.sizeBytes ?? 0),
+              free: space(c.free ?? 0),
+              keep: space(c.keep),
+            })}
+          </div>
+        ) : (
+          <div className="truncate text-muted-foreground">
+            {[
+              s.release.sizeBytes ? gb(s.release.sizeBytes) : undefined,
+              s.release.seeders === undefined ? undefined : msg.n_seeders({ count: s.release.seeders }),
+              s.rejected ?? s.reasons.join(" · "),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        )}
       </div>
       {key === current ? (
         <Badge variant="tag">{msg.current_release()}</Badge>
       ) : (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy !== undefined}
-          loading={busy === key}
-          onClick={() => onPick(key)}
-        >
-          {msg.use()}
-        </Button>
+        <>
+          {!fits && !asking && (
+            <Badge variant="tag" className="text-destructive">
+              {msg.wont_fit()}
+            </Badge>
+          )}
+          <Button
+            size="xs"
+            variant={asking ? "destructive" : "outline"}
+            disabled={busy !== undefined}
+            loading={busy === key}
+            onClick={() => (fits || asking ? onPick(key, asking) : setAsking(true))}
+          >
+            {asking ? msg.download_anyway() : msg.use()}
+          </Button>
+        </>
       )}
     </li>
   );
@@ -109,7 +134,7 @@ const CandidateList = ({ c, ...rest }: { c: Candidates } & ListProps) => {
       {ok.length > 0 ? (
         <List>
           {ok.map((s) => (
-            <Candidate key={releaseKey(s.release)} s={s} {...rest} />
+            <Candidate key={releaseKey(s.release)} s={s} c={c} {...rest} />
           ))}
         </List>
       ) : (
@@ -123,7 +148,7 @@ const CandidateList = ({ c, ...rest }: { c: Candidates } & ListProps) => {
           </summary>
           <List className="mt-1">
             {out.map((s) => (
-              <Candidate key={releaseKey(s.release)} s={s} {...rest} />
+              <Candidate key={releaseKey(s.release)} s={s} c={c} {...rest} />
             ))}
           </List>
         </details>
@@ -133,7 +158,7 @@ const CandidateList = ({ c, ...rest }: { c: Candidates } & ListProps) => {
 };
 
 export type Want = { imdbId: ImdbId; season?: number; episode?: number };
-export type Pick = { release: string; quality: string; season?: number; episode?: number };
+export type Pick = { release: string; quality: string; season?: number; episode?: number; force: boolean };
 
 // The season a series-wide want is narrowed to: one release cannot cover
 // several seasons' wants, so the first with something missing.
@@ -187,7 +212,7 @@ export const ReleasePicker = ({
     want.season === undefined
       ? undefined
       : `${s00(want.season)}${want.episode ? `E${String(want.episode).padStart(2, "0")}` : ""}`;
-  const fits = shown?.data?.candidates.filter((c) => !c.rejected).length;
+  const acceptable = shown?.data?.candidates.filter((c) => !c.rejected).length;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -234,9 +259,12 @@ export const ReleasePicker = ({
               </option>
             ))}
           </Select>
-          {fits !== undefined && shown?.data?.candidates.length ? (
-            <span>{msg.k_of_n_acceptable({ k: fits, n: shown.data.candidates.length })}</span>
+          {acceptable !== undefined && shown?.data?.candidates.length ? (
+            <span>{msg.k_of_n_acceptable({ k: acceptable, n: shown.data.candidates.length })}</span>
           ) : null}
+          {shown?.data?.free !== undefined && (
+            <span>{msg.disk_free({ free: space(shown.data.free), keep: space(shown.data.keep) })}</span>
+          )}
           {onBest && (
             <Button
               size="sm"
@@ -255,7 +283,7 @@ export const ReleasePicker = ({
               c={shown.data}
               busy={busy}
               current={current}
-              onPick={(release) => onPick({ release, quality, season, episode: want.episode })}
+              onPick={(release, force) => onPick({ release, quality, season, episode: want.episode, force })}
             />
           ) : shown?.error ? (
             <p role="alert" className="text-sm text-destructive">

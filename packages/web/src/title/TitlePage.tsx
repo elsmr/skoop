@@ -505,6 +505,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                 quality: p.quality,
                 seasons: p.season === undefined ? undefined : [p.season],
                 episode: p.episode,
+                force: p.force,
               },
               p.release,
             )

@@ -419,10 +419,11 @@ const json = (method: string, body: unknown) => ({
 
 test("candidates with no indexers says so; a web-managed one takes part at once", async () => {
   upsertItem(db, { imdbId: "tt0000009", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} })._unsafeUnwrap();
-  const before: { candidates: unknown[]; outcomes: unknown[]; reason?: string } = await (
+  const before: { candidates: unknown[]; outcomes: unknown[]; reason?: string; free?: number; keep: number } = await (
     await fetch(url("/api/items/tt0000009/candidates"))
   ).json();
-  expect(before).toMatchObject({ candidates: [], outcomes: [], reason: "no indexers configured" });
+  expect(before).toMatchObject({ candidates: [], outcomes: [], reason: "no indexers configured", keep: 20e9 });
+  expect(before.free).toBeNumber();
 
   const spec = { kind: "custom", url: `${url("/nowhere")}?q={query}`, format: "json" };
   const bad = await fetch(url("/api/indexers"), json("POST", { name: "bad name!", spec }));

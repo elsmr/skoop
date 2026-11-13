@@ -56,9 +56,9 @@ const pause = async (j: DownloadRow, paused: boolean) => {
 const Swap = ({ j, detail, onClose }: { j: DownloadRow; detail: ItemDetail; onClose: () => void }) => {
   const [busy, setBusy] = useState<string>();
   const key = j.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
-  const swap = async (release: string | undefined) => {
+  const swap = async (release?: string, force?: boolean) => {
     setBusy(release ?? BEST);
-    await downloads.swap(j.id, release).match(
+    await downloads.swap(j.id, { release, force }).match(
       (next) => {
         toast(msg.swapped_name({ name: label(j) }), { description: next.release.title });
         onClose();
@@ -77,8 +77,8 @@ const Swap = ({ j, detail, onClose }: { j: DownloadRow; detail: ItemDetail; onCl
       }}
       current={releaseKey(j.release)}
       busy={busy}
-      onPick={(p) => void swap(p.release)}
-      onBest={() => void swap(undefined)}
+      onPick={(p) => void swap(p.release, p.force)}
+      onBest={() => void swap()}
       onClose={onClose}
     />
   );

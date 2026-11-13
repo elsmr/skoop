@@ -149,12 +149,19 @@
         },
         "reason": {
           "type": "string"
+        },
+        "free": {
+          "type": "number"
+        },
+        "keep": {
+          "type": "number"
         }
       },
       "required": [
         "quality",
         "candidates",
-        "outcomes"
+        "outcomes",
+        "keep"
       ]
     },
     "CandidatesQuery": {

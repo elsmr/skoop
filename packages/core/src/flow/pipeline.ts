@@ -1087,6 +1087,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     reindex,
     views,
     diskGate,
+    room,
+    keep,
     existing,
     facts,
     downloader,

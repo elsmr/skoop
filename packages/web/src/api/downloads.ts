@@ -1,4 +1,4 @@
-import type { AddRequest, AddResult, Download, DownloadDetail } from "@skoop/contract";
+import type { AddRequest, AddResult, Download, DownloadDetail, SwapRequest } from "@skoop/contract";
 import { call, json } from "@/api/http";
 
 export const downloads = {
@@ -7,7 +7,7 @@ export const downloads = {
   abandon: (id: number, keepFiles: boolean) =>
     call<Download>(`/api/downloads/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
   // Without a release the daemon takes the best other one.
-  swap: (id: number, release?: string) => call<Download>(`/api/downloads/${id}/swap`, json({ release })),
+  swap: (id: number, r: SwapRequest) => call<Download>(`/api/downloads/${id}/swap`, json(r)),
   pause: (id: number, paused: boolean) => call<Download>(`/api/downloads/${id}`, json({ paused }, "PATCH")),
   enrich: (id: number) => call<unknown>(`/api/downloads/${id}/enrich`, { method: "POST" }),
 };

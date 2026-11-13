@@ -251,12 +251,17 @@ export const Deleted = v.object({ folder: v.optional(v.string()), abandoned: v.n
 export type Deleted = v.InferOutput<typeof Deleted>;
 
 // `reason` is set when nothing is acceptable: why, in the pipeline's words
-// ("no indexers configured", "all 3 indexers failed: …").
+// ("no indexers configured", "all 3 indexers failed: …"). `free` is the
+// download dir's free bytes once in-flight downloads arrive, absent when the
+// disk can't say; `keep` is disk.min_free_gb in bytes. A candidate fits
+// when free − its size ≥ keep, a size unknown counting as 0.
 export const Candidates = v.object({
   quality: v.string(),
   candidates: v.array(Scored),
   outcomes: v.array(SearchOutcome),
   reason: v.optional(v.string()),
+  free: v.optional(v.number()),
+  keep: v.number(),
 });
 export type Candidates = v.InferOutput<typeof Candidates>;
 

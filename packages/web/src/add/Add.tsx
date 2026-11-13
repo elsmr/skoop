@@ -124,6 +124,7 @@ const Hit = ({
                 replace: true,
                 quality: p.quality,
                 seasons: p.season === undefined ? undefined : [p.season],
+                force: p.force,
               },
               p.release,
             )

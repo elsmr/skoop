@@ -47,6 +47,8 @@ data class Candidates(
   val candidates: List<Scored>,
   val outcomes: List<SearchOutcome>,
   val reason: String? = null,
+  val free: Double? = null,
+  val keep: Double,
 )
 
 @Serializable
