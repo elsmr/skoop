@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { eventText } from "./status";
+import type { Enrichment } from "@skoop/contract";
+import { eventText, subsSummary } from "./status";
 import { ago } from "./style";
 
 test("relative time rounds down and falls back to a date", () => {
@@ -11,6 +12,30 @@ test("relative time rounds down and falls back to a date", () => {
   expect(ago(at(6 * 86400), now)).toBe("6d ago");
   expect(ago("2026-09-01T12:00:00Z", now)).toBe("Sep 1");
   expect(ago("2025-12-31T12:00:00Z", now)).toBe("Dec 31 2025");
+});
+
+test("subs summarises the subtitles enricher only; timing rows alone claim nothing", () => {
+  const row = (enricher: string, state: Enrichment["state"]): Enrichment => ({
+    id: 1,
+    downloadId: 13,
+    runId: 1,
+    enricher,
+    path: "/m/x.mkv",
+    originalName: "x.mkv",
+    releaseName: "x",
+    imdbId: "tt0000032",
+    episodeKey: "S01E01",
+    state,
+    attempts: 0,
+    nextAt: "2026-11-13T00:00:00Z",
+    lastError: null,
+    durationMs: null,
+    createdAt: "2026-11-13T00:00:00Z",
+    updatedAt: "2026-11-13T00:00:00Z",
+  });
+  expect(subsSummary([row("subtitle_timing", "skipped"), row("keyframes", "done")])).toBe("");
+  expect(subsSummary([row("subtitles", "done"), row("subtitle_timing", "pending")])).toContain("subs");
+  expect(subsSummary([row("subtitles", "pending"), row("subtitles", "done")])).toContain("1/2");
 });
 
 test("a stuck or swapped download's events read as words, others as their payload", () => {

@@ -68,9 +68,11 @@ const progress = ({ download, torrent }: Row, seedRatio: number) => {
   );
 };
 
-// One glyph per enricher across a download's files: all settled → ✓, anything
-// still pending → n/m, given up → ✗.
-export const subsSummary = (subs: Enrichment[]) => {
+// The subtitles enricher across a download's files: all settled → ✓, anything
+// still pending → n/m, given up → ✗. Other enrichers (timing among them) say
+// nothing about whether subtitles were fetched.
+export const subsSummary = (rows: Enrichment[]) => {
+  const subs = rows.filter((e) => e.enricher === "subtitles");
   if (subs.length === 0) return "";
   const settled = subs.filter((e) => e.state === "done" || e.state === "skipped").length;
   if (settled === subs.length) return `subs ${mark.ok}`;
