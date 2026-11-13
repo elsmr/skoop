@@ -1,5 +1,5 @@
 import { basename, dirname, relative } from "node:path";
-import { type Enrichment, type Download, RunView } from "@skoop/contract";
+import { type Enrichment, type Download, type Event, RunView } from "@skoop/contract";
 import {
   daemonClient,
   gb,
@@ -223,6 +223,13 @@ const watch = (ctx: Ctx, everyMs: number): RA<number> =>
     }),
   );
 
+// What a person acts on reads as words; the rest is its payload.
+export const eventText = ({ type, payload: p }: Event): string => {
+  if (type === "download.stuck") return `no new data for ${String(p.minutes)} min`;
+  if (type === "download.swapped") return `swapped for download ${String(p.to)}: ${String(p.reason)}`;
+  return Object.keys(p).length ? JSON.stringify(p).slice(0, 100) : "";
+};
+
 export const downloadDetail = (ctx: Ctx, id: number): RA<number> =>
   lift(
     getDownload(ctx.db, id).andThen((download): R<Download> =>
@@ -265,10 +272,7 @@ export const downloadDetail = (ctx: Ctx, id: number): RA<number> =>
           "",
           ...section(
             "events",
-            events.map(
-              (e) =>
-                `  ${local(e.ts)}  ${e.type.padEnd(14)} ${c.dim(Object.keys(e.payload).length ? JSON.stringify(e.payload).slice(0, 100) : "")}`,
-            ),
+            events.map((e) => `  ${local(e.ts)}  ${e.type.padEnd(14)} ${c.dim(eventText(e))}`),
           ),
         ].join("\n"),
       );
