@@ -75,8 +75,11 @@ const OFFERS = [
 const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 const world = () => {
+  const indexer = { down: false };
   spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(() => Promise.resolve(Response.json(OFFERS)), { preconnect: fetch.preconnect }),
+    Object.assign(() => Promise.resolve(indexer.down ? new Response("down", { status: 404 }) : Response.json(OFFERS)), {
+      preconnect: fetch.preconnect,
+    }),
   );
   const torrents = new Map<string, Torrent>();
   const removed: string[] = [];
@@ -143,7 +146,7 @@ const world = () => {
   const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
   const events = (d: Download) => unwrap(listEvents(db, d.id));
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
-  return { pl, db, torrents, removed, grab, progress, state, events, later };
+  return { pl, db, indexer, torrents, removed, grab, progress, state, events, later };
 };
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {
@@ -205,4 +208,16 @@ test("stuck: with no other release the download fails, saying so", async () => {
     payload: { reason: "stuck 30 min; no other release" },
   });
   expect(w.removed).toEqual([stuck.clientId]);
+});
+
+test("stuck: while every indexer is down the download is left for the next pass, and stuck is said once", async () => {
+  const w = world();
+  const stuck = await w.grab(LONE, "AAA");
+  w.indexer.down = true;
+  w.later(31);
+  unwrap(await w.pl.processAll());
+  unwrap(await w.pl.processAll());
+  expect(w.state(stuck)).toBe("downloading");
+  expect(w.removed).toEqual([]);
+  expect(w.events(stuck).filter((e) => e.type === "download.stuck")).toHaveLength(1);
 });

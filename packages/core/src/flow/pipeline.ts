@@ -7,6 +7,7 @@ import {
   dueEnrichments,
   dueFollows,
   emit,
+  listEvents,
   getItem,
   getDownload,
   insertDownload,
@@ -97,6 +98,9 @@ export type GrabOptions = {
   skip?: string;
   by: Record<string, unknown>;
 };
+
+// `unanswered`: no indexer answered the search, so nothing is known to be left.
+export type Grabbed = { download: Download } | { reason: string; unanswered?: boolean };
 
 export type DownloadView = {
   download: Download;
@@ -505,12 +509,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // keep waiting, not an error; disk and client trouble are. `release` picks
   // a specific candidate (by info hash or title) instead of the top one;
   // `by` is recorded on the download.requested event.
-  const grab = (w: Want, o: GrabOptions): RA<{ download: Download } | { reason: string }> =>
+  const grab = (w: Want, o: GrabOptions): RA<Grabbed> =>
     grabOnce(w, o).andTee((r) => {
       if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
     });
 
-  const grabOnce = (w: Want, o: GrabOptions): RA<{ download: Download } | { reason: string }> =>
+  const grabOnce = (w: Want, o: GrabOptions): RA<Grabbed> =>
     existing(w).asyncAndThen((dup) => {
       const what = wantKey(w) ?? "movie";
       if (dup && !o.replace)
@@ -530,10 +534,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           return okAsync({
             reason: `${what}: release ${o.release} not offered`,
           });
-        if (!picked && scored.every((s) => s.rejected)) return okAsync({ reason: `${what}: ${emptyReason(found)}` });
+        if (!picked && scored.every((s) => s.rejected))
+          return okAsync({
+            reason: `${what}: ${emptyReason(found)}`,
+            unanswered: found.outcomes.every((x) => x.error),
+          });
         return downloader(o.client)
           .andThen((d) => (picked ? okAsync(picked) : diskGate(d, scored)))
-          .andThen((chosen): RA<{ download: Download } | { reason: string }> => {
+          .andThen((chosen): RA<Grabbed> => {
             // A torrent still in flight is that download's; adding it again would
             // only hand the client back the torrent it has.
             const held = active()
@@ -874,7 +882,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .andThen((r) =>
         "reason" in r
-          ? errAsync(invalid(r.reason, "nothing_to_swap", { id: download.id }))
+          ? errAsync(invalid(r.reason, r.unanswered ? "indexers_down" : "nothing_to_swap", { id: download.id }))
           : drop(download, true, "download.swapped", { to: r.download.id, reason: o.reason }).map(() => r.download),
       );
   };
@@ -898,9 +906,16 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .until(Temporal.Now.instant())
       .total("minutes") >= stuckAfter;
 
-  // Any failure but an empty search leaves the download for the next pass.
+  // Any failure but an answered search with nothing left leaves the download
+  // for the next pass, which does not say it is stuck again.
   const unstick = (j: Download): RA<Download> =>
-    lift(emit(db, "download.stuck", { minutes: stuckAfter }, j.id))
+    lift(
+      listEvents(db, j.id).andThen((es) =>
+        es.at(-1)?.type === "download.stuck"
+          ? ok(undefined)
+          : emit(db, "download.stuck", { minutes: stuckAfter }, j.id),
+      ),
+    )
       .andThen(() => swap(j, { reason: `stuck ${stuckAfter} min` }))
       .andThen(() => requireDownload(db, j.id))
       .orElse((f) =>
