@@ -19,6 +19,8 @@ import { items } from "@/api/items";
 import { s00 } from "./AutoDialog";
 
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
+// `busy` while the daemon picks the release itself.
+export const BEST = "best";
 
 // Nothing to offer: say which of the three reasons, and where to fix it.
 const NoCandidates = ({ c }: { c: Candidates }) => {
@@ -143,7 +145,8 @@ const firstMissing = (seasons: ItemDetail["seasons"]) =>
 
 // The releases the indexers offer for one want, judged against a profile
 // the dialog can switch, best first. `current` marks the release already in
-// use, which cannot be picked again. Mounted only while open.
+// use, which cannot be picked again; `onBest` leaves the pick to the daemon.
+// Mounted only while open.
 export const ReleasePicker = ({
   detail,
   want,
@@ -151,6 +154,7 @@ export const ReleasePicker = ({
   current,
   busy,
   onPick,
+  onBest,
   onClose,
 }: {
   detail: ItemDetail;
@@ -160,6 +164,7 @@ export const ReleasePicker = ({
   current?: string;
   busy?: string;
   onPick: (p: Pick) => void;
+  onBest?: () => void;
   onClose: () => void;
 }) => {
   const [quality, setQuality] = useState(profile ?? detail.profiles.default);
@@ -232,6 +237,17 @@ export const ReleasePicker = ({
           {fits !== undefined && shown?.data?.candidates.length ? (
             <span>{msg.k_of_n_acceptable({ k: fits, n: shown.data.candidates.length })}</span>
           ) : null}
+          {onBest && (
+            <Button
+              size="sm"
+              className="ml-auto"
+              disabled={busy !== undefined}
+              loading={busy === BEST}
+              onClick={onBest}
+            >
+              {msg.best_other_release()}
+            </Button>
+          )}
         </div>
         <div className="-mx-1 min-h-0 overflow-y-auto px-1">
           {shown?.data ? (

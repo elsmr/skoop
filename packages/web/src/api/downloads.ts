@@ -6,6 +6,8 @@ export const downloads = {
   get: (id: number) => call<DownloadDetail>(`/api/downloads/${id}`),
   abandon: (id: number, keepFiles: boolean) =>
     call<Download>(`/api/downloads/${id}${keepFiles ? "?keepFiles" : ""}`, { method: "DELETE" }),
+  // Without a release the daemon takes the best other one.
+  swap: (id: number, release?: string) => call<Download>(`/api/downloads/${id}/swap`, json({ release })),
   pause: (id: number, paused: boolean) => call<Download>(`/api/downloads/${id}`, json({ paused }, "PATCH")),
   enrich: (id: number) => call<unknown>(`/api/downloads/${id}/enrich`, { method: "POST" }),
 };

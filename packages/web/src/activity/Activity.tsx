@@ -23,9 +23,11 @@ import {
 import { ago, eta, gb, left, list, mbs, percent } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadRow, RunView, Snapshot } from "@skoop/contract";
+import type { DownloadRow, ItemDetail, RunView, Snapshot } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { downloads } from "@/api/downloads";
+import { items } from "@/api/items";
+import { BEST, ReleasePicker, releaseKey } from "@/title/ReleasePicker";
 
 const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
 
@@ -46,6 +48,38 @@ const pause = async (j: DownloadRow, paused: boolean) => {
       toast.error(paused ? msg.could_not_pause({ name: label(j) }) : msg.could_not_resume({ name: label(j) }), {
         description: f.message,
       }),
+  );
+};
+
+// Another release for a download in flight: one from the list, or the daemon's pick.
+const Swap = ({ j, detail, onClose }: { j: DownloadRow; detail: ItemDetail; onClose: () => void }) => {
+  const [busy, setBusy] = useState<string>();
+  const key = j.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
+  const swap = async (release: string | undefined) => {
+    setBusy(release ?? BEST);
+    await downloads.swap(j.id, release).match(
+      (next) => {
+        toast(msg.swapped_name({ name: label(j) }), { description: next.release.title });
+        onClose();
+      },
+      (f) => toast.error(msg.could_not_swap({ name: label(j) }), { description: f.message }),
+    );
+    setBusy(undefined);
+  };
+  return (
+    <ReleasePicker
+      detail={detail}
+      want={{
+        imdbId: j.imdbId,
+        season: key?.[1] ? Number(key[1]) : undefined,
+        episode: key?.[2] ? Number(key[2]) : undefined,
+      }}
+      current={releaseKey(j.release)}
+      busy={busy}
+      onPick={(p) => void swap(p.release)}
+      onBest={() => void swap(undefined)}
+      onClose={onClose}
+    />
   );
 };
 
@@ -93,11 +127,19 @@ const SOURCE: Record<NonNullable<DownloadRow["quality"]["source"]>, string> = {
   dvd: "DVD",
   cam: "CAM",
 };
+const nothingReceived = (j: DownloadRow) =>
+  msg.nothing_received_for({
+    time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
+  });
 const subline = (j: DownloadRow) => {
   if (j.state === "downloading")
     return j.torrent
       ? [
-          j.torrent.queued ? msg.fetching_metadata() : j.torrent.paused ? msg.paused() : mbs(j.torrent.rateDown) || "—",
+          j.torrent.queued
+            ? msg.fetching_metadata()
+            : j.torrent.paused
+              ? msg.paused()
+              : mbs(j.torrent.rateDown) || (j.torrent.progress === 0 ? nothingReceived(j) : "—"),
           eta(j) ? msg.time_left({ time: eta(j) }) : "",
           ...quality(j),
         ]
@@ -113,11 +155,13 @@ const Row = ({
   seedRatio,
   onOpen,
   onDismiss,
+  onSwap,
 }: {
   j: DownloadRow;
   seedRatio?: number;
   onOpen: (j: DownloadRow) => void;
   onDismiss?: (j: DownloadRow) => void;
+  onSwap?: (j: DownloadRow) => void;
 }) => (
   <m.li
     layout
@@ -188,6 +232,7 @@ const Row = ({
                   {j.torrent.paused ? msg.resume() : msg.pause()}
                 </DropdownMenuItem>
               )}
+              {onSwap && <DropdownMenuItem onClick={() => onSwap(j)}>{msg.swap_release()}</DropdownMenuItem>}
               <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
                 {msg.cancel_download()}
               </DropdownMenuItem>
@@ -326,6 +371,12 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
   ].toSorted((a, b) => b.at.localeCompare(a.at));
   const shown = all ? recent : recent.slice(0, 15);
   const clear = () => recent[0] && clearActivity(recent[0].at);
+  const [swapping, setSwapping] = useState<{ j: DownloadRow; detail: ItemDetail }>();
+  const openSwap = (j: DownloadRow) =>
+    void items.get(j.imdbId).match(
+      (detail) => setSwapping({ j, detail }),
+      (f) => toast.error(msg.could_not_load_name({ name: label(j) }), { description: f.message }),
+    );
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
@@ -341,7 +392,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
               <ul className="divide-y">
                 <AnimatePresence initial={false}>
                   {active.map((j) => (
-                    <Row key={j.id} j={j} seedRatio={snap?.seedRatio} onOpen={onOpen} />
+                    <Row key={j.id} j={j} seedRatio={snap?.seedRatio} onOpen={onOpen} onSwap={openSwap} />
                   ))}
                 </AnimatePresence>
               </ul>
@@ -397,6 +448,7 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
             )}
           </section>
         </div>
+        {swapping && <Swap {...swapping} onClose={() => setSwapping(undefined)} />}
       </SheetContent>
     </Sheet>
   );
