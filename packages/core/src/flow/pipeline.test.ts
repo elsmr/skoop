@@ -54,10 +54,11 @@ const HARBOR = movie("tt0000001", "Harbor Lights");
 const PAPER = movie("tt0000003", "Paper Moons");
 const SIXTEEN = movie("tt0000004", "Sixteen Below");
 const LONE = movie("tt0000005", "Last Train");
+const PINNED = movie("tt0000006", "Orbital Decay");
 
 // Releases rank by seeders: the first of each title is the best.
-const offer = (item: MediaItem, group: string, seeders: number) => ({
-  title: `${item.title.replaceAll(" ", ".")}.2017.1080p.WEB-DL.x264-${group}`,
+const offer = (item: MediaItem, group: string, seeders: number, tags = "1080p.WEB-DL.x264") => ({
+  title: `${item.title.replaceAll(" ", ".")}.2017.${tags}-${group}`,
   hash: Bun.hash(`${item.imdbId}${group}`).toString(16).padStart(40, "0"),
   size: "6 GB",
   seeders,
@@ -71,6 +72,9 @@ const OFFERS = [
   offer(SIXTEEN, "AAA", 90),
   offer(SIXTEEN, "BBB", 50),
   offer(LONE, "AAA", 90),
+  offer(PINNED, "AAA", 90, "1080p.WEB-DL.x265"),
+  offer(PINNED, "BBB", 50, "2160p.WEB-DL.x265"),
+  offer(PINNED, "CCC", 10, "1080p.WEB-DL.x265"),
 ];
 const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
@@ -134,8 +138,8 @@ const world = () => {
   );
   const db = unwrap(openDb(":memory:"));
   const pl = pipeline(config, { ...buildAdapters(config), downloaders: [client] }, db);
-  const grab = async (item: MediaItem, group: string): Promise<Download> => {
-    const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), by: {} }));
+  const grab = async (item: MediaItem, group: string, quality?: string): Promise<Download> => {
+    const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), quality, by: {} }));
     if (!("download" in r)) return expect.unreachable(r.reason);
     return r.download;
   };
@@ -178,6 +182,13 @@ test("swap: with no other release the download is left as it was", async () => {
   expect(await w.pl.swap(old, { reason: "manual" })).toBeErr(expect.objectContaining({ scope: "invalid" }));
   expect(w.state(old)).toBe("downloading");
   expect(w.removed).toEqual([]);
+});
+
+test("swap: searches with the profile the download was grabbed with", async () => {
+  const w = world();
+  const old = await w.grab(PINNED, "AAA", "hd");
+  const next = unwrap(await w.pl.swap(old, { reason: "manual" }));
+  expect(next.release.infoHash).toBe(keyOf(PINNED, "CCC"));
 });
 
 test("stuck: a download with no new bytes for handoff.stuck_after_min is swapped by a pass; paused and progressing ones are not", async () => {

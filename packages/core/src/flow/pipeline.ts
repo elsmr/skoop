@@ -549,7 +549,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               .find((x) => releaseKey(x.release) === releaseKey(chosen.release));
             if (held) return okAsync({ reason: `${what}: ${chosen.release.title} is already download ${held.id}` });
             return add(w, chosen, o.client)
-              .andThen((download) => emit(db, "download.requested", o.by, download.id).map(() => ({ download })))
+              .andThen((download) =>
+                emit(db, "download.requested", o.quality ? { ...o.by, quality: o.quality } : o.by, download.id).map(
+                  () => ({ download }),
+                ),
+              )
               .orElse((f) =>
                 f.code === "already_downloading" ? okAsync({ reason: `${what}: ${f.message}` }) : errAsync(f),
               );
@@ -862,6 +866,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         }),
       );
     const key = download.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
+    // The profile it was grabbed with, when one was pinned; a swap of a swap inherits it.
+    const quality = listEvents(db, download.id)
+      .unwrapOr([])
+      .find((e) => e.type === "download.requested")?.payload.quality;
     return lift(getItem(db, download.imdbId))
       .andThen((item) => (item ? okAsync(item) : errAsync(fail("swap", `item ${download.imdbId} missing`))))
       .andThen((item) =>
@@ -874,6 +882,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           {
             replace: true,
             release: o.release,
+            quality: typeof quality === "string" ? quality : undefined,
             client: download.client,
             skip: releaseKey(download.release),
             by: { swap: download.id, reason: o.reason },
