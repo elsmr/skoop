@@ -128,13 +128,15 @@ const catalogueOnly = new Set(["The Cartographer's Daughter", "Bramble Street"])
 const movies = EXTRAS.filter((m) => m.type === "movie" && !catalogueOnly.has(m.name));
 const meridian = { imdb_id: "tt0000012", name: "The Long Meridian", year: "2023" };
 // Everything but one is seeded and plays; Orbital Decay never gets a peer, so
-// the activity tray always has something at 0%.
+// the activity tray always has something at 0%. Its seeded 720p ranks below
+// the stalled 1080p, so it is what a swap goes to.
 const playable = [MOVIE, ...movies.filter((m) => m.name !== "Orbital Decay")];
 fake.releases.push(
   ...(await Promise.all(playable.map((m) => seed.seed(release(m.name, m.year))))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)))))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(meridian.name, meridian.year, ep(n)))))),
   fake.stalled(release("Orbital Decay", "2020")),
+  await seed.seed(release("Orbital Decay", "2020").replace("1080p", "720p")),
 );
 
 for (const m of [MOVIE, ...movies]) {
