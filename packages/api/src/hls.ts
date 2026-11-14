@@ -83,12 +83,18 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   type Target = { key: string; file: F; audio?: number; aac: boolean; layout: Layout };
   const start = (t: Target, n: number): Run => {
     const at = t.layout.segments[n]?.start;
-    const i = at === undefined ? -1 : t.layout.times.indexOf(at);
-    const gap = (t.layout.times[i + 1] ?? Number.POSITIVE_INFINITY) - (at ?? 0);
+    // One keyframe early: audio due between a keyframe's decode and
+    // presentation time is muxed into the fragment before it, which a run
+    // started on the keyframe never reads, so the segment would open on an
+    // audio gap that a player crossing it unseeked turns into drift.
+    // `collect` drops the extra fragment.
+    const i = (at === undefined ? 0 : t.layout.times.indexOf(at)) - 1;
+    const from = t.layout.times[i];
+    const gap = (t.layout.times[i + 1] ?? Number.POSITIVE_INFINITY) - (from ?? 0);
     // `-ss` lands at or before what it is given, never after. A GOP too
     // short for the slack seeks to the keyframe before instead.
     const ss =
-      at === undefined || i <= 0 ? undefined : gap > 2 * SEEK_SLACK ? at + SEEK_SLACK + EPS : t.layout.times[i - 1];
+      from === undefined || i <= 0 ? undefined : gap > 2 * SEEK_SLACK ? from + SEEK_SLACK + EPS : t.layout.times[i - 1];
     const proc = spawn(t.file, { ss, audio: t.audio, aac: t.aac });
     log.debug("hls.run", { key: t.key, segment: n, ss, audio: t.audio, aac: t.aac });
     return { cursor: n, gen: boxes(proc.stdout), proc };

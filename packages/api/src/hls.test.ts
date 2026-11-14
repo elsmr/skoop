@@ -13,9 +13,9 @@ const probe = ffprobe();
 // 20 s at 5 fps, a keyframe every 2 s, two B-frames: ten keyframes 0,2,…,18
 // (older ffmpeg lands them 5 ms late), offset 0.401 s. Target 6 s → four
 // segments, three keyframes each. Expectations below are read off the probe.
-const clip = async (size = "32x18") => {
+const clip = async (size = "32x18", ext = "mkv") => {
   const dir = await mkdtemp(join(tmpdir(), "hls-"));
-  const path = join(dir, "clip.mkv");
+  const path = join(dir, `clip.${ext}`);
   const gen = Bun.spawn(
     [
       ffmpeg,
@@ -33,14 +33,16 @@ const clip = async (size = "32x18") => {
       "20",
       "-g",
       "10",
+      "-sc_threshold",
+      "0",
       "-bf",
       "2",
       "-c:v",
       "libx264",
       "-preset",
-      "ultrafast",
-      "-qp",
-      "0",
+      "veryfast",
+      "-crf",
+      "20",
       "-c:a",
       "ac3",
       "-b:a",
@@ -104,8 +106,8 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   ]);
   // Fragment pts of keyframes i..j, as the muxer writes them: offset applied.
   const pts = (...idx: number[]) => idx.map((i) => Math.round(((k[i] ?? 0) + c.layout.offset) * 1000) / 1000);
-  // Where a jump to the segment starting at keyframe i seeks: just past it.
-  const ss = (i: number) => (k[i] ?? 0) + 3 / 23 + 0.005;
+  // Where a jump to the segment starting at keyframe i seeks: just past the keyframe before it.
+  const ss = (i: number) => (k[i - 1] ?? 0) + 3 / 23 + 0.005;
   const spawned: (number | undefined)[] = [];
   const runs = hls((path: string, o) => {
     spawned.push(o.ss);
@@ -129,8 +131,8 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(await bytes((await runs.segment("a", t, 1))._unsafeUnwrap())).toEqual(s1);
   expect(spawned).toEqual([undefined]);
 
-  // A jump: new run asked for just past segment 3's keyframe (fftools seeks
-  // ~130 ms early on Matroska with B-frames), landing on it, not the one before.
+  // A jump: new run asked for just past the keyframe before segment 3's (fftools
+  // seeks ~130 ms early on Matroska with B-frames), landing on it, not the one before that.
   const s3 = await bytes((await runs.segment("a", t, 3))._unsafeUnwrap());
   expect(await times(init, s3)).toEqual(pts(9));
   expect(spawned).toEqual([undefined, ss(9)]);
@@ -156,6 +158,33 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   expect(spawned.length).toBe(before + 2);
   runs.close();
 });
+
+// When the first audio sample of a segment plays, read through ffprobe behind its init.
+const audioStart = async (init: Uint8Array<ArrayBuffer>, segment: Uint8Array<ArrayBuffer>) => {
+  const p = Bun.spawn(
+    ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=pts_time", "-of", "csv=p=0", "-"],
+    { stdin: new Blob([init, segment]), stdout: "pipe" },
+  );
+  return Number((await new Response(p.stdout).text()).split("\n")[0]);
+};
+
+test.skipIf(!ffmpeg || !probe.available)(
+  "hls: a segment from a fresh run carries the same audio as one from a run already going",
+  async () => {
+    const c = await clip("32x18", "mp4");
+    if (!c) return;
+    const runs = hls((path: string, o) =>
+      Bun.spawn([ffmpeg, ...args(path, c.layout.offset, o)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" }),
+    );
+    const t = { key: c.path, file: c.path, aac: false, layout: c.layout };
+    const init = (await runs.init("a", t))._unsafeUnwrap();
+    for (const n of [0, 1]) (await runs.segment("a", t, n))._unsafeUnwrap();
+    const going = await bytes((await runs.segment("a", t, 2))._unsafeUnwrap());
+    const fresh = await bytes((await runs.segment("b", t, 2))._unsafeUnwrap());
+    expect(await audioStart(init, fresh)).toBe(await audioStart(init, going));
+    runs.close();
+  },
+);
 
 test.skipIf(!ffmpeg || !probe.available)("hls: a remux that ends before the segment does is an error", async () => {
   const c = await clip();
