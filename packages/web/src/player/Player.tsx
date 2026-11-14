@@ -397,7 +397,7 @@ export const Player = ({
     onLeave: () => !keep && cast.leave(),
   });
 
-  const onKey = (e: React.KeyboardEvent) => {
+  const onKey = (e: KeyboardEvent | React.KeyboardEvent) => {
     const act = keyAction(e, {
       local: !casting,
       mini,
@@ -423,6 +423,15 @@ export const Player = ({
     act();
     wake();
   };
+  // The full player listens on the document: full screen, a closing time
+  // field or the title's hover card leave focus on <body>, outside <main>, and
+  // macOS Safari does not focus what is clicked to bring it back.
+  const onDocumentKey = useEffectEvent(onKey);
+  useEffect(() => {
+    if (mini) return;
+    document.addEventListener("keydown", onDocumentKey);
+    return () => document.removeEventListener("keydown", onDocumentKey);
+  }, [mini]);
 
   // Once: the daemon dedupes, but the page should not nag on every render.
   const index = useEffectEvent(() => onIndex?.());
@@ -461,7 +470,7 @@ export const Player = ({
         "bg-black text-white outline-none [--ring:oklch(1_0_0/60%)]",
         mini ? "relative w-full" : "absolute inset-0",
       )}
-      onKeyDown={onKey}
+      onKeyDown={mini ? onKey : undefined}
     >
       <div
         ref={shell}
