@@ -157,6 +157,29 @@ test.skipIf(!ffmpeg || !probe.available)("hls: segments in order share one run; 
   runs.close();
 });
 
+test.skipIf(!ffmpeg || !probe.available)("hls: a remux that ends before the segment does is an error", async () => {
+  const c = await clip();
+  if (!c) return;
+  // Output cut at 3 s, inside segment 0 (keyframes 0, 2, 4), as a killed ffmpeg leaves it.
+  const runs = hls((path: string, o) => {
+    const a = args(path, c.layout.offset, o);
+    return Bun.spawn([ffmpeg, ...a.slice(0, -1), "-t", "3", ...a.slice(-1)], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  });
+  const r = await runs.segment("a", { key: c.path, file: c.path, aac: false, layout: c.layout }, 0);
+  expect(
+    r.isErr() ||
+      (await bytes(r.value).then(
+        () => "complete",
+        () => "errored",
+      )),
+  ).not.toBe("complete");
+  runs.close();
+});
+
 test.skipIf(!ffmpeg || !probe.available)(
   "hls: an aborted request kills its run; the one queued behind starts",
   async () => {

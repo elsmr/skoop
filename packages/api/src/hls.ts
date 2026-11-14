@@ -123,7 +123,9 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
     for (let next = run.carry ? ok(run.carry) : await pull(t, run); ; next = await pull(t, run)) {
       if (next.isErr()) return err(next.error);
       const frag = next.value;
-      if (frag === undefined || frag.pts >= hi) {
+      // Killed (evicted, stalled) or crashed: what was read is not the whole segment.
+      if (frag === undefined) return err(fail(SCOPE, `segment ${n} ended early: the remux stopped`));
+      if (frag.pts >= hi) {
         run.carry = frag;
         break;
       }
