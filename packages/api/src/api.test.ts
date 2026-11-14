@@ -17,6 +17,7 @@ import {
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
+import { maskTokens } from "./otel";
 import { ownerToken } from "./fixtures/login";
 
 // Every provider answers 404 here, and the Cast discovery stays shut: the
@@ -643,4 +644,12 @@ test("json carries an etag and an unchanged answer is a 304", async () => {
   expect(changed.status).toBe(200);
   expect(changed.headers.get("etag")).not.toBe(etag);
   a.health({ watching: [] });
+});
+
+test("telemetry relayed from the browser has its access tokens masked, gzipped or not", () => {
+  const span = `{"http.url":"https://x/media/tt1/S01E03/hls/3.m4s?s=ab&access_token=eyJ.a-b_c&traceparent=00"}`;
+  const masked = `{"http.url":"https://x/media/tt1/S01E03/hls/3.m4s?s=ab&access_token=*********&traceparent=00"}`;
+  const plain = new TextEncoder().encode(span);
+  expect(new TextDecoder().decode(maskTokens(plain, false))).toBe(masked);
+  expect(new TextDecoder().decode(Bun.gunzipSync(maskTokens(Bun.gzipSync(plain), true)))).toBe(masked);
 });

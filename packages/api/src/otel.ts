@@ -10,6 +10,20 @@ export type OtlpRelay = {
   resource: Record<string, string>;
 };
 
+// Media URLs carry the access token in their query (a <video> cannot send a
+// header), and the browser SDK records URLs whole, in span attributes and in
+// session replays. Masked byte for byte, so protobuf lengths still hold.
+export const maskTokens = (body: Uint8Array<ArrayBuffer>, gzip: boolean): Uint8Array<ArrayBuffer> => {
+  const raw = Buffer.from(gzip ? Bun.gunzipSync(body) : body).toString("latin1");
+  const masked = new Uint8Array(
+    Buffer.from(
+      raw.replace(/(access_token=)([\w.-]+)/g, (_, key: string, token: string) => key + "*".repeat(token.length)),
+      "latin1",
+    ),
+  );
+  return gzip ? Bun.gzipSync(masked) : masked;
+};
+
 // The web app's own telemetry goes through the daemon: a browser reaches no
 // collector itself, and the cookie keeps it to signed-in users. `relay` stays
 // out of `observe`, or every export would be a span and a log line of its own.
@@ -17,10 +31,12 @@ export const otelApi = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, targ
   const forward = (signal: "traces" | "logs") =>
     guard("account", (req: Request) => {
       if (!target) return new Response(null, { status: 404 });
+      const encoding = req.headers.get("content-encoding");
+      if (encoding !== null && encoding !== "gzip") return new Response(null, { status: 415 });
       // A bare fetch on purpose: adapters/http.ts would send it to the e2e fake and retry it.
       return attemptAsync(
         "otel",
-        req.arrayBuffer().then((body) =>
+        req.bytes().then((bytes) =>
           fetch(target[signal], {
             method: "POST",
             // Only what describes the body: the SDK's own `authorization` and the cookie stay here.
@@ -33,7 +49,7 @@ export const otelApi = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, targ
                 }),
               ),
             },
-            body,
+            body: maskTokens(bytes, encoding === "gzip"),
           }),
         ),
       ).match(
