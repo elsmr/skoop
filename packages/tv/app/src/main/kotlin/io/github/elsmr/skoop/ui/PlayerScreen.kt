@@ -71,11 +71,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -229,7 +229,6 @@ fun PlayerScreen(
 ) {
   val context = LocalContext.current
   val userPrefs by live.prefs.collectAsStateWithLifecycle()
-  val view = LocalView.current
   val scope = rememberCoroutineScope()
   val caps = remember { probeCaps(context) }
 
@@ -674,9 +673,7 @@ fun PlayerScreen(
       }
     player.addListener(listener)
     player.addAnalyticsListener(analytics)
-    view.keepScreenOn = true
     onDispose {
-      view.keepScreenOn = false
       player.removeListener(listener)
       player.removeAnalyticsListener(analytics)
       player.release()
@@ -802,8 +799,9 @@ fun PlayerScreen(
   // Player.tsx: 300 ms, Tailwind's ease-out (LinearOutSlowIn is the same curve).
   val bar by
     animateFloatAsState(if (shown || paused) 1f else 0f, tween(300, easing = LinearOutSlowInEasing), label = "bar")
+  // Counted per composable: during a player-to-player transition the outgoing screen must not clear it.
   Box(
-    Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+    Modifier.fillMaxSize().keepScreenOn().background(Color.Black).onPreviewKeyEvent { e ->
       if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
       val code = e.nativeKeyEvent.keyCode
       val media =
