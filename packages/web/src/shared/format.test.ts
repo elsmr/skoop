@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { left } from "./format";
+import { left, size } from "./format";
 
 test("left: seconds, minutes, then hours and minutes", () => {
   expect(left(40)).toBe("40s");
@@ -8,4 +8,15 @@ test("left: seconds, minutes, then hours and minutes", () => {
   expect(left(12 * 60)).toBe("12m");
   expect(left(2.3 * 3600)).toBe("2h 18m");
   expect(left(7200)).toBe("2h");
+});
+
+test("size: bytes in the unit that keeps the number readable", () => {
+  expect(size(undefined)).toBe("");
+  expect(size(0)).toBe("0 bytes");
+  expect(size(512)).toBe("512 bytes");
+  expect(size(4_200)).toBe("4.2 kB");
+  expect(size(734_000_000)).toBe("734 MB");
+  expect(size(1_440_000_000)).toBe("1.4 GB");
+  expect(size(2.5e12)).toBe("2.5 TB");
+  expect(size(4e15)).toBe("4,000 TB");
 });

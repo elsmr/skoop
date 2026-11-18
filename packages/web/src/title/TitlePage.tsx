@@ -14,7 +14,7 @@ import { useTasks } from "@/shared/hooks";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { BackButton, useEscape } from "@/shared/ui/screen";
 import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/shared/ui/dropdown-menu";
-import { cap, date, gb, lastAired, list, runtime, some, years } from "@/shared/format";
+import { cap, date, lastAired, list, runtime, size, some, years } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { isActive, today } from "@/library/model";
 import { defaultAudio, uniq } from "@/player/labels";
@@ -484,7 +484,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   </Row>
                 )}
                 <Row label={msg.file()}>
-                  {uniq([target.container.toUpperCase(), gb(target.size) || undefined]).join(" · ")}
+                  {uniq([target.container.toUpperCase(), size(target.size) || undefined]).join(" · ")}
                 </Row>
               </>
             )}

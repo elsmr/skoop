@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { Eyebrow } from "@/shared/ui/eyebrow";
-import { date, gb, runtime } from "@/shared/format";
+import { date, runtime, size } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import { uniq } from "@/player/labels";
@@ -124,7 +124,7 @@ export const NextUp = ({
                 <DropdownMenuItem asChild>
                   <a href={mediaUrl.file(imdbId, file.key, { download: true })}>
                     <Download className="size-4" /> {msg.download_file()}
-                    <span className="ml-auto tabular-nums text-muted-foreground">{gb(file.size)}</span>
+                    <span className="ml-auto tabular-nums text-muted-foreground">{size(file.size)}</span>
                   </a>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -157,7 +157,7 @@ export const NextUp = ({
                 </dd>
               </div>
             )}
-            <div>{uniq([file.container.toUpperCase(), gb(file.size) || undefined]).join(" ")}</div>
+            <div>{uniq([file.container.toUpperCase(), size(file.size) || undefined]).join(" ")}</div>
           </dl>
         </div>
       </div>

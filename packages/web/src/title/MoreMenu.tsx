@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { gb } from "@/shared/format";
+import { size } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import type { Follow, MediaItem } from "@skoop/contract";
 import { AutoDialog } from "./AutoDialog";
@@ -67,7 +67,7 @@ export const MoreMenu = ({
             <DropdownMenuItem asChild>
               <a href={replace.file.href}>
                 <Download className="size-4" /> {msg.download_file()}
-                <span className="ml-auto tabular-nums text-muted-foreground">{gb(replace.file.size)}</span>
+                <span className="ml-auto tabular-nums text-muted-foreground">{size(replace.file.size)}</span>
               </a>
             </DropdownMenuItem>
           )}

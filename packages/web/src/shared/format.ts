@@ -36,7 +36,19 @@ export const runtime = (min: number | undefined) =>
 
 const unit = (u: string) =>
   new Intl.NumberFormat(getLocale(), { style: "unit", unit: u, minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const gb = (bytes: number | undefined) => (bytes ? unit("gigabyte").format(bytes / 1e9) : "");
+// Decimal units, as disks and torrent clients count. Bytes are spelled out: Intl's short form is a bare "byte".
+const SIZE_UNITS = ["kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
+export const size = (bytes: number | undefined) => {
+  if (bytes === undefined) return "";
+  if (bytes < 1e3)
+    return new Intl.NumberFormat(getLocale(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(bytes);
+  const step = Math.min(Math.floor(Math.log10(bytes) / 3), SIZE_UNITS.length);
+  return new Intl.NumberFormat(getLocale(), {
+    style: "unit",
+    unit: SIZE_UNITS[step - 1],
+    maximumFractionDigits: 1,
+  }).format(bytes / 1e3 ** step);
+};
 export const mbs = (bps: number | undefined) => (bps ? unit("megabyte-per-second").format(bps / 1e6) : "");
 export const list = (xs: string[]) => new Intl.ListFormat(getLocale(), { type: "unit" }).format(xs);
 export const percent = (ratio: number) => new Intl.NumberFormat(getLocale(), { style: "percent" }).format(ratio);
