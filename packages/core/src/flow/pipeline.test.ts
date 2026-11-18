@@ -9,6 +9,7 @@ import {
   listEvents,
   listFollows,
   openDb,
+  updateFollow,
   upsertItem,
 } from "../db";
 import type { Download, Downloader, Enricher, Episode, Follow, MediaItem, Metadata, Torrent } from "@skoop/contract";
@@ -394,7 +395,7 @@ test("deleteSeason: the season's files, multi-episode files and downloads go; ot
   ]);
 });
 
-test("deleteSeason: follows that would fetch the season again skip it, one of only that season is done, and a pass then wants none of it", async () => {
+test("deleteSeason: follows that would fetch the season again skip it, paused ones too, one of only that season is done, and a pass then wants none of it", async () => {
   const series = mkdtempSync(join(tmpdir(), "skoop-season-"));
   const w = await world({ series });
   const file = join(series, "Quiet Signal (2017) [imdbid-tt0000002]", "Season 01", "Quiet Signal S01E01.mkv");
@@ -403,14 +404,16 @@ test("deleteSeason: follows that would fetch the season again skip it, one of on
   const from = unwrap(await w.pl.follow(SHOW, { kind: "from", season: 1 }));
   const only = unwrap(await w.pl.follow(SHOW, { kind: "season", season: 1 }));
   const next = unwrap(await w.pl.follow(SHOW, { kind: "season", season: 2 }));
+  const paused = unwrap(updateFollow(w.db, unwrap(await w.pl.follow(SHOW, { kind: "all" })).id, { state: "paused" }));
 
-  expect(unwrap(await w.pl.deleteSeason(SHOW, 1)).skipped).toBe(2);
+  expect(unwrap(await w.pl.deleteSeason(SHOW, 1)).skipped).toBe(3);
 
   const now = (f: Follow) => unwrap(getFollow(w.db, f.id));
   expect(now(from)).toMatchObject({ state: "active", skip: [1] });
   expect(now(only)).toMatchObject({ state: "done", skip: [] });
   expect(now(next)).toMatchObject({ state: "active", skip: [] });
-  expect(unwrap(listEvents(w.db)).find((e) => e.type === "season.deleted")?.payload).toMatchObject({ skipped: 2 });
+  expect(now(paused)).toMatchObject({ state: "paused", skip: [1] });
+  expect(unwrap(listEvents(w.db)).find((e) => e.type === "season.deleted")?.payload).toMatchObject({ skipped: 3 });
   const pass = unwrap(await w.pl.runFollows(unwrap(listFollows(w.db, { state: "active" }))));
   expect(pass.flatMap((r) => r.downloads)).toEqual([]);
   expect(w.torrents.size).toBe(0);

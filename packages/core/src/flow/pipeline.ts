@@ -1140,16 +1140,18 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths })));
     });
 
-  // The active follows that would fetch the season again stop wanting it; how
-  // many changed.
+  // The follows that would fetch the season again stop wanting it; paused
+  // ones too, or resuming would bring it back. How many changed.
   const skipInFollows = (item: MediaItem, season: number): R<number> =>
-    listFollows(db, { imdbId: item.imdbId, state: "active" }).andThen((follows) =>
+    listFollows(db, { imdbId: item.imdbId }).andThen((follows) =>
       Result.combine(
-        follows.map((f) =>
-          parseScope(f.scope)
-            .map((scope) => skipSeason(scope, f.skip, season))
-            .andThen((patch) => (patch ? updateFollow(db, f.id, patch).map(() => 1) : ok(0))),
-        ),
+        follows
+          .filter((f) => f.state !== "done")
+          .map((f) =>
+            parseScope(f.scope)
+              .map((scope) => skipSeason(scope, f.skip, season))
+              .andThen((patch) => (patch ? updateFollow(db, f.id, patch).map(() => 1) : ok(0))),
+          ),
       ).map((changed) => changed.reduce((a, b) => a + b, 0)),
     );
 
