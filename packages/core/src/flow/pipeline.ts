@@ -48,7 +48,7 @@ import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, r
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { releasableAt, type Scope, scopeText } from "../plan/scope";
-import { type Applied, applyPlan, planImport, type Strategy } from "../plan/import";
+import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
@@ -701,7 +701,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .asyncAndThen((item): RA<Advanced> => {
         annotate({ "skoop.title": item.title });
-        const files = t.files.map((f) => join(t.downloadDir, f));
+        const files = t.files.map((f) => join(t.downloadDir, f.path));
         const plan = planImport(lib, item, t.name, files);
         if (plan.moves.length === 0)
           return errAsync(
@@ -992,6 +992,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .andThen(() => requireDownload(db, download.id));
 
+  // A show's files carry the episode import would place them as.
+  const withKeys = (t: Torrent, item: MediaItem | undefined): Torrent =>
+    item?.kind === "series"
+      ? { ...t, files: t.files.map((f) => ({ ...f, key: episodeKeyOf(t.name, join(t.downloadDir, f.path)) })) }
+      : t;
+
   // One download with everything the client knows about it. The torrent list is
   // read once for all downloads; the `items` row may be missing for a download whose
   // title was never cached.
@@ -1007,17 +1013,37 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .map(({ lists, subs }) => {
         const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));
         const byDownload = Map.groupBy(subs, (e) => e.downloadId);
-        return downloads.map((download) => ({
-          download,
-          item: getItem(db, download.imdbId).unwrapOr(undefined),
+        return downloads.map((download) => {
+          const item = getItem(db, download.imdbId).unwrapOr(undefined);
           // A finished download's torrent id may belong to a later download of the same torrent.
-          torrent:
+          const torrent =
             download.state === "downloading" || download.state === "imported"
               ? torrents.get(download.clientId)
-              : undefined,
-          subs: byDownload.get(download.id) ?? [],
-        }));
+              : undefined;
+          return {
+            download,
+            item,
+            torrent: torrent && withKeys(torrent, item),
+            subs: byDownload.get(download.id) ?? [],
+          };
+        });
       });
+
+  // How far each episode of a show is, by its file in a download still bringing it.
+  // Asks the clients only while something of the title is downloading.
+  const episodeProgress = (item: MediaItem): RA<Map<string, number>> =>
+    item.kind === "movie"
+      ? okAsync(new Map())
+      : lift(listDownloads(db, ["downloading"], item.imdbId))
+          .andThen((downloads) => (downloads.length > 0 ? views(downloads) : okAsync([])))
+          .map(
+            (vs) =>
+              new Map(
+                vs
+                  .flatMap((v) => v.torrent?.files ?? [])
+                  .flatMap((f): [string, number][] => (f.key && f.bytes > 0 ? [[f.key, f.doneBytes / f.bytes]] : [])),
+              ),
+          );
 
   // Where each configured player would open this title; players that do not
   // know it (or are down) are simply absent.
@@ -1127,6 +1153,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     request,
     reindex,
     views,
+    episodeProgress,
     diskGate,
     room,
     keep,

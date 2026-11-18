@@ -371,3 +371,59 @@ test("deleteSeason: a season with nothing on disk and nothing downloading is not
   const w = await world({ series: mkdtempSync(join(tmpdir(), "skoop-season-")) });
   expect(await w.pl.deleteSeason(SHOW, 3)).toBeErr(expect.objectContaining({ scope: "not-found" }));
 });
+
+// ---- files of a download ----------------------------------------------------
+
+test("views: a season pack's episode files carry the key import places them as; samples and subtitles carry none", async () => {
+  const w = await world();
+  unwrap(upsertItem(w.db, SHOW));
+  const name = "Quiet.Signal.S01.1080p.WEB-DL.x264-AAA";
+  const pack = unwrap(
+    insertDownload(w.db, {
+      imdbId: SHOW.imdbId,
+      episodeKey: "S01",
+      release: { indexer: "fake", title: name },
+      client: "fake",
+      clientId: "PACK",
+    }),
+  );
+  const file = (path: string, bytes: number, doneBytes: number) => ({ path: `${name}/${path}`, bytes, doneBytes });
+  w.torrents.set("PACK", {
+    clientId: "PACK",
+    name,
+    hash: "PACK",
+    progress: 0.5,
+    ratio: 0,
+    downloaded: false,
+    seeded: false,
+    downloadDir: "/dl",
+    files: [
+      file("Quiet.Signal.S01E01.1080p.WEB-DL.x264-AAA.mkv", 100, 100),
+      file("Quiet.Signal.S01E02.1080p.WEB-DL.x264-AAA.mkv", 200, 50),
+      file("Quiet.Signal.S01E01.en.srt", 10, 10),
+      file("Sample/quiet.signal.s01e01.sample.mkv", 10, 0),
+    ],
+  });
+
+  const [view] = unwrap(await w.pl.views([pack]));
+
+  expect(view?.torrent?.files.map((f) => f.key)).toEqual(["S01E01", "S01E02", undefined, undefined]);
+  expect(await w.pl.episodeProgress(SHOW)).toBeOk(
+    new Map([
+      ["S01E01", 1],
+      ["S01E02", 0.25],
+    ]),
+  );
+  expect(await w.pl.episodeProgress(HARBOR)).toBeOk(new Map());
+});
+
+test("views: a movie's files carry no episode key", async () => {
+  const w = await world();
+  const d = await w.grab(HARBOR, "AAA");
+  w.progress(d, 0.5, { files: [{ path: "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv", bytes: 100, doneBytes: 50 }] });
+  unwrap(upsertItem(w.db, HARBOR));
+  const [view] = unwrap(await w.pl.views([d]));
+  expect(view?.torrent?.files).toEqual([
+    { path: "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv", bytes: 100, doneBytes: 50 },
+  ]);
+});

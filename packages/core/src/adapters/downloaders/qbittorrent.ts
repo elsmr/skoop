@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import { log } from "../../log";
-import { parse, type Downloader, type Hook, type Release, type Torrent } from "@skoop/contract";
+import { parse, type Downloader, type Hook, type Release, type Swarm, type Torrent } from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA } from "@skoop/std/result";
@@ -19,6 +19,23 @@ const Info = v.object({
   save_path: v.string(),
 });
 type Info = v.InferOutput<typeof Info>;
+const File = v.object({ name: v.string(), size: v.number(), progress: v.number() });
+const Tracker = v.object({ url: v.string(), status: v.number(), num_peers: v.number() });
+const Peers = v.object({
+  peers: v.optional(
+    v.record(
+      v.string(),
+      v.object({
+        client: v.optional(v.string()),
+        downloaded: v.optional(v.number()),
+        dl_speed: v.optional(v.number()),
+        up_speed: v.optional(v.number()),
+        progress: v.optional(v.number()),
+      }),
+    ),
+  ),
+});
+const TRACKER_STATUS = ["disabled", "not contacted", "working", "updating", "not working"];
 const Prefs = v.object({ autorun_enabled: v.boolean(), autorun_program: v.string(), save_path: v.string() });
 
 const SCOPE = "qbittorrent";
@@ -72,9 +89,32 @@ const client = (cfg: Cfg) => {
 
 export const qbittorrent = (cfg: Cfg): Downloader => {
   const api = client(cfg);
-  const files = (hash: string) =>
-    api.json(`torrents/files?hash=${hash}`, v.array(v.object({ name: v.string() }))).map((fs) => fs.map((f) => f.name));
-  const toTorrent = (t: Info, names: string[]): Torrent => ({
+  const files = (hash: string): RA<Torrent["files"]> =>
+    api
+      .json(`torrents/files?hash=${hash}`, v.array(File))
+      .map((fs) => fs.map((f) => ({ path: f.name, bytes: f.size, doneBytes: Math.round(f.size * f.progress) })));
+  // The DHT, PeX and LSD rows qBittorrent lists among the trackers are not URLs.
+  const swarm = (hash: string): RA<Swarm> =>
+    api.json(`torrents/trackers?hash=${hash}`, v.array(Tracker)).andThen((trackers) =>
+      api.json(`sync/torrentPeers?hash=${hash}`, Peers).map((p) => ({
+        peers: Object.entries(p.peers ?? {}).map(([addr, peer]) => ({
+          addr,
+          client: peer.client,
+          downloadedBytes: peer.downloaded,
+          rateDown: peer.dl_speed,
+          rateUp: peer.up_speed,
+          progress: peer.progress,
+        })),
+        trackers: trackers
+          .filter((t) => URL.canParse(t.url))
+          .map((t) => ({
+            url: t.url,
+            status: TRACKER_STATUS[t.status],
+            peers: t.num_peers < 0 ? undefined : t.num_peers,
+          })),
+      })),
+    );
+  const toTorrent = (t: Info, listed: Torrent["files"]): Torrent => ({
     clientId: t.hash,
     name: t.name,
     hash: t.hash,
@@ -86,7 +126,7 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
     seeded: SEEDED_STATES.has(t.state) || (t.ratio_limit > 0 && t.ratio >= t.ratio_limit),
     paused: PAUSED_STATES.has(t.state),
     downloadDir: t.save_path,
-    files: names,
+    files: listed,
   });
 
   // qBittorrent only fires on download completion; seed completion is
@@ -130,13 +170,14 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
             Promise.all(
               infos.map((t) =>
                 files(t.hash)
-                  .map((names) => toTorrent(t, names))
+                  .map((fs) => toTorrent(t, fs))
                   .unwrapOr(undefined),
               ),
             ),
           ),
         )
         .map(present),
+    swarm,
     remove: (clientId, deleteData) =>
       api
         .text("torrents/delete", new URLSearchParams({ hashes: clientId, deleteFiles: String(deleteData) }))

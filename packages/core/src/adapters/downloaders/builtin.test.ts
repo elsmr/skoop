@@ -1,9 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HookEvent } from "@skoop/contract";
-import { torrentFor, unwrap } from "../../test";
+import type { HookEvent, Torrent } from "@skoop/contract";
+import { PIECE, torrentFor, unwrap } from "../../test";
 import { engine, keyOf } from "./builtin";
 
 // Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
@@ -66,7 +66,12 @@ else {
     };
     expect(await done()).toBe(true);
     const [t] = unwrap(await eng.list());
-    expect(t).toMatchObject({ clientId: infoHash, name: "blob.bin", files: ["blob.bin"], downloadDir: leechDir });
+    expect(t).toMatchObject({
+      clientId: infoHash,
+      name: "blob.bin",
+      files: [{ path: "blob.bin", bytes: data.length, doneBytes: data.length }],
+      downloadDir: leechDir,
+    });
     expect(t?.progress).toBe(1);
     expect(t?.seeded).toBe(true);
     expect(Buffer.compare(await Bun.file(join(leechDir, "blob.bin")).bytes(), data)).toBe(0);
@@ -131,4 +136,44 @@ else {
     expect(await eng.remove(infoHash, true)).toBeOk();
     expect(await eng.list()).toBeOk([]);
   }, 40_000);
+
+  test("list: a pack's files sit under its folder with the bytes done, a file no peer has at 0; swarm names the seeder and the tracker", async () => {
+    const random = (n: number) => {
+      const b = new Uint8Array(n);
+      for (let i = 0; i < n; i += 65_536) crypto.getRandomValues(b.subarray(i, i + 65_536));
+      return b;
+    };
+    const files = [
+      { path: "one.bin", data: random(PIECE + 1_000) },
+      { path: "extras/two.bin", data: random(100_000) },
+    ];
+    const announce = "http://127.0.0.1:9/announce";
+    const pack = torrentFor("pack", files, announce);
+    await mkdir(join(seedDir, "pack"));
+    await writeFile(join(seedDir, "pack", "one.bin"), files[0]?.data ?? new Uint8Array());
+    await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(pack.bytes), { overwrite: true }));
+    const magnet = `magnet:?xt=urn:btih:${pack.infoHash}&tr=${encodeURIComponent(announce)}&x.pe=127.0.0.1:${seedPort}`;
+    expect(await eng.add({ indexer: "test", title: "pack", magnet }, { seedRatio: 0 })).toBeOk(pack.infoHash);
+
+    const deadline = Date.now() + 20_000;
+    const settled = async (): Promise<Torrent | undefined> => {
+      const t = unwrap(await eng.list()).find((x) => x.clientId === pack.infoHash);
+      if (t?.files.some((f) => f.bytes > 0 && f.doneBytes === f.bytes) || Date.now() > deadline) return t;
+      await Bun.sleep(200);
+      return settled();
+    };
+    const t = await settled();
+
+    expect(t?.files).toEqual([
+      { path: "pack/one.bin", bytes: PIECE + 1_000, doneBytes: PIECE + 1_000 },
+      { path: "pack/extras/two.bin", bytes: 100_000, doneBytes: 0 },
+    ]);
+    expect(t?.downloaded).toBe(false);
+    expect(await eng.swarm(pack.infoHash)).toBeOk({
+      peers: [{ addr: `127.0.0.1:${seedPort}`, downloadedBytes: expect.any(Number) }],
+      trackers: [{ url: announce }],
+    });
+    expect(await eng.swarm("0".repeat(40))).toBeErr();
+    expect(await eng.remove(pack.infoHash, true)).toBeOk();
+  }, 30_000);
 }

@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { basename, dirname, join } from "node:path";
 import type { Kind, MediaItem } from "@skoop/contract";
 import { inSpan } from "../telemetry";
+import { key } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 import {
@@ -49,6 +50,15 @@ const episodeOf = (file: string, release: ReturnType<typeof parseRelease>): Epis
   // "Show S06 - Gag Reel.mkv" must not become E06.
   const bare = /s\d{1,2}\b/i.test(basename(file)) ? undefined : standaloneEpisode(basename(file));
   return release.season !== undefined && bare !== undefined ? { season: release.season, episodes: [bare] } : undefined;
+};
+
+// The episode a file of a show release lands as, by the rules `planImport`
+// places videos with; a multi-episode file answers its first.
+export const episodeKeyOf = (releaseName: string, file: string): string | undefined => {
+  if (isSample(file) || !isVideo(file) || EXTRAS_DIR.test(file)) return undefined;
+  const ep = episodeOf(file, parseRelease(releaseName));
+  const first = ep?.episodes[0];
+  return ep && first !== undefined ? key(ep.season, first) : undefined;
 };
 
 // Subtitles need an explicit S00E00 in their own name or their parent folder

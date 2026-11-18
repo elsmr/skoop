@@ -2,7 +2,15 @@ import { chmod, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as v from "valibot";
 import { log } from "../../log";
-import { parse, type Downloader, type Hook, type HookEvent, type Release, type Torrent } from "@skoop/contract";
+import {
+  parse,
+  type Downloader,
+  type Hook,
+  type HookEvent,
+  type Release,
+  type Swarm,
+  type Torrent,
+} from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, ok, okAsync, type RA } from "@skoop/std/result";
@@ -20,9 +28,44 @@ const RpcTorrent = v.object({
   isFinished: v.boolean(),
   status: v.number(),
   downloadDir: v.string(),
-  files: v.array(v.object({ name: v.string() })),
+  files: v.array(v.object({ name: v.string(), length: v.number(), bytesCompleted: v.number() })),
 });
 type RpcTorrent = v.InferOutput<typeof RpcTorrent>;
+
+const RpcSwarm = v.object({
+  trackerStats: v.array(
+    v.object({
+      announce: v.string(),
+      lastAnnounceResult: v.optional(v.string()),
+      lastAnnouncePeerCount: v.optional(v.number()),
+    }),
+  ),
+  peers: v.array(
+    v.object({
+      address: v.string(),
+      port: v.number(),
+      clientName: v.optional(v.string()),
+      progress: v.optional(v.number()),
+      rateToClient: v.optional(v.number()),
+      rateToPeer: v.optional(v.number()),
+    }),
+  ),
+});
+
+const toSwarm = (t: v.InferOutput<typeof RpcSwarm>): Swarm => ({
+  peers: t.peers.map((p) => ({
+    addr: p.address.includes(":") ? `[${p.address}]:${p.port}` : `${p.address}:${p.port}`,
+    client: p.clientName,
+    rateDown: p.rateToClient,
+    rateUp: p.rateToPeer,
+    progress: p.progress,
+  })),
+  trackers: t.trackerStats.map((s) => ({
+    url: s.announce,
+    status: s.lastAnnounceResult || undefined,
+    peers: s.lastAnnouncePeerCount,
+  })),
+});
 
 const Session = v.looseObject({
   version: v.string(),
@@ -110,7 +153,7 @@ const toTorrent = (t: RpcTorrent): Torrent => ({
   // TR_STATUS_STOPPED; a finished torrent also sits at 0, but is then not "downloading".
   paused: t.status === 0 && t.percentDone < 1,
   downloadDir: t.downloadDir,
-  files: t.files.map((f) => f.name),
+  files: t.files.map((f) => ({ path: f.name, bytes: f.length, doneBytes: f.bytesCompleted })),
 });
 
 const HOOK_KEYS: Record<HookEvent, string> = {
@@ -215,6 +258,14 @@ export const transmission = (cfg: Cfg): Downloader => {
       rpc("torrent-get", v.object({ torrents: v.array(RpcTorrent) }), { fields: FIELDS }).map((r) =>
         r.torrents.map(toTorrent),
       ),
+    swarm: (clientId) =>
+      rpc("torrent-get", v.object({ torrents: v.array(RpcSwarm) }), {
+        ids: [Number(clientId)],
+        fields: ["trackerStats", "peers"],
+      }).andThen((r) => {
+        const [t] = r.torrents;
+        return t ? ok(toSwarm(t)) : err(fail(SCOPE, `torrent ${clientId} is not in the client`));
+      }),
     remove: (clientId, deleteData) =>
       fire("torrent-remove", { ids: [Number(clientId)], "delete-local-data": deleteData }),
     pause: (clientId, paused) => fire(paused ? "torrent-stop" : "torrent-start", { ids: [Number(clientId)] }),

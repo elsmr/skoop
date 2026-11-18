@@ -1,11 +1,11 @@
-import { mkdir, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
-import type { TorrentStats } from "@skoop/rqbit";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { TorrentDetails, TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
 import { log } from "../../log";
 import { daemonClient } from "../daemon";
 import { underTest } from "../http";
-import { type Downloader, type Hook, type HookEvent, Release, Torrent } from "@skoop/contract";
+import { type Downloader, type Hook, type HookEvent, Release, type Swarm, Torrent } from "@skoop/contract";
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
 
@@ -29,11 +29,14 @@ const hook: Hook = {
   status: () => okAsync({ installed: true, detail: "in-process" }),
 };
 
-const filesUnder = (root: string, name: string): Promise<string[]> =>
-  readdir(join(root, name), { recursive: true, withFileTypes: true }).then(
-    (ds) => ds.filter((d) => d.isFile()).map((d) => join(relative(root, d.parentPath), d.name)),
-    () => [name],
-  );
+// rqbit lists files relative to the torrent's own folder, which it makes
+// under the download dir only for a torrent of two or more files.
+const filesOf = (name: string, d: TorrentDetails): Torrent["files"] =>
+  d.files.map((f) => ({
+    path: d.files.length < 2 ? f.path : join(name, f.path),
+    bytes: f.length,
+    doneBytes: f.doneBytes,
+  }));
 
 export type Engine = {
   // Returns once rqbit has the torrent or `graceMs` has passed, whichever is
@@ -44,6 +47,7 @@ export type Engine = {
   // `restore` tries again.
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
+  swarm(key: string): RA<Swarm>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
@@ -103,7 +107,7 @@ export const engine = (
         session.updateLimits(cfg.download_kbs && cfg.download_kbs * 1000, cfg.upload_kbs && cfg.upload_kbs * 1000);
       const entries = new Map<string, Entry>();
 
-      const toTorrent = (key: string, e: Entry, s: TorrentStats, files: string[]): Torrent => {
+      const toTorrent = (key: string, e: Entry, s: TorrentStats, files: Torrent["files"]): Torrent => {
         const ratio = s.totalBytes > 0 ? s.uploadedBytes / s.totalBytes : 0;
         return {
           clientId: key,
@@ -135,14 +139,27 @@ export const engine = (
         queued: true,
       });
 
-      const one = (key: string, e: Entry): RA<Torrent | undefined> =>
-        e.id === undefined
+      const one = (key: string, e: Entry): RA<Torrent | undefined> => {
+        const id = e.id;
+        return id === undefined
           ? okAsync(queued(key, e))
-          : attemptAsync(SCOPE, session.getTorrentStats(e.id)).andThen((s) =>
-              s
-                ? fromSafe(filesUnder(cfg.download_dir, s.name)).map((files) => toTorrent(key, e, s, files))
-                : okAsync(undefined),
+          : attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)])).map(
+              ([s, d]) => (s && d ? toTorrent(key, e, s, filesOf(s.name, d)) : undefined),
             );
+      };
+
+      const swarm = (key: string): RA<Swarm> => {
+        const id = entries.get(key)?.id;
+        if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
+        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) =>
+          d
+            ? ok({
+                peers: d.peers.map((p) => ({ addr: p.addr, downloadedBytes: p.fetchedBytes })),
+                trackers: d.trackers.map((url) => ({ url })),
+              })
+            : err(fail(SCOPE, `torrent ${key} is not in the client`)),
+        );
+      };
 
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
 
@@ -202,6 +219,7 @@ export const engine = (
             if (key && !entries.has(key)) entries.set(key, { id: undefined, seedRatio: opts.seedRatio, release });
           }),
         list,
+        swarm,
         remove: (key, deleteData) => {
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
@@ -251,6 +269,7 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   name: SCOPE,
   add: eng.add,
   list: eng.list,
+  swarm: eng.swarm,
   remove: eng.remove,
   pause: eng.pause,
   hook: () => hook,
