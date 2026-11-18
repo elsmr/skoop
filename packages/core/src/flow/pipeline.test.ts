@@ -1,8 +1,9 @@
 import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
-import { getDownload, insertDownload, listEvents, openDb, upsertItem } from "../db";
-import type { Download, Downloader, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
+import { getDownload, insertDownload, listEnrichments, listEvents, openDb, upsertItem } from "../db";
+import type { Download, Downloader, Enricher, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
+import type { Strategy } from "../plan/import";
 import { unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
 import { pipeline } from "./pipeline";
@@ -106,7 +107,7 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-const world = async (o: { room?: number; series?: string } = {}) => {
+const world = async (o: { room?: number; series?: string; strategy?: Strategy } = {}) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
@@ -153,6 +154,7 @@ const world = async (o: { room?: number; series?: string } = {}) => {
   const config = unwrap(
     parseConfig({
       library: { movies: "/m", series: o.series ?? "/s" },
+      ...(o.strategy && { handoff: { strategy: o.strategy } }),
       ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
       indexers: {
         custom: {
@@ -176,7 +178,21 @@ const world = async (o: { room?: number; series?: string } = {}) => {
     episodes: () => okAsync(EPISODES),
     test: () => Promise.resolve({ name: "fake", ok: true }),
   };
-  const pl = pipeline(config, { ...buildAdapters(config), downloaders: [client], metadata: [metadata] }, db);
+  const enriched: string[] = [];
+  const enricher: Enricher = {
+    name: "probe",
+    essential: true,
+    apply: (t) => {
+      enriched.push(t.path);
+      return okAsync({ status: "done" });
+    },
+    test: () => Promise.resolve({ name: "probe", ok: true }),
+  };
+  const pl = pipeline(
+    config,
+    { ...buildAdapters(config), downloaders: [client], metadata: [metadata], enrichers: [enricher] },
+    db,
+  );
   const grab = async (item: MediaItem, group: string, quality?: string): Promise<Download> => {
     const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), quality, by: {} }));
     if (!("download" in r)) return expect.unreachable(r.reason);
@@ -189,7 +205,7 @@ const world = async (o: { room?: number; series?: string } = {}) => {
   const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
   const events = (d: Download) => unwrap(listEvents(db, d.id));
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
-  return { pl, db, indexer, torrents, removed, grab, progress, state, events, later };
+  return { pl, db, indexer, torrents, removed, enriched, grab, progress, state, events, later };
 };
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {
@@ -426,4 +442,95 @@ test("views: a movie's files carry no episode key", async () => {
   expect(view?.torrent?.files).toEqual([
     { path: "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv", bytes: 100, doneBytes: 50 },
   ]);
+});
+
+// ---- partial import ---------------------------------------------------------
+
+const PACK = "Quiet.Signal.S01.1080p.WEB-DL.x264-AAA";
+const packWorld = async (strategy?: Strategy) => {
+  const series = mkdtempSync(join(tmpdir(), "skoop-partial-lib-"));
+  const dl = mkdtempSync(join(tmpdir(), "skoop-partial-dl-"));
+  const w = await world({ series, strategy });
+  unwrap(upsertItem(w.db, SHOW));
+  const pack = unwrap(
+    insertDownload(w.db, {
+      imdbId: SHOW.imdbId,
+      episodeKey: "S01",
+      release: { indexer: "fake", title: PACK },
+      client: "fake",
+      clientId: "PACK",
+    }),
+  );
+  const episode = (e: number) => `${PACK}/Quiet.Signal.S01E0${e}.1080p.WEB-DL.x264-AAA.mkv`;
+  mkdirSync(join(dl, PACK));
+  const arrive = (e: number, content: string) => writeFileSync(join(dl, episode(e)), content);
+  const files = (done: [number, number]) => done.map((doneBytes, i) => ({ path: episode(i + 1), bytes: 4, doneBytes }));
+  const torrent = (done: [number, number]) =>
+    w.torrents.set("PACK", {
+      clientId: "PACK",
+      name: PACK,
+      hash: "PACK",
+      progress: (done[0] + done[1]) / 8,
+      ratio: 0,
+      downloaded: done.every((d) => d === 4),
+      seeded: false,
+      downloadDir: dl,
+      files: files(done),
+    });
+  const download = () => unwrap(getDownload(w.db, pack.id));
+  const rows = () => unwrap(listEnrichments(w.db, { downloadId: pack.id }));
+  return { ...w, series, pack, arrive, torrent, download, rows };
+};
+
+test("partial import: a pack's finished episode is placed, queued and recorded while the rest still downloads", async () => {
+  const w = await packWorld();
+  w.arrive(1, "one!");
+  w.arrive(2, "tw");
+  w.torrent([4, 2]);
+
+  unwrap(await w.pl.processAll());
+  unwrap(await w.pl.processAll());
+
+  const paths = w.download()?.paths ?? [];
+  expect(w.download()?.state).toBe("downloading");
+  expect(paths).toEqual([expect.stringMatching(/S01E01[^/]*\.mkv$/)]);
+  expect(paths.every((p) => p.startsWith(w.series) && existsSync(p))).toBe(true);
+  expect(w.rows().map((r) => r.path)).toEqual(paths);
+  expect(w.rows().map((r) => r.state)).toEqual(["done"]);
+  expect(w.enriched).toEqual(paths);
+  expect(w.events(w.pack).filter((e) => e.type === "download.partial")).toEqual([
+    expect.objectContaining({ payload: { paths, strategy: "hardlink" } }),
+  ]);
+});
+
+test("partial import: when the pack finishes every episode is placed once and only the new one is enriched", async () => {
+  const w = await packWorld();
+  w.arrive(1, "one!");
+  w.arrive(2, "tw");
+  w.torrent([4, 2]);
+  unwrap(await w.pl.processAll());
+  const [early] = w.download()?.paths ?? [];
+
+  w.arrive(2, "two!");
+  w.torrent([4, 4]);
+  unwrap(await w.pl.processAll());
+
+  const paths = w.download()?.paths ?? [];
+  expect(w.download()?.state).toBe("imported");
+  expect(paths).toEqual([early, expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
+  expect(w.rows().map((r) => r.path)).toEqual(paths);
+  expect(w.enriched).toEqual(paths);
+});
+
+test("partial import: under move nothing is placed before the whole torrent is downloaded", async () => {
+  const w = await packWorld("move");
+  w.arrive(1, "one!");
+  w.arrive(2, "tw");
+  w.torrent([4, 2]);
+
+  unwrap(await w.pl.processAll());
+
+  expect(w.download()?.paths).toEqual([]);
+  expect(w.rows()).toEqual([]);
+  expect(existsSync(join(w.series, "Quiet Signal (2017) [imdbid-tt0000002]"))).toBe(false);
 });

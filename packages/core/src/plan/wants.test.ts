@@ -74,6 +74,19 @@ test("in-flight downloads cover episodes: a season pack download blocks singles,
   expect(shape(e).wants).toEqual([[2, 2]]);
 });
 
+test("a season pack still downloading covers the episodes it has not placed yet, though some are on disk", () => {
+  const p = planWants({
+    item: show,
+    episodes,
+    have: new Set(["S01E01"]),
+    active: ["S01"],
+    seasons: [1],
+    replace: false,
+    today,
+  });
+  expect(shape(p).wants).toEqual([]);
+});
+
 test("explicit episode: on disk or downloading is a note, otherwise one want", () => {
   const args = { item: show, episodes, active: [], seasons: [1], episode: 2, replace: false, today };
   expect(shape(planWants({ ...args, have: new Set(["S01E02"]) }))).toEqual({

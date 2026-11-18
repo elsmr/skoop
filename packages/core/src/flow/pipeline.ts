@@ -399,7 +399,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       db,
       { kind: "import", label: runLabel(download, item), downloadId: download.id },
       enrichmentsFor(download, enricherNames, applied),
-    ).map((q) => q.rows);
+    ).map((q) => q.rows.filter((r) => r.state === "pending"));
 
   // The library directory as a person names it: relative to the root's
   // parent, without the tag.
@@ -736,6 +736,48 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         });
       });
 
+  // A show's finished episodes are placed while the rest of its torrent still
+  // downloads; the full import at the end finds them in place. `move` would take
+  // files from under the client, so it waits for the end.
+  const placeFinished = (download: Download, t: Torrent): RA<Advanced> =>
+    lift(getItem(db, download.imdbId)).andThen((item): RA<Advanced> => {
+      if (strategy === "move" || item?.kind !== "series") return okAsync({ download, rows: [] });
+      const finished = t.files
+        .filter((f) => f.bytes > 0 && f.doneBytes === f.bytes)
+        .map((f) => join(t.downloadDir, f.path))
+        .filter((f) => episodeKeyOf(t.name, f) !== undefined);
+      const moves = planImport(lib, item, t.name, finished).moves.filter((m) => !download.paths.includes(m.dst));
+      if (moves.length === 0) return okAsync({ download, rows: [] });
+      return inSpan(
+        "import",
+        {
+          attributes: {
+            ...downloadAttributes(download),
+            "skoop.import.strategy": strategy,
+            "skoop.import.partial": true,
+          },
+        },
+        () =>
+          applyPlan(strategy, { moves, skipped: [] }, roots()).andThen((applied) => {
+            const fresh = applied.map((a) => a.dst);
+            const paths = [...download.paths, ...fresh];
+            return lift(
+              enqueueFor(download, item, applied).andThen((rows) =>
+                transition(db, download.id, "downloading", "downloading", paths).map((won) => ({ rows, won })),
+              ),
+            )
+              .andThen(({ rows, won }) =>
+                won
+                  ? emit(db, "download.partial", { paths: fresh, strategy: applied[0]?.strategy }, download.id)
+                      .asyncAndThen(() => refreshPlayers(fresh))
+                      .map(() => rows)
+                  : okAsync([]),
+              )
+              .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
+          }),
+      );
+    });
+
   const finishDownload = (d: Downloader, download: Download): RA<Download> =>
     d
       .remove(download.clientId, strategy !== "move")
@@ -748,6 +790,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       return importDownload(d, download, t).andThen(({ download: j, rows }) =>
         (t.seeded ? finishDownload(d, j) : okAsync(j)).map((done) => ({ download: done, rows })),
       );
+    if (download.state === "downloading") return placeFinished(download, t);
     if (download.state === "imported" && (t.seeded || strategy === "move"))
       return finishDownload(d, download).map((j) => ({ download: j, rows: [] }));
     return okAsync({ download, rows: [] });

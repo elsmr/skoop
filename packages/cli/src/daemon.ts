@@ -47,12 +47,22 @@ const webFiles: RA<ApiDeps["web"]> = fromSafe(
 );
 
 // One trailing run per burst: a completing torrent produces many events in
-// quick succession (rename, chmod, per-file moves).
-const debounce = (ms: number, fn: () => void) => {
+// quick succession (rename, chmod, per-file moves). A burst that never ends —
+// a client writing for as long as it downloads — still runs every `maxMs`, so
+// an episode finished early in a season pack is imported without waiting for the rest.
+const debounce = (ms: number, maxMs: number, fn: () => void) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let burstAt: number | undefined;
   return () => {
     clearTimeout(timer);
-    timer = setTimeout(fn, ms);
+    burstAt ??= Date.now();
+    timer = setTimeout(
+      () => {
+        burstAt = undefined;
+        fn();
+      },
+      Math.max(0, Math.min(ms, burstAt + maxMs - Date.now())),
+    );
   };
 };
 
@@ -232,7 +242,7 @@ const start = (
     log.failure,
   );
 
-  const trigger = debounce(3_000, () => void pass("fs event"));
+  const trigger = debounce(3_000, 10_000, () => void pass("fs event"));
   // A dir that cannot be watched (network mount, inotify limit) is a
   // warning: hooks and the timer still cover it. Errors after setup
   // (a client's temp file vanishing mid-scan, EACCES on a subdir) must not
