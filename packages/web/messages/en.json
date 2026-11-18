@@ -711,7 +711,6 @@
     }
   ],
   "stalled": "Stalled",
-  "season_downloading": "Downloading · {done}/{count}",
   "delete_season": "Delete season",
   "delete_season_q": "Delete season {n}?",
   "delete_season_files": [

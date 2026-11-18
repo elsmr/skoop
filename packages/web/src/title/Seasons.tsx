@@ -330,7 +330,7 @@ export const Seasons = ({
         const downloading =
           inFlight.length > 0
             ? [
-                msg.season_downloading({ done: inFlight.filter(processing).length, count: inFlight.length }),
+                msg.state_downloading(),
                 measured.length ? percent(measured.reduce((a, b) => a + b, 0) / measured.length) : "",
               ]
                 .filter(Boolean)
@@ -354,15 +354,12 @@ export const Seasons = ({
                 />
                 <h3 className="shrink-0 font-medium">{msg.season_n({ n: s.season })}</h3>
                 <span className="truncate text-xs tabular-nums text-muted-foreground">
-                  {[
-                    have > 0 || !downloading ? `${have}/${s.episodes.length}` : "",
-                    missing ? msg.n_missing({ count: missing }) : "",
-                  ]
+                  {[`${have}/${s.episodes.length}`, missing ? msg.n_missing({ count: missing }) : ""]
                     .filter(Boolean)
                     .join(" · ")}
                   {downloading && (
                     <span className="text-primary">
-                      {have > 0 || missing ? " · " : ""}
+                      {" · "}
                       {downloading}
                     </span>
                   )}
