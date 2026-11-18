@@ -24,7 +24,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   // The facts `download` plans from, laid out for a season grid.
   const itemDetail = (imdbId: MediaItem["imdbId"]): RA<T.ItemDetail> =>
     item(imdbId).andThen((i) =>
-      pl.facts(i).map(({ episodes: eps, have, active }) => {
+      ResultAsync.combine([pl.facts(i), pl.episodeProgress(i)]).map(([{ episodes: eps, have, active }, progress]) => {
         const isActive = (season: number, key: string) =>
           active.includes(null) || active.includes(key) || active.includes(seasonKey(season));
         const seasons = [...new Set(eps.map((e) => e.season))].toSorted((a, b) => a - b);
@@ -38,7 +38,13 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
               .filter((e) => e.season === season)
               .map((e) => {
                 const key = episodeKey(e.season, e.episode);
-                return { ...e, key, owned: have.has(key), active: isActive(season, key) };
+                return {
+                  ...e,
+                  key,
+                  owned: have.has(key),
+                  active: isActive(season, key),
+                  progress: progress.get(key),
+                };
               }),
           })),
         };

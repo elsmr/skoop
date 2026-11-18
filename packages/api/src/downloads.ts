@@ -61,9 +61,22 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
       .andThen((rows) => {
         const [row] = rows;
         return row
-          ? lift(listEvents(db, row.download.id)).map((events) => ({ ...rowOf(row), events }))
+          ? lift(listEvents(db, row.download.id)).andThen((events) =>
+              swarmOf(row.download, row.torrent).map((swarm) => ({ ...rowOf(row), events, swarm })),
+            )
           : errAsync(missing(`no download ${id}`));
       });
+  // Peers and trackers are extra: a client that cannot say leaves them out of the detail.
+  const swarmOf = (j: Download, torrent: T.Torrent | undefined): RA<T.Swarm | undefined> =>
+    torrent
+      ? pl
+          .downloader(j.client)
+          .andThen((d) => (d.swarm ? d.swarm(j.clientId) : okAsync(undefined)))
+          .orElse((f) => {
+            log.failure(f);
+            return okAsync(undefined);
+          })
+      : okAsync(undefined);
   const add = ({ imdbId, ...r }: AddRequest, c: Caller): RA<T.AddResult> =>
     item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
