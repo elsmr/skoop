@@ -185,6 +185,23 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           ),
         ),
       },
+      "/api/items/:imdb/seasons/:n": {
+        DELETE: guard("library:write", (req: BunRequest<"/api/items/:imdb/seasons/:n">) =>
+          respond(
+            lift(imdbOf(req.params.imdb))
+              .andThen(item)
+              .andThen((i) =>
+                /^\d{1,3}$/.test(req.params.n)
+                  ? pl.deleteSeason(i, Number(req.params.n))
+                  : errAsync(invalid(`season number expected, got ${req.params.n}`)),
+              )
+              .andTee(() => {
+                publish();
+                void library().map((rows) => sse.publish("library", rows));
+              }),
+          ),
+        ),
+      },
       "/api/items/:imdb/play": {
         GET: guard("library:read", (req: BunRequest<"/api/items/:imdb/play">) =>
           respond(lift(imdbOf(req.params.imdb)).andThen(item).andThen(pl.locate)),

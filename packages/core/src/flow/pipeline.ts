@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, rmdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
 import type { Adapters, Images } from "../adapters";
 import type { Config } from "../config";
@@ -39,11 +39,11 @@ import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
 import { freeBytes, gb } from "../plan/disk";
-import { filesOf, folderOf, owned, wantKey } from "../plan/library";
+import { filesOf, folderOf, type MediaFile, owned, seasonKey, wantKey } from "../plan/library";
 import { effectiveLibrary } from "./library";
 import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./clients";
-import { derivedOf } from "../plan/trickplay";
+import { derived, derivedOf } from "../plan/trickplay";
 import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, runAll, runLabel } from "./enrich";
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
@@ -1044,22 +1044,62 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ),
       );
 
+  // Videos with their sidecar subtitles and derived files. A file holding
+  // several episodes is listed once per episode, and removed once.
+  const removeFiles = (hit: MediaFile[]): RA<string[]> => {
+    const videos = [...new Map(hit.map((f) => [f.path, f])).values()];
+    const own = videos.flatMap((f) => [f.path, ...f.sidecars.map((s) => s.path)]);
+    return traverse(videos, (f) => derivedOf(f.path))
+      .map((sheets) => [...own, ...sheets.flat()])
+      .andThen((paths) => traverse(paths, (p) => attemptAsync("library", rm(p, { force: true }))).map(() => paths));
+  };
+
   // One episode's video, its sidecar subtitles and derived files, gone; a
   // pack that holds several episodes in one file is left alone (nothing here
   // is that file).
   const deleteEpisode = (item: MediaItem, key: string): RA<{ removed: string[] }> =>
     filesOf(lib, item).andThen((files) => {
       const hit = files.filter((f) => f.key === key);
-      const own = hit.flatMap((f) => [f.path, ...f.sidecars.map((s) => s.path)]);
-      if (own.length === 0) return errAsync(fail("library", `${item.title} ${key} is not on disk`));
-      return traverse(hit, (f) => derivedOf(f.path))
-        .map((sheets) => [...own, ...sheets.flat()])
-        .andThen((paths) => traverse(paths, (p) => attemptAsync("library", rm(p, { force: true }))).map(() => paths))
+      if (hit.length === 0) return errAsync(fail("library", `${item.title} ${key} is not on disk`));
+      return removeFiles(hit)
         .andThen((paths) =>
           emit(db, "episode.deleted", { imdbId: item.imdbId, key, paths }, undefined).map(() => paths),
         )
         .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths })));
     });
+
+  // Every episode file of the season, as deleteEpisode deletes one, and the
+  // downloads still bringing that season or its episodes. A whole-show
+  // download is kept: it brings other seasons too. Follows stay.
+  const deleteSeason = (item: MediaItem, season: number): RA<{ removed: string[]; abandoned: number }> => {
+    const prefix = seasonKey(season);
+    const inSeason = (key: string | null) => key === prefix || (key?.startsWith(`${prefix}E`) ?? false);
+    return lift(listDownloads(db, ["downloading", "imported"], item.imdbId))
+      .map((downloads) => downloads.filter((j) => inSeason(j.episodeKey)))
+      .andThen((downloads) => traverse(downloads, (j) => abandon(j, true)).map(() => downloads.length))
+      .andThen((abandoned) =>
+        ResultAsync.combine([filesOf(lib, item), folderOf(lib, item)]).andThen(([files, folder]) => {
+          const hit = files.filter((f) => inSeason(f.key));
+          if (hit.length === 0 && abandoned === 0)
+            return errAsync(fail("not-found", `${item.title} ${prefix} is not on disk`));
+          // The derived-files folder before the one holding it; rmdir takes only
+          // what was left empty, and the title folder stays even then.
+          const dirs = [...new Set(hit.flatMap((f) => [dirname(derived(f.path, "")), dirname(f.path)]))].filter(
+            (d) => d !== folder,
+          );
+          return removeFiles(hit)
+            .andThen((paths) =>
+              traverse(dirs, (d) => attemptAsync("library", rmdir(d)).orElse(() => okAsync(undefined))).map(
+                () => paths,
+              ),
+            )
+            .andThen((paths) =>
+              emit(db, "season.deleted", { imdbId: item.imdbId, season, paths, abandoned }, undefined).map(() => paths),
+            )
+            .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths, abandoned })));
+        }),
+      );
+  };
 
   // Profiles a user may pick from, with their labels, and the one a want gets by default.
   const profiles = (w: Want): { options: { id: string; label: string }[]; default: string } => {
@@ -1081,6 +1121,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     locate,
     deleteTitle,
     deleteEpisode,
+    deleteSeason,
     profiles,
     grab,
     request,

@@ -1,13 +1,15 @@
 import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
-import { getDownload, listEvents, openDb } from "../db";
+import { getDownload, insertDownload, listEvents, openDb, upsertItem } from "../db";
 import type { Download, Downloader, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import { unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
 import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 afterEach(() => {
   setSystemTime();
@@ -104,7 +106,7 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-const world = async (o: { room?: number } = {}) => {
+const world = async (o: { room?: number; series?: string } = {}) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
@@ -150,7 +152,7 @@ const world = async (o: { room?: number } = {}) => {
   };
   const config = unwrap(
     parseConfig({
-      library: { movies: "/m", series: "/s" },
+      library: { movies: "/m", series: o.series ?? "/s" },
       ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
       indexers: {
         custom: {
@@ -319,4 +321,53 @@ test("request: a picked release that does not fit is refused unless forced; a sw
     expect.objectContaining({ code: "no_space" }),
   );
   expect(unwrap(await w.pl.swap(old, { release: to, reason: "manual", force: true })).release.infoHash).toBe(to);
+});
+
+// ---- deleting a season ------------------------------------------------------
+
+test("deleteSeason: the season's files, multi-episode files and downloads go; other seasons and whole-show downloads stay", async () => {
+  const series = mkdtempSync(join(tmpdir(), "skoop-season-"));
+  const w = await world({ series });
+  const show = join(series, "Quiet Signal (2017) [imdbid-tt0000002]");
+  const s1 = join(show, "Season 01");
+  const gone = [
+    join(s1, "Quiet Signal S01E01.mkv"),
+    join(s1, "Quiet Signal S01E01.en.srt"),
+    join(s1, ".skoop", "Quiet Signal S01E01.trickplay.json"),
+    join(s1, "Quiet Signal S01E02E03.mkv"),
+  ];
+  const kept = join(show, "Season 02", "Quiet Signal S02E01.mkv");
+  for (const f of [...gone, kept]) {
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, "");
+  }
+  unwrap(upsertItem(w.db, SHOW));
+  const download = (episodeKey: string | null) =>
+    unwrap(
+      insertDownload(w.db, {
+        imdbId: SHOW.imdbId,
+        episodeKey,
+        release: { indexer: "fake", title: `Quiet.Signal.${episodeKey ?? "COMPLETE"}` },
+        client: "fake",
+        clientId: episodeKey ?? "COMPLETE",
+      }),
+    );
+  const downloads = [download("S01"), download("S01E02"), download(null), download("S02E01")];
+
+  const r = unwrap(await w.pl.deleteSeason(SHOW, 1));
+
+  expect(r.removed.toSorted()).toEqual(gone.toSorted());
+  expect(r.abandoned).toBe(2);
+  expect(existsSync(s1)).toBe(false);
+  expect(existsSync(kept)).toBe(true);
+  expect(w.removed).toEqual(["S01", "S01E02"]);
+  expect(downloads.map(w.state)).toEqual(["failed", "failed", "downloading", "downloading"]);
+  expect(unwrap(listEvents(w.db)).filter((e) => e.type === "season.deleted")).toEqual([
+    expect.objectContaining({ payload: { imdbId: SHOW.imdbId, season: 1, paths: r.removed, abandoned: 2 } }),
+  ]);
+});
+
+test("deleteSeason: a season with nothing on disk and nothing downloading is not found", async () => {
+  const w = await world({ series: mkdtempSync(join(tmpdir(), "skoop-season-")) });
+  expect(await w.pl.deleteSeason(SHOW, 3)).toBeErr(expect.objectContaining({ scope: "not-found" }));
 });

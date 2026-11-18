@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
@@ -585,6 +585,28 @@ test("watch: reports become progress or done, marks cover a season, next follows
   expect((await put("/api/watch/tt0000009/S1E1", { watched: true })).status).toBe(400);
   expect((await put("/api/watch/tt0000009/S01E01", { position: -1 })).status).toBe(400);
   expect((await put("/api/watch/tt0000009", { watched: true, season: 0 })).status).toBe(400);
+});
+
+test("season delete: removes the season's files, leaves the next season, refuses a bad number", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000010", kind: "series", title: "Pruned", year: 2018, ids: {} }));
+  const show = join(root, "s", "Pruned (2018) [imdbid-tt0000010]");
+  const s1 = join(show, "Season 01");
+  const s2 = join(show, "Season 02");
+  mkdirSync(s1, { recursive: true });
+  mkdirSync(s2, { recursive: true });
+  for (const n of [1, 2]) writeFileSync(join(s1, `Pruned S01E0${n}.mkv`), "");
+  writeFileSync(join(s2, "Pruned S02E01.mkv"), "");
+
+  const del = (n: string) => fetch(url(`/api/items/tt0000010/seasons/${n}`), { method: "DELETE" });
+  expect((await del("x")).status).toBe(400);
+  const res = await del("1");
+  expect(res.status).toBe(200);
+  const body: { removed: string[]; abandoned: number } = await res.json();
+  expect(body.removed.toSorted()).toEqual([join(s1, "Pruned S01E01.mkv"), join(s1, "Pruned S01E02.mkv")]);
+  expect(body.abandoned).toBe(0);
+  expect(existsSync(s1)).toBe(false);
+  expect(existsSync(join(s2, "Pruned S02E01.mkv"))).toBe(true);
+  expect((await del("1")).status).toBe(404);
 });
 
 test("playback: a player's event is logged with the title it names, at the level its kind deserves", async () => {
