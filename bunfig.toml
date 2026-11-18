@@ -1,3 +1,0 @@
-# rqbit-napi declares bun itself as a peer; installing it puts a second bun (60 MB) in node_modules.
-[install]
-peer = false

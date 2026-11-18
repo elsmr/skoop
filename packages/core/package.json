@@ -15,10 +15,10 @@
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",
     "@skoop/contract": "workspace:*",
+    "@skoop/rqbit": "workspace:*",
     "@skoop/std": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "pupa": "^3.3.0",
-    "rqbit-napi": "1.0.2",
     "unhomoglyph": "^1.0.6",
     "valibot": "^1.5.0"
   },

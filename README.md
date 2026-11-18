@@ -29,10 +29,11 @@ Single binary (Bun), SQLite state, TOML config. Linux and macOS.
 
 ## Install
 
-From source (Bun ≥ 1.2):
+From source (Bun ≥ 1.2, Rust):
 
 ```sh
 bun install
+bun run build:rqbit      # the torrent engine's native addon
 bun run build            # → packages/cli/dist/skoop, a single binary, web UI included
 sudo install packages/cli/dist/skoop /usr/local/bin/
 skoop init
@@ -332,6 +333,7 @@ quality upgrades.
 
 ```sh
 bun install
+bun run build:rqbit       # the torrent engine's native addon; needs Rust
 bun run dev:stack         # the whole thing from source, reloading on edit: fake providers, a throwaway
                           # home with a small fictional library, sign in as dev / dev-password on :5173
 bun run check             # lint, format, types, unit tests

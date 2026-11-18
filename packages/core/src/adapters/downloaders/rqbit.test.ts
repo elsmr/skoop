@@ -1,0 +1,68 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TorrentDetails } from "@skoop/rqbit";
+import { PIECE, torrentFor } from "../../test";
+
+const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
+
+if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build:rqbit)", () => {});
+else {
+  const port = () => 40_000 + Math.floor(Math.random() * 20_000);
+  // Random, not zeros: rqbit preallocates missing files with zeros, which would pass a zero piece's check.
+  const random = (n: number) => {
+    const b = new Uint8Array(n);
+    for (let i = 0; i < n; i += 65_536) crypto.getRandomValues(b.subarray(i, i + 65_536));
+    return b;
+  };
+  const files = [
+    { path: "one.bin", data: random(PIECE + 1_000) },
+    { path: "extras/two.bin", data: random(100_000) },
+    { path: "three.bin", data: random(2 * PIECE + 5) },
+  ];
+  const announce = "http://127.0.0.1:9/announce";
+  const { bytes } = torrentFor("pack", files, announce);
+
+  // The seeder has every file but two.bin.
+  const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+  await mkdir(join(seedDir, "pack"));
+  for (const f of [files[0], files[2]]) if (f) await writeFile(join(seedDir, "pack", f.path), f.data);
+  const seedPort = port();
+  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: seedPort });
+  await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
+
+  const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
+  const leecher = await rqbit.create(leechDir, { disableDht: true, enableUpnp: false, listenPort: port() });
+
+  afterAll(() => Promise.all([seeder.stop(), leecher.stop()]));
+
+  test("getTorrentDetails: a download from a partial seeder has its files complete and the missing one at 0, the seeder as peer, the announce URL as tracker", async () => {
+    const id = await leecher.addTorrentBuffer(Buffer.from(bytes), {
+      overwrite: true,
+      initialPeers: [`127.0.0.1:${seedPort}`],
+    });
+    const deadline = Date.now() + 8_000;
+    const present = (d: TorrentDetails | null) =>
+      d?.files.filter((f) => f.doneBytes === f.length).map((f) => f.path) ?? [];
+    const settled = async (): Promise<TorrentDetails | null> => {
+      const d = await leecher.getTorrentDetails(id);
+      if (present(d).length === 2 || Date.now() > deadline) return d;
+      await Bun.sleep(100);
+      return settled();
+    };
+    const details = await settled();
+
+    expect(details?.files).toEqual(
+      files.map((f) => ({
+        path: f.path,
+        length: f.data.length,
+        doneBytes: f.path === "extras/two.bin" ? 0 : f.data.length,
+      })),
+    );
+    expect(details?.peers).toEqual([{ addr: `127.0.0.1:${seedPort}`, fetchedBytes: expect.any(Number) }]);
+    expect(details?.peers[0]?.fetchedBytes).toBeGreaterThanOrEqual(PIECE + 1_000 + 2 * PIECE + 5);
+    expect(details?.trackers).toEqual([announce]);
+    expect(await leecher.getTorrentDetails(id + 1_000)).toBeNull();
+  }, 10_000);
+}

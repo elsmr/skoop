@@ -18,7 +18,8 @@ services:
         - action: sync
           path: ./packages
           target: /src/packages
-          ignore: [node_modules, dist]
+          # The image built its own addon; the host's cargo output is neither for it nor small.
+          ignore: [node_modules, dist, rqbit/target, rqbit/*.node]
         - action: sync
           path: ./e2e
           target: /src/e2e

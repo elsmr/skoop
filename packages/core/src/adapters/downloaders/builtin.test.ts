@@ -6,10 +6,10 @@ import type { HookEvent } from "@skoop/contract";
 import { torrentFor, unwrap } from "../../test";
 import { engine, keyOf } from "./builtin";
 
-// The prebuilt binding wants a newer glibc than some hosts have; the engine is then unavailable, not broken.
-const rqbit = await import("rqbit-napi").then((m) => m.RqbitSession).catch(() => undefined);
+// Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
+const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
 
-if (!rqbit) test.skip("rqbit-napi binding does not load on this host", () => {});
+if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build:rqbit)", () => {});
 else {
   // The engine joins no real swarm under test; the seeder is handed over as a magnet peer.
   process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";

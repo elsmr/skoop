@@ -5,7 +5,7 @@
   "type": "module",
   "devDependencies": {
     "@skoop/core": "workspace:*",
-    "playwright": "1.63.0",
-    "rqbit-napi": "1.0.2"
+    "@skoop/rqbit": "workspace:*",
+    "playwright": "1.63.0"
   }
 }
