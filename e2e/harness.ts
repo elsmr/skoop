@@ -151,6 +151,22 @@ export const EXTRAS = [
       released: daysAgo(e === 4 ? -3 : 30 - e * 7),
     })),
   },
+  {
+    imdb_id: "tt0000013",
+    type: "series",
+    name: "Tidewater Hollow",
+    year: "2019–2020",
+    runtime: "50 min",
+    status: "Ended",
+    imdbRating: "7.3",
+    genres: ["Mystery"],
+    videos: [1, 2, 3, 4, 5, 6].map((e) => ({
+      season: 1,
+      episode: e,
+      name: `Episode ${e}`,
+      released: daysAgo(900 - e * 7),
+    })),
+  },
 ].map((m) => ({ ...m, poster: poster(m.imdb_id) }));
 const CATALOGUE = [MOVIE, SHOW, ...TWINS, ...EXTRAS];
 
@@ -287,7 +303,23 @@ export const seeder = async () => {
       sizeBytes: 3_000_000_000,
     };
   };
-  return { seed, sample, stop: () => session.stop() };
+  // A season pack of which the seeder holds only the first `have` episodes: a
+  // download of it completes those files and waits for the rest forever. Its
+  // tracker answers nobody; it is there to be listed.
+  const seedPack = async (title: string, episodes: string[], have: number): Promise<FakeRelease> => {
+    const files = episodes.map((e) => ({ path: `${e}.mkv`, data: sample }));
+    await mkdir(join(dir, title));
+    await Promise.all(files.slice(0, have).map((f) => writeFile(join(dir, title, f.path), f.data)));
+    const { bytes, infoHash } = torrentFor(title, files);
+    await session.waitUntilInitialized(await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
+    return {
+      title,
+      infoHash,
+      magnet: `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent("http://127.0.0.1:9/announce")}&x.pe=127.0.0.1:${port}`,
+      sizeBytes: episodes.length * 1_500_000_000,
+    };
+  };
+  return { seed, seedPack, sample, stop: () => session.stop() };
 };
 
 const freePort = () => {

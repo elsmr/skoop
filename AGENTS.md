@@ -41,10 +41,11 @@ What the seeded library contains, and why each item is there:
 | Orbital Decay | download stalled at 0% forever — activity tray, "downloading" card |
 | Quiet Signal S01 | 3 episodes on disk, E04 unaired, followed |
 | The Long Meridian S01 | 3 episodes on disk, E04 unaired, not followed |
+| Tidewater Hollow S01 | one season pack downloading forever: E01–E03 complete, E04–E06 at 0% |
 | The Cartographer's Daughter, Bramble Street | in the fake catalogue only — what Add finds |
 | Northern Lights (2010) and (2019) | same title twice — the disambiguation path |
 
-All fictional. Ids `tt0000001`–`tt0000012` sit below any real IMDb id. Add to `EXTRAS` in
+All fictional. Ids `tt0000001`–`tt0000013` sit below any real IMDb id. Add to `EXTRAS` in
 `e2e/harness.ts` when a state is missing; existing tests name only `MOVIE`, `SHOW`, `TWINS`.
 
 ## Next to other agents
