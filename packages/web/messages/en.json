@@ -690,16 +690,7 @@
   "err_client_from_config": "The torrent client comes from config.toml; edit it there.",
   "err_roots_nested": "Movies and series need separate folders, not one inside the other.",
   "err_root_not_writable": "{dir}: cannot create or not writable by the daemon.",
-  "season_n_episodes_of": [
-    {
-      "declarations": ["input n", "input done", "input count", "local c = count: plural"],
-      "selectors": ["c"],
-      "match": {
-        "c=one": "Season {n} · {done} of {count} episode",
-        "c=other": "Season {n} · {done} of {count} episodes"
-      }
-    }
-  ],
+  "season_n_ready_of": "Season {n} · {done} of {count} ready",
   "n_downloads": [
     {
       "declarations": ["input count", "local n = count: plural"],

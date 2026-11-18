@@ -187,7 +187,7 @@ const coming = (j: DownloadRow) => {
   if (season === undefined) return j.episodeKey;
   const episodes = (j.torrent?.files ?? []).filter((f) => f.key !== undefined);
   return episodes.length
-    ? msg.season_n_episodes_of({
+    ? msg.season_n_ready_of({
         n: Number(season),
         done: episodes.filter(fileDone).length,
         count: episodes.length,
