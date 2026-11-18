@@ -1,6 +1,6 @@
 // What a provider, client, player or enricher implements for the pipeline
 // to use it. Adapters are the built-in implementations.
-import type { Check, Episode, ImdbId, Keyframes, Kind, MediaInfo, MediaItem, Release, Torrent } from "./domain";
+import type { Check, Episode, ImdbId, Keyframes, Kind, MediaInfo, MediaItem, Release, Swarm, Torrent } from "./domain";
 import type { RA } from "@skoop/std/result";
 
 // `install` returns what it wrote or configured, for display. `status`
@@ -45,6 +45,8 @@ export type Downloader = {
   remove(clientId: string, deleteData: boolean): RA<void>;
   // Absent where the process cannot reach the client's transfer state (the CLI's half of builtin).
   pause?(clientId: string, paused: boolean): RA<void>;
+  // Peers and trackers, for one torrent's detail view.
+  swarm?(clientId: string): RA<Swarm>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;

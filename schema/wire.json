@@ -1042,6 +1042,9 @@
           "items": {
             "$ref": "#/$defs/Event"
           }
+        },
+        "swarm": {
+          "$ref": "#/$defs/Swarm"
         }
       },
       "required": [
@@ -1459,6 +1462,9 @@
         },
         "active": {
           "type": "boolean"
+        },
+        "progress": {
+          "type": "number"
         }
       },
       "required": [
@@ -3870,6 +3876,64 @@
       },
       "required": []
     },
+    "Swarm": {
+      "type": "object",
+      "properties": {
+        "peers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "addr": {
+                "type": "string"
+              },
+              "client": {
+                "type": "string"
+              },
+              "downloadedBytes": {
+                "type": "number"
+              },
+              "rateDown": {
+                "type": "number"
+              },
+              "rateUp": {
+                "type": "number"
+              },
+              "progress": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "addr"
+            ]
+          }
+        },
+        "trackers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "peers": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      },
+      "required": [
+        "peers",
+        "trackers"
+      ]
+    },
     "TelemetryView": {
       "type": "object",
       "properties": {
@@ -3947,7 +4011,7 @@
         "files": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/TorrentFile"
           }
         }
       },
@@ -3961,6 +4025,28 @@
         "seeded",
         "downloadDir",
         "files"
+      ]
+    },
+    "TorrentFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "number"
+        },
+        "doneBytes": {
+          "type": "number"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "doneBytes"
       ]
     },
     "TorznabIndexerSchema": {

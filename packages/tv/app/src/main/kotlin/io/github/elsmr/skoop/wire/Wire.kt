@@ -243,6 +243,7 @@ data class DownloadDetail(
   val reason: String? = null,
   val quality: Quality,
   val events: List<Event>,
+  val swarm: Swarm? = null,
 )
 
 @Serializable
@@ -339,6 +340,7 @@ data class EpisodeView(
   val key: String,
   val owned: Boolean,
   val active: Boolean,
+  val progress: Double? = null,
 )
 
 @Serializable
@@ -830,6 +832,20 @@ data class SubtitleTrack(
 
 @Serializable data class SwapRequest(val release: String? = null, val force: Boolean? = null)
 
+@Serializable
+data class Peer(
+  val addr: String,
+  val client: String? = null,
+  val downloadedBytes: Double? = null,
+  val rateDown: Double? = null,
+  val rateUp: Double? = null,
+  val progress: Double? = null,
+)
+
+@Serializable data class Tracker(val url: String, val status: String? = null, val peers: Double? = null)
+
+@Serializable data class Swarm(val peers: List<Peer>, val trackers: List<Tracker>)
+
 @Serializable data class TelemetryView(val export: Boolean, val resource: Map<String, String>)
 
 @Serializable data class TimeWindow(val from: String? = null, val to: String? = null)
@@ -848,7 +864,15 @@ data class Torrent(
   val paused: Boolean? = null,
   val queued: Boolean? = null,
   val downloadDir: String,
-  val files: List<String>,
+  val files: List<TorrentFile>,
+)
+
+@Serializable
+data class TorrentFile(
+  val path: String,
+  val bytes: Double,
+  val doneBytes: Double,
+  val key: String? = null,
 )
 
 @Serializable data class TorznabIndexerSchema(val url: String, val api_key: String)

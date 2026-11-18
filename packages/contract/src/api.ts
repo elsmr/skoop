@@ -31,6 +31,7 @@ import {
   USER_NAME,
   USER_NAME_MAX,
   UserPrefs,
+  Swarm,
 } from "./domain";
 import { AbsolutePath, ClientsOverlay, IndexerEntry, IndexerSpec, Trackers } from "./settings";
 
@@ -87,7 +88,8 @@ export const DownloadRow = v.object({
   quality: v.pick(Parsed, ["resolution", "source", "codec", "hdr"]),
 });
 export type DownloadRow = v.InferOutput<typeof DownloadRow>;
-export const DownloadDetail = v.object({ ...DownloadRow.entries, events: v.array(Event) });
+// `swarm` only here, not in the snapshot: asking a client for peers is per torrent.
+export const DownloadDetail = v.object({ ...DownloadRow.entries, events: v.array(Event), swarm: v.optional(Swarm) });
 export type DownloadDetail = v.InferOutput<typeof DownloadDetail>;
 
 // An essential enrichment a file still lacks: queued, running (with a
@@ -175,7 +177,14 @@ export type CandidatesQuery = v.InferInput<typeof CandidatesQuery>;
 export const SearchHit = v.object({ ...MediaItem.entries, inLibrary: v.boolean() });
 export type SearchHit = v.InferOutput<typeof SearchHit>;
 
-export const EpisodeView = v.object({ ...Episode.entries, key: v.string(), owned: v.boolean(), active: v.boolean() });
+// `progress`: the ratio of this episode's file in the download bringing it, once the client lists files.
+export const EpisodeView = v.object({
+  ...Episode.entries,
+  key: v.string(),
+  owned: v.boolean(),
+  active: v.boolean(),
+  progress: v.optional(v.number()),
+});
 export type EpisodeView = v.InferOutput<typeof EpisodeView>;
 export const ItemDetail = v.object({
   item: MediaItem,

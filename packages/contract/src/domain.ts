@@ -165,6 +165,17 @@ export const DOWNLOAD_STATES = ["downloading", "imported", "done", "failed"] as 
 export const DownloadState = v.picklist(DOWNLOAD_STATES);
 export type DownloadState = v.InferOutput<typeof DownloadState>;
 
+export const TorrentFile = v.object({
+  // Relative to the torrent's downloadDir, as import takes it.
+  path: v.string(),
+  bytes: v.number(),
+  // Verified bytes; a file is complete when this reaches `bytes`.
+  doneBytes: v.number(),
+  // The episode the file holds; the daemon fills it in, a client never does.
+  key: v.optional(v.string()),
+});
+export type TorrentFile = v.InferOutput<typeof TorrentFile>;
+
 export const Torrent = v.object({
   clientId: v.string(),
   name: v.string(),
@@ -180,9 +191,27 @@ export const Torrent = v.object({
   // Handed to the client, which has no metadata for it yet.
   queued: v.optional(v.boolean()),
   downloadDir: v.string(),
-  files: v.array(v.string()),
+  // Empty until the client has the metadata.
+  files: v.array(TorrentFile),
 });
 export type Torrent = v.InferOutput<typeof Torrent>;
+
+// Who a torrent talks to. Clients differ in what they report, so all but the
+// address and URL are optional.
+export const Swarm = v.object({
+  peers: v.array(
+    v.object({
+      addr: v.string(),
+      client: v.optional(v.string()),
+      downloadedBytes: v.optional(v.number()),
+      rateDown: v.optional(v.number()),
+      rateUp: v.optional(v.number()),
+      progress: v.optional(v.number()),
+    }),
+  ),
+  trackers: v.array(v.object({ url: v.string(), status: v.optional(v.string()), peers: v.optional(v.number()) })),
+});
+export type Swarm = v.InferOutput<typeof Swarm>;
 
 export const HOOK_EVENTS = ["downloaded", "seeded"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
