@@ -1,8 +1,17 @@
 import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
-import { getDownload, insertDownload, listEnrichments, listEvents, openDb, upsertItem } from "../db";
-import type { Download, Downloader, Enricher, Episode, MediaItem, Metadata, Torrent } from "@skoop/contract";
+import {
+  getDownload,
+  getFollow,
+  insertDownload,
+  listEnrichments,
+  listEvents,
+  listFollows,
+  openDb,
+  upsertItem,
+} from "../db";
+import type { Download, Downloader, Enricher, Episode, Follow, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import type { Strategy } from "../plan/import";
 import { unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
@@ -379,8 +388,32 @@ test("deleteSeason: the season's files, multi-episode files and downloads go; ot
   expect(w.removed).toEqual(["S01", "S01E02"]);
   expect(downloads.map(w.state)).toEqual(["failed", "failed", "downloading", "downloading"]);
   expect(unwrap(listEvents(w.db)).filter((e) => e.type === "season.deleted")).toEqual([
-    expect.objectContaining({ payload: { imdbId: SHOW.imdbId, season: 1, paths: r.removed, abandoned: 2 } }),
+    expect.objectContaining({
+      payload: { imdbId: SHOW.imdbId, season: 1, paths: r.removed, abandoned: 2, skipped: 0 },
+    }),
   ]);
+});
+
+test("deleteSeason: follows that would fetch the season again skip it, one of only that season is done, and a pass then wants none of it", async () => {
+  const series = mkdtempSync(join(tmpdir(), "skoop-season-"));
+  const w = await world({ series });
+  const file = join(series, "Quiet Signal (2017) [imdbid-tt0000002]", "Season 01", "Quiet Signal S01E01.mkv");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "");
+  const from = unwrap(await w.pl.follow(SHOW, { kind: "from", season: 1 }));
+  const only = unwrap(await w.pl.follow(SHOW, { kind: "season", season: 1 }));
+  const next = unwrap(await w.pl.follow(SHOW, { kind: "season", season: 2 }));
+
+  expect(unwrap(await w.pl.deleteSeason(SHOW, 1)).skipped).toBe(2);
+
+  const now = (f: Follow) => unwrap(getFollow(w.db, f.id));
+  expect(now(from)).toMatchObject({ state: "active", skip: [1] });
+  expect(now(only)).toMatchObject({ state: "done", skip: [] });
+  expect(now(next)).toMatchObject({ state: "active", skip: [] });
+  expect(unwrap(listEvents(w.db)).find((e) => e.type === "season.deleted")?.payload).toMatchObject({ skipped: 2 });
+  const pass = unwrap(await w.pl.runFollows(unwrap(listFollows(w.db, { state: "active" }))));
+  expect(pass.flatMap((r) => r.downloads)).toEqual([]);
+  expect(w.torrents.size).toBe(0);
 });
 
 test("deleteSeason: a season with nothing on disk and nothing downloading is not found", async () => {

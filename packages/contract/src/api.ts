@@ -353,8 +353,8 @@ export type FollowRequest = v.InferInput<typeof FollowRequest>;
 // POST /api/follows/check: the follows named, or every active one.
 export const FollowCheck = v.object({ ids: v.optional(v.array(positive)) });
 export type FollowCheck = v.InferInput<typeof FollowCheck>;
-// PATCH /api/follows/:id
-export const FollowUpdate = v.object({ state: FollowState });
+// PATCH /api/follows/:id; `skip: []` fetches deleted seasons again.
+export const FollowUpdate = v.object({ state: FollowState, skip: v.optional(v.array(int)) });
 export type FollowUpdate = v.InferInput<typeof FollowUpdate>;
 
 // ---- settings --------------------------------------------------------------

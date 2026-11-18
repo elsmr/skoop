@@ -13,11 +13,13 @@ import {
   insertDownload,
   listEnrichments,
   listDownloads,
+  listFollows,
   markProgress,
   type NewEnrichment,
   type NewRun,
   requireDownload,
   transition,
+  updateFollow,
   upsertFollow,
   upsertItem,
 } from "../db";
@@ -47,7 +49,7 @@ import { derived, derivedOf } from "../plan/trickplay";
 import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, runAll, runLabel } from "./enrich";
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
-import { releasableAt, type Scope, scopeText } from "../plan/scope";
+import { parseScope, releasableAt, type Scope, scopeText, skipSeason } from "../plan/scope";
 import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
@@ -66,6 +68,7 @@ import {
   okAsync,
   type R,
   type RA,
+  Result,
   ResultAsync,
   serialize,
   settle,
@@ -1137,10 +1140,26 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths })));
     });
 
+  // The active follows that would fetch the season again stop wanting it; how
+  // many changed.
+  const skipInFollows = (item: MediaItem, season: number): R<number> =>
+    listFollows(db, { imdbId: item.imdbId, state: "active" }).andThen((follows) =>
+      Result.combine(
+        follows.map((f) =>
+          parseScope(f.scope)
+            .map((scope) => skipSeason(scope, f.skip, season))
+            .andThen((patch) => (patch ? updateFollow(db, f.id, patch).map(() => 1) : ok(0))),
+        ),
+      ).map((changed) => changed.reduce((a, b) => a + b, 0)),
+    );
+
   // Every episode file of the season, as deleteEpisode deletes one, and the
   // downloads still bringing that season or its episodes. A whole-show
-  // download is kept: it brings other seasons too. Follows stay.
-  const deleteSeason = (item: MediaItem, season: number): RA<{ removed: string[]; abandoned: number }> => {
+  // download is kept: it brings other seasons too. Follows stay, minus the season.
+  const deleteSeason = (
+    item: MediaItem,
+    season: number,
+  ): RA<{ removed: string[]; abandoned: number; skipped: number }> => {
     const prefix = seasonKey(season);
     const inSeason = (key: string | null) => key === prefix || (key?.startsWith(`${prefix}E`) ?? false);
     return lift(listDownloads(db, ["downloading", "imported"], item.imdbId))
@@ -1163,9 +1182,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               ),
             )
             .andThen((paths) =>
-              emit(db, "season.deleted", { imdbId: item.imdbId, season, paths, abandoned }, undefined).map(() => paths),
+              lift(skipInFollows(item, season)).andThen((skipped) =>
+                emit(db, "season.deleted", { imdbId: item.imdbId, season, paths, abandoned, skipped }, undefined).map(
+                  () => ({ removed: paths, abandoned, skipped }),
+                ),
+              ),
             )
-            .andThen((paths) => refreshPlayers(paths).map(() => ({ removed: paths, abandoned })));
+            .andThen((r) => refreshPlayers(r.removed).map(() => r));
         }),
       );
   };

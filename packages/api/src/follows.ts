@@ -37,7 +37,9 @@ export const followRoutes = (ctx: Ctx) => {
         respond(
           lift(idOf(req.params.id))
             .andThen(followById)
-            .andThen((f) => body(req, FollowUpdate).andThen((p) => lift(updateFollow(db, f.id, { state: p.state }))))
+            .andThen((f) =>
+              body(req, FollowUpdate).andThen((p) => lift(updateFollow(db, f.id, { state: p.state, skip: p.skip }))),
+            )
             .andTee(publish),
         ),
       ),

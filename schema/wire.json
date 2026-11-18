@@ -1558,6 +1558,12 @@
         "state": {
           "$ref": "#/$defs/FollowState"
         },
+        "skip": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
         "releasableAt": {
           "anyOf": [
             {
@@ -1626,6 +1632,7 @@
         "quality",
         "client",
         "state",
+        "skip",
         "releasableAt",
         "nextAt",
         "wantingSince",
@@ -1683,6 +1690,12 @@
       "properties": {
         "state": {
           "$ref": "#/$defs/FollowState"
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
         }
       },
       "required": [

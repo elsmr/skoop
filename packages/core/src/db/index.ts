@@ -15,6 +15,7 @@ import eventsDownload from "../../drizzle/0007_events_download.sql" with { type:
 import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { type: "text" };
 import itemSources from "../../drizzle/0009_item_sources.sql" with { type: "text" };
 import downloadProgress from "../../drizzle/0010_download_progress.sql" with { type: "text" };
+import followSkip from "../../drizzle/0011_follow_skip.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -52,6 +53,7 @@ export const migrations = [
   downloadsClient,
   itemSources,
   downloadProgress,
+  followSkip,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
@@ -440,6 +442,7 @@ export const dueFollows = (db: Db): R<Follow[]> =>
 
 export type FollowPatch = Partial<{
   state: FollowState;
+  skip: number[];
   nextAt: Temporal.Instant;
   releasableAt: string | null;
   wantingSince: Temporal.Instant | null;
@@ -454,6 +457,7 @@ export const updateFollow = (db: Db, id: number, p: FollowPatch): R<Follow> =>
       .update(follows)
       .set({
         ...(p.state && { state: p.state }),
+        ...(p.skip && { skip: p.skip }),
         ...(p.nextAt && { nextAt: p.nextAt.toString() }),
         ...(p.releasableAt !== undefined && { releasableAt: p.releasableAt }),
         ...(p.wantingSince !== undefined && { wantingSince: p.wantingSince?.toString() ?? null }),

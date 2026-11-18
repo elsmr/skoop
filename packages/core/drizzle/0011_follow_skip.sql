@@ -1,0 +1,1 @@
+ALTER TABLE `follows` ADD `skip` text DEFAULT '[]' NOT NULL;

@@ -15,6 +15,7 @@ import {
   trickplayPaths,
   upsertItem,
 } from "@skoop/core";
+import type { Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
@@ -597,16 +598,24 @@ test("season delete: removes the season's files, leaves the next season, refuses
   for (const n of [1, 2]) writeFileSync(join(s1, `Pruned S01E0${n}.mkv`), "");
   writeFileSync(join(s2, "Pruned S02E01.mkv"), "");
 
+  const follow = (body: unknown) => fetch(url("/api/follows"), json("POST", body)).then((r) => r.json());
+  const all: Follow = await follow({ imdbId: "tt0000010", scope: "all" });
+
   const del = (n: string) => fetch(url(`/api/items/tt0000010/seasons/${n}`), { method: "DELETE" });
   expect((await del("x")).status).toBe(400);
   const res = await del("1");
   expect(res.status).toBe(200);
-  const body: { removed: string[]; abandoned: number } = await res.json();
+  const body: { removed: string[]; abandoned: number; skipped: number } = await res.json();
   expect(body.removed.toSorted()).toEqual([join(s1, "Pruned S01E01.mkv"), join(s1, "Pruned S01E02.mkv")]);
   expect(body.abandoned).toBe(0);
+  expect(body.skipped).toBe(1);
   expect(existsSync(s1)).toBe(false);
   expect(existsSync(join(s2, "Pruned S02E01.mkv"))).toBe(true);
   expect((await del("1")).status).toBe(404);
+
+  expect(await follow({ imdbId: "tt0000010", scope: "all" })).toMatchObject({ id: all.id, skip: [1] });
+  const cleared = await fetch(url(`/api/follows/${all.id}`), json("PATCH", { state: "active", skip: [] }));
+  expect(await cleared.json()).toMatchObject({ skip: [] });
 });
 
 test("playback: a player's event is logged with the title it names, at the level its kind deserves", async () => {

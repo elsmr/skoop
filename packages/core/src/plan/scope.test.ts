@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import "../test";
 import type { Episode, MediaItem } from "@skoop/contract";
-import { nextCheck, parseScope, planFollow, releasableAt, satisfied, scopeText } from "./scope";
+import { nextCheck, parseScope, planFollow, releasableAt, satisfied, scopeText, skipSeason } from "./scope";
 
 const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", ids: {} };
 const day = Temporal.PlainDate.from;
@@ -71,6 +71,35 @@ test("satisfied: a season when on disk; open-ended only once the show has ended"
   });
   expect(satisfied({ kind: "all" }, show, all)).toBe(false);
   expect(satisfied({ kind: "all" }, { ...show, status: "ended" }, all)).toBe(true);
+});
+
+test("a skipped season is neither wanted nor needed for done; the rest still comes as season packs", () => {
+  const ended: MediaItem = { ...show, status: "ended" };
+  const aired = [ep(1, 1, "2025-01-01"), ep(1, 2, "2025-01-08"), ep(2, 1, "2025-09-10")];
+  const plan = (have: string[]) =>
+    planFollow({
+      scope: { kind: "all" },
+      follow: { since: null, skip: [1] },
+      item: ended,
+      episodes: aired,
+      have: new Set(have),
+      active: [],
+      today,
+    });
+  expect(plan([]).wants.map((w) => [w.season, w.episode])).toEqual([[2, undefined]]);
+  expect(plan([]).covered.map((e) => e.season)).toEqual([2]);
+  expect(satisfied({ kind: "all" }, ended, plan(["S02E01"]))).toBe(true);
+});
+
+test("skipSeason: a follow of only that season or one of its episodes is done; a wider one skips it", () => {
+  expect(skipSeason({ kind: "season", season: 2 }, [], 2)).toEqual({ state: "done" });
+  expect(skipSeason({ kind: "episode", season: 2, episode: 3 }, [], 2)).toEqual({ state: "done" });
+  expect(skipSeason({ kind: "season", season: 1 }, [], 2)).toBeUndefined();
+  expect(skipSeason({ kind: "from", season: 1 }, [3], 2)).toEqual({ skip: [2, 3] });
+  expect(skipSeason({ kind: "from", season: 3 }, [], 2)).toBeUndefined();
+  expect(skipSeason({ kind: "all" }, [2], 2)).toBeUndefined();
+  expect(skipSeason({ kind: "new" }, [], 2)).toEqual({ skip: [2] });
+  expect(skipSeason({ kind: "movie" }, [], 2)).toBeUndefined();
 });
 
 test("releasable: digital date wins, else theatrical plus the wait, else unknown", () => {

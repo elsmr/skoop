@@ -97,7 +97,7 @@ export type Plan = WantPlan & { covered: Episode[]; missing: boolean };
 // The wants a follow produces right now, from the same facts `download` uses.
 export const planFollow = (input: {
   scope: Scope;
-  follow: { since: string | null };
+  follow: { since: string | null; skip?: number[] };
   item: MediaItem;
   episodes: Episode[];
   have: Set<string>;
@@ -105,7 +105,9 @@ export const planFollow = (input: {
   today: Temporal.PlainDate;
 }): Plan => {
   const { scope, item, have, active, today } = input;
-  const covered = scopedEpisodes(scope, input.follow.since, input.episodes);
+  const reach = scopedEpisodes(scope, input.follow.since, input.episodes);
+  const skip = input.follow.skip ?? [];
+  const covered = reach.filter((e) => !skip.includes(e.season));
   const plan = planWants({
     item,
     episodes: covered,
@@ -115,10 +117,25 @@ export const planFollow = (input: {
     episode: scope.kind === "episode" ? scope.episode : undefined,
     replace: false,
     today,
-    packs: covered.length === input.episodes.length || scope.kind === "season" || scope.kind === "from",
+    packs: reach.length === input.episodes.length || scope.kind === "season" || scope.kind === "from",
   });
   const missing = item.kind === "movie" ? !have.has(MOVIE) : covered.some((e) => !have.has(key(e.season, e.episode)));
   return { ...plan, covered, missing };
+};
+
+// What deleting a season does to a follow: one of only that season (or an
+// episode of it) is done; one reaching further skips it from now on. "new"
+// reaches whatever airs next, which may be in that season.
+export const skipSeason = (
+  scope: Scope,
+  skip: number[],
+  season: number,
+): { state: "done" } | { skip: number[] } | undefined => {
+  if (scope.kind === "movie" || skip.includes(season)) return undefined;
+  if (scope.kind === "season" || scope.kind === "episode")
+    return scope.season === season ? { state: "done" } : undefined;
+  if (scope.kind === "from" && season < scope.season) return undefined;
+  return { skip: [...skip, season].toSorted((a, b) => a - b) };
 };
 
 // Done means the scope is on disk (not merely grabbed: a failed download must

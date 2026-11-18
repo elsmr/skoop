@@ -299,6 +299,8 @@ export const Follow = v.object({
   quality: v.nullable(v.string()),
   client: v.nullable(v.string()),
   state: FollowState,
+  // Seasons deleted from the library while this follow covered them: not fetched again.
+  skip: v.array(int),
   releasableAt: v.nullable(PlainDate),
   nextAt: Instant,
   wantingSince: v.nullable(Instant),

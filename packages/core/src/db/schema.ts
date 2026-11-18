@@ -174,6 +174,9 @@ export const follows = sqliteTable(
     quality: text(),
     client: text(),
     state: text({ enum: FOLLOW_STATES }).notNull().default("active"),
+    skip: json(v.array(v.number()))()
+      .notNull()
+      .default(sql`'[]'`),
     releasableAt: text("releasable_at"),
     nextAt: isoInstant("next_at").notNull().default(now),
     wantingSince: isoInstant("wanting_since"),

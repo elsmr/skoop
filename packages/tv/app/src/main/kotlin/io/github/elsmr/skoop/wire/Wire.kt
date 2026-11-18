@@ -361,6 +361,7 @@ data class Follow(
   val quality: String? = null,
   val client: String? = null,
   val state: String,
+  val skip: List<Int>,
   val releasableAt: String? = null,
   val nextAt: String,
   val wantingSince: String? = null,
@@ -381,7 +382,7 @@ data class FollowRequest(
   val client: String? = null,
 )
 
-@Serializable data class FollowUpdate(val state: String)
+@Serializable data class FollowUpdate(val state: String, val skip: List<Int>? = null)
 
 @Serializable
 data class Grant(
