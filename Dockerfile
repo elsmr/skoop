@@ -1,12 +1,24 @@
 # syntax=docker/dockerfile:1
+# The torrent engine's addon (packages/rqbit), named as packages/rqbit/index.js
+# requires it. Built natively per target platform like ffmpeg below, so the
+# cdylib links against that platform's glibc without a cross toolchain.
+FROM rust:1-slim-trixie AS rqbit
+WORKDIR /rqbit
+COPY packages/rqbit/Cargo.toml packages/rqbit/Cargo.lock packages/rqbit/build.rs ./
+COPY packages/rqbit/src src
+RUN cargo build --release --locked \
+  && mkdir /out \
+  && cp target/release/libskoop_rqbit.so "/out/rqbit.linux-$([ "$(dpkg --print-architecture)" = arm64 ] && echo arm64 || echo x64)-gnu.node"
+
 # The build stage runs on the host's architecture and cross-compiles for the
 # target's, so an arm64 image is not a QEMU-emulated `bun install`.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS build
 ARG TARGETARCH
 WORKDIR /src
-COPY --parents package.json bun.lock bunfig.toml packages/*/package.json ./
+COPY --parents package.json bun.lock packages/*/package.json ./
 RUN bun install --frozen-lockfile
 COPY packages packages
+COPY --from=rqbit /out/ packages/rqbit/
 RUN bun run --cwd packages/web build \
   && cd packages/cli \
   && bun build --compile --minify --target="bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" src/main.ts --outfile /skoop
@@ -65,9 +77,10 @@ FROM debian:trixie-slim AS dev
 COPY --from=ffmpeg /out /
 COPY --from=oven/bun:1.4-slim /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
-COPY --parents package.json bun.lock bunfig.toml e2e/package.json packages/*/package.json ./
+COPY --parents package.json bun.lock e2e/package.json packages/*/package.json ./
 RUN bun install --frozen-lockfile
 COPY . .
+COPY --from=rqbit /out/ packages/rqbit/
 CMD ["bun", "e2e/dev.ts"]
 
 # glibc 2.41, libstdc++, CA certificates, tzdata, a writable /tmp (the

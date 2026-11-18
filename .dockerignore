@@ -5,3 +5,5 @@
 .git
 packages/tv
 **/*.tar.gz
+packages/rqbit/target
+packages/rqbit/*.node

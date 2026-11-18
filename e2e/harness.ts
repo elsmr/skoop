@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { localUrl } from "@skoop/core";
 import { torrentFor } from "@skoop/core/test";
-import { RqbitSession } from "rqbit-napi";
+import { RqbitSession } from "@skoop/rqbit";
 
 export const ROOT = resolve(import.meta.dir, "..");
 

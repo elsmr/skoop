@@ -19,6 +19,7 @@
     "fmt": "oxfmt packages lint e2e bench",
     "check": "oxlint && oxfmt --check packages lint e2e bench && bun run typecheck && bun run test",
     "build:web": "bun run --cwd packages/web build",
+    "build:rqbit": "bun run --cwd packages/rqbit build",
     "dev:web": "bun run --cwd packages/web dev",
     "dev:stack": "bun e2e/dev.ts",
     "dev:docker": "docker compose -f compose.dev.yml up --build --watch"

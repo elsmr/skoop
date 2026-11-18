@@ -2,11 +2,13 @@
 
 ## Setup
 
-Bun ≥ 1.4 and ffmpeg. The e2e suite also wants Chromium (`bun run --cwd e2e playwright install chromium`)
-and glibc ≥ 2.38 on Linux; `e2e:docker` covers hosts that lack either.
+Bun ≥ 1.4, ffmpeg and a Rust toolchain (rustup) for the torrent engine's addon, `packages/rqbit`.
+The e2e suite also wants Chromium (`bun run --cwd e2e playwright install chromium`); `e2e:docker`
+covers hosts that lack it.
 
 ```sh
 bun install
+bun run build:rqbit       # packages/rqbit/rqbit.<os>-<arch>.node (gitignored); again after editing its Rust
 bun run check             # oxlint + oxfmt --check + tsc for every package + unit tests; what CI runs first
 ```
 
@@ -34,7 +36,7 @@ deletes its temporary directories.
 Each worktree gets a slot, kept in `.dev/slot`: web on 5173 + 10×slot, daemon on 5701 + 10×slot
 (never 5700, a real install's). Stacks in different worktrees run side by side, and a worktree
 keeps its addresses across restarts. `PORT` and `DAEMON_PORT` override. A new worktree needs only
-`bun install`.
+`bun install` and `bun run build:rqbit`.
 
 **The TV app.** The stack approves every TV sign-in as `dev`, so the app only needs the address:
 
@@ -212,7 +214,8 @@ per commit; the message says what is true afterwards, not what was done.
 ## Releases
 
 `packaging/release.sh [version]` builds four binaries (`linux`/`darwin` × `x64`/`arm64`) and
-`SHA256SUMS` into `packages/cli/dist/release`, cross-compiled on whatever host runs it. The
+`SHA256SUMS` into `packages/cli/dist/release`, cross-compiled on whatever host runs it once
+`packages/rqbit` holds all four targets' addons (the workflow builds each on its own runner). The
 `release` workflow runs the same script by hand (`workflow_dispatch`) and publishes nothing unless
 `publish` is ticked, and then only a draft release and a private ghcr.io image. To test each channel
 without publishing anything:

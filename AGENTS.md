@@ -50,7 +50,8 @@ All fictional. Ids `tt0000001`–`tt0000012` sit below any real IMDb id. Add to 
 ## Next to other agents
 
 - One worktree and branch per agent; the main checkout is the owner's.
-  `git worktree add ../skoop-<topic> -b <topic> && cd ../skoop-<topic> && bun install` takes a second.
+  `git worktree add ../skoop-<topic> -b <topic> && cd ../skoop-<topic> && bun install && bun run build:rqbit`
+  takes a second, plus a few minutes of cargo the first time.
 - Stop your stack with Ctrl-C or `kill <its pid>`. Never `pkill -f e2e/dev.ts`: that stops every
   worktree's.
 - ClickStack is shared; your stack's data carries `skoop.worktree=<directory name>`.

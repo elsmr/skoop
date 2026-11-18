@@ -4,8 +4,10 @@
 # The workflow runs exactly this; a local run produces the same files.
 # SKOOP_BASE_URL is where the formula fetches from; the default is the GitHub
 # release for the version, `file://…/dist/release` tests it offline.
-# rqbit-napi ships every platform's binding in one package, so one host
-# cross-compiles all four targets (verified to load the engine under debian:trixie).
+# One host cross-compiles all four targets, embedding each one's rqbit addon:
+# packages/rqbit/rqbit.<os>-<arch>[-gnu].node must exist for every target
+# (`bun run build:rqbit <rust triple>`; the workflow builds each on its own
+# runner), and `bun build` fails on the first that does not.
 set -eu
 cd "$(dirname "$0")/.."
 

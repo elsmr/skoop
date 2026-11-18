@@ -15,7 +15,7 @@ const PACKAGES = {
   contract: { deps: ["@skoop/std/result"] },
   cast: { deps: ["@skoop/contract", "@skoop/std/result"] },
   subtitles: {},
-  core: { deps: ["@skoop/contract", "@skoop/std/backoff", "@skoop/std/result", "@skoop/std/test"] },
+  core: { deps: ["@skoop/contract", "@skoop/rqbit", "@skoop/std/backoff", "@skoop/std/result", "@skoop/std/test"] },
   api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast", "@skoop/std/result"] },
   cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed", "@skoop/std/result"] },
   web: {

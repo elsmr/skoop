@@ -1,6 +1,6 @@
 import { mkdir, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import type { TorrentStats } from "rqbit-napi";
+import type { TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
 import { log } from "../../log";
 import { daemonClient } from "../daemon";
@@ -84,7 +84,7 @@ export const engine = (
       attemptAsync(SCOPE, cfg.listen_port ? Promise.resolve(cfg.listen_port) : peerPort(join(stateDir, "peer-port"))),
     )
     .andThen((listenPort) =>
-      attemptAsync(SCOPE, import("rqbit-napi")).andThen(({ RqbitSession }) =>
+      attemptAsync(SCOPE, import("@skoop/rqbit")).andThen(({ RqbitSession }) =>
         attemptAsync(
           SCOPE,
           RqbitSession.create(cfg.download_dir, {

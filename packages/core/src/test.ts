@@ -1,24 +1,53 @@
 // Result matchers and `unwrap` live with Result in @skoop/std; this adds core fixtures.
 export { unwrap } from "@skoop/std/test";
 
-// A single-file .torrent for `data`, for seeding from a local RqbitSession
-// without a tracker (peer hints go in the magnet).
-type Bencodable = number | string | Uint8Array | { [k: string]: Bencodable };
+type Bencodable = number | string | Uint8Array | Bencodable[] | { [k: string]: Bencodable };
 const bencode = (x: Bencodable): Uint8Array => {
   if (typeof x === "number") return Buffer.from(`i${x}e`);
   if (x instanceof Uint8Array) return Buffer.concat([Buffer.from(`${x.length}:`), x]);
   if (typeof x === "string") return bencode(Buffer.from(x));
+  if (Array.isArray(x)) return Buffer.concat([Buffer.from("l"), ...x.map(bencode), Buffer.from("e")]);
   const parts = Object.keys(x)
     .toSorted()
     .flatMap((k) => [bencode(k), bencode(x[k] ?? 0)]);
   return Buffer.concat([Buffer.from("d"), ...parts, Buffer.from("e")]);
 };
 const sha1 = (b: Uint8Array) => new Uint8Array(new Bun.CryptoHasher("sha1").update(b).digest());
-const PIECE = 256 * 1024;
-export const torrentFor = (name: string, data: Uint8Array) => {
+export const PIECE = 256 * 1024;
+
+// A .torrent for seeding from a local RqbitSession without a tracker (peer
+// hints go in the magnet): one file `name` holding `content`, or a directory
+// `name` of `content`'s files. Each file but the last is followed by a BEP 47
+// pad file up to the next piece boundary, so no piece spans two files and a
+// file missing from the seeder leaves the others whole.
+export const torrentFor = (
+  name: string,
+  content: Uint8Array | { path: string; data: Uint8Array }[],
+  announce?: string,
+) => {
+  const parts =
+    content instanceof Uint8Array
+      ? []
+      : content.flatMap(({ path, data }, i) => {
+          const file = { length: data.length, path: path.split("/") };
+          const pad = i < content.length - 1 ? (PIECE - (data.length % PIECE)) % PIECE : 0;
+          const padding = { attr: "p", length: pad, path: [".pad", `${pad}`] };
+          return pad
+            ? [
+                { file, data },
+                { file: padding, data: new Uint8Array(pad) },
+              ]
+            : [{ file, data }];
+        });
+  const data = content instanceof Uint8Array ? content : Buffer.concat(parts.map((p) => p.data));
   const pieces = Array.from({ length: Math.ceil(data.length / PIECE) }, (_, i) =>
     sha1(data.subarray(i * PIECE, (i + 1) * PIECE)),
   );
-  const info = { name, length: data.length, "piece length": PIECE, pieces: Buffer.concat(pieces) };
-  return { bytes: bencode({ info }), infoHash: Buffer.from(sha1(bencode(info))).toString("hex") };
+  const layout: Record<string, Bencodable> =
+    content instanceof Uint8Array ? { length: data.length } : { files: parts.map((p) => p.file) };
+  const info = { name, ...layout, "piece length": PIECE, pieces: Buffer.concat(pieces) };
+  return {
+    bytes: bencode(announce ? { announce, info } : { info }),
+    infoHash: Buffer.from(sha1(bencode(info))).toString("hex"),
+  };
 };
