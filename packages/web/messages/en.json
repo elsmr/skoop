@@ -658,11 +658,9 @@
   "set_folder": "Set folder",
   "finish_setting_up": "Finish setting up",
   "key_of_title": "{key} of {title}",
-  "indexing_for_playback": "Indexing for playback",
   "state_in_library_seeding": "In library, seeding",
   "auto_download_from": "Auto-download from {date}",
   "percent_watched": "{percent} watched",
-  "indexing_n_files": "Indexing {count} files",
   "n_seasons": [
     {
       "declarations": ["input count", "local n = count: plural"],
@@ -692,6 +690,27 @@
   "err_client_from_config": "The torrent client comes from config.toml; edit it there.",
   "err_roots_nested": "Movies and series need separate folders, not one inside the other.",
   "err_root_not_writable": "{dir}: cannot create or not writable by the daemon.",
+  "season_n_episodes_of": [
+    {
+      "declarations": ["input n", "input done", "input count", "local c = count: plural"],
+      "selectors": ["c"],
+      "match": {
+        "c=one": "Season {n} · {done} of {count} episode",
+        "c=other": "Season {n} · {done} of {count} episodes"
+      }
+    }
+  ],
+  "n_downloads": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} download",
+        "n=other": "{count} downloads"
+      }
+    }
+  ],
+  "stalled": "Stalled",
   "err_last_owner": "The last owner cannot be removed or demoted.",
   "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
   "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",

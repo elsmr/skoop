@@ -1,27 +1,28 @@
 import { type RA } from "@skoop/std/result";
-import { ArrowUp, Check, Clock, EyeOff, Loader2, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowUp, Check, Clock, EyeOff, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
 import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { ImdbSquare, onPoster, RtMark, TmdbMark } from "@/shared/Marks";
 import { Poster, posterId } from "@/shared/Poster";
-import { Ring } from "@/library/Ring";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 import { scopeWords } from "@/title/AutoDialog";
 import { seedOf } from "@/title/seed";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
+import { Progress } from "@/shared/ui/progress";
 import { cn } from "@/shared/utils";
 import { clock } from "@/player/labels";
 import { isFailure } from "@/activity/dismissed";
-import { cap, list, mbs, percent, runtime, years } from "@/shared/format";
+import { cap, left, list, mbs, percent, runtime, years } from "@/shared/format";
 import {
+  type CardStatus,
+  cardStatus,
   indexingFailed,
   isActive,
   partwayMark,
   playKey,
-  progress,
   targetKey,
   type Title,
   today,
@@ -33,6 +34,68 @@ import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
 import { items } from "@/api/items";
 
 const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.8 } as const;
+
+const HOLD: Record<NonNullable<Extract<CardStatus, { kind: "download" }>["hold"]>, () => string> = {
+  metadata: msg.fetching_metadata,
+  paused: msg.paused,
+  stalled: msg.stalled,
+};
+// The status bar's two lines: what is coming, then how far along it is.
+const statusLines = (p: CardStatus) =>
+  p.kind === "download"
+    ? [
+        p.what,
+        (p.hold === "metadata"
+          ? [HOLD.metadata()]
+          : [
+              percent(p.ratio),
+              p.hold ? HOLD[p.hold]() : mbs(p.rate),
+              !p.hold && p.left !== undefined ? msg.time_left({ time: left(p.left) }) : "",
+            ]
+        )
+          .filter(Boolean)
+          .join(" · "),
+      ]
+    : [
+        msg.preparing_for_playback_progress(),
+        [p.ratio === undefined ? "" : percent(p.ratio), p.count > 1 ? msg.files_count({ count: p.count }) : ""]
+          .filter(Boolean)
+          .join(" · "),
+      ];
+
+// A near-opaque plate rather than a gradient, so the words hold on any poster.
+// The bar runs along its top edge, apart from the watched bar at the bottom.
+const StatusBar = ({ p }: { p: CardStatus }) => {
+  const [what, how] = statusLines(p);
+  const hold = p.kind === "download" ? p.hold : undefined;
+  const indeterminate = hold === "metadata" || p.ratio === undefined;
+  return (
+    <div className="absolute -inset-x-px -bottom-px bg-black/80 text-white glass-sm">
+      <Progress
+        value={indeterminate ? 100 : (p.ratio ?? 0) * 100}
+        className={cn(
+          "h-[3px] rounded-none bg-white/15",
+          indeterminate && "animate-pulse [&>*]:bg-white/40",
+          hold === "paused" && "[&>*]:bg-white/60",
+          hold === "stalled" && "[&>*]:bg-warning",
+        )}
+      />
+      <div className="px-2 pb-2 pt-1.5 leading-tight">
+        <div className="truncate text-xs font-medium">{what}</div>
+        {how && (
+          <div
+            className={cn(
+              "mt-0.5 truncate text-[11px] tabular-nums text-white/70",
+              hold === "stalled" && "text-warning",
+            )}
+          >
+            {how}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 // Shows on hover or focus within the card; the poster's bottom gradient sits underneath.
 const REVEAL =
@@ -100,16 +163,14 @@ export const TitleCard = memo(
       }, 150);
     };
     const cool = () => clearTimeout(hover.current);
-    const p = progress(t);
+    const p = cardStatus(t);
     const seeding = t.downloads.filter((j) => j.state === "imported").length;
     const failed = t.downloads.filter(isFailure);
     const following = t.follows.find((f) => f.state === "active");
     const waiting = following?.releasableAt && following.releasableAt > today();
     const incoming = !t.onDisk && t.downloads.some(isActive);
     const state = p
-      ? p.kind === "download"
-        ? `${p.count > 1 ? msg.n_downloading({ count: p.count }) : msg.state_downloading()}, ${percent(p.ratio)}`
-        : `${msg.indexing_for_playback()}${p.ratio === undefined ? "" : `, ${percent(p.ratio)}`}`
+      ? list([p.kind === "download" ? msg.state_downloading() : "", ...statusLines(p)].filter(Boolean))
       : seeding
         ? msg.state_in_library_seeding()
         : t.onDisk
@@ -213,35 +274,13 @@ export const TitleCard = memo(
                   </Badge>
                 )}
               </div>
-              {p && (
-                <div className="relative grid place-items-center text-primary">
-                  {p.ratio === undefined ? (
-                    <Loader2 className="size-9 animate-spin p-1.5 text-white/80" />
-                  ) : (
-                    <>
-                      <Ring ratio={p.ratio} />
-                      <span className="absolute text-[10px] font-semibold tabular-nums text-white">
-                        {Math.round(p.ratio * 100)}
-                      </span>
-                    </>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Clipped here rather than by the poster: the poster is its own compositing layer,
                 and an overlay edge that has to land on exactly the same pixel row leaves a
                 hairline of poster showing at fractional sizes. Overshoot by 1px and clip. */}
             <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
-              {p && (
-                <div className="absolute -inset-x-px -bottom-px bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 text-[11px] text-white/80 tabular-nums">
-                  {p.kind === "download"
-                    ? `${p.count > 1 ? msg.n_downloading({ count: p.count }) : msg.state_downloading()}${p.rate ? ` · ${mbs(p.rate)}` : ""}`
-                    : p.count > 1
-                      ? msg.indexing_n_files({ count: p.count })
-                      : msg.indexing_for_playback()}
-                </div>
-              )}
+              {p && <StatusBar p={p} />}
 
               {!p && (ratings.length > 0 || key) && (
                 <div

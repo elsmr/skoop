@@ -21,7 +21,7 @@ import {
   unseenFailures,
   useHidden,
 } from "@/activity/dismissed";
-import { ago, eta, gb, left, list, mbs, percent } from "@/shared/format";
+import { ago, eta, gb, left, list, mbs, percent, SOURCE } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { DownloadRow, ItemDetail, RunView, Snapshot } from "@skoop/contract";
@@ -119,14 +119,6 @@ const STATE: Record<DownloadRow["state"], () => string> = {
   imported: msg.state_seeding,
   done: msg.state_done,
   failed: msg.state_failed,
-};
-const SOURCE: Record<NonNullable<DownloadRow["quality"]["source"]>, string> = {
-  remux: "Remux",
-  bluray: "Blu-ray",
-  web: "WEB",
-  hdtv: "HDTV",
-  dvd: "DVD",
-  cam: "CAM",
 };
 const nothingReceived = (j: DownloadRow) =>
   msg.nothing_received_for({
