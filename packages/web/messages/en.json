@@ -735,6 +735,24 @@
       }
     }
   ],
+  "details_for": "Details for {name}",
+  "files": "Files",
+  "n_peers": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} peer",
+        "n=other": "{count} peers"
+      }
+    }
+  ],
+  "peers": "Peers",
+  "no_peers": "No peers connected",
+  "loading": "Loading",
+  "rate_down": "Download rate",
+  "rate_up": "Upload rate",
+  "swarm_not_reported": "This client does not report its peers or trackers.",
   "err_last_owner": "The last owner cannot be removed or demoted.",
   "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
   "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",
