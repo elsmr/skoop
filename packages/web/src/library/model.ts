@@ -8,9 +8,12 @@ import type {
   MediaSummary,
   Snapshot,
   SubsSummary,
+  TorrentFile,
   WatchState,
 } from "@skoop/contract";
 import { type Hidden, isRecentFailure } from "@/activity/dismissed";
+import { SOURCE } from "@/shared/format";
+import { m as msg } from "@/paraglide/messages";
 
 // One card. The library is the spine; downloads and follows attach to the title
 // they are about, and a title only known from a download or a follow (not yet on
@@ -158,21 +161,72 @@ export const merge = (
   });
 };
 
-// What the card's ring series: a download in flight, else files being
-// indexed. Indexing has a ratio only while the slow path runs; queued or on
-// the fast path it is indeterminate.
-export type Progress =
-  | { kind: "download"; ratio: number; rate: number; count: number }
+// What the card's status bar says: what is on its way and how far along, else
+// files being indexed. Indexing has a ratio only while the slow path runs;
+// queued or on the fast path it is indeterminate. A download counts as stalled
+// only once nothing has arrived for STALL_MS, so a pause between bursts does not.
+export type CardStatus =
+  | {
+      kind: "download";
+      what: string;
+      ratio: number;
+      rate: number;
+      // Seconds to go at the current rate.
+      left?: number;
+      hold?: "metadata" | "paused" | "stalled";
+    }
   | { kind: "indexing"; ratio?: number; count: number };
-export const progress = (t: Title): Progress | undefined => {
+const STALL_MS = 120_000;
+const fileDone = (f: TorrentFile) => f.bytes > 0 && f.doneBytes >= f.bytes;
+const coming = (j: DownloadRow) => {
+  if (j.episodeKey === null)
+    return (
+      [j.quality.resolution, j.quality.source && SOURCE[j.quality.source]].filter(Boolean).join(" ") || msg.movie()
+    );
+  const season = /^S(\d+)$/.exec(j.episodeKey)?.[1];
+  if (season === undefined) return j.episodeKey;
+  const episodes = (j.torrent?.files ?? []).filter((f) => f.key !== undefined);
+  return episodes.length
+    ? msg.season_n_episodes_of({
+        n: Number(season),
+        done: episodes.filter(fileDone).length,
+        count: episodes.length,
+      })
+    : msg.season_n({ n: Number(season) });
+};
+// Two episode keys or seasons still fit on a card; more is a count.
+const comingAll = (dl: DownloadRow[]) =>
+  dl.length === 1 && dl[0]
+    ? coming(dl[0])
+    : dl.length === 2 && dl.every((j) => j.episodeKey !== null)
+      ? dl
+          .flatMap((j) => j.episodeKey ?? [])
+          .toSorted((a, b) => a.localeCompare(b))
+          .join(" + ")
+      : msg.n_downloads({ count: dl.length });
+export const cardStatus = (t: Title, now = Date.now()): CardStatus | undefined => {
   const dl = t.downloads.filter((j) => j.state === "downloading");
   if (dl.length > 0) {
-    const sum = dl.reduce((acc, j) => acc + (j.torrent?.progress ?? 0), 0);
+    const sizes = dl.map((j) => j.torrent?.sizeBytes ?? 0);
+    const total = sizes.reduce((a, b) => a + b, 0);
+    const known = sizes.every((b) => b > 0);
+    const done = dl.reduce((acc, j, i) => acc + (j.torrent?.progress ?? 0) * (sizes[i] ?? 0), 0);
+    const ratio = known ? done / total : dl.reduce((acc, j) => acc + (j.torrent?.progress ?? 0), 0) / dl.length;
+    const rate = dl.reduce((acc, j) => acc + (j.torrent?.rateDown ?? 0), 0);
+    const quiet = Math.min(...dl.map((j) => now - Date.parse(j.progressAt ?? j.createdAt)));
     return {
       kind: "download",
-      ratio: sum / dl.length,
-      rate: dl.reduce((acc, j) => acc + (j.torrent?.rateDown ?? 0), 0),
-      count: dl.length,
+      what: comingAll(dl),
+      ratio,
+      rate,
+      left: known && rate > 0 ? (total - done) / rate : undefined,
+      hold: dl.every((j) => j.torrent?.queued)
+        ? "metadata"
+        : dl.every((j) => j.torrent?.paused)
+          ? "paused"
+          : rate === 0 && quiet > STALL_MS
+            ? "stalled"
+            : undefined,
     };
   }
   const ix = t.indexing.filter((x) => x.state === "pending");

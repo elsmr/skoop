@@ -53,6 +53,15 @@ export const left = (s: number) => {
   if (m < 60) return duration({ minutes: m });
   return duration({ hours: Math.floor(m / 60), minutes: m % 60 });
 };
+// A release's source as people write it.
+export const SOURCE: Record<NonNullable<DownloadRow["quality"]["source"]>, string> = {
+  remux: "Remux",
+  bluray: "Blu-ray",
+  web: "WEB",
+  hdtv: "HDTV",
+  dvd: "DVD",
+  cam: "CAM",
+};
 export const eta = (j: DownloadRow) => {
   const t = j.torrent;
   if (!t?.rateDown || !t.sizeBytes) return "";

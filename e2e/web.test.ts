@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, skoop, until } from "./harness";
+import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until } from "./harness";
 
 const fake = fakes();
 const seed = await seeder();
@@ -201,4 +201,22 @@ test("skips: an intro the daemon found gets a Skip intro button that jumps past 
   await page.waitForFunction(() => (document.querySelector("video")?.currentTime ?? 0) >= 1.5, undefined, {
     timeout: 10_000,
   });
+});
+
+test("delete season: the season menu asks first, then the episodes on disk go", async () => {
+  const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
+  fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
+  expect((await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes")).code).toBe(0);
+  const files = () => d.api<unknown[]>(`/api/items/${SHOW.imdb_id}/files`);
+  expect(await until(async () => ((await files()).length === 3 ? true : undefined), 60_000)).toBe(true);
+
+  await page.goto(`${d.url}/title/${SHOW.imdb_id}`);
+  await page.getByRole("button", { name: "More for season 1" }).click();
+  await page.getByRole("menuitem", { name: "Delete season" }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete season 1?" });
+  await visible(confirm.getByText("Its 3 episodes on disk are deleted."));
+  await confirm.getByRole("button", { name: "Delete" }).click();
+  await visible(page.getByText("Deleted Season 1"));
+  expect(await files()).toEqual([]);
+  await visible(page.getByRole("region", { name: "Season 1, 0 of 4 in library" }));
 });

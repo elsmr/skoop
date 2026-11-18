@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, Loader2, MoreHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Loader2, MoreHorizontal, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
@@ -21,10 +21,10 @@ import {
   unseenFailures,
   useHidden,
 } from "@/activity/dismissed";
-import { ago, eta, gb, left, list, mbs, percent } from "@/shared/format";
+import { ago, eta, gb, left, list, mbs, percent, SOURCE } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadRow, ItemDetail, RunView, Snapshot } from "@skoop/contract";
+import type { DownloadRow, ItemDetail, RunView, Snapshot, Swarm, TorrentFile } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
@@ -120,14 +120,6 @@ const STATE: Record<DownloadRow["state"], () => string> = {
   done: msg.state_done,
   failed: msg.state_failed,
 };
-const SOURCE: Record<NonNullable<DownloadRow["quality"]["source"]>, string> = {
-  remux: "Remux",
-  bluray: "Blu-ray",
-  web: "WEB",
-  hdtv: "HDTV",
-  dvd: "DVD",
-  cam: "CAM",
-};
 const nothingReceived = (j: DownloadRow) =>
   msg.nothing_received_for({
     time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
@@ -150,6 +142,122 @@ const subline = (j: DownloadRow) => {
   return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
 };
 
+const fileName = (f: TorrentFile) => f.key ?? f.path.split("/").at(-1) ?? f.path;
+const SWARM_POLL_MS = 3_000;
+
+// What a torrent is made of and who it talks to. Files ride on the snapshot;
+// peers and trackers are asked of the client, again every few seconds while
+// this is open (it unmounts with the sheet).
+const Details = ({ j }: { j: DownloadRow }) => {
+  const [swarm, setSwarm] = useState<{ swarm?: Swarm }>();
+  useEffect(() => {
+    let live = true;
+    const load = () => void downloads.get(j.id).map((d) => live && setSwarm({ swarm: d.swarm }));
+    load();
+    const t = setInterval(load, SWARM_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [j.id]);
+  const files = (j.torrent?.files ?? []).toSorted((a, b) => fileName(a).localeCompare(fileName(b)));
+  const peers = swarm?.swarm?.peers ?? [];
+  const trackers = swarm?.swarm?.trackers ?? [];
+  return (
+    <div className="space-y-3 pb-1 pl-8 pt-2 text-xs">
+      {files.length > 0 && (
+        <section>
+          <Eyebrow asChild className="mb-1">
+            <h4>{msg.files()}</h4>
+          </Eyebrow>
+          <ul className="space-y-1">
+            {files.map((f) => {
+              const ratio = f.bytes > 0 ? f.doneBytes / f.bytes : 0;
+              return (
+                <li key={f.path} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate" title={f.path}>
+                    {fileName(f)}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{gb(f.bytes)}</span>
+                  <Progress value={ratio * 100} className="h-1 w-10 shrink-0 sm:w-16" />
+                  <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">{percent(ratio)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {swarm === undefined ? (
+        <Loader2 role="img" aria-label={msg.loading()} className="size-3.5 animate-spin text-muted-foreground" />
+      ) : swarm.swarm === undefined ? (
+        <p className="text-muted-foreground">{msg.swarm_not_reported()}</p>
+      ) : (
+        <>
+          <section>
+            <Eyebrow asChild className="mb-1">
+              <h4>{peers.length ? msg.n_peers({ count: peers.length }) : msg.peers()}</h4>
+            </Eyebrow>
+            {peers.length === 0 ? (
+              <p className="text-muted-foreground">{msg.no_peers()}</p>
+            ) : (
+              <ul className="space-y-1">
+                {peers.map((p) => (
+                  <li key={p.addr} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate tabular-nums">
+                      {p.addr}
+                      {p.client && <span className="text-muted-foreground"> · {p.client}</span>}
+                    </span>
+                    {p.rateDown ? (
+                      <span className="flex shrink-0 items-center gap-0.5 tabular-nums text-muted-foreground">
+                        <ArrowDown role="img" aria-label={msg.rate_down()} className="size-3" />
+                        {mbs(p.rateDown)}
+                      </span>
+                    ) : null}
+                    {p.rateUp ? (
+                      <span className="flex shrink-0 items-center gap-0.5 tabular-nums text-muted-foreground">
+                        <ArrowUp role="img" aria-label={msg.rate_up()} className="size-3" />
+                        {mbs(p.rateUp)}
+                      </span>
+                    ) : null}
+                    {p.progress !== undefined && (
+                      <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">
+                        {percent(p.progress)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {trackers.length > 0 && (
+            <section>
+              <Eyebrow asChild className="mb-1">
+                <h4>{msg.trackers()}</h4>
+              </Eyebrow>
+              <ul className="space-y-1">
+                {trackers.map((t) => (
+                  <li key={t.url} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate" title={t.url}>
+                      {t.url}
+                    </span>
+                    {(t.status || t.peers !== undefined) && (
+                      <span className="shrink-0 text-muted-foreground">
+                        {[t.status, t.peers !== undefined ? msg.n_peers({ count: t.peers }) : ""]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
 // Seeding counts the torrent's ratio toward the configured target.
 const Row = ({
   j,
@@ -163,92 +271,129 @@ const Row = ({
   onOpen: (j: DownloadRow) => void;
   onDismiss?: (j: DownloadRow) => void;
   onSwap?: (j: DownloadRow) => void;
-}) => (
-  <m.li
-    layout
-    initial={{ opacity: 0, y: 6 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0 }}
-    transition={{ type: "spring", stiffness: 400, damping: 34 }}
-    className="flex items-start gap-3 py-2.5"
-  >
-    <span className="mt-1 grid size-5 shrink-0 place-items-center">
-      <StateIcon j={j} />
-    </span>
-    <button
-      type="button"
-      onClick={() => onOpen(j)}
-      className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+}) => {
+  const [open, setOpen] = useState(false);
+  const expandable = isActive(j) && j.torrent !== undefined;
+  return (
+    <m.li
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ type: "spring", stiffness: 400, damping: 34 }}
+      className="py-2.5"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-sm">
-          {label(j)}
-          {j.state === "downloading" && <span className="text-muted-foreground"> · {j.client}</span>}
+      <div className="flex items-start gap-3">
+        <span className="mt-1 grid size-5 shrink-0 place-items-center">
+          <StateIcon j={j} />
         </span>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {j.state === "downloading"
-            ? j.torrent && percent(j.torrent.progress)
-            : j.state === "imported"
-              ? msg.seeding()
-              : ago(j.updatedAt)}
-        </span>
-      </div>
-      {j.state === "downloading" && <Progress value={(j.torrent?.progress ?? 0) * 100} className="mt-1.5 h-1" />}
-      {j.state === "imported" && j.torrent && seedRatio && (
-        <Progress
-          aria-label={msg.ratio_of({ ratio: j.torrent.ratio.toFixed(2), target: seedRatio })}
-          value={Math.min(100, (j.torrent.ratio / seedRatio) * 100)}
-          className="mt-1.5 h-1"
-        />
-      )}
-      <div className={cn("mt-0.5 truncate text-xs text-muted-foreground", isFailure(j) && "text-destructive/80")}>
-        {subline(j)}
-      </div>
-    </button>
-    {onDismiss && (
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        className="shrink-0 text-muted-foreground"
-        aria-label={msg.dismiss_name({ name: label(j) })}
-        onClick={() => onDismiss(j)}
-      >
-        <X aria-hidden className="size-3.5" />
-      </Button>
-    )}
-    {isActive(j) && (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" className="shrink-0" aria-label={msg.actions_for({ name: label(j) })}>
-            <MoreHorizontal aria-hidden className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {j.state === "downloading" ? (
-            <>
-              {j.torrent && !j.torrent.queued && (
-                <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
-                  {j.torrent.paused ? msg.resume() : msg.pause()}
-                </DropdownMenuItem>
-              )}
-              {onSwap && <DropdownMenuItem onClick={() => onSwap(j)}>{msg.swap_release()}</DropdownMenuItem>}
-              <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                {msg.cancel_download()}
-              </DropdownMenuItem>
-            </>
-          ) : (
-            <>
-              <DropdownMenuItem onClick={() => void abandon(j, true)}>{msg.stop_seeding()}</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                {msg.delete_download()}
-              </DropdownMenuItem>
-            </>
+        <button
+          type="button"
+          onClick={() => onOpen(j)}
+          className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="truncate text-sm">
+              {label(j)}
+              {j.state === "downloading" && <span className="text-muted-foreground"> · {j.client}</span>}
+            </span>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {j.state === "downloading"
+                ? j.torrent && percent(j.torrent.progress)
+                : j.state === "imported"
+                  ? msg.seeding()
+                  : ago(j.updatedAt)}
+            </span>
+          </div>
+          {j.state === "downloading" && <Progress value={(j.torrent?.progress ?? 0) * 100} className="mt-1.5 h-1" />}
+          {j.state === "imported" && j.torrent && seedRatio && (
+            <Progress
+              aria-label={msg.ratio_of({ ratio: j.torrent.ratio.toFixed(2), target: seedRatio })}
+              value={Math.min(100, (j.torrent.ratio / seedRatio) * 100)}
+              className="mt-1.5 h-1"
+            />
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )}
-  </m.li>
-);
+          <div className={cn("mt-0.5 truncate text-xs text-muted-foreground", isFailure(j) && "text-destructive/80")}>
+            {subline(j)}
+          </div>
+        </button>
+        {onDismiss && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-muted-foreground"
+            aria-label={msg.dismiss_name({ name: label(j) })}
+            onClick={() => onDismiss(j)}
+          >
+            <X aria-hidden className="size-3.5" />
+          </Button>
+        )}
+        {expandable && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0 text-muted-foreground"
+            aria-expanded={open}
+            aria-label={msg.details_for({ name: label(j) })}
+            onClick={() => setOpen((o) => !o)}
+          >
+            <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
+          </Button>
+        )}
+        {isActive(j) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="shrink-0"
+                aria-label={msg.actions_for({ name: label(j) })}
+              >
+                <MoreHorizontal aria-hidden className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {j.state === "downloading" ? (
+                <>
+                  {j.torrent && !j.torrent.queued && (
+                    <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
+                      {j.torrent.paused ? msg.resume() : msg.pause()}
+                    </DropdownMenuItem>
+                  )}
+                  {onSwap && <DropdownMenuItem onClick={() => onSwap(j)}>{msg.swap_release()}</DropdownMenuItem>}
+                  <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
+                    {msg.cancel_download()}
+                  </DropdownMenuItem>
+                </>
+              ) : (
+                <>
+                  <DropdownMenuItem onClick={() => void abandon(j, true)}>{msg.stop_seeding()}</DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
+                    {msg.delete_download()}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && expandable && (
+          <m.div
+            key="details"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ type: "spring", stiffness: 300, damping: 30 }}
+            className="overflow-hidden"
+          >
+            <Details j={j} />
+          </m.div>
+        )}
+      </AnimatePresence>
+    </m.li>
+  );
+};
 
 // Runs and downloads share the list, so a run's subline says it is one.
 const WHAT: Record<RunView["kind"], { active: () => string; done: () => string }> = {
