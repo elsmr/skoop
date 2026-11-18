@@ -333,7 +333,7 @@ export const TitleCard = memo(
         </Link>
 
         {/* Siblings of the card link (anchors do not nest), laid over the poster. */}
-        {target && !p && (
+        {target && (
           <span className="pointer-events-none absolute right-2 top-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

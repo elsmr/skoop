@@ -21,7 +21,7 @@ import {
   unseenFailures,
   useHidden,
 } from "@/activity/dismissed";
-import { ago, eta, gb, left, list, mbs, percent, SOURCE } from "@/shared/format";
+import { ago, eta, left, list, mbs, percent, size, SOURCE } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { DownloadRow, ItemDetail, RunView, Snapshot, Swarm, TorrentFile } from "@skoop/contract";
@@ -112,7 +112,8 @@ const quality = (j: DownloadRow) =>
     j.quality.source && SOURCE[j.quality.source],
     j.quality.codec,
     j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
-    gb(j.torrent?.sizeBytes ?? j.release.sizeBytes),
+    // A torrent knows its size only once it has metadata.
+    size(j.torrent?.sizeBytes || j.release.sizeBytes),
   ].filter(Boolean);
 const STATE: Record<DownloadRow["state"], () => string> = {
   downloading: msg.state_downloading,
@@ -178,7 +179,7 @@ const Details = ({ j }: { j: DownloadRow }) => {
                   <span className="min-w-0 flex-1 truncate" title={f.path}>
                     {fileName(f)}
                   </span>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{gb(f.bytes)}</span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{size(f.bytes)}</span>
                   <Progress value={ratio * 100} className="h-1 w-10 shrink-0 sm:w-16" />
                   <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">{percent(ratio)}</span>
                 </li>

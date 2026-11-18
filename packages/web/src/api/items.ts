@@ -30,7 +30,10 @@ export const items = {
   removeEpisode: (imdbId: string, key: string) =>
     call<{ removed: string[] }>(`/api/items/${imdbId}/episodes/${key}`, { method: "DELETE" }),
   removeSeason: (imdbId: string, n: number) =>
-    call<{ removed: string[]; abandoned: number }>(`/api/items/${imdbId}/seasons/${n}`, { method: "DELETE" }),
+    // `skipped` (follows told to skip the season) is optional while daemons without it are around.
+    call<{ removed: string[]; abandoned: number; skipped?: number }>(`/api/items/${imdbId}/seasons/${n}`, {
+      method: "DELETE",
+    }),
   candidates: (imdbId: string, o: { season?: number; episode?: number; quality?: string }) => {
     const p = new URLSearchParams();
     if (o.season !== undefined) p.set("season", String(o.season));

@@ -11,7 +11,7 @@ import { Select } from "@/shared/ui/select";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
-import { gb } from "@/shared/format";
+import { size } from "@/shared/format";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { Scored, Candidates, ImdbId, ItemDetail } from "@skoop/contract";
@@ -65,8 +65,8 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
 // `force` once the user has said to download a release that won't fit.
 type ListProps = { onPick: (key: string, force: boolean) => void; busy?: string; current?: string };
 
-// Bytes as GB, nothing and less shown as zero.
-const space = (bytes: number) => gb(Math.max(bytes, 1));
+// Nothing and less shown as zero.
+const space = (bytes: number) => size(Math.max(bytes, 0));
 // The daemon's rule (Candidates in the contract), so a pick it would refuse asks first.
 const fitsOn = (c: Candidates, s: Scored) => c.free === undefined || c.free - (s.release.sizeBytes ?? 0) >= c.keep;
 
@@ -90,7 +90,7 @@ const Candidate = ({ s, c, onPick, busy, current }: { s: Scored; c: Candidates }
         ) : (
           <div className="truncate text-muted-foreground">
             {[
-              s.release.sizeBytes ? gb(s.release.sizeBytes) : undefined,
+              s.release.sizeBytes ? size(s.release.sizeBytes) : undefined,
               s.release.seeders === undefined ? undefined : msg.n_seeders({ count: s.release.seeders }),
               s.rejected ?? s.reasons.join(" · "),
             ]

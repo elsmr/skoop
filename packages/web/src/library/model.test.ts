@@ -72,10 +72,10 @@ test("a movie's status names its quality, with percent, rate and time left", () 
   });
 });
 
-test("a season pack's status counts the episodes that are complete", () => {
+test("a season pack's status counts the episodes that are ready", () => {
   const files = [file("S01E01", true), file("S01E02", true), file("S01E03", false)];
   expect(cardStatus(titleWith(active({ episodeKey: "S01", files, rateDown: 1 })), NOW)).toMatchObject({
-    what: "Season 1 · 2 of 3 episodes",
+    what: "Season 1 · 2 of 3 ready",
   });
   expect(cardStatus(titleWith(active({ episodeKey: "S01", rateDown: 1 })), NOW)).toMatchObject({ what: "Season 1" });
 });

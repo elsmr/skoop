@@ -690,16 +690,7 @@
   "err_client_from_config": "The torrent client comes from config.toml; edit it there.",
   "err_roots_nested": "Movies and series need separate folders, not one inside the other.",
   "err_root_not_writable": "{dir}: cannot create or not writable by the daemon.",
-  "season_n_episodes_of": [
-    {
-      "declarations": ["input n", "input done", "input count", "local c = count: plural"],
-      "selectors": ["c"],
-      "match": {
-        "c=one": "Season {n} · {done} of {count} episode",
-        "c=other": "Season {n} · {done} of {count} episodes"
-      }
-    }
-  ],
+  "season_n_ready_of": "Season {n} · {done} of {count} ready",
   "n_downloads": [
     {
       "declarations": ["input count", "local n = count: plural"],
@@ -723,7 +714,28 @@
       }
     }
   ],
-  "delete_season_downloads": "Downloads bringing it are cancelled, and what they fetched is deleted.",
+  "delete_season_cancels": [
+    {
+      "declarations": ["input count", "input list", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "The download of {list} is cancelled, and what it fetched is deleted.",
+        "n=other": "The downloads of {list} are cancelled, and what they fetched is deleted."
+      }
+    }
+  ],
+  "delete_season_whole_show_keeps": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "The download of the whole show keeps going.",
+        "n=other": "The {count} downloads of the whole show keep going."
+      }
+    }
+  ],
+  "delete_season_follow_skips": "Auto-download will skip this season from now on.",
+  "auto_download_skips_it": "auto-download skips it from now on",
   "n_downloads_cancelled": [
     {
       "declarations": ["input count", "local n = count: plural"],
