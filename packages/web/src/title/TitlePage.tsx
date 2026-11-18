@@ -430,6 +430,8 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                     <Seasons
                       imdbId={imdbId}
                       seasons={detail.seasons}
+                      downloads={jobs}
+                      follows={followed}
                       busy={busy}
                       onAdd={(r, key) => void add(r, key)}
                       onChoose={setChoosing}

@@ -24,12 +24,12 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { Progress } from "@/shared/ui/progress";
 import { cn } from "@/shared/utils";
-import { date, list, percent, runtime } from "@/shared/format";
-import { today } from "@/library/model";
+import { date, list, percent, runtime, some } from "@/shared/format";
+import { isActive, today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { ChooseReleaseIcon } from "./ReleasePicker";
 import { PlayItem, type PlayOption } from "./play";
-import type { ItemDetail, WatchView } from "@skoop/contract";
+import type { DownloadRow, Follow, ItemDetail, WatchView } from "@skoop/contract";
 import { items } from "@/api/items";
 
 type Season = ItemDetail["seasons"][number];
@@ -48,9 +48,42 @@ const arrivingWords = (e: Ep) =>
       ? msg.processing()
       : `${msg.state_downloading()} ${percent(e.progress)}`;
 
+// Whether a follow would bring the season back, read as plan/scope.ts reads its scope.
+const followCovers = (f: Follow, s: Season) => {
+  if (f.scope === "all") return true;
+  const since = f.since;
+  if (f.scope === "new") return since !== null && s.episodes.some((e) => e.aired === undefined || e.aired > since);
+  const from = /^from:S(\d+)$/.exec(f.scope);
+  if (from) return s.season >= Number(from[1]);
+  const one = /^S(\d+)(?:E\d+)?$/.exec(f.scope);
+  return one !== null && Number(one[1]) === s.season;
+};
+
+// What deleting a season does besides its files, as the daemon does it: downloads of the
+// season or of one of its episodes are cancelled (named here), a whole-show download keeps
+// going (it brings other seasons too), and a follow that would bring the season back skips it.
+export const seasonDeletion = (s: Season, downloads: DownloadRow[], follows: Follow[]) => {
+  const prefix = `S${String(s.season).padStart(2, "0")}`;
+  const live = downloads.filter(isActive);
+  return {
+    cancelled: live.flatMap((j) =>
+      j.episodeKey === prefix
+        ? [msg.season_n({ n: s.season })]
+        : j.episodeKey?.startsWith(`${prefix}E`)
+          ? [j.episodeKey]
+          : [],
+    ),
+    wholeShow: live.filter((j) => j.episodeKey === null).length,
+    skips: follows.some((f) => f.state !== "done" && followCovers(f, s)),
+  };
+};
+
 type Props = {
   imdbId: string;
   seasons: Season[];
+  // This title's downloads and follows, for what deleting a season takes with it.
+  downloads: DownloadRow[];
+  follows: Follow[];
   busy?: string;
   // seasons/episode as the api takes them
   onAdd: (r: { seasons?: number[]; episode?: number }, key: string) => void;
@@ -278,6 +311,8 @@ const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; child
 export const Seasons = ({
   imdbId,
   seasons,
+  downloads,
+  follows,
   busy,
   onAdd,
   onChoose,
@@ -310,6 +345,7 @@ export const Seasons = ({
             [
               msg.files_count({ count: d.removed.length }),
               d.abandoned ? msg.n_downloads_cancelled({ count: d.abandoned }) : "",
+              (d.skipped ?? 0) > 0 ? msg.auto_download_skips_it() : "",
             ].filter(Boolean),
           ),
         }),
@@ -318,6 +354,7 @@ export const Seasons = ({
     onChanged();
   };
   const doomed = seasons.find((s) => s.season === deleting);
+  const deletion = doomed && seasonDeletion(doomed, downloads, follows);
   const toggle = (n: number) =>
     setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
   return (
@@ -460,7 +497,14 @@ export const Seasons = ({
                 doomed?.episodes.some((e) => e.owned)
                   ? msg.delete_season_files({ count: doomed.episodes.filter((e) => e.owned).length })
                   : "",
-                doomed?.episodes.some((e) => e.active) ? msg.delete_season_downloads() : "",
+                deletion?.cancelled.length
+                  ? msg.delete_season_cancels({
+                      count: deletion.cancelled.length,
+                      list: some(deletion.cancelled, 3),
+                    })
+                  : "",
+                deletion?.wholeShow ? msg.delete_season_whole_show_keeps({ count: deletion.wholeShow }) : "",
+                deletion?.skips ? msg.delete_season_follow_skips() : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
