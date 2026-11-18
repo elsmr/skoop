@@ -711,6 +711,30 @@
     }
   ],
   "stalled": "Stalled",
+  "season_downloading": "Downloading · {done}/{count}",
+  "delete_season": "Delete season",
+  "delete_season_q": "Delete season {n}?",
+  "delete_season_files": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "Its episode on disk is deleted.",
+        "n=other": "Its {count} episodes on disk are deleted."
+      }
+    }
+  ],
+  "delete_season_downloads": "Downloads bringing it are cancelled, and what they fetched is deleted.",
+  "n_downloads_cancelled": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} download cancelled",
+        "n=other": "{count} downloads cancelled"
+      }
+    }
+  ],
   "err_last_owner": "The last owner cannot be removed or demoted.",
   "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
   "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",

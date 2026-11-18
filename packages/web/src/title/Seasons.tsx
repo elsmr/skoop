@@ -14,6 +14,7 @@ import * as m from "motion/react-m";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,8 +22,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
+import { Progress } from "@/shared/ui/progress";
 import { cn } from "@/shared/utils";
-import { date, runtime } from "@/shared/format";
+import { date, list, percent, runtime } from "@/shared/format";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { ChooseReleaseIcon } from "./ReleasePicker";
@@ -34,6 +36,17 @@ type Season = ItemDetail["seasons"][number];
 type Ep = Season["episodes"][number];
 
 const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
+// A download is still bringing it. An episode a pack has already delivered and
+// import placed is owned while the pack goes on; that one has arrived.
+const coming = (e: Ep) => e.active && !(e.owned && (e.progress ?? 0) >= 1);
+// Complete in the client but not in the library yet: import has it.
+const processing = (e: Ep) => (e.progress ?? 0) >= 1;
+const arrivingWords = (e: Ep) =>
+  e.progress === undefined
+    ? msg.state_downloading()
+    : processing(e)
+      ? msg.processing()
+      : `${msg.state_downloading()} ${percent(e.progress)}`;
 
 type Props = {
   imdbId: string;
@@ -113,7 +126,7 @@ const Row = ({
     : e.owned
       ? msg.state_in_library()
       : e.active
-        ? msg.state_downloading()
+        ? arrivingWords(e)
         : isAired
           ? msg.state_missing()
           : msg.state_not_aired_yet();
@@ -154,10 +167,22 @@ const Row = ({
             ))}
           </div>
         </div>
-        {e.active ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-primary">
-            <Loader2 aria-hidden className="size-3.5 animate-spin" /> {msg.state_downloading()}
-          </span>
+        {coming(e) ? (
+          e.progress === undefined || processing(e) ? (
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 text-xs",
+                processing(e) ? "text-muted-foreground" : "text-primary",
+              )}
+            >
+              <Loader2 aria-hidden className="size-3.5 animate-spin" /> {arrivingWords(e)}
+            </span>
+          ) : (
+            <span aria-hidden className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-primary">
+              <Progress value={e.progress * 100} className="h-1 w-12 sm:w-16" />
+              {percent(e.progress)}
+            </span>
+          )
         ) : !e.owned && isAired ? (
           <Button
             size="xs"
@@ -275,6 +300,24 @@ export const Seasons = ({
         .map((s) => s.season),
     );
   });
+  const [deleting, setDeleting] = useState<number>();
+  const removeSeason = async (n: number) => {
+    setDeleting(undefined);
+    await items.removeSeason(imdbId, n).match(
+      (d) =>
+        toast(msg.deleted({ name: msg.season_n({ n }) }), {
+          description: list(
+            [
+              msg.files_count({ count: d.removed.length }),
+              d.abandoned ? msg.n_downloads_cancelled({ count: d.abandoned }) : "",
+            ].filter(Boolean),
+          ),
+        }),
+      (f) => toast.error(f.message),
+    );
+    onChanged();
+  };
+  const doomed = seasons.find((s) => s.season === deleting);
   const toggle = (n: number) =>
     setClosed((c) => (c.has(n) ? new Set([...c].filter((x) => x !== n)) : new Set([...c, n])));
   return (
@@ -282,6 +325,17 @@ export const Seasons = ({
       {seasons.map((s) => {
         const have = s.episodes.filter((e) => e.owned).length;
         const missing = s.episodes.filter((e) => !e.owned && !e.active && aired(e)).length;
+        const inFlight = s.episodes.filter((e) => e.active);
+        const measured = inFlight.flatMap((e) => e.progress ?? []);
+        const downloading =
+          inFlight.length > 0
+            ? [
+                msg.season_downloading({ done: inFlight.filter(processing).length, count: inFlight.length }),
+                measured.length ? percent(measured.reduce((a, b) => a + b, 0) / measured.length) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : "";
         const isOpen = !closed.has(s.season);
         // Unwatched is the offer only once every episode on disk is watched.
         const allWatched =
@@ -300,8 +354,18 @@ export const Seasons = ({
                 />
                 <h3 className="shrink-0 font-medium">{msg.season_n({ n: s.season })}</h3>
                 <span className="truncate text-xs tabular-nums text-muted-foreground">
-                  {have}/{s.episodes.length}
-                  {missing ? ` · ${msg.n_missing({ count: missing })}` : ""}
+                  {[
+                    have > 0 || !downloading ? `${have}/${s.episodes.length}` : "",
+                    missing ? msg.n_missing({ count: missing }) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  {downloading && (
+                    <span className="text-primary">
+                      {have > 0 || missing ? " · " : ""}
+                      {downloading}
+                    </span>
+                  )}
                 </span>
               </button>
               {missing > 1 && (
@@ -330,7 +394,7 @@ export const Seasons = ({
                   <span className="max-sm:hidden">{msg.choose_release()}</span>
                 </Button>
               )}
-              {have > 0 && onMarkSeason && (
+              {(have > 0 || inFlight.length > 0) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -343,8 +407,16 @@ export const Seasons = ({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => onMarkSeason(s.season, !allWatched)}>
-                      {allWatched ? msg.mark_season_unwatched() : msg.mark_season_watched()}
+                    {have > 0 && onMarkSeason && (
+                      <>
+                        <DropdownMenuItem onClick={() => onMarkSeason(s.season, !allWatched)}>
+                          {allWatched ? msg.mark_season_unwatched() : msg.mark_season_watched()}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    <DropdownMenuItem variant="destructive" onClick={() => setDeleting(s.season)}>
+                      <Trash2 className="size-4" /> {msg.delete_season()}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -382,6 +454,35 @@ export const Seasons = ({
           </section>
         );
       })}
+      <Dialog open={doomed !== undefined} onOpenChange={(o) => !o && setDeleting(undefined)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{msg.delete_season_q({ n: deleting ?? 0 })}</DialogTitle>
+            <DialogDescription>
+              {[
+                doomed?.episodes.some((e) => e.owned)
+                  ? msg.delete_season_files({ count: doomed.episodes.filter((e) => e.owned).length })
+                  : "",
+                doomed?.episodes.some((e) => e.active) ? msg.delete_season_downloads() : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleting(undefined)}>
+              {msg.cancel()}
+            </Button>
+            <Button
+              variant="destructive"
+              icon={<Trash2 />}
+              onClick={() => deleting !== undefined && void removeSeason(deleting)}
+            >
+              {msg.delete()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
