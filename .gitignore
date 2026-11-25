@@ -3,8 +3,9 @@ dist
 .env
 *.db
 .dev
-compose.yml
-deploy
+local/
 plans/
 *.tmp.ts
 project.inlang/cache
+/config/
+/media/

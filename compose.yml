@@ -1,0 +1,27 @@
+# docker compose up -d --build, then open http://<host>:5700/.
+# Paths come from .env beside this file (SKOOP_CONFIG, SKOOP_MEDIA); any config key is
+# SKOOP_<SECTION>__<KEY> under environment.
+name: skoop
+services:
+  skoop:
+    build: .
+    image: skoop:local
+    container_name: skoop
+    restart: unless-stopped
+    # mDNS needs it: the TV app finding skoop, skoop finding Chromecasts. Also lets torrent peers in.
+    network_mode: host
+    environment:
+      SKOOP_LIBRARY__MOVIES: /media/Movies
+      SKOOP_LIBRARY__SERIES: /media/Series
+      # On the library's filesystem, so imports hardlink instead of copying.
+      SKOOP_CLIENTS__BUILTIN__DOWNLOAD_DIR: /media/downloads
+    volumes:
+      - ${SKOOP_CONFIG:-./config}:/config
+      - ${SKOOP_MEDIA:-./media}:/media
+    # Intel/AMD GPU:
+    # devices: ["/dev/dri:/dev/dri"]
+    # NVIDIA GPU (nvidia-container-toolkit):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu, video, compute, utility] }]
