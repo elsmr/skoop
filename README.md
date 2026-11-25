@@ -1,94 +1,285 @@
 <p align="center"><img src="docs/banner.svg" width="720" alt="skoop"></p>
 
-<p align="center">A CLI for self-hosters that sits between a torrent client and Jellyfin/Plex.<br>
-Search → download → clean → rename → in your library → your media server knows.</p>
+<p align="center">A self-hosted media center with downloads built in.<br>
+Find a title, skoop fetches it, files it and plays it in the browser, on your TV or over Chromecast.</p>
 
 <p align="center">
+  <a href="#features">Features</a> ·
   <a href="#install">Install</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#web-app">Web app</a> ·
   <a href="#configuration">Configuration</a> ·
-  <a href="#web-ui">Web UI</a> ·
   <a href="#development">Development</a>
 </p>
 
-```
-skoop download "harbor lights 2017"
-✓ download 4: Harbor.Lights.2017.1080p.WEB-DL.DDP5.1.H.264-GRP → transmission
-# …download finishes…
-# → Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv
-```
+skoop does the whole path in one install: your library, a player for every screen, accounts with
+their own watch state, and the downloads that fill the library. It searches your indexers, and a
+built-in torrent engine fetches the release your quality profile prefers. The file lands in the
+library as soon as it is complete, with subtitles, seek previews and intro markers. You don't need
+a separate torrent client, media server or *arr stack, though skoop works with Transmission,
+qBittorrent, Jellyfin and Plex if you already run them.
 
-- Pick the **media**, not the torrent: metadata lookup (Cinemeta, TVmaze, TMDB, OMDB) resolves the title; a quality profile picks the release.
-- **Import the moment the download finishes** — hardlinked into the library, so it keeps seeding with no extra disk. Torrent removed at your seed ratio.
-- **Event-driven**: client hooks and inotify trigger imports; a slow reconcile pass is only the safety net.
-- **Strict layout** Jellyfin and Plex both parse: `Title (Year) [imdbid-tt…]/`. Templates if you disagree.
-- **`organize`** cleans an existing messy library the same way.
-- Bring your own indexers: any Torznab endpoint, or any site with a JSON/RSS search API, mapped in config. None are bundled.
+skoop is one binary (Bun) with SQLite state and a TOML config, on Linux and macOS. You drive it
+from the web app, the Android TV app or the CLI.
 
-Single binary (Bun), SQLite state, TOML config. Linux and macOS.
+## Features
+
+**Watching**
+
+- **The web app** is served by the daemon itself: your library as a poster wall with scores, a page
+  per title with seasons and episodes, ⌘K search, and a keyboard shortcut for nearly everything.
+- **A player for any file.** MP4s play as they are, and MKV, E-AC-3 and DTS are remuxed to HLS on
+  the fly. It resumes where you stopped, offers *Skip intro* and a *Next episode* countdown, shows
+  seek previews, and draws subtitles in your style and with their timing synced to the dialogue.
+- **An Android TV app** (`packages/tv`) with shelves, title pages, a native player and the home
+  screen's Watch Next row. It finds the daemon on the network and signs in with a code.
+- **Chromecast** from any browser: the daemon is the sender and skoop's own receiver runs on the TV,
+  passing E-AC-3 and TrueHD through when the TV can decode them. **AirPlay** works through Safari.
+- **Accounts**: viewer, manager and owner, each with their own positions, watched marks and
+  subtitle preferences. The daemon is its own OAuth 2.1 / OpenID Connect server.
+
+**Getting media**
+
+- **Add a title, not a torrent.** Search the catalogue (Cinemeta, TVmaze, TMDB, OMDb, MDBList),
+  pick a movie, a series or some seasons, and a quality profile (`uhd`, `hd`, `compact` or your
+  own) picks the release. You can choose the release yourself instead.
+- **Auto-download** keeps a title wanted: new episodes as they air, and a movie once its digital
+  or disc release is out, which keeps cams out.
+- **The torrent engine is built in** (rqbit). Downloads show live on their posters, and each one
+  opens to its files, peers and trackers. Transmission or qBittorrent take over when you configure
+  them.
+- **Bring your own indexers**: any Torznab/Newznab endpoint (Jackett, Prowlarr, private trackers), or
+  any site with a JSON/RSS search API, mapped field by field. skoop bundles none.
+- A disk-space gate, a pinned quality per title, and an extra tracker list for bare info hashes.
+
+**Your library**
+
+- **Ready as soon as a file finishes.** Files are hardlinked into the library, so they keep seeding
+  without using more disk, and the torrent goes at your seed ratio. A season pack's episodes become
+  playable one by one as each completes.
+- **Enrichment** after import: missing subtitles (SubDL, OpenSubtitles), subtitle timing, seek-preview
+  thumbnails, keyframe indexes, and where the intro and credits start. `[hwaccel]` uses the GPU when
+  one is there.
+- **Plain folders**: `Title (Year) [imdbid-tt…]/`, a layout Jellyfin and Plex parse too, so the
+  files stay usable without skoop. `library organize` puts an existing library into this layout, and
+  `library import` brings users and watch state over from Jellyfin.
+
+**Running it**
+
+- A user service (systemd or launchd) without root, or a Docker image with ffmpeg built in.
+- First-run setup works in the browser or with `skoop init`, and `doctor` checks every integration
+  live.
+- Logs carry a trace id per request. Traces, metrics and logs go to OpenTelemetry when
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- The CLI is scriptable: `--json` everywhere, no prompts without a TTY, and stable exit codes.
 
 ## Install
 
-From source (Bun ≥ 1.2, Rust):
+skoop runs on Linux and macOS.
+
+### Docker Compose
+
+The image includes ffmpeg; nothing else is needed on the host.
+
+```sh
+git clone https://github.com/elsmr/skoop && cd skoop
+cat > .env <<'EOF'
+SKOOP_CONFIG=/srv/skoop          # config.toml, the database, posters, previews
+SKOOP_MEDIA=/srv/media           # Movies/, Series/ and downloads/ go here
+EOF
+mkdir -p /srv/skoop /srv/media/Movies /srv/media/Series
+docker compose up -d --build     # the first build compiles ffmpeg and the torrent engine: several minutes
+```
+
+Then open `http://<host>:5700/`:
+
+1. **Claim the install.** The setup code is in `docker logs skoop`, or create the owner from the
+   terminal with `docker exec -it skoop skoop claim`.
+2. **Add an indexer** under Settings › Indexers. The library page lists whatever still blocks
+   downloads.
+3. **Add a title** (`a`).
+
+The compose file (`compose.yml`) uses host networking, which the TV app and Chromecast need to
+find skoop over mDNS. Downloads go to `downloads/` under `SKOOP_MEDIA`, on the same filesystem as
+the library, so imports are hardlinks. To use a GPU, uncomment the Intel/AMD or NVIDIA block (see
+`[hwaccel]`). To change anything else, set `SKOOP_<SECTION>__<KEY>` under `environment`, edit
+`config.toml` in `SKOOP_CONFIG`, or use Settings in the web app. To update, `git pull` and run
+`docker compose up -d --build` again.
+
+The container runs as root, so files in the library belong to root. If you want them owned by
+your user instead, add `user: "1000:1000"` (your uid and gid) to the service and make sure that
+user can write both folders.
+
+### From source
+
+You need Bun ≥ 1.4 and a Rust toolchain for the torrent engine. ffmpeg is needed for streaming
+anything but browser-ready MP4s, and for previews, embedded subtitles and skip detection.
 
 ```sh
 bun install
 bun run build:rqbit      # the torrent engine's native addon
-bun run build            # → packages/cli/dist/skoop, a single binary, web UI included
-sudo install packages/cli/dist/skoop /usr/local/bin/
-skoop init
+bun run build            # → packages/cli/dist/skoop, one binary with the web app inside
+install -m 755 packages/cli/dist/skoop ~/.local/bin/
+skoop init               # library folders, an indexer, the owner account, the daemon as a user service
 ```
 
-Docker: `docker build -t skoop .` then run with `-v <config>:/config -v <media>:<media> --network host`
-(add `--device /dev/dri` for an Intel/AMD GPU, `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility` for NVIDIA; see `[hwaccel]`).
-An empty `/config` gets a default `config.toml` on first start; set `SKOOP_LIBRARY__MOVIES` / `SKOOP_LIBRARY__SERIES`
-(or edit the file), open the web UI, claim it, and add an indexer under Settings › Indexers — the
-library page lists whatever still blocks downloads until it is done.
+### Release binaries
+
+`packaging/release.sh` builds tarballs for `linux`/`darwin` × `x64`/`arm64` and a Homebrew
+formula, and the `release` workflow also pushes a multi-arch image to ghcr.io. No public release
+is published yet. Once one is, `packaging/install.sh` installs the right tarball into
+`~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
+```
 
 ## Quickstart
 
+Most of skoop is in the web app: add titles, turn on auto-download, watch, and manage users and
+settings. The CLI does the same from a terminal (in Docker, prefix commands with
+`docker exec -it skoop`):
+
 ```sh
-skoop init                       # library folders, an indexer, daemon + owner account, optional extras; tests each, writes config.toml
 skoop download "quiet signal"    # a series: prompts for seasons (or --season 1,2 / --yes for all)
-skoop follow "quiet signal"      # keep grabbing new episodes as they air; a movie once it is out
+skoop follow "quiet signal"      # auto-download: new episodes as they air; a movie once it is out
 skoop status                     # daemon, downloads in flight, recent results (-w: live)
+skoop download ls                # every download; `download show <id>` for one in full
 skoop library ls                 # what is on disk, with the IMDb id every command takes in place of a title
 skoop library enrich /media      # subtitles, seek previews and keyframe indexes for what you already have
-skoop daemon install             # register the daemon (systemd user unit / launchd agent); init offers this
-skoop claim                      # create the owner account for the web UI (Docker: docker exec -it skoop skoop claim); init offers this
-skoop library organize --dry-run # what would change in your existing library
-skoop library organize           # apply confident moves, review the rest (-y: no questions)
+skoop library organize --dry-run # what would change to bring an existing library into skoop's layout
+skoop library import             # users and watch state from Jellyfin, once
+skoop quality pin "quiet signal" hd
+skoop claim                      # create the owner account, or show the setup code
 skoop doctor                     # every integration, live
 ```
 
-Every command has `--help`. `skoop help --json` dumps the full command tree.
+Every command has `--help`, and `skoop help --json` dumps the full command tree.
+
+## Web app
+
+The daemon serves the web app at http://127.0.0.1:5700/. It is built into the binary, so there is
+nothing else to install.
+
+- **Library**: your titles as a poster wall with year, runtime and IMDb/Rotten Tomatoes scores,
+  filtered by All / Movies / Series. A title that is still downloading shows a bar at the foot of
+  its poster with what is coming, the percent, rate and time left, or that it is paused or
+  stalled. A season pack's card counts how many of its episodes are ready.
+- **Title page**: *Play*, *Download* (pick the release under a quality profile you can switch right
+  there), and *Auto-download* for new episodes, a season, or a movie once a good release exists.
+  Episodes show as on disk, downloading (with their own progress), missing or not aired. A season
+  can be deleted: its files, its empty folder and the downloads bringing it. The title's downloads
+  are listed with the reason for any failure.
+- **Add** (`a`): search the catalogue, and open a result for seasons, quality and releases, or
+  download a movie straight from the list.
+- **Activity** (`d`): `status` for the web. Open a download to see its files, peers and trackers.
+- **Settings**: per browser (general, subtitle style), per account (devices signed in as you), and
+  for the owner: library, downloads, indexers, trackers, system and users.
+- ⌘K searches your library and the metadata providers in one box, and `?` lists every shortcut.
+
+The JSON API it talks to is on the same listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
+`/api/downloads`, `/api/follows`, and `/events` (SSE). Its shapes are valibot schemas in
+`packages/contract`.
+
+### Accounts
+
+The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts. You can
+create the **owner** from the terminal with `skoop claim` (in Docker, `docker exec -it skoop skoop
+claim`). Alternatively, the daemon's startup log and `skoop status` show a setup code that the
+first visitor enters at `/claim` to do the same from a browser.
+
+There are three roles:
+
+- **viewer**: browse and play.
+- **manager**: also add and remove downloads, follows and titles.
+- **owner**: also manage users and settings.
+
+Each role is a bundle of scopes (`library:read`, `downloads:write`, `users:write`, …). Every route
+names the scope it needs, and a token never carries more than its user's role allows. The web app
+is a public PKCE client, and `skoop` on the same machine is a confidential client whose secret
+lives in the data dir. `/health`, client hook pings and poster images stay unauthenticated.
+
+OpenID Connect discovery needs HTTPS or `localhost`. Behind a reverse proxy, or when the app is
+opened on more than one address, list them all:
+
+```toml
+[daemon]
+origins = ["https://skoop.example.com", "http://192.168.1.7:5700"]
+```
+
+The daemon then honours the proxy's `X-Forwarded-Host`/`-Proto` and refuses any other host, which
+also shuts out DNS rebinding. Each origin is its own issuer, so you sign in once per address.
+
+## Playing in the browser, on a TV, over Cast
+
+MP4s the browser can decode play as they are. Anything else (MKVs, E-AC-3, DTS) is served as HLS:
+the daemon remuxes on the fly, copying the video and converting audio to AAC only when the
+browser can't decode it. The stream is cut into segments on the file's keyframes, which is why
+every file gets a keyframe index (`[enrich.keyframes]`). If the index is missing, the player builds
+it on first play, and the title shows as *indexing* on its card and in Activity until then.
+
+Every signed-in user has their own positions, watched marks and subtitle preferences. The player
+reports progress as it goes, and the title page resumes and offers the next episode.
+`[enrich.skips]` gives the player a *Skip intro* button and a *Next episode* countdown in the
+credits, but only where the daemon is sure of them. A crowd-sourced guess gets the button without
+the countdown.
+
+**The TV app** (`packages/tv`, Android TV / Google TV, Android 8+) has shelves, title pages and a
+native player (Media3) that draws subtitles the way the web player does. It adds what you're watching to
+the home screen's Watch Next row. The daemon announces itself as `_skoop._tcp` over mDNS (with the
+first `daemon.origins` entry as the address when a proxy fronts it), and the app lists what it
+hears before offering a field for an address.
+
+To sign the app in, it shows a code. Open **⋯ → Sign in a TV** in the web app and type it, and the
+device gets a session as you, with your role (RFC 8628 device authorization). The approve page
+names the device. Only approve a code you can see on your own screen: a code someone else sends
+you signs *their* device in as you. **Settings → Devices** lists the TVs signed in as you and can
+sign one out, which takes hold within `auth.access_minutes`. Install the app with
+`packages/tv/run.sh` (see the toolchain notes at its top).
+
+**Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
+and hands the TV the same HLS or MP4 URL the page would play. That's why the Cast button works
+from any browser and no Google script is loaded. The TV fetches the stream over plain HTTP from the
+daemon's own address on the interface that reached it, whatever address the browser is on, so the
+video never detours through a reverse proxy. On the TV, skoop's own receiver (`packages/receiver`)
+draws subtitles the way the web player does (same presets, size, timing offset, HDR variant,
+PGS). The daemon learns which codecs the TV decodes, so E-AC-3 or TrueHD is passed through as it
+is instead of being remuxed to AAC. A Google TV running the skoop app takes the cast itself (Cast
+Connect). **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
+
+In Docker, both mDNS directions (TV discovery and Cast) need `--network host`.
 
 ## How it works
 
 ```
 get ──▶ metadata (IMDb id) ──▶ indexers ──▶ score vs quality profile ──▶ disk gate ──▶ client
                                                                                       │
-daemon: client hook (curl) / inotify / reconcile timer ──▶ process ──▶ import ◀── download complete
+daemon: client hook (curl) / inotify / reconcile timer ──▶ process ──▶ import ◀── file complete
                                                                  └─▶ hardlink|copy|move → library → player refresh
+                                                                 └─▶ enrich: subtitles, timing, keyframes, trickplay, skips
                                                         seed ratio reached ──▶ remove torrent + data
 ```
 
-Download states: `downloading → imported → done`. `imported` means playable and still seeding.
-Every transition is compare-and-set in SQLite, so hooks, inotify and the reconcile pass can race safely.
+Download states: `downloading → imported → done`. `imported` means the file is playable and still
+seeding. Every transition is a compare-and-set in SQLite, so hooks, inotify and the reconcile pass
+can race safely. A season pack doesn't wait for the whole torrent: each episode is imported and
+indexed as soon as its file is complete.
 
-A **follow** is `download` that keeps running. The daemon re-checks it (hourly while something aired in the
-last two weeks, every `follow.check_hours` otherwise), grabs the first release the profile accepts, and
-marks it done when the scope is on disk (and, for open-ended scopes, the series has ended). Series default
-to new episodes only (`--from 3`, `--all`, `--season 2` widen that); `download` offers to follow a series that
-is still running. A movie is not searched before its digital or disc release date (falling back to
-`movie_wait_days` after the first release date when none is known), and movie releases must carry a
-source tag, so mislabelled low-quality releases are rejected.
-`follow ls` shows what each one waits for; `status` and `doctor` flag follows that have wanted
-something for `stale_days` with nothing found.
+A **follow** is a `download` that keeps running. The daemon re-checks it hourly while something
+aired in the last two weeks, and every `follow.check_hours` otherwise. It grabs the first release
+the profile accepts, and marks the follow done when the scope is on disk (for open-ended scopes,
+also once the series has ended). Series default to new episodes only (`--from 3`, `--all` and
+`--season 2` widen that), and `download` offers to follow a series that is still running. A movie
+is not searched before its digital or disc release date. When no such date is known, skoop waits
+`movie_wait_days` after the first release date. Movie releases must carry a source tag, so
+mislabelled low-quality releases are rejected. `follow ls` shows what each follow waits for, and
+`status` and `doctor` flag follows that have wanted something for `stale_days` without finding it.
+Deleting a season makes the title's follows skip it.
 
 ## Configuration
 
-`~/.config/skoop/config.toml` (or `$SKOOP_HOME/config.toml`). `init` writes a fully
+`~/.config/skoop/config.toml` (or `$SKOOP_HOME/config.toml`; in Docker, `SKOOP_CONFIG/config.toml`).
+The library, downloads, indexers and trackers are also editable under Settings in the web app. `init` writes a fully
 commented one, starting with a `#:schema` line that gives Taplo-based editors (VS Code *Even
 Better TOML*, Zed, Helix, Neovim) completion and hover docs from `schema/config.json` — generated
 from the same validator the CLI uses (`bun run schema`). Any key:
@@ -96,8 +287,8 @@ from the same validator the CLI uses (`bun run schema`). Any key:
 
 Only two things are required: the two `[library]` folders and at least one indexer (Cinemeta
 and TVmaze answer metadata without keys, the builtin engine downloads without a client). The
-daemon is needed for downloads, imports, follows and the web UI; everything else is optional. `doctor`
-marks what is still missing as *needed before skoop download works*, and the web UI's library page
+daemon is needed for downloads, imports, follows and the web app; everything else is optional. `doctor`
+marks what is still missing as *needed before skoop download works*, and the web app's library page
 says the same until it is fixed.
 
 ```toml
@@ -166,9 +357,9 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # [clients.builtin]
 # download_dir = "/srv/media/downloads"  # on the library's disk so imports hardlink; listen_port = 6881 pins the peer port
 
-[players.jellyfin]                     # or [players.plex] with token = "…"
-url = "http://127.0.0.1:8096"
-api_key = "…"
+# [players.jellyfin]                   # only alongside an existing media server: refreshed after each import
+# url = "http://127.0.0.1:8096"        # or [players.plex] with token = "…"
+# api_key = "…"
 
 [follow]
 # movie_wait_days = 60                 # days after the first release date before a followed movie is searched (no digital date known)
@@ -209,9 +400,9 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 # device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv) or adapter index (cuda)
 ```
 
-## Running as a service
+## Running as a service, logs and telemetry
 
-`skoop daemon install` writes a user-level unit (`~/.config/systemd/user` on Linux,
+Outside Docker, `skoop daemon install` writes a user-level unit (`~/.config/systemd/user` on Linux,
 `~/Library/LaunchAgents` on macOS) pointing at this binary and starts `skoop daemon`.
 Nothing outside your home is touched, no root needed; `daemon uninstall` reverses it,
 `skoop status` / `daemon logs` show what it is doing (`logs` renders the stored logfmt in
@@ -243,105 +434,74 @@ database — set `daemon.hook_url` when the client cannot reach `127.0.0.1`. Wit
 daemon still imports via inotify on the download directory and reconciles every
 `daemon.reconcile_min` minutes.
 
-## Web UI
-
-The daemon serves it at http://127.0.0.1:5700/ — it is inside the binary, nothing to install.
-
-One screen: your library as a poster wall with year, runtime and IMDb/Rotten Tomatoes scores.
-Downloads in flight sit in it as dimmed cards with a progress ring and become the real card
-when they import. Click a title: *Play* opens it in your Jellyfin/Plex, *Download* picks the
-release under a quality profile you can switch right there, *Auto-download* covers new
-episodes (or a season, or a movie once a good release exists), episodes show as on disk /
-downloading / missing / not aired, and the title's downloads are listed with why anything
-failed. The Downloads panel (top right) is `status` for the web. ⌘K searches your library and
-the metadata providers in one box; `?` lists every shortcut.
-
-The JSON API it talks to is on the same listener: `/api/status`, `/api/library`, `/api/items/<imdb>`,
-`/api/downloads`, `/api/follows`, and `/events` (SSE).
-
-The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts:
-`skoop claim` creates the **owner** from the terminal (in Docker, `docker exec -it skoop skoop
-claim`), or the daemon's startup log and `skoop status` show a setup code that the first visitor
-enters at `/claim` to do the same from a browser. Roles — **viewer** (browse,
-play), **manager** (add and remove downloads, follows, titles), **owner** (users, settings) — are
-bundles of scopes (`library:read`, `downloads:write`, `users:write`, …); every route names the one it
-needs, and a token never carries more than its user's role allows. The web app is a public PKCE
-client; `skoop` on the same machine is a confidential client whose secret lives in the data dir.
-OpenID Connect discovery needs HTTPS or `localhost`. Behind a reverse proxy, or when the app is
-opened on more than one address, list them all: `daemon.origins = ["https://skoop.example.com",
-"http://192.168.1.7:5700"]`. The daemon then honours the proxy's `X-Forwarded-Host`/`-Proto` and
-refuses any other host, which also shuts out DNS rebinding. Each origin is its own issuer: sign
-in once per address. `/health`, client hook pings and poster images stay unauthenticated.
-
-A device without a keyboard (the TV app) signs in with a code: it shows one, you open **⋯ → Sign
-in a TV** in the web app, type it, and the device gets a session as you, with your role (RFC 8628
-device authorization; `skoop-tv` is a public client). The approve page names the device (the box's
-own name and model, editable) — only approve a code you can see on your own screen, since a code
-sent to you by someone else signs *their* device in as you. **Settings → Devices** lists the TVs
-signed in as you and signs one out; that takes hold within `auth.access_minutes`. The address the
-device connects to must be one the daemon accepts — anything when `daemon.origins` is unset,
-otherwise a listed one.
-
-The TV finds the daemon on its own: the daemon announces itself as `_skoop._tcp` over mDNS (with
-the first `daemon.origins` entry as the address to use when a proxy fronts it), and the app lists
-what it hears before offering a field for an address. In Docker that needs `--network host`, as
-Cast discovery does.
-
-### Playing in the browser and on a TV
-
-MP4s the browser can decode play as they are. Anything else — MKVs, E-AC-3, DTS — is served as
-HLS: the daemon remuxes on the fly (video copied, audio to AAC only when the browser cannot
-decode it), cut into segments on the file's keyframes, which is why every file gets a keyframe
-index (`[enrich.keyframes]`; the player builds one on first play if it is missing, and shows the
-title as *indexing* on its card and in Downloads until then). Subtitles ride along as HLS
-renditions: text tracks only, styled by the TV, not by skoop.
-
-Every signed-in user has their own positions and watched marks. The player reports as it goes,
-the title page resumes and offers the next episode, and `[enrich.skips]` gives the player a
-*Skip intro* button and a *Next episode* countdown in the credits (only where the daemon is sure
-of them; a crowd-sourced guess gets the button without the clock).
-
-**Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
-and hands the TV the same HLS or MP4 URL the page would play, so the Cast button works from any
-browser and no Google script is loaded. The TV fetches the stream from the daemon's own address
-on the interface that reached it, over plain HTTP, whatever address the browser is on — so the
-video never detours through a reverse proxy. In Docker `--network host` is what lets it
-hear mDNS. **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
-
-On the TV skoop runs its own receiver (`packages/receiver`): subtitles drawn the way the web
-player draws them — same presets, size, timing offset, HDR variant, PGS — and the daemon learns
-which codecs the TV decodes, so E-AC-3 or TrueHD stays as it is instead of being remuxed to AAC.
-
 ## For scripts and agents
 
-- `--json` on every data command; stable field names.
-- `--yes`, `--season`, or an IMDb id in place of a title (`skoop library ls` lists them) remove every prompt. Without a TTY the CLI never waits:
-  an ambiguous request exits **3** with the candidates in the output.
+- `--json` on every data command, with stable field names.
+- `--yes`, `--season`, or an IMDb id in place of a title (`skoop library ls` lists them) remove
+  every prompt. Without a TTY, the CLI never waits: an ambiguous request exits **3** with the
+  candidates in the output.
 - Exit codes: `0` ok · `1` failure · `2` usage · `3` a choice is needed.
 - `skoop help --json` describes all commands, options and exit codes.
 
-## Status
-
-v0.1. Tested end to end with Transmission + Jellyfin on Linux. qBittorrent, Plex,
-TMDB, OMDB and Torznab adapters are written against their documented APIs and need
-real-world confirmation. Windows is not supported.
-
-Roadmap: stall fallback (re-pick when a download stalls), notifications (webhook / Apprise),
-quality upgrades.
-
 ## Development
+
+You need Bun ≥ 1.4, a Rust toolchain (rustup) and ffmpeg. The e2e suite also wants Chromium
+(`bun run --cwd e2e playwright install chromium`).
 
 ```sh
 bun install
-bun run build:rqbit       # the torrent engine's native addon; needs Rust
-bun run dev:stack         # the whole thing from source, reloading on edit: fake providers, a throwaway
-                          # home with a small fictional library, sign in as dev / dev-password on :5173
-bun run check             # lint, format, types, unit tests
-bun run e2e               # builds the binary, then drives it against the same fakes
+bun run build:rqbit       # the torrent engine's addon; again after editing its Rust
+bun run dev:stack         # the whole thing from source, reloading on edit
 ```
 
-Nothing above reaches a real provider. How it fits together, the layer rules, testing and
-releases: [CONTRIBUTING.md](CONTRIBUTING.md).
+`dev:stack` starts fake providers (catalogue, indexer, poster host), an rqbit session seeding a
+two-second test pattern, and a daemon on a throwaway `SKOOP_HOME` with a small fictional library.
+The UI runs with HMR in front of it. Sign in as `dev` / `dev-password` (owner) or `guest` /
+`guest-password` (viewer). The banner prints the URLs, the log and a CLI line wired to the stack.
+Nothing reaches the internet, and Ctrl-C deletes everything.
+
+| Command | What it does |
+| --- | --- |
+| `bun run dev:stack --otel` | the same, exporting traces, metrics and logs to a local ClickStack (HyperDX on :8080) |
+| `bun run dev:stack --lan` | the daemon on every interface, for a TV on the network |
+| `bun run dev:docker` | the stack on the image's Debian + ffmpeg |
+| `bun run dev <command>` | the CLI alone, state in `packages/cli/.dev` |
+| `bun run dev:web` | the UI alone with HMR, proxied to `SKOOP_DAEMON` (default :5700) |
+| `bun run check` | oxlint, oxfmt, tsc for every package, unit tests |
+| `bun run e2e` | builds the binary, then drives it (CLI, daemon, web app in Chromium) against the fakes |
+| `bun run bench` | parsers and ffmpeg passes on synthetic fixtures |
+| `bun run schema` | regenerates `schema/config.json`, `schema/wire.json` and the TV app's `Wire.kt` |
+| `cd packages/tv && ./gradlew ktfmtCheck lintDebug` | the TV app's checks |
+
+Each worktree gets its own ports (web 5173, daemon 5701, +10 per worktree), so several stacks run
+side by side.
+
+The workspace:
+
+| Package | |
+| --- | --- |
+| `std` | results, `parseJson`, backoff: what everything builds on |
+| `contract` | every shape that crosses a boundary (HTTP API, SSE, Cast, provider ports), as valibot schemas |
+| `core` | the library: release parsing and matching, planning, adapters, SQLite, the pipeline |
+| `api` | everything the daemon serves over HTTP |
+| `cli` | the binary, and the only thing that talks to a terminal |
+| `web` | the React web app, embedded in the binary |
+| `rqbit` | the builtin torrent engine, a native addon over rqbit |
+| `cast`, `receiver` | the Cast sender in the daemon, and the receiver page on the TV |
+| `subtitles` | subtitle parsing and rendering shared by the web app and the receiver |
+| `tv` | the Android TV app (Kotlin, Compose) |
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the architecture and its layer rules, testing, logs and
+traces, the commit format, and releases. [AGENTS.md](AGENTS.md) is the short version for coding
+agents.
+
+## Status
+
+v0.1. Tested end to end with Transmission + Jellyfin on Linux. qBittorrent, Plex, TMDB, OMDb and
+Torznab adapters are written against their documented APIs and need real-world confirmation. Windows is not supported.
+
+Roadmap: re-picking a release when a download stalls, notifications (webhook / Apprise), and
+quality upgrades.
 
 ## Legal
 
