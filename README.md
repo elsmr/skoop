@@ -234,8 +234,8 @@ To sign the app in, it shows a code. Open **⋯ → Sign in a TV** in the web ap
 device gets a session as you, with your role (RFC 8628 device authorization). The approve page
 names the device. Only approve a code you can see on your own screen: a code someone else sends
 you signs *their* device in as you. **Settings → Devices** lists the TVs signed in as you and can
-sign one out, which takes hold within `auth.access_minutes`. Install the app with
-`packages/tv/run.sh` (see the toolchain notes at its top).
+sign one out, which takes hold within `auth.access_minutes`. To install the app, see
+[Installing the TV app](#installing-the-tv-app).
 
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS on its own network
 and hands the TV the same HLS or MP4 URL the page would play. That's why the Cast button works
@@ -248,6 +248,47 @@ is instead of being remuxed to AAC. A Google TV running the skoop app takes the 
 Connect). **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
 In Docker, both mDNS directions (TV discovery and Cast) need `--network host`.
+
+### Installing the TV app
+
+There is no prebuilt APK and no Play Store listing: you build the app and install it over adb.
+
+1. **The toolchain**: JDK 17 and the Android command-line tools. On macOS:
+
+   ```sh
+   brew install openjdk@17 android-commandlinetools
+   sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools
+   ```
+
+   `run.sh` defaults `JAVA_HOME` and `ANDROID_HOME` to Homebrew's paths; set both elsewhere.
+
+2. **Connect the box over Wi-Fi.** You do this once per box.
+   - On the TV: Settings → System → About → press *Android TV OS build* seven times.
+   - Then: Settings → System → Developer options → Wireless debugging: on → *Pair device with
+     pairing code*.
+   - Then, with that dialog still open, run:
+
+   ```sh
+   adb=$ANDROID_HOME/platform-tools/adb
+   $adb pair <tv-ip>:<pairing port> <six-digit code>   # the port and code the dialog shows
+   $adb connect <tv-ip>:<port>                         # the port at the top of the Wireless debugging screen
+   ```
+
+   The pairing holds, but the connect port changes on every reboot. `adb devices` should list the
+   box.
+
+3. **Build, install and start**: `packages/tv/run.sh`. It builds the release variant, installs it
+   with Play named as the installer (Cast Connect only launches apps Play installed), and
+   precompiles it, because a sideloaded app would otherwise stutter while you scroll until the
+   box's nightly compile. `run.sh --debug` builds the debuggable variant instead. Run it again to
+   update.
+
+4. **Sign in.** The app lists the skoop daemons it hears on the network, or takes an address.
+   Approve the code it shows under **⋯ → Sign in a TV** in the web app.
+
+The release build is signed with the debug key, which is enough for sideloading. To publish it,
+sign it with your own key. The toolchain notes at the top of `packages/tv/run.sh` also set up an
+emulator, and [CONTRIBUTING.md](CONTRIBUTING.md) covers pointing the app at a dev stack.
 
 ## How it works
 
