@@ -1,7 +1,7 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, normalize, relative, sep } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { inSpan } from "../telemetry";
 import { isWithin, key } from "./library";
@@ -75,8 +75,12 @@ const taggedEpisode = (name: string, release: ReturnType<typeof parseRelease>): 
 const subtitleEpisode = (sub: string, release: ReturnType<typeof parseRelease>) =>
   taggedEpisode(basename(sub), release) ?? taggedEpisode(basename(dirname(sub)), release);
 
-// Already at the target, possibly with a collision counter ("….2.srt").
-const inPlace = (src: string, dst: string) => src === dst || src.replace(/\.\d+(\.[^.]+)$/, "$1") === dst;
+// Already at the target, possibly with a collision counter ("….2.srt"). `dst`
+// comes from join, so `src` is normalized to the same separators first.
+const inPlace = (src: string, dst: string) => {
+  const at = normalize(src);
+  return at === dst || at.replace(/\.\d+(\.[^.]+)$/, "$1") === dst;
+};
 
 const unique = (dst: string, taken: Set<string>) => {
   const pick = (n: number): string => {
