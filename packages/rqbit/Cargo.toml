@@ -37,7 +37,7 @@ panic = "abort"
 strip = true
 opt-level = "z"
 
-# librqbit is vendored: skoop changes the engine's internals, which the binding
+# librqbit is vendored: Skoop changes the engine's internals, which the binding
 # cannot reach through its public API.
 [patch.crates-io]
 librqbit = { path = "librqbit" }
