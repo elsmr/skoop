@@ -83,8 +83,8 @@ const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
 const season = join(h.series, `Quiet Signal (2021) [imdbid-${SHOW.imdb_id}]`, "Season 01");
 const seasonFiles = (n: number) =>
   until(async () => {
-    // The .skoop sidecar (keyframes, trickplay) is not an episode.
-    const names = existsSync(season) ? (await readdir(season)).filter((f) => !f.startsWith(".")) : [];
+    // Sidecars (.skoop, subtitles) are not episodes.
+    const names = existsSync(season) ? (await readdir(season)).filter((f) => f.endsWith(".mkv")) : [];
     return names.length === n ? names.toSorted() : undefined;
   });
 
