@@ -8,6 +8,7 @@ import {
   type Stream,
   type MediaItem,
   type Skip,
+  type TorrentReader,
 } from "@skoop/contract";
 import {
   decodeSubtitle,
@@ -102,6 +103,8 @@ const WINDOW = 600;
 const HEAD_SECONDS = 10;
 // The follower's reads; a read resolves once all of it is on disk.
 const FOLLOW_CHUNK = 1 << 20;
+// How often the files still downloading are checked for still being so.
+const SWEEP_MS = 10_000;
 
 // `token`: the bearer the playlist was fetched with; segment URIs repeat it.
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
@@ -122,7 +125,7 @@ export type HlsOptions = {
 // title + key is resolved under the library roots on every request, or
 // among the title's files still downloading.
 export const media = (
-  pl: Pipeline,
+  pl: Pick<Pipeline, "lib" | "inflight" | "inflightIndexes" | "reindex">,
   item: (id: MediaItem["imdbId"]) => RA<MediaItem>,
   probes: ProbeCache,
   probe: Pick<Probe, "streams" | "keyframesFromCues">,
@@ -185,83 +188,131 @@ export const media = (
         : okAsync(base);
     });
 
-  // What is known of each file still downloading, by its id: the probe, the
-  // keyframe index (kept by the pipeline, which hands it to the library file
-  // at import) and how far its bytes run unbroken from the start. Each is
-  // found in the background from the first sight of the file, so no request
-  // waits for pieces.
-  const infos = new Map<string, MediaInfo>();
+  // What is known of each file still downloading, by its id: the probe, how
+  // far its bytes run unbroken from the start, the tasks under way and every
+  // reader open on it. Each is found in the background from the first sight
+  // of the file, so no request waits for pieces. The keyframe index is kept
+  // by the pipeline, which hands it to the library file at import.
+  type Watched = {
+    id: string;
+    item: MediaItem;
+    info?: MediaInfo;
+    front: number;
+    busy: Set<string>;
+    readers: Set<TorrentReader>;
+  };
+  const watched = new Map<string, Watched>();
   const indexes = pl.inflightIndexes;
-  const fronts = new Map<string, number>();
 
-  const locateInflight = (f: InflightFile): Located => {
-    const kf = indexes.get(f.id);
+  // A file no longer downloading (imported, removed, the switch turned off)
+  // is dropped within SWEEP_MS: closing its readers fails every read waiting
+  // on its pieces, and with them the loopback requests and ffmpeg runs.
+  const sweeper: { timer?: ReturnType<typeof setInterval> } = {};
+  const drop = (id: string) => {
+    const w = watched.get(id);
+    watched.delete(id);
+    indexes.delete(id);
+    reads.forget(id);
+    for (const r of w?.readers ?? []) void r.close();
+  };
+  const sweep = () => {
+    if (watched.size === 0) {
+      clearInterval(sweeper.timer);
+      sweeper.timer = undefined;
+      return;
+    }
+    const titles = new Map([...watched.values()].map((w) => [w.item.imdbId, w.item]));
+    for (const title of titles.values())
+      void pl
+        .inflight(title)
+        .map((files) => {
+          const live = new Set(files.map((f) => f.id));
+          for (const [id, w] of watched) if (w.item.imdbId === title.imdbId && !live.has(id)) drop(id);
+        })
+        .orTee(log.failure);
+  };
+
+  // Every reader on the file is opened through its entry, so dropping the
+  // entry closes them all.
+  const locateInflight = (title: MediaItem, d: InflightFile): Located => {
+    const w = watched.get(d.id) ?? { id: d.id, item: title, front: 0, busy: new Set(), readers: new Set() };
+    watched.set(d.id, w);
+    sweeper.timer ??= setInterval(sweep, SWEEP_MS);
+    const open = (): RA<TorrentReader> =>
+      d.open().map((r) => {
+        const tracked: TorrentReader = { ...r, close: () => (w.readers.delete(tracked), r.close()) };
+        w.readers.add(tracked);
+        return tracked;
+      });
+    const kf = indexes.get(d.id);
     return {
-      key: f.key,
-      path: f.path,
+      key: d.key,
+      path: d.path,
       sidecars: [],
-      id: f.id,
-      input: reads.url(f.id, f.open),
-      inflight: f,
-      size: f.bytes,
+      id: d.id,
+      input: reads.url(d.id, open),
+      inflight: { ...d, open },
+      size: d.bytes,
       mtimeMs: 0,
-      info: infos.get(f.id),
+      info: w.info,
       indexed: kf !== undefined,
       offset: kf?.offset,
     };
   };
+  const frontOf = (f: Located) => watched.get(f.id)?.front ?? 0;
 
   // One run of each per file at a time. A failed probe or walk is tried
   // again on the next sight; a failed index is not, as the file's cues do
-  // not change: without them it plays once imported.
-  const busy = new Set<string>();
-  const once = (task: string, f: Located, retry: boolean, run: () => RA<unknown>) => {
-    const key = `${task}:${f.id}`;
-    if (busy.has(key)) return;
-    busy.add(key);
+  // not change: without them it plays once imported. A run that fails
+  // because its file was dropped is no failure.
+  const once = (task: string, w: Watched, retry: boolean, run: () => RA<unknown>) => {
+    if (w.busy.has(task)) return;
+    w.busy.add(task);
     void run().orTee((e) => {
+      if (watched.get(w.id) !== w) return;
       log.failure(e);
-      if (retry) busy.delete(key);
+      if (retry) w.busy.delete(task);
     });
   };
 
   // The follower walks the file from its first byte and drops what it
   // reads: while it is open the client fetches the pieces after it first,
   // and how far it has got is all a playlist may list.
-  const followers = new Set<{ close(): Promise<void> }>();
-  const walk = (f: Located, inflight: InflightFile): RA<void> =>
+  const walk = (w: Watched, inflight: InflightFile): RA<void> =>
     inflight.open().andThen((r) => {
-      followers.add(r);
       const go = async (): Promise<Failure | undefined> => {
-        for (let at = fronts.get(f.id) ?? 0; at < f.size;) {
-          const got = await r.read(at, Math.min(FOLLOW_CHUNK, f.size - at));
+        for (let at = w.front; at < inflight.bytes;) {
+          const got = await r.read(at, Math.min(FOLLOW_CHUNK, inflight.bytes - at));
           if (got.isErr()) return got.error;
           if (got.value.length === 0) return undefined;
           at += got.value.length;
-          fronts.set(f.id, at);
+          w.front = at;
         }
         return undefined;
       };
-      return fromSafe(go().finally(() => (followers.delete(r), r.close()))).andThen((e) =>
-        e ? errAsync(e) : okAsync(undefined),
-      );
+      return fromSafe(go().finally(() => r.close())).andThen((e) => (e ? errAsync(e) : okAsync(undefined)));
     });
 
   const touch = (f: Located) => {
     const inflight = f.inflight;
-    if (!inflight) return;
-    once("probe", f, true, () =>
+    const w = watched.get(f.id);
+    if (!inflight || !w) return;
+    once("probe", w, true, () =>
       probe.streams(f.input).map((info) => {
-        if (info) infos.set(f.id, info);
+        if (info) w.info = info;
       }),
     );
-    once("index", f, false, () =>
+    once("index", w, false, () =>
       inflight
         .open()
         .andThen((r) => probe.keyframesFromCues(f.input, r))
-        .andThen((k) => (k ? okAsync(indexes.set(f.id, k)) : errAsync(fail(SCOPE, "ffprobe or ffmpeg not found")))),
+        .andThen((k) => {
+          if (!k) return errAsync(fail(SCOPE, "ffprobe or ffmpeg not found"));
+          if (watched.get(w.id) === w) indexes.set(w.id, k);
+          return okAsync(undefined);
+        }),
     );
-    once("follow", f, true, () => walk(f, inflight));
+    once("follow", w, true, () => walk(w, inflight));
   };
 
   // The segments of a file and how many of them can be served now: all of a
@@ -269,7 +320,7 @@ export const media = (
   type Laid = { layout: Layout; listed: number };
   const arrange = (f: Located, kf: Index, duration: number): Laid => {
     const layout = { offset: kf.offset, times: kf.times, segments: segments(kf, duration) };
-    const listed = f.inflight ? listable(kf, layout.segments, fronts.get(f.id) ?? 0, f.size) : layout.segments.length;
+    const listed = f.inflight ? listable(kf, layout.segments, frontOf(f), f.size) : layout.segments.length;
     return { layout, listed };
   };
   const ready = (f: Located): boolean => {
@@ -375,7 +426,7 @@ export const media = (
         .andThen((fs) => traverse(fs, (f) => locate(f, true)))
         .andThen((located) =>
           pl.inflight(i).map((inflight) => {
-            const more = inflight.filter((f) => !located.some((l) => l.key === f.key)).map(locateInflight);
+            const more = inflight.filter((f) => !located.some((l) => l.key === f.key)).map((f) => locateInflight(i, f));
             more.forEach(touch);
             return [...located, ...more].map(view);
           }),
@@ -392,7 +443,7 @@ export const media = (
         return pl.inflight(i).andThen((inflight) => {
           const d = inflight.find((x) => x.key === key);
           if (!d) return errAsync(fail("not-found", `${imdbId} has no ${key}`));
-          const located = locateInflight(d);
+          const located = locateInflight(i, d);
           touch(located);
           return okAsync(located);
         });
@@ -804,7 +855,7 @@ export const media = (
           ...(from > 0 ? ["-ss", String(from / rate)] : []),
           "-copyts",
           "-i",
-          f.inflight ? `${f.input}?below=${fronts.get(f.id) ?? 0}` : f.input,
+          f.inflight ? `${f.input}?below=${frontOf(f)}` : f.input,
           "-map",
           `0:${embedded[1]}`,
           "-to",
@@ -834,7 +885,8 @@ export const media = (
   const close = () => {
     runs.close();
     for (const p of running) p.kill();
-    for (const r of followers) void r.close();
+    clearInterval(sweeper.timer);
+    for (const id of watched.keys()) drop(id);
     reads.stop();
   };
 

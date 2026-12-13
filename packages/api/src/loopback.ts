@@ -64,6 +64,7 @@ export const rangeResponse = (
 // wait for pieces sees the end of the file instead.
 export const loopback = () => {
   const secret = crypto.randomUUID();
+  const tokenOf = (id: string) => Bun.hash(id).toString(36);
   const opens = new Map<string, () => RA<TorrentReader>>();
   const state: { server?: Bun.Server<unknown> } = {};
   const start = () =>
@@ -94,12 +95,13 @@ export const loopback = () => {
   return {
     // `id` names the bytes; the URL stays the same for the process.
     url: (id: string, open: () => RA<TorrentReader>) => {
-      const token = Bun.hash(id).toString(36);
+      const token = tokenOf(id);
       opens.set(token, open);
       const server = state.server ?? start();
       state.server = server;
       return `http://127.0.0.1:${server.port}/${secret}/${token}`;
     },
+    forget: (id: string) => void opens.delete(tokenOf(id)),
     stop: () => void state.server?.stop(true),
   };
 };

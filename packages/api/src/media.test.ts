@@ -1,6 +1,13 @@
-import { expect, test } from "bun:test";
-import type { Stream } from "@skoop/contract";
-import { hlsCodecs, stripsDolbyVision, toVtt } from "./media";
+import { expect, jest, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MediaItem, Probe, Stream, TorrentReader } from "@skoop/contract";
+import type { InflightFile } from "@skoop/core";
+import { unwrap } from "@skoop/core/test";
+import { attemptAsync, okAsync } from "@skoop/std/result";
+import { hlsCodecs, media, stripsDolbyVision, toVtt } from "./media";
+import { probeCache } from "./scan";
 
 const s = (p: Partial<Stream> & Pick<Stream, "type" | "codec">): Stream => ({
   index: 0,
@@ -60,4 +67,60 @@ test("the remux drops Dolby Vision layers only where a base layer stands on its 
   expect(stripsDolbyVision(s({ type: "video", codec: "hevc", hdr: "hdr10" }))).toBe(false);
   expect(stripsDolbyVision(s({ type: "video", codec: "av1", hdr: "dv" }))).toBe(false);
   expect(stripsDolbyVision(undefined)).toBe(false);
+});
+
+test("media: a download that stops downloading has every reader open on its file closed", async () => {
+  jest.useFakeTimers();
+  const film: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
+  const open = new Set<TorrentReader>();
+  // Every read waits on a piece that never comes, as after the torrent is removed.
+  const reader = (): TorrentReader => {
+    const waiting: (() => void)[] = [];
+    const r: TorrentReader = {
+      size: 1000,
+      read: () =>
+        attemptAsync("test", new Promise<Uint8Array>((_, reject) => waiting.push(() => reject(new Error("closed"))))),
+      close: async () => {
+        open.delete(r);
+        for (const w of waiting) w();
+      },
+    };
+    open.add(r);
+    return r;
+  };
+  const state = { downloading: true };
+  const file: InflightFile = {
+    path: "/dl/Harbor.Lights.2017.mkv",
+    bytes: 1000,
+    doneBytes: 0,
+    key: "movie",
+    id: "fake:X:Harbor.Lights.2017.mkv",
+    open: () => okAsync(reader()),
+  };
+  const probe: Probe = {
+    streams: () => okAsync(undefined),
+    subtitleTracks: () => okAsync(undefined),
+    keyframes: () => okAsync(undefined),
+    keyframesFromCues: (_, cues) => cues.read(0, 16).map(() => undefined),
+  };
+  const m = media(
+    {
+      lib: { movies: [mkdtempSync(join(tmpdir(), "skoop-media-"))], series: [] },
+      inflight: () => okAsync(state.downloading ? [file] : []),
+      inflightIndexes: new Map(),
+      reindex: () => okAsync({ queued: 0 }),
+    },
+    () => okAsync(film),
+    probeCache(probe, undefined),
+    probe,
+  );
+  expect(unwrap(await m.files(film.imdbId)).map((f) => f.downloading)).toEqual([{ downloaded: 0, ready: false }]);
+  expect(open.size).toBe(2);
+
+  state.downloading = false;
+  jest.advanceTimersByTime(10_000);
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(open.size).toBe(0);
+  m.close();
+  jest.useRealTimers();
 });
