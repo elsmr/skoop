@@ -208,20 +208,26 @@ const finishCopy = (m: Move): RA<void> =>
     fs(pipeline(createReadStream(m.src, { start: sd.size }), createWriteStream(m.dst, { flags: "a" }))),
   );
 
+const fallbackOn = (codes: string[], fallback: () => RA<Strategy>) => (f: Failure) =>
+  codes.includes(errno(f) ?? "") ? fallback() : errAsync(f);
 // Only a filesystem boundary justifies copying under `move`; a permission
 // problem must surface, not turn into a silent multi-GB copy.
-const crossDevice = (fallback: () => RA<Strategy>) => (f: Failure) => (errno(f) === "EXDEV" ? fallback() : errAsync(f));
+const CROSS_DEVICE = ["EXDEV"];
+// A hardlink needs one filesystem that has them: FAT and exFAT refuse with
+// EPERM (Linux) or ENOTSUP (macOS). The copy leaves the source alone, so
+// falling back on Linux's ambiguous EPERM loses nothing.
+const NO_LINK = ["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP"];
 
 const place = (strategy: Strategy, m: Move): RA<Strategy> =>
   fs(mkdir(dirname(m.dst), { recursive: true })).andThen(() => {
     if (strategy === "move")
       return fs(rename(m.src, m.dst))
         .map((): Strategy => "move")
-        .orElse(crossDevice(() => copyThenUnlink(m)));
+        .orElse(fallbackOn(CROSS_DEVICE, () => copyThenUnlink(m)));
     if (strategy === "hardlink")
       return fs(link(m.src, m.dst))
         .map((): Strategy => "hardlink")
-        .orElse(crossDevice(() => copy(m)));
+        .orElse(fallbackOn(NO_LINK, () => copy(m)));
     return copy(m);
   });
 
