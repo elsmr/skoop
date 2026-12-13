@@ -750,7 +750,9 @@ test("find more peers and add peer are refused for a client that cannot, and a p
     fetch(url(`/api/downloads/${j.id}/peers`), { method: "POST", body: JSON.stringify({ addr }) });
   const reannounce = await fetch(url(`/api/downloads/${j.id}/reannounce`), { method: "POST" });
   expect(reannounce.status).toBe(400);
-  expect(await reannounce.json()).toMatchObject({ error: { code: "client_cannot", params: { client: "builtin" } } });
+  const refused = await reannounce.json();
+  expect(refused).toMatchObject({ error: { code: "client_cannot", params: { client: "builtin" } } });
+  expect(refused.error.message).not.toContain("builtin");
   for (const good of ["203.0.113.5:6881", " [2001:db8::1]:6881 "]) {
     const res = await peer(good);
     expect(res.status).toBe(400);

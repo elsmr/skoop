@@ -58,7 +58,7 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
     ],
   },
   {
-    group: () => "Skoop",
+    group: msg.skoop,
     entries: [
       { id: "library", label: msg.library, Icon: FolderOpen, scope: "settings:read" },
       { id: "downloads", label: msg.downloads, Icon: Download, scope: "settings:read" },

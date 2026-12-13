@@ -50,7 +50,7 @@ export const DownloadsTab = () => {
       (v) => {
         setView(v);
         setEdit(undefined);
-        toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : "Skoop" }));
+        toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.skoop() }));
       },
     );
   return (
@@ -66,7 +66,7 @@ export const DownloadsTab = () => {
               setDraft(k === "builtin" ? undefined : view.external?.kind === k ? view.external : empty(k));
             }}
           >
-            <option value="builtin">Skoop</option>
+            <option value="builtin">{msg.skoop()}</option>
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
           </Select>

@@ -1173,7 +1173,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       settle(
         downloads
           .filter((j) => !all.some((d) => d.name === j.client))
-          .map((j) => vanished(j, `client '${j.client}' no longer configured`)),
+          .map((j) => vanished(j, "its client is no longer configured")),
         log.failure,
       ),
     );
@@ -1318,7 +1318,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   const pause = (download: Download, paused: boolean): RA<Download> =>
     downloader(download.client)
       .andThen((d) =>
-        d.pause ? d.pause(download.clientId, paused) : errAsync(fail("client", `${d.name} cannot pause from here`)),
+        d.pause ? d.pause(download.clientId, paused) : errAsync(fail("client", "its client cannot pause it from here")),
       )
       .andThen(() => requireDownload(db, download.id));
 

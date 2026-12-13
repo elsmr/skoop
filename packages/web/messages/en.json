@@ -586,6 +586,7 @@
   "mark_season_watched": "Mark season watched",
   "client_takes_new_downloads": "{client} takes new downloads",
   "client": "Client",
+  "skoop": "Skoop",
   "skoop_client_hint": "Skoop downloads it itself; nothing to set up.",
   "set_in_config_toml_short": "Set in config.toml",
   "client_url_hint": "RPC / WebUI address as seen from the daemon.",

@@ -97,7 +97,7 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
       : okAsync({});
   };
   const cannot = (d: T.Downloader, what: string) =>
-    errAsync(invalid(`${d.name} cannot ${what}`, "client_cannot", { client: d.name }));
+    errAsync(invalid(`its client cannot ${what}`, "client_cannot", { client: d.name }));
   const add = ({ imdbId, ...r }: AddRequest, c: Caller): RA<T.AddResult> =>
     item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a

@@ -109,7 +109,7 @@ export const playOptions = (o: {
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
   const on = o.partway ? msg.resume_on : msg.play_on;
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: on({ name: "Skoop" }), run: () => o.open() }] : []),
+    ...(o.file ? [{ id: "builtin", label: on({ name: msg.skoop() }), run: () => o.open() }] : []),
     ...(o.file
       ? o.devices.map((d) => ({
           id: `cast:${d.id}`,
