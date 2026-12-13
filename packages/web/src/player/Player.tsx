@@ -18,12 +18,14 @@ import { useCast, useCastSubtitles } from "@/player/useCast";
 import { useFlash, useFullscreen, useIdle, usePip } from "@/player/useChrome";
 import { ahead, useHold } from "@/player/useHold";
 import { useMediaSession } from "@/player/useMediaSession";
+import { aidOf, connectMpv, type MpvEvent, mpvPatch, sidOf } from "@/player/native";
 import { useProgress } from "@/player/useProgress";
 import { useRemote } from "@/player/useRemote";
 import { useSubtitles } from "@/player/useSubtitles";
 import { traceparent } from "@/api/http";
 import { reportPlayback, reportWatch } from "@/api/watch";
 import { mediaUrl } from "@/api/streams";
+import { withToken } from "@/auth/session";
 
 type Props = {
   imdbId: string;
@@ -111,8 +113,11 @@ export const Player = ({
   const [audioIdx, setAudioIdx] = useState(() =>
     audio !== undefined && audio < file.audio.length ? audio : defaultAudio(file, audioLanguages),
   );
+  // In the desktop shell mpv plays the file as it is, whatever its codecs.
+  const [mpv] = useState(connectMpv);
+  const planFor = (i: number): Source => (mpv ? { mode: "direct" } : plan(file, i));
   const [source, setSource] = useState<Source>(() => {
-    const p = plan(file, audioIdx);
+    const p = planFor(audioIdx);
     console.debug("[player] open", file.name, p);
     return p;
   });
@@ -127,6 +132,9 @@ export const Player = ({
   const [localTime, setTime] = useState(startAt);
   const [buffered, setBuffered] = useState(0);
   const [localPaused, setPaused] = useState(true);
+  const [ended, setEnded] = useState(false);
+  // The TV needs what a browser would get, not what mpv plays.
+  const castSource = mpv ? plan(file, audioIdx) : source;
   // Chromecast through the daemon: the TV plays what this page would, and
   // the controls below drive it instead of the <video>.
   const cast = useCast({
@@ -136,12 +144,12 @@ export const Player = ({
     title,
     label,
     path: () =>
-      source.mode === "direct"
+      castSource.mode === "direct"
         ? mediaUrl.file(imdbId, file.key)
         : mediaUrl.hls(imdbId, file.key, {
             viewer: `tv-${viewer}`,
             audio: file.audio[audioIdx]?.index,
-            aac: source.mode === "hls" && source.aac,
+            aac: castSource.mode === "hls" && castSource.aac,
             sub: subs.sub,
             master: true,
           }),
@@ -203,8 +211,9 @@ export const Player = ({
   const fullscreen = useFullscreen(shell);
   const resumeAt = useRef(startAt);
   const { hold, release, stall } = useHold(() => setPaused(true));
+  const [mpvDuration, setMpvDuration] = useState<number>();
 
-  const duration = file.duration ?? el?.duration ?? 0;
+  const duration = file.duration ?? el?.duration ?? mpvDuration ?? 0;
 
   // Direct play that the browser rejects (an MKV it will not demux, a codec
   // it misreported) falls back to the remux — whether it says so with an
@@ -275,6 +284,63 @@ export const Player = ({
     };
   }, [el, source, audioIdx, imdbId, file, fallback, casting, tell, fail, hold, release, viewer]);
 
+  // mpv's events reach the page only once it listens, so nothing loads before.
+  const [listening, setListening] = useState(false);
+  // Counts the files mpv has opened: a sidecar can only be added to an open one.
+  const [loaded, setLoaded] = useState(0);
+  const onMpv = useEffectEvent((e: MpvEvent) => {
+    // Loaded with pause=no, and mpv reports pause only when it changes.
+    if (e.kind === "file-loaded") {
+      setLoaded((n) => n + 1);
+      setPaused(false);
+    }
+    const a = attempt.current;
+    if (e.kind === "playback-restart" && a && !a.framed) {
+      attempt.current = { ...a, framed: true };
+      tell({ event: "first_frame", ms: Math.round(performance.now() - a.began) });
+    }
+    const p = mpvPatch(e);
+    if (p.time !== undefined && !scrubbing) setTime(p.time);
+    if (p.duration !== undefined) setMpvDuration(p.duration);
+    if (p.buffered !== undefined) setBuffered(p.buffered);
+    if (p.waiting !== undefined) setWaiting(p.waiting);
+    if (p.ended !== undefined) setEnded(p.ended);
+    if (p.paused !== undefined) setPaused(p.paused);
+    if (p.paused === false) {
+      setHalt(undefined);
+      wake();
+    }
+    if (p.error !== undefined) fail(p.error || msg.playback_failed());
+  });
+  useEffect(() => mpv?.listen(onMpv, () => setListening(true)), [mpv]);
+  useEffect(() => () => mpv?.command(["stop"]), [mpv]);
+  useEffect(() => {
+    if (!mpv || !listening || casting || source.mode !== "direct") return;
+    attached.current = true;
+    const trace = traceparent();
+    attempt.current = { trace, source: source.mode, began: performance.now(), framed: false };
+    tell({ event: "start", position: resumeAt.current, video: file.video?.codec, audio: file.audio[audioIdx]?.codec });
+    mpv.command([
+      "loadfile",
+      location.origin + mediaUrl.file(imdbId, file.key, { trace }),
+      "replace",
+      "-1",
+      `start=${resumeAt.current},aid=${aidOf(audioIdx)},pause=no`,
+    ]);
+    return () => {
+      attempt.current = undefined;
+    };
+  }, [mpv, listening, casting, source, audioIdx, imdbId, file, tell]);
+  // mpv draws the track itself; the delay is the offset the page would have applied.
+  useEffect(() => {
+    if (!mpv || loaded === 0) return;
+    mpv.set("sub-delay", String(subs.offset));
+    const sid = sidOf(file, subs.sub);
+    if (sid !== undefined) mpv.set("sid", sid);
+    else if (subs.sub !== undefined)
+      mpv.command(["sub-add", location.origin + withToken(mediaUrl.subs(imdbId, file.key, subs.sub)), "cached"]);
+  }, [mpv, loaded, subs.sub, subs.offset, imdbId, file]);
+
   // When the TV stops, local playback picks up from where the TV was — or,
   // if it never got the file, from where this page was.
   const castTime = useRef(0);
@@ -286,18 +352,20 @@ export const Player = ({
     if (!casting) return;
     castTime.current = castFrom();
     video.current?.pause();
+    mpv?.set("pause", "yes");
     return () => {
       resumeAt.current = castTime.current;
       attached.current = false;
       setTime(castTime.current);
     };
-  }, [casting]);
+  }, [casting, mpv]);
 
   const seek = (t: number) => {
     const target = Math.min(Math.max(0, t), duration || t);
     setTime(target);
     if (casting) return cast.seek(target);
     if (video.current) video.current.currentTime = target;
+    mpv?.command(["seek", String(target), "absolute"]);
   };
   // The slider starts from the clock as shown, the TV's while it plays.
   const scrub = (on: boolean) => {
@@ -307,7 +375,6 @@ export const Player = ({
 
   const intro = introAt(file.skips, time);
   const credits = creditsAt(file.skips, time);
-  const [ended, setEnded] = useState(false);
   // Cancel hides the offer until the next file; `time` alone decides when it shows.
   const [declined, setDeclined] = useState(false);
   const offer = next && !declined && (ended || credits !== undefined);
@@ -323,6 +390,10 @@ export const Player = ({
     if (casting) {
       show(cast.playing ? "pause" : "play");
       return cast.playing ? cast.pause() : cast.play();
+    }
+    if (mpv) {
+      mpv.set("pause", localPaused ? "no" : "yes");
+      return show(localPaused ? "play" : "pause");
     }
     const v = video.current;
     if (!v) return;
@@ -361,6 +432,11 @@ export const Player = ({
     v.muted = muted;
     v.playbackRate = rate;
   }, [el, volume, muted, rate]);
+  useEffect(() => {
+    mpv?.set("volume", String(Math.round(volume * 100)));
+    mpv?.set("mute", muted ? "yes" : "no");
+    mpv?.set("speed", String(rate));
+  }, [mpv, volume, muted, rate]);
 
   // Entering the browser's floating window from the full player leaves the
   // page, as the corner would; the window is the corner then. The overlay
@@ -401,7 +477,7 @@ export const Player = ({
     const act = keyAction(e, {
       local: !casting,
       mini,
-      canStep: video.current?.paused ?? false,
+      canStep: mpv ? localPaused : (video.current?.paused ?? false),
       time,
       duration,
       volume,
@@ -456,18 +532,22 @@ export const Player = ({
     resumeAt.current = time;
     attached.current = false;
     setHalt(undefined);
-    setSource(plan(file, audioIdx));
+    setSource(planFor(audioIdx));
   };
   const away = idle && !paused;
   const shown = !unplayable && !preparing;
+  // mpv draws under the page: index.css clears everything above it while this is set.
+  const throughPage = mpv !== undefined && !mini && !casting && shown;
 
   return (
     <main
       aria-label={`${title}${label ? ` ${label}` : ""}`}
       tabIndex={-1}
       ref={page}
+      data-mpv={throughPage ? "" : undefined}
       className={cn(
-        "bg-black text-white outline-none [--ring:oklch(1_0_0/60%)]",
+        "text-white outline-none [--ring:oklch(1_0_0/60%)]",
+        !throughPage && "bg-black",
         mini ? "relative w-full" : "absolute inset-0",
       )}
       onKeyDown={mini ? onKey : undefined}
@@ -475,7 +555,8 @@ export const Player = ({
       <div
         ref={shell}
         className={cn(
-          "relative w-full bg-black",
+          "relative w-full",
+          !throughPage && "bg-black",
           mini && !casting ? "aspect-video" : "h-full",
           away && !casting && !mini && "cursor-none",
         )}
@@ -490,6 +571,13 @@ export const Player = ({
             links={links}
             download={mediaUrl.file(imdbId, file.key, { download: true })}
             onRetry={halt?.kind === "failed" ? retry : undefined}
+          />
+        ) : mpv ? (
+          <div
+            aria-hidden
+            className={cn("h-full w-full", casting && "hidden")}
+            onClick={toggle}
+            onDoubleClick={fullscreen.toggle}
           />
         ) : (
           // Kept mounted while the TV plays: it holds AirPlay availability and
@@ -669,7 +757,7 @@ export const Player = ({
             onAudio={(i) => {
               resumeAt.current = time;
               setAudioIdx(i);
-              setSource(plan(file, i));
+              setSource(planFor(i));
             }}
             subs={subs}
             cast={cast}

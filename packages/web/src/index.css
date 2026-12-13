@@ -146,6 +146,17 @@
   }
 }
 
+/* The desktop shell's mpv draws under the webview: while the player shows it
+   (Player.tsx, data-mpv), nothing between it and the controls may paint. */
+html:has([data-mpv]),
+html:has([data-mpv]) body,
+#root > :has([data-mpv]) {
+  background: transparent;
+}
+html:has([data-mpv]) #root > :not(:has([data-mpv])) {
+  visibility: hidden;
+}
+
 /* Login backdrop: two crimson glows drifting slowly behind a glass card. */
 .glow::before,
 .glow::after {

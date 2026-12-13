@@ -1,0 +1,68 @@
+import { expect, test } from "bun:test";
+import type { MediaFile, SubtitleTrack } from "@skoop/contract";
+import { aidOf, mpvPatch, sidOf } from "./native";
+
+const track = (id: string, source: SubtitleTrack["source"]): SubtitleTrack => ({
+  id,
+  source,
+  codec: "subrip",
+  forced: false,
+  sdh: false,
+});
+const file: MediaFile = {
+  key: "movie",
+  name: "movie.mkv",
+  container: "mkv",
+  size: 1,
+  probed: true,
+  indexed: true,
+  audio: [],
+  subtitles: [track("s0", "sidecar"), track("e3", "embedded"), track("s1", "sidecar"), track("e5", "embedded")],
+  skips: [],
+};
+const prop = (name: string, value: string | null) => mpvPatch({ kind: "property", name, value });
+
+test("mpv's numeric strings become seconds, and unavailable ones change nothing", () => {
+  expect(prop("time-pos", "12.345000")).toEqual({ time: 12.345 });
+  expect(prop("duration", "5400.000000")).toEqual({ duration: 5400 });
+  expect(prop("demuxer-cache-time", "42.500000")).toEqual({ buffered: 42.5 });
+  expect(prop("time-pos", null)).toEqual({});
+  expect(prop("duration", "nonsense")).toEqual({});
+});
+
+test("pause is the paused state, and a cache stall or a seek is waiting", () => {
+  expect(prop("pause", "yes")).toEqual({ paused: true });
+  expect(prop("pause", "no")).toEqual({ paused: false });
+  expect(prop("paused-for-cache", "yes")).toEqual({ waiting: true });
+  expect(prop("paused-for-cache", "no")).toEqual({ waiting: false });
+  expect(prop("seeking", "yes")).toEqual({ waiting: true });
+  expect(prop("seeking", "no")).toEqual({});
+});
+
+test("the first frame after a load or seek ends waiting, and the end of the file ends playback", () => {
+  expect(mpvPatch({ kind: "playback-restart" })).toEqual({ waiting: false, ended: false });
+  expect(prop("eof-reached", "yes")).toEqual({ ended: true });
+  expect(mpvPatch({ kind: "end-file", reason: "eof", error: null })).toEqual({ paused: true, ended: true });
+  expect(mpvPatch({ kind: "end-file", reason: "stop", error: null })).toEqual({});
+  expect(mpvPatch({ kind: "end-file", reason: "error", error: "unrecognized file format" })).toEqual({
+    error: "unrecognized file format",
+  });
+});
+
+test("volume, mute and speed are not echoed back into the page", () => {
+  expect(prop("volume", "50.000000")).toEqual({});
+  expect(prop("mute", "yes")).toEqual({});
+  expect(prop("speed", "1.500000")).toEqual({});
+});
+
+test("the audio track is numbered from 1 in the file's order", () => {
+  expect(aidOf(0)).toBe("1");
+  expect(aidOf(2)).toBe("3");
+});
+
+test("an embedded subtitle is numbered among the embedded ones, a sidecar has no number, none is off", () => {
+  expect(sidOf(file, "e3")).toBe("1");
+  expect(sidOf(file, "e5")).toBe("2");
+  expect(sidOf(file, "s1")).toBeUndefined();
+  expect(sidOf(file, undefined)).toBe("no");
+});

@@ -1,0 +1,112 @@
+import { attemptAsync } from "@skoop/std/result";
+import type { MediaFile } from "@skoop/contract";
+
+// What packages/desktop forwards from libmpv as the `mpv` event. Values are
+// mpv's string forms ("yes", "12.345000"); null is unavailable.
+export type MpvEvent =
+  | { kind: "property"; name: string; value: string | null }
+  | { kind: "file-loaded" }
+  | { kind: "playback-restart" }
+  | { kind: "end-file"; reason: "eof" | "stop" | "quit" | "error" | "redirect"; error: string | null };
+
+declare global {
+  interface Window {
+    __TAURI__?: {
+      core?: { invoke?: (cmd: string, args: Record<string, unknown>) => Promise<unknown> };
+      event?: { listen?: (event: "mpv", handler: (e: { payload: MpvEvent }) => void) => Promise<() => void> };
+    };
+  }
+}
+
+export type Mpv = {
+  command: (args: string[]) => void;
+  set: (name: string, value: string) => void;
+  listen: (on: (e: MpvEvent) => void, ready: () => void) => () => void;
+};
+
+// Inside the desktop shell, which plays through libmpv drawn under the
+// webview; undefined in a browser.
+export const connectMpv = (): Mpv | undefined => {
+  const tauri = typeof window === "undefined" ? undefined : window.__TAURI__;
+  const invoke = tauri?.core?.invoke;
+  const listen = tauri?.event?.listen;
+  if (!invoke || !listen) return undefined;
+  return {
+    command: (args) => void attemptAsync("mpv", invoke("mpv_command", { args })),
+    set: (name, value) => void attemptAsync("mpv", invoke("mpv_set", { name, value })),
+    listen: (on, ready) => {
+      const off = attemptAsync(
+        "mpv",
+        listen("mpv", (e) => on(e.payload)),
+      ).map((unlisten) => {
+        ready();
+        return unlisten;
+      });
+      return () => void off.map((unlisten) => unlisten());
+    },
+  };
+};
+
+export type MpvPatch = {
+  time?: number;
+  duration?: number;
+  buffered?: number;
+  paused?: boolean;
+  waiting?: boolean;
+  ended?: boolean;
+  error?: string;
+};
+
+const seconds = (value: string | null) => {
+  const n = value === null ? Number.NaN : Number(value);
+  return Number.isFinite(n) ? n : undefined;
+};
+// Volume, mute and speed are left out: the page is their only writer, and
+// echoing them back would fight a slider being dragged.
+const propertyPatch = (name: string, value: string | null): MpvPatch => {
+  const n = seconds(value);
+  const yes = value === "yes";
+  switch (name) {
+    case "time-pos":
+      return n === undefined ? {} : { time: n };
+    case "duration":
+      return n === undefined ? {} : { duration: n };
+    case "demuxer-cache-time":
+      return n === undefined ? {} : { buffered: n };
+    case "pause":
+      return { paused: yes };
+    case "paused-for-cache":
+      return { waiting: yes };
+    case "seeking":
+      return yes ? { waiting: true } : {};
+    case "eof-reached":
+      return yes ? { ended: true } : {};
+    default:
+      return {};
+  }
+};
+
+// The player state an mpv event changes.
+export const mpvPatch = (e: MpvEvent): MpvPatch => {
+  switch (e.kind) {
+    case "property":
+      return propertyPatch(e.name, e.value);
+    case "playback-restart":
+      return { waiting: false, ended: false };
+    case "end-file":
+      return e.reason === "eof" ? { paused: true, ended: true } : e.reason === "error" ? { error: e.error ?? "" } : {};
+    case "file-loaded":
+      return {};
+  }
+};
+
+// mpv numbers tracks per type from 1, in the order the file has them; the
+// daemon lists audio streams in that order too.
+export const aidOf = (audioIdx: number) => String(audioIdx + 1);
+// An embedded track's `sid`, or "no" for none; undefined for a sidecar, which
+// mpv has to be given (sub-add).
+export const sidOf = (file: MediaFile, id: string | undefined): string | undefined => {
+  if (id === undefined) return "no";
+  const i = file.subtitles.filter((s) => s.source === "embedded").findIndex((s) => s.id === id);
+  return i < 0 ? undefined : String(i + 1);
+};
