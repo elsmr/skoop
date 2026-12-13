@@ -2,25 +2,32 @@
 # The torrent engine's addon (packages/rqbit), named as packages/rqbit/index.js
 # requires it. Built natively per target platform like ffmpeg below, so the
 # cdylib links against that platform's glibc without a cross toolchain.
+# The crates compile against a stub first, so an edit under src/ reuses that
+# layer; touch makes cargo see the real lib.rs as newer than the stub.
 FROM rust:1-slim-trixie AS rqbit
 WORKDIR /rqbit
 COPY packages/rqbit/Cargo.toml packages/rqbit/Cargo.lock packages/rqbit/build.rs ./
+RUN mkdir src && touch src/lib.rs && cargo build --release --locked && rm -r src
 COPY packages/rqbit/src src
-RUN cargo build --release --locked \
+RUN touch src/lib.rs && cargo build --release --locked \
   && mkdir /out \
   && cp target/release/libskoop_rqbit.so "/out/rqbit.linux-$([ "$(dpkg --print-architecture)" = arm64 ] && echo arm64 || echo x64)-gnu.node"
 
-# The build stage runs on the host's architecture and cross-compiles for the
-# target's, so an arm64 image is not a QEMU-emulated `bun install`.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS build
-ARG TARGETARCH
+# Runs on the host's architecture and names no target, so a multi-platform
+# build installs and builds the web app once for all of them.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS web
 WORKDIR /src
 COPY --parents package.json bun.lock packages/*/package.json ./
 RUN bun install --frozen-lockfile
-COPY packages packages
+# The Rust sources reach the image only as the rqbit stage's addon.
+COPY --exclude=rqbit/src --exclude=rqbit/Cargo.* --exclude=rqbit/build.rs packages packages
+RUN bun run --cwd packages/web build
+
+# Cross-compiles for the target, so an arm64 image is not a QEMU-emulated Bun.
+FROM web AS build
+ARG TARGETARCH
 COPY --from=rqbit /out/ packages/rqbit/
-RUN bun run --cwd packages/web build \
-  && cd packages/cli \
+RUN cd packages/cli \
   && bun build --compile --minify --target="bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" src/main.ts --outfile /skoop
 
 # ffmpeg drives streaming, trickplay, embedded subtitles, poster encoding and
