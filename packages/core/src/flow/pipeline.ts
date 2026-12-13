@@ -1070,9 +1070,21 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       lift(followDeps.inFlight(item.imdbId)),
     ]).map(([episodes, have, coming]) => ({ episodes, have, active: coming }));
 
+  // A stream nothing plays while it arrives would leave its player waiting
+  // for the import.
+  const streamable = (r: Request): RA<void> =>
+    r.stream
+      ? lift(playbackView(config, db)).andThen((p) =>
+          p.streamWhileDownloading
+            ? okAsync(undefined)
+            : errAsync(invalid("playing while downloading is turned off", "streaming_off")),
+        )
+      : okAsync(undefined);
+
   // The wants a request adds up to, each grabbed; what was not is said why.
   const request = (item: MediaItem, r: Request): RA<Requested> =>
-    facts(item)
+    streamable(r)
+      .andThen(() => facts(item))
       .map((f) =>
         planWants({
           item,

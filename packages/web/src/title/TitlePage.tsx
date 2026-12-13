@@ -10,7 +10,7 @@ import { useAudioLanguages, useLanguages, useMe, usePrefs } from "@/prefs";
 import { Ratings } from "@/shared/Marks";
 import { Poster, posterId } from "@/shared/Poster";
 import { Button } from "@/shared/ui/button";
-import { useTasks } from "@/shared/hooks";
+import { useFetched, useTasks } from "@/shared/hooks";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { BackButton, useEscape } from "@/shared/ui/screen";
 import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/shared/ui/dropdown-menu";
@@ -38,6 +38,7 @@ import { useLive } from "@/api/status";
 import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
 import { follows } from "@/api/follows";
+import { playback as playbackSetting } from "@/api/settings";
 import { mediaUrl } from "@/api/streams";
 
 type Props = {
@@ -85,6 +86,8 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   const [picked, setPicked] = useState<({ key: string } & Picks) | undefined>(undefined);
   // The want the release picker is open on; unset while closed.
   const [choosing, setChoosing] = useState<{ season?: number; episode?: number }>();
+  const [playback] = useFetched(() => playbackSetting.get());
+  const streams = playback?.streamWhileDownloading === true;
 
   useEscape(onClose);
 
@@ -328,7 +331,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   </Button>
                 )}
 
-                {grab && (
+                {grab && streams && (
                   <Button
                     size="sm"
                     variant={secondary}
@@ -551,7 +554,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
               p.release,
             )
           }
-          onPlay={startPlayNow}
+          onPlay={streams ? startPlayNow : undefined}
           onClose={() => setChoosing(undefined)}
         />
       )}

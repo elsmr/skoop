@@ -20,7 +20,7 @@ import type { Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
-import { ownerToken } from "./fixtures/login";
+import { ownerToken, ownerTokenWith } from "./fixtures/login";
 
 // Every provider answers 404 here, and the Cast discovery stays shut: the
 // daemon under test reaches nothing beyond this machine.
@@ -185,6 +185,22 @@ test("validation failures are 400 with the field named", async () => {
   });
   expect(stream.status).toBe(400);
   expect((await stream.json()).error.message).toContain("stream");
+});
+
+test("playback: anyone signed in reads whether play while downloading is on, only the owner sets it, and while it is off a stream is refused", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Clip", year: 2020, ids: {} }));
+  const reader = await ownerTokenWith(`http://127.0.0.1:${server.port}`, "library:read");
+  const as = { authorization: `Bearer ${reader}` };
+  const off = json("PUT", { stream_while_downloading: false });
+  expect((await fetch(url("/api/settings/playback"), off)).status).toBe(200);
+  const read = await fetch(url("/api/settings/playback"), { headers: as });
+  expect([read.status, await read.json()]).toEqual([200, { streamWhileDownloading: false, source: "web" }]);
+  expect((await fetch(url("/api/settings/playback"), { ...off, headers: as })).status).toBe(403);
+  const stream = await fetch(url("/api/downloads"), json("POST", { imdbId: "tt0000001", stream: true }));
+  expect([stream.status, (await stream.json()).error.code]).toEqual([400, "streaming_off"]);
+  expect((await fetch(url("/api/settings/playback"), json("PUT", { stream_while_downloading: true }))).status).toBe(
+    200,
+  );
 });
 
 test("unknown ids are 404", async () => {

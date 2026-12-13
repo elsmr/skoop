@@ -193,7 +193,8 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
       ),
     },
     "/api/settings/playback": {
-      GET: guard("settings:read", () => respond(lift(playbackView(config, db)))),
+      // Read by anyone: Play now shows only while it is on.
+      GET: guard("library:read", () => respond(lift(playbackView(config, db)))),
       PUT: guard("settings:write", (req: Request) =>
         respond(body(req, PlaybackOverlay).andThen((p) => lift(savePlayback(config, db, p)))),
       ),

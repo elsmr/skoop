@@ -38,6 +38,7 @@ export const clients = {
 };
 
 export const playback = {
+  // Read by anyone signed in.
   get: () => call<PlaybackView>("/api/settings/playback"),
   set: (streamWhileDownloading: boolean) =>
     call<PlaybackView>("/api/settings/playback", json({ stream_while_downloading: streamWhileDownloading }, "PUT")),

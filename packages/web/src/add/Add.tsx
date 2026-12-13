@@ -11,7 +11,7 @@ import { seedOf } from "@/title/seed";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
-import { useTasks } from "@/shared/hooks";
+import { useFetched, useTasks } from "@/shared/hooks";
 import { Screen } from "@/shared/ui/screen";
 import { cn } from "@/shared/utils";
 import { type Tab } from "@/library/filters";
@@ -21,6 +21,7 @@ import { addPath, playPath, titlePath } from "@/routes";
 import type { AddRequest, ItemDetail, SearchHit } from "@skoop/contract";
 import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
+import { playback as playbackSetting } from "@/api/settings";
 
 type Props = { q: string; kind: Tab; onClose: () => void };
 
@@ -47,11 +48,14 @@ const meta = (h: SearchHit) =>
 const Hit = ({
   h,
   back,
+  streams,
   onKeyDown,
   onAdded,
 }: {
   h: SearchHit;
   back: string;
+  // Play while downloading is on, so Play now is offered.
+  streams: boolean;
   onKeyDown: (e: React.KeyboardEvent) => void;
   onAdded: () => void;
 }) => {
@@ -120,22 +124,24 @@ const Hit = ({
           >
             {msg.download()}
           </Button>
-          <Button
-            size="xs"
-            className="relative shrink-0"
-            disabled={busy !== undefined}
-            loading={busy === "play"}
-            icon={<Play />}
-            onClick={() =>
-              void run(
-                "play",
-                () => items.get(h.imdbId),
-                (detail) => void startPlayNow(detail),
-              )
-            }
-          >
-            <span className="max-sm:sr-only">{msg.play_now()}</span>
-          </Button>
+          {streams && (
+            <Button
+              size="xs"
+              className="relative shrink-0"
+              disabled={busy !== undefined}
+              loading={busy === "play"}
+              icon={<Play />}
+              onClick={() =>
+                void run(
+                  "play",
+                  () => items.get(h.imdbId),
+                  (detail) => void startPlayNow(detail),
+                )
+              }
+            >
+              <span className="max-sm:sr-only">{msg.play_now()}</span>
+            </Button>
+          )}
           <ChooseReleaseIcon
             label={msg.choose_release_for({ name: h.year ? `${h.title} (${years(h)})` : h.title })}
             loading={busy === "choose"}
@@ -160,7 +166,7 @@ const Hit = ({
               p.release,
             )
           }
-          onPlay={(p) => void startPlayNow(choosing, p)}
+          onPlay={streams ? (p) => void startPlayNow(choosing, p) : undefined}
           onClose={() => setChoosing(undefined)}
         />
       )}
@@ -176,6 +182,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
   // The latest answer and the search it answers; the previous one stays up while the next runs.
   const [found, setFound] = useState<{ search: string; hits: SearchHit[] }>();
   const [added, setAdded] = useState<Set<string>>(new Set());
+  const [playback] = useFetched(() => playbackSetting.get());
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const needle = draft.trim();
@@ -300,6 +307,7 @@ export const AddPage = ({ q, kind, onClose }: Props) => {
                 key={h.imdbId}
                 h={h}
                 back={here}
+                streams={playback?.streamWhileDownloading === true}
                 onKeyDown={(e) => move(e, i)}
                 onAdded={() => setAdded((s) => new Set([...s, h.imdbId]))}
               />
