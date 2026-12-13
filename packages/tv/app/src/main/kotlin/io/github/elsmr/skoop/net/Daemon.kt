@@ -298,8 +298,11 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
 
   suspend fun item(imdbId: String): Outcome<ItemDetail> = get("/api/items/$imdbId") { json.decodeFromString(it) }
 
+  // A file still downloading is listed from its first sight, but has nothing to play until it is ready.
   suspend fun files(imdbId: String): Outcome<List<MediaFile>> =
-    get("/api/items/$imdbId/files") { json.decodeFromString(it) }
+    get("/api/items/$imdbId/files") { body ->
+      json.decodeFromString<List<MediaFile>>(body).filter { it.downloading?.ready != false }
+    }
 
   // `trace` puts the report in the playback's trace, beside the requests it made.
   suspend fun report(
