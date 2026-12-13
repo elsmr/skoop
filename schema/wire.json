@@ -1049,6 +1049,12 @@
         },
         "swarm": {
           "$ref": "#/$defs/Swarm"
+        },
+        "reannounce": {
+          "type": "boolean"
+        },
+        "addPeer": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2821,6 +2827,17 @@
       },
       "required": [
         "paused"
+      ]
+    },
+    "PeerRequest": {
+      "type": "object",
+      "properties": {
+        "addr": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr"
       ]
     },
     "Pending": {
