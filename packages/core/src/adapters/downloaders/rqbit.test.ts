@@ -243,4 +243,43 @@ else {
 
     expect(headAfter).toBeLessThan(15_000);
   }, 60_000);
+
+  test("a peer that disconnects while sending a piece leaves it to the others: the head of a stream arrives from the remaining 60 kB/s seeder within seconds", async () => {
+    const data = random(16 * PIECE);
+    const t = torrentFor("dying.bin", data);
+    const seeding = async (content: Uint8Array, uploadBps: number) => {
+      const dir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+      await writeFile(join(dir, "dying.bin"), content);
+      const listenPort = port();
+      const s = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort });
+      s.updateLimits(undefined, uploadBps);
+      await s.waitUntilInitialized(await s.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+      return { s, at: `127.0.0.1:${listenPort}` };
+    };
+    const headOnly = new Uint8Array(data.length);
+    headOnly.set(data.subarray(0, PIECE));
+    const dying = await seeding(headOnly, 20_000);
+    const remaining = await seeding(data, 60_000);
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { initialPeers: [dying.at], overwrite: true });
+    await session.waitUntilInitialized(id);
+    const file = await session.openFile(id, 0);
+    const head = file.read(0, 1_000);
+    const sending = async () =>
+      (await session.getTorrentDetails(id))?.peers.some((p) => p.addr === dying.at && p.fetchedBytes > 0);
+    const deadline = Date.now() + 10_000;
+    while (!(await sending()) && Date.now() < deadline) await Bun.sleep(100);
+    session.addPeer(id, remaining.at);
+    await dying.s.stop();
+    const diedAt = Date.now();
+    await head;
+    const headAfter = Date.now() - diedAt;
+    await Promise.all([session.stop(), remaining.s.stop()]);
+
+    expect(headAfter).toBeLessThan(15_000);
+  }, 90_000);
 }

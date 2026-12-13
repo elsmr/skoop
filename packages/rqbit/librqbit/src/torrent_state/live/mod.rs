@@ -1257,6 +1257,25 @@ impl PeerHandler {
                         .mark_piece_broken_if_not_have(req.piece_index);
                     self.state.new_pieces_notify.notify_waiters();
                 }
+                // skoop: release the pieces it was sending, or reservation skips them until a
+                // peer steals one at 10x its own piece time. Under the peer lock, then the state
+                // lock, as reserve_next_needed_piece; a piece being written stays, as in a steal.
+                let released: Vec<ValidPieceIndex> = g
+                    .inflight_pieces
+                    .iter()
+                    .filter(|(idx, p)| {
+                        p.peer == handle
+                            && self.state.per_piece_locks[idx.get_usize()]
+                                .try_write()
+                                .is_some()
+                    })
+                    .map(|(idx, _)| *idx)
+                    .collect();
+                for idx in released {
+                    g.inflight_pieces.remove(&idx);
+                    g.get_chunks_mut()?.mark_piece_broken_if_not_have(idx);
+                    self.state.new_pieces_notify.notify_waiters();
+                }
             }
             PeerState::NotNeeded => {
                 // Restore it as std::mem::take() replaced it above.
