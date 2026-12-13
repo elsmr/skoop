@@ -375,7 +375,14 @@ export const home = async (
       "",
     ].join("\n"),
   );
-  return { dir, movies, series, downloads, listen, env: { SKOOP_HOME: dir, SKOOP_E2E_UPSTREAM: fake, NO_COLOR: "1" } };
+  return {
+    dir,
+    movies,
+    series,
+    downloads,
+    listen,
+    env: { SKOOP_HOME: dir, SKOOP_E2E_UPSTREAM: fake, SKOOP_E2E_FREE_GB: "1000", NO_COLOR: "1" },
+  };
 };
 
 // The binary under test: `bun run e2e` builds it first. SKOOP_BIN overrides

@@ -460,7 +460,7 @@ const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): 
 };
 
 // Process-level knobs that share the prefix but are not config.
-const NOT_CONFIG = new Set(["SKOOP_HOME", "SKOOP_E2E_UPSTREAM"]);
+const NOT_CONFIG = new Set(["SKOOP_HOME", "SKOOP_E2E_UPSTREAM", "SKOOP_E2E_FREE_GB"]);
 const isSet = (e: [string, string | undefined]): e is [string, string] =>
   e[0].startsWith(ENV_PREFIX) && !NOT_CONFIG.has(e[0]) && e[1] !== undefined;
 
