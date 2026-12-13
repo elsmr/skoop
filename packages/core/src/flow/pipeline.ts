@@ -70,7 +70,7 @@ import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy, video
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
-import { findReleases, type Found } from "../plan/search";
+import { findReleases, streamFirst, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
 import { planWants, wantMinutes } from "../plan/wants";
 import {
@@ -574,7 +574,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           });
         return downloader(o.client).andThen((d): RA<Grabbed> => {
           if (!picked)
-            return diskGate(d, scored).andThen((g) =>
+            return diskGate(d, o.stream ? streamFirst(scored) : scored).andThen((g) =>
               "reason" in g
                 ? okAsync({ reason: `${what}: ${g.reason}`, code: "no_space" as const })
                 : addChosen(w, o, g.chosen, passedNote(what, g.passed)),
