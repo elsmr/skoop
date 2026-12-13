@@ -5,6 +5,7 @@ Find a title, skoop fetches it, files it and plays it in the browser, on your TV
 
 <p align="center">
   <a href="#features">Features</a> ·
+  <a href="#requirements">Requirements</a> ·
   <a href="#install">Install</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#web-app">Web app</a> ·
@@ -77,9 +78,33 @@ from the web app, the Android TV app or the CLI.
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - The CLI is scriptable: `--json` everywhere, no prompts without a TTY, and stable exit codes.
 
-## Install
+## Requirements
 
-skoop runs on Linux and macOS.
+**You provide:**
+
+- **A machine on the same network as your TVs**, running Linux or macOS. The TV app and Chromecast
+  find skoop over mDNS, which in Docker needs host networking: use Docker on Linux, the binary on
+  a Mac.
+- **Disk space for the library and downloads, on one filesystem**, so finished downloads are
+  hardlinked into the library instead of copied. A download is refused when it would leave less
+  than `disk.min_free_gb` (20 GB) free.
+- **At least one indexer**, where skoop searches for releases. skoop ships none. Use a Torznab
+  feed from Jackett or Prowlarr, or any site with a JSON or RSS search API, mapped field by field
+  under Settings › Indexers. Which sites you use is up to you.
+- **Trackers**, only if an indexer returns bare info hashes instead of magnets: list announce URLs
+  under Settings › Trackers. Without them those downloads find peers through DHT alone.
+
+**Built in:** the torrent engine (Transmission or qBittorrent can replace it), metadata from
+Cinemeta and TVmaze without keys, and ffmpeg in the Docker image.
+
+**Optional:** API keys for TMDB, OMDb or MDBList (better metadata and scores) and SubDL or
+OpenSubtitles (subtitles), a forwarded peer port (`clients.builtin.listen_port`) for faster
+downloads, a GPU for previews, and a reverse proxy for access from outside the house.
+
+**To watch:** any browser, the [Android TV app](#installing-the-tv-app) on Android TV or Google TV
+(Android 8+), or any Chromecast or Google TV.
+
+## Install
 
 ### Docker Compose
 
@@ -87,12 +112,9 @@ The image includes ffmpeg; nothing else is needed on the host.
 
 ```sh
 git clone https://github.com/elsmr/skoop && cd skoop
-cat > .env <<'EOF'
-SKOOP_CONFIG=/srv/skoop          # config.toml, the database, posters, previews
-SKOOP_MEDIA=/srv/media           # Movies/, Series/ and downloads/ go here
-EOF
+cp .env.example .env             # set CONFIG_DIR and MEDIA_DIR; the rest is optional
 mkdir -p /srv/skoop /srv/media/Movies /srv/media/Series
-docker compose up -d --build     # the first build compiles ffmpeg and the torrent engine: several minutes
+docker compose up -d             # or --profile jackett up -d, to run Jackett beside it
 ```
 
 Then open `http://<host>:5700/`:
@@ -103,16 +125,15 @@ Then open `http://<host>:5700/`:
    downloads.
 3. **Add a title** (`a`).
 
-The compose file (`compose.yml`) uses host networking, which the TV app and Chromecast need to
-find skoop over mDNS. Downloads go to `downloads/` under `SKOOP_MEDIA`, on the same filesystem as
-the library, so imports are hardlinks. To use a GPU, uncomment the Intel/AMD or NVIDIA block (see
-`[hwaccel]`). To change anything else, set `SKOOP_<SECTION>__<KEY>` under `environment`, edit
-`config.toml` in `SKOOP_CONFIG`, or use Settings in the web app. To update, `git pull` and run
-`docker compose up -d --build` again.
+Compose pulls the published image, or builds it from the checkout (several minutes) when it
+cannot. `compose.yml` uses host networking for mDNS, and puts downloads in `downloads/` under
+`MEDIA_DIR`, beside the library. Every `SKOOP_<SECTION>__<KEY>` line in `.env` sets that config
+key; `.env.example` lists the useful ones, including an indexer from the optional Jackett. You can
+also edit `config.toml` in `CONFIG_DIR` or use Settings in the web app. For a GPU, uncomment the
+Intel/AMD or NVIDIA block (see `[hwaccel]`). To update: `docker compose pull && docker compose up -d`.
 
-The container runs as root, so files in the library belong to root. If you want them owned by
-your user instead, add `user: "1000:1000"` (your uid and gid) to the service and make sure that
-user can write both folders.
+The container runs as root unless `.env` sets `PUID` and `PGID`; that user must be able to write
+both folders.
 
 ### From source
 
@@ -255,7 +276,30 @@ In Docker, both mDNS directions (TV discovery and Cast) need `--network host`.
 
 ### Installing the TV app
 
-There is no prebuilt APK and no Play Store listing: you build the app and install it over adb.
+Each [release](https://github.com/elsmr/skoop/releases) carries `skoop-tv.apk`. There is no Play
+Store listing. Install it one of two ways:
+
+- **From the TV.** Install the *Downloader* app (by AFTVnews) from the Play Store, allow it to
+  install unknown apps when it asks, and open
+  `https://github.com/elsmr/skoop/releases/latest/download/skoop-tv.apk`. Run it again with the
+  same address to update.
+- **From a computer, over adb**, which also enables Cast Connect: casting to that TV opens the
+  skoop app instead of the web receiver. The Cast stack only launches apps Play installed, so
+  name Play as the installer:
+
+  ```sh
+  adb install -r -i com.android.vending skoop-tv.apk
+  ```
+
+  Step 2 below connects adb to the box.
+
+Then open skoop on the TV. It lists the skoop servers it hears on the network, or takes an address,
+and shows a code to approve under **⋯ → Sign in a TV** in the web app.
+
+Casting works on any Chromecast or Google TV either way: skoop's receiver is published, so there is
+nothing to register.
+
+#### Building it yourself
 
 1. **The toolchain**: JDK 17 and the Android command-line tools. On macOS:
 
@@ -290,8 +334,9 @@ There is no prebuilt APK and no Play Store listing: you build the app and instal
 4. **Sign in.** The app lists the skoop daemons it hears on the network, or takes an address.
    Approve the code it shows under **⋯ → Sign in a TV** in the web app.
 
-The release build is signed with the debug key, which is enough for sideloading. To publish it,
-sign it with your own key. The toolchain notes at the top of `packages/tv/run.sh` also set up an
+`run.sh` signs with the debug key, so its build cannot update a release APK or the reverse:
+uninstall the other one first. The release workflow signs with the key in its
+`SKOOP_TV_KEYSTORE` secret. The toolchain notes at the top of `packages/tv/run.sh` also set up an
 emulator, and [CONTRIBUTING.md](CONTRIBUTING.md) covers pointing the app at a dev stack.
 
 ## How it works
@@ -323,7 +368,7 @@ Deleting a season makes the title's follows skip it.
 
 ## Configuration
 
-`~/.config/skoop/config.toml` (or `$SKOOP_HOME/config.toml`; in Docker, `SKOOP_CONFIG/config.toml`).
+`~/.config/skoop/config.toml` (or `$SKOOP_HOME/config.toml`; in Docker, `config.toml` in `CONFIG_DIR`).
 The library, downloads, indexers and trackers are also editable under Settings in the web app. `init` writes a fully
 commented one, starting with a `#:schema` line that gives Taplo-based editors (VS Code *Even
 Better TOML*, Zed, Helix, Neovim) completion and hover docs from `schema/config.json` — generated
