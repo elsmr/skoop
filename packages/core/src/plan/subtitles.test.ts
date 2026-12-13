@@ -3,6 +3,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SubtitleHit } from "@skoop/contract";
+import { okAsync } from "@skoop/std/result";
 import {
   decodeSubtitle,
   hashFile,
@@ -117,8 +118,29 @@ test("moviehash: size plus little-endian words; too small is undefined", async (
   expect(movieHash(1000, head, head)).toBeUndefined();
   const dir = await mkdtemp(join(tmpdir(), "ds-hash-"));
   const file = join(dir, "v.mkv");
-  await writeFile(file, Buffer.concat([Buffer.from(head), Buffer.alloc(65536)]));
+  const bytes = Buffer.concat([Buffer.from(head), Buffer.alloc(65536)]);
+  await writeFile(file, bytes);
   expect(await hashFile(file)).toBeOk("0000000000020001");
+});
+
+test("moviehash: a file still downloading hashes the same through its reader, asking for the head and the tail only", async () => {
+  const bytes = new Uint8Array(65536 * 3);
+  bytes[0] = 1;
+  const asked: number[][] = [];
+  const reader = {
+    size: bytes.length,
+    read: (offset: number, length: number) => {
+      asked.push([offset, length]);
+      return okAsync(bytes.subarray(offset, offset + length));
+    },
+  };
+  const dir = await mkdtemp(join(tmpdir(), "ds-hash-"));
+  await writeFile(join(dir, "v.mkv"), bytes);
+  expect(await hashFile(reader)).toEqual(await hashFile(join(dir, "v.mkv")));
+  expect(asked).toEqual([
+    [0, 65536],
+    [131072, 65536],
+  ]);
 });
 
 const cues = (lines: string[]) =>

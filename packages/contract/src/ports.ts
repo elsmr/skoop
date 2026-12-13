@@ -139,6 +139,10 @@ export type Target = {
   releaseName: string;
   languages?: string[];
   sdh?: boolean[];
+  // A file still downloading is not at `path` yet (only its sidecars go
+  // there): ffprobe opens `input`, and its bytes are read through `source`.
+  input?: string;
+  source?: Pick<TorrentReader, "size" | "read">;
 };
 
 // "retry": nothing to do yet (no subtitles published), try again later.

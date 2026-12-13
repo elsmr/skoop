@@ -249,6 +249,28 @@ export const fakes = () => {
         const bytes = torrents.get(rest[0] ?? "");
         return bytes ? new Response(Buffer.from(bytes)) : new Response("no such torrent", { status: 404 });
       }
+      // SubDL: one subtitle per asked language; the release name matches the
+      // seeded releases' group, so it ranks as a good hit.
+      if (head === "api" && rest[1] === "subtitles") {
+        const imdb = u.searchParams.get("imdb_id") ?? "";
+        const ep = u.searchParams.get("season_number")
+          ? `-S${u.searchParams.get("season_number")}E${u.searchParams.get("episode_number")}`
+          : "";
+        return json({
+          status: true,
+          subtitles: (u.searchParams.get("languages") ?? "EN").split(",").map((language) => ({
+            name: `${imdb}${ep} ${language}`,
+            url: `/subtitle/${imdb}${ep}.${language}.srt`,
+            language,
+            releases: ["Fake.2020.1080p.WEB-DL.x264-GRP"],
+          })),
+        });
+      }
+      if (head === "subtitle") {
+        return new Response(`1\n00:00:00,500 --> 00:00:01,500\n${rest[0] ?? ""}\n`, {
+          headers: { "content-type": "text/plain" },
+        });
+      }
       if (head === "poster" || head === "background") {
         return posterPng(rest[1] ?? "", head === "poster" ? "300x450" : "1280x720").then(
           (png) => new Response(Buffer.from(png), { headers: { "content-type": "image/png" } }),
@@ -382,6 +404,10 @@ export const home = async (
       'api_key = "x"',
       "[clients.builtin]",
       `download_dir = ${JSON.stringify(downloads)}`,
+      "[enrich.subtitles]",
+      'languages = ["en"]',
+      "[enrich.subtitles.subdl]",
+      'api_key = "fake"',
       "[daemon]",
       `listen = "${listen}"`,
       ...(origins.length ? [`origins = ${JSON.stringify(origins)}`] : []),

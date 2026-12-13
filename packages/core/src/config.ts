@@ -477,6 +477,8 @@ export const paths = (() => {
     cliSecret: join(data, "cli.secret"),
     // The daemon's current setup code while the install has no owner; gone once claimed.
     setupCode: join(data, "setup.code"),
+    // Subtitles fetched for files still downloading, until their import.
+    staging: join(data, "staging"),
     // Same convention as Transmission/qBittorrent; under SKOOP_HOME (Docker) ~ is not persisted.
     downloads: home ? join(home, "downloads") : join(homedir(), "Downloads"),
   };

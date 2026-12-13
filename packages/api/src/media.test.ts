@@ -1,11 +1,11 @@
-import { expect, jest, test } from "bun:test";
+import { expect, jest, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MediaItem, Probe, Stream, TorrentReader } from "@skoop/contract";
 import { configureLog, ffprobe, type InflightFile } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
-import { attemptAsync, errAsync, fail, okAsync } from "@skoop/std/result";
+import { attemptAsync, errAsync, fail, fromSafe, okAsync } from "@skoop/std/result";
 import { hlsCodecs, media, stripsDolbyVision, toVtt } from "./media";
 import { probeCache } from "./scan";
 
@@ -74,6 +74,7 @@ test("the remux drops Dolby Vision layers only where a base layer stands on its 
 const downloading = (
   keyframesFromCues: Probe["keyframesFromCues"],
   streams: Probe["streams"] = () => okAsync(undefined),
+  more: Partial<InflightFile> = {},
 ) => {
   const film: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
   const open = new Set<TorrentReader>();
@@ -98,7 +99,10 @@ const downloading = (
     doneBytes: 0,
     key: "movie",
     id: "fake:X:Harbor.Lights.2017.mkv",
+    sidecars: [],
     open: () => okAsync(reader()),
+    stageSubtitles: () => okAsync(undefined),
+    ...more,
   };
   const probe: Probe = {
     streams,
@@ -164,4 +168,36 @@ test("media: the loopback secret is in no log line, though ffprobe's command lin
   const urls = lines.join("\n").match(/http:\/\/127\.0\.0\.1:\d+\/[^/"]+/g) ?? [];
   expect(urls.length).toBeGreaterThan(0);
   expect(urls.filter((u) => !u.endsWith("/<redacted>"))).toEqual([]);
+});
+
+test("media: a file still downloading is offered for play once its subtitles are staged, or ten seconds after its first sight", async () => {
+  const whole: TorrentReader = {
+    size: 1000,
+    read: (offset, length) => okAsync(new Uint8Array(Math.min(length, 1000 - offset))),
+    close: () => Promise.resolve(),
+  };
+  const playable = (stageSubtitles: InflightFile["stageSubtitles"]) =>
+    downloading(
+      () => okAsync({ offset: 0, times: [0, 2], positions: [0, 500] }),
+      () => okAsync({ duration: 4, streams: [] }),
+      { open: () => okAsync(whole), stageSubtitles },
+    );
+  const ready = async (d: ReturnType<typeof playable>) => {
+    await d.settle();
+    return unwrap(await d.files())[0]?.downloading?.ready;
+  };
+
+  const staging = Promise.withResolvers<undefined>();
+  const fetched = playable(() => fromSafe(staging.promise));
+  expect([await ready(fetched), await ready(fetched)]).toEqual([false, false]);
+  staging.resolve(undefined);
+  expect(await ready(fetched)).toBe(true);
+  fetched.m.close();
+
+  const stuck = playable(() => fromSafe(new Promise<undefined>(() => {})));
+  expect(await ready(stuck)).toBe(false);
+  setSystemTime(new Date(Date.now() + 10_000));
+  expect(await ready(stuck)).toBe(true);
+  setSystemTime();
+  stuck.m.close();
 });

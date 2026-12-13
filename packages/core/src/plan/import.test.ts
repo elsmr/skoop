@@ -50,6 +50,41 @@ test("videosOf: a movie's largest video that is no sample or extra, a show's epi
   expect(videosOf(show, pack).map((f) => f.key)).toEqual(["S01E01", "S01E02"]);
 });
 
+test("videosOf: each video carries the torrent's subtitles import places beside it", () => {
+  const file = (path: string) => ({ path, bytes: 100, doneBytes: 0 });
+  const film = {
+    name: "Harbor.Lights.2017.1080p",
+    downloadDir: "/dl",
+    files: [
+      file("Harbor.Lights.2017.1080p/Harbor.Lights.2017.1080p.mkv"),
+      file("Harbor.Lights.2017.1080p/Subs/2_English.srt"),
+      file("Harbor.Lights.2017.1080p/Sample/sample.en.srt"),
+    ],
+  };
+  expect(videosOf(movie, film).map((f) => f.subtitles.map((s) => s.path))).toEqual([
+    ["Harbor.Lights.2017.1080p/Subs/2_English.srt"],
+  ]);
+  const pack = {
+    name: "Quiet.Signal.S01.1080p",
+    downloadDir: "/dl",
+    files: [
+      file("Quiet.Signal.S01.1080p/Quiet.Signal.S01E01.mkv"),
+      file("Quiet.Signal.S01.1080p/Quiet.Signal.S01E02.mkv"),
+      file("Quiet.Signal.S01.1080p/Quiet.Signal.S01E02.en.srt"),
+      file("Quiet.Signal.S01.1080p/Subs/Quiet.Signal.S01E01/2_English.srt"),
+      file("Quiet.Signal.S01.1080p/Subs/English.srt"),
+    ],
+  };
+  expect(videosOf(show, pack).map((f) => [f.key, f.subtitles.map((s) => s.path)])).toEqual([
+    ["S01E01", ["Quiet.Signal.S01.1080p/Subs/Quiet.Signal.S01E01/2_English.srt"]],
+    ["S01E02", ["Quiet.Signal.S01.1080p/Quiet.Signal.S01E02.en.srt"]],
+  ]);
+  const single = { ...pack, files: [pack.files[0], pack.files[4]].flatMap((f) => (f ? [f] : [])) };
+  expect(videosOf(show, single).map((f) => f.subtitles.map((s) => s.path))).toEqual([
+    ["Quiet.Signal.S01.1080p/Subs/English.srt"],
+  ]);
+});
+
 test("season pack: episodes resolved from file names", () => {
   const plan = planImport(shows, show, "Quiet.Signal.S01.1080p.WEB-GRP", [
     "/dl/pack/Quiet.Signal.S01E01.1080p.WEB-GRP.mkv",

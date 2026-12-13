@@ -69,25 +69,30 @@ const filmOf = (videos: string[], sizeOf: (f: string) => number | undefined): st
   videos.toSorted((a, b) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length))[0];
 
 // A torrent's videos under the keys import gives them, by the same rules: a
-// show's by `episodeKeyOf`, a movie's by `filmOf`. What a player can start
-// on before the import.
+// show's by `episodeKeyOf`, a movie's by `filmOf`; with each, the torrent's
+// subtitles import places beside it. What a player can start on before the
+// import.
 export const videosOf = (
   item: MediaItem,
   t: Pick<Torrent, "name" | "downloadDir" | "files">,
-): (TorrentFile & { key: string })[] => {
+): (TorrentFile & { key: string; subtitles: TorrentFile[] })[] => {
   const at = (f: TorrentFile) => join(t.downloadDir, f.path);
-  if (item.kind === "series")
+  const subs = t.files.filter((f) => isSubtitle(f.path) && !isSample(at(f)));
+  const byPath = new Map(t.files.map((f) => [at(f), f]));
+  const videos = [...byPath.keys()].filter((f) => isVideo(f) && !isSample(f) && !EXTRAS_DIR.test(f));
+  if (item.kind === "series") {
+    const release = parseRelease(t.name);
+    const keyOf = (ep: Episodes | undefined) => ep?.episodes[0] !== undefined && key(ep.season, ep.episodes[0]);
     return t.files.flatMap((f) => {
       const k = episodeKeyOf(t.name, at(f));
-      return k ? [{ ...f, key: k }] : [];
+      return k
+        ? [{ ...f, key: k, subtitles: subs.filter((s) => keyOf(subtitleEpisodeOf(at(s), release, videos)) === k) }]
+        : [];
     });
-  const byPath = new Map(t.files.map((f) => [at(f), f]));
-  const film = filmOf(
-    [...byPath.keys()].filter((f) => isVideo(f) && !isSample(f) && !EXTRAS_DIR.test(f)),
-    (f) => byPath.get(f)?.bytes,
-  );
+  }
+  const film = filmOf(videos, (f) => byPath.get(f)?.bytes);
   const f = film === undefined ? undefined : byPath.get(film);
-  return f ? [{ ...f, key: MOVIE }] : [];
+  return f ? [{ ...f, key: MOVIE, subtitles: subs }] : [];
 };
 
 // Subtitles need an explicit S00E00 in their own name or their parent folder
@@ -100,8 +105,11 @@ const taggedEpisode = (name: string, release: ReturnType<typeof parseRelease>): 
   return season === undefined ? undefined : { season, episodes: p.episodes };
 };
 
-const subtitleEpisode = (sub: string, release: ReturnType<typeof parseRelease>) =>
-  taggedEpisode(basename(sub), release) ?? taggedEpisode(basename(dirname(sub)), release);
+// A subtitle tagged with no episode belongs to the release's only video.
+const subtitleEpisodeOf = (sub: string, release: ReturnType<typeof parseRelease>, videos: string[]) =>
+  taggedEpisode(basename(sub), release) ??
+  taggedEpisode(basename(dirname(sub)), release) ??
+  (videos.length === 1 && videos[0] ? episodeOf(videos[0], release) : undefined);
 
 // Already at the target, possibly with a collision counter ("….2.srt"). `dst`
 // comes from join, so `src` is normalized to the same separators first.
@@ -178,10 +186,8 @@ export const planImport = (
 
   // Subtitles resolve their own destination, so a folder holding only
   // subtitles (videos moved earlier) still gets organized.
-  const subEpisode = (sub: string) =>
-    subtitleEpisode(sub, release) ?? (videos.length === 1 && videos[0] ? episodeOf(videos[0], release) : undefined);
   const subTarget = (sub: string): R<string> => {
-    const ep = item.kind === "movie" ? undefined : subEpisode(sub);
+    const ep = item.kind === "movie" ? undefined : subtitleEpisodeOf(sub, release, videos);
     if (item.kind !== "movie" && !ep) return err(fail("import", "cannot tell which episode this subtitle is"));
     return target(ep, extOf(sub)).map((dst) =>
       withExt(dst, `${subtitleSuffix(sub).slice(1)}${subtitleSuffix(sub) && "."}${extOf(sub)}`),

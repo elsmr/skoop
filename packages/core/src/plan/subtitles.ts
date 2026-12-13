@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import type { SubtitleHit, SubVariant, Target } from "@skoop/contract";
+import type { SubtitleHit, SubVariant, Target, TorrentReader } from "@skoop/contract";
 import { LANGUAGES, parseRelease, subtitleSuffix, isSubtitle } from "../vocabulary/parse";
 import { attempt, attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
@@ -152,14 +152,23 @@ export const movieHash = (size: number, head: Uint8Array, tail: Uint8Array): str
 
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
-const chunk = (path: string, start: number, end: number) =>
-  fs(Bun.file(path).slice(start, end).arrayBuffer()).map((b) => new Uint8Array(b));
+type Bytes = Pick<TorrentReader, "size" | "read">;
+const bytesOf = (path: string): RA<Bytes> =>
+  fs(Bun.file(path).stat()).map(({ size }) => ({
+    size,
+    read: (offset, length) =>
+      fs(
+        Bun.file(path)
+          .slice(offset, offset + length)
+          .arrayBuffer(),
+      ).map((b) => new Uint8Array(b)),
+  }));
 
-export const hashFile = (path: string): RA<string | undefined> =>
-  fs(Bun.file(path).stat()).andThen(({ size }) =>
+// A file still downloading is hashed through its reader, which fetches the
+// head and tail pieces first.
+export const hashFile = (src: string | Bytes): RA<string | undefined> =>
+  (typeof src === "string" ? bytesOf(src) : okAsync(src)).andThen(({ size, read }) =>
     size < CHUNK * 2
       ? okAsync(undefined)
-      : chunk(path, 0, CHUNK).andThen((head) =>
-          chunk(path, size - CHUNK, size).map((tail) => movieHash(size, head, tail)),
-        ),
+      : read(0, CHUNK).andThen((head) => read(size - CHUNK, CHUNK).map((tail) => movieHash(size, head, tail))),
   );

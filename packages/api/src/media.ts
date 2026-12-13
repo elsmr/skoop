@@ -105,6 +105,9 @@ const HEAD_SECONDS = 10;
 const FOLLOW_CHUNK = 1 << 20;
 // How often the files still downloading are checked for still being so.
 const SWEEP_MS = 10_000;
+// How long after its first sight a file still downloading waits for its
+// subtitles before it is offered for play without them.
+const SUBTITLES_WAIT_MS = 10_000;
 
 // `token`: the bearer the playlist was fetched with; segment URIs repeat it.
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
@@ -189,8 +192,9 @@ export const media = (
     });
 
   // What is known of each file still downloading, by its id: the probe, how
-  // far its bytes run unbroken from the start, the tasks under way and every
-  // reader open on it. Each is found in the background from the first sight
+  // far its bytes run unbroken from the start, when it was first seen and
+  // whether its subtitles are staged, the tasks under way and every reader
+  // open on it. Each is found in the background from the first sight
   // of the file, so no request waits for pieces. The keyframe index is kept
   // by the pipeline, which hands it to the library file at import.
   type Watched = {
@@ -198,6 +202,8 @@ export const media = (
     item: MediaItem;
     info?: MediaInfo;
     front: number;
+    since: number;
+    subtitled: boolean;
     busy: Set<string>;
     readers: Set<TorrentReader>;
   };
@@ -235,7 +241,15 @@ export const media = (
   // Every reader on the file is opened through its entry, so dropping the
   // entry closes them all.
   const locateInflight = (title: MediaItem, d: InflightFile): Located => {
-    const w = watched.get(d.id) ?? { id: d.id, item: title, front: 0, busy: new Set(), readers: new Set() };
+    const w = watched.get(d.id) ?? {
+      id: d.id,
+      item: title,
+      front: 0,
+      since: Date.now(),
+      subtitled: false,
+      busy: new Set(),
+      readers: new Set(),
+    };
     watched.set(d.id, w);
     sweeper.timer ??= setInterval(sweep, SWEEP_MS);
     const open = (): RA<TorrentReader> =>
@@ -248,7 +262,7 @@ export const media = (
     return {
       key: d.key,
       path: d.path,
-      sidecars: [],
+      sidecars: d.sidecars,
       id: d.id,
       input: reads.url(d.id, open),
       inflight: { ...d, open },
@@ -274,6 +288,7 @@ export const media = (
     });
   };
   const always = () => true;
+  const never = () => false;
   // The file's cues do not change, so an index they refuse (a failure of the
   // index's own, without a thrown cause) is not tried again: the file plays
   // once imported. One that failed opening or reading the file may yet work.
@@ -317,6 +332,13 @@ export const media = (
         }),
     );
     once("follow", w, always, () => walk(w, inflight));
+    // Not tried again: providers ration downloads, and play waits no longer.
+    once("subtitles", w, never, () =>
+      inflight.stageSubtitles(f.input, inflight.open).andTee(subtitled(w)).orTee(subtitled(w)),
+    );
+  };
+  const subtitled = (w: Watched) => () => {
+    w.subtitled = true;
   };
 
   // The segments of a file and how many of them can be served now: all of a
@@ -330,7 +352,9 @@ export const media = (
   const ready = (f: Located): boolean => {
     const kf = indexes.get(f.id);
     const duration = f.info?.duration;
-    if (!kf || duration === undefined) return false;
+    const w = watched.get(f.id);
+    if (!kf || duration === undefined || !w) return false;
+    if (!w.subtitled && Date.now() - w.since < SUBTITLES_WAIT_MS) return false;
     const { layout, listed } = arrange(f, kf, duration);
     return listed === layout.segments.length || (layout.segments[listed - 1]?.end ?? 0) >= HEAD_SECONDS;
   };
