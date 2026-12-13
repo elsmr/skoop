@@ -165,6 +165,7 @@ export type DownloadView = {
   item?: MediaItem;
   torrent?: Torrent;
   subs: Enrichment[];
+  stream: boolean;
 };
 
 // What `skoop library enrich` and POST /api/enrich ask for: a download's rows, every
@@ -1072,14 +1073,18 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   // A stream nothing plays while it arrives would leave its player waiting
   // for the import.
-  const streamable = (r: Request): RA<void> =>
-    r.stream
-      ? lift(playbackView(config, db)).andThen((p) =>
-          p.streamWhileDownloading
-            ? okAsync(undefined)
-            : errAsync(invalid("playing while downloading is turned off", "streaming_off")),
-        )
-      : okAsync(undefined);
+  const streamable = (r: Request): RA<void> => {
+    if (!r.stream) return okAsync(undefined);
+    return lift(playbackView(config, db)).andThen((p) =>
+      p.streamWhileDownloading
+        ? lift(downloaders()).andThen((all) =>
+            all.some((d) => d.open)
+              ? okAsync(undefined)
+              : errAsync(invalid("no torrent client here plays a download before it finishes", "stream_unsupported")),
+          )
+        : errAsync(invalid("playing while downloading is turned off", "streaming_off")),
+    );
+  };
 
   // The wants a request adds up to, each grabbed; what was not is said why.
   const request = (item: MediaItem, r: Request): RA<Requested> =>
@@ -1308,10 +1313,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         settle(
           all.map((d) => d.list()),
           log.failure,
-        ),
+        ).map((lists) => ({ lists, streams: new Set(all.filter((d) => d.open).map((d) => d.name)) })),
       )
-      .andThen((lists) => lift(listEnrichments(db)).map((subs) => ({ lists, subs })))
-      .map(({ lists, subs }) => {
+      .andThen(({ lists, streams }) => lift(listEnrichments(db)).map((subs) => ({ lists, streams, subs })))
+      .map(({ lists, streams, subs }) => {
         const torrents = new Map(lists.flat().map((t) => [t.clientId, t]));
         const byDownload = Map.groupBy(subs, (e) => e.downloadId);
         return downloads.map((download) => {
@@ -1326,6 +1331,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             item,
             torrent: torrent && withKeys(torrent, item),
             subs: byDownload.get(download.id) ?? [],
+            stream: streams.has(download.client),
           };
         });
       });

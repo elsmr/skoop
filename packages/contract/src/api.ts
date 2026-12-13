@@ -79,6 +79,7 @@ export type Health = v.InferOutput<typeof Health>;
 
 // `reason` is the last failure/abandon event's explanation, for failed downloads.
 // `quality` is what the release name claims; the file on disk may say otherwise.
+// `stream`: its client can play its files while they download.
 export const DownloadRow = v.object({
   ...Download.entries,
   item: v.optional(MediaItem),
@@ -86,6 +87,7 @@ export const DownloadRow = v.object({
   subs: v.array(Enrichment),
   reason: v.optional(v.string()),
   quality: v.pick(Parsed, ["resolution", "source", "codec", "hdr"]),
+  stream: v.optional(v.boolean()),
 });
 export type DownloadRow = v.InferOutput<typeof DownloadRow>;
 // `swarm` only here, not in the snapshot: asking a client for peers is per torrent.

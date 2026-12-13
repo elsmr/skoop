@@ -19,7 +19,7 @@ import { language } from "@/shared/languages";
 import { isActive, today } from "@/library/model";
 import { defaultAudio, uniq } from "@/player/labels";
 import { defaultSub } from "@/player/subtitles";
-import { type PlayOpts, playPath } from "@/routes";
+import type { PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { scopeWords } from "./AutoDialog";
 import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
@@ -27,7 +27,7 @@ import { MoreMenu } from "./MoreMenu";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
 import { NextUp } from "./NextUp";
-import { PlayButton, type PlayOption, playNow, playNowStarted, playOptions, Split } from "./play";
+import { openPlayNow, PlayButton, type PlayOption, playNow, playOptions, Split } from "./play";
 import { reportAdd } from "./report";
 import { Seasons } from "./Seasons";
 import { useTitle } from "./useTitle";
@@ -208,8 +208,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
       (added) => {
         reportAdd(added, navigate);
         setChoosing(undefined);
-        if (playNowStarted(added)) navigate(playPath(imdbId, key));
-        else load();
+        if (!openPlayNow(added, imdbId, key, navigate)) load();
       },
     );
   };

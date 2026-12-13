@@ -8,6 +8,7 @@ import { Preparing } from "@/player/Overlays";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { brings } from "@/title/play";
 import { useWatch } from "@/api/watch";
 import { items } from "@/api/items";
 
@@ -115,8 +116,11 @@ export const PlayerPage = ({
     return () => clearInterval(t);
   }, [awaiting, playable, downloading, imdbId]);
   // Play now opens the player before the download has its metadata, so
-  // before the file is listed: while the title downloads, ask until it is.
-  const inFlight = useLive((l) => l.snapshot?.downloads.some((j) => j.imdbId === imdbId && j.state === "downloading"));
+  // before the file is listed: while a client that plays it in flight
+  // downloads it, ask until it is.
+  const inFlight = useLive((l) =>
+    l.snapshot?.downloads.some((j) => j.state === "downloading" && j.stream === true && brings(j, imdbId, fileKey)),
+  );
   const unlisted = files !== undefined && !file && inFlight === true;
   useEffect(() => {
     if (!unlisted) return;

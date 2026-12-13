@@ -6,7 +6,7 @@ import { Link, useLocation } from "wouter";
 import { Poster } from "@/shared/Poster";
 import { reportAdd } from "@/title/report";
 import { ChooseReleaseIcon, type Pick, PLAY, ReleasePicker } from "@/title/ReleasePicker";
-import { playNow, playNowStarted } from "@/title/play";
+import { openPlayNow, playNow } from "@/title/play";
 import { seedOf } from "@/title/seed";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -17,7 +17,7 @@ import { cn } from "@/shared/utils";
 import { type Tab } from "@/library/filters";
 import { list, runtime, years } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
-import { addPath, playPath, titlePath } from "@/routes";
+import { addPath, titlePath } from "@/routes";
 import type { AddRequest, ItemDetail, SearchHit } from "@skoop/contract";
 import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
@@ -83,7 +83,7 @@ const Hit = ({
       (added) => {
         reportAdd(added, navigate);
         setChoosing(undefined);
-        if (playNowStarted(added)) navigate(playPath(h.imdbId, key));
+        openPlayNow(added, h.imdbId, key, navigate);
       },
     );
   };

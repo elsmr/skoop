@@ -243,6 +243,7 @@ data class DownloadDetail(
   val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
+  val stream: Boolean? = null,
   val events: List<Event>,
   val swarm: Swarm? = null,
   val reannounce: Boolean? = null,
@@ -268,6 +269,7 @@ data class DownloadRow(
   val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
+  val stream: Boolean? = null,
 )
 
 @Serializable data class Enriched(val run: RunView? = null, val queued: Double, val skipped: List<Skipped>)

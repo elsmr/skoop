@@ -44,7 +44,7 @@ export const rowsOf = (db: Db) => {
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
-  const rowOf = ({ download, item, torrent, subs }: DownloadView): T.DownloadRow => {
+  const rowOf = ({ download, item, torrent, subs, stream }: DownloadView): T.DownloadRow => {
     const { resolution, source, codec, hdr } = parseRelease(download.release.title);
     return {
       ...download,
@@ -53,6 +53,7 @@ export const rowsOf = (db: Db) => {
       subs,
       reason: reasonOf(download),
       quality: { resolution, source, codec, hdr },
+      stream,
     };
   };
   return rowOf;

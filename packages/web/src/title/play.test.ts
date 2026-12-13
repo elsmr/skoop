@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { playNow } from "./play";
+import { playNow, playNowSource } from "./play";
 import type { EpisodeView, ItemDetail } from "@skoop/contract";
 
 const ep = (season: number, episode: number, o: Partial<EpisodeView> = {}): EpisodeView => ({
@@ -34,4 +34,27 @@ test("play now from the picker opens the picked season's first missing episode, 
     request: { seasons: [2], episode: 2 },
     key: "S02E02",
   });
+});
+
+test("play now plays from a download that brings its file while it arrives, says which other client has it, and is nothing otherwise", () => {
+  const row = (episodeKey: string | null, client = "builtin", stream = true) => ({
+    imdbId: "tt0000011",
+    episodeKey,
+    client,
+    state: "downloading" as const,
+    stream,
+  });
+  const none = { downloads: [] };
+  expect(playNowSource({ downloads: [row("S01")] }, [], "tt0000011", "S01E02")).toMatchObject({
+    client: "builtin",
+    stream: true,
+  });
+  expect(playNowSource(none, [row("S01E02")], "tt0000011", "S01E02")).toMatchObject({ stream: true });
+  expect(playNowSource(none, [row("S01E02", "transmission", false)], "tt0000011", "S01E02")).toMatchObject({
+    client: "transmission",
+    stream: false,
+  });
+  expect(playNowSource(none, [row("S01E01"), row("S02")], "tt0000011", "S01E02")).toBeUndefined();
+  expect(playNowSource(none, [row(null)], "tt0000011", "movie")).toMatchObject({ stream: true });
+  expect(playNowSource(none, [], "tt0000011", "S02E01")).toBeUndefined();
 });

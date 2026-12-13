@@ -120,9 +120,16 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-// `external`: a client that cannot read a file in flight, configured in front of the fake.
+// `external`: a client that cannot read a file in flight, configured in front of the fake
+// ("only": instead of it).
 const world = async (
-  o: { room?: number; series?: string | string[]; strategy?: Strategy; external?: boolean; subtitles?: Enricher } = {},
+  o: {
+    room?: number;
+    series?: string | string[];
+    strategy?: Strategy;
+    external?: boolean | "only";
+    subtitles?: Enricher;
+  } = {},
 ) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
@@ -220,7 +227,12 @@ const world = async (
     config,
     {
       ...buildAdapters(config),
-      downloaders: o.external ? [{ ...client, name: "external", open: undefined }, client] : [client],
+      downloaders:
+        o.external === "only"
+          ? [{ ...client, name: "external", open: undefined }]
+          : o.external
+            ? [{ ...client, name: "external", open: undefined }, client]
+            : [client],
       metadata: [metadata],
       enrichers: [enricher, ...(o.subtitles ? [o.subtitles] : [])],
     },
@@ -243,12 +255,22 @@ const world = async (
   return { pl, db, indexer, torrents, removed, enriched, staging, grab, progress, state, events, later };
 };
 
-test("a stream goes to the client that can read a file in flight; a grab to the client in front", async () => {
+test("a stream goes to the client that can read a file in flight; a grab to the client in front; each view says whether its client streams", async () => {
   const w = await world({ external: true });
   const streamed = unwrap(await w.pl.grab({ item: HARBOR }, { stream: true, by: {} }));
   const grabbed = unwrap(await w.pl.grab({ item: PAPER }, { by: {} }));
   expect(streamed).toMatchObject({ download: { client: "fake" } });
   expect(grabbed).toMatchObject({ download: { client: "external" } });
+  const views = unwrap(await w.pl.views([streamed, grabbed].flatMap((g) => ("download" in g ? [g.download] : []))));
+  expect(views.map((v) => v.stream)).toEqual([true, false]);
+});
+
+test("a stream is refused when no client can read a file in flight", async () => {
+  const w = await world({ external: "only" });
+  expect(await w.pl.request(HARBOR, { stream: true, by: {} })).toBeErr(
+    expect.objectContaining({ code: "stream_unsupported" }),
+  );
+  expect(w.torrents.size).toBe(0);
 });
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {

@@ -1044,6 +1044,9 @@
             "hdr"
           ]
         },
+        "stream": {
+          "type": "boolean"
+        },
         "events": {
           "type": "array",
           "items": {
@@ -1168,6 +1171,9 @@
           "required": [
             "hdr"
           ]
+        },
+        "stream": {
+          "type": "boolean"
         }
       },
       "required": [

@@ -2,6 +2,7 @@
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "play": "Play",
   "play_now": "Play now",
+  "play_now_elsewhere": "{client} is downloading it already; it plays once it has finished.",
   "resume": "Resume",
   "play_on": "Play on {name}",
   "resume_on": "Resume on {name}",

@@ -7,8 +7,11 @@ import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { clock } from "@/player/labels";
 import { today } from "@/library/model";
-import type { WatchView, CastState, PlayLink, AddRequest, AddResult, ItemDetail } from "@skoop/contract";
+import { toast } from "sonner";
+import type { WatchView, CastState, PlayLink, AddRequest, AddResult, DownloadRow, ItemDetail } from "@skoop/contract";
+import { playPath } from "@/routes";
 import { mediaUrl } from "@/api/streams";
+import { useLive } from "@/api/status";
 import { s00 } from "./AutoDialog";
 import type { Pick } from "./ReleasePicker";
 
@@ -35,10 +38,33 @@ export const playNow = (d: ItemDetail, pick?: Pick): { request: AddRequest; key:
   return { request: { ...request, seasons: [season] }, key: e?.key ?? `${s00(season)}E01` };
 };
 
-// Whether Play now has something to open: a download was added, or what it
-// asked for is on its way already.
-export const playNowStarted = (r: AddResult) =>
-  r.downloads.length > 0 || r.skipped.every((s) => /already/.test(s.reason));
+// Whether a download of the title brings the file `key` names: the movie, the
+// episode, or a pack of its season or of the whole show.
+export const brings = (j: { imdbId: string; episodeKey: string | null }, imdbId: string, key: string) =>
+  j.imdbId === imdbId && (j.episodeKey === null || j.episodeKey === key || key.startsWith(`${j.episodeKey}E`));
+
+// The download Play now's file comes from: one it added (the daemon sends a
+// stream only to a client that plays it while it arrives), else one already
+// under way, which may be in a client that plays it only once it is done.
+type Source = { imdbId: string; episodeKey: string | null; client: string; stream?: boolean };
+export const playNowSource = (
+  r: { downloads: Source[] },
+  rows: (Source & { state: DownloadRow["state"] })[],
+  imdbId: string,
+  key: string,
+): Source | undefined => {
+  const added = r.downloads.find((j) => brings(j, imdbId, key));
+  return added ? { ...added, stream: true } : rows.find((j) => j.state === "downloading" && brings(j, imdbId, key));
+};
+
+// Opens the player on what Play now asked for, if it plays while it
+// downloads; says so when another client has it. False when nothing opened.
+export const openPlayNow = (r: AddResult, imdbId: string, key: string, navigate: (to: string) => void): boolean => {
+  const from = playNowSource(r, useLive.getState().snapshot?.downloads ?? [], imdbId, key);
+  if (from?.stream) navigate(playPath(imdbId, key));
+  else if (from) toast(msg.play_now_elsewhere({ client: cap(from.client) }));
+  return from?.stream === true;
+};
 
 // One way to play a file: ours run in place, servers and the user's app open a link.
 export type PlayOption = { id: string; label: string; href?: string; run?: () => void };
