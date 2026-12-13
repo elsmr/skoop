@@ -309,7 +309,7 @@ export const ffprobe = (
     bin === undefined || ffmpeg === undefined ? okAsync(undefined) : keyframes(bin, ffmpeg, path, duration, onProgress),
   keyframesFromCues: (input, cues) =>
     bin === undefined || ffmpeg === undefined
-      ? okAsync(undefined)
+      ? attemptAsync(SCOPE, cues.close()).map(() => undefined)
       : fromCues(bin, input, cues).andThen((k) => reorderOffset(ffmpeg, input).map((offset) => ({ offset, ...k }))),
 });
 
