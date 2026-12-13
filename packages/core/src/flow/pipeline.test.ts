@@ -757,6 +757,64 @@ test("inflight: a movie's own subtitle and a provider's are staged while it down
   expect(existsSync(join(w.staging, "fake", "FILM"))).toBe(false);
 });
 
+test("inflight: staged subtitles go with a dropped download, and a provider answering after that leaves nothing behind", async () => {
+  const asked = Promise.withResolvers<undefined>();
+  const answer = Promise.withResolvers<undefined>();
+  const subtitles: Enricher = {
+    name: "subtitles",
+    essential: false,
+    apply: (t) => {
+      asked.resolve(undefined);
+      return attemptAsync(
+        "fake",
+        answer.promise.then(() => Bun.write(t.path.replace(/\.mkv$/, ".fr.srt"), "bonjour")),
+      ).map(() => ({ status: "done" as const }));
+    },
+    test: () => Promise.resolve({ name: "subtitles", ok: true }),
+  };
+  const w = await world({ subtitles });
+  const dl = mkdtempSync(join(tmpdir(), "skoop-inflight-dl-"));
+  unwrap(upsertItem(w.db, HARBOR));
+  const d = unwrap(
+    insertDownload(w.db, {
+      imdbId: HARBOR.imdbId,
+      episodeKey: null,
+      release: { indexer: "fake", title: "Harbor.Lights.2017.1080p" },
+      client: "fake",
+      clientId: "FILM",
+    }),
+  );
+  const film = "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv";
+  const own = "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.en.srt";
+  writeFileSync(join(dl, film), "the film");
+  writeFileSync(join(dl, own), "hello");
+  w.torrents.set("FILM", {
+    clientId: "FILM",
+    name: film,
+    hash: "FILM",
+    progress: 0.5,
+    ratio: 0,
+    downloaded: false,
+    seeded: false,
+    downloadDir: dl,
+    files: [
+      { path: film, bytes: 8, doneBytes: 4 },
+      { path: own, bytes: 5, doneBytes: 5 },
+    ],
+  });
+  const [first] = unwrap(await w.pl.inflight(HARBOR));
+  if (!first) return expect.unreachable("not in flight");
+  const staging = first.stageSubtitles("http://loopback/film", first.open);
+  await asked.promise;
+  const root = join(w.staging, "fake", "FILM");
+  expect(existsSync(root)).toBe(true);
+  unwrap(await w.pl.abandon(d, false));
+  expect(existsSync(root)).toBe(false);
+  answer.resolve(undefined);
+  await staging;
+  expect(existsSync(root)).toBe(false);
+});
+
 test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {
   const first = mkdtempSync(join(tmpdir(), "skoop-other-lib-"));
   const w = await packWorld(undefined, [first]);

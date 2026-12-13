@@ -783,10 +783,24 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // Subtitles of a file still downloading wait for its import in a folder of
   // their own, named by the file's path in the torrent; each is named after
   // the video, so the enricher's sidecar rules apply as beside a library file.
-  const stagingOf = (download: Download, path: string): string | undefined => {
+  const stagingRoot = (download: Download): string | undefined => {
     const root = join(staging, download.client, download.clientId);
+    return isWithin(root, staging) && root !== staging ? root : undefined;
+  };
+  const stagingOf = (download: Download, path: string): string | undefined => {
+    const root = stagingRoot(download);
+    if (root === undefined) return undefined;
     const dir = join(root, path);
     return isWithin(dir, root) && dir !== root ? dir : undefined;
+  };
+  // Best-effort: a folder left behind holds nothing anyone reads.
+  const unstage = (download: Download): RA<void> => {
+    const root = stagingRoot(download);
+    return root === undefined
+      ? okAsync(undefined)
+      : attemptAsync("staging", rm(root, { recursive: true, force: true })).orElse(
+          (f) => (log.failure(f), okAsync(undefined)),
+        );
   };
   const staged = (download: Download, path: string): RA<Sidecar[]> => {
     const dir = stagingOf(download, path);
@@ -860,7 +874,16 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 }),
             )
             .map((o) => log.debug("subtitles.staged", { file: basename(f.path), status: o.status, note: o.note }));
-    return settle(subtitles.map(copy), log.failure).andThen(ask);
+    // Staging that ends after its download settled, and so after its folder
+    // went, would leave one that nobody removes.
+    const leftover = () =>
+      lift(getDownload(db, download.id)).andThen((j) =>
+        j?.state === "downloading" ? okAsync(undefined) : unstage(download),
+      );
+    return settle(subtitles.map(copy), log.failure)
+      .andThen(ask)
+      .andThen(leftover)
+      .orElse((e) => leftover().andThen(() => errAsync(e)));
   };
 
   // Keyframe indexes of files still downloading, by `InflightFile.id`; the
@@ -954,18 +977,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             // would ever enrich.
             return keepInflight(download, t, applied)
               .andThen(() =>
-                attemptAsync(
-                  "import",
-                  rm(join(staging, download.client, download.clientId), { recursive: true, force: true }),
-                ).orElse((f) => (log.failure(f), okAsync(undefined))),
-              )
-              .andThen(() =>
                 lift(
                   enqueueFor(download, item, applied).andThen((rows) =>
                     transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
                   ),
                 ),
               )
+              .andThen((r) => unstage(download).map(() => r))
               .andThen(({ rows, won }) =>
                 won
                   ? record()
@@ -1139,7 +1157,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       transition(db, j.id, j.state, to)
         .andThen(() => emit(db, type, { reason }, j.id))
         .andThen(() => requireDownload(db, j.id)),
-    );
+    ).andThen((settled) => unstage(j).map(() => settled));
   };
 
   // A download whose client was since removed from the setup can never be advanced
@@ -1202,7 +1220,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         transition(db, download.id, download.state, "failed")
           .andThen((won) => (won ? emit(db, type, payload, download.id) : ok(undefined)))
           .andThen(() => requireDownload(db, download.id)),
-      );
+      )
+      .andThen((j) => unstage(download).map(() => j));
 
   const abandon = (download: Download, deleteData: boolean): RA<Download> =>
     drop(download, deleteData, "download.abandoned", { deleteData });
