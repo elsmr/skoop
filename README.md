@@ -57,6 +57,10 @@ from the web app, the Android TV app or the CLI.
 - **Ready as soon as a file finishes.** Files are hardlinked into the library, so they keep seeding
   without using more disk, and the torrent goes at your seed ratio. A season pack's episodes become
   playable one by one as each completes.
+- **Several drives**: give a kind a list of folders and a title is read from all of them, a show
+  split across two drives included. A download goes where there is room, preferring the drive that
+  already holds the title, then one it can hardlink to. While a drive is unplugged, nothing on it is
+  fetched again: downloads for a title wait until every folder of its kind can be read.
 - **Enrichment** after import: missing subtitles (SubDL, OpenSubtitles), subtitle timing, seek-preview
   thumbnails, keyframe indexes, and where the intro and credits start. `[hwaccel]` uses the GPU when
   one is there.
@@ -326,7 +330,7 @@ Better TOML*, Zed, Helix, Neovim) completion and hover docs from `schema/config.
 from the same validator the CLI uses (`bun run schema`). Any key:
 `SKOOP_<SECTION>__<KEY>=value` in the environment.
 
-Only two things are required: the two `[library]` folders and at least one indexer (Cinemeta
+Only two things are required: the `[library]` folders and at least one indexer (Cinemeta
 and TVmaze answer metadata without keys, the builtin engine downloads without a client). The
 daemon is needed for downloads, imports, follows and the web app; everything else is optional. `doctor`
 marks what is still missing as *needed before skoop download works*, and the web app's library page
@@ -335,10 +339,10 @@ says the same until it is fixed.
 ```toml
 [library]
 movies = "/media/Movies"
-series = "/media/Series"
+series = ["/media/Series", "/mnt/external/Series"]   # a list spreads a kind over drives
 
 [handoff]
-strategy = "hardlink"      # hardlink (falls back to copy across filesystems) | copy | move
+strategy = "hardlink"      # hardlink (a copy across drives or on FAT/exFAT) | copy | move
 seed_ratio = 1
 
 [naming]
