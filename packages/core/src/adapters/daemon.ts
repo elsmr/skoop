@@ -7,7 +7,7 @@ import type { FetchInit } from "./http";
 
 const TokenWire = v.object({ access_token: v.string(), expires_in: v.number() });
 
-// Another skoop process reaching the daemon's API as the `skoop-cli` OAuth
+// Another Skoop process reaching the daemon's API as the `skoop-cli` OAuth
 // client (client_credentials, RFC 6749 §4.4); the secret is the file the
 // daemon wrote for exactly this. Failures carry the caller's scope. A fetch
 // that never connects is `unreachable`; the daemon answering with an error

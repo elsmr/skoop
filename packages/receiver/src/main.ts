@@ -14,7 +14,7 @@ import type { ReceiverSubtitles, ReceiverTrack } from "@skoop/contract";
 import type { PlayerData } from "chromecast-caf-receiver/cast.framework.ui";
 import { ui } from "./ui";
 
-// skoop's own channel next to the media namespace: the receiver reports
+// Skoop's own channel next to the media namespace: the receiver reports
 // what the TV can decode, the daemon steers subtitles.
 const NS = "urn:x-cast:skoop";
 
@@ -27,7 +27,7 @@ type Subtitles = Omit<ReceiverSubtitles, "style" | "styleHdr"> & {
 const context = cast.framework.CastReceiverContext.getInstance();
 const player = context.getPlayerManager();
 
-// Codec names as ffmpeg (and skoop's probe) spell them → what canDisplayType asks.
+// Codec names as ffmpeg (and Skoop's probe) spell them → what canDisplayType asks.
 const CODECS: Record<string, [mime: string, codecs: string]> = {
   h264: ["video/mp4", "avc1.640028"],
   hevc: ["video/mp4", "hvc1.1.6.L153.B0"],
@@ -178,7 +178,7 @@ const asSubtitles = (raw: unknown): Subtitles | undefined => {
 
 // On Google TV the remote drives a system overlay, not this page; its CC
 // button arrives as EDIT_TRACKS_INFO naming the SDK's text tracks, which are
-// the master playlist's WebVTT renditions. The rendition URI carries skoop's
+// the master playlist's WebVTT renditions. The rendition URI carries Skoop's
 // track id, so a pick is passed to the daemon and comes back as a `subtitles`
 // message with the track it should draw. The SDK is kept believing the track
 // is active (that is what the overlay shows) while its own drawing is hidden.
