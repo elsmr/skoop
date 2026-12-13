@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/elsmr/skoop/main/schema/config.json",
-  "title": "skoop config.toml",
+  "title": "Skoop config.toml",
   "type": "object",
   "properties": {
     "library": {
@@ -43,7 +43,7 @@
         "series"
       ],
       "additionalProperties": false,
-      "description": "Where the organized media lives. skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to."
+      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to."
     },
     "handoff": {
       "type": "object",
@@ -902,7 +902,7 @@
       },
       "required": [],
       "additionalProperties": false,
-      "description": "Torrent clients. `builtin` (an engine inside the skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
+      "description": "Torrent clients. `builtin` (an engine inside the Skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
       "default": {}
     },
     "players": {
@@ -1240,7 +1240,7 @@
         "app_id": {
           "type": "string",
           "pattern": "^[0-9A-F]{8}$",
-          "description": "Cast receiver application id. The default is skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch skoop's.",
+          "description": "Cast receiver application id. The default is Skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch Skoop's.",
           "default": "41EBC311"
         }
       },

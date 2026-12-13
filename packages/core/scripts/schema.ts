@@ -11,7 +11,7 @@ import { ConfigSchema, SCHEMA_URL } from "../src/config";
 export const configJsonSchema = () => ({
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: SCHEMA_URL,
-  title: "skoop config.toml",
+  title: "Skoop config.toml",
   ...toJsonSchema(ConfigSchema, { errorMode: "ignore" }),
 });
 
@@ -27,7 +27,7 @@ const isSchema = (x: unknown): x is v.GenericSchema =>
 export const wireJsonSchema = () => ({
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: "https://raw.githubusercontent.com/elsmr/skoop/main/schema/wire.json",
-  title: "skoop wire",
+  title: "Skoop wire",
   $defs: toJsonSchemaDefs(
     Object.fromEntries(
       Object.entries(C)

@@ -39,7 +39,7 @@ const systemd = (bin: string, args: string[]): Unit => {
   return {
     file,
     body: `[Unit]
-Description=skoop — torrent to media library pipeline
+Description=Skoop — torrent to media library pipeline
 After=network-online.target
 Wants=network-online.target
 

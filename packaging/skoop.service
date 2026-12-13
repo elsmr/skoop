@@ -1,4 +1,4 @@
-# skoop as a dedicated service user. Install:
+# Skoop as a dedicated service user. Install:
 #   sudo -S -p  useradd --system --no-create-home --shell /usr/sbin/nologin skoop
 #   sudo -S -p  usermod -aG MEDIA_GROUP skoop
 #   sudo -S -p  install -d -o skoop -g MEDIA_GROUP -m 2775 /var/lib/skoop
@@ -10,7 +10,7 @@
 # Replace the paths below with your library and download directories.
 
 [Unit]
-Description=skoop — torrent to media library pipeline
+Description=Skoop — torrent to media library pipeline
 After=network-online.target
 Wants=network-online.target
 
