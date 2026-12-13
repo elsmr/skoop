@@ -47,8 +47,13 @@ test("an episode a season pack has finished plays while the rest of the pack is 
   expect(third?.downloading).toEqual({ downloaded: 0, ready: false });
   expect((await media("S01E03/hls/index.m3u8?s=a")).status).toBe(404);
 
+  // A finished episode is served while still in the torrent, so being able
+  // to read it says nothing about its placement: wait for that.
   type Status = { downloads: { id: number; state: string; paths: string[] }[] };
-  const row = (await d.api<Status>("/api/status")).downloads.find((j) => j.id === pack?.id);
+  const row = await until(async () => {
+    const j = (await d.api<Status>("/api/status")).downloads.find((x) => x.id === pack?.id);
+    return j && j.paths.length === 2 ? j : undefined;
+  });
   expect(row).toMatchObject({
     state: "downloading",
     paths: [expect.stringContaining("Quiet Signal S01E01"), expect.stringContaining("Quiet Signal S01E02")],
