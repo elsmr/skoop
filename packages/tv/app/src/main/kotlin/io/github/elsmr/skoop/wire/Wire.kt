@@ -245,6 +245,8 @@ data class DownloadDetail(
   val quality: Quality,
   val events: List<Event>,
   val swarm: Swarm? = null,
+  val reannounce: Boolean? = null,
+  val addPeer: Boolean? = null,
 )
 
 @Serializable
@@ -633,6 +635,8 @@ data class Parsed(
 )
 
 @Serializable data class PauseRequest(val paused: Boolean)
+
+@Serializable data class PeerRequest(val addr: String)
 
 @Serializable data class Pending(val imdbId: String, val name: String, val enricher: String)
 

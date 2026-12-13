@@ -89,7 +89,14 @@ export const DownloadRow = v.object({
 });
 export type DownloadRow = v.InferOutput<typeof DownloadRow>;
 // `swarm` only here, not in the snapshot: asking a client for peers is per torrent.
-export const DownloadDetail = v.object({ ...DownloadRow.entries, events: v.array(Event), swarm: v.optional(Swarm) });
+// `reannounce` and `addPeer`: whether the torrent's client takes those requests.
+export const DownloadDetail = v.object({
+  ...DownloadRow.entries,
+  events: v.array(Event),
+  swarm: v.optional(Swarm),
+  reannounce: v.optional(v.boolean()),
+  addPeer: v.optional(v.boolean()),
+});
 export type DownloadDetail = v.InferOutput<typeof DownloadDetail>;
 
 // An essential enrichment a file still lacks: queued, running (with a
@@ -353,6 +360,25 @@ export type PauseRequest = v.InferInput<typeof PauseRequest>;
 // `force` as on AddRequest.
 export const SwapRequest = v.object({ release: v.optional(v.string()), force: v.optional(v.boolean()) });
 export type SwapRequest = v.InferInput<typeof SwapRequest>;
+// An IP, not a name: clients connect to peers by address. IPv6 in brackets.
+const isPeerAddr = (s: string): boolean => {
+  const m = /^(?:\[([^\]]+)\]|([^:]+)):(\d{1,5})$/.exec(s);
+  const port = Number(m?.[3]);
+  return (
+    port >= 1 &&
+    port <= 65_535 &&
+    (m?.[1] !== undefined ? v.is(v.pipe(v.string(), v.ipv6()), m[1]) : v.is(v.pipe(v.string(), v.ipv4()), m?.[2] ?? ""))
+  );
+};
+// POST /api/downloads/:id/peers
+export const PeerRequest = v.object({
+  addr: v.pipe(
+    v.string(),
+    v.trim(),
+    v.check(isPeerAddr, "expected ip:port, like 203.0.113.5:6881 or [2001:db8::1]:6881"),
+  ),
+});
+export type PeerRequest = v.InferInput<typeof PeerRequest>;
 
 export const FollowRequest = v.object({
   imdbId: ImdbId,

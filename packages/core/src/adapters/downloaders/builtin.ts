@@ -55,6 +55,33 @@ const filesOf = (name: string, files: RqbitFile[]): Torrent["files"] =>
     doneBytes: f.doneBytes,
   }));
 
+// librqbit counts the bytes each peer sent but keeps no rate, so a rate is
+// the bytes since the previous look. Looks closer than a second (two views
+// polling) share the last rates rather than divide by almost nothing; one
+// older than `STALE_LOOK_MS` is too old to average over.
+const STALE_LOOK_MS = 15_000;
+export type PeerLook = { at: number; bytes: Map<string, number>; rates: Map<string, number> };
+export const peerLook = (
+  prev: PeerLook | undefined,
+  at: number,
+  peers: { addr: string; fetchedBytes: number }[],
+): PeerLook => {
+  if (prev && at - prev.at < 1_000) return prev;
+  const base = prev && at - prev.at <= STALE_LOOK_MS ? prev : undefined;
+  return {
+    at,
+    bytes: new Map(peers.map((p) => [p.addr, p.fetchedBytes])),
+    rates: new Map(
+      peers.flatMap((p) => {
+        const before = base?.bytes.get(p.addr);
+        return base && before !== undefined
+          ? [[p.addr, (Math.max(0, p.fetchedBytes - before) * 1000) / (at - base.at)] as const]
+          : [];
+      }),
+    ),
+  };
+};
+
 export type Engine = {
   // Returns once rqbit has the torrent or `graceMs` has passed, whichever is
   // first; a torrent still fetching its metadata then lists as queued.
@@ -172,17 +199,23 @@ export const engine = (
             );
       };
 
+      const looks = new Map<string, PeerLook>();
       const swarm = (key: string): RA<Swarm> => {
         const id = entries.get(key)?.id;
         if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
-        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) =>
-          d
-            ? ok({
-                peers: d.peers.map((p) => ({ addr: p.addr, downloadedBytes: p.fetchedBytes })),
-                trackers: d.trackers.map((url) => ({ url })),
-              })
-            : err(fail(SCOPE, `torrent ${key} is not in the client`)),
-        );
+        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) => {
+          if (!d) return err(fail(SCOPE, `torrent ${key} is not in the client`));
+          const look = peerLook(looks.get(key), performance.now(), d.peers);
+          looks.set(key, look);
+          return ok({
+            peers: d.peers.map((p) => ({
+              addr: p.addr,
+              downloadedBytes: p.fetchedBytes,
+              rateDown: look.rates.get(p.addr),
+            })),
+            trackers: d.trackers.map((url) => ({ url })),
+          });
+        });
       };
 
       // The metainfo indexes of `paths`, which the torrent's `files` name.
@@ -311,6 +344,7 @@ export const engine = (
           if (!e) return okAsync(undefined);
           const gone = () => {
             entries.delete(key);
+            looks.delete(key);
           };
           return e.id === undefined
             ? okAsync(gone())

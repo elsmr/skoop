@@ -13,6 +13,7 @@ import {
   parseConfig,
   signingKey,
   trickplayPaths,
+  insertDownload,
   upsertItem,
 } from "@skoop/core";
 import type { Follow } from "@skoop/contract";
@@ -716,4 +717,33 @@ test("telemetry relayed from the browser has its access tokens masked, gzipped o
   const plain = new TextEncoder().encode(span);
   expect(new TextDecoder().decode(maskTokens(plain, false))).toBe(masked);
   expect(new TextDecoder().decode(Bun.gunzipSync(maskTokens(Bun.gzipSync(plain), true)))).toBe(masked);
+});
+
+test("find more peers and add peer are refused for a client that cannot, and a peer that is not ip:port is a 400", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000009", kind: "movie", title: "Peerless", year: 2022, ids: {} }));
+  const j = unwrap(
+    insertDownload(db, {
+      imdbId: "tt0000009",
+      episodeKey: null,
+      release: { indexer: "test", title: "Peerless.2022.1080p" },
+      client: "builtin",
+      clientId: "0".repeat(40),
+    }),
+  );
+  const peer = (addr: string) =>
+    fetch(url(`/api/downloads/${j.id}/peers`), { method: "POST", body: JSON.stringify({ addr }) });
+  const reannounce = await fetch(url(`/api/downloads/${j.id}/reannounce`), { method: "POST" });
+  expect(reannounce.status).toBe(400);
+  expect(await reannounce.json()).toMatchObject({ error: { code: "client_cannot", params: { client: "builtin" } } });
+  for (const good of ["203.0.113.5:6881", " [2001:db8::1]:6881 "]) {
+    const res = await peer(good);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "client_cannot" } });
+  }
+  for (const bad of ["peer.example:6881", "203.0.113.5", "203.0.113.256:6881", "203.0.113.5:0", "2001:db8::1:6881"]) {
+    const res = await peer(bad);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { message: expect.stringContaining("ip:port") } });
+  }
+  expect((await fetch(url("/api/downloads/4242/reannounce"), { method: "POST" })).status).toBe(404);
 });

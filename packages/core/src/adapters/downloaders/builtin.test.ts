@@ -4,10 +4,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent, Torrent } from "@skoop/contract";
 import { PIECE, posix, torrentFor, unwrap } from "../../test";
-import { engine, keyOf } from "./builtin";
+import { engine, keyOf, peerLook } from "./builtin";
 
 // Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
 const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
+
+test("peerLook: a peer's rate is its bytes since the last look; looks within a second share it, a stale or first look has none", () => {
+  const first = peerLook(undefined, 0, [{ addr: "a", fetchedBytes: 1_000 }]);
+  expect([...first.rates]).toEqual([]);
+  const second = peerLook(first, 3_000, [
+    { addr: "a", fetchedBytes: 181_000 },
+    { addr: "b", fetchedBytes: 50 },
+  ]);
+  expect(Object.fromEntries(second.rates)).toEqual({ a: 60_000 });
+  expect(peerLook(second, 3_500, [{ addr: "a", fetchedBytes: 999_999 }])).toBe(second);
+  expect(Object.fromEntries(peerLook(second, 5_000, [{ addr: "b", fetchedBytes: 10 }]).rates)).toEqual({ b: 0 });
+  expect([...peerLook(second, 60_000, [{ addr: "a", fetchedBytes: 900_000 }]).rates]).toEqual([]);
+});
 
 if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build:rqbit)", () => {});
 else {

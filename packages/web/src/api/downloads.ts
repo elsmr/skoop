@@ -9,5 +9,7 @@ export const downloads = {
   // Without a release the daemon takes the best other one.
   swap: (id: number, r: SwapRequest) => call<Download>(`/api/downloads/${id}/swap`, json(r)),
   pause: (id: number, paused: boolean) => call<Download>(`/api/downloads/${id}`, json({ paused }, "PATCH")),
+  reannounce: (id: number) => call<unknown>(`/api/downloads/${id}/reannounce`, { method: "POST" }),
+  addPeer: (id: number, addr: string) => call<{ added: boolean }>(`/api/downloads/${id}/peers`, json({ addr })),
   enrich: (id: number) => call<unknown>(`/api/downloads/${id}/enrich`, { method: "POST" }),
 };
