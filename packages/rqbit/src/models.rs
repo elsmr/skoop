@@ -59,6 +59,13 @@ pub struct TorrentFile {
 }
 
 #[napi(object)]
+pub struct TorrentListing {
+    pub name: String,
+    /// `done_bytes` is 0: nothing is downloaded to list them.
+    pub files: Vec<TorrentFile>,
+}
+
+#[napi(object)]
 pub struct TorrentPeer {
     pub addr: String,
     pub fetched_bytes: i64,
