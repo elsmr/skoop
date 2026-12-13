@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { MediaItem, Probe, Stream, TorrentReader } from "@skoop/contract";
 import type { InflightFile } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
-import { attemptAsync, okAsync } from "@skoop/std/result";
+import { attemptAsync, errAsync, fail, okAsync } from "@skoop/std/result";
 import { hlsCodecs, media, stripsDolbyVision, toVtt } from "./media";
 import { probeCache } from "./scan";
 
@@ -69,11 +69,11 @@ test("the remux drops Dolby Vision layers only where a base layer stands on its 
   expect(stripsDolbyVision(undefined)).toBe(false);
 });
 
-test("media: a download that stops downloading has every reader open on its file closed", async () => {
-  jest.useFakeTimers();
+// A movie with one file still downloading, every read on it waiting for a
+// piece that never comes, as after its torrent is removed.
+const downloading = (keyframesFromCues: Probe["keyframesFromCues"]) => {
   const film: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
   const open = new Set<TorrentReader>();
-  // Every read waits on a piece that never comes, as after the torrent is removed.
   const reader = (): TorrentReader => {
     const waiting: (() => void)[] = [];
     const r: TorrentReader = {
@@ -101,7 +101,7 @@ test("media: a download that stops downloading has every reader open on its file
     streams: () => okAsync(undefined),
     subtitleTracks: () => okAsync(undefined),
     keyframes: () => okAsync(undefined),
-    keyframesFromCues: (_, cues) => cues.read(0, 16).map(() => undefined),
+    keyframesFromCues,
   };
   const m = media(
     {
@@ -114,13 +114,37 @@ test("media: a download that stops downloading has every reader open on its file
     probeCache(probe, undefined),
     probe,
   );
-  expect(unwrap(await m.files(film.imdbId)).map((f) => f.downloading)).toEqual([{ downloaded: 0, ready: false }]);
-  expect(open.size).toBe(2);
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+  return { m, open, state, settle, files: () => m.files(film.imdbId) };
+};
 
-  state.downloading = false;
+test("media: a download that stops downloading has every reader open on its file closed", async () => {
+  jest.useFakeTimers();
+  const d = downloading((_, cues) => cues.read(0, 16).map(() => undefined));
+  expect(unwrap(await d.files()).map((f) => f.downloading)).toEqual([{ downloaded: 0, ready: false }]);
+  expect(d.open.size).toBe(2);
+
+  d.state.downloading = false;
   jest.advanceTimersByTime(10_000);
-  for (let i = 0; i < 10; i++) await Promise.resolve();
-  expect(open.size).toBe(0);
-  m.close();
+  await d.settle();
+  expect(d.open.size).toBe(0);
+  d.m.close();
   jest.useRealTimers();
+});
+
+test("media: an index that failed on a read is tried again on the next sight, one the file's cues refused is not", async () => {
+  const failures = [fail("builtin", "read: reset", new Error("reset")), fail("matroska", "stream: no Cues")];
+  const tries = { n: 0 };
+  const d = downloading((_, cues) => {
+    const f = failures[tries.n++] ?? fail("test", "asked again");
+    return attemptAsync("test", cues.close()).andThen(() => errAsync(f));
+  });
+  for (let i = 0; i < 3; i++) {
+    unwrap(await d.files());
+    await d.settle();
+  }
+  expect(tries.n).toBe(2);
+  d.m.close();
 });

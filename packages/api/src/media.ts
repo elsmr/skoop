@@ -261,19 +261,23 @@ export const media = (
   };
   const frontOf = (f: Located) => watched.get(f.id)?.front ?? 0;
 
-  // One run of each per file at a time. A failed probe or walk is tried
-  // again on the next sight; a failed index is not, as the file's cues do
-  // not change: without them it plays once imported. A run that fails
-  // because its file was dropped is no failure.
-  const once = (task: string, w: Watched, retry: boolean, run: () => RA<unknown>) => {
+  // One run of each per file at a time, tried again on the next sight when
+  // `retry` says the failure may pass. A run that fails because its file was
+  // dropped is no failure.
+  const once = (task: string, w: Watched, retry: (e: Failure) => boolean, run: () => RA<unknown>) => {
     if (w.busy.has(task)) return;
     w.busy.add(task);
     void run().orTee((e) => {
       if (watched.get(w.id) !== w) return;
       log.failure(e);
-      if (retry) w.busy.delete(task);
+      if (retry(e)) w.busy.delete(task);
     });
   };
+  const always = () => true;
+  // The file's cues do not change, so an index they refuse (a failure of the
+  // index's own, without a thrown cause) is not tried again: the file plays
+  // once imported. One that failed opening or reading the file may yet work.
+  const thrown = (e: Failure) => e.cause !== undefined;
 
   // The follower walks the file from its first byte and drops what it
   // reads: while it is open the client fetches the pieces after it first,
@@ -297,12 +301,12 @@ export const media = (
     const inflight = f.inflight;
     const w = watched.get(f.id);
     if (!inflight || !w) return;
-    once("probe", w, true, () =>
+    once("probe", w, always, () =>
       probe.streams(f.input).map((info) => {
         if (info) w.info = info;
       }),
     );
-    once("index", w, false, () =>
+    once("index", w, thrown, () =>
       inflight
         .open()
         .andThen((r) => probe.keyframesFromCues(f.input, r))
@@ -312,7 +316,7 @@ export const media = (
           return okAsync(undefined);
         }),
     );
-    once("follow", w, true, () => walk(w, inflight));
+    once("follow", w, always, () => walk(w, inflight));
   };
 
   // The segments of a file and how many of them can be served now: all of a
