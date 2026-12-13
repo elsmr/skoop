@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Role, Device } from "@skoop/contract";
 import { secret } from "../auth";
 import type { Db } from "./index";
@@ -272,6 +272,31 @@ export const revokeOwnFamily = (db: Db, userId: number, codeId: string): R<boole
         .returning()
         .all().length > 0,
   );
+
+// A TV signed in again (after a reinstall, say) replaces its own earlier sessions. The device id
+// is the TV's claim, so this only ever reaches the approving user's sessions: a forged id can sign
+// out no one but a device of the person who just typed the code.
+export const revokeDeviceFamilies = (
+  db: Db,
+  userId: number,
+  clientId: string,
+  deviceId: string,
+  keepCodeId: string,
+): R<void> =>
+  attempt(SCOPE, () => {
+    db.update(oauthTokens)
+      .set({ revokedAt: now() })
+      .where(
+        and(
+          eq(oauthTokens.userId, userId),
+          eq(oauthTokens.clientId, clientId),
+          eq(sql`json_extract(${oauthTokens.device}, '$.id')`, deviceId),
+          ne(oauthTokens.codeId, keepCodeId),
+          isNull(oauthTokens.revokedAt),
+        ),
+      )
+      .run();
+  });
 
 export const setRefresh = (db: Db, id: string, refreshId: string, refreshExpiresAt: Temporal.Instant): R<void> =>
   attempt(SCOPE, () => {

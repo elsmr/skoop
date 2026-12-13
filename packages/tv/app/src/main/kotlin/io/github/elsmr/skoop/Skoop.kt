@@ -48,7 +48,11 @@ class Skoop : Application(), SingletonImageLoader.Factory {
   val device: Device
     get() =
       Device(
-        id = daemon.deviceId,
+        // Survives a reinstall (it is per signing key, user and device), so signing in again
+        // replaces this box's old session instead of listing a second one.
+        id =
+          android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+            ?.takeIf { it.isNotBlank() } ?: daemon.deviceId,
         name =
           android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL,

@@ -477,3 +477,29 @@ test("device code: the TV polls, a signed-in person types the code, tokens follo
   });
   expect((await denied.json()).error).toBe("access_denied");
 });
+
+test("device code: the same TV signing in again ends its earlier session", async () => {
+  const signIn = async (): Promise<Tokens> => {
+    const asked = await form("/oauth/device_authorization", {
+      client_id: "skoop-tv",
+      device_id: "tv-again",
+      device_name: "Living room",
+    });
+    const dev: { device_code: string; user_code: string } = await asked.json();
+    expect((await post("/oauth/device", { code: dev.user_code, approve: true }, cookie())).status).toBe(204);
+    const issued = await form("/oauth/token", {
+      grant_type: DEVICE_GRANT,
+      client_id: "skoop-tv",
+      device_code: dev.device_code,
+    });
+    expect(issued.status).toBe(200);
+    return issued.json();
+  };
+  const refresh = (t: Tokens) =>
+    form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-tv", refresh_token: t.refresh_token });
+
+  const before = await signIn();
+  const after = await signIn();
+  expect((await refresh(before)).status).toBe(400);
+  expect((await refresh(after)).status).toBe(200);
+});

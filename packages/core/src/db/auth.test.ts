@@ -22,6 +22,7 @@ import {
   setTokenDevice,
   listDeviceSessions,
   revokeOwnFamily,
+  revokeDeviceFamilies,
 } from "../index";
 
 test("auth tables and queries round-trip", () => {
@@ -150,4 +151,41 @@ test("a TV's device follows its token family and only its owner can revoke it", 
   expect(revokeOwnFamily(db, other.id, "fam")._unsafeUnwrap()).toBe(false);
   expect(revokeOwnFamily(db, u.id, "fam")._unsafeUnwrap()).toBe(true);
   expect(listDeviceSessions(db, u.id, "skoop-tv")._unsafeUnwrap()).toEqual([]);
+});
+
+test("signing a TV in again replaces only that user's earlier sessions from the same device", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
+  const other = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
+  const t = Temporal.Now.instant().add({ hours: 720 });
+  const session = (id: string, userId: number, deviceId: string, clientId = "skoop-tv") => {
+    insertToken(db, {
+      id,
+      refreshId: null,
+      clientId,
+      userId,
+      scope: "watch",
+      codeId: id,
+      accessExpiresAt: t,
+      refreshExpiresAt: null,
+    })._unsafeUnwrap();
+    setRefresh(db, id, `r-${id}`, t)._unsafeUnwrap();
+    setTokenDevice(db, id, { id: deviceId, name: "Living room" })._unsafeUnwrap();
+  };
+  session("old", u.id, "box");
+  session("bedroom", u.id, "other-box");
+  session("guest", other.id, "box");
+  session("web", u.id, "box", "skoop-web");
+  session("new", u.id, "box");
+
+  revokeDeviceFamilies(db, u.id, "skoop-tv", "box", "new")._unsafeUnwrap();
+
+  const families = (userId: number, clientId = "skoop-tv") =>
+    listDeviceSessions(db, userId, clientId)
+      ._unsafeUnwrap()
+      .map((s) => s.family)
+      .toSorted();
+  expect(families(u.id)).toEqual(["bedroom", "new"]);
+  expect(families(other.id)).toEqual(["guest"]);
+  expect(families(u.id, "skoop-web")).toEqual(["web"]);
 });

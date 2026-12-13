@@ -78,6 +78,7 @@ import {
   setupCode,
   setRefresh,
   setTokenDevice,
+  revokeDeviceFamilies,
   type User,
   verifyPassword,
 } from "@skoop/core";
@@ -385,6 +386,7 @@ class DeviceCodeGrant extends CustomGrant {
     );
     take(deleteDeviceCode(this.db, deviceCode));
     take(setTokenDevice(this.db, issued.accessToken, row.device));
+    if (row.device) take(revokeDeviceFamilies(this.db, row.user.id, client.id, row.device.id, digest(deviceCode)));
     return this.makeBearerTokenResponse(
       client,
       issued,
