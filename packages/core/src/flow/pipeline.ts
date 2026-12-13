@@ -111,6 +111,9 @@ export type Requested = { downloads: Download[]; skipped: { want: string; reason
 export type GrabOptions = {
   quality?: string;
   client?: string;
+  // To be played while it downloads: goes to a client that can read a file
+  // before it completes, whichever client takes the other downloads.
+  stream?: boolean;
   replace?: boolean;
   release?: string;
   // The release being swapped away from: never the pick, though still downloading.
@@ -535,9 +538,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // trouble is. `release` picks a specific candidate (by info hash or title)
   // instead of the top one; `by` is recorded on the download.requested event.
   const grab = (w: Want, o: GrabOptions): RA<Grabbed> =>
-    grabOnce(w, o).andTee((r) => {
-      if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
-    });
+    clientFor(o)
+      .andThen((client) => grabOnce(w, { ...o, client }))
+      .andTee((r) => {
+        if ("reason" in r) log.debug("grab.skipped", { imdb: w.item.imdbId, reason: r.reason });
+      });
+
+  const clientFor = (o: GrabOptions): RA<string | undefined> =>
+    o.stream ? lift(downloaders()).map((all) => all.find((d) => d.open)?.name ?? o.client) : okAsync(o.client);
 
   const grabOnce = (w: Want, o: GrabOptions): RA<Grabbed> =>
     existing(w).asyncAndThen((dup) => {

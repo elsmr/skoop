@@ -120,7 +120,10 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-const world = async (o: { room?: number; series?: string | string[]; strategy?: Strategy } = {}) => {
+// `external`: a client that cannot read a file in flight, configured in front of the fake.
+const world = async (
+  o: { room?: number; series?: string | string[]; strategy?: Strategy; external?: boolean } = {},
+) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
@@ -207,7 +210,12 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
   };
   const pl = pipeline(
     config,
-    { ...buildAdapters(config), downloaders: [client], metadata: [metadata], enrichers: [enricher] },
+    {
+      ...buildAdapters(config),
+      downloaders: o.external ? [{ ...client, name: "external", open: undefined }, client] : [client],
+      metadata: [metadata],
+      enrichers: [enricher],
+    },
     db,
   );
   const grab = async (item: MediaItem, group: string, quality?: string): Promise<Download> => {
@@ -224,6 +232,14 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
   return { pl, db, indexer, torrents, removed, enriched, grab, progress, state, events, later };
 };
+
+test("a stream goes to the client that can read a file in flight; a grab to the client in front", async () => {
+  const w = await world({ external: true });
+  const streamed = unwrap(await w.pl.grab({ item: HARBOR }, { stream: true, by: {} }));
+  const grabbed = unwrap(await w.pl.grab({ item: PAPER }, { by: {} }));
+  expect(streamed).toMatchObject({ download: { client: "fake" } });
+  expect(grabbed).toMatchObject({ download: { client: "external" } });
+});
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {
   const w = await world();
