@@ -16,7 +16,7 @@ export {
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { cgroupUsage } from "./adapters/process";
 export { decodeSubtitle, normalizeLanguage } from "./plan/subtitles";
-export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
+export { keyframesPath, listable, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";
 export { looks, nudgeTiming, readTiming, type Track as TimingTrack, timingPath } from "./plan/timing";
@@ -45,6 +45,7 @@ export { activeIndexers, defaultTrackers, indexerEntries, saveIndexer, webIndexe
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
 export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
 export { effectiveQuality, qualityView, saveQuality } from "./flow/quality";
+export { playbackView, savePlayback } from "./flow/playback";
 export { indexerFrom } from "./adapters";
 export {
   deleteFollow,
@@ -83,6 +84,7 @@ export {
   type Request,
   type Requested,
   type DownloadView,
+  type InflightFile,
   type Pipeline,
   releaseKey,
 } from "./flow/pipeline";

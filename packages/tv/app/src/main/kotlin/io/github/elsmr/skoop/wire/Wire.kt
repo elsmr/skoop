@@ -645,6 +645,10 @@ data class PlaybackEvent(
   val decoder: String? = null,
 )
 
+@Serializable data class PlaybackOverlay(val stream_while_downloading: Boolean)
+
+@Serializable data class PlaybackView(val streamWhileDownloading: Boolean, val source: String)
+
 @Serializable data class PlayLink(val player: String, val url: String)
 
 @Serializable

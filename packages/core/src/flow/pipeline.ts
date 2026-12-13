@@ -29,9 +29,11 @@ import {
   type Episode,
   type HookEvent,
   type ImdbId,
+  type Keyframes,
   type MediaItem,
   type Torrent,
   type TorrentFile,
+  type TorrentReader,
   type Enrichment,
   type Follow,
   type Download,
@@ -55,14 +57,16 @@ import {
   wantKey,
 } from "../plan/library";
 import { effectiveLibrary } from "./library";
+import { playbackView } from "./playback";
 import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./clients";
 import { derived, derivedOf } from "../plan/trickplay";
+import { writeKeyframes } from "../plan/keyframes";
 import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, runAll, runLabel } from "./enrich";
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { parseScope, releasableAt, type Scope, scopeText, skipSeason } from "../plan/scope";
-import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy } from "../plan/import";
+import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy, videosOf } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
@@ -122,6 +126,11 @@ export type GrabOptions = {
 export type Grabbed =
   | { download: Download; note?: string }
   | { reason: string; code?: "indexers_down" | "none_acceptable" | "no_space" };
+
+// A title's video still downloading, under the key import will give it.
+// `id` names its bytes for caches; `open` reads them as they land.
+export type InflightFile = TorrentFile & { key: string; id: string; open(): RA<TorrentReader> };
+const inflightId = (download: Download, path: string) => `${download.client}:${download.clientId}:${path}`;
 
 export type DownloadView = {
   download: Download;
@@ -703,6 +712,49 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         ).map((picks) => ({ ...p, picks })),
       );
 
+  // A title's videos still downloading in a client that can read a file
+  // before it completes, so a player can start on one now and find the same
+  // key after the import. Read on every use, like the library roots, so the
+  // web toggle applies to the next request.
+  const inflight = (item: MediaItem): RA<InflightFile[]> =>
+    lift(playbackView(config, db)).andThen((p) =>
+      p.streamWhileDownloading
+        ? lift(listDownloads(db, ["downloading"], item.imdbId)).andThen((downloads) =>
+            settle(downloads.map((j) => inflightOf(item, j))).map((per) => per.flat()),
+          )
+        : okAsync([]),
+    );
+  const inflightOf = (item: MediaItem, download: Download): RA<InflightFile[]> =>
+    downloader(download.client).andThen((d) => {
+      const open = d.open;
+      return open === undefined
+        ? okAsync([])
+        : torrentFor(d, download).map((t) =>
+            videosOf(item, t).map((f) => ({
+              ...f,
+              id: inflightId(download, f.path),
+              open: () => open(download.clientId, f.path),
+            })),
+          );
+    });
+
+  // Keyframe indexes of files still downloading, by `InflightFile.id`; the
+  // player builds them, import writes them beside the library file so
+  // playback carries over and the essential enricher finds its work done. A
+  // destination that already held another file keeps its own.
+  const inflightIndexes = new Map<string, Pick<Keyframes, "offset" | "times" | "positions">>();
+  const keepIndexes = (download: Download, t: Torrent, applied: Applied[]): RA<void> =>
+    settle(
+      applied.flatMap((a) => {
+        const id = inflightId(download, relative(t.downloadDir, a.src));
+        const k = inflightIndexes.get(id);
+        return k && a.strategy !== "exists"
+          ? [writeKeyframes(a.dst, k).map(() => void inflightIndexes.delete(id))]
+          : [];
+      }),
+      log.failure,
+    ).map(() => undefined);
+
   type Advanced = { download: Download; rows: Enrichment[] };
 
   // `rows` are what this import queued, for the caller to enrich; empty when
@@ -751,11 +803,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             // `downloading` and the rows queued, and the re-import upserts the
             // same rows. The other order can leave an imported download nothing
             // would ever enrich.
-            return lift(
-              enqueueFor(download, item, applied).andThen((rows) =>
-                transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
-              ),
-            )
+            return keepIndexes(download, t, applied)
+              .andThen(() =>
+                lift(
+                  enqueueFor(download, item, applied).andThen((rows) =>
+                    transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
+                  ),
+                ),
+              )
               .andThen(({ rows, won }) =>
                 won
                   ? record()
@@ -798,11 +853,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             applyPlan(strategy, { moves, skipped: [] }, [root]).andThen((applied) => {
               const fresh = applied.map((a) => a.dst);
               const paths = [...download.paths, ...fresh];
-              return lift(
-                enqueueFor(download, item, applied).andThen((rows) =>
-                  transition(db, download.id, "downloading", "downloading", paths).map((won) => ({ rows, won })),
-                ),
-              )
+              return keepIndexes(download, t, applied)
+                .andThen(() =>
+                  lift(
+                    enqueueFor(download, item, applied).andThen((rows) =>
+                      transition(db, download.id, "downloading", "downloading", paths).map((won) => ({ rows, won })),
+                    ),
+                  ),
+                )
                 .andThen(({ rows, won }) =>
                   won
                     ? emit(db, "download.partial", { paths: fresh, strategy: applied[0]?.strategy }, download.id)
@@ -856,11 +914,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
       owned(lib, item),
       lift(followDeps.inFlight(item.imdbId)),
-    ]).map(([episodes, have, inflight]) => ({
-      episodes,
-      have,
-      active: inflight,
-    }));
+    ]).map(([episodes, have, coming]) => ({ episodes, have, active: coming }));
 
   // The wants a request adds up to, each grabbed; what was not is said why.
   const request = (item: MediaItem, r: Request): RA<Requested> =>
@@ -1243,6 +1297,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   return {
     meta,
+    inflight,
+    inflightIndexes,
     candidates,
     search,
     emptyReason,

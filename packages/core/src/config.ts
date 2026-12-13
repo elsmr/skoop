@@ -332,6 +332,20 @@ const Raw = v.strictObject({
     ),
     {},
   ),
+  playback: v.optional(
+    doc(
+      v.strictObject({
+        stream_while_downloading: v.optional(
+          doc(
+            v.boolean(),
+            "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Unset: on, and the owner can turn it off in the web app.",
+          ),
+        ),
+      }),
+      "The web player and what the daemon serves it.",
+    ),
+    {},
+  ),
   hwaccel: v.optional(
     doc(
       v.strictObject({

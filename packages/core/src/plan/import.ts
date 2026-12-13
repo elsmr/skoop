@@ -2,9 +2,9 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join, normalize, relative, sep } from "node:path";
-import type { MediaItem } from "@skoop/contract";
+import type { MediaItem, Torrent, TorrentFile } from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import { isWithin, key } from "./library";
+import { isWithin, key, MOVIE } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 import {
@@ -60,6 +60,26 @@ export const episodeKeyOf = (releaseName: string, file: string): string | undefi
   const ep = episodeOf(file, parseRelease(releaseName));
   const first = ep?.episodes[0];
   return ep && first !== undefined ? key(ep.season, first) : undefined;
+};
+
+// A torrent's videos under the keys import gives them, by the same rules: a
+// show's by `episodeKeyOf`, a movie's the largest video that is neither a
+// sample nor an extra. What a player can start on before the import.
+export const videosOf = (
+  item: MediaItem,
+  t: Pick<Torrent, "name" | "downloadDir" | "files">,
+): (TorrentFile & { key: string })[] => {
+  const at = (f: TorrentFile) => join(t.downloadDir, f.path);
+  if (item.kind === "series")
+    return t.files.flatMap((f) => {
+      const k = episodeKeyOf(t.name, at(f));
+      return k ? [{ ...f, key: k }] : [];
+    });
+  return t.files
+    .filter((f) => isVideo(at(f)) && !isSample(at(f)) && !EXTRAS_DIR.test(at(f)))
+    .toSorted((a, b) => b.bytes - a.bytes)
+    .slice(0, 1)
+    .map((f) => ({ ...f, key: MOVIE }));
 };
 
 // Subtitles need an explicit S00E00 in their own name or their parent folder

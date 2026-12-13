@@ -87,6 +87,17 @@ export const ClientsView = v.object({
 });
 export type ClientsView = v.InferOutput<typeof ClientsView>;
 
+// Player-side switches set from the web app; same shape as [playback].
+export const PlaybackOverlay = v.object({ stream_while_downloading: v.boolean() });
+export type PlaybackOverlay = v.InferInput<typeof PlaybackOverlay>;
+// A value in config.toml is the operator's word and locks the web toggle;
+// otherwise the web overlay applies, and unset is on.
+export const PlaybackView = v.object({
+  streamWhileDownloading: v.boolean(),
+  source: v.picklist(["config", "web", "default"]),
+});
+export type PlaybackView = v.InferOutput<typeof PlaybackView>;
+
 // A regex, not node:path, as the contract is shared with the web: POSIX `/x`,
 // or Windows `C:\x`, `C:/x`, `\\server\share`.
 export const AbsolutePath = v.pipe(v.string(), v.trim(), v.regex(/^(\/|[A-Za-z]:[\\/]|\\\\)/, "an absolute path"));

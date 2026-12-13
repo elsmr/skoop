@@ -65,3 +65,4 @@ export const TRACKERS_KEY = "trackers";
 export const LIBRARY_KEY = "library";
 export const CLIENTS_KEY = "clients";
 export const QUALITY_KEY = "quality";
+export const PLAYBACK_KEY = "playback";

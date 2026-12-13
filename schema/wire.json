@@ -2886,6 +2886,37 @@
         "source"
       ]
     },
+    "PlaybackOverlay": {
+      "type": "object",
+      "properties": {
+        "stream_while_downloading": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stream_while_downloading"
+      ]
+    },
+    "PlaybackView": {
+      "type": "object",
+      "properties": {
+        "streamWhileDownloading": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "config",
+            "web",
+            "default"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "streamWhileDownloading",
+        "source"
+      ]
+    },
     "PlayLink": {
       "type": "object",
       "properties": {

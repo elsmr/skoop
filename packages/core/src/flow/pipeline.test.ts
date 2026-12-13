@@ -17,6 +17,8 @@ import type { Download, Downloader, Enricher, Episode, Follow, MediaItem, Metada
 import type { Strategy } from "../plan/import";
 import { unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
+import { keyframesPath, readKeyframes } from "../plan/keyframes";
+import { PLAYBACK_KEY, putSetting } from "../db/settings";
 import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
@@ -149,6 +151,7 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
       return okAsync(clientId);
     },
     list: () => okAsync([...torrents.values()]),
+    open: () => okAsync({ size: 0, read: () => okAsync(new Uint8Array()), close: () => Promise.resolve() }),
     remove: (clientId) => {
       torrents.delete(clientId);
       removed.push(clientId);
@@ -560,6 +563,29 @@ test("partial import: when the pack finishes every episode is placed once and on
   expect(paths).toEqual([early, expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
   expect(w.rows().map((r) => r.path)).toEqual(paths);
   expect(w.enriched).toEqual(paths);
+});
+
+test("inflight: a pack's episodes still downloading are listed under their keys, and an index built for one goes beside its library file at import", async () => {
+  const w = await packWorld();
+  w.arrive(1, "one!");
+  w.arrive(2, "tw");
+  w.torrent([4, 2]);
+  const listed = unwrap(await w.pl.inflight(SHOW));
+  expect(listed.map((f) => [f.key, f.doneBytes])).toEqual([
+    ["S01E01", 4],
+    ["S01E02", 2],
+  ]);
+  unwrap(putSetting(w.db, PLAYBACK_KEY, { stream_while_downloading: false }));
+  expect(await w.pl.inflight(SHOW)).toBeOk([]);
+  w.pl.inflightIndexes.set(listed[1]?.id ?? "", { offset: 0.08, times: [0, 4], positions: [10, 20] });
+
+  w.arrive(2, "two!");
+  w.torrent([4, 4]);
+  unwrap(await w.pl.processAll());
+  const placed = w.download()?.paths.find((p) => p.includes("S01E02")) ?? "";
+  expect(await readKeyframes(placed)).toBeOk(expect.objectContaining({ offset: 0.08, times: [0, 4] }));
+  expect(await Bun.file(keyframesPath(placed)).json()).not.toHaveProperty("positions");
+  expect(w.pl.inflightIndexes.size).toBe(0);
 });
 
 test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {

@@ -1215,6 +1215,19 @@
       "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
       "default": {}
     },
+    "playback": {
+      "type": "object",
+      "properties": {
+        "stream_while_downloading": {
+          "type": "boolean",
+          "description": "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Unset: on, and the owner can turn it off in the web app."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "The web player and what the daemon serves it.",
+      "default": {}
+    },
     "hwaccel": {
       "type": "object",
       "properties": {
