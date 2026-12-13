@@ -541,6 +541,8 @@ data class LibraryRow(
 
 @Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
 
+@Serializable data class Downloading(val downloaded: Double, val ready: Boolean)
+
 @Serializable
 data class MediaFile(
   val key: String,
@@ -556,6 +558,7 @@ data class MediaFile(
   val subtitles: List<SubtitleTrack>,
   val trickplay: Trickplay? = null,
   val skips: List<Skip>,
+  val downloading: Downloading? = null,
 )
 
 @Serializable data class MediaInfo(val duration: Double? = null, val streams: List<Stream>)

@@ -2472,6 +2472,21 @@
           "items": {
             "$ref": "#/$defs/Skip"
           }
+        },
+        "downloading": {
+          "type": "object",
+          "properties": {
+            "downloaded": {
+              "type": "number"
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "downloaded",
+            "ready"
+          ]
         }
       },
       "required": [

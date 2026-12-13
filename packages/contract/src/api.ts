@@ -258,6 +258,10 @@ export const MediaFile = v.object({
   trickplay: v.optional(v.object({ interval: v.number(), cols: int, rows: int })),
   // Intro and credits as the skips enricher found them; empty until it has run.
   skips: v.array(Skip),
+  // Still downloading in a client that reads it as it arrives; `downloaded` is
+  // bytes on disk out of `size`. `ready` once the index and the first ten seconds
+  // are here: before that Play is not offered and the playlist is empty.
+  downloading: v.optional(v.object({ downloaded: v.number(), ready: v.boolean() })),
 });
 export type MediaFile = v.InferOutput<typeof MediaFile>;
 // A title on several drives has a folder on each.

@@ -54,6 +54,7 @@ export {
   getFollow,
   getItem,
   getDownload,
+  insertDownload,
   lastEventId,
   listEnrichments,
   listEvents,
