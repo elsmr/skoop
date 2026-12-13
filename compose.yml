@@ -1,23 +1,28 @@
-# docker compose up -d --build, then open http://<host>:5700/.
-# Paths come from .env beside this file (SKOOP_CONFIG, SKOOP_MEDIA); any config key is
-# SKOOP_<SECTION>__<KEY> under environment.
+# cp .env.example .env, set the two folders, then: docker compose up -d; open http://<host>:5700/.
+# Every SKOOP_* line in .env reaches skoop as config (SKOOP_<SECTION>__<KEY>), so only config
+# keys may carry that prefix. Jackett, if you want one: docker compose --profile jackett up -d.
 name: skoop
 services:
   skoop:
+    image: ghcr.io/elsmr/skoop:latest
+    # Built here when the image cannot be pulled (several minutes). Update: docker compose pull && docker compose up -d
     build: .
-    image: skoop:local
     container_name: skoop
     restart: unless-stopped
+    user: ${PUID:-0}:${PGID:-0}
     # mDNS needs it: the TV app finding skoop, skoop finding Chromecasts. Also lets torrent peers in.
     network_mode: host
+    env_file:
+      - path: .env
+        required: false
     environment:
       SKOOP_LIBRARY__MOVIES: /media/Movies
       SKOOP_LIBRARY__SERIES: /media/Series
       # On the library's filesystem, so imports hardlink instead of copying.
       SKOOP_CLIENTS__BUILTIN__DOWNLOAD_DIR: /media/downloads
     volumes:
-      - ${SKOOP_CONFIG:-./config}:/config
-      - ${SKOOP_MEDIA:-./media}:/media
+      - ${CONFIG_DIR:-./config}:/config
+      - ${MEDIA_DIR:-./media}:/media
     # Intel/AMD GPU:
     # devices: ["/dev/dri:/dev/dri"]
     # NVIDIA GPU (nvidia-container-toolkit):
@@ -25,3 +30,16 @@ services:
     #   resources:
     #     reservations:
     #       devices: [{ driver: nvidia, count: all, capabilities: [gpu, video, compute, utility] }]
+
+  jackett:
+    profiles: [jackett]
+    image: lscr.io/linuxserver/jackett:latest
+    container_name: jackett
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    # Open to the LAN so you can add indexers from a browser; set an admin password in its UI.
+    ports: ["9117:9117"]
+    volumes:
+      - ${JACKETT_DIR:-./jackett}:/config

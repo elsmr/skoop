@@ -151,6 +151,8 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: ${{ inputs.publish }}
-          tags: ghcr.io/${{ github.repository }}:${{ inputs.version }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ inputs.version }}
+            ghcr.io/${{ github.repository }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
