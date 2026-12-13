@@ -4,6 +4,7 @@ import { useFetched } from "@/shared/hooks";
 import { lastAired } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
+import { Preparing } from "@/player/Overlays";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
@@ -113,11 +114,31 @@ export const PlayerPage = ({
     const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
     return () => clearInterval(t);
   }, [awaiting, playable, downloading, imdbId]);
+  // Play now opens the player before the download has its metadata, so
+  // before the file is listed: while the title downloads, ask until it is.
+  const inFlight = useLive((l) => l.snapshot?.downloads.some((j) => j.imdbId === imdbId && j.state === "downloading"));
+  const unlisted = files !== undefined && !file && inFlight === true;
+  useEffect(() => {
+    if (!unlisted) return;
+    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
+    return () => clearInterval(t);
+  }, [unlisted, imdbId]);
   const onIndex = () => {
     setAwaiting(true);
     void items.index(imdbId, fileKey);
   };
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
+  if (unlisted)
+    return (
+      <main className="absolute inset-0 grid place-items-center bg-black text-white">
+        <div className="flex flex-col items-center">
+          <Preparing unlisted />
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            {msg.back_to_the_title()}
+          </Button>
+        </div>
+      </main>
+    );
   if (files && !file)
     return (
       <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">

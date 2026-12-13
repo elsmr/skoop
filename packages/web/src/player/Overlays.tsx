@@ -14,19 +14,29 @@ import type { PlayLink } from "@skoop/contract";
 
 // The daemon is building the index this file needs before it can play, or
 // the file is still downloading (`downloading`, 0–1) and its first seconds
-// are not here yet.
-export const Preparing = ({ ratio, downloading }: { ratio?: number; downloading?: number }) => (
+// are not here yet, or its download has no file list yet (`unlisted`).
+export const Preparing = ({
+  ratio,
+  downloading,
+  unlisted,
+}: {
+  ratio?: number;
+  downloading?: number;
+  unlisted?: boolean;
+}) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
     <Loader2 className="size-8 animate-spin text-white/70" />
     <p className="text-white/80">
-      {downloading !== undefined
-        ? `${msg.waiting_for_download()} · ${percent(downloading)}`
-        : ratio === undefined
-          ? msg.preparing_for_playback()
-          : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
+      {unlisted
+        ? msg.fetching_metadata()
+        : downloading !== undefined
+          ? `${msg.waiting_for_download()} · ${percent(downloading)}`
+          : ratio === undefined
+            ? msg.preparing_for_playback()
+            : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
     </p>
     <p className="max-w-md text-balance text-sm text-white/50">
-      {downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
+      {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
     </p>
   </div>
 );

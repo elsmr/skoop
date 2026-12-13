@@ -1,11 +1,12 @@
-import { Download, Loader2, Search as SearchIcon } from "lucide-react";
+import { Download, Loader2, Play, Search as SearchIcon } from "lucide-react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
 import { Poster } from "@/shared/Poster";
 import { reportAdd } from "@/title/report";
-import { ChooseReleaseIcon, ReleasePicker } from "@/title/ReleasePicker";
+import { ChooseReleaseIcon, type Pick, PLAY, ReleasePicker } from "@/title/ReleasePicker";
+import { playNow, playNowStarted } from "@/title/play";
 import { seedOf } from "@/title/seed";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -16,7 +17,7 @@ import { cn } from "@/shared/utils";
 import { type Tab } from "@/library/filters";
 import { list, runtime, years } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
-import { addPath, titlePath } from "@/routes";
+import { addPath, playPath, titlePath } from "@/routes";
 import type { AddRequest, ItemDetail, SearchHit } from "@skoop/contract";
 import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
@@ -40,8 +41,9 @@ const meta = (h: SearchHit) =>
     .join(" · ");
 
 // One result. The row opens the title page, which owns every way of getting
-// the title; the one-click default grab (every aired season of a series) and
-// choosing the release by hand are right here, since that is what most adds are.
+// the title; the one-click default grab (every aired season of a series), Play
+// now and choosing the release by hand are right here, since that is what most
+// adds are.
 const Hit = ({
   h,
   back,
@@ -54,7 +56,7 @@ const Hit = ({
   onAdded: () => void;
 }) => {
   const [, navigate] = useLocation();
-  // "grab", "choose", or the release key being started from the picker.
+  // "grab", "play", "choose", or the release key being started from the picker.
   const [busy, run] = useTasks<string>();
   // The title's seasons and profiles, fetched when the picker opens.
   const [choosing, setChoosing] = useState<ItemDetail>();
@@ -68,6 +70,19 @@ const Hit = ({
         if (added.downloads.length) onAdded();
       },
     );
+  // The title's detail says which episode to open; the player waits for it.
+  const startPlayNow = (detail: ItemDetail, pick?: Pick) => {
+    const { request, key } = playNow(detail, pick);
+    return run(
+      pick ? PLAY + pick.release : "play",
+      () => downloads.add(request),
+      (added) => {
+        reportAdd(added, navigate);
+        setChoosing(undefined);
+        if (playNowStarted(added)) navigate(playPath(h.imdbId, key));
+      },
+    );
+  };
   return (
     <li className="group relative flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50 has-[a:focus-visible]:ring-1 has-[a:focus-visible]:ring-ring">
       <Link
@@ -105,6 +120,22 @@ const Hit = ({
           >
             {msg.download()}
           </Button>
+          <Button
+            size="xs"
+            className="relative shrink-0"
+            disabled={busy !== undefined}
+            loading={busy === "play"}
+            icon={<Play />}
+            onClick={() =>
+              void run(
+                "play",
+                () => items.get(h.imdbId),
+                (detail) => void startPlayNow(detail),
+              )
+            }
+          >
+            <span className="max-sm:sr-only">{msg.play_now()}</span>
+          </Button>
           <ChooseReleaseIcon
             label={msg.choose_release_for({ name: h.year ? `${h.title} (${years(h)})` : h.title })}
             loading={busy === "choose"}
@@ -129,6 +160,7 @@ const Hit = ({
               p.release,
             )
           }
+          onPlay={(p) => void startPlayNow(choosing, p)}
           onClose={() => setChoosing(undefined)}
         />
       )}

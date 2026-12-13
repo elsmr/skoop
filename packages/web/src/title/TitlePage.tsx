@@ -1,5 +1,5 @@
 import { present } from "@skoop/std/result";
-import { Download, Pause, RotateCcw, Rss } from "lucide-react";
+import { Download, Pause, Play, RotateCcw, Rss } from "lucide-react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
 import { useEffect, useState } from "react";
@@ -19,15 +19,15 @@ import { language } from "@/shared/languages";
 import { isActive, today } from "@/library/model";
 import { defaultAudio, uniq } from "@/player/labels";
 import { defaultSub } from "@/player/subtitles";
-import type { PlayOpts } from "@/routes";
+import { type PlayOpts, playPath } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { scopeWords } from "./AutoDialog";
-import { ReleasePicker } from "./ReleasePicker";
+import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
 import { MoreMenu } from "./MoreMenu";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
 import { NextUp } from "./NextUp";
-import { PlayButton, type PlayOption, playOptions, Split } from "./play";
+import { PlayButton, type PlayOption, playNow, playNowStarted, playOptions, Split } from "./play";
 import { reportAdd } from "./report";
 import { Seasons } from "./Seasons";
 import { useTitle } from "./useTitle";
@@ -196,6 +196,20 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
         load();
       },
     );
+  const startPlayNow = (p?: Pick) => {
+    if (!detail) return;
+    const { request, key } = playNow(detail, p);
+    void run(
+      p ? PLAY + p.release : "play",
+      () => downloads.add({ quality: chosenProfile, ...request }),
+      (added) => {
+        reportAdd(added, navigate);
+        setChoosing(undefined);
+        if (playNowStarted(added)) navigate(playPath(imdbId, key));
+        else load();
+      },
+    );
+  };
 
   const remove = async () => {
     await items.remove(imdbId).match(
@@ -314,6 +328,18 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   </Button>
                 )}
 
+                {grab && (
+                  <Button
+                    size="sm"
+                    variant={secondary}
+                    disabled={busy !== undefined || !detail}
+                    loading={busy === "play"}
+                    icon={<Play />}
+                    onClick={() => startPlayNow()}
+                  >
+                    {msg.play_now()}
+                  </Button>
+                )}
                 {grab && (
                   <Split
                     label={msg.quality_profile()}
@@ -525,6 +551,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
               p.release,
             )
           }
+          onPlay={startPlayNow}
           onClose={() => setChoosing(undefined)}
         />
       )}

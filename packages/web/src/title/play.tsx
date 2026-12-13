@@ -6,8 +6,39 @@ import { cn } from "@/shared/utils";
 import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { clock } from "@/player/labels";
-import type { WatchView, CastState, PlayLink } from "@skoop/contract";
+import { today } from "@/library/model";
+import type { WatchView, CastState, PlayLink, AddRequest, AddResult, ItemDetail } from "@skoop/contract";
 import { mediaUrl } from "@/api/streams";
+import { s00 } from "./AutoDialog";
+import type { Pick } from "./ReleasePicker";
+
+// Play now: the movie, or the picked episode, else a series' first aired
+// episode not on disk (in the picked season). The whole season is asked for,
+// so a pack can carry it; the player reads that episode's pieces first.
+export const playNow = (d: ItemDetail, pick?: Pick): { request: AddRequest; key: string } => {
+  const request = {
+    imdbId: d.item.imdbId,
+    stream: true,
+    ...(pick && { release: pick.release, replace: true, quality: pick.quality, force: pick.force }),
+  };
+  if (d.item.kind === "movie") return { request, key: "movie" };
+  if (pick?.season !== undefined && pick.episode !== undefined)
+    return {
+      request: { ...request, seasons: [pick.season], episode: pick.episode },
+      key: `${s00(pick.season)}E${String(pick.episode).padStart(2, "0")}`,
+    };
+  const episodes = d.seasons
+    .filter((s) => (pick?.season === undefined ? s.season > 0 : s.season === pick.season))
+    .flatMap((s) => s.episodes);
+  const e = episodes.find((x) => !x.owned && x.aired !== undefined && x.aired <= today()) ?? episodes[0];
+  const season = e?.season ?? pick?.season ?? 1;
+  return { request: { ...request, seasons: [season] }, key: e?.key ?? `${s00(season)}E01` };
+};
+
+// Whether Play now has something to open: a download was added, or what it
+// asked for is on its way already.
+export const playNowStarted = (r: AddResult) =>
+  r.downloads.length > 0 || r.skipped.every((s) => /already/.test(s.reason));
 
 // One way to play a file: ours run in place, servers and the user's app open a link.
 export type PlayOption = { id: string; label: string; href?: string; run?: () => void };

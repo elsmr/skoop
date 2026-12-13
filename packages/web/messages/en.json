@@ -1,6 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "play": "Play",
+  "play_now": "Play now",
   "resume": "Resume",
   "play_on": "Play on {name}",
   "resume_on": "Resume on {name}",
@@ -506,6 +507,7 @@
   "preparing_for_playback_progress": "Preparing for playback",
   "preparing_hint": "Indexing the file's keyframes so it can be streamed. This happens once per file.",
   "waiting_for_download": "Waiting for the download",
+  "fetching_metadata": "Finding peers and fetching the file list",
   "downloading_hint": "The file is still downloading. It plays from the start as soon as its index and first seconds are here.",
   "try_again": "Try again",
   "open_in": "Open in {name}",
