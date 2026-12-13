@@ -1,6 +1,7 @@
 import { open } from "node:fs/promises";
 import type { TorrentReader } from "@skoop/contract";
 import { attemptAsync, err, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
+import { isMp4, mp4Points } from "./mp4";
 
 const SCOPE = "matroska";
 
@@ -82,9 +83,10 @@ const fileSource = (path: string): RA<ByteSource> =>
     close: () => fh.close(),
   }));
 
-// Where the file's own index says its keyframes are. mkvmerge, MakeMKV and
-// ffmpeg all write a CuePoint per video keyframe (or per cluster, whichever is
-// sparser), so this replaces demuxing the whole file with a few small reads.
+// Where the file's own index says its keyframes are: its Cues, or an MP4's
+// sample tables (see mp4Points). mkvmerge, MakeMKV and ffmpeg all write a
+// CuePoint per video keyframe (or per cluster, whichever is sparser), so this
+// replaces demuxing the whole file with a few small reads.
 // Anything unexpected is a failure the caller falls back from, never a
 // guess: a cue that is not on a keyframe would break every segment after it.
 export const cuePoints = (
@@ -99,6 +101,7 @@ export const cuePoints = (
     // normally first, the Cues normally last.
     const parse = read(0, 64 * 1024).andThen((head) => {
       const ebml = element(head, 0);
+      if (isMp4(head)) return mp4Points(read, label);
       if (ebml?.id !== ID.ebml || ebml.size === undefined) return bad("not an EBML file");
       const seg = element(head, ebml.body + ebml.size);
       if (seg?.id !== ID.segment) return bad("no Segment");

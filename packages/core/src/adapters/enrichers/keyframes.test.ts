@@ -47,9 +47,9 @@ test.skipIf(!ffmpeg || !ffprobe().available)("enricher: one keyframe per GOP, se
   expect((await e.apply(t))._unsafeUnwrap().status).toBe("skipped");
 });
 
-test.skipIf(!ffmpeg || !ffprobe().available)("enricher: a file without cues is demuxed, with progress", async () => {
+test.skipIf(!ffmpeg || !ffprobe().available)("enricher: a file with no index is demuxed, with progress", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kf-"));
-  const video = join(dir, "Clip (2020).mp4");
+  const video = join(dir, "Clip (2020).ts");
   const gen = Bun.spawn(
     [
       ffmpeg,
@@ -65,6 +65,8 @@ test.skipIf(!ffmpeg || !ffprobe().available)("enricher: a file without cues is d
       "10",
       "-bf",
       "2",
+      "-c:v",
+      "libx264",
       video,
     ],
     { stderr: "pipe" },

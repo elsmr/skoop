@@ -17,8 +17,8 @@ const schema = v.optional(
 const MISSING: EnrichOutcome = { status: "skipped", note: "ffprobe or ffmpeg not found" };
 
 // Without it the daemon cannot serve the file as HLS, so it is essential.
-// The file's own Cues make it cheap; the fallback reads the whole file and
-// is what the progress is for.
+// The file's own index (Cues, MP4 sample tables) makes it cheap; the
+// fallback reads the whole file and is what the progress is for.
 export const keyframesEnricher = (probe: Probe & { available: boolean }): Enricher => {
   const run = (t: Target, onProgress: (ratio: number) => void): RA<EnrichOutcome> =>
     probe
