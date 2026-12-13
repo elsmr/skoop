@@ -19,6 +19,51 @@ unsafe extern "C" {
     fn mpv_error_string(error: c_int) -> *const c_char;
     fn mpv_free(data: *mut c_void);
     fn mpv_terminate_destroy(ctx: *mut Handle);
+    fn mpv_observe_property(ctx: *mut Handle, id: u64, name: *const c_char, format: c_int)
+    -> c_int;
+    fn mpv_wait_event(ctx: *mut Handle, timeout: f64) -> *mut RawEvent;
+}
+
+#[repr(C)]
+struct RawEvent {
+    event_id: c_int,
+    error: c_int,
+    reply_userdata: u64,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct RawProperty {
+    name: *const c_char,
+    format: c_int,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct RawEndFile {
+    reason: c_int,
+    error: c_int,
+}
+
+const FORMAT_STRING: c_int = 1;
+
+/// What the player page needs to hear from mpv. Values are mpv's string form
+/// of the property ("yes"/"no", "12.345000"); None when it is unavailable.
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Event {
+    Property {
+        name: String,
+        value: Option<String>,
+    },
+    FileLoaded,
+    PlaybackRestart,
+    // reason: eof, stop, quit, error, redirect
+    EndFile {
+        reason: &'static str,
+        error: Option<String>,
+    },
+    Shutdown,
 }
 
 pub struct Mpv(*mut Handle);
@@ -83,6 +128,61 @@ impl Mpv {
             unsafe { mpv_set_property_string(self.0, n.as_ptr(), v.as_ptr()) },
             name,
         )
+    }
+
+    pub fn observe(&self, name: &str) -> Result<(), String> {
+        let n = cstring(name)?;
+        // SAFETY: ctx is live; mpv copies the name.
+        check(
+            unsafe { mpv_observe_property(self.0, 0, n.as_ptr(), FORMAT_STRING) },
+            name,
+        )
+    }
+
+    // Blocks up to `timeout` seconds. mpv allows only one thread to wait.
+    pub fn next_event(&self, timeout: f64) -> Option<Event> {
+        // SAFETY: mpv owns the returned event until the next wait on this handle.
+        let raw = unsafe { &*mpv_wait_event(self.0, timeout) };
+        let text = |p: *const c_char| {
+            // SAFETY: mpv strings are NUL-terminated and live as long as the event.
+            (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+        };
+        match raw.event_id {
+            1 => Some(Event::Shutdown),
+            7 => {
+                // SAFETY: END_FILE carries an mpv_event_end_file.
+                let end = unsafe { &*raw.data.cast::<RawEndFile>() };
+                let reason = match end.reason {
+                    0 => "eof",
+                    2 => "stop",
+                    3 => "quit",
+                    4 => "error",
+                    _ => "redirect",
+                };
+                // SAFETY: as in check().
+                let error = (end.error < 0).then(|| {
+                    unsafe { CStr::from_ptr(mpv_error_string(end.error)) }
+                        .to_string_lossy()
+                        .into_owned()
+                });
+                Some(Event::EndFile { reason, error })
+            }
+            8 => Some(Event::FileLoaded),
+            21 => Some(Event::PlaybackRestart),
+            22 => {
+                // SAFETY: PROPERTY_CHANGE carries an mpv_event_property.
+                let prop = unsafe { &*raw.data.cast::<RawProperty>() };
+                let value = (prop.format == FORMAT_STRING)
+                    // SAFETY: with FORMAT_STRING, data points at a char*.
+                    .then(|| text(unsafe { *prop.data.cast::<*const c_char>() }))
+                    .flatten();
+                Some(Event::Property {
+                    name: text(prop.name).unwrap_or_default(),
+                    value,
+                })
+            }
+            _ => None,
+        }
     }
 
     pub fn handle(&self) -> *mut Handle {

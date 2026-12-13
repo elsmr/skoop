@@ -8,7 +8,7 @@ use server::Sidecar;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, Submenu};
-use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow};
 
 // Where the shell's own pages are served from (the connect page).
 #[cfg(windows)]
@@ -81,7 +81,9 @@ async fn connect(
             .window("main")
             .permission("allow-mpv-command")
             .permission("allow-mpv-set")
-            .permission("allow-mpv-get"),
+            .permission("allow-mpv-get")
+            .permission("core:event:allow-listen")
+            .permission("core:event:allow-unlisten"),
     );
     window
         .navigate(Url::parse(&landing).map_err(|e| e.to_string())?)
@@ -102,6 +104,20 @@ fn switch_server(app: &AppHandle) {
         let _ = window.navigate(url);
     }
 }
+
+// What a player UI renders from; see the web app's native backend.
+const OBSERVED: &[&str] = &[
+    "time-pos",
+    "duration",
+    "pause",
+    "paused-for-cache",
+    "seeking",
+    "eof-reached",
+    "volume",
+    "mute",
+    "speed",
+    "demuxer-cache-time",
+];
 
 const STATS: &[&str] = &[
     "time-pos",
@@ -173,6 +189,35 @@ fn main() {
                 window.navigate(Url::parse(&format!("{LOCAL}/player-test.html"))?)?;
             }
             let mpv = Arc::new(mpv);
+            for name in OBSERVED {
+                mpv.observe(name)?;
+            }
+            // mpv's events, forwarded to the page as `mpv` events.
+            let events = (mpv.clone(), app.handle().clone());
+            let trace = std::env::var_os("SKOOP_MPV_EVENTS").is_some();
+            std::thread::spawn(move || {
+                let (mpv, app) = events;
+                // time-pos changes every frame; a few updates a second is plenty for a UI.
+                let mut last_tick = std::time::Instant::now();
+                loop {
+                    match mpv.next_event(1.0) {
+                        Some(mpv::Event::Shutdown) => break,
+                        Some(mpv::Event::Property { ref name, .. })
+                            if (name == "time-pos" || name == "demuxer-cache-time")
+                                && last_tick.elapsed() < std::time::Duration::from_millis(200) => {}
+                        Some(event) => {
+                            if trace {
+                                eprintln!("event {event:?}");
+                            }
+                            if matches!(&event, mpv::Event::Property { name, .. } if name == "time-pos") {
+                                last_tick = std::time::Instant::now();
+                            }
+                            let _ = app.emit("mpv", event);
+                        }
+                        None => {}
+                    }
+                }
+            });
             // Measuring aid: SKOOP_MPV_STATS=1 prints playback health to stderr every 2 s.
             if std::env::var_os("SKOOP_MPV_STATS").is_some() {
                 let mpv = mpv.clone();
