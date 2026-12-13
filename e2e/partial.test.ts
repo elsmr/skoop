@@ -24,7 +24,9 @@ const media = (path: string) =>
 test("an episode a season pack has finished plays while the rest of the pack is still downloading", async () => {
   fake.air();
   const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
-  fake.releases.push(await seed.seedPack("Quiet.Signal.S01.1080p.WEB-DL.x264-GRP", [1, 2, 3, 4].map(episode), 2));
+  fake.releases.push(
+    await seed.seedPack("Quiet.Signal.S01.1080p.WEB-DL.x264-GRP", [1, 2, 3, 4].map(episode), (i) => i < 2),
+  );
   const r = await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes", "--json");
   expect(r.code).toBe(0);
   const [pack] = r.json<{ id: number; episodeKey: string | null }[]>();
@@ -40,7 +42,10 @@ test("an episode a season pack has finished plays while the rest of the pack is 
     return res.ok ? res.text() : undefined;
   });
   expect(playlist).toStartWith("#EXTM3U");
-  expect((await media("S01E03/file")).status).toBe(404);
+  type File = { key: string; downloading?: { downloaded: number; ready: boolean } };
+  const third = (await d.api<File[]>(`/api/items/${SHOW.imdb_id}/files`)).find((f) => f.key === "S01E03");
+  expect(third?.downloading).toEqual({ downloaded: 0, ready: false });
+  expect((await media("S01E03/hls/index.m3u8?s=a")).status).toBe(404);
 
   type Status = { downloads: { id: number; state: string; paths: string[] }[] };
   const row = (await d.api<Status>("/api/status")).downloads.find((j) => j.id === pack?.id);

@@ -274,23 +274,30 @@ export const fakes = () => {
   return { url, releases, stalled, air, stop: () => server.stop(true) };
 };
 
-// Two seconds of test pattern: small, but a real Matroska for probe and playback.
-const sampleVideo = async (dir: string) => {
+// Two seconds of test pattern: small, but a real Matroska for probe and
+// playback. Longer, with noise so it does not compress away, for a download
+// that has to take a while.
+const sampleVideo = async (dir: string, seconds = 2) => {
   const out = join(dir, "sample.mkv");
+  const long = seconds > 2;
   const args = [
-    "-f lavfi -i testsrc=duration=2:size=320x240:rate=25",
-    "-f lavfi -i sine=frequency=440:duration=2",
-    "-c:v libx264 -pix_fmt yuv420p -c:a aac -shortest",
+    `-f lavfi -i testsrc=duration=${seconds}:size=320x240:rate=25${long ? ",noise=alls=30:allf=t" : ""}`,
+    `-f lavfi -i sine=frequency=440:duration=${seconds}`,
+    `-c:v libx264 -pix_fmt yuv420p${long ? " -preset ultrafast -g 50 -b:v 350k -maxrate 400k -bufsize 800k" : ""}`,
+    "-c:a aac -shortest",
   ].flatMap((s) => s.split(" "));
   await Bun.$`ffmpeg -v error -y ${args} ${out}`.quiet();
   return Bun.file(out).bytes();
 };
 
-export const seeder = async () => {
+// `uploadBps` throttles every torrent this seeder serves: a download that
+// stays in flight long enough to be played while it arrives.
+export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) => {
   const dir = await tempDir("seed");
-  const sample = await sampleVideo(dir);
+  const sample = await sampleVideo(dir, o.seconds);
   const port = 40_000 + Math.floor(Math.random() * 20_000);
   const session = await RqbitSession.create(dir, { disableDht: true, enableUpnp: false, listenPort: port });
+  if (o.uploadBps) session.updateLimits(undefined, o.uploadBps);
   const seed = async (title: string): Promise<FakeRelease> => {
     const name = `${title}.mkv`;
     await writeFile(join(dir, name), sample);
@@ -303,13 +310,19 @@ export const seeder = async () => {
       sizeBytes: 3_000_000_000,
     };
   };
-  // A season pack of which the seeder holds only the first `have` episodes: a
-  // download of it completes those files and waits for the rest forever. Its
-  // tracker answers nobody; it is there to be listed.
-  const seedPack = async (title: string, episodes: string[], have: number): Promise<FakeRelease> => {
-    const files = episodes.map((e) => ({ path: `${e}.mkv`, data: sample }));
+  // A season pack of which the seeder holds only the episodes `holds` picks:
+  // a download of it completes those files and waits for the rest, forever
+  // unless another seeder of the same `content` holds them. Its tracker
+  // answers nobody; it is there to be listed.
+  const seedPack = async (
+    title: string,
+    episodes: string[],
+    holds: (i: number) => boolean,
+    content: (i: number) => Uint8Array = () => sample,
+  ): Promise<FakeRelease> => {
+    const files = episodes.map((e, i) => ({ path: `${e}.mkv`, data: content(i) }));
     await mkdir(join(dir, title));
-    await Promise.all(files.slice(0, have).map((f) => writeFile(join(dir, title, f.path), f.data)));
+    await Promise.all(files.filter((_, i) => holds(i)).map((f) => writeFile(join(dir, title, f.path), f.data)));
     const { bytes, infoHash } = torrentFor(title, files);
     await session.waitUntilInitialized(await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
     return {
@@ -319,7 +332,7 @@ export const seeder = async () => {
       sizeBytes: episodes.length * 1_500_000_000,
     };
   };
-  return { seed, seedPack, sample, stop: () => session.stop() };
+  return { seed, seedPack, sample, port, stop: () => session.stop() };
 };
 
 const freePort = () => {
