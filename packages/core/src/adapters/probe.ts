@@ -205,7 +205,9 @@ const keyframeAt = (bin: string, path: string, at: number): RA<{ pts: number; ke
 // else would otherwise leave an index that breaks every segment after the
 // first bad one. `cues` is where the index is read from when that is not
 // the input itself: a file still downloading, its index read through the
-// client and its packets over a URL.
+// client and its packets over a URL. Such a file's middle may be the last
+// of it to arrive, so it proves the second entry instead, near the head
+// playback needs first anyway.
 const fromCues = (
   bin: string,
   path: string,
@@ -213,9 +215,8 @@ const fromCues = (
 ): RA<Pick<Keyframes, "times" | "positions">> =>
   cuePoints(cues, path).andThen((points) => {
     const times = points.map((p) => p.time);
-    const samples = [times[times.length - 1], times[Math.floor(times.length / 2)]].filter(
-      (t): t is number => t !== undefined && t > 0,
-    );
+    const other = typeof cues === "string" ? Math.floor(times.length / 2) : 1;
+    const samples = [times[times.length - 1], times[other]].filter((t): t is number => t !== undefined && t > 0);
     return traverse(samples, (t) => keyframeAt(bin, path, t)).andThen((hits) =>
       hits.every((h, i) => h?.key && Math.abs(h.pts - (samples[i] ?? 0)) < 0.002)
         ? okAsync({ times, positions: points.map((p) => p.position) })
