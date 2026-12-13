@@ -4,72 +4,66 @@
     <meta charset="utf-8" />
     <title>skoop</title>
     <style>
-      html, body { margin: 0; height: 100%; background: transparent; color: #fff; font: 13px system-ui; overflow: hidden; }
-      #bar {
-        position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 12px 16px;
-        display: flex; gap: 12px; align-items: center; border-radius: 14px;
-        background: rgba(20, 20, 24, 0.55); backdrop-filter: blur(24px) saturate(1.4);
-      }
-      #seek { flex: 1; }
-      button { background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; }
-      #stats {
-        position: absolute; top: 16px; right: 16px; padding: 10px 12px; border-radius: 10px;
-        background: rgba(0,0,0,.6); font: 11px ui-monospace, monospace; white-space: pre; line-height: 1.45;
-      }
-      /* Something always animating, to see whether the webview's work costs mpv frames. */
-      #spinner {
-        position: absolute; top: 16px; left: 16px; width: 48px; height: 48px; border-radius: 12px;
-        background: linear-gradient(135deg, #ff4d8d, #7c5cff); animation: spin 1.2s linear infinite;
-      }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      #cover { position: absolute; inset: 30% 30%; background: #222; border-radius: 16px; display: none;
-               align-items: center; justify-content: center; font-size: 16px; }
+      html, body { margin: 0; height: 100%; background: #0d0d10; color: #eee; font: 14px system-ui; }
+      main { max-width: 420px; margin: 18vh auto 0; display: grid; gap: 14px; }
+      h1 { margin: 0 0 8px; font-size: 28px; }
+      .modes { display: flex; gap: 8px; }
+      button, input { font: inherit; border-radius: 8px; border: 1px solid #333; padding: 8px 12px; background: #1a1a1f; color: inherit; }
+      button[aria-pressed="true"] { background: #7c5cff; border-color: #7c5cff; }
+      #go { background: #eee; color: #111; border: 0; }
+      .muted { color: #999; font-size: 13px; }
+      #error { color: #ff6b6b; min-height: 1em; }
+      a { color: #999; font-size: 12px; }
     </style>
   </head>
   <body>
-    <div id="spinner"></div>
-    <div id="cover">Opaque HTML over the video</div>
-    <pre id="stats">…</pre>
-    <div id="bar">
-      <button id="play">Pause</button>
-      <span id="time">0:00</span>
-      <input id="seek" type="range" min="0" max="1000" value="0" />
-      <span id="dur">0:00</span>
-      <button id="subs">Subs</button>
-      <button id="coverBtn">Cover</button>
-      <button id="fs">Fullscreen</button>
-    </div>
+    <main>
+      <h1>skoop</h1>
+      <div class="modes">
+        <button id="integrated" aria-pressed="true">Built-in server</button>
+        <button id="remote" aria-pressed="false">Remote server</button>
+      </div>
+      <input id="url" placeholder="https://skoop.example.com" hidden />
+      <p id="hint" class="muted">Runs skoop on this computer, only while the app is open.</p>
+      <button id="go">Connect</button>
+      <p id="error"></p>
+      <a href="player-test.html">Player test page</a>
+    </main>
     <script>
       const { invoke } = window.__TAURI__.core;
-      const win = window.__TAURI__.window.getCurrentWindow();
       const $ = (id) => document.getElementById(id);
-      const cmd = (...args) => invoke("mpv_command", { args: args.map(String) });
-      const fmt = (s) => { s = Math.max(0, Math.floor(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-      const STATS = [
-        "current-vo", "hwdec-current", "video-codec", "width", "height", "container-fps", "display-fps", "estimated-vf-fps",
-        "video-params/primaries", "video-params/gamma", "video-params/sig-peak",
-        "video-target-params/primaries", "video-target-params/gamma", "video-target-params/max-luma",
-        "frame-drop-count", "decoder-frame-drop-count", "vo-delayed-frame-count", "mistimed-frame-count", "vsync-jitter",
-        "audio-codec-name", "audio-params/channel-count", "current-ao", "sub-text",
-      ];
-      let seeking = false;
-      $("play").onclick = async () => {
-        await cmd("cycle", "pause");
-        const [paused] = await invoke("mpv_get", { names: ["pause"] });
-        $("play").textContent = paused === "yes" ? "Play" : "Pause";
+      const KEY = "skoop.connection";
+      const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? { mode: "integrated", url: "" };
+      const pick = (mode) => {
+        saved.mode = mode;
+        $("integrated").setAttribute("aria-pressed", mode === "integrated");
+        $("remote").setAttribute("aria-pressed", mode === "remote");
+        $("url").hidden = mode !== "remote";
+        $("hint").hidden = mode === "remote";
       };
-      $("seek").oninput = () => { seeking = true; };
-      $("seek").onchange = async () => { await cmd("seek", $("seek").value / 10, "absolute-percent"); seeking = false; };
-      $("subs").onclick = () => cmd("cycle", "sub");
-      $("coverBtn").onclick = () => { const c = $("cover"); c.style.display = c.style.display === "flex" ? "none" : "flex"; };
-      $("fs").onclick = async () => win.setFullscreen(!(await win.isFullscreen()));
-      setInterval(async () => {
-        const [pos, dur, pct, ...rest] = await invoke("mpv_get", { names: ["time-pos", "duration", "percent-pos", ...STATS] });
-        $("time").textContent = fmt(pos);
-        $("dur").textContent = fmt(dur);
-        if (!seeking && pct) $("seek").value = Math.round(pct * 10);
-        $("stats").textContent = STATS.map((k, i) => `${k.padEnd(30)} ${rest[i] ?? "—"}`).join("\n");
-      }, 500);
+      const connect = async () => {
+        $("error").textContent = "";
+        $("go").disabled = true;
+        $("go").textContent = saved.mode === "integrated" ? "Starting…" : "Connecting…";
+        saved.url = $("url").value.trim();
+        try {
+          localStorage.setItem(KEY, JSON.stringify(saved));
+          // On success the shell navigates the window to the server.
+          await invoke("connect", { mode: saved.mode, url: saved.url });
+        } catch (e) {
+          $("error").textContent = String(e);
+          $("go").disabled = false;
+          $("go").textContent = "Connect";
+        }
+      };
+      $("integrated").onclick = () => pick("integrated");
+      $("remote").onclick = () => pick("remote");
+      $("go").onclick = connect;
+      $("url").onkeydown = (e) => e.key === "Enter" && connect();
+      $("url").value = saved.url;
+      pick(saved.mode);
+      // Straight back to the last server, unless the user asked to switch.
+      if (localStorage.getItem(KEY) && !new URLSearchParams(location.search).has("switch")) connect();
     </script>
   </body>
 </html>
