@@ -783,9 +783,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       )
       .asyncAndThen((item): RA<Advanced> => {
         annotate({ "skoop.title": item.title });
-        const files = t.files.map((f) => join(t.downloadDir, f.path));
+        const sizes = new Map(t.files.map((f) => [join(t.downloadDir, f.path), f.bytes]));
         return destination(download, item, t, t.files).andThen((root) => {
-          const plan = planImport({ root, templates }, item, t.name, files);
+          const plan = planImport({ root, templates }, item, t.name, [...sizes.keys()], (f) => sizes.get(f));
           if (plan.moves.length === 0)
             return errAsync(
               fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),

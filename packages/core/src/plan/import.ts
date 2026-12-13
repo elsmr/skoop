@@ -62,9 +62,15 @@ export const episodeKeyOf = (releaseName: string, file: string): string | undefi
   return ep && first !== undefined ? key(ep.season, first) : undefined;
 };
 
+// A movie release's film among its videos that are neither samples nor
+// extras: the largest when sizes are known, else the shortest name — extras
+// tend to be "Title - Featurette.mkv".
+const filmOf = (videos: string[], sizeOf: (f: string) => number | undefined): string | undefined =>
+  videos.toSorted((a, b) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length))[0];
+
 // A torrent's videos under the keys import gives them, by the same rules: a
-// show's by `episodeKeyOf`, a movie's the largest video that is neither a
-// sample nor an extra. What a player can start on before the import.
+// show's by `episodeKeyOf`, a movie's by `filmOf`. What a player can start
+// on before the import.
 export const videosOf = (
   item: MediaItem,
   t: Pick<Torrent, "name" | "downloadDir" | "files">,
@@ -75,11 +81,13 @@ export const videosOf = (
       const k = episodeKeyOf(t.name, at(f));
       return k ? [{ ...f, key: k }] : [];
     });
-  return t.files
-    .filter((f) => isVideo(at(f)) && !isSample(at(f)) && !EXTRAS_DIR.test(at(f)))
-    .toSorted((a, b) => b.bytes - a.bytes)
-    .slice(0, 1)
-    .map((f) => ({ ...f, key: MOVIE }));
+  const byPath = new Map(t.files.map((f) => [at(f), f]));
+  const film = filmOf(
+    [...byPath.keys()].filter((f) => isVideo(f) && !isSample(f) && !EXTRAS_DIR.test(f)),
+    (f) => byPath.get(f)?.bytes,
+  );
+  const f = film === undefined ? undefined : byPath.get(film);
+  return f ? [{ ...f, key: MOVIE }] : [];
 };
 
 // Subtitles need an explicit S00E00 in their own name or their parent folder
@@ -140,10 +148,8 @@ export const planImport = (
   const itemRoot = join(root, relativeFirstSegment(root, probe));
   const hasFolder = itemRoot !== probe;
 
-  // Movies: the largest video is the film (by size when known, else the
-  // shortest name — extras tend to be "Title - Featurette.mkv").
-  const bySize = (a: string, b: string) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length);
-  const mainVideos = item.kind === "movie" ? videos.toSorted(bySize).slice(0, 1) : videos;
+  const film = filmOf(videos, sizeOf);
+  const mainVideos = item.kind === "movie" ? videos.filter((v) => v === film) : videos;
   const movieExtras = item.kind === "movie" ? videos.filter((v) => !mainVideos.includes(v)) : [];
 
   const taken = new Set<string>();

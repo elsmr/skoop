@@ -588,6 +588,49 @@ test("inflight: a pack's episodes still downloading are listed under their keys,
   expect(w.pl.inflightIndexes.size).toBe(0);
 });
 
+test("inflight: the video a movie download plays while downloading is the one import places as the movie", async () => {
+  const w = await world();
+  const dl = mkdtempSync(join(tmpdir(), "skoop-inflight-dl-"));
+  unwrap(upsertItem(w.db, HARBOR));
+  const d = unwrap(
+    insertDownload(w.db, {
+      imdbId: HARBOR.imdbId,
+      episodeKey: null,
+      release: { indexer: "fake", title: "Harbor.Lights.2017.1080p" },
+      client: "fake",
+      clientId: "FILM",
+    }),
+  );
+  const film = "Harbor.Lights.2017.1080p/Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv";
+  const short = "Harbor.Lights.2017.1080p/Intro.mkv";
+  mkdirSync(join(dl, "Harbor.Lights.2017.1080p"));
+  writeFileSync(join(dl, film), "the film");
+  writeFileSync(join(dl, short), "intro");
+  const torrent = (downloaded: boolean) =>
+    w.torrents.set("FILM", {
+      clientId: "FILM",
+      name: "Harbor.Lights.2017.1080p",
+      hash: "FILM",
+      progress: downloaded ? 1 : 0.5,
+      ratio: 0,
+      downloaded,
+      seeded: false,
+      downloadDir: dl,
+      files: [
+        { path: film, bytes: 8, doneBytes: downloaded ? 8 : 4 },
+        { path: short, bytes: 5, doneBytes: 5 },
+      ],
+    });
+  torrent(false);
+  const listed = unwrap(await w.pl.inflight(HARBOR));
+  expect(listed.map((f) => [f.key, f.path])).toEqual([["movie", film]]);
+
+  torrent(true);
+  unwrap(await w.pl.processAll());
+  const placed = unwrap(getDownload(w.db, d.id))?.paths.find((p) => !p.includes("featurettes")) ?? "";
+  expect(await Bun.file(placed).text()).toBe("the film");
+});
+
 test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {
   const first = mkdtempSync(join(tmpdir(), "skoop-other-lib-"));
   const w = await packWorld(undefined, [first]);
