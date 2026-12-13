@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TorrentDetails } from "@skoop/rqbit";
+import type { RqbitSession, TorrentDetails } from "@skoop/rqbit";
 import { PIECE, posix, torrentFor } from "../../test";
 
 const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
@@ -143,4 +143,37 @@ else {
     await session.stop();
     await tracker.stop(true);
   }, 15_000);
+
+  test("a throttled seeder serves a new peer at once after a peer with a full request window disconnects", async () => {
+    const data = random(12 * PIECE);
+    const t = torrentFor("throttled.bin", data);
+    const dir = await mkdtemp(join(tmpdir(), "skoop-throttled-"));
+    await writeFile(join(dir, "throttled.bin"), data);
+    const throttledPort = port();
+    const throttled = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: throttledPort });
+    throttled.updateLimits(undefined, 60_000);
+    await throttled.waitUntilInitialized(await throttled.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+    const peer = { initialPeers: [`127.0.0.1:${throttledPort}`], overwrite: true };
+    const fetched = async (session: RqbitSession, id: number) =>
+      (await session.getTorrentStats(id))?.downloadedBytes ?? 0;
+    const leech = async () => {
+      const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+        disableDht: true,
+        enableUpnp: false,
+        listenPort: port(),
+      });
+      return { session, id: await session.addTorrentBuffer(Buffer.from(t.bytes), peer) };
+    };
+
+    const first = await leech();
+    const deadline = Date.now() + 5_000;
+    while ((await fetched(first.session, first.id)) === 0 && Date.now() < deadline) await Bun.sleep(100);
+    await first.session.stop();
+    const second = await leech();
+    await Bun.sleep(5_000);
+    const got = await fetched(second.session, second.id);
+    await Promise.all([second.session.stop(), throttled.stop()]);
+
+    expect(got).toBeGreaterThan(0);
+  }, 20_000);
 }

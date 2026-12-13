@@ -434,6 +434,12 @@ impl TorrentStateLive {
         )>,
     ) -> anyhow::Result<()> {
         while let Some((tx, ci)) = rx.recv().await {
+            // skoop: one queue serves every peer, so a gone peer's requests would spend the
+            // upload budget while live peers wait past their read timeout, disconnect, and
+            // leave their own requests behind: a throttled seeder never serves anyone again.
+            if tx.is_closed() {
+                continue;
+            }
             self.ratelimits
                 .prepare_for_upload(NonZeroU32::new(ci.size).unwrap())
                 .await?;
