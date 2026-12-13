@@ -769,6 +769,7 @@ data class Skip(
 @Serializable
 data class Snapshot(
   val daemon: Health,
+  val version: String? = null,
   val seedRatio: Double,
   val downloads: List<DownloadRow>,
   val follows: List<Follow>,

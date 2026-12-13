@@ -64,6 +64,7 @@ export type Ctx = {
   item: (imdbId: MediaItem["imdbId"]) => RA<MediaItem>;
   essential: ReadonlySet<string>;
   health: (patch?: Partial<T.Health>) => T.Health;
+  version: string;
 };
 
 // Every route names the scope it needs; unlisted ones (/health, hooks, the
@@ -108,7 +109,7 @@ export const api = ({
   const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
   const files = media(pl, item, probes);
 
-  const status = statusApi({ pl, db, config, guard: auth_.guard, respond, sse, item, essential, health });
+  const status = statusApi({ pl, db, config, guard: auth_.guard, respond, sse, item, essential, health, version });
   const ctx: Ctx = {
     pl,
     db,
@@ -119,6 +120,7 @@ export const api = ({
     item,
     essential,
     health,
+    version,
     publish: status.publish,
   };
   const items = itemsApi(ctx, files, probes, pictures);

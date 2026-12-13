@@ -84,6 +84,8 @@
   <string name="signed_in_as_label">Signed in as</string>
   <string name="daemon_label">Skoop</string>
   <string name="this_tv_label">This TV</string>
+  <string name="app_version_label">App version</string>
+  <string name="server_version_label">Server version</string>
   <string name="devices_hint">Settings → Devices on the web lists every TV signed in as you and can sign one out.</string>
   <string name="playback">Playback</string>
   <string name="account">Account</string>

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +60,7 @@ import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.User
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Live
+import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.player.BACKDROP_NAMES
 import io.github.elsmr.skoop.player.COLOUR_NAMES
 import io.github.elsmr.skoop.player.Cue
@@ -384,6 +386,13 @@ private fun ThisTvSection(live: Live, device: Device, onSignedOut: () -> Unit) {
     stringResource(R.string.this_tv_label),
     listOfNotNull(device.name, device.model?.takeIf { it != device.name }).joinToString(" · "),
   )
+  val context = LocalContext.current
+  Fact(
+    stringResource(R.string.app_version_label),
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "—",
+  )
+  val server by produceState<String?>(null) { value = (live.daemon.status() as? Outcome.Ok)?.value?.version }
+  Fact(stringResource(R.string.server_version_label), server ?: "—")
   Spacer(Modifier.height(8.dp))
   Text(
     stringResource(R.string.devices_hint),

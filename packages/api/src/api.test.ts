@@ -76,8 +76,10 @@ test("status joins daemon health, follows and downloads", async () => {
   expect(res.status).toBe(200);
   const health = await (await fetch(url("/health"))).json();
   expect(health).toMatchObject({ pid: process.pid, hooks: 0, watching: ["/dl"] });
+  expect(health).not.toHaveProperty("version");
   expect(await res.json()).toEqual({
     daemon: health,
+    version: "dev",
     seedRatio: expect.any(Number),
     follows: [],
     downloads: [],

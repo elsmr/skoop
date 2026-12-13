@@ -7,7 +7,7 @@ import { rowsOf } from "./downloads";
 import { lift, type R, type RA, ResultAsync } from "@skoop/std/result";
 
 export const statusApi = (ctx: Omit<Ctx, "publish">) => {
-  const { pl, db, config, guard, sse, respond, essential, health } = ctx;
+  const { pl, db, config, guard, sse, respond, essential, health, version } = ctx;
   const rowOf = rowsOf(db);
   // A row starting or settling is the moment a run's numbers change; with
   // nobody watching there is nothing to push.
@@ -55,6 +55,7 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
         ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
           lift(runs(enrichments)).map((views) => ({
             daemon: health(),
+            version,
             seedRatio: config.handoff.seed_ratio,
             players: pl.players,
             languages: config.enrich.subtitles.languages,

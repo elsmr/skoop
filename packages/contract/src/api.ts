@@ -116,6 +116,9 @@ export type Pending = v.InferOutput<typeof Pending>;
 // an imported download's ratio counts toward.
 export const Snapshot = v.object({
   daemon: Health,
+  // The daemon's package version; not in Health, which /health serves to anyone. Optional so
+  // a newer TV app still reads an older daemon's snapshot.
+  version: v.optional(v.string()),
   seedRatio: v.number(),
   downloads: v.array(DownloadRow),
   follows: v.array(Follow),

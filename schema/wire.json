@@ -3590,6 +3590,9 @@
         "daemon": {
           "$ref": "#/$defs/Health"
         },
+        "version": {
+          "type": "string"
+        },
         "seedRatio": {
           "type": "number"
         },
