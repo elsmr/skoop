@@ -147,16 +147,17 @@ export type Grabbed =
   | { reason: string; code?: "indexers_down" | "none_acceptable" | "no_space" };
 
 // A title's video still downloading, under the key import will give it.
-// `id` names its bytes for caches; `open` reads them as they land.
-// `sidecars` are its subtitles staged so far; `stageSubtitles` copies the
-// torrent's own there and asks the providers for what is still missing,
-// ffprobe opening `input` and the hash read through `open`.
+// `id` names its bytes for caches; `open` reads them as they land, or those
+// of another file of its torrent by `path`. `sidecars` are its subtitles
+// staged so far; `stageSubtitles` copies the torrent's own there and asks the
+// providers for what is still missing, ffprobe opening `input`; every file
+// is read through `open`.
 export type InflightFile = TorrentFile & {
   key: string;
   id: string;
   sidecars: Sidecar[];
-  open(): RA<TorrentReader>;
-  stageSubtitles(input: string, open: () => RA<TorrentReader>): RA<void>;
+  open(path?: string): RA<TorrentReader>;
+  stageSubtitles(input: string, open: (path?: string) => RA<TorrentReader>): RA<void>;
 };
 const inflightId = (download: Download, path: string) => `${download.client}:${download.clientId}:${path}`;
 
@@ -771,9 +772,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 ...f,
                 id: inflightId(download, f.path),
                 sidecars,
-                open: () => open(download.clientId, f.path),
-                stageSubtitles: (input: string, video: () => RA<TorrentReader>) =>
-                  stageSubtitles(item, download, f, subtitles, input, video, open),
+                open: (path = f.path) => open(download.clientId, path),
+                stageSubtitles: (input: string, opener: (path?: string) => RA<TorrentReader>) =>
+                  stageSubtitles(item, download, f, subtitles, input, opener),
               })),
             ),
           );
@@ -810,8 +811,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     f: TorrentFile & { key: string },
     subtitles: TorrentFile[],
     input: string,
-    video: () => RA<TorrentReader>,
-    open: (clientId: string, path: string) => RA<TorrentReader>,
+    open: (path?: string) => RA<TorrentReader>,
   ): RA<void> => {
     const dir = stagingOf(download, f.path);
     if (dir === undefined) return okAsync(undefined);
@@ -820,7 +820,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       return attemptAsync("inflight", Bun.file(dst).exists()).andThen((there) =>
         there
           ? okAsync(undefined)
-          : open(download.clientId, s.path).andThen((r) =>
+          : open(s.path).andThen((r) =>
               r
                 .read(0, s.bytes)
                 .andThen((bytes) => attemptAsync("inflight", Bun.write(dst, bytes)))
@@ -837,7 +837,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         : lift(listUsers(db))
             .andThen((users) =>
               attemptAsync("inflight", mkdir(dir, { recursive: true }))
-                .andThen(video)
+                .andThen(() => open())
                 .andThen((source) => {
                   const target = targetOf(
                     {

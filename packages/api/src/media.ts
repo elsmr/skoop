@@ -238,8 +238,8 @@ export const media = (
         .orTee(log.failure);
   };
 
-  // Every reader on the file is opened through its entry, so dropping the
-  // entry closes them all.
+  // Every reader on the file, and on the torrent's subtitles staged beside
+  // it, is opened through its entry, so dropping the entry closes them all.
   const locateInflight = (title: MediaItem, d: InflightFile): Located => {
     const w = watched.get(d.id) ?? {
       id: d.id,
@@ -252,8 +252,8 @@ export const media = (
     };
     watched.set(d.id, w);
     sweeper.timer ??= setInterval(sweep, SWEEP_MS);
-    const open = (): RA<TorrentReader> =>
-      d.open().map((r) => {
+    const open = (path?: string): RA<TorrentReader> =>
+      d.open(path).map((r) => {
         const tracked: TorrentReader = { ...r, close: () => (w.readers.delete(tracked), r.close()) };
         w.readers.add(tracked);
         return tracked;

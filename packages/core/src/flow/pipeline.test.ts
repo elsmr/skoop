@@ -687,7 +687,7 @@ test("inflight: the video a movie download plays while downloading is the one im
   expect(await Bun.file(placed).text()).toBe("the film");
 });
 
-test("inflight: a movie's own subtitle and a provider's are staged while it downloads, listed beside it, and placed beside the library file at import", async () => {
+test("inflight: a movie's own subtitle and a provider's are staged while it downloads, each read through the opener it is handed, listed beside it, and placed beside the library file at import", async () => {
   const asked: string[] = [];
   const subtitles: Enricher = {
     name: "subtitles",
@@ -737,9 +737,12 @@ test("inflight: a movie's own subtitle and a provider's are staged while it down
     });
   torrent(false);
   const [first] = unwrap(await w.pl.inflight(HARBOR));
-  expect(first?.sidecars).toEqual([]);
-  unwrap(await (first?.stageSubtitles("http://loopback/film", first.open) ?? okAsync(undefined)));
+  if (!first) return expect.unreachable("not in flight");
+  expect(first.sidecars).toEqual([]);
+  const opened: string[] = [];
+  unwrap(await first.stageSubtitles("http://loopback/film", (path) => (opened.push(path ?? film), first.open(path))));
   expect(asked).toEqual(["http://loopback/film the film"]);
+  expect(opened.toSorted()).toEqual([film, own].toSorted());
   const [again] = unwrap(await w.pl.inflight(HARBOR));
   expect(again?.sidecars.map((s) => [s.lang, s.path.startsWith(w.staging)])).toEqual([
     ["en", true],
