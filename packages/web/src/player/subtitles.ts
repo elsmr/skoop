@@ -11,6 +11,9 @@ export type Active = { cue: VTTCue; bitmap?: Bitmap };
 // A sidecar is fetched once. An embedded track is fetched in windows as the
 // viewer approaches them: the daemon reads only that stretch of the file.
 const WINDOW = 600;
+// A window of a file still downloading comes back cut at the download front;
+// it is asked for again this long after.
+const REFETCH_MS = 10_000;
 // Tracks stay `hidden`: the browser times the cues, `onActive` gets the
 // active ones and we draw them, so size and style are ours on every browser.
 // A PGS cue is an empty VTTCue for timing, its bitmap looked up by id.
@@ -50,6 +53,11 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
     const url = mediaUrl.subs(imdbId, file.key, id);
     const embedded = id.startsWith("e");
     const bitmap = file.subtitles.find((s) => s.id === id)?.codec === PGS;
+    // The element's duration is the download front; the daemon's cut is at or past it.
+    const cut =
+      embedded &&
+      file.downloading !== undefined &&
+      !(v.duration >= Math.min((n + 1) * WINDOW, (file.duration ?? Infinity) - 1));
     void attemptAsync("subtitles", fetch(embedded ? `${url}?from=${n * WINDOW}&to=${(n + 1) * WINDOW}` : url))
       .andThen((r) =>
         attemptAsync<(Cue | BitmapCue)[]>(
@@ -58,7 +66,10 @@ export const cues = (v: HTMLVideoElement, imdbId: string, file: MediaFile, onAct
         ),
       )
       .match(
-        (list) => add(id, track, list),
+        (list) => {
+          add(id, track, list);
+          if (cut) setTimeout(() => windows.delete(n), REFETCH_MS);
+        },
         () => windows.delete(n),
       );
   };

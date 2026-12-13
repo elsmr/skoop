@@ -786,38 +786,49 @@ export const media = (
     if (!embedded || !track || !PLAYABLE_CODECS.has(track.codec) || ffmpeg === undefined)
       return errAsync(fail("not-found", `${key} has no playable subtitle ${id}`));
     const text = TEXT_CODECS.has(track.codec);
-    // Snapped to WINDOW so the cache holds one entry per window, not per
-    // query. The window is video time; the track's own clock runs 1/rate.
-    const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
-    const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW);
-    const cacheKey = `${f.id}:${id}:${from}:${to}:${rate}`;
-    const hit = extracted.get(cacheKey);
-    if (hit) return okAsync({ body: hit, text });
-    const proc = spawn(
-      ffmpeg,
-      [
-        "-v",
-        "error",
-        "-nostdin",
-        ...(from > 0 ? ["-ss", String(from / rate)] : []),
-        "-copyts",
-        "-i",
-        f.input,
-        "-map",
-        `0:${embedded[1]}`,
-        "-to",
-        String(to / rate),
-        ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
-        "pipe:1",
-      ],
-      signal,
-    );
-    return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((raw) => {
-      const body = text && rate !== 1 ? new TextEncoder().encode(scaleVtt(new TextDecoder().decode(raw), rate)) : raw;
-      extracted.set(cacheKey, body);
-      return { body, text };
+    return listedEnd(f).andThen((end) => {
+      // Snapped to WINDOW so the cache holds one entry per window, not per
+      // query. The window is video time; the track's own clock runs 1/rate.
+      const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
+      const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW, end);
+      if (to <= from) return okAsync({ body: new Uint8Array(), text });
+      const cacheKey = `${f.id}:${id}:${from}:${to}:${rate}`;
+      const hit = extracted.get(cacheKey);
+      if (hit) return okAsync({ body: hit, text });
+      const proc = spawn(
+        ffmpeg,
+        [
+          "-v",
+          "error",
+          "-nostdin",
+          ...(from > 0 ? ["-ss", String(from / rate)] : []),
+          "-copyts",
+          "-i",
+          f.inflight ? `${f.input}?below=${fronts.get(f.id) ?? 0}` : f.input,
+          "-map",
+          `0:${embedded[1]}`,
+          "-to",
+          String(to / rate),
+          ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
+          "pipe:1",
+        ],
+        signal,
+      );
+      return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((raw) => {
+        const body = text && rate !== 1 ? new TextEncoder().encode(scaleVtt(new TextDecoder().decode(raw), rate)) : raw;
+        extracted.set(cacheKey, body);
+        return { body, text };
+      });
     });
   };
+  // How far into a file a request may read: a file still downloading only
+  // up to its listed segments. The time alone does not stop ffmpeg, which
+  // reads on to the track's next packet however far that is, so it is also
+  // given the file as ending at the download front.
+  const listedEnd = (f: Located): RA<number> =>
+    f.inflight
+      ? layoutOf(f).map(({ layout, listed }) => layout.segments[listed - 1]?.end ?? 0)
+      : okAsync(Number.POSITIVE_INFINITY);
   const extracted = new Map<string, Uint8Array<ArrayBuffer>>();
 
   const close = () => {

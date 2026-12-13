@@ -60,6 +60,8 @@ export const rangeResponse = (
 // downloading is neither, so they read it from here. Loopback only, an
 // ephemeral port and a secret minted per process: nothing outside this host
 // can reach it, and nothing on it without the secret. Started on first use.
+// `?below=n` serves the file as if it ended at byte n: a reader that must not
+// wait for pieces sees the end of the file instead.
 export const loopback = () => {
   const secret = crypto.randomUUID();
   const opens = new Map<string, () => RA<TorrentReader>>();
@@ -72,9 +74,16 @@ export const loopback = () => {
       routes: {
         "/:secret/:token": (req) => {
           const open = req.params.secret === secret ? opens.get(req.params.token) : undefined;
+          const below = Number(new URL(req.url).searchParams.get("below") ?? Number.POSITIVE_INFINITY);
           return open
             ? open().match(
-                (r) => rangeResponse(r, req.headers.get("range"), {}, req.method === "HEAD"),
+                (r) =>
+                  rangeResponse(
+                    below < r.size ? { ...r, size: below } : r,
+                    req.headers.get("range"),
+                    {},
+                    req.method === "HEAD",
+                  ),
                 (f) => new Response(f.message, { status: 404 }),
               )
             : new Response(null, { status: 404 });

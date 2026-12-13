@@ -41,9 +41,12 @@ else {
   // 60 s at 5 fps, a keyframe every 2 s, B-frames; noise keeps it near 3 MB,
   // which at the engine's 200 kB/s is 15 s of downloading to play inside.
   const video = "Film.2021.1080p.mkv";
+  // A subtitle track with a long gap: its next packet is far past any download front.
+  const srt = join(root, "film.srt");
+  await Bun.write(srt, "1\n00:00:01,000 --> 00:00:02,000\nfirst\n\n2\n00:00:58,000 --> 00:00:59,000\nlast\n");
   const args = [
     "-v error -f lavfi -i testsrc=size=320x180:rate=5,noise=alls=30:allf=t",
-    "-f lavfi -i sine=r=48000 -t 60 -g 10 -bf 2 -c:v libx264 -b:v 350k -c:a aac -b:a 64k",
+    `-f lavfi -i sine=r=48000 -i ${srt} -t 60 -g 10 -bf 2 -c:v libx264 -b:v 350k -c:a aac -b:a 64k -c:s srt`,
   ].flatMap((a) => a.split(" "));
   await Bun.$`${ffmpeg} ${args} ${join(seedDir, video)}`.quiet();
   const data = await Bun.file(join(seedDir, video)).bytes();
@@ -120,6 +123,13 @@ else {
     expect(playlist).not.toContain("#EXT-X-ENDLIST");
     const n = listed(playlist);
     expect(n).toBeGreaterThan(1);
+    const vtt = await fetch(url("/media/tt0000002/movie/hls/subs/e2/0.vtt?s=a"));
+    const window = await fetch(url("/media/tt0000002/movie/subs/e2?from=0&to=600"));
+    const still = (await files()).find((f) => f.downloading);
+    expect([vtt.status, window.status]).toEqual([200, 200]);
+    expect(await vtt.text()).toContain("first");
+    expect(await window.text()).not.toContain("last");
+    expect((still?.downloading?.downloaded ?? Infinity) < data.length).toBe(true);
     const init = await fetch(url("/media/tt0000002/movie/hls/init.mp4?s=a"));
     expect(new TextDecoder("latin1").decode(await init.bytes()).slice(4, 8)).toBe("ftyp");
     const seg = await fetch(url(`/media/tt0000002/movie/hls/${n - 1}.m4s?s=a`));
