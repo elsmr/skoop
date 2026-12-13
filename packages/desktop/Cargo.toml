@@ -24,7 +24,15 @@ objc2-open-gl = "0.3"
 objc2-core-video = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-foundation = "0.3"
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAOpenGLLayer", "CATransaction", "objc2-open-gl", "objc2-core-video", "objc2-core-graphics", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", features = [
+  "CALayer",
+  "CAOpenGLLayer",
+  "CATransaction",
+  "objc2-open-gl",
+  "objc2-core-video",
+  "objc2-core-graphics",
+  "objc2-core-foundation",
+] }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"

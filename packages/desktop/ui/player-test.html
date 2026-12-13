@@ -4,26 +4,78 @@
     <meta charset="utf-8" />
     <title>skoop</title>
     <style>
-      html, body { margin: 0; height: 100%; background: transparent; color: #fff; font: 13px system-ui; overflow: hidden; }
-      #bar {
-        position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 12px 16px;
-        display: flex; gap: 12px; align-items: center; border-radius: 14px;
-        background: rgba(20, 20, 24, 0.55); backdrop-filter: blur(24px) saturate(1.4);
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        color: #fff;
+        font: 13px system-ui;
+        overflow: hidden;
       }
-      #seek { flex: 1; }
-      button { background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; }
+      #bar {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        padding: 12px 16px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        border-radius: 14px;
+        background: rgba(20, 20, 24, 0.55);
+        backdrop-filter: blur(24px) saturate(1.4);
+      }
+      #seek {
+        flex: 1;
+      }
+      button {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font: inherit;
+      }
       #stats {
-        position: absolute; top: 16px; right: 16px; padding: 10px 12px; border-radius: 10px;
-        background: rgba(0,0,0,.6); font: 11px ui-monospace, monospace; white-space: pre; line-height: 1.45;
+        position: absolute;
+        top: 16px;
+        right: 16px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.6);
+        font:
+          11px ui-monospace,
+          monospace;
+        white-space: pre;
+        line-height: 1.45;
       }
       /* Something always animating, to see whether the webview's work costs mpv frames. */
       #spinner {
-        position: absolute; top: 16px; left: 16px; width: 48px; height: 48px; border-radius: 12px;
-        background: linear-gradient(135deg, #ff4d8d, #7c5cff); animation: spin 1.2s linear infinite;
+        position: absolute;
+        top: 16px;
+        left: 16px;
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #ff4d8d, #7c5cff);
+        animation: spin 1.2s linear infinite;
       }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      #cover { position: absolute; inset: 30% 30%; background: #222; border-radius: 16px; display: none;
-               align-items: center; justify-content: center; font-size: 16px; }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #cover {
+        position: absolute;
+        inset: 30% 30%;
+        background: #222;
+        border-radius: 16px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+      }
     </style>
   </head>
   <body>
@@ -44,13 +96,34 @@
       const win = window.__TAURI__.window.getCurrentWindow();
       const $ = (id) => document.getElementById(id);
       const cmd = (...args) => invoke("mpv_command", { args: args.map(String) });
-      const fmt = (s) => { s = Math.max(0, Math.floor(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+      const fmt = (s) => {
+        s = Math.max(0, Math.floor(+s || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      };
       const STATS = [
-        "current-vo", "hwdec-current", "video-codec", "width", "height", "container-fps", "display-fps", "estimated-vf-fps",
-        "video-params/primaries", "video-params/gamma", "video-params/sig-peak",
-        "video-target-params/primaries", "video-target-params/gamma", "video-target-params/max-luma",
-        "frame-drop-count", "decoder-frame-drop-count", "vo-delayed-frame-count", "mistimed-frame-count", "vsync-jitter",
-        "audio-codec-name", "audio-params/channel-count", "current-ao", "sub-text",
+        "current-vo",
+        "hwdec-current",
+        "video-codec",
+        "width",
+        "height",
+        "container-fps",
+        "display-fps",
+        "estimated-vf-fps",
+        "video-params/primaries",
+        "video-params/gamma",
+        "video-params/sig-peak",
+        "video-target-params/primaries",
+        "video-target-params/gamma",
+        "video-target-params/max-luma",
+        "frame-drop-count",
+        "decoder-frame-drop-count",
+        "vo-delayed-frame-count",
+        "mistimed-frame-count",
+        "vsync-jitter",
+        "audio-codec-name",
+        "audio-params/channel-count",
+        "current-ao",
+        "sub-text",
       ];
       let seeking = false;
       $("play").onclick = async () => {
@@ -58,13 +131,23 @@
         const [paused] = await invoke("mpv_get", { names: ["pause"] });
         $("play").textContent = paused === "yes" ? "Play" : "Pause";
       };
-      $("seek").oninput = () => { seeking = true; };
-      $("seek").onchange = async () => { await cmd("seek", $("seek").value / 10, "absolute-percent"); seeking = false; };
+      $("seek").oninput = () => {
+        seeking = true;
+      };
+      $("seek").onchange = async () => {
+        await cmd("seek", $("seek").value / 10, "absolute-percent");
+        seeking = false;
+      };
       $("subs").onclick = () => cmd("cycle", "sub");
-      $("coverBtn").onclick = () => { const c = $("cover"); c.style.display = c.style.display === "flex" ? "none" : "flex"; };
+      $("coverBtn").onclick = () => {
+        const c = $("cover");
+        c.style.display = c.style.display === "flex" ? "none" : "flex";
+      };
       $("fs").onclick = async () => win.setFullscreen(!(await win.isFullscreen()));
       setInterval(async () => {
-        const [pos, dur, pct, ...rest] = await invoke("mpv_get", { names: ["time-pos", "duration", "percent-pos", ...STATS] });
+        const [pos, dur, pct, ...rest] = await invoke("mpv_get", {
+          names: ["time-pos", "duration", "percent-pos", ...STATS],
+        });
         $("time").textContent = fmt(pos);
         $("dur").textContent = fmt(dur);
         if (!seeking && pct) $("seek").value = Math.round(pct * 10);
