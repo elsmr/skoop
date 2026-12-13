@@ -496,7 +496,7 @@
   "downloads": "Downloads",
   "playback": "Playback",
   "stream_while_downloading_title": "Play while downloading",
-  "stream_while_downloading_hint": "A title still downloading offers Play once its first seconds are on disk; it plays from the start and the timeline grows as the download does, here or on a TV. For everyone on this Skoop.",
+  "stream_while_downloading_hint": "A title still downloading offers Play once its first seconds are on disk; it plays from the start and the timeline grows as the download does, here or on a TV. Play now downloads through Skoop itself, not through an external torrent client you have set up, so with one set up this starts off. For everyone on this Skoop.",
   "playback_saved": "Playback settings saved",
   "trackers": "Trackers",
   "system": "System",

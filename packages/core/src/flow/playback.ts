@@ -2,16 +2,21 @@ import { invalid, PlaybackOverlay, type PlaybackView } from "@skoop/contract";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import { getSetting, PLAYBACK_KEY, putSetting } from "../db/settings";
-import { err, type R } from "@skoop/std/result";
+import { err, ok, type R } from "@skoop/std/result";
+import { clientsView } from "./clients";
 
-export const playbackView = (config: Config, db: Db): R<PlaybackView> =>
-  getSetting(db, PLAYBACK_KEY, PlaybackOverlay).map((saved) => {
-    const fromConfig = config.playback.stream_while_downloading;
-    if (fromConfig !== undefined) return { streamWhileDownloading: fromConfig, source: "config" };
-    return saved
-      ? { streamWhileDownloading: saved.stream_while_downloading, source: "web" }
-      : { streamWhileDownloading: true, source: "default" };
-  });
+// Off by default beside an external client: Play now downloads through the
+// daemon's own engine, from this machine's IP, not through the client the
+// owner set up (perhaps behind a VPN).
+export const playbackView = (config: Config, db: Db): R<PlaybackView> => {
+  const fromConfig = config.playback.stream_while_downloading;
+  if (fromConfig !== undefined) return ok({ streamWhileDownloading: fromConfig, source: "config" });
+  return getSetting(db, PLAYBACK_KEY, PlaybackOverlay).andThen((saved): R<PlaybackView> =>
+    saved
+      ? ok({ streamWhileDownloading: saved.stream_while_downloading, source: "web" })
+      : clientsView(config, db).map((c) => ({ streamWhileDownloading: c.source === "builtin", source: "default" })),
+  );
+};
 
 export const savePlayback = (config: Config, db: Db, p: PlaybackOverlay): R<PlaybackView> =>
   config.playback.stream_while_downloading !== undefined

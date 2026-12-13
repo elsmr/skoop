@@ -91,7 +91,8 @@ export type ClientsView = v.InferOutput<typeof ClientsView>;
 export const PlaybackOverlay = v.object({ stream_while_downloading: v.boolean() });
 export type PlaybackOverlay = v.InferInput<typeof PlaybackOverlay>;
 // A value in config.toml is the operator's word and locks the web toggle;
-// otherwise the web overlay applies, and unset is on.
+// otherwise the web overlay applies, and unset is on unless an external
+// client is set.
 export const PlaybackView = v.object({
   streamWhileDownloading: v.boolean(),
   source: v.picklist(["config", "web", "default"]),

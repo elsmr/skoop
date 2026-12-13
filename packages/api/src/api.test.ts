@@ -15,6 +15,10 @@ import {
   trickplayPaths,
   insertDownload,
   upsertItem,
+  CLIENTS_KEY,
+  PLAYBACK_KEY,
+  deleteSetting,
+  putSetting,
 } from "@skoop/core";
 import type { Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
@@ -201,6 +205,17 @@ test("playback: anyone signed in reads whether play while downloading is on, onl
   expect((await fetch(url("/api/settings/playback"), json("PUT", { stream_while_downloading: true }))).status).toBe(
     200,
   );
+});
+
+test("playback: with an external client set, a stream is refused until the owner turns playing while downloading on", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Clip", year: 2020, ids: {} }));
+  unwrap(deleteSetting(db, PLAYBACK_KEY));
+  unwrap(putSetting(db, CLIENTS_KEY, { kind: "transmission", url: "http://127.0.0.1:9" }));
+  const read = await fetch(url("/api/settings/playback"));
+  expect(await read.json()).toEqual({ streamWhileDownloading: false, source: "default" });
+  const stream = await fetch(url("/api/downloads"), json("POST", { imdbId: "tt0000001", stream: true }));
+  expect([stream.status, (await stream.json()).error.code]).toEqual([400, "streaming_off"]);
+  unwrap(deleteSetting(db, CLIENTS_KEY));
 });
 
 test("unknown ids are 404", async () => {

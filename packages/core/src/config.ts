@@ -338,7 +338,7 @@ const Raw = v.strictObject({
         stream_while_downloading: v.optional(
           doc(
             v.boolean(),
-            "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Unset: on, and the owner can turn it off in the web app.",
+            "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Play now always downloads through Skoop's own engine, even when an external client is set. Unset: on with no external client, off with one; the owner can switch it in the web app.",
           ),
         ),
       }),
