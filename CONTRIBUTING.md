@@ -2,7 +2,7 @@
 
 ## Setup
 
-Bun ≥ 1.4, ffmpeg and a Rust toolchain (rustup) for the torrent engine's addon, `packages/rqbit`.
+Bun (`package.json`'s `packageManager`, the one version CI, releases and the Dockerfile use), ffmpeg and a Rust toolchain (rustup) for the torrent engine's addon, `packages/rqbit`.
 The e2e suite also wants Chromium (`bun run --cwd e2e playwright install chromium`); `e2e:docker`
 covers hosts that lack it.
 

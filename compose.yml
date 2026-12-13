@@ -4,9 +4,13 @@
 name: skoop
 services:
   skoop:
-    image: ghcr.io/elsmr/skoop:latest
+    # IMAGE_VARIANT in .env picks a smaller image: slim, intel or amd (README, "Image variants").
+    image: ghcr.io/elsmr/skoop:latest${IMAGE_VARIANT:+-$IMAGE_VARIANT}
     # Built here when the image cannot be pulled (several minutes). Update: docker compose pull && docker compose up -d
-    build: .
+    build:
+      context: .
+      args:
+        GPU: ${IMAGE_VARIANT:-full}
     container_name: skoop
     restart: unless-stopped
     user: ${PUID:-0}:${PGID:-0}

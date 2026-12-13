@@ -66,11 +66,24 @@ cannot. Downloads go to `downloads/` under `MEDIA_DIR`, beside the library. Ever
 ones. For a GPU, uncomment the Intel/AMD or NVIDIA block in `compose.yml`. The container runs as
 root unless `.env` sets `PUID` and `PGID`, and that user must be able to write both folders.
 
+**Image variants.** The default image carries VAAPI drivers for both Intel and AMD. Set
+`IMAGE_VARIANT` in `.env` for a smaller one:
+
+| `IMAGE_VARIANT` | Tag | GPU decoding | Platforms |
+| --- | --- | --- | --- |
+| (unset) | `latest`, `<version>` | Intel, AMD, NVIDIA | amd64, arm64 |
+| `intel` | `latest-intel` | Intel, NVIDIA | amd64 |
+| `amd` | `latest-amd` | AMD, NVIDIA | amd64 |
+| `slim` | `latest-slim` | NVIDIA | amd64, arm64 |
+
+NVIDIA works with every variant: its libraries come from the host through the container toolkit.
+Without a working GPU, skoop decodes in software and `skoop doctor` says what is missing.
+
 To update: `docker compose pull && docker compose up -d`.
 
 ### From source
 
-You need Bun ≥ 1.4 and a Rust toolchain. ffmpeg is needed for anything but browser-ready MP4s, and
+You need Bun (the version in `package.json`'s `packageManager`) and a Rust toolchain. ffmpeg is needed for anything but browser-ready MP4s, and
 for previews, embedded subtitles and skip detection.
 
 ```sh
@@ -415,7 +428,7 @@ latency, downloads by state, active streams and cast sessions.
 
 ## Development
 
-You need Bun ≥ 1.4, a Rust toolchain (rustup) and ffmpeg. The e2e suite also wants Chromium
+You need Bun (the version in `package.json`'s `packageManager`), a Rust toolchain (rustup) and ffmpeg. The e2e suite also wants Chromium
 (`bun run --cwd e2e playwright install chromium`).
 
 ```sh
