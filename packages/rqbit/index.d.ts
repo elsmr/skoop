@@ -55,6 +55,8 @@ export interface RqbitSessionOptions {
    * Set disable_dht_persistence = true to skip file-based DHT state entirely.
    */
   dhtConfigFilename?: string;
+  /** Announce URLs added to every torrent once its metadata says it is public. */
+  trackers?: Array<string>;
 }
 
 export interface RqbitSessionStats {

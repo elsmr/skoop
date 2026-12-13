@@ -17,7 +17,13 @@ import {
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
 
-export type BuiltinCfg = { download_dir: string; listen_port?: number; download_kbs?: number; upload_kbs?: number };
+export type BuiltinCfg = {
+  download_dir: string;
+  listen_port?: number;
+  download_kbs?: number;
+  upload_kbs?: number;
+  trackers?: string[];
+};
 
 const SCOPE = "builtin";
 const MIB = 1024 * 1024;
@@ -109,6 +115,7 @@ export const engine = (
             disableDht: underTest(),
             disableDhtPersistence: underTest(),
             dhtConfigFilename: join(stateDir, "dht.json"),
+            trackers: cfg.trackers,
           }),
         ),
       ),

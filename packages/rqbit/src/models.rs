@@ -24,6 +24,8 @@ pub struct RqbitSessionOptions {
     /// If not set and disable_dht_persistence is false, uses the OS default cache dir.
     /// Set disable_dht_persistence = true to skip file-based DHT state entirely.
     pub dht_config_filename: Option<String>,
+    /// Announce URLs added to every torrent once its metadata says it is public.
+    pub trackers: Option<Vec<String>>,
 }
 
 #[napi(object)]

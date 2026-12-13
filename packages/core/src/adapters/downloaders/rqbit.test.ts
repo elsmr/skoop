@@ -66,4 +66,70 @@ else {
     expect(details?.trackers).toEqual([announce]);
     expect(await leecher.getTorrentDetails(id + 1_000)).toBeNull();
   }, 10_000);
+
+  test("session trackers: announced to for a public torrent and a magnet once its metadata says public; not for a private torrent, nor a magnet still resolving", async () => {
+    // info_hash is 20 raw bytes, percent-encoded only where it must be.
+    const hashOf = (url: string) => {
+      const raw = /[?&]info_hash=([^&]*)/.exec(url)?.[1] ?? "";
+      const octets = [...raw.matchAll(/%([0-9a-f]{2})|./gi)].map((m) =>
+        m[1] ? Number.parseInt(m[1], 16) : m[0].charCodeAt(0),
+      );
+      return Buffer.from(octets).toString("hex");
+    };
+    const seen = { own: new Set<string>(), session: new Set<string>() };
+    const tracker = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const which = new URL(req.url).pathname.startsWith("/session") ? "session" : "own";
+        seen[which].add(hashOf(req.url));
+        return new Response("d8:intervali1800e5:peers0:e");
+      },
+    });
+    const own = `http://127.0.0.1:${tracker.port}/own/announce`;
+    const sessionTracker = `http://127.0.0.1:${tracker.port}/session/announce`;
+    const torrent = async (name: string, priv: boolean) => {
+      const data = random(1_000);
+      const t = torrentFor(name, data, own, { private: priv });
+      await writeFile(join(seedDir, name), data);
+      await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+      return t;
+    };
+    const [pub, priv, pubMagnet] = await Promise.all([
+      torrent("pub.bin", false),
+      torrent("priv.bin", true),
+      torrent("pub-magnet.bin", false),
+    ]);
+    const unresolved = torrentFor("nobody-has-it", random(1_000)).infoHash;
+    const dir = await mkdtemp(join(tmpdir(), "skoop-trackers-"));
+    const session = await rqbit.create(dir, {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+      trackers: [sessionTracker],
+    });
+    const peer = { initialPeers: [`127.0.0.1:${seedPort}`], overwrite: true };
+    await session.addTorrentBuffer(Buffer.from(pub.bytes), peer);
+    await session.addTorrentBuffer(Buffer.from(priv.bytes), peer);
+    await session.addTorrent(`magnet:?xt=urn:btih:${pubMagnet.infoHash}`, peer);
+    void session.addTorrent(`magnet:?xt=urn:btih:${unresolved}&tr=${encodeURIComponent(own)}`).catch(() => undefined);
+
+    const deadline = Date.now() + 8_000;
+    const announced = async (): Promise<void> => {
+      const done = [priv.infoHash, unresolved].every((h) => seen.own.has(h)) && seen.session.has(pubMagnet.infoHash);
+      if (done || Date.now() > deadline) return;
+      await Bun.sleep(100);
+      return announced();
+    };
+    await announced();
+    await Bun.sleep(1_000);
+
+    expect(seen.own.has(priv.infoHash)).toBe(true);
+    expect(seen.own.has(unresolved)).toBe(true);
+    expect(seen.session.has(pub.infoHash)).toBe(true);
+    expect(seen.session.has(pubMagnet.infoHash)).toBe(true);
+    expect(seen.session.has(priv.infoHash)).toBe(false);
+    expect(seen.session.has(unresolved)).toBe(false);
+    await session.stop();
+    await tracker.stop(true);
+  }, 15_000);
 }

@@ -1041,7 +1041,7 @@ impl Session {
             name,
         } = add_res;
 
-        let private = metadata.as_ref().is_some_and(|m| m.info.private);
+        let private = metadata.as_ref().map(|m| m.info.private);
 
         let make_peer_rx = || {
             self.make_peer_rx(
@@ -1076,12 +1076,27 @@ impl Session {
                     // Add back seen_peers into the peer stream, as we consumed some peers
                     // while resolving the magnet.
                     seen_peers = resolved_magnet.seen_peers.clone();
-                    let peer_rx = Some(
-                        merge_streams(
-                            resolved_magnet.peer_rx,
-                            futures::stream::iter(resolved_magnet.seen_peers),
-                        )
-                        .boxed(),
+                    // skoop: the magnet was resolved without the session's trackers,
+                    // as it could have been private; now that it is known, they join.
+                    let session_trackers_rx =
+                        if resolved_magnet.metadata.info.private || opts.list_only {
+                            None
+                        } else {
+                            self.session_trackers_rx(
+                                info_hash,
+                                !opts.paused,
+                                opts.force_tracker_interval,
+                            )
+                        };
+                    let peer_rx = merge_two_optional_streams(
+                        Some(
+                            merge_streams(
+                                resolved_magnet.peer_rx,
+                                futures::stream::iter(resolved_magnet.seen_peers),
+                            )
+                            .boxed(),
+                        ),
+                        session_trackers_rx,
                     );
                     (resolved_magnet.metadata, peer_rx)
                 }
@@ -1319,14 +1334,39 @@ impl Session {
         t: &Arc<ManagedTorrent>,
         announce: bool,
     ) -> Option<PeerStream> {
-        let is_private = t.with_metadata(|m| m.info.private).unwrap_or(false);
+        let private = t.with_metadata(|m| m.info.private).ok();
         self.make_peer_rx(
             t.info_hash(),
             t.shared().trackers.iter().cloned().collect(),
             announce,
             t.shared().options.force_tracker_interval,
             t.shared().options.initial_peers.clone(),
-            is_private,
+            private,
+        )
+    }
+
+    // skoop: the session's trackers alone, for a magnet found to be public.
+    fn session_trackers_rx(
+        self: &Arc<Self>,
+        info_hash: Id20,
+        announce: bool,
+        force_tracker_interval: Option<Duration>,
+    ) -> Option<PeerStream> {
+        if self.trackers.is_empty() {
+            return None;
+        }
+        TrackerComms::start(
+            info_hash,
+            self.peer_id,
+            self.trackers.clone(),
+            Box::new(PeerRxTorrentInfo {
+                info_hash,
+                session: self.clone(),
+            }),
+            force_tracker_interval,
+            if announce { self.tcp_listen_port } else { None },
+            self.reqwest_client.clone(),
+            self.udp_tracker_client.clone(),
         )
     }
 
@@ -1338,8 +1378,10 @@ impl Session {
         announce: bool,
         force_tracker_interval: Option<Duration>,
         initial_peers: Vec<SocketAddr>,
-        is_private: bool,
+        // skoop: None while a magnet's metadata is unknown.
+        private: Option<bool>,
     ) -> Option<PeerStream> {
+        let is_private = private == Some(true);
         let announce_port = if announce { self.tcp_listen_port } else { None };
         let dht_rx = if is_private {
             None
@@ -1352,7 +1394,11 @@ impl Session {
         if is_private && trackers.len() > 1 {
             warn!("private trackers are not fully implemented, so using only the first tracker");
             trackers.truncate(1);
-        } else {
+        }
+        // skoop: upstream added the session's trackers to a private torrent with
+        // one tracker, and to every magnet before its private flag was known,
+        // which announced a private info hash to public trackers.
+        if private == Some(false) {
             trackers.extend(self.trackers.iter().cloned());
         }
 

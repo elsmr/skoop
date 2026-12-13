@@ -28,6 +28,17 @@ const builtin = v.strictObject({
   ),
   download_kbs: v.optional(doc(v.number(), "Download cap in kB/s. Unset: unlimited.")),
   upload_kbs: v.optional(doc(v.number(), "Upload cap in kB/s. Unset: unlimited.")),
+  trackers: v.optional(
+    doc(
+      v.array(
+        v.pipe(
+          v.string(),
+          v.check((s) => URL.canParse(s), "not a URL"),
+        ),
+      ),
+      "Announce URLs added to every torrent whose metadata shows it is public; a private torrent, or a magnet still fetching its metadata, never reaches them. Unset: none.",
+    ),
+  ),
 });
 
 const optionalRecord = <T extends v.GenericSchema>(s: T) => v.optional(v.record(v.string(), s), {});

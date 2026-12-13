@@ -894,6 +894,13 @@
             "upload_kbs": {
               "type": "number",
               "description": "Upload cap in kB/s. Unset: unlimited."
+            },
+            "trackers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Announce URLs added to every torrent whose metadata shows it is public; a private torrent, or a magnet still fetching its metadata, never reaches them. Unset: none."
             }
           },
           "required": [],

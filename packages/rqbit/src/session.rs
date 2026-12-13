@@ -57,6 +57,12 @@ impl RqbitSession {
             if let Some(limit) = opts.concurrent_init_limit {
                 rqbit_opts.concurrent_init_limit = Some(limit as usize);
             }
+            if let Some(trackers) = opts.trackers {
+                rqbit_opts.trackers = trackers
+                    .iter()
+                    .map(|t| url::Url::parse(t).map_err(|e| Error::from_reason(format!("tracker {t}: {e}"))))
+                    .collect::<Result<_>>()?;
+            }
             if let Some(fastresume) = opts.fastresume {
                 rqbit_opts.fastresume = fastresume;
             }

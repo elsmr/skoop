@@ -28,6 +28,7 @@ export const torrentFor = (
   name: string,
   content: Uint8Array | { path: string; data: Uint8Array }[],
   announce?: string,
+  { private: priv = false } = {},
 ) => {
   const parts =
     content instanceof Uint8Array
@@ -49,7 +50,13 @@ export const torrentFor = (
   );
   const layout: Record<string, Bencodable> =
     content instanceof Uint8Array ? { length: data.length } : { files: parts.map((p) => p.file) };
-  const info = { name, ...layout, "piece length": PIECE, pieces: Buffer.concat(pieces) };
+  const info = {
+    name,
+    ...layout,
+    "piece length": PIECE,
+    pieces: Buffer.concat(pieces),
+    ...(priv ? { private: 1 } : {}),
+  };
   return {
     bytes: bencode(announce ? { announce, info } : { info }),
     infoHash: Buffer.from(sha1(bencode(info))).toString("hex"),
