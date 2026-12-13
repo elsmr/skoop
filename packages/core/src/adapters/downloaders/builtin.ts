@@ -65,6 +65,8 @@ export type Engine = {
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
   open(key: string, path: string): RA<TorrentReader>;
+  reannounce(key: string): RA<void>;
+  addPeer(key: string, addr: string): RA<boolean>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
@@ -195,6 +197,16 @@ export const engine = (
           }));
       };
 
+      const live = <T>(key: string, f: (id: number) => T | Promise<T>): RA<T> => {
+        const id = entries.get(key)?.id;
+        return id === undefined
+          ? errAsync(fail(SCOPE, `torrent ${key} is not in the client`))
+          : attemptAsync(
+              SCOPE,
+              Promise.resolve().then(() => f(id)),
+            );
+      };
+
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
 
       const stop = () => session.stop();
@@ -255,6 +267,8 @@ export const engine = (
         list,
         swarm,
         open,
+        reannounce: (key) => live(key, (id) => session.reannounce(id)),
+        addPeer: (key, addr) => live(key, (id) => session.addPeer(id, addr)),
         remove: (key, deleteData) => {
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
@@ -306,6 +320,8 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   list: eng.list,
   swarm: eng.swarm,
   open: eng.open,
+  reannounce: eng.reannounce,
+  addPeer: eng.addPeer,
   remove: eng.remove,
   pause: eng.pause,
   hook: () => hook,

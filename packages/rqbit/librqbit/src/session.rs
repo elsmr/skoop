@@ -1345,6 +1345,35 @@ impl Session {
         )
     }
 
+    // skoop: one round of tracker announces and DHT lookups on demand, its
+    // peers fed to the live torrent for `window` and then dropped. The
+    // torrent's own announce loop keeps its schedule.
+    pub fn reannounce(
+        self: &Arc<Self>,
+        t: &ManagedTorrentHandle,
+        window: Duration,
+    ) -> anyhow::Result<()> {
+        let live = t.live().context("torrent is not live")?;
+        let mut peer_rx = self
+            .make_peer_rx_managed_torrent(t, true)
+            .context("no trackers and no DHT to ask")?;
+        let weak = Arc::downgrade(&live);
+        live.spawn(
+            error_span!(parent: live.torrent().span.clone(), "reannounce"),
+            async move {
+                let feed = async {
+                    while let Some(peer) = peer_rx.next().await {
+                        let Some(live) = weak.upgrade() else { return };
+                        let _ = live.add_peer_if_not_seen(peer);
+                    }
+                };
+                let _ = tokio::time::timeout(window, feed).await;
+                Ok(())
+            },
+        );
+        Ok(())
+    }
+
     // skoop: the session's trackers alone, for a magnet found to be public.
     fn session_trackers_rx(
         self: &Arc<Self>,

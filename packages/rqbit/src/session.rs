@@ -301,6 +301,34 @@ impl RqbitSession {
         Ok(RqbitFile::new(stream, length))
     }
 
+    /// Hands the torrent a peer to connect to; false when it already knows it.
+    #[napi]
+    pub fn add_peer(&self, index: u32, addr: String) -> Result<bool> {
+        let addr: SocketAddr = addr
+            .parse()
+            .map_err(|e| Error::from_reason(format!("peer {addr}: {e}")))?;
+        self.inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .and_then(|h| h.live())
+            .ok_or_else(|| Error::from_reason(format!("torrent {index} is not live")))?
+            .add_peer_if_not_seen(addr)
+            .map_err(|e| Error::from_reason(format!("add peer: {e}")))
+    }
+
+    /// Asks the trackers and the DHT for peers now, outside the announce
+    /// schedule; what they answer within a minute joins the torrent. Async
+    /// for the runtime the announces are spawned on.
+    #[napi]
+    pub async fn reannounce(&self, index: u32) -> Result<()> {
+        let handle = self
+            .inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?;
+        self.inner
+            .reannounce(&handle, Duration::from_secs(60))
+            .map_err(|e| Error::from_reason(format!("reannounce: {e}")))
+    }
+
     #[napi]
     pub fn update_limits(&self, download_bps: Option<u32>, upload_bps: Option<u32>) {
         self.inner.ratelimits.set_download_bps(download_bps.and_then(NonZeroU32::new));

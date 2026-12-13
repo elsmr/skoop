@@ -13,6 +13,10 @@ export declare class RqbitSession {
   getSessionStats(): RqbitSessionStats;
   stop(): Promise<void>;
   updateLimits(downloadBps?: number | null, uploadBps?: number | null): void;
+  /** False when the torrent already knows the peer. */
+  addPeer(index: number, addr: string): boolean;
+  /** Asks the trackers and the DHT for peers now; what they answer within a minute joins the torrent. */
+  reannounce(index: number): Promise<void>;
   /** Async because opening a stream reconnects peers. */
   openFile(index: number, fileIndex: number): Promise<RqbitFile>;
 }

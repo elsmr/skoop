@@ -656,7 +656,8 @@ impl TorrentStateLive {
         let _ = self.have_broadcast_tx.send(index);
     }
 
-    pub(crate) fn add_peer_if_not_seen(&self, addr: SocketAddr) -> anyhow::Result<bool> {
+    // skoop: pub, for a peer a user hands over.
+    pub fn add_peer_if_not_seen(&self, addr: SocketAddr) -> anyhow::Result<bool> {
         match self.peers.add_if_not_seen(addr) {
             Some(handle) => handle,
             None => return Ok(false),

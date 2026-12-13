@@ -56,6 +56,10 @@ export type Downloader = {
   pause?(clientId: string, paused: boolean): RA<void>;
   // Peers and trackers, for one torrent's detail view.
   swarm?(clientId: string): RA<Swarm>;
+  // Asks the trackers and the DHT for peers now, outside their schedule.
+  reannounce?(clientId: string): RA<void>;
+  // `addr` is host:port. False when the torrent already knows the peer.
+  addPeer?(clientId: string, addr: string): RA<boolean>;
   // `path` as the torrent's `files` list it.
   open?(clientId: string, path: string): RA<TorrentReader>;
   hook(hookUrl: string): Hook;
