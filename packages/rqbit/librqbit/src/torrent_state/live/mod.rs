@@ -226,6 +226,9 @@ pub struct TorrentStateLive {
         ChunkInfo,
     )>,
     ratelimits: Limits,
+
+    // skoop: while Session::reannounce's round is open.
+    pub(crate) reannouncing: AtomicBool,
 }
 
 impl TorrentStateLive {
@@ -307,6 +310,7 @@ impl TorrentStateLive {
                 .collect(),
             ratelimit_upload_tx,
             ratelimits,
+            reannouncing: AtomicBool::new(false),
         });
 
         state.spawn(

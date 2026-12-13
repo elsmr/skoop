@@ -318,8 +318,9 @@ impl RqbitSession {
     }
 
     /// Asks the trackers and the DHT for peers now, outside the announce
-    /// schedule; what they answer within a minute joins the torrent. Async
-    /// for the runtime the announces are spawned on.
+    /// schedule; what they answer within a minute joins the torrent, and
+    /// asking again within that minute does nothing. Async for the runtime
+    /// the announces are spawned on.
     #[napi]
     pub async fn reannounce(&self, index: u32) -> Result<()> {
         let handle = self

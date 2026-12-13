@@ -269,7 +269,7 @@ else {
     await stop();
   }, 20_000);
 
-  test("reannounce: the tracker hears from the torrent again well before its interval", async () => {
+  test("reannounce: the tracker hears from the torrent again well before its interval, and once however often it is asked within a minute", async () => {
     const announces = { count: 0 };
     const tracker = Bun.serve({
       port: 0,
@@ -284,6 +284,10 @@ else {
     const before = announces.count;
     expect(await until(async () => (await eng.reannounce(key)).isOk())).toBe(true);
     expect(await until(async () => announces.count > before, 5_000)).toBe(true);
+    expect(await eng.reannounce(key)).toBeOk();
+    expect(await eng.reannounce(key)).toBeOk();
+    await Bun.sleep(2_000);
+    expect(announces.count).toBe(before + 1);
     expect(await eng.reannounce("0".repeat(40))).toBeErr();
     expect(await eng.remove(key, true)).toBeOk();
     await stop();

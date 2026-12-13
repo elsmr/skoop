@@ -1347,16 +1347,24 @@ impl Session {
 
     // skoop: one round of tracker announces and DHT lookups on demand, its
     // peers fed to the live torrent for `window` and then dropped. The
-    // torrent's own announce loop keeps its schedule.
+    // torrent's own announce loop keeps its schedule. Asked again while a
+    // round is open it does nothing: another round would announce `started`
+    // to every tracker again, which private trackers penalise.
     pub fn reannounce(
         self: &Arc<Self>,
         t: &ManagedTorrentHandle,
         window: Duration,
     ) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering;
         let live = t.live().context("torrent is not live")?;
-        let mut peer_rx = self
-            .make_peer_rx_managed_torrent(t, true)
-            .context("no trackers and no DHT to ask")?;
+        if live.reannouncing.swap(true, Ordering::Relaxed) {
+            debug!("reannounce: a round is still open");
+            return Ok(());
+        }
+        let Some(mut peer_rx) = self.make_peer_rx_managed_torrent(t, true) else {
+            live.reannouncing.store(false, Ordering::Relaxed);
+            bail!("no trackers and no DHT to ask");
+        };
         let weak = Arc::downgrade(&live);
         live.spawn(
             error_span!(parent: live.torrent().span.clone(), "reannounce"),
@@ -1368,6 +1376,9 @@ impl Session {
                     }
                 };
                 let _ = tokio::time::timeout(window, feed).await;
+                if let Some(live) = weak.upgrade() {
+                    live.reannouncing.store(false, Ordering::Relaxed);
+                }
                 Ok(())
             },
         );
