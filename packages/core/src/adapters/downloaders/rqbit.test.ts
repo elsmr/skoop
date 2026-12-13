@@ -176,4 +176,33 @@ else {
 
     expect(got).toBeGreaterThan(0);
   }, 20_000);
+
+  test("from a 60 kB/s seeder, a read of a file's last piece after its first arrives within seconds, not after the pieces between", async () => {
+    const data = random(16 * PIECE);
+    const t = torrentFor("slow.bin", data);
+    const dir = await mkdtemp(join(tmpdir(), "skoop-slow-"));
+    await writeFile(join(dir, "slow.bin"), data);
+    const slowPort = port();
+    const slow = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: slowPort });
+    slow.updateLimits(undefined, 60_000);
+    await slow.waitUntilInitialized(await slow.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), {
+      initialPeers: [`127.0.0.1:${slowPort}`],
+      overwrite: true,
+    });
+    await session.waitUntilInitialized(id);
+    const file = await session.openFile(id, 0);
+    await file.read(0, 1_000);
+    const headAt = Date.now();
+    await file.read(data.length - 1_000, 1_000);
+    const tailAfter = Date.now() - headAt;
+    await Promise.all([session.stop(), slow.stop()]);
+
+    expect(tailAfter).toBeLessThan(15_000);
+  }, 60_000);
 }

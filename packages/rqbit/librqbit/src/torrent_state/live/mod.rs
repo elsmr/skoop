@@ -468,7 +468,7 @@ impl TorrentStateLive {
             incoming: true,
             on_bitfield_notify: Default::default(),
             unchoke_notify: Default::default(),
-            locked: RwLock::new(PeerHandlerLocked { i_am_choked: true }),
+            locked: RwLock::new(PeerHandlerLocked::new()),
             requests_sem: Semaphore::new(0),
             state: self.clone(),
             tx,
@@ -533,7 +533,7 @@ impl TorrentStateLive {
             incoming: false,
             on_bitfield_notify: Default::default(),
             unchoke_notify: Default::default(),
-            locked: RwLock::new(PeerHandlerLocked { i_am_choked: true }),
+            locked: RwLock::new(PeerHandlerLocked::new()),
             requests_sem: Semaphore::new(0),
             state: state.clone(),
             tx,
@@ -969,6 +969,61 @@ impl TorrentStateLive {
 
 struct PeerHandlerLocked {
     pub i_am_choked: bool,
+    // skoop: chunk requests kept in flight to this peer, and what sizes them.
+    pub request_window: u32,
+    pub rate_since: Instant,
+    pub rate_bytes: u64,
+}
+
+// skoop: upstream kept 128 chunk requests (2 MiB) in flight to every peer. A
+// peer answers them in order, so from a 60 kB/s peer a piece a reader starts
+// waiting on came ~35 s later, behind lookahead. As libtorrent does, keep about
+// 3 s of what the peer has sent so far.
+const REQUEST_QUEUE_SECS: f64 = 3.;
+const MIN_REQUEST_WINDOW: u32 = 4;
+const MAX_REQUEST_WINDOW: u32 = 128;
+// The peer's rate is measured over the last 5–10 s, so a peer that was idle or
+// choking us for long is not judged by that.
+const RATE_SPAN: Duration = Duration::from_secs(5);
+
+impl PeerHandlerLocked {
+    fn new() -> Self {
+        Self {
+            i_am_choked: true,
+            request_window: MIN_REQUEST_WINDOW,
+            rate_since: Instant::now(),
+            rate_bytes: 0,
+        }
+    }
+
+    // Permits to hand back for a chunk that arrived: one for it plus the
+    // window's growth, none while the window shrinks.
+    fn on_chunk_received(&mut self, len: u64) -> u32 {
+        let now = Instant::now();
+        let span = now - self.rate_since;
+        if span > 2 * RATE_SPAN {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let kept =
+                (self.rate_bytes as f64 * RATE_SPAN.as_secs_f64() / span.as_secs_f64()) as u64;
+            self.rate_bytes = kept;
+            self.rate_since = now.checked_sub(RATE_SPAN).unwrap_or(now);
+        }
+        self.rate_bytes += len;
+        // At least a second, as the first chunks come in the sender's rate-limit burst.
+        let elapsed = (now - self.rate_since).max(Duration::from_secs(1));
+        let rate = self.rate_bytes as f64 / elapsed.as_secs_f64();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let wanted = ((rate * REQUEST_QUEUE_SECS / f64::from(CHUNK_SIZE)) as u32)
+            .clamp(MIN_REQUEST_WINDOW, MAX_REQUEST_WINDOW);
+        if wanted >= self.request_window {
+            let permits = 1 + wanted - self.request_window;
+            self.request_window = wanted;
+            permits
+        } else {
+            self.request_window -= 1;
+            0
+        }
+    }
 }
 
 // All peer state that would never be used by other actors should pe put here.
@@ -1647,12 +1702,14 @@ impl PeerHandler {
 
     fn on_i_am_unchoked(&self) {
         trace!("we are unchoked");
-        self.locked.write().i_am_choked = false;
+        let window = {
+            let mut g = self.locked.write();
+            g.i_am_choked = false;
+            g.request_window
+        };
         self.unchoke_notify.notify_waiters();
-        // 128 should be more than enough to maintain 100mbps
-        // for a single peer that has 100ms ping
-        // https://www.desmos.com/calculator/x3szur87ps
-        self.requests_sem.add_permits(128);
+        // skoop: upstream added 128 here, see REQUEST_QUEUE_SECS.
+        self.requests_sem.add_permits(window as usize);
     }
 
     async fn on_received_piece(&self, piece: Piece<ByteBuf<'_>>) -> anyhow::Result<()> {
@@ -1672,7 +1729,12 @@ impl PeerHandler {
             }
         };
 
-        self.requests_sem.add_permits(1);
+        // skoop: see REQUEST_QUEUE_SECS.
+        let permits = self
+            .locked
+            .write()
+            .on_chunk_received(piece.block.len() as u64);
+        self.requests_sem.add_permits(permits as usize);
 
         // Peer chunk/byte counters.
         self.counters
