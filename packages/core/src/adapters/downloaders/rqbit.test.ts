@@ -416,4 +416,34 @@ else {
     expect(finished).toBe(true);
     expect(peer.seen.mostQueued).toBeLessThanOrEqual(8);
   }, 30_000);
+
+  test("a background reader's pieces come after a foreground reader's: a read far into a file arrives before one at its start", async () => {
+    const data = random(16 * PIECE);
+    const t = torrentFor("background.bin", data);
+    const dir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+    await writeFile(join(dir, "background.bin"), data);
+    const servingPort = port();
+    const seed = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: servingPort });
+    seed.updateLimits(undefined, 200_000);
+    await seed.waitUntilInitialized(await seed.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true });
+    await session.waitUntilInitialized(id);
+    const background = await session.openFile(id, 0, { background: true });
+    const foreground = await session.openFile(id, 0);
+    const order: string[] = [];
+    const reads = [
+      background.read(0, 1_000).then(() => order.push("background")),
+      foreground.read(8 * PIECE, 6 * PIECE).then(() => order.push("foreground")),
+    ];
+    session.addPeer(id, `127.0.0.1:${servingPort}`);
+    await Promise.all(reads);
+    await Promise.all([session.stop(), seed.stop()]);
+
+    expect(order).toEqual(["foreground", "background"]);
+  }, 60_000);
 }

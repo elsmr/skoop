@@ -287,7 +287,7 @@ impl RqbitSession {
     /// A read handle on one file; see `RqbitFile`. Async because opening a
     /// stream reconnects peers, which needs the runtime.
     #[napi]
-    pub async fn open_file(&self, index: u32, file_index: u32) -> Result<RqbitFile> {
+    pub async fn open_file(&self, index: u32, file_index: u32, options: Option<RqbitOpenFileOptions>) -> Result<RqbitFile> {
         let handle = self
             .inner
             .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
@@ -298,7 +298,7 @@ impl RqbitSession {
             .flatten()
             .ok_or_else(|| Error::from_reason(format!("torrent {index} has no file {file_index}")))?;
         let stream = handle
-            .stream(file_index as usize)
+            .stream(file_index as usize, options.and_then(|o| o.background).unwrap_or(false))
             .map_err(|e| Error::from_reason(format!("stream: {e}")))?;
         Ok(RqbitFile::new(stream, length))
     }

@@ -13,6 +13,13 @@ pub struct RqbitAddTorrentOptions {
 
 #[napi(object)]
 #[derive(Default)]
+pub struct RqbitOpenFileOptions {
+    /// Its pieces come after every other open file's.
+    pub background: Option<bool>,
+}
+
+#[napi(object)]
+#[derive(Default)]
 pub struct RqbitSessionOptions {
     pub disable_dht: Option<bool>,
     pub disable_dht_persistence: Option<bool>,

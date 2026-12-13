@@ -18,7 +18,7 @@ export declare class RqbitSession {
   /** Asks the trackers and the DHT for peers now; what they answer within a minute joins the torrent. */
   reannounce(index: number): Promise<void>;
   /** Async because opening a stream reconnects peers. */
-  openFile(index: number, fileIndex: number): Promise<RqbitFile>;
+  openFile(index: number, fileIndex: number, options?: RqbitOpenFileOptions | null): Promise<RqbitFile>;
 }
 
 /**
@@ -44,6 +44,11 @@ export interface RqbitAddTorrentOptions {
   initialPeers?: Array<string>;
   /** Only these files (metainfo indexes, as `TorrentFile.index`) download. */
   onlyFiles?: Array<number>;
+}
+
+export interface RqbitOpenFileOptions {
+  /** Its pieces come after every other open file's. */
+  background?: boolean;
 }
 
 export interface RqbitSessionOptions {

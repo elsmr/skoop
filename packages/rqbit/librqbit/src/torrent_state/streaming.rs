@@ -32,6 +32,8 @@ struct StreamState {
     file_abs_offset: u64,
     position: u64,
     waker: Option<Waker>,
+    // skoop: its pieces come after every foreground stream's.
+    background: bool,
 }
 
 impl StreamState {
@@ -90,13 +92,22 @@ impl TorrentStreams {
             }
         }
 
-        let mut all: Vec<_> = self.streams.iter().map(|s| s.queue(lengths)).collect();
+        let interleaved = |background: bool| {
+            let mut all: Vec<_> = self
+                .streams
+                .iter()
+                .filter(|s| s.background == background)
+                .map(|s| s.queue(lengths))
+                .collect();
 
-        // Shuffle to decrease determinism and make queueing fairer.
-        use rand::seq::SliceRandom;
-        all.shuffle(&mut rand::rng());
+            // Shuffle to decrease determinism and make queueing fairer.
+            use rand::seq::SliceRandom;
+            all.shuffle(&mut rand::rng());
 
-        Interleave { all: all.into() }
+            Interleave { all: all.into() }
+        };
+        // skoop:
+        interleaved(false).chain(interleaved(true))
     }
 
     pub(crate) fn wake_streams_on_piece_completed(
@@ -324,7 +335,8 @@ impl ManagedTorrent {
             .unwrap_or(false)
     }
 
-    pub fn stream(self: Arc<Self>, file_id: usize) -> anyhow::Result<FileStream> {
+    // skoop: `background`, see StreamState.
+    pub fn stream(self: Arc<Self>, file_id: usize, background: bool) -> anyhow::Result<FileStream> {
         let metadata = self
             .metadata
             .load_full()
@@ -356,6 +368,7 @@ impl ManagedTorrent {
                 waker: None,
                 file_len: fd_len,
                 file_abs_offset: fd_offset,
+                background,
             },
         );
 

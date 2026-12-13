@@ -60,8 +60,9 @@ export type Downloader = {
   reannounce?(clientId: string): RA<void>;
   // `addr` is host:port. False when the torrent already knows the peer.
   addPeer?(clientId: string, addr: string): RA<boolean>;
-  // `path` as the torrent's `files` list it.
-  open?(clientId: string, path: string): RA<TorrentReader>;
+  // `path` as the torrent's `files` list it. A `background` reader's pieces come
+  // after every other reader's.
+  open?(clientId: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;

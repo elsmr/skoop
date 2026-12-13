@@ -91,7 +91,7 @@ export type Engine = {
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
-  open(key: string, path: string): RA<TorrentReader>;
+  open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
   reannounce(key: string): RA<void>;
   addPeer(key: string, addr: string): RA<boolean>;
   remove(key: string, deleteData: boolean): RA<void>;
@@ -227,11 +227,11 @@ export const engine = (
           },
         );
 
-      const open = (key: string, path: string): RA<TorrentReader> => {
+      const open: Engine["open"] = (key, path, opts) => {
         const id = entries.get(key)?.id;
         if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
         return indexesOf(key, id, [path])
-          .andThen(([index = -1]) => attemptAsync(SCOPE, session.openFile(id, index)))
+          .andThen(([index = -1]) => attemptAsync(SCOPE, session.openFile(id, index, opts)))
           .map((file) => ({
             size: file.length,
             read: (offset, length) => attemptAsync(SCOPE, file.read(offset, length)),
