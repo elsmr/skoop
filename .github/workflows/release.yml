@@ -183,6 +183,8 @@ jobs:
           SHA: ${{ needs.version.outputs.sha }}
         run: |
           set -eu
+          # A manual rerun for a version already out only rebuilds and pushes the image.
+          if gh release view "v$V" > /dev/null 2>&1; then echo "v$V exists; left as it is"; exit 0; fi
           awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/cli/CHANGELOG.md > notes.md 2> /dev/null || true
           [ -s notes.md ] || echo "skoop $V" > notes.md
           gh release create "v$V" --target "$SHA" --title "skoop $V" --notes-file notes.md \
@@ -193,6 +195,7 @@ jobs:
     if: needs.version.outputs.publish != 'skip'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
