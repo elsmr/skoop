@@ -10,6 +10,7 @@ const REFUSALS: Record<string, (p: Record<string, string | number>) => string> =
   profile_is_builtin: (p) => msg.err_profile_is_builtin({ name: p.name ?? "" }),
   profile_unresolved: (p) => msg.err_profile_unresolved({ name: p.name ?? "" }),
   client_from_config: () => msg.err_client_from_config(),
+  playback_from_config: () => msg.err_playback_from_config(),
   roots_nested: () => msg.err_roots_nested(),
   root_not_writable: (p) => msg.err_root_not_writable({ dir: p.dir ?? "" }),
   last_owner: () => msg.err_last_owner(),
