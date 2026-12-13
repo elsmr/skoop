@@ -38,6 +38,9 @@
         },
         "force": {
           "type": "boolean"
+        },
+        "stream": {
+          "type": "boolean"
         }
       },
       "required": [

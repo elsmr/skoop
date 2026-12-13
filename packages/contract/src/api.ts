@@ -336,6 +336,8 @@ export const AddRequest = v.object({
   release: v.optional(v.string()),
   // Add `release` even when it leaves less than disk.min_free_gb free.
   force: v.optional(v.boolean()),
+  // To be played while it downloads: to a client that can, the release likeliest to.
+  stream: v.optional(v.boolean()),
 });
 export type AddRequest = v.InferInput<typeof AddRequest>;
 export const AddResult = v.object({

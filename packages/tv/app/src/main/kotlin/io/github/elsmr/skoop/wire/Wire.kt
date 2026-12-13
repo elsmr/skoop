@@ -19,6 +19,7 @@ data class AddRequest(
   val client: String? = null,
   val release: String? = null,
   val force: Boolean? = null,
+  val stream: Boolean? = null,
 )
 
 @Serializable data class AddResultSkipped(val want: String, val reason: String)

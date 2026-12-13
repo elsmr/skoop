@@ -178,6 +178,12 @@ test("validation failures are 400 with the field named", async () => {
   expect(body.error.message).toContain("q");
   const post = await fetch(url("/api/downloads"), { method: "POST", body: JSON.stringify({ imdbId: "nope" }) });
   expect(post.status).toBe(400);
+  const stream = await fetch(url("/api/downloads"), {
+    method: "POST",
+    body: JSON.stringify({ imdbId: "tt0000001", stream: "yes" }),
+  });
+  expect(stream.status).toBe(400);
+  expect((await stream.json()).error.message).toContain("stream");
 });
 
 test("unknown ids are 404", async () => {
