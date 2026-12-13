@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent, Torrent } from "@skoop/contract";
-import { PIECE, torrentFor, unwrap } from "../../test";
+import { PIECE, posix, torrentFor, unwrap } from "../../test";
 import { engine, keyOf } from "./builtin";
 
 // Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
@@ -164,7 +164,7 @@ else {
     };
     const t = await settled();
 
-    expect(t?.files).toEqual([
+    expect(t?.files.map((f) => ({ ...f, path: posix(f.path) }))).toEqual([
       { path: "pack/one.bin", bytes: PIECE + 1_000, doneBytes: PIECE + 1_000 },
       { path: "pack/extras/two.bin", bytes: 100_000, doneBytes: 0 },
     ]);

@@ -1,5 +1,9 @@
 // Result matchers and `unwrap` live with Result in @skoop/std; this adds core fixtures.
+import { sep } from "node:path";
 export { unwrap } from "@skoop/std/test";
+
+// Expected paths in tests are written POSIX; this makes a native one comparable.
+export const posix = (path: string) => path.replaceAll(sep, "/");
 
 type Bencodable = number | string | Uint8Array | Bencodable[] | { [k: string]: Bencodable };
 const bencode = (x: Bencodable): Uint8Array => {

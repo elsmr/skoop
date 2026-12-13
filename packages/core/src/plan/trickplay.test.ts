@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { ffmpegArgs, trickplayPaths } from "./trickplay";
+import { posix } from "../test";
 
 const cfg = { interval: 15, width: 240, tile: 10, quality: 6 };
 
 test("paths: dot-folder beside the video, stem shared with the sheets", () => {
   const p = trickplayPaths("/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/Harbor Lights (2017).mkv");
-  expect(p.dir).toBe("/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/.skoop");
-  expect(p.info).toBe(`${p.dir}/Harbor Lights (2017).trickplay.json`);
-  expect(p.sheet(3)).toBe(`${p.dir}/Harbor Lights (2017).trickplay-3.jpg`);
+  expect(posix(p.dir)).toBe("/lib/Movies/Harbor Lights (2017) [imdbid-tt1]/.skoop");
+  expect(posix(p.info)).toBe(`${posix(p.dir)}/Harbor Lights (2017).trickplay.json`);
+  expect(posix(p.sheet(3))).toBe(`${posix(p.dir)}/Harbor Lights (2017).trickplay-3.jpg`);
 });
 
 test("ffmpeg: keyframes only, one filter chain, numbered from zero", () => {

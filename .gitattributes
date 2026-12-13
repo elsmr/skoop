@@ -1,0 +1,3 @@
+# Generated files are compared byte for byte in tests; a Windows checkout must not turn them CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf

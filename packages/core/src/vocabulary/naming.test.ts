@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { MediaItem } from "@skoop/contract";
 import { episodeRelPath, movieRelPath, PRESETS, templatesFrom, validateTemplate } from "./naming";
+import { posix } from "../test";
 
 const movie: MediaItem = {
   imdbId: "tt0000001",
@@ -13,13 +14,13 @@ const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Sig
 const jf = templatesFrom({ preset: "jellyfin" });
 
 test("jellyfin movie preset strips illegal characters", () => {
-  expect(movieRelPath(jf, { item: movie, ext: ".mkv" })).toBe(
+  expect(posix(movieRelPath(jf, { item: movie, ext: ".mkv" }))).toBe(
     "Harbor Lights - Part II (2017) [imdbid-tt0000001]/Harbor Lights - Part II (2017).mkv",
   );
 });
 
 test("jellyfin episode preset with multi-episode", () => {
-  expect(episodeRelPath(jf, { item: show, ext: "mkv", season: 1, episodes: [1, 2] })).toBe(
+  expect(posix(episodeRelPath(jf, { item: show, ext: "mkv", season: 1, episodes: [1, 2] }))).toBe(
     "Quiet Signal (2020) [imdbid-tt0000002]/Season 01/Quiet Signal S01E01-E02.mkv",
   );
 });

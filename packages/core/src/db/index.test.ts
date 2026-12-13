@@ -18,6 +18,7 @@ import {
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { LibraryOverlay, parse } from "@skoop/contract";
 import { getSetting, LIBRARY_KEY, putSetting } from "./settings";
 import { unwrap } from "../test";
@@ -144,7 +145,9 @@ test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
           .map(({ cid: _cid, ...c }) => c)
           .toSorted((a, b) => a.name.localeCompare(b.name)),
       }));
-  const fromSchema = await Bun.$`bunx drizzle-kit export --sql`.cwd(new URL("../..", import.meta.url).pathname).text();
+  const fromSchema = await Bun.$`bunx drizzle-kit export --sql`
+    .cwd(fileURLToPath(new URL("../..", import.meta.url)))
+    .text();
   const expected = new Database(":memory:", { strict: true });
   for (const stmt of fromSchema.replaceAll("--> statement-breakpoint", "").split(";"))
     if (stmt.trim()) expected.run(stmt);

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { keyframesPath, segments } from "./keyframes";
+import { posix } from "../test";
 
 test("segments: 1 s GOPs group into 4 s, tail closes at duration", () => {
   const kf = Array.from({ length: 20 }, (_, i) => i);
@@ -26,7 +27,7 @@ test("segments: millisecond keyframe times exactly a target apart still close th
 });
 
 test("keyframesPath: sibling of trickplay under .skoop", () => {
-  expect(keyframesPath("/lib/Movies/Coco (2017)/Coco (2017).mkv")).toBe(
+  expect(posix(keyframesPath("/lib/Movies/Coco (2017)/Coco (2017).mkv"))).toBe(
     "/lib/Movies/Coco (2017)/.skoop/Coco (2017).keyframes.json",
   );
 });

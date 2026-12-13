@@ -14,7 +14,7 @@ import {
   sidecarSubtitles,
   subtitlePath,
 } from "./subtitles";
-import "../test";
+import { posix } from "../test";
 
 test("languages: ISO 639-2 terminology and bibliographic codes become 639-1, the rest pass through", () => {
   expect(["eng", "FRE", "fra", "ger", "swe", "cze", "wel", "und", "pt-br", "zz"].map(normalizeLanguage)).toEqual([
@@ -100,8 +100,8 @@ test("ranking: only the wanted flavour, sdh or plain", () => {
 });
 
 test("subtitle path sits beside the video", () => {
-  expect(subtitlePath(video, plain("en"))).toBe(video.replace(/\.mkv$/, ".en.srt"));
-  expect(subtitlePath(video, sdh("en"))).toBe(video.replace(/\.mkv$/, ".en.sdh.srt"));
+  expect(posix(subtitlePath(video, plain("en")))).toBe(video.replace(/\.mkv$/, ".en.srt"));
+  expect(posix(subtitlePath(video, sdh("en")))).toBe(video.replace(/\.mkv$/, ".en.sdh.srt"));
 });
 
 test("decode: utf-8 with BOM, windows-1252 fallback, CRLF to LF", () => {

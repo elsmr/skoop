@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TorrentDetails } from "@skoop/rqbit";
-import { PIECE, torrentFor } from "../../test";
+import { PIECE, posix, torrentFor } from "../../test";
 
 const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
 
@@ -53,7 +53,7 @@ else {
     };
     const details = await settled();
 
-    expect(details?.files).toEqual(
+    expect(details?.files.map((f) => ({ ...f, path: posix(f.path) }))).toEqual(
       files.map((f) => ({
         path: f.path,
         length: f.data.length,

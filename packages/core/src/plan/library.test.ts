@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ImdbId, MediaItem } from "@skoop/contract";
 
 const tt = (id: ImdbId) => id;
-import { filesOf, libraryEntries, overlapping, owned } from "./library";
+import { filesOf, isWithin, libraryEntries, overlapping, owned } from "./library";
 import "../test";
 
 const show: MediaItem = { imdbId: tt("tt0000002"), kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
@@ -55,4 +55,10 @@ test("a root inside another root overlaps; siblings sharing a prefix do not", ()
   expect(overlapping(["/m/Movies", "/m/Movies 2"])).toBeUndefined();
   expect(overlapping(["/m", "/m/Series"])).toEqual(["/m/Series", "/m"]);
   expect(overlapping(["/m/Movies", "/m/Movies"])).toEqual(["/m/Movies", "/m/Movies"]);
+});
+
+test.skipIf(process.platform !== "win32")("on Windows a root holds its paths whatever the slashes and case", () => {
+  expect(isWithin("C:\\Media\\Movies\\A (2000)\\a.mkv", "c:/media/movies")).toBe(true);
+  expect(isWithin("D:\\Media\\Movies", "C:\\Media")).toBe(false);
+  expect(overlapping(["C:/Media", "C:\\Media\\Series"])).toEqual(["C:\\Media\\Series", "C:/Media"]);
 });

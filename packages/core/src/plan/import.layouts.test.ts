@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
+import { posix } from "../test";
 
 const templates = templatesFrom({ preset: "jellyfin" });
 const movies = { root: "/lib/Movies", templates };
@@ -14,7 +15,7 @@ const MOVIE = "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]";
 const SHOW = "/lib/Shows/Quiet Signal (2020) [imdbid-tt0000002]";
 
 const under = (root: string, names: string[]) => names.map((n) => `${root}/${n}`);
-const dsts = (plan: ReturnType<typeof planImport>) => plan.moves.map((m) => m.dst).toSorted();
+const dsts = (plan: ReturnType<typeof planImport>) => plan.moves.map((m) => posix(m.dst)).toSorted();
 const skipped = (plan: ReturnType<typeof planImport>) => plan.skipped.map((s) => basename(s.file)).toSorted();
 
 describe("movie layouts", () => {
@@ -113,7 +114,7 @@ describe("movie layouts", () => {
       `${MOVIE}/Harbor Lights (2017).mkv`,
       `${MOVIE}/Harbor Lights (2017).en.srt`,
     ]);
-    expect(plan.moves.every((m) => m.src === m.dst)).toBe(true);
+    expect(plan.moves.every((m) => posix(m.src) === posix(m.dst))).toBe(true);
   });
 
   test("already organized: numbered and language-coded subtitles stay put regardless of order", () => {
@@ -128,7 +129,7 @@ describe("movie layouts", () => {
     for (const order of [files, files.toReversed()]) {
       const plan = planImport(shows, show, "Quiet Signal (2020) [imdbid-tt0000002]", order);
       expect(plan.skipped).toEqual([]);
-      expect(plan.moves.filter((m) => m.src !== m.dst)).toEqual([]);
+      expect(plan.moves.filter((m) => posix(m.src) !== posix(m.dst))).toEqual([]);
     }
   });
 });

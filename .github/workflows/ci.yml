@@ -58,6 +58,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - *rust-cache
       - *addon
+      # src/paraglide is generated; the check job gets it from the typecheck.
+      - run: bun i18n.ts
+        working-directory: packages/web
       - run: bun run test
 
   # Kotlin has no place in oxlint/oxfmt/tsc; the TV app gets the Gradle equivalents.

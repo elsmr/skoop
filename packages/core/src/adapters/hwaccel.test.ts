@@ -26,7 +26,10 @@ esac
   return bin;
 };
 
-test("detect: the first candidate that opens wins, the rest are kept with their hint", async () => {
+// The fake ffmpeg is a shell script.
+const posixShell = process.platform !== "win32";
+
+test.skipIf(!posixShell)("detect: the first candidate that opens wins, the rest are kept with their hint", async () => {
   const a = hwaccel({ mode: "vaapi", device: "/dev/dri/renderD128" }, await fake(), "linux");
   const d = await a.detect();
   expect(d).toBeOk({
@@ -44,7 +47,7 @@ test("detect: the first candidate that opens wins, the rest are kept with their 
   });
 });
 
-test("detect: a kind that fails warns with the fix, not a silent software run", async () => {
+test.skipIf(!posixShell)("detect: a kind that fails warns with the fix, not a silent software run", async () => {
   const a = hwaccel({ mode: "cuda" }, await fake(), "linux");
   expect(await a.test()).toEqual({
     name: "hwaccel",

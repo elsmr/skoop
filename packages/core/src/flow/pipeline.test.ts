@@ -20,7 +20,7 @@ import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 afterEach(() => {
   setSystemTime();
@@ -575,7 +575,7 @@ test("several series roots: a pack goes to the one already holding the show, and
 
   const paths = w.download()?.paths ?? [];
   expect(paths).toHaveLength(2);
-  expect(paths.every((p) => p.startsWith(`${w.series}/`))).toBe(true);
+  expect(paths.every((p) => p.startsWith(`${w.series}${sep}`))).toBe(true);
   expect(readdirSync(first)).toEqual([]);
 });
 

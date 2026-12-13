@@ -1,10 +1,10 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import { key } from "./library";
+import { isWithin, key } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 import {
@@ -179,7 +179,7 @@ export const planImport = (
   );
 };
 
-const relativeFirstSegment = (root: string, path: string) => path.slice(root.length + 1).split(sep)[0] ?? "";
+const relativeFirstSegment = (root: string, path: string) => relative(root, path).split(sep)[0] ?? "";
 
 const SCOPE = "import";
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
@@ -274,7 +274,7 @@ const converge = (strategy: Strategy, m: Move): RA<Applied> =>
 // Never overwrite: a different file at the destination is the user's.
 // Sequential on purpose: these are multi-GB files on one disk.
 export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[]): RA<Applied[]> => {
-  const inside = plan.moves.every((m) => roots.some((r) => m.dst.startsWith(`${r}${sep}`)));
+  const inside = plan.moves.every((m) => roots.some((r) => m.dst !== r && isWithin(m.dst, r)));
   if (!inside) return errAsync(fail(SCOPE, "refusing to write outside library roots"));
   return traverse(plan.moves, (m) => applyOne(strategy, m));
 };

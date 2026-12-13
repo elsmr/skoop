@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { applyPlan, planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
-import "../test";
+import { posix } from "../test";
 
 const templates = templatesFrom({ preset: "jellyfin" });
 const movies = { root: "/lib/Movies", templates };
@@ -20,7 +20,7 @@ test("movie: main video + matching subtitle, junk dropped", () => {
     "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Sample/sample.mkv",
     "/dl/Harbor.Lights.2017.1080p.WEB-GRP/GRP.txt",
   ]);
-  expect(plan.moves.map((m) => m.dst)).toEqual([
+  expect(plan.moves.map((m) => posix(m.dst))).toEqual([
     "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv",
     "/lib/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).en.srt",
   ]);
@@ -34,7 +34,7 @@ test("season pack: episodes resolved from file names", () => {
     "/dl/pack/03.mkv",
     "/dl/pack/extras.mkv",
   ]);
-  expect(plan.moves.map((m) => m.dst.split("/").pop())).toEqual([
+  expect(plan.moves.map((m) => posix(m.dst).split("/").pop())).toEqual([
     "Quiet Signal S01E01.mkv",
     "Quiet Signal S01E02.mkv",
     "Quiet Signal S01E03.mkv",
@@ -79,7 +79,7 @@ test("season extras go to featurettes, root-level oddities are skipped", () => {
     "/dl/pack/Featurettes/Quiet Signal S06 - Gag Reel.mkv",
     "/dl/pack/Quiet Signal S06 - Bloopers.mkv",
   ]);
-  expect(plan.moves.map((m) => m.dst.split("/").slice(-2).join("/"))).toEqual([
+  expect(plan.moves.map((m) => posix(m.dst).split("/").slice(-2).join("/"))).toEqual([
     "Season 06/Quiet Signal S06E05.mkv",
     "featurettes/Quiet Signal S06 - Gag Reel.mkv",
   ]);
@@ -99,17 +99,21 @@ test("applyPlan move: identical file at destination removes the source (interrup
   expect(await Bun.file(dst).text()).toBe("same bytes");
 });
 
-test("applyPlan move: permission failure surfaces instead of copying", async () => {
-  const root = await mkdtemp(join(tmpdir(), "skoop-"));
-  const src = join(root, "locked", "a.mkv");
-  await Bun.write(src, "x");
-  await chmod(join(root, "locked"), 0o555);
-  const r = await applyPlan("move", { moves: [{ src, dst: join(root, "lib", "a.mkv") }], skipped: [] }, [
-    join(root, "lib"),
-  ]);
-  await chmod(join(root, "locked"), 0o755);
-  expect(r).toBeErr(expect.objectContaining({ message: expect.stringMatching(/EACCES|permission/i) }));
-});
+// Windows ignores a directory's read-only bit.
+test.skipIf(process.platform === "win32")(
+  "applyPlan move: permission failure surfaces instead of copying",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "skoop-"));
+    const src = join(root, "locked", "a.mkv");
+    await Bun.write(src, "x");
+    await chmod(join(root, "locked"), 0o555);
+    const r = await applyPlan("move", { moves: [{ src, dst: join(root, "lib", "a.mkv") }], skipped: [] }, [
+      join(root, "lib"),
+    ]);
+    await chmod(join(root, "locked"), 0o755);
+    expect(r).toBeErr(expect.objectContaining({ message: expect.stringMatching(/EACCES|permission/i) }));
+  },
+);
 
 test("applyPlan: a truncated destination is finished from where it stopped, not recopied", async () => {
   const root = await mkdtemp(join(tmpdir(), "skoop-"));
