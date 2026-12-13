@@ -1,18 +1,6 @@
 // What a provider, client, player or enricher implements for the pipeline
 // to use it. Adapters are the built-in implementations.
-import type {
-  Check,
-  Episode,
-  ImdbId,
-  Keyframes,
-  Kind,
-  MediaInfo,
-  MediaItem,
-  Release,
-  Swarm,
-  Torrent,
-  TorrentFile,
-} from "./domain";
+import type { Check, Episode, ImdbId, Keyframes, Kind, MediaInfo, MediaItem, Release, Swarm, Torrent } from "./domain";
 import type { RA } from "@skoop/std/result";
 
 // `install` returns what it wrote or configured, for display. `status`
@@ -68,11 +56,6 @@ export type Downloader = {
   pause?(clientId: string, paused: boolean): RA<void>;
   // Peers and trackers, for one torrent's detail view.
   swarm?(clientId: string): RA<Swarm>;
-  // A release's files, paths as `files` would list them once added, read from
-  // its metadata without downloading anything.
-  peek?(release: Release): RA<TorrentFile[]>;
-  // Only these files download; paths as the torrent's `files` list them.
-  want?(clientId: string, paths: string[]): RA<void>;
   // Asks the trackers and the DHT for peers now, outside their schedule.
   reannounce?(clientId: string): RA<void>;
   // `addr` is host:port. False when the torrent already knows the peer.

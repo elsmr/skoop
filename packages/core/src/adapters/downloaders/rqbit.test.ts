@@ -151,17 +151,6 @@ else {
     expect(await leecher.getTorrentDetails(id + 1_000)).toBeNull();
   }, 10_000);
 
-  test("peek: a magnet whose metadata does not come in time is given up on", async () => {
-    const magnet = `magnet:?xt=urn:btih:${"ab".repeat(20)}&tr=${encodeURIComponent(announce)}`;
-    const started = Date.now();
-    const outcome = await leecher.peek(magnet, [], 300).then(
-      () => "listed",
-      (e: unknown) => String(e),
-    );
-    expect(outcome).toContain("no metadata within 300 ms");
-    expect(Date.now() - started).toBeLessThan(2_000);
-  });
-
   test("session trackers: announced to for a public torrent and a magnet once its metadata says public; not for a private torrent, nor a magnet still resolving", async () => {
     // info_hash is 20 raw bytes, percent-encoded only where it must be.
     const hashOf = (url: string) => {
@@ -302,9 +291,11 @@ else {
       const listenPort = port();
       const s = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort });
       if (uploadBps) s.updateLimits(undefined, uploadBps);
-      const id = await s.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true });
+      const id = await s.addTorrentBuffer(Buffer.from(t.bytes), {
+        overwrite: true,
+        onlyFiles: [t.indexes[pack.indexOf(f)] ?? -1],
+      });
       await s.waitUntilInitialized(id);
-      await s.updateOnlyFiles(id, [pack.indexOf(f) * 2]);
       return { s, at: `127.0.0.1:${listenPort}` };
     };
     const fast = await holding(small);

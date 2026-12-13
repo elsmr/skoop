@@ -249,53 +249,6 @@ else {
     return poll();
   };
 
-  // A two-file pack the seeder has whole, offered as a .torrent URL and as a magnet naming the seeder.
-  const pack = async (name: string) => {
-    const files = [
-      { path: "a.bin", data: new Uint8Array(PIECE + 3).fill(1) },
-      { path: "sub/b.bin", data: new Uint8Array(PIECE + 5).fill(2) },
-    ];
-    const t = torrentFor(name, files);
-    await mkdir(join(seedDir, name, "sub"), { recursive: true });
-    await Promise.all(files.map((f) => writeFile(join(seedDir, name, f.path), f.data)));
-    await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
-    const host = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(t.bytes)) });
-    return {
-      key: t.infoHash,
-      byUrl: { indexer: "test", title: name, infoHash: t.infoHash, url: `http://127.0.0.1:${host.port}/t` },
-      byMagnet: {
-        indexer: "test",
-        title: name,
-        magnet: `magnet:?xt=urn:btih:${t.infoHash}&x.pe=127.0.0.1:${seedPort}`,
-      },
-      listed: files.map((f) => ({ path: join(name, f.path), bytes: f.data.length, doneBytes: 0 })),
-      stop: () => host.stop(true),
-    };
-  };
-
-  test("peek: a release's files, from a .torrent URL or from a magnet's peers, without adding it", async () => {
-    const p = await pack("peeked");
-    expect(await eng.peek(p.byUrl)).toBeOk(p.listed);
-    expect(await eng.peek(p.byMagnet)).toBeOk(p.listed);
-    expect(unwrap(await eng.list()).some((t) => t.clientId === p.key)).toBe(false);
-    await p.stop();
-  }, 20_000);
-
-  test("want: only the chosen files download; the rest stay untouched", async () => {
-    const p = await pack("wanted");
-    const [a = "", b = ""] = p.listed.map((f) => f.path);
-    expect(await eng.add(p.byUrl, { seedRatio: 0 })).toBeOk(p.key);
-    expect(await until(async () => (await eng.want(p.key, [a])).isOk())).toBe(true);
-    expect(await eng.want(p.key, ["wanted/nope.bin"])).toBeErr();
-    expect(await eng.addPeer(p.key, `127.0.0.1:${seedPort}`)).toBeOk(true);
-    const files = async () => unwrap(await eng.list()).find((t) => t.clientId === p.key)?.files ?? [];
-    expect(await until(async () => (await files()).some((f) => f.path === a && f.doneBytes === f.bytes))).toBe(true);
-    await Bun.sleep(500);
-    expect((await files()).find((f) => f.path === b)?.doneBytes).toBe(0);
-    expect(await eng.remove(p.key, true)).toBeOk();
-    await p.stop();
-  }, 20_000);
-
   test("addPeer: a torrent that came with no peers downloads from one handed over; the same peer again is known", async () => {
     const { key, stop } = await served("handed.bin");
     const seed = `127.0.0.1:${seedPort}`;

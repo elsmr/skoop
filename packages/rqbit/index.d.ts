@@ -13,14 +13,6 @@ export declare class RqbitSession {
   getSessionStats(): RqbitSessionStats;
   stop(): Promise<void>;
   updateLimits(downloadBps?: number | null, uploadBps?: number | null): void;
-  /**
-   * A torrent's name and files from its metadata, without adding it. A magnet's
-   * metadata comes from its peers and is given up on after `timeoutMs`; a
-   * torrent already in the session is refused.
-   */
-  peek(url: string, initialPeers: Array<string> | undefined | null, timeoutMs: number): Promise<TorrentListing>;
-  /** Only these files (metainfo indexes, as `TorrentFile.index`) download. */
-  updateOnlyFiles(index: number, fileIndexes: Array<number>): Promise<void>;
   /** False when the torrent already knows the peer. */
   addPeer(index: number, addr: string): boolean;
   /** Asks the trackers and the DHT for peers now; what they answer within a minute joins the torrent. */
@@ -50,6 +42,8 @@ export interface RqbitAddTorrentOptions {
   overwrite?: boolean;
   paused?: boolean;
   initialPeers?: Array<string>;
+  /** Only these files (metainfo indexes, as `TorrentFile.index`) download. */
+  onlyFiles?: Array<number>;
 }
 
 export interface RqbitSessionOptions {
@@ -96,12 +90,6 @@ export interface TorrentFile {
   path: string;
   length: number;
   doneBytes: number;
-}
-
-export interface TorrentListing {
-  name: string;
-  /** `doneBytes` is 0: nothing is downloaded to list them. */
-  files: Array<TorrentFile>;
 }
 
 export interface TorrentPeer {

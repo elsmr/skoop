@@ -7,6 +7,8 @@ pub struct RqbitAddTorrentOptions {
     pub overwrite: Option<bool>,
     pub paused: Option<bool>,
     pub initial_peers: Option<Vec<String>>,
+    /// Only these files (metainfo indexes, as `TorrentFile.index`) download.
+    pub only_files: Option<Vec<u32>>,
 }
 
 #[napi(object)]
@@ -56,13 +58,6 @@ pub struct TorrentFile {
     pub path: String,
     pub length: i64,
     pub done_bytes: i64,
-}
-
-#[napi(object)]
-pub struct TorrentListing {
-    pub name: String,
-    /// `done_bytes` is 0: nothing is downloaded to list them.
-    pub files: Vec<TorrentFile>,
 }
 
 #[napi(object)]
