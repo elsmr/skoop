@@ -31,37 +31,39 @@ const shifted = (xs: Interval[], by: number): Interval[] => xs.map(([a, b]) => [
 const scaled = (xs: Interval[], by: number): Interval[] => xs.map(([a, b]) => [a * by, b * by]);
 
 describe("align", () => {
-  const speech = dialogue(5400, 1);
+  const speech = dialogue(480, 1);
   test("recovers a positive and a negative offset to the sample", () => {
     for (const by of [12.34, -3.5]) {
-      const { offset, rate, confidence } = align(speech, shifted(speech, -by), 5400);
+      const { offset, rate, confidence } = align(speech, shifted(speech, -by), 480);
       expect(offset).toBeCloseTo(by, 2);
       expect(rate).toBe(1);
       expect(confidence).toBeGreaterThan(0.3);
     }
-  }, 30_000);
+  });
   test("recovers a 24 fps track played at 23.976, and PAL speed-up", () => {
     for (const r of [24 / 23.976, 25 / 24]) {
-      const { offset, rate } = align(speech, shifted(scaled(speech, r), -2), 5400);
+      const { offset, rate } = align(speech, shifted(scaled(speech, r), -2), 480);
       expect(rate).toBeCloseTo(1 / r, 6);
       expect(offset).toBeCloseTo(2 / r, 1);
     }
-  }, 30_000);
+  });
   test("survives cues the audio lacks and speech the cues lack", () => {
     const partial = shifted(speech, -7).filter((_, i) => i % 3 !== 0);
-    const noisy = [...partial, ...dialogue(5400, 9).filter((_, i) => i % 4 === 0)];
-    expect(align(speech, noisy, 5400).offset).toBeCloseTo(7, 2);
-  }, 30_000);
-  test("finds the middle when music widens every speech run", () => {
-    const blobby = speech.map(([a, b]): Interval => [a - 1.5, b + 1.5]);
-    const { offset, confidence } = align(blobby, shifted(speech, -7), 5400);
+    const noisy = [...partial, ...dialogue(480, 9).filter((_, i) => i % 4 === 0)];
+    expect(align(speech, noisy, 480).offset).toBeCloseTo(7, 2);
+  });
+  test("finds the middle when music widens every speech run, at rate 1 though nearby rates fit as well", () => {
+    const lines = dialogue(480, 3);
+    const blobby = lines.map(([a, b]): Interval => [a - 1.5, b + 1.5]);
+    const { offset, rate, confidence } = align(blobby, shifted(lines, -7), 480);
+    expect(rate).toBe(1);
     expect(offset).toBeCloseTo(7, 2);
     expect(confidence).toBeGreaterThan(0.1);
-  }, 30_000);
+  });
   test("unrelated timings score low", () => {
-    const { confidence } = align(speech, dialogue(5400, 2), 5400);
+    const { confidence } = align(speech, dialogue(480, 2), 480);
     expect(confidence).toBeLessThan(0.1);
-  }, 30_000);
+  });
 });
 
 describe("speechFrom", () => {

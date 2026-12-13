@@ -4,6 +4,8 @@ import "../test";
 
 afterEach(() => mock.restore());
 
+const sleeps = () => spyOn(Bun, "sleep").mockImplementation(() => Promise.resolve());
+
 const script = (responses: (() => Response | Error)[]) => {
   const calls: number[] = [];
   const fake = () => {
@@ -16,6 +18,7 @@ const script = (responses: (() => Response | Error)[]) => {
 };
 
 test("retries 503 then succeeds", async () => {
+  sleeps();
   const calls = script([() => new Response("", { status: 503 }), () => new Response("ok")]);
   const r = await request("t", "http://x/", { retries: 3 });
   expect(r.isOk()).toBe(true);
@@ -23,13 +26,10 @@ test("retries 503 then succeeds", async () => {
 });
 
 test("honours Retry-After seconds on 429", async () => {
-  const calls = script([
-    () => new Response("", { status: 429, headers: { "retry-after": "1" } }),
-    () => new Response("ok"),
-  ]);
+  const sleep = sleeps();
+  script([() => new Response("", { status: 429, headers: { "retry-after": "1" } }), () => new Response("ok")]);
   await request("t", "http://x/", { retries: 2 });
-  const [first = 0, second = 0] = calls;
-  expect(second - first).toBeGreaterThanOrEqual(950);
+  expect(sleep.mock.calls).toEqual([[1000]]);
 });
 
 test("does not retry 404 or non-idempotent methods", async () => {
@@ -43,6 +43,7 @@ test("does not retry 404 or non-idempotent methods", async () => {
 });
 
 test("gives up after attempts on network errors", async () => {
+  sleeps();
   const calls = script([() => new Error("ECONNRESET")]);
   const r = await request("t", "http://x/", { retries: 3 });
   expect(r.isErr()).toBe(true);

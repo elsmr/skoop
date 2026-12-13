@@ -283,6 +283,8 @@ export const align = (speech: Interval[], cues: Interval[], duration: number): T
       duration,
     ),
   }));
-  const { score: _, ...best } = fits.reduce((b, x) => (x.score > b.score ? x : b));
+  // Speech widened by music puts every cue on speech at neighbouring rates
+  // too; that tie is float noise, so it goes to the earlier rate, 1 first.
+  const { score: _, ...best } = fits.reduce((b, x) => (x.score > b.score + 1e-9 ? x : b));
   return best;
 };
