@@ -152,7 +152,8 @@ test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
   for (const stmt of fromSchema.replaceAll("--> statement-breakpoint", "").split(";"))
     if (stmt.trim()) expected.run(stmt);
   expect(shape(unwrap(openDb(":memory:")).$client)).toEqual(shape(expected));
-});
+  // Spawns drizzle-kit, whose cold start on a CI Windows runner alone can pass bun's 5 s default.
+}, 30_000);
 
 test("a library root saved as one folder reads back as a list of one", async () => {
   const path = join(await mkdtemp(join(tmpdir(), "skoop-db-")), "skoop.db");
