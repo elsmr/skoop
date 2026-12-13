@@ -94,14 +94,16 @@ export const PlayerPage = ({
     );
   }, [imdbId]);
   const file = files?.find((f) => f.key === fileKey);
-  // While the daemon indexes, ask again until the file says it is done; the
-  // player remounts on that flip and plays.
+  const row = file && indexing?.find((x) => x.imdbId === imdbId && x.name === file.name);
+  // Once indexing was asked for, every pushed snapshot without a row for this
+  // file may mean it is done: read the files again. Absence, not a pending row
+  // going away, because a fast index can start and settle between two pushes.
+  // The player remounts when the file flips to indexed and plays.
   const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
-    if (!awaiting || file?.indexed) return;
-    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
-    return () => clearInterval(t);
-  }, [awaiting, file?.indexed, imdbId]);
+    if (!awaiting || file?.indexed || row) return;
+    void items.files(imdbId).map(setFiles);
+  }, [awaiting, file?.indexed, row, indexing, imdbId]);
   const onIndex = () => {
     setAwaiting(true);
     void items.index(imdbId, fileKey);
@@ -155,7 +157,7 @@ export const PlayerPage = ({
       onPip={onPip}
       keep={keep}
       nextUp={next}
-      indexing={indexing?.find((x) => x.imdbId === imdbId && x.name === file.name)}
+      indexing={row}
       onIndex={onIndex}
       cast={cast}
       castTo={castTo}

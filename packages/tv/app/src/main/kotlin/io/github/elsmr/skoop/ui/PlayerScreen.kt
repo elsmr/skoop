@@ -159,6 +159,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -517,41 +518,50 @@ fun PlayerScreen(
 
   // Load whatever `source` says, from where playback stands. The remux needs
   // the file's keyframe index; a file without one is indexed first, as the
-  // web player does, and the daemon is asked again until it reads `indexed`.
+  // web player does. As PlayerPage.tsx: every pushed snapshot without a row
+  // for this file may mean it is done, so the files are read again then;
+  // absence, not a pending row going away, because a fast index can start and
+  // settle between two pushes. Rows are matched by file name: their
+  // episodeKey is the download's (a season pack's "S01") or none.
   LaunchedEffect(source) {
     var f = file ?: return@LaunchedEffect
     val s = source ?: return@LaunchedEffect
     if (s is Source.Hls && !f.indexed) {
       preparing = true
       daemon.index(imdbId, key)
-      while (!f.indexed) {
-        delay(3000)
-        // The daemon giving up shows only in its snapshot; the file keeps reading `indexed: false`.
-        val failed =
-          live.snapshot.value?.indexing?.firstOrNull {
-            it.imdbId == imdbId && (it.episodeKey ?: "movie") == key && it.state == "failed"
+      var failure: String? = null
+      live.snapshot.first { snap ->
+        val row = snap?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == f.name }
+        when {
+          // The daemon giving up shows only in its snapshot; the file keeps reading `indexed: false`.
+          row?.state == "failed" -> {
+            failure = row.error ?: indexingFailed
+            true
           }
-        if (failed != null) {
-          error = failed.error ?: indexingFailed
-          preparing = false
-          return@LaunchedEffect
-        }
-        when (val r = daemon.files(imdbId)) {
-          is Outcome.Ok ->
-            r.value
-              .firstOrNull { it.key == key }
-              ?.let {
-                f = it
-                file = it
+          row != null -> false
+          else ->
+            when (val r = daemon.files(imdbId)) {
+              is Outcome.Ok -> {
+                r.value
+                  .firstOrNull { it.key == key }
+                  ?.let {
+                    f = it
+                    file = it
+                  }
+                f.indexed
               }
-          is Outcome.Err -> {
-            error = r.message
-            preparing = false
-            return@LaunchedEffect
-          }
+              is Outcome.Err -> {
+                failure = r.message
+                true
+              }
+            }
         }
       }
       preparing = false
+      failure?.let {
+        error = it
+        return@LaunchedEffect
+      }
     }
     val at = position
     val once = given
@@ -934,7 +944,7 @@ fun PlayerScreen(
     SubtitleOverlay(active, subStyle, raised = shown || paused)
 
     if (preparing && error == null) {
-      val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && (it.episodeKey ?: "movie") == key }?.ratio
+      val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == file?.name }?.ratio
       Column(
         Modifier.align(Alignment.Center).width(448.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

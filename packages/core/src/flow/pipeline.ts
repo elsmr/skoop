@@ -473,7 +473,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // The player asks for this when it meets a file without its essential
   // enrichments; the rows run now, ahead of any backlog. A file whose rows
   // are all queued keeps them where they are: the player asks every time it
-  // opens the file, and each ask must not be a new run.
+  // opens the file, and each ask must not be a new run. Settled rows are
+  // forced: the player only asks when the file reads unindexed, so a done row
+  // means its output went stale (a torrent client bumping the mtime) or never
+  // landed, and a failed one gets another try.
   const essential = adapters.enrichers.filter((e) => e.essential).map((e) => e.name);
   const reindex = (item: MediaItem, key: string): RA<{ queued: number }> =>
     filesOf(lib, item)
@@ -501,6 +504,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             db,
             { kind: "reindex", label: runLabel({ imdbId: item.imdbId, episodeKey }, item), downloadId: null },
             rows,
+            true,
           ),
         ).map((q) => q.rows.filter((r) => r.state === "pending"));
       })

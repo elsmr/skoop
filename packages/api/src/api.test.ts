@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
@@ -286,9 +286,16 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
     expect(after.runs).toEqual([
       expect.objectContaining({ id: 1, kind: "reindex", done: 1, pending: 0, failed: 0, running: [] }),
     ]);
+
+    // A torrent client re-adding the file bumps its mtime: the index no longer
+    // counts, and the player's ask must rebuild it rather than see a done row.
+    utimesSync(video, new Date(), new Date(Date.now() + 60_000));
+    const stale: { indexed: boolean }[] = await (await fetch(url("/api/items/tt0000002/files"))).json();
+    expect(stale.map((f) => f.indexed)).toEqual([false]);
     expect(await (await fetch(url("/api/items/tt0000002/index/movie"), { method: "POST" })).json()).toEqual({
-      queued: 0,
+      queued: 1,
     });
+    expect(await indexed()).toBeDefined();
 
     // `skoop library enrich <dir>` through the daemon: a settled row is left alone
     // (no run), forced it runs again under a manual run named for the folder.

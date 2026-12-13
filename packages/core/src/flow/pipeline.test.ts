@@ -9,6 +9,7 @@ import {
   listEvents,
   listFollows,
   openDb,
+  transition,
   updateFollow,
   upsertItem,
 } from "../db";
@@ -590,4 +591,14 @@ test("partial import: under move nothing is placed before the whole torrent is d
   expect(w.download()?.paths).toEqual([]);
   expect(w.rows()).toEqual([]);
   expect(existsSync(join(w.series, "Quiet Signal (2017) [imdbid-tt0000002]"))).toBe(false);
+});
+
+test("an imported download its client no longer holds is done, not failed", async () => {
+  const w = await world();
+  const d = await w.grab(HARBOR, "AAA");
+  expect(transition(w.db, d.id, "downloading", "imported", ["/m/Harbor Lights (2017).mkv"])).toBeOk(true);
+  w.torrents.delete(d.clientId);
+  unwrap(await w.pl.processAll());
+  expect(w.state(d)).toBe("done");
+  expect(w.events(d).at(-1)).toMatchObject({ type: "download.done" });
 });
