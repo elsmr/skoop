@@ -33,6 +33,7 @@ const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
 const config = unwrap(
   parseConfig({
     library: { movies: join(root, "m"), series: join(root, "s") },
+    clients: { builtin: { download_dir: root } },
     enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
   }),
 );
