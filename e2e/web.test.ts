@@ -81,7 +81,10 @@ test("⌘K hands off to Add; a picked result offers its releases by profile and 
   await page.getByRole("option", { name: /^Add “northern”/ }).click();
   await page.waitForURL(/\/add\?q=northern$/);
 
-  await page.getByRole("link", { name: /Northern Lights \(2010\)/ }).click();
+  const result = page.getByRole("link", { name: /Northern Lights \(2010\)/ });
+  await result.click();
+  // Add animates out over the title page; until it has, its hits' Download buttons are on the page too.
+  await result.waitFor({ state: "detached" });
   // The picker follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
   await page.getByRole("button", { name: "Choose release", exact: true }).click();
   const picker = page.getByRole("dialog");
