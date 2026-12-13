@@ -151,12 +151,13 @@ export type Grabbed =
 // of another file of its torrent by `path`. `sidecars` are its subtitles
 // staged so far; `stageSubtitles` copies the torrent's own there and asks the
 // providers for what is still missing, ffprobe opening `input`; every file
-// is read through `open`.
+// is read through `open`. `reannounce` asks the client for more peers.
 export type InflightFile = TorrentFile & {
   key: string;
   id: string;
   sidecars: Sidecar[];
   open(path?: string): RA<TorrentReader>;
+  reannounce(): RA<void>;
   stageSubtitles(input: string, open: (path?: string) => RA<TorrentReader>): RA<void>;
 };
 const inflightId = (download: Download, path: string) => `${download.client}:${download.clientId}:${path}`;
@@ -196,6 +197,8 @@ const EPISODES_KEPT_MS = 60_000;
 // A torrent's subtitle is read whole, ahead of its video; past this (VobSub
 // runs to tens of MB) it would hold the video up.
 const TORRENT_SUBTITLE_MAX_BYTES = 2 * 1024 * 1024;
+// However often a download's streams ask: trackers penalise announcing often.
+const REANNOUNCE_MIN_MS = 5 * 60_000;
 
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
@@ -776,12 +779,23 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 id: inflightId(download, f.path),
                 sidecars,
                 open: (path = f.path) => open(download.clientId, path),
+                reannounce: () => reannounce(d, download),
                 stageSubtitles: (input: string, opener: (path?: string) => RA<TorrentReader>) =>
                   stageSubtitles(item, download, f, subtitles, input, opener),
               })),
             ),
           );
     });
+
+  const announced = new Map<number, number>();
+  const reannounce = (d: Downloader, download: Download): RA<void> => {
+    const now = Date.now();
+    if (d.reannounce === undefined || now - (announced.get(download.id) ?? -Infinity) < REANNOUNCE_MIN_MS)
+      return okAsync(undefined);
+    announced.set(download.id, now);
+    log.info("stream.reannounce", { download: download.id });
+    return d.reannounce(download.clientId);
+  };
 
   // Subtitles of a file still downloading wait for its import in a folder of
   // their own, named by the file's path in the torrent; each is named after

@@ -108,6 +108,9 @@ const SWEEP_MS = 10_000;
 // How long after its first sight a file still downloading waits for its
 // subtitles before it is offered for play without them.
 const SUBTITLES_WAIT_MS = 10_000;
+// How long a file still downloading may arrive slower than it plays before
+// its client is asked for more peers.
+const SLOW_MS = 30_000;
 
 // `token`: the bearer the playlist was fetched with; segment URIs repeat it.
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
@@ -203,6 +206,7 @@ export const media = (
     info?: MediaInfo;
     front: number;
     since: number;
+    paced: { at: number; front: number };
     subtitled: boolean;
     busy: Set<string>;
     readers: Set<TorrentReader>;
@@ -241,15 +245,18 @@ export const media = (
   // Every reader on the file, and on the torrent's subtitles staged beside
   // it, is opened through its entry, so dropping the entry closes them all.
   const locateInflight = (title: MediaItem, d: InflightFile): Located => {
-    const w = watched.get(d.id) ?? {
+    const seen = watched.get(d.id);
+    const w = seen ?? {
       id: d.id,
       item: title,
       front: 0,
       since: Date.now(),
+      paced: { at: Date.now(), front: 0 },
       subtitled: false,
       busy: new Set(),
       readers: new Set(),
     };
+    if (!seen) void d.reannounce().orTee(log.failure);
     watched.set(d.id, w);
     sweeper.timer ??= setInterval(sweep, SWEEP_MS);
     const open = (path?: string): RA<TorrentReader> =>
@@ -332,10 +339,24 @@ export const media = (
         }),
     );
     once("follow", w, always, () => walk(w, inflight));
+    pace(w, inflight);
     // Not tried again: providers ration downloads, and play waits no longer.
     once("subtitles", w, never, () =>
       inflight.stageSubtitles(f.input, inflight.open).andTee(subtitled(w)).orTee(subtitled(w)),
     );
+  };
+  // Paced over SLOW_MS of sights; a span much longer than that had nobody
+  // asking. Before the probe the rate it plays at is unknown, and a file not
+  // probed in that long is arriving too slowly anyway.
+  const pace = (w: Watched, inflight: InflightFile) => {
+    const now = Date.now();
+    const { at, front } = w.paced;
+    if (now - at < SLOW_MS) return;
+    w.paced = { at: now, front: w.front };
+    const plays = w.info?.duration ? inflight.bytes / w.info.duration : Infinity;
+    const arrives = ((w.front - front) * 1000) / (now - at);
+    if (now - at < 2 * SLOW_MS && w.front < inflight.bytes && arrives < plays)
+      void inflight.reannounce().orTee(log.failure);
   };
   const subtitled = (w: Watched) => () => {
     w.subtitled = true;

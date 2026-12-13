@@ -101,6 +101,7 @@ const downloading = (
     id: "fake:X:Harbor.Lights.2017.mkv",
     sidecars: [],
     open: () => okAsync(reader()),
+    reannounce: () => okAsync(undefined),
     stageSubtitles: () => okAsync(undefined),
     ...more,
   };
@@ -200,4 +201,31 @@ test("media: a file still downloading is offered for play once its subtitles are
   expect(await ready(stuck)).toBe(true);
   setSystemTime();
   stuck.m.close();
+});
+
+test("media: a file still downloading asks for more peers on its first sight, and again only while its bytes arrive slower than it plays", async () => {
+  const asks = async (duration: number) => {
+    const asked = { n: 0 };
+    const head: TorrentReader = {
+      size: 1000,
+      read: (offset, length) => okAsync(new Uint8Array(Math.max(0, Math.min(length, 900 - offset)))),
+      close: () => Promise.resolve(),
+    };
+    const d = downloading(
+      () => okAsync(undefined),
+      () => okAsync({ duration, streams: [] }),
+      { open: () => okAsync(head), reannounce: () => okAsync(void asked.n++) },
+    );
+    unwrap(await d.files());
+    await d.settle();
+    unwrap(await d.files());
+    const first = asked.n;
+    setSystemTime(new Date(Date.now() + 30_000));
+    unwrap(await d.files());
+    setSystemTime();
+    d.m.close();
+    return [first, asked.n];
+  };
+  expect(await asks(4)).toEqual([1, 2]);
+  expect(await asks(1000)).toEqual([1, 1]);
 });

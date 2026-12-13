@@ -141,6 +141,7 @@ const world = async (
   );
   const torrents = new Map<string, Torrent>();
   const removed: string[] = [];
+  const reannounced: string[] = [];
   const client: Downloader = {
     name: "fake",
     add: (r) => {
@@ -172,6 +173,10 @@ const world = async (
     remove: (clientId) => {
       torrents.delete(clientId);
       removed.push(clientId);
+      return okAsync(undefined);
+    },
+    reannounce: (clientId) => {
+      reannounced.push(clientId);
       return okAsync(undefined);
     },
     hook: () => ({
@@ -252,7 +257,7 @@ const world = async (
   const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
   const events = (d: Download) => unwrap(listEvents(db, d.id));
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
-  return { pl, db, indexer, torrents, removed, enriched, staging, grab, progress, state, events, later };
+  return { pl, db, indexer, torrents, removed, reannounced, enriched, staging, grab, progress, state, events, later };
 };
 
 test("a stream goes to the client that can read a file in flight; a grab to the client in front; each view says whether its client streams", async () => {
@@ -642,6 +647,21 @@ test("inflight: a pack's episodes still downloading are listed under their keys,
   expect(await readKeyframes(placed)).toBeOk(expect.objectContaining({ offset: 0.08, times: [0, 4] }));
   expect(await Bun.file(keyframesPath(placed)).json()).not.toHaveProperty("positions");
   expect(w.pl.inflightIndexes.size).toBe(0);
+});
+
+test("inflight: a download its files ask for more peers asks its client once, and again only minutes later", async () => {
+  const w = await packWorld();
+  w.arrive(1, "on");
+  w.arrive(2, "tw");
+  w.torrent([2, 2]);
+  const [one, two] = unwrap(await w.pl.inflight(SHOW));
+  if (!one || !two) return expect.unreachable("two episodes in flight");
+  unwrap(await one.reannounce());
+  unwrap(await two.reannounce());
+  expect(w.reannounced).toEqual(["PACK"]);
+  w.later(5);
+  unwrap(await two.reannounce());
+  expect(w.reannounced).toEqual(["PACK", "PACK"]);
 });
 
 test("inflight: the video a movie download plays while downloading is the one import places as the movie", async () => {
