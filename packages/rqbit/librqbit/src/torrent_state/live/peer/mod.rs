@@ -3,6 +3,7 @@ pub mod stats;
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use librqbit_core::hash_id::Id20;
 use librqbit_core::lengths::ChunkInfo;
@@ -249,6 +250,9 @@ pub(crate) struct LivePeerState {
 
     // The main channel to send requests to peer.
     pub tx: PeerTx,
+
+    // skoop: when a chunk last moved either way; the handshake until one does.
+    pub last_piece_data: Instant,
 }
 
 impl LivePeerState {
@@ -259,6 +263,7 @@ impl LivePeerState {
             bitfield: BF::default(),
             inflight_requests: Default::default(),
             tx,
+            last_piece_data: Instant::now(),
         }
     }
 

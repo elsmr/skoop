@@ -173,6 +173,23 @@ impl TorrentStateLocked {
 
 const FLUSH_BITV_EVERY_BYTES: u64 = 16 * 1024 * 1024;
 
+// skoop: named, as the idle-peer policy scales with it.
+const PEER_LIMIT: usize = 128;
+
+// skoop: Transmission's shouldPeerBeClosed. A peer that has exchanged no piece
+// data either way is closed after 60 s at 90% of the peer limit, relaxing
+// linearly to 300 s as the torrent empties; only for a waiting candidate, as
+// closing it otherwise frees a slot no one takes.
+fn should_close_idle_peer(
+    idle: Duration,
+    connected: usize,
+    limit: usize,
+    candidates_waiting: usize,
+) -> bool {
+    let strictness = (connected as f64 / (limit as f64 * 0.9)).min(1.0);
+    candidates_waiting > 0 && idle > Duration::from_secs_f64(300.0 - 240.0 * strictness)
+}
+
 pub struct TorrentStateLive {
     peers: PeerStates,
     shared: Arc<ManagedTorrentShared>,
@@ -275,7 +292,7 @@ impl TorrentStateLive {
                 ..Default::default()
             },
             lengths,
-            peer_semaphore: Arc::new(Semaphore::new(128)),
+            peer_semaphore: Arc::new(Semaphore::new(PEER_LIMIT)),
             new_pieces_notify: Notify::new(),
             peer_queue_tx,
             finished_notify: Notify::new(),
@@ -312,6 +329,8 @@ impl TorrentStateLive {
                         state
                             .up_speed_estimator
                             .add_snapshot(stats.uploaded_bytes, None, now);
+                        // skoop: the torrent's one periodic task.
+                        state.close_idle_peers(now);
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
@@ -654,6 +673,38 @@ impl TorrentStateLive {
 
     fn transmit_haves(&self, index: ValidPieceIndex) {
         let _ = self.have_broadcast_tx.send(index);
+    }
+
+    // skoop: at most one per waiting candidate. An error, not Ok, so the peer
+    // goes back to the queue with its backoff, which only a verified piece resets.
+    fn close_idle_peers(&self, now: Instant) {
+        if self.is_finished_and_no_active_streams() {
+            return;
+        }
+        let connected = PEER_LIMIT - self.peer_semaphore.available_permits();
+        let queued = self.peers.stats.queued.load(Ordering::Relaxed) as usize;
+        self.peers
+            .states
+            .iter()
+            .filter_map(|p| {
+                p.value()
+                    .get_live()
+                    .filter(|live| {
+                        should_close_idle_peer(
+                            now.saturating_duration_since(live.last_piece_data),
+                            connected,
+                            PEER_LIMIT,
+                            queued,
+                        )
+                    })
+                    .map(|live| live.tx.clone())
+            })
+            .take(queued)
+            .for_each(|tx| {
+                let _ = tx.send(WriterRequest::Disconnect(Err(anyhow::anyhow!(
+                    "no piece data exchanged"
+                ))));
+            });
     }
 
     // skoop: pub, for a peer a user hands over.
@@ -1034,6 +1085,12 @@ impl PeerConnectionHandler for &PeerHandler {
     }
 
     fn on_uploaded_bytes(&self, bytes: u32) {
+        // skoop:
+        self.state
+            .peers
+            .with_live_mut(self.addr, "last_piece_data", |live| {
+                live.last_piece_data = Instant::now()
+            });
         self.state
             .stats
             .uploaded_bytes
@@ -1627,6 +1684,8 @@ impl PeerHandler {
                         &piece,
                     );
                 }
+                // skoop:
+                h.last_piece_data = Instant::now();
                 Ok(())
             })
             .context("peer not found")??;
@@ -1872,5 +1931,33 @@ impl PeerHandler {
                     })
                     .ok();
             });
+    }
+}
+
+// skoop:
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::should_close_idle_peer;
+
+    fn secs(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    #[test]
+    fn idle_peer_closed_after_60s_when_nearly_full_and_300s_when_empty() {
+        assert!(!should_close_idle_peer(secs(59), 116, 128, 1));
+        assert!(should_close_idle_peer(secs(61), 116, 128, 1));
+        assert!(should_close_idle_peer(secs(61), 128, 128, 1));
+        assert!(!should_close_idle_peer(secs(299), 0, 128, 1));
+        assert!(should_close_idle_peer(secs(301), 0, 128, 1));
+        assert!(!should_close_idle_peer(secs(179), 58, 128, 1));
+        assert!(should_close_idle_peer(secs(181), 58, 128, 1));
+    }
+
+    #[test]
+    fn idle_peer_kept_without_a_candidate_waiting() {
+        assert!(!should_close_idle_peer(secs(3600), 128, 128, 0));
     }
 }
