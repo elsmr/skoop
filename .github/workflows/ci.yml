@@ -6,6 +6,12 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+# The addon is built here only to test against: without the release profile's
+# fat LTO, skoop-rqbit compiles in seconds instead of a minute or more per job.
+# Releases keep LTO (release.yml).
+env:
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   check:
