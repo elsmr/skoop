@@ -5,6 +5,15 @@ plugins {
   alias(libs.plugins.ktfmt)
 }
 
+// One version per release, stamped into packages/cli/package.json by release.sh and the workflow.
+// Read through providers so the configuration cache sees a new version.
+val skoopVersion =
+  (groovy.json
+    .JsonSlurper()
+    .parseText(providers.fileContents(rootProject.layout.projectDirectory.file("../cli/package.json")).asText.get())
+    as Map<*, *>)["version"]
+    as String
+
 android {
   namespace = "io.github.elsmr.skoop"
   compileSdk = 37
@@ -15,16 +24,29 @@ android {
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
     targetSdk = 37
-    versionCode = 2
-    versionName = "0.1.0"
+    versionCode =
+      skoopVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+    versionName = skoopVersion
+  }
+
+  // The release workflow's key, so a published APK installs over the last one. Without it the
+  // release build is debug-signed, which is all run.sh needs.
+  signingConfigs {
+    System.getenv("SKOOP_TV_KEYSTORE")?.let { path ->
+      create("release") {
+        storeFile = file(path)
+        storePassword = System.getenv("SKOOP_TV_KEYSTORE_PASSWORD")
+        keyAlias = "skoop"
+        keyPassword = System.getenv("SKOOP_TV_KEYSTORE_PASSWORD")
+      }
+    }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Installable from run.sh; a store upload re-signs anyway.
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
     }
   }
 

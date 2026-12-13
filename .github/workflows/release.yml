@@ -49,8 +49,47 @@ jobs:
           path: packages/rqbit/rqbit.*.node
           if-no-files-found: error
 
+  # Signed with the release key so each published APK installs over the last one;
+  # the downloader URL .../releases/latest/download/skoop-tv.apk relies on the fixed name.
+  tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: stamp version
+        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ inputs.version }}"
+      - name: release key
+        env:
+          KEYSTORE: ${{ secrets.SKOOP_TV_KEYSTORE }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE" ]; then
+            if [ "${{ inputs.publish }}" = true ]; then echo "::error::SKOOP_TV_KEYSTORE is not set"; exit 1; fi
+            echo "::warning::no SKOOP_TV_KEYSTORE: the APK is debug-signed"
+          else
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "SKOOP_TV_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          fi
+      - run: ./gradlew :app:assembleRelease --console=plain
+        working-directory: packages/tv
+        env:
+          SKOOP_TV_KEYSTORE_PASSWORD: ${{ secrets.SKOOP_TV_KEYSTORE_PASSWORD }}
+      - run: mv packages/tv/app/build/outputs/apk/release/app-release.apk skoop-tv.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skoop-tv-${{ inputs.version }}
+          path: skoop-tv.apk
+          if-no-files-found: error
+
   binaries:
-    needs: addon
+    needs: [addon, tv]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -65,6 +104,10 @@ jobs:
           pattern: rqbit-*
           path: packages/rqbit
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: skoop-tv-${{ inputs.version }}
+          path: packages/cli/dist/tv
       - run: packaging/release.sh "${{ inputs.version }}"
       - name: smoke
         run: |
@@ -82,7 +125,7 @@ jobs:
         run: |
           gh release create "v${{ inputs.version }}" --draft --target "$GITHUB_SHA" \
             --title "skoop ${{ inputs.version }}" --generate-notes \
-            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/SHA256SUMS
+            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
 
   image:
     runs-on: ubuntu-latest
