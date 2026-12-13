@@ -38,10 +38,12 @@ export const rangeResponse = (
   headers: Record<string, string> = {},
   head = false,
 ): Response => {
-  const m = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
+  const parsed = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
+  // `bytes=5-3` is not a range (RFC 9110 §14.1.1): the whole file is the answer.
+  const m = parsed && (parsed[2] === "" || Number(parsed[2]) >= Number(parsed[1])) ? parsed : undefined;
   const from = m ? Number(m[1]) : 0;
   const to = m?.[2] ? Math.min(Number(m[2]) + 1, r.size) : r.size;
-  if (from >= r.size || from >= to) {
+  if (m && from >= r.size) {
     void r.close();
     return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${r.size}` } });
   }
