@@ -160,6 +160,10 @@ impl PeerStates {
                 .copied()
                 .collect::<Vec<_>>();
             for req in to_remove {
+                // skoop: forgotten, so a reply that comes anyway is ignored, and its permit
+                // handed back to the requester.
+                live.inflight_requests.remove(&req);
+                live.cancelled_requests += 1;
                 let _ = live
                     .tx
                     .send(WriterRequest::Message(Message::Cancel(Request {

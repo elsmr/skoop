@@ -1653,6 +1653,17 @@ impl PeerHandler {
             };
 
             for chunk in self.state.lengths.iter_chunk_infos(next) {
+                // skoop: a piece stolen while its chunks were being asked for is the
+                // stealer's; the rest of them would only cost this slow peer's time.
+                let mine = self
+                    .state
+                    .lock_read("is_piece_still_mine")
+                    .inflight_pieces
+                    .get(&next)
+                    .is_some_and(|p| p.peer == handle);
+                if !mine {
+                    break;
+                }
                 let request = Request {
                     index: next.get(),
                     begin: chunk.offset,
@@ -1693,6 +1704,17 @@ impl PeerHandler {
                 }
 
                 loop {
+                    // skoop: without these the window shrinks by every cancelled request,
+                    // and a peer that honours Cancel is asked for nothing once it is empty.
+                    if let Some(n) =
+                        self.state
+                            .peers
+                            .with_live_mut(handle, "take cancelled_requests", |live| {
+                                std::mem::take(&mut live.cancelled_requests)
+                            })
+                    {
+                        self.requests_sem.add_permits(n as usize);
+                    }
                     match aframe!(tokio::time::timeout(
                         Duration::from_secs(5),
                         aframe!(self.requests_sem.acquire())
@@ -1753,34 +1775,34 @@ impl PeerHandler {
             }
         };
 
-        // skoop: see REQUEST_QUEUE_SECS.
-        let permits = self
-            .locked
-            .write()
-            .on_chunk_received(piece.block.len() as u64);
-        self.requests_sem.add_permits(permits as usize);
-
         // Peer chunk/byte counters.
         self.counters
             .fetched_bytes
             .fetch_add(piece.block.len() as u64, Ordering::Relaxed);
         self.counters.fetched_chunks.fetch_add(1, Ordering::Relaxed);
 
-        self.state
+        let asked = self
+            .state
             .peers
             .with_live_mut(self.addr, "inflight_requests.remove", |h| {
-                if !h.inflight_requests.remove(&chunk_info) {
-                    anyhow::bail!(
-                        "peer sent us a piece we did not ask. Requested pieces: {:?}. Got: {:?}",
-                        &h.inflight_requests,
-                        &piece,
-                    );
-                }
                 // skoop:
                 h.last_piece_data = Instant::now();
-                Ok(())
+                h.inflight_requests.remove(&chunk_info)
             })
-            .context("peer not found")??;
+            .context("peer not found")?;
+        // skoop: upstream dropped the peer here. A request a steal cancelled may be answered
+        // anyway (rqbit itself ignores Cancel); its permit is already back.
+        if !asked {
+            debug!(?chunk_info, "ignoring a chunk not asked for, or cancelled");
+            return Ok(());
+        }
+
+        // skoop: see REQUEST_QUEUE_SECS.
+        let permits = self
+            .locked
+            .write()
+            .on_chunk_received(piece.block.len() as u64);
+        self.requests_sem.add_permits(permits as usize);
 
         // This one is used to calculate download speed.
         self.state

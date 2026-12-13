@@ -253,6 +253,9 @@ pub(crate) struct LivePeerState {
 
     // skoop: when a chunk last moved either way; the handshake until one does.
     pub last_piece_data: Instant,
+
+    // skoop: requests a steal cancelled, whose request permits no reply will return.
+    pub cancelled_requests: u32,
 }
 
 impl LivePeerState {
@@ -264,6 +267,7 @@ impl LivePeerState {
             inflight_requests: Default::default(),
             tx,
             last_piece_data: Instant::now(),
+            cancelled_requests: 0,
         }
     }
 

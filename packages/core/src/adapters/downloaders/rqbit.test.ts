@@ -16,6 +16,90 @@ else {
     for (let i = 0; i < n; i += 65_536) crypto.getRandomValues(b.subarray(i, i + 65_536));
     return b;
   };
+  // A seeder of `data` speaking just enough BitTorrent to control what an rqbit seeder
+  // cannot: it answers one request every `blockMs`, in order, never answers one for a
+  // piece in `sitsOn`, drops a cancelled request, and sends keep-alives while idle. Only
+  // the first peer to connect is served, not one that learnt of it by PEX.
+  type Request = { index: number; begin: number; length: number };
+  const fakePeer = (infoHash: string, data: Uint8Array, o: { blockMs: number; sitsOn?: number[] }) => {
+    const pieces = Math.ceil(data.length / PIECE);
+    const seen = { connections: 0, requested: 0, cancelled: 0 };
+    const frame = (id: number, ...body: Uint8Array[]) => {
+      const payload = Buffer.concat([Uint8Array.of(id), ...body]);
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(payload.length);
+      return Buffer.concat([head, payload]);
+    };
+    type Conn = { buf: Buffer; out: Buffer; shaken: boolean; queue: Request[]; timer?: Timer };
+    const send = (s: Bun.Socket<Conn>, bytes: Buffer) => {
+      s.data.out = Buffer.concat([s.data.out, bytes]);
+      s.data.out = s.data.out.subarray(Math.max(0, s.write(s.data.out)));
+    };
+    const tick = (s: Bun.Socket<Conn>) => {
+      const r = s.data.queue.shift();
+      if (!r) return send(s, Buffer.alloc(4));
+      const at = Buffer.alloc(8);
+      at.writeUInt32BE(r.index);
+      at.writeUInt32BE(r.begin, 4);
+      const start = r.index * PIECE + r.begin;
+      send(s, frame(7, at, data.subarray(start, start + r.length)));
+    };
+    const server = Bun.listen<Conn>({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: (s) => {
+          s.data = { buf: Buffer.alloc(0), out: Buffer.alloc(0), shaken: false, queue: [] };
+          if (seen.connections++ > 0) s.end();
+        },
+        drain: (s) => send(s, Buffer.alloc(0)),
+        close: (s) => clearInterval(s.data.timer),
+        data: (s, chunk) => {
+          const c = s.data;
+          c.buf = Buffer.concat([c.buf, chunk]);
+          if (!c.shaken) {
+            if (c.buf.length < 68) return;
+            c.buf = c.buf.subarray(68);
+            c.shaken = true;
+            const bits = Buffer.alloc(Math.ceil(pieces / 8));
+            for (let i = 0; i < pieces; i++) bits[i >> 3] = (bits[i >> 3] ?? 0) | (0x80 >> (i & 7));
+            send(
+              s,
+              Buffer.concat([
+                Uint8Array.of(19),
+                Buffer.from("BitTorrent protocol"),
+                Buffer.alloc(8),
+                Buffer.from(infoHash, "hex"),
+                random(20),
+                frame(5, bits),
+                frame(1),
+              ]),
+            );
+            c.timer = setInterval(() => tick(s), o.blockMs);
+          }
+          while (c.buf.length >= 4 && c.buf.length >= 4 + c.buf.readUInt32BE(0)) {
+            const len = c.buf.readUInt32BE(0);
+            const id = c.buf[4];
+            const r = len === 13 && {
+              index: c.buf.readUInt32BE(5),
+              begin: c.buf.readUInt32BE(9),
+              length: c.buf.readUInt32BE(13),
+            };
+            c.buf = c.buf.subarray(4 + len);
+            if (r && id === 6) {
+              seen.requested++;
+              if (!o.sitsOn?.includes(r.index)) c.queue.push(r);
+            }
+            if (r && id === 8) {
+              seen.cancelled++;
+              c.queue = c.queue.filter((q) => q.index !== r.index || q.begin !== r.begin);
+            }
+          }
+        },
+      },
+    });
+    return { at: `127.0.0.1:${server.port}`, seen, stop: () => server.stop(true) };
+  };
   const files = [
     { path: "one.bin", data: random(PIECE + 1_000) },
     { path: "extras/two.bin", data: random(100_000) },
@@ -282,4 +366,39 @@ else {
 
     expect(headAfter).toBeLessThan(15_000);
   }, 90_000);
+
+  test("a peer whose piece was stolen and its requests cancelled is asked for more: the piece only it has arrives within seconds", async () => {
+    const data = random(3 * PIECE);
+    const t = torrentFor("stolen.bin", data);
+    const slow = fakePeer(t.infoHash, data, { blockMs: 50, sitsOn: [0] });
+    const dir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+    const firstTwo = new Uint8Array(data.length);
+    firstTwo.set(data.subarray(0, 2 * PIECE));
+    await writeFile(join(dir, "stolen.bin"), firstTwo);
+    const fastPort = port();
+    const fast = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: fastPort });
+    fast.updateLimits(undefined, 200_000);
+    await fast.waitUntilInitialized(await fast.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { initialPeers: [slow.at], overwrite: true });
+    const deadline = Date.now() + 10_000;
+    while (slow.seen.requested === 0 && Date.now() < deadline) await Bun.sleep(50);
+    session.addPeer(id, `127.0.0.1:${fastPort}`);
+    const addedAt = Date.now();
+    const finished = async (): Promise<number> => {
+      if ((await session.getTorrentStats(id))?.finished || Date.now() - addedAt > 30_000) return Date.now() - addedAt;
+      await Bun.sleep(100);
+      return finished();
+    };
+    const after = await finished();
+    await Promise.all([session.stop(), fast.stop()]);
+    slow.stop();
+
+    expect(slow.seen.cancelled).toBeGreaterThan(0);
+    expect(after).toBeLessThan(20_000);
+  }, 60_000);
 }
