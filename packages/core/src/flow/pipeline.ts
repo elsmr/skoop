@@ -193,6 +193,9 @@ const torrentFor = (d: Downloader, download: Download): RA<Torrent> =>
   });
 
 const EPISODES_KEPT_MS = 60_000;
+// A torrent's subtitle is read whole, ahead of its video; past this (VobSub
+// runs to tens of MB) it would hold the video up.
+const TORRENT_SUBTITLE_MAX_BYTES = 2 * 1024 * 1024;
 
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
@@ -816,9 +819,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           );
   };
 
-  // The torrent's own subtitles are small: each is read whole, its pieces
-  // fetched ahead of the video's. Providers are asked only for languages
-  // still missing after them, as the enricher would after the import.
+  // The torrent's own subtitles are read whole, their pieces fetched ahead of
+  // the video's; providers are asked at the same time, so a piece slow to
+  // arrive holds neither up.
   const stageSubtitles = (
     item: MediaItem,
     download: Download,
@@ -880,8 +883,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       lift(getDownload(db, download.id)).andThen((j) =>
         j?.state === "downloading" ? okAsync(undefined) : unstage(download),
       );
-    return settle(subtitles.map(copy), log.failure)
-      .andThen(ask)
+    return ResultAsync.combine([
+      settle(subtitles.filter((s) => s.bytes <= TORRENT_SUBTITLE_MAX_BYTES).map(copy), log.failure),
+      ask(),
+    ])
       .andThen(leftover)
       .orElse((e) => leftover().andThen(() => errAsync(e)));
   };

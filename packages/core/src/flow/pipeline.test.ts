@@ -20,7 +20,7 @@ import { freeBytes } from "../plan/disk";
 import { keyframesPath, readKeyframes } from "../plan/keyframes";
 import { PLAYBACK_KEY, putSetting } from "../db/settings";
 import { pipeline } from "./pipeline";
-import { attemptAsync, okAsync } from "@skoop/std/result";
+import { attemptAsync, fromSafe, okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
@@ -813,6 +813,56 @@ test("inflight: staged subtitles go with a dropped download, and a provider answ
   answer.resolve(undefined);
   await staging;
   expect(existsSync(root)).toBe(false);
+});
+
+test("inflight: providers are asked while the torrent's own subtitles still arrive, and one of the torrent's over 2 MiB is not read", async () => {
+  const asked = Promise.withResolvers<undefined>();
+  const subtitles: Enricher = {
+    name: "subtitles",
+    essential: false,
+    apply: () => (asked.resolve(undefined), okAsync({ status: "done" as const })),
+    test: () => Promise.resolve({ name: "subtitles", ok: true }),
+  };
+  const w = await world({ subtitles });
+  unwrap(upsertItem(w.db, HARBOR));
+  unwrap(
+    insertDownload(w.db, {
+      imdbId: HARBOR.imdbId,
+      episodeKey: null,
+      release: { indexer: "fake", title: "Harbor.Lights.2017.1080p" },
+      client: "fake",
+      clientId: "FILM",
+    }),
+  );
+  const film = "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv";
+  const slow = "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.en.srt";
+  const big = "Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.de.sub";
+  w.torrents.set("FILM", {
+    clientId: "FILM",
+    name: film,
+    hash: "FILM",
+    progress: 0.5,
+    ratio: 0,
+    downloaded: false,
+    seeded: false,
+    downloadDir: mkdtempSync(join(tmpdir(), "skoop-inflight-dl-")),
+    files: [
+      { path: film, bytes: 8, doneBytes: 4 },
+      { path: slow, bytes: 5, doneBytes: 0 },
+      { path: big, bytes: 3 * 1024 * 1024, doneBytes: 0 },
+    ],
+  });
+  const [first] = unwrap(await w.pl.inflight(HARBOR));
+  if (!first) return expect.unreachable("not in flight");
+  const opened: string[] = [];
+  const waiting = { size: 5, read: () => fromSafe(new Promise<Uint8Array>(() => {})), close: () => Promise.resolve() };
+  const video = { size: 8, read: () => okAsync(new Uint8Array(8)), close: () => Promise.resolve() };
+  void first.stageSubtitles("http://loopback/film", (path) => {
+    opened.push(path ?? film);
+    return okAsync(path === undefined ? video : waiting);
+  });
+  expect(await Promise.race([asked.promise.then(() => "asked"), Bun.sleep(1_000).then(() => "waited")])).toBe("asked");
+  expect(opened.toSorted()).toEqual([film, slow].toSorted());
 });
 
 test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {
