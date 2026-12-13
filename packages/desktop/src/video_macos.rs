@@ -10,14 +10,14 @@ use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindow, NSWindowOrderingMode};
 use objc2_core_foundation::CFTimeInterval;
-use objc2_core_graphics::{CGColorSpace, kCGColorSpaceITUR_2100_PQ};
+use objc2_core_graphics::{CGColorSpace, kCGColorSpaceITUR_709, kCGColorSpaceITUR_2100_PQ};
 use objc2_core_video::CVTimeStamp;
 use objc2_foundation::NSObject;
 use objc2_open_gl::{
     CGLChoosePixelFormat, CGLContextObj, CGLCreateContext, CGLPixelFormatAttribute,
     CGLPixelFormatObj, CGLRetainContext, CGLRetainPixelFormat, CGLSetCurrentContext,
 };
-use objc2_quartz_core::{CALayer, CAOpenGLLayer, kCAContentsFormatRGBA16Float};
+use objc2_quartz_core::{CALayer, CAOpenGLLayer, CATransaction, kCAContentsFormatRGBA16Float};
 use std::cell::Cell;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::ptr::{NonNull, null_mut};
@@ -52,6 +52,7 @@ const OPENGL_INIT_PARAMS: c_int = 2;
 const OPENGL_FBO: c_int = 3;
 const FLIP_Y: c_int = 4;
 const DEPTH: c_int = 5;
+const BLOCK_FOR_TARGET_TIME: c_int = 12;
 const UPDATE_FRAME: u64 = 1;
 const GL_DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 const GL_VIEWPORT: u32 = 0x0BA2;
@@ -66,6 +67,11 @@ unsafe extern "C" {
     fn mpv_render_context_update(ctx: *mut RenderContext) -> u64;
     fn mpv_render_context_render(ctx: *mut RenderContext, params: *mut RenderParam) -> c_int;
     fn mpv_render_context_report_swap(ctx: *mut RenderContext);
+    fn mpv_render_context_set_update_callback(
+        ctx: *mut RenderContext,
+        callback: extern "C" fn(*mut c_void),
+        data: *mut c_void,
+    );
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
@@ -87,6 +93,9 @@ pub struct Ivars {
     depth: Cell<c_int>,
     // The framebuffer size last drawn; a resize must redraw even without a new frame.
     drawn: Cell<(c_int, c_int)>,
+    // display() runs on the render thread for frames and on the main thread for
+    // resizes; one at a time.
+    display_lock: std::sync::Mutex<()>,
 }
 
 define_class!(
@@ -96,6 +105,13 @@ define_class!(
     pub struct VideoLayer;
 
     impl VideoLayer {
+        #[unsafe(method(display))]
+        fn display(&self) {
+            let _one = self.ivars().display_lock.lock();
+            // SAFETY: plain super call.
+            let _: () = unsafe { msg_send![super(self), display] };
+        }
+
         #[unsafe(method(copyCGLPixelFormatForDisplayMask:))]
         fn pixel_format(&self, _mask: u32) -> CGLPixelFormatObj {
             // SAFETY: "copy" hands the caller its own reference.
@@ -142,10 +158,14 @@ define_class!(
             let mut target = OpenGlFbo { fbo, w: viewport[2], h: viewport[3], internal_format: 0 };
             let mut flip: c_int = 1;
             let mut depth = ivars.depth.get();
+            // mpv waits for the frame's display time inside render(); never on the
+            // main thread, where it would stall the UI (only resizes draw there).
+            let mut block: c_int = objc2::MainThreadMarker::new().is_none().into();
             let mut params = [
                 RenderParam { kind: OPENGL_FBO, data: (&raw mut target).cast() },
                 RenderParam { kind: FLIP_Y, data: (&raw mut flip).cast() },
                 RenderParam { kind: DEPTH, data: (&raw mut depth).cast() },
+                RenderParam { kind: BLOCK_FOR_TARGET_TIME, data: (&raw mut block).cast() },
                 RenderParam { kind: 0, data: null_mut() },
             ];
             // SAFETY: params outlive the call; the GL context is current.
@@ -165,24 +185,19 @@ define_class!(
 );
 
 impl VideoLayer {
-    // Float buffers so EDR values above 1.0 survive to the compositor.
-    fn new(mpv: *mut Handle, hdr: bool) -> Result<Retained<Self>, String> {
-        let depth = if hdr { 16 } else { 8 };
+    // Always float buffers, so switching to EDR for an HDR file needs no new context.
+    fn new(mpv: *mut Handle) -> Result<Retained<Self>, String> {
         let mut attrs: Vec<u32> = vec![
             CGLPixelFormatAttribute::CGLPFAOpenGLProfile.0,
             0x3200, // kCGLOGLPVersion_3_2_Core
             CGLPixelFormatAttribute::CGLPFAAccelerated.0,
             CGLPixelFormatAttribute::CGLPFADoubleBuffer.0,
             CGLPixelFormatAttribute::CGLPFASupportsAutomaticGraphicsSwitching.0,
+            CGLPixelFormatAttribute::CGLPFAColorSize.0,
+            64,
+            CGLPixelFormatAttribute::CGLPFAColorFloat.0,
+            0,
         ];
-        if hdr {
-            attrs.extend([
-                CGLPixelFormatAttribute::CGLPFAColorSize.0,
-                64,
-                CGLPixelFormatAttribute::CGLPFAColorFloat.0,
-            ]);
-        }
-        attrs.push(0);
         let mut pixel_format: CGLPixelFormatObj = null_mut();
         let mut count = 0;
         let mut context: CGLContextObj = null_mut();
@@ -232,28 +247,41 @@ impl VideoLayer {
             pixel_format,
             context,
             render,
-            depth: Cell::new(depth),
+            depth: Cell::new(16),
             drawn: Cell::new((0, 0)),
+            display_lock: std::sync::Mutex::new(()),
         });
         let layer: Retained<Self> = unsafe { msg_send![super(layer), init] };
-        layer.setAsynchronous(true);
+        // Frames are pushed from mpv's update callback (render thread below), as
+        // IINA does, rather than CoreAnimation polling on the main thread.
+        layer.setAsynchronous(false);
         layer.setNeedsDisplayOnBoundsChange(true);
-        if hdr {
-            // SAFETY: a constant from QuartzCore.
-            layer.setContentsFormat(unsafe { kCAContentsFormatRGBA16Float });
-            layer.setWantsExtendedDynamicRangeContent(true);
-            // SAFETY: a constant from CoreGraphics.
-            let pq = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceITUR_2100_PQ }));
-            layer.setColorspace(pq.as_deref());
-        }
+        // SAFETY: a constant from QuartzCore.
+        layer.setContentsFormat(unsafe { kCAContentsFormatRGBA16Float });
+        layer.set_hdr(false);
         Ok(layer)
+    }
+
+    // HDR: mpv's PQ output goes to an EDR layer as is and the compositor maps
+    // it to the display (IINA's approach). SDR: BT.709, colour-managed by macOS.
+    fn set_hdr(&self, on: bool) {
+        // SAFETY: constants from CoreGraphics.
+        let name = unsafe {
+            if on {
+                kCGColorSpaceITUR_2100_PQ
+            } else {
+                kCGColorSpaceITUR_709
+            }
+        };
+        self.setWantsExtendedDynamicRangeContent(on);
+        self.setColorspace(CGColorSpace::with_name(Some(name)).as_deref());
     }
 }
 
 // An NSView hosting the video layer at the bottom of the window's content
 // view, under the webview, sized with the window. The transparent webview on
 // top shows the video wherever the page is transparent.
-pub fn attach(window: &tauri::WebviewWindow, mpv: *mut Handle, hdr: bool) -> Result<(), String> {
+pub fn attach(window: &tauri::WebviewWindow, mpv: *mut Handle) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     let ns_window = window.ns_window().map_err(|e| e.to_string())?;
     // SAFETY: tauri hands out its live NSWindow; we only borrow it here.
@@ -261,7 +289,7 @@ pub fn attach(window: &tauri::WebviewWindow, mpv: *mut Handle, hdr: bool) -> Res
     let content = ns_window
         .contentView()
         .ok_or("window has no content view")?;
-    let layer = VideoLayer::new(mpv, hdr)?;
+    let layer = VideoLayer::new(mpv)?;
     layer.setContentsScale(ns_window.backingScaleFactor());
     let view = NSView::initWithFrame(mtm.alloc(), content.bounds());
     view.setAutoresizingMask(
@@ -271,5 +299,56 @@ pub fn attach(window: &tauri::WebviewWindow, mpv: *mut Handle, hdr: bool) -> Res
     view.setLayer(Some(&layer));
     view.setWantsLayer(true);
     content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
+    render_thread(&layer);
+    LAYER.with(|l| *l.borrow_mut() = Some(layer));
     Ok(())
+}
+
+struct SendLayer(Retained<VideoLayer>);
+// SAFETY: CALayer may be displayed from a background thread inside an explicit
+// CATransaction; display_lock serialises it with the main thread.
+unsafe impl Send for SendLayer {}
+
+extern "C" fn on_update(data: *mut c_void) {
+    // SAFETY: `data` is the leaked Sender below, alive for the process.
+    let tx = unsafe { &*data.cast::<std::sync::mpsc::Sender<()>>() };
+    let _ = tx.send(());
+}
+
+// mpv says "a frame may be ready"; a dedicated thread then displays the layer,
+// so render(), which waits for the frame's time, never blocks the main thread.
+fn render_thread(layer: &Retained<VideoLayer>) {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let data = Box::into_raw(Box::new(tx)).cast::<c_void>();
+    // SAFETY: the render context lives as long as the layer; `data` is never freed.
+    unsafe { mpv_render_context_set_update_callback(layer.ivars().render, on_update, data) };
+    let layer = SendLayer(layer.clone());
+    std::thread::Builder::new()
+        .name("mpv-render".into())
+        .spawn(move || {
+            let layer = layer;
+            while rx.recv().is_ok() {
+                while rx.try_recv().is_ok() {}
+                CATransaction::begin();
+                // SAFETY: CALayer -display, through our override.
+                let _: () = unsafe { msg_send![&*layer.0, display] };
+                CATransaction::commit();
+                CATransaction::flush();
+            }
+        })
+        .expect("spawn render thread");
+}
+
+thread_local! {
+    // The window's video layer; AppKit objects stay on the main thread.
+    static LAYER: std::cell::RefCell<Option<Retained<VideoLayer>>> = const { std::cell::RefCell::new(None) };
+}
+
+// Main thread only.
+pub fn set_hdr(on: bool) {
+    LAYER.with(|l| {
+        if let Some(layer) = l.borrow().as_ref() {
+            layer.set_hdr(on);
+        }
+    });
 }

@@ -20,20 +20,25 @@ const LOCAL: &str = "tauri://localhost";
 #[derive(Default)]
 struct Server(Mutex<Option<Sidecar>>);
 
+// Async so they run off the main thread: mpv calls can wait on its core,
+// which may itself be waiting for a frame to be drawn.
 #[tauri::command]
-fn mpv_command(mpv: State<'_, Arc<Mpv>>, args: Vec<String>) -> Result<(), String> {
+async fn mpv_command(mpv: State<'_, Arc<Mpv>>, args: Vec<String>) -> Result<(), String> {
     mpv.command(&args)
 }
 
 #[tauri::command]
-fn mpv_set(mpv: State<'_, Arc<Mpv>>, name: String, value: String) -> Result<(), String> {
+async fn mpv_set(mpv: State<'_, Arc<Mpv>>, name: String, value: String) -> Result<(), String> {
     mpv.set(&name, &value)
 }
 
 // Many properties in one IPC round trip; missing ones come back as null.
 #[tauri::command]
-fn mpv_get(mpv: State<'_, Arc<Mpv>>, names: Vec<String>) -> Vec<Option<String>> {
-    names.iter().map(|n| mpv.get(n)).collect()
+async fn mpv_get(
+    mpv: State<'_, Arc<Mpv>>,
+    names: Vec<String>,
+) -> Result<Vec<Option<String>>, String> {
+    Ok(names.iter().map(|n| mpv.get(n)).collect())
 }
 
 fn normalize(base: &str) -> Result<String, String> {
@@ -90,6 +95,21 @@ async fn connect(
         .map_err(|e| e.to_string())
 }
 
+// Output follows the file: PQ to an EDR layer for PQ/HLG video, SDR otherwise.
+fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
+    let hdr = matches!(gamma, Some("pq" | "hlg"));
+    let (trc, prim) = if hdr {
+        ("pq", "bt.2020")
+    } else {
+        ("auto", "auto")
+    };
+    let _ = mpv
+        .set("target-trc", trc)
+        .and_then(|_| mpv.set("target-prim", prim));
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
+}
+
 fn switch_server(app: &AppHandle) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
@@ -117,10 +137,13 @@ const OBSERVED: &[&str] = &[
     "mute",
     "speed",
     "demuxer-cache-time",
+    "video-params/gamma",
 ];
 
 const STATS: &[&str] = &[
     "time-pos",
+    "target-trc",
+    "target-prim",
     "current-vo",
     "hwdec-current",
     "estimated-vf-fps",
@@ -156,18 +179,7 @@ fn main() {
         })
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
-            // Spike switch: SKOOP_SDR=1 renders 8-bit SDR with tone mapping instead of EDR.
-            let hdr = std::env::var_os("SKOOP_SDR").is_none();
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
-            if hdr {
-                // PQ straight through to an EDR layer, as IINA does; the
-                // compositor maps it to what the display can show.
-                options.extend([
-                    ("target-trc", "pq"),
-                    ("target-prim", "bt.2020"),
-                    ("icc-profile-auto", "no"),
-                ]);
-            }
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
@@ -183,7 +195,7 @@ fn main() {
             }
             let mpv = Mpv::new(&options)?;
             #[cfg(target_os = "macos")]
-            video_macos::attach(&window, mpv.handle(), hdr)?;
+            video_macos::attach(&window, mpv.handle())?;
             // `--server=builtin` or `--server=<url>` skips the connect page;
             // any other argument is a file for the player test page.
             match std::env::args().nth(1) {
@@ -223,6 +235,9 @@ fn main() {
                         Some(mpv::Event::Property { ref name, .. })
                             if (name == "time-pos" || name == "demuxer-cache-time")
                                 && last_tick.elapsed() < std::time::Duration::from_millis(200) => {}
+                        Some(mpv::Event::Property { ref name, ref value }) if name == "video-params/gamma" => {
+                            follow_hdr(&mpv, &app, value.as_deref());
+                        }
                         Some(event) => {
                             if trace {
                                 eprintln!("event {event:?}");
