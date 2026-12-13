@@ -152,8 +152,8 @@ skoop init               # library folders, an indexer, the owner account, the d
 
 `packaging/release.sh` builds tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
 `skoop-windows-x64.zip` and a Homebrew formula, and the `release` workflow also pushes a
-multi-arch image to ghcr.io. No public release is published yet. Once one is,
-`packaging/install.sh` installs the right tarball into `~/.local/bin`:
+multi-arch image to ghcr.io. While the repository is private, so are its releases. From a
+release, `packaging/install.sh` installs the right tarball into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh

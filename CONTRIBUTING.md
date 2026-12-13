@@ -218,10 +218,16 @@ per commit; the message says what is true afterwards, not what was done.
 `packaging/release.sh [version]` builds five binaries (`linux`/`darwin` × `x64`/`arm64`, and an
 experimental `windows-x64` zip) and `SHA256SUMS` into `packages/cli/dist/release`, cross-compiled
 on whatever host runs it once `packages/rqbit` holds all five targets' addons (the workflow builds
-each on its own runner). The
-`release` workflow runs the same script by hand (`workflow_dispatch`) and publishes nothing unless
-`publish` is ticked, and then only a draft release and a private ghcr.io image. To test each channel
-without publishing anything:
+each on its own runner).
+
+A PR that should ship adds a changeset: `bunx changeset`, pick `skoop`, then patch, minor or major,
+and write the line that goes in `packages/cli/CHANGELOG.md`. On merge, the `release` workflow
+runs `changeset version`, commits the bump to main as `dev: release <version>` and publishes
+`v<version>`: every binary, `skoop-tv.apk` (signed with the `SKOOP_TV_KEYSTORE` secret, its
+versionCode from the version) and the ghcr.io image, `:latest` included. Release and image are as
+private as the repository. A merge without a changeset releases nothing. Run by hand
+(`workflow_dispatch`), it builds a given version and publishes only when `publish` is ticked. To
+test each channel without publishing anything:
 
 ```sh
 packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it

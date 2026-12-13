@@ -1,27 +1,75 @@
 name: release
-# Manual only. By default nothing leaves the workflow: binaries are uploaded
-# as a run artifact and the image is built without a push. `publish` creates a
-# draft release (no tag until someone publishes it on the Releases page) and
-# pushes the image to ghcr.io, where it inherits the repository's visibility.
+# A merge to main that carries changesets (.changeset/*.md, from `bunx changeset`)
+# releases: `changeset version` bumps packages/cli/package.json and its
+# CHANGELOG.md, that commit goes to main, and the release v<version> is
+# published with every binary, the APK and the image. A merge without
+# changesets does nothing. Run by hand, `publish` off only builds.
+# Everything stays as private as the repository: the release, and the image on
+# ghcr.io, which inherits the repository's visibility.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
-        description: "x.y.z — stamped into the binary; names the image tag and the draft release v<x.y.z>"
+        description: "x.y.z — stamped into the binary; names the image tag and the release v<x.y.z>"
         required: true
       publish:
-        description: "create the draft release and push the image"
+        description: "publish the release and push the image"
         type: boolean
         default: false
 
+# One at a time: each run commits its version bump to main.
 concurrency:
-  group: release-${{ inputs.version }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -eu
+          if [ "$EVENT" = workflow_dispatch ]; then
+            { echo "version=$INPUT_VERSION"; echo "sha=$GITHUB_SHA"; echo "publish=$INPUT_PUBLISH"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! ls .changeset/*.md > /dev/null 2>&1; then
+            echo "publish=skip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bunx changeset version
+          # bun.lock records each workspace's version.
+          bun install
+          v=$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "dev: release $v"
+          git push origin HEAD:main
+          { echo "version=$v"; echo "sha=$(git rev-parse HEAD)"; echo "publish=true"; } >> "$GITHUB_OUTPUT"
+
   # Each target's rqbit addon, built where it runs: release.sh embeds all five.
   # Ubuntu 22.04 links the Linux ones against glibc 2.35.
   addon:
+    needs: version
+    if: needs.version.outputs.publish != 'skip'
     strategy:
       matrix:
         include:
@@ -33,6 +81,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -53,9 +103,13 @@ jobs:
   # Signed with the release key so each published APK installs over the last one;
   # the downloader URL .../releases/latest/download/skoop-tv.apk relies on the fixed name.
   tv:
+    needs: version
+    if: needs.version.outputs.publish != 'skip'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -65,14 +119,14 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: stamp version
-        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ inputs.version }}"
+        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.version }}"
       - name: release key
         env:
           KEYSTORE: ${{ secrets.SKOOP_TV_KEYSTORE }}
         run: |
           set -eu
           if [ -z "$KEYSTORE" ]; then
-            if [ "${{ inputs.publish }}" = true ]; then echo "::error::SKOOP_TV_KEYSTORE is not set"; exit 1; fi
+            if [ "${{ needs.version.outputs.publish }}" = true ]; then echo "::error::SKOOP_TV_KEYSTORE is not set"; exit 1; fi
             echo "::warning::no SKOOP_TV_KEYSTORE: the APK is debug-signed"
           else
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
@@ -85,17 +139,19 @@ jobs:
       - run: mv packages/tv/app/build/outputs/apk/release/app-release.apk skoop-tv.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: skoop-tv-${{ inputs.version }}
+          name: skoop-tv-${{ needs.version.outputs.version }}
           path: skoop-tv.apk
           if-no-files-found: error
 
   binaries:
-    needs: [addon, tv]
+    needs: [version, addon, tv]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -107,42 +163,50 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          name: skoop-tv-${{ inputs.version }}
+          name: skoop-tv-${{ needs.version.outputs.version }}
           path: packages/cli/dist/tv
-      - run: packaging/release.sh "${{ inputs.version }}"
+      - run: packaging/release.sh "${{ needs.version.outputs.version }}"
       - name: smoke
         run: |
           set -eu
           tar -xzf packages/cli/dist/release/skoop-linux-x64.tar.gz -C /tmp
-          test "$(/tmp/skoop --version)" = "${{ inputs.version }}"
+          test "$(/tmp/skoop --version)" = "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: skoop-${{ inputs.version }}
+          name: skoop-${{ needs.version.outputs.version }}
           path: packages/cli/dist/release/
-      - name: draft release
-        if: ${{ inputs.publish }}
+      - name: release
+        if: needs.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+          SHA: ${{ needs.version.outputs.sha }}
         run: |
-          gh release create "v${{ inputs.version }}" --draft --target "$GITHUB_SHA" \
-            --title "skoop ${{ inputs.version }}" --generate-notes \
+          set -eu
+          awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/cli/CHANGELOG.md > notes.md 2> /dev/null || true
+          [ -s notes.md ] || echo "skoop $V" > notes.md
+          gh release create "v$V" --target "$SHA" --title "skoop $V" --notes-file notes.md \
             packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
 
   image:
+    needs: version
+    if: needs.version.outputs.publish != 'skip'
     runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
       - name: stamp version
-        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ inputs.version }}"
+        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.version }}"
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
-        if: ${{ inputs.publish }}
+        if: needs.version.outputs.publish == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -151,9 +215,9 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ inputs.publish }}
+          push: ${{ needs.version.outputs.publish == 'true' }}
           tags: |
-            ghcr.io/${{ github.repository }}:${{ inputs.version }}
+            ghcr.io/${{ github.repository }}:${{ needs.version.outputs.version }}
             ghcr.io/${{ github.repository }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
