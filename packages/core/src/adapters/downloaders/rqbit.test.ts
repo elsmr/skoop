@@ -18,12 +18,13 @@ else {
   };
   // A seeder of `data` speaking just enough BitTorrent to control what an rqbit seeder
   // cannot: it answers one request every `blockMs`, in order, never answers one for a
-  // piece in `sitsOn`, drops a cancelled request, and sends keep-alives while idle. Only
-  // the first peer to connect is served, not one that learnt of it by PEX.
+  // piece in `sitsOn`, drops a cancelled request, and sends keep-alives while idle. With
+  // `reqq` it says, in its extended handshake, how many requests it queues. Only the first
+  // peer to connect is served, not one that learnt of it by PEX.
   type Request = { index: number; begin: number; length: number };
-  const fakePeer = (infoHash: string, data: Uint8Array, o: { blockMs: number; sitsOn?: number[] }) => {
+  const fakePeer = (infoHash: string, data: Uint8Array, o: { blockMs: number; sitsOn?: number[]; reqq?: number }) => {
     const pieces = Math.ceil(data.length / PIECE);
-    const seen = { connections: 0, requested: 0, cancelled: 0 };
+    const seen = { connections: 0, requested: 0, cancelled: 0, mostQueued: 0 };
     const frame = (id: number, ...body: Uint8Array[]) => {
       const payload = Buffer.concat([Uint8Array.of(id), ...body]);
       const head = Buffer.alloc(4);
@@ -68,9 +69,11 @@ else {
               Buffer.concat([
                 Uint8Array.of(19),
                 Buffer.from("BitTorrent protocol"),
-                Buffer.alloc(8),
+                // Byte 5's 0x10 is BEP 10, the extended protocol.
+                Uint8Array.of(0, 0, 0, 0, 0, o.reqq ? 0x10 : 0, 0, 0),
                 Buffer.from(infoHash, "hex"),
                 random(20),
+                o.reqq ? frame(20, Uint8Array.of(0), Buffer.from(`d1:mde4:reqqi${o.reqq}ee`)) : Buffer.alloc(0),
                 frame(5, bits),
                 frame(1),
               ]),
@@ -89,6 +92,7 @@ else {
             if (r && id === 6) {
               seen.requested++;
               if (!o.sitsOn?.includes(r.index)) c.queue.push(r);
+              seen.mostQueued = Math.max(seen.mostQueued, c.queue.length);
             }
             if (r && id === 8) {
               seen.cancelled++;
@@ -392,4 +396,24 @@ else {
     expect(slow.seen.cancelled).toBeGreaterThan(0);
     expect(after).toBeLessThan(20_000);
   }, 60_000);
+
+  test("a peer is never sent more requests than the reqq its extended handshake gives, however fast it serves", async () => {
+    const data = random(8 * PIECE);
+    const t = torrentFor("reqq.bin", data);
+    const peer = fakePeer(t.infoHash, data, { blockMs: 2, reqq: 8 });
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { initialPeers: [peer.at], overwrite: true });
+    const deadline = Date.now() + 20_000;
+    while (!(await session.getTorrentStats(id))?.finished && Date.now() < deadline) await Bun.sleep(100);
+    const finished = (await session.getTorrentStats(id))?.finished;
+    await session.stop();
+    peer.stop();
+
+    expect(finished).toBe(true);
+    expect(peer.seen.mostQueued).toBeLessThanOrEqual(8);
+  }, 30_000);
 }

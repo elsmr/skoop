@@ -971,6 +971,7 @@ struct PeerHandlerLocked {
     pub i_am_choked: bool,
     // skoop: chunk requests kept in flight to this peer, and what sizes them.
     pub request_window: u32,
+    pub max_request_window: u32,
     pub rate_since: Instant,
     pub rate_bytes: u64,
 }
@@ -991,6 +992,7 @@ impl PeerHandlerLocked {
         Self {
             i_am_choked: true,
             request_window: MIN_REQUEST_WINDOW,
+            max_request_window: MAX_REQUEST_WINDOW,
             rate_since: Instant::now(),
             rate_bytes: 0,
         }
@@ -1013,8 +1015,10 @@ impl PeerHandlerLocked {
         let elapsed = (now - self.rate_since).max(Duration::from_secs(1));
         let rate = self.rate_bytes as f64 / elapsed.as_secs_f64();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let wanted = ((rate * REQUEST_QUEUE_SECS / f64::from(CHUNK_SIZE)) as u32)
-            .clamp(MIN_REQUEST_WINDOW, MAX_REQUEST_WINDOW);
+        let wanted = ((rate * REQUEST_QUEUE_SECS / f64::from(CHUNK_SIZE)) as u32).clamp(
+            MIN_REQUEST_WINDOW.min(self.max_request_window),
+            self.max_request_window,
+        );
         if wanted >= self.request_window {
             let permits = 1 + wanted - self.request_window;
             self.request_window = wanted;
@@ -1167,6 +1171,15 @@ impl PeerConnectionHandler for &PeerHandler {
     }
 
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {
+        // skoop: the requests the peer says it queues (its reqq); it may drop any past that.
+        if let Some(reqq) = hs.reqq.filter(|q| *q > 0) {
+            let mut g = self.locked.write();
+            g.max_request_window = reqq.min(MAX_REQUEST_WINDOW);
+            // Before the unchoke hands out the window, so it starts within the limit too.
+            if g.i_am_choked {
+                g.request_window = g.request_window.min(g.max_request_window);
+            }
+        }
         if !self.state.metadata.info.private && hs.ut_pex().is_some() {
             self.state.clone().spawn(
                 error_span!(
