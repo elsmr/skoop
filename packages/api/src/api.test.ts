@@ -409,6 +409,23 @@ test("events is an SSE stream that receives published snapshots", async () => {
   await reader.cancel();
 });
 
+test("a publish pushes the library when a title landed on disk since the last push", async () => {
+  const res = await fetch(url("/events"));
+  const reader = res.body?.getReader();
+  if (!reader) return expect.unreachable("no body");
+  const statuses = (s: string) => s.match(/event: status/g)?.length ?? 0;
+  const until = async (done: (s: string) => boolean, seen = ""): Promise<string> =>
+    done(seen) ? seen : until(done, seen + new TextDecoder().decode((await reader.read()).value));
+  await until((s) => s.includes(": connected"));
+  mkdirSync(join(root, "m", "Landed (2020) [imdbid-tt0000009]"), { recursive: true });
+  a.publish();
+  expect(await until((s) => statuses(s) === 1 && s.includes("event: library"))).toContain('"imdbId":"tt0000009"');
+  a.publish();
+  a.publish();
+  expect(await until((s) => statuses(s) === 2)).not.toContain("event: library");
+  await reader.cancel();
+});
+
 test("without a token the api is closed, the page and health are not", async () => {
   const anon = globalThis.fetch;
   expect((await anon(url("/health"))).status).toBe(200);

@@ -110,6 +110,11 @@ export const api = ({
   const files = media(pl, item, probes);
 
   const status = statusApi({ pl, db, config, guard: auth_.guard, respond, sse, item, essential, health, version });
+  // Whatever changed the snapshot may have changed what is on disk: an import, a deleted episode.
+  const publish = () => {
+    status.publish();
+    items.pushLibrary();
+  };
   const ctx: Ctx = {
     pl,
     db,
@@ -121,7 +126,7 @@ export const api = ({
     essential,
     health,
     version,
-    publish: status.publish,
+    publish,
   };
   const items = itemsApi(ctx, files, probes, pictures);
   const { cast, routes: castRoutes } = castApi(ctx, files, auth_.mediaToken);
@@ -177,7 +182,7 @@ export const api = ({
     fallback: observed("*", web.fallback),
     health,
     web: web.present,
-    publish: status.publish,
+    publish,
     // Printed by the daemon while nobody owns this install yet.
     setupToken: auth_.setupToken,
     close: () => {

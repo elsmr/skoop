@@ -56,6 +56,7 @@ import com.composables.icons.lucide.Captions
 import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.User
 import io.github.elsmr.skoop.R
@@ -400,12 +401,15 @@ private fun ThisTvSection(live: Live, device: Device, onSignedOut: () -> Unit) {
     color = Palette.mutedForeground,
   )
   Spacer(Modifier.height(24.dp))
-  SkoopButton(
-    stringResource(if (busy) R.string.signing_out else R.string.sign_out),
-    icon = Lucide.LogOut,
-    primary = false,
-    onClick = { if (!busy) confirm = true },
-  )
+  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    SkoopButton(stringResource(R.string.reload), icon = Lucide.RefreshCw, primary = false, onClick = live::reload)
+    SkoopButton(
+      stringResource(if (busy) R.string.signing_out else R.string.sign_out),
+      icon = Lucide.LogOut,
+      primary = false,
+      onClick = { if (!busy) confirm = true },
+    )
+  }
   if (confirm)
     ActionSheet(
       title = stringResource(R.string.sign_out_q),

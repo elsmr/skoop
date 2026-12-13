@@ -6,6 +6,8 @@ import io.github.elsmr.skoop.wire.UserPrefs
 import io.github.elsmr.skoop.wire.WatchState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 // What every screen reads, kept current while the app is on screen: the
@@ -20,6 +22,7 @@ class Live(val daemon: Daemon) {
   val prefs = MutableStateFlow(UserPrefs())
   val error = MutableStateFlow<String?>(null)
   val signedOut = MutableStateFlow(false)
+  private val reloads = MutableStateFlow(0)
 
   private fun <T> take(r: Outcome<T>, into: (T) -> Unit) {
     when (r) {
@@ -46,16 +49,21 @@ class Live(val daemon: Daemon) {
   }
 
   // Loads, then stays on the stream; a reconnect reloads what pushes may have missed.
-  suspend fun run() = coroutineScope {
-    load()
-    var opened = false
-    daemon.events(
-      onLibrary = { rows.value = it },
-      onStatus = { snapshot.value = it },
-      onOpen = {
-        if (opened) launch { load() }
-        opened = true
-      },
-    )
+  // A reload starts both over, for a stream that went quiet without dropping.
+  suspend fun run() = reloads.collectLatest {
+    coroutineScope {
+      load()
+      var opened = false
+      daemon.events(
+        onLibrary = { rows.value = it },
+        onStatus = { snapshot.value = it },
+        onOpen = {
+          if (opened) launch { load() }
+          opened = true
+        },
+      )
+    }
   }
+
+  fun reload() = reloads.update { it + 1 }
 }

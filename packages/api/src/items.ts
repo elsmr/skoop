@@ -112,7 +112,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
       for (const r of todo) refreshed.add(r.imdbId);
       await traverse(todo, (r) =>
         pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log.failure(f), okAsync(undefined))),
-      ).andThen(() => library().map((all) => sse.publish("library", all)));
+      ).map(pushLibrary);
     })();
   };
   // Enrichment rows carry the title they belong to, so their state joins by
@@ -145,11 +145,28 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
         ...scan.get(e.imdbId),
       }));
     });
+  // Every publish lands here, most with the listing unchanged: only a
+  // difference is worth sending the whole library to every client. With nobody
+  // listening the last push is forgotten, as whoever connects next fetches it.
+  const pushed = { json: "" };
+  const pushLibrary = () => {
+    if (sse.size() === 0) {
+      pushed.json = "";
+      return;
+    }
+    void library().map((rows) => {
+      const json = JSON.stringify(rows);
+      if (json === pushed.json) return;
+      pushed.json = json;
+      sse.publish("library", rows);
+    });
+  };
   // Probing and episode counts run in the background; rows fill in over SSE.
-  const scan = scanner(pl, db, probes, () => void library().map((rows) => sse.publish("library", rows)));
+  const scan = scanner(pl, db, probes, pushLibrary);
   const scanned = { started: false };
   return {
     library,
+    pushLibrary,
     routes: {
       "/api/search": {
         GET: guard("library:read", (req: Request) =>
@@ -161,15 +178,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           respond(lift(imdbOf(req.params.imdb)).andThen(itemDetail)),
         ),
         DELETE: guard("library:write", (req: BunRequest<"/api/items/:imdb">) =>
-          respond(
-            lift(imdbOf(req.params.imdb))
-              .andThen(item)
-              .andThen(pl.deleteTitle)
-              .andTee(() => {
-                publish();
-                void library().map((rows) => sse.publish("library", rows));
-              }),
-          ),
+          respond(lift(imdbOf(req.params.imdb)).andThen(item).andThen(pl.deleteTitle).andTee(publish)),
         ),
       },
       "/api/items/:imdb/files": {
@@ -201,10 +210,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
                   ? pl.deleteSeason(i, Number(req.params.n))
                   : errAsync(invalid(`season number expected, got ${req.params.n}`)),
               )
-              .andTee(() => {
-                publish();
-                void library().map((rows) => sse.publish("library", rows));
-              }),
+              .andTee(publish),
           ),
         ),
       },
