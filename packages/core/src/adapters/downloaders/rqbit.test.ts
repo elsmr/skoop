@@ -205,4 +205,42 @@ else {
 
     expect(tailAfter).toBeLessThan(15_000);
   }, 60_000);
+
+  test("a peer without a piece never takes it over from the slow peer sending it: the head of a file from a 30 kB/s seeder arrives in one piece's time", async () => {
+    const small = { path: "small.bin", data: random(8 * PIECE - 1_000) };
+    const big = { path: "big.bin", data: random(16 * PIECE) };
+    const pack = [small, big];
+    const t = torrentFor("pack", pack);
+    const holding = async (f: typeof small, uploadBps?: number) => {
+      const dir = await mkdtemp(join(tmpdir(), "skoop-part-"));
+      await mkdir(join(dir, "pack"));
+      await writeFile(join(dir, "pack", f.path), f.data);
+      const listenPort = port();
+      const s = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort });
+      if (uploadBps) s.updateLimits(undefined, uploadBps);
+      const id = await s.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true });
+      await s.waitUntilInitialized(id);
+      await s.updateOnlyFiles(id, [pack.indexOf(f) * 2]);
+      return { s, at: `127.0.0.1:${listenPort}` };
+    };
+    const fast = await holding(small);
+    const slow = await holding(big, 30_000);
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), {
+      initialPeers: [fast.at, slow.at],
+      overwrite: true,
+    });
+    await session.waitUntilInitialized(id);
+    const file = await session.openFile(id, 2);
+    const openedAt = Date.now();
+    await file.read(0, 1_000);
+    const headAfter = Date.now() - openedAt;
+    await Promise.all([session.stop(), fast.s.stop(), slow.s.stop()]);
+
+    expect(headAfter).toBeLessThan(15_000);
+  }, 60_000);
 }

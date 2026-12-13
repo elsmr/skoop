@@ -1401,13 +1401,18 @@ impl PeerHandler {
     fn try_steal_old_slow_piece(&self, threshold: f64) -> Option<ValidPieceIndex> {
         let my_avg_time = self.counters.average_piece_download_time()?;
 
-        let (stolen_idx, from_peer) = {
+        // skoop: the peer lock, then the state lock, as reserve_next_needed_piece takes them.
+        let (stolen_idx, from_peer) = self.state.peers.with_live(self.addr, |live| {
             let mut g = self.state.lock_write("try_steal_old_slow_piece");
             let (idx, elapsed, piece_req) = g
                 .inflight_pieces
                 .iter_mut()
                 // don't steal from myself
                 .filter(|(_, r)| r.peer != self.addr)
+                // skoop: only a piece this peer has. Asked for one it lacks, the peer drops
+                // the connection and the piece stays reserved to it until its sender takes
+                // it back at 10x its piece time.
+                .filter(|(p, _)| live.bitfield.get(p.get_usize()).map(|v| *v) == Some(true))
                 .map(|(p, r)| (p, r.started.elapsed(), r))
                 .max_by_key(|(_, e, _)| *e)?;
 
@@ -1422,15 +1427,15 @@ impl PeerHandler {
                     let old = piece_req.peer;
                     piece_req.peer = self.addr;
                     piece_req.started = Instant::now();
-                    (*idx, old)
+                    Some((*idx, old))
                 } else {
                     debug!(?idx, ?piece_req, "attempted to steal but peer was writing");
-                    return None;
+                    None
                 }
             } else {
-                return None;
+                None
             }
-        };
+        })??;
 
         // Send cancellations to old peer and bump counters.
         self.state.peers.on_steal(from_peer, self.addr, stolen_idx);
