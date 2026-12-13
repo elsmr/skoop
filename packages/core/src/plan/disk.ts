@@ -34,7 +34,8 @@ const linksWithin = (dir: string): RA<boolean> => {
         () => true,
         () => false,
       )
-      .finally(() => Promise.all([rm(probe, { force: true }), rm(`${probe}.2`, { force: true })])),
+      // Best-effort: on Windows `rm` can fail even with `force` (EFAULT).
+      .finally(() => Promise.allSettled([rm(probe, { force: true }), rm(`${probe}.2`, { force: true })])),
   );
 };
 

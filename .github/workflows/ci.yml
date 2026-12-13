@@ -45,11 +45,10 @@ jobs:
         if: always()
         run: "! sudo dmesg | grep offline-leak:"
 
-  # Experimental, so it never fails the run: the addon builds and the unit tests
-  # run, without ffmpeg and without the offline group (both Linux-only above).
+  # Windows is experimental, but its unit tests must pass. They run without
+  # ffmpeg and without the offline group (both Linux-only above).
   windows:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
