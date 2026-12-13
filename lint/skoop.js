@@ -78,6 +78,9 @@ const checkImport = (context, node, source, typeOnly) => {
   const to = coreLayer(target);
   const allowed = CORE[from];
   if (!allowed || from === to) return;
+  // A client moves torrents, files and bytes; which file is which episode is plan's call.
+  if (rel.startsWith("adapters/downloaders/") && (to === "plan" || to === "vocabulary"))
+    return report("downloaders know torrents, files and peers; titles are decided in plan and flow");
   const own = CORE_FILES[rel.replace(/\.tsx?$/, "")] ?? [];
   if (!allowed.includes(to) && !own.includes(to)) return report(`core/${from} may not import core/${to}`);
   if (from === "flow" && to === "adapters" && !/^adapters(\/index)?$/.test(target.replace(/\.tsx?$/, "")))
