@@ -64,7 +64,7 @@ const label = ({ lang, sdh }: SubVariant) => `${lang}${sdh ? "-sdh" : ""}`;
 export const subtitlesEnricher = (cfg: SubtitlesConfig, providers: SubtitleProvider[], probe: Probe): Enricher => {
   const present = (t: Target): RA<SubVariant[]> =>
     fs(readdir(dirname(t.path))).andThen((names) =>
-      probe.subtitleTracks(t.path).map((embedded) => {
+      probe.subtitleTracks(t.input ?? t.path).map((embedded) => {
         const sidecar = sidecarSubtitles(t.path, names);
         log.debug("subtitles.present", {
           file: basename(t.path),
@@ -121,7 +121,7 @@ export const subtitlesEnricher = (cfg: SubtitlesConfig, providers: SubtitleProvi
         .map((have) => missingSubtitles(wanted(t), have))
         .andThen((missing) => {
           if (missing.length === 0) return okAsync({ status: "skipped" as const, note: "already subtitled" });
-          return hashFile(t.path)
+          return hashFile(t.source ?? t.path)
             .andThen((hash) => search(t, missing, hash))
             .andThen((hits) => traverse(missing, (want) => fetchOne(t, hits, want)))
             .map((got) => {

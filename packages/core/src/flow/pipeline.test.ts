@@ -20,7 +20,7 @@ import { freeBytes } from "../plan/disk";
 import { keyframesPath, readKeyframes } from "../plan/keyframes";
 import { PLAYBACK_KEY, putSetting } from "../db/settings";
 import { pipeline } from "./pipeline";
-import { okAsync } from "@skoop/std/result";
+import { attemptAsync, okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
@@ -120,7 +120,9 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-const world = async (o: { room?: number; series?: string | string[]; strategy?: Strategy } = {}) => {
+const world = async (
+  o: { room?: number; series?: string | string[]; strategy?: Strategy; subtitles?: Enricher } = {},
+) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
@@ -151,7 +153,14 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
       return okAsync(clientId);
     },
     list: () => okAsync([...torrents.values()]),
-    open: () => okAsync({ size: 0, read: () => okAsync(new Uint8Array()), close: () => Promise.resolve() }),
+    open: (clientId, path) => {
+      const file = Bun.file(join(torrents.get(clientId)?.downloadDir ?? dir, path));
+      return okAsync({
+        size: file.size,
+        read: (offset, length) => attemptAsync("fake", file.slice(offset, offset + length).bytes()),
+        close: () => Promise.resolve(),
+      });
+    },
     remove: (clientId) => {
       torrents.delete(clientId);
       removed.push(clientId);
@@ -205,10 +214,18 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
     },
     test: () => Promise.resolve({ name: "probe", ok: true }),
   };
+  const staging = mkdtempSync(join(tmpdir(), "skoop-staging-"));
   const pl = pipeline(
     config,
-    { ...buildAdapters(config), downloaders: [client], metadata: [metadata], enrichers: [enricher] },
+    {
+      ...buildAdapters(config),
+      downloaders: [client],
+      metadata: [metadata],
+      enrichers: [enricher, ...(o.subtitles ? [o.subtitles] : [])],
+    },
     db,
+    undefined,
+    staging,
   );
   const grab = async (item: MediaItem, group: string, quality?: string): Promise<Download> => {
     const r = unwrap(await pl.grab({ item }, { release: keyOf(item, group), quality, by: {} }));
@@ -222,7 +239,7 @@ const world = async (o: { room?: number; series?: string | string[]; strategy?: 
   const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
   const events = (d: Download) => unwrap(listEvents(db, d.id));
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
-  return { pl, db, indexer, torrents, removed, enriched, grab, progress, state, events, later };
+  return { pl, db, indexer, torrents, removed, enriched, staging, grab, progress, state, events, later };
 };
 
 test("swap: a named release replaces the download, whose torrent and data go", async () => {
@@ -629,6 +646,73 @@ test("inflight: the video a movie download plays while downloading is the one im
   unwrap(await w.pl.processAll());
   const placed = unwrap(getDownload(w.db, d.id))?.paths.find((p) => !p.includes("featurettes")) ?? "";
   expect(await Bun.file(placed).text()).toBe("the film");
+});
+
+test("inflight: a movie's own subtitle and a provider's are staged while it downloads, listed beside it, and placed beside the library file at import", async () => {
+  const asked: string[] = [];
+  const subtitles: Enricher = {
+    name: "subtitles",
+    essential: false,
+    apply: (t) =>
+      t.source === undefined
+        ? okAsync({ status: "skipped" })
+        : t.source.read(0, t.source.size).andThen((bytes) => {
+            asked.push(`${t.input} ${new TextDecoder().decode(bytes)}`);
+            return attemptAsync("fake", Bun.write(t.path.replace(/\.mkv$/, ".fr.srt"), "bonjour")).map(() => ({
+              status: "done" as const,
+            }));
+          }),
+    test: () => Promise.resolve({ name: "subtitles", ok: true }),
+  };
+  const w = await world({ subtitles });
+  const dl = mkdtempSync(join(tmpdir(), "skoop-inflight-dl-"));
+  unwrap(upsertItem(w.db, HARBOR));
+  const d = unwrap(
+    insertDownload(w.db, {
+      imdbId: HARBOR.imdbId,
+      episodeKey: null,
+      release: { indexer: "fake", title: "Harbor.Lights.2017.1080p" },
+      client: "fake",
+      clientId: "FILM",
+    }),
+  );
+  const film = "Harbor.Lights.2017.1080p/Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.mkv";
+  const own = "Harbor.Lights.2017.1080p/Harbor.Lights.2017.1080p.WEB-DL.x264-AAA.en.srt";
+  mkdirSync(join(dl, "Harbor.Lights.2017.1080p"));
+  writeFileSync(join(dl, film), "the film");
+  writeFileSync(join(dl, own), "hello");
+  const torrent = (downloaded: boolean) =>
+    w.torrents.set("FILM", {
+      clientId: "FILM",
+      name: "Harbor.Lights.2017.1080p",
+      hash: "FILM",
+      progress: downloaded ? 1 : 0.5,
+      ratio: 0,
+      downloaded,
+      seeded: false,
+      downloadDir: dl,
+      files: [
+        { path: film, bytes: 8, doneBytes: downloaded ? 8 : 4 },
+        { path: own, bytes: 5, doneBytes: 5 },
+      ],
+    });
+  torrent(false);
+  const [first] = unwrap(await w.pl.inflight(HARBOR));
+  expect(first?.sidecars).toEqual([]);
+  unwrap(await (first?.stageSubtitles("http://loopback/film", first.open) ?? okAsync(undefined)));
+  expect(asked).toEqual(["http://loopback/film the film"]);
+  const [again] = unwrap(await w.pl.inflight(HARBOR));
+  expect(again?.sidecars.map((s) => [s.lang, s.path.startsWith(w.staging)])).toEqual([
+    ["en", true],
+    ["fr", true],
+  ]);
+
+  torrent(true);
+  unwrap(await w.pl.processAll());
+  const placed = unwrap(getDownload(w.db, d.id))?.paths.find((p) => p.endsWith(".mkv")) ?? "";
+  const beside = (lang: string) => Bun.file(placed.replace(/\.mkv$/, `.${lang}.srt`)).text();
+  expect([await beside("en"), await beside("fr")]).toEqual(["hello", "bonjour"]);
+  expect(existsSync(join(w.staging, "fake", "FILM"))).toBe(false);
 });
 
 test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {

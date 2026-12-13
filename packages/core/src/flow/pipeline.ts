@@ -1,7 +1,8 @@
-import { rm, rmdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, readdir, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
 import type { Adapters, Images } from "../adapters";
-import type { Config } from "../config";
+import { type Config, paths as home } from "../config";
 import {
   type Db,
   dueEnrichments,
@@ -48,12 +49,14 @@ import {
   allRoots,
   filesOf,
   foldersOf,
+  isWithin,
   type MediaFile,
   owned,
   rootOf,
   rootsOf,
   type Roots,
   seasonKey,
+  type Sidecar,
   wantKey,
 } from "../plan/library";
 import { effectiveLibrary } from "./library";
@@ -62,13 +65,26 @@ import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./clients";
 import { derived, derivedOf } from "../plan/trickplay";
 import { writeKeyframes } from "../plan/keyframes";
-import { backfillRows, type EnrichHooks, enqueue, enrichmentsFor, type Queued, runAll, runLabel } from "./enrich";
+import {
+  askedBy,
+  backfillRows,
+  type EnrichHooks,
+  enqueue,
+  enrichmentsFor,
+  type Queued,
+  runAll,
+  runLabel,
+  targetOf,
+} from "./enrich";
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { parseScope, releasableAt, type Scope, scopeText, skipSeason } from "../plan/scope";
 import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy, videosOf } from "../plan/import";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
+import { extOf, isSubtitle, isVideo, subtitleSuffix } from "../vocabulary/parse";
+import { tagOf } from "../plan/subtitles";
+import { listUsers } from "../db/auth";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
 import { findReleases, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
@@ -129,7 +145,16 @@ export type Grabbed =
 
 // A title's video still downloading, under the key import will give it.
 // `id` names its bytes for caches; `open` reads them as they land.
-export type InflightFile = TorrentFile & { key: string; id: string; open(): RA<TorrentReader> };
+// `sidecars` are its subtitles staged so far; `stageSubtitles` copies the
+// torrent's own there and asks the providers for what is still missing,
+// ffprobe opening `input` and the hash read through `open`.
+export type InflightFile = TorrentFile & {
+  key: string;
+  id: string;
+  sidecars: Sidecar[];
+  open(): RA<TorrentReader>;
+  stageSubtitles(input: string, open: () => RA<TorrentReader>): RA<void>;
+};
 const inflightId = (download: Download, path: string) => `${download.client}:${download.clientId}:${path}`;
 
 export type DownloadView = {
@@ -164,7 +189,9 @@ const torrentFor = (d: Downloader, download: Download): RA<Torrent> =>
 
 const EPISODES_KEPT_MS = 60_000;
 
-export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images) => {
+const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
+
+export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images, staging = home.staging) => {
   const uncached = cached(db, metadataService(adapters.metadata), images);
   // Not persisted (episode lists grow). One request asks for the same list
   // once to plan seasons and once more per season to score; a minute covers
@@ -729,31 +756,144 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       const open = d.open;
       return open === undefined
         ? okAsync([])
-        : torrentFor(d, download).map((t) =>
-            videosOf(item, t).map((f) => ({
-              ...f,
-              id: inflightId(download, f.path),
-              open: () => open(download.clientId, f.path),
-            })),
+        : torrentFor(d, download).andThen((t) =>
+            traverse(videosOf(item, t), ({ subtitles, ...f }) =>
+              staged(download, f.path).map((sidecars) => ({
+                ...f,
+                id: inflightId(download, f.path),
+                sidecars,
+                open: () => open(download.clientId, f.path),
+                stageSubtitles: (input: string, video: () => RA<TorrentReader>) =>
+                  stageSubtitles(item, download, f, subtitles, input, video, open),
+              })),
+            ),
           );
     });
+
+  // Subtitles of a file still downloading wait for its import in a folder of
+  // their own, named by the file's path in the torrent; each is named after
+  // the video, so the enricher's sidecar rules apply as beside a library file.
+  const stagingOf = (download: Download, path: string): string | undefined => {
+    const root = join(staging, download.client, download.clientId);
+    const dir = join(root, path);
+    return isWithin(dir, root) && dir !== root ? dir : undefined;
+  };
+  const staged = (download: Download, path: string): RA<Sidecar[]> => {
+    const dir = stagingOf(download, path);
+    return dir === undefined
+      ? okAsync([])
+      : attemptAsync("inflight", readdir(dir))
+          .orElse(() => okAsync([]))
+          .map((names) =>
+            names
+              .filter((n) => isSubtitle(n) && n.startsWith(`${stem(path)}.`))
+              .toSorted()
+              .map((n) => ({ path: join(dir, n), ...tagOf(n) })),
+          );
+  };
+
+  // The torrent's own subtitles are small: each is read whole, its pieces
+  // fetched ahead of the video's. Providers are asked only for languages
+  // still missing after them, as the enricher would after the import.
+  const stageSubtitles = (
+    item: MediaItem,
+    download: Download,
+    f: TorrentFile & { key: string },
+    subtitles: TorrentFile[],
+    input: string,
+    video: () => RA<TorrentReader>,
+    open: (clientId: string, path: string) => RA<TorrentReader>,
+  ): RA<void> => {
+    const dir = stagingOf(download, f.path);
+    if (dir === undefined) return okAsync(undefined);
+    const copy = (s: TorrentFile): RA<void> => {
+      const dst = join(dir, `${stem(f.path)}${subtitleSuffix(s.path)}.${extOf(s.path)}`);
+      return attemptAsync("inflight", Bun.file(dst).exists()).andThen((there) =>
+        there
+          ? okAsync(undefined)
+          : open(download.clientId, s.path).andThen((r) =>
+              r
+                .read(0, s.bytes)
+                .andThen((bytes) => attemptAsync("inflight", Bun.write(dst, bytes)))
+                .andTee(() => void r.close())
+                .orTee(() => void r.close())
+                .map(() => undefined),
+            ),
+      );
+    };
+    const enricher = adapters.enrichers.find((e) => e.name === "subtitles");
+    const ask = (): RA<void> =>
+      enricher === undefined
+        ? okAsync(undefined)
+        : lift(listUsers(db))
+            .andThen((users) =>
+              attemptAsync("inflight", mkdir(dir, { recursive: true }))
+                .andThen(video)
+                .andThen((source) => {
+                  const target = targetOf(
+                    {
+                      episodeKey: f.key,
+                      path: join(dir, basename(f.path)),
+                      originalName: basename(f.path),
+                      releaseName: download.release.title,
+                    },
+                    item,
+                  );
+                  const close = () => void source.close();
+                  // A media file is untrusted input; see `attemptClaimed`.
+                  return attemptAsync(
+                    "subtitles",
+                    (async () => enricher.apply({ ...target, ...askedBy(users), input, source }))(),
+                  )
+                    .andThen((r) => r)
+                    .andTee(close)
+                    .orTee(close);
+                }),
+            )
+            .map((o) => log.debug("subtitles.staged", { file: basename(f.path), status: o.status, note: o.note }));
+    return settle(subtitles.map(copy), log.failure).andThen(ask);
+  };
 
   // Keyframe indexes of files still downloading, by `InflightFile.id`; the
   // player builds them, import writes them beside the library file so
   // playback carries over and the essential enricher finds its work done. A
   // destination that already held another file keeps its own.
   const inflightIndexes = new Map<string, Pick<Keyframes, "offset" | "times" | "positions">>();
-  const keepIndexes = (download: Download, t: Torrent, applied: Applied[]): RA<void> =>
+  const keepInflight = (download: Download, t: Torrent, applied: Applied[]): RA<void> =>
     settle(
       applied.flatMap((a) => {
-        const id = inflightId(download, relative(t.downloadDir, a.src));
+        if (a.strategy === "exists" || !isVideo(a.src)) return [];
+        const path = relative(t.downloadDir, a.src);
+        const id = inflightId(download, path);
         const k = inflightIndexes.get(id);
-        return k && a.strategy !== "exists"
-          ? [writeKeyframes(a.dst, k).map(() => void inflightIndexes.delete(id))]
-          : [];
+        return [
+          ...(k ? [writeKeyframes(a.dst, k).map(() => void inflightIndexes.delete(id))] : []),
+          adoptSubtitles(download, path, a.dst),
+        ];
       }),
       log.failure,
     ).map(() => undefined);
+  // Staged subtitles are renamed with the video. One the torrent carried was
+  // placed by the import plan already, under the same name.
+  const adoptSubtitles = (download: Download, path: string, video: string): RA<void> =>
+    staged(download, path)
+      .andThen((subs) =>
+        settle(
+          subs.map((s) => {
+            const dst = join(dirname(video), `${stem(video)}${basename(s.path).slice(stem(path).length)}`);
+            return attemptAsync("import", Bun.file(dst).exists()).andThen((there) =>
+              there ? okAsync(undefined) : attemptAsync("import", copyFile(s.path, dst, constants.COPYFILE_EXCL)),
+            );
+          }),
+          log.failure,
+        ),
+      )
+      .andThen(() => {
+        const dir = stagingOf(download, path);
+        return dir === undefined
+          ? okAsync(undefined)
+          : attemptAsync("import", rm(dir, { recursive: true, force: true }));
+      });
 
   type Advanced = { download: Download; rows: Enrichment[] };
 
@@ -803,7 +943,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             // `downloading` and the rows queued, and the re-import upserts the
             // same rows. The other order can leave an imported download nothing
             // would ever enrich.
-            return keepIndexes(download, t, applied)
+            return keepInflight(download, t, applied)
+              .andThen(() =>
+                attemptAsync(
+                  "import",
+                  rm(join(staging, download.client, download.clientId), { recursive: true, force: true }),
+                ).orElse((f) => (log.failure(f), okAsync(undefined))),
+              )
               .andThen(() =>
                 lift(
                   enqueueFor(download, item, applied).andThen((rows) =>
@@ -853,7 +999,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             applyPlan(strategy, { moves, skipped: [] }, [root]).andThen((applied) => {
               const fresh = applied.map((a) => a.dst);
               const paths = [...download.paths, ...fresh];
-              return keepIndexes(download, t, applied)
+              return keepInflight(download, t, applied)
                 .andThen(() =>
                   lift(
                     enqueueFor(download, item, applied).andThen((rows) =>
