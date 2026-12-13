@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { localUrl } from "@skoop/core";
 import { torrentFor } from "@skoop/core/test";
 import { RqbitSession } from "@skoop/rqbit";
@@ -344,9 +344,19 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
   ): Promise<FakeRelease> => {
     const files = episodes.map((e, i) => ({ path: `${e}.mkv`, data: content(i) }));
     await mkdir(join(dir, title));
-    await Promise.all(files.filter((_, i) => holds(i)).map((f) => writeFile(join(dir, title, f.path), f.data)));
+    const held = files.filter((_, i) => holds(i));
+    await Promise.all(held.map((f) => writeFile(join(dir, title, f.path), f.data)));
     const { bytes, infoHash } = torrentFor(title, files);
-    await session.waitUntilInitialized(await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
+    const id = await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true });
+    await session.waitUntilInitialized(id);
+    // A seeder fetching another seeder's episodes of the pack would take a share of a
+    // throttled seeder meant for the downloader.
+    const heldPaths = new Set(held.map((f) => f.path));
+    const details = await session.getTorrentDetails(id);
+    await session.updateOnlyFiles(
+      id,
+      (details?.files ?? []).filter((f) => heldPaths.has(basename(f.path))).map((f) => f.index),
+    );
     return {
       title,
       infoHash,
