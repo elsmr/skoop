@@ -2,7 +2,7 @@ import { present } from "@skoop/std/result";
 import { Download, Pause, RotateCcw, Rss } from "lucide-react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { useShallow } from "zustand/react/shallow";
@@ -78,7 +78,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   // Latched: a card that mounts later (library loading under a direct load)
   // must not take the shared poster over and hide this one.
   const [shared] = useState(fromCard);
-  const { detail, links, files, reload: load } = useTitle(imdbId);
+  const { detail, links, files, reload: load, reloadFiles } = useTitle(imdbId);
   const [busy, run] = useTasks<string>();
   const [profile, setProfile] = useState<string | undefined>(undefined);
   // Tracks chosen on this page, for the file they were chosen on.
@@ -104,12 +104,25 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     detail?.seasons
       .flatMap((s) => s.episodes)
       .filter((e) => !e.owned && !e.active && e.aired !== undefined && e.aired <= today()).length ?? 0;
+  // A file still downloading is listed, but offered for play only once the
+  // daemon says its first seconds are here. Until then the list is asked
+  // again now and then, and once more when the downloads end: the import.
+  const playable = files?.filter((f) => !f.downloading || f.downloading.ready);
+  const downloading = jobs.filter((j) => j.state === "downloading").length;
+  useEffect(() => {
+    if (!downloading) return;
+    const t = setInterval(reloadFiles, 5_000);
+    return () => {
+      clearInterval(t);
+      reloadFiles();
+    };
+  }, [downloading, reloadFiles]);
   // Where this user left off; else the movie, or the first episode on disk
   // (keys sort as S01E02 strings).
   const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
   const target =
-    files?.find((f) => f.key === watch?.next[imdbId]) ??
-    (files ?? []).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+    playable?.find((f) => f.key === watch?.next[imdbId]) ??
+    (playable ?? []).toSorted((a, b) => a.key.localeCompare(b.key))[0];
   const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
   const chosen: Picks = picked && picked.key === target?.key ? { audio: picked.audio, sub: picked.sub } : {};
   const picks = target
@@ -148,7 +161,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
       ? detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === target.key)
       : undefined;
   const episodePlay = (key: string): PlayOption[] => {
-    const f = files?.find((x) => x.key === key);
+    const f = playable?.find((x) => x.key === key);
     return f
       ? playOptions({
           player,

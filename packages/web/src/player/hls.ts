@@ -25,8 +25,11 @@ export const feed = (
       },
     };
   }
+  // An explicit start: the playlist of a file still downloading has no
+  // ENDLIST yet, which hls.js otherwise takes for a live stream and joins at
+  // the edge.
   const hls = new Hls({
-    startPosition: o.start > 0 ? o.start : -1,
+    startPosition: o.start,
     maxBufferLength: AHEAD,
     maxMaxBufferLength: AHEAD,
     backBufferLength: KEEP,

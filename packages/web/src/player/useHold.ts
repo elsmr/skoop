@@ -15,20 +15,22 @@ const MIN_AHEAD = 5;
 const HOLD_MAX = 8_000;
 
 // `hold` is set while a stall holds playback: paused under the hood, not for
-// the user. `onGiveUp` runs when the resume is refused.
+// the user. `onGiveUp` runs when the resume is refused. `end` is where the
+// media ends, which only excuses a short buffer near it: the element's own
+// duration is the download front for a file still downloading.
 export const useHold = (onGiveUp: () => void) => {
   const hold = useRef<{ timer: ReturnType<typeof setInterval>; resuming: boolean }>(undefined);
   const release = useCallback(() => {
     if (hold.current) clearInterval(hold.current.timer);
     hold.current = undefined;
   }, []);
-  const stall = (v: HTMLVideoElement) => {
+  const stall = (v: HTMLVideoElement, end = v.duration) => {
     if (hold.current || v.paused) return;
     const since = Date.now();
     const timer = setInterval(() => {
       if (!hold.current || hold.current.resuming) return;
       const got = ahead(v);
-      const need = Math.min(MIN_AHEAD, (v.duration || Infinity) - v.currentTime - 0.5);
+      const need = Math.min(MIN_AHEAD, (end || Infinity) - v.currentTime - 0.5);
       if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
       hold.current = { ...hold.current, resuming: true };
       void attemptAsync("player", v.play()).orTee(() => {

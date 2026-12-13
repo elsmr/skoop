@@ -98,12 +98,21 @@ export const PlayerPage = ({
   // Once indexing was asked for, every pushed snapshot without a row for this
   // file may mean it is done: read the files again. Absence, not a pending row
   // going away, because a fast index can start and settle between two pushes.
-  // The player remounts when the file flips to indexed and plays.
+  // The player remounts when the file flips to playable and plays.
   const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!awaiting || file?.indexed || row) return;
     void items.files(imdbId).map(setFiles);
   }, [awaiting, file?.indexed, row, indexing, imdbId]);
+  // A file still downloading has no indexing row, and nothing is pushed when
+  // its first seconds arrive: ask until they have.
+  const playable = file !== undefined && file.indexed && (file.downloading?.ready ?? true);
+  const downloading = file?.downloading !== undefined;
+  useEffect(() => {
+    if (!awaiting || playable || !downloading) return;
+    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
+    return () => clearInterval(t);
+  }, [awaiting, playable, downloading, imdbId]);
   const onIndex = () => {
     setAwaiting(true);
     void items.index(imdbId, fileKey);
@@ -136,7 +145,7 @@ export const PlayerPage = ({
   };
   return (
     <Player
-      key={String(file.indexed)}
+      key={String(playable)}
       imdbId={imdbId}
       title={detail?.item.title ?? ""}
       label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
@@ -159,6 +168,7 @@ export const PlayerPage = ({
       nextUp={next}
       indexing={row}
       onIndex={onIndex}
+      downloading={file.downloading && file.downloading.downloaded / file.size}
       cast={cast}
       castTo={castTo}
     />

@@ -30,6 +30,7 @@ export const health = (o: {
   const of = (k: number) => (n === 1 ? undefined : msg.k_of_n({ k, n }));
   const queued = (enricher: string) => o.pending.filter((p) => p.enricher === enricher).length;
   const indexed = o.files.filter((f) => f.indexed).length;
+  const waiting = o.files.filter((f) => f.downloading && !f.downloading.ready).length;
   const failed = o.indexing.filter((i) => i.state === "failed");
   const pending = o.indexing.filter((i) => i.state === "pending");
   const ratio = pending.map((p) => p.ratio).find((r) => r !== undefined);
@@ -60,12 +61,14 @@ export const health = (o: {
                 : msg.k_of_n_not_prepared_use_another({ k: failed.length, n }),
             tip: uniq(failed.map((f) => f.error)).join("\n"),
           }
-        : indexed === n
-          ? { status: "ok" as const, detail: msg.ready() }
-          : {
-              status: "busy" as const,
-              detail: uniq([msg.preparing(), ratio !== undefined ? percent(ratio) : of(indexed)]).join(" · "),
-            }),
+        : waiting
+          ? { status: "busy" as const, detail: uniq([msg.waiting_for_download(), of(n - waiting)]).join(" · ") }
+          : indexed === n
+            ? { status: "ok" as const, detail: msg.ready() }
+            : {
+                status: "busy" as const,
+                detail: uniq([msg.preparing(), ratio !== undefined ? percent(ratio) : of(indexed)]).join(" · "),
+              }),
     },
     ...(o.enrichers.has("trickplay")
       ? [

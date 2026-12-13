@@ -58,6 +58,8 @@ type Props = {
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
   indexing?: Indexing;
   onIndex?: () => void;
+  // The file is still downloading: how much of it is here, 0–1.
+  downloading?: number;
   // Cast devices the daemon sees and what plays on them; `castTo` opens the
   // player as a remote for that device instead of playing here.
   cast?: CastState;
@@ -87,6 +89,7 @@ export const Player = ({
   nextUp: next,
   indexing,
   onIndex,
+  downloading,
   cast: castState,
   castTo,
 }: Props) => {
@@ -126,6 +129,11 @@ export const Player = ({
   const remote = useRemote(el, source.mode);
   const [localTime, setTime] = useState(startAt);
   const [buffered, setBuffered] = useState(0);
+  // For a file still downloading the playlist ends at the download front,
+  // and the element's duration with it; the file's own duration is what the
+  // scrubber spans. The front is drawn as buffered, and a seek stops at it.
+  const [front, setFront] = useState<number>();
+  const available = file.downloading ? front : undefined;
   const [localPaused, setPaused] = useState(true);
   // Chromecast through the daemon: the TV plays what this page would, and
   // the controls below drive it instead of the <video>.
@@ -294,7 +302,7 @@ export const Player = ({
   }, [casting]);
 
   const seek = (t: number) => {
-    const target = Math.min(Math.max(0, t), duration || t);
+    const target = Math.min(Math.max(0, t), duration || t, available ?? Number.POSITIVE_INFINITY);
     setTime(target);
     if (casting) return cast.seek(target);
     if (video.current) video.current.currentTime = target;
@@ -483,7 +491,7 @@ export const Player = ({
         onTouchStart={wake}
       >
         {preparing && !unplayable ? (
-          <Preparing ratio={indexing?.ratio} />
+          <Preparing ratio={indexing?.ratio} downloading={downloading} />
         ) : unplayable ? (
           <Unplayable
             reason={unplayable}
@@ -513,9 +521,10 @@ export const Player = ({
               if (a?.framed && a.stalled === undefined && !e.currentTarget.seeking)
                 attempt.current = { ...a, stalled: performance.now() };
               setWaiting(true);
-              stall(e.currentTarget);
+              stall(e.currentTarget, file.duration);
             }}
             onProgress={(e) => setBuffered(e.currentTarget.currentTime + ahead(e.currentTarget))}
+            onDurationChange={(e) => setFront(e.currentTarget.duration)}
             onSeeking={() => setWaiting(true)}
             onSeeked={() => !hold.current && setWaiting(false)}
             onPlaying={() => {
@@ -631,7 +640,7 @@ export const Player = ({
           <OnTv connected={remote.state === "connected"} />
         )}
 
-        {!mini && waiting && !casting && shown && !flash && !blocked && <Buffering />}
+        {!mini && waiting && !casting && shown && !flash && !blocked && <Buffering downloading={downloading} />}
 
         {!mini && (
           <TopBar
@@ -653,7 +662,7 @@ export const Player = ({
             imdbId={imdbId}
             file={file}
             time={time}
-            buffered={buffered}
+            buffered={Math.max(buffered, available ?? 0)}
             duration={duration}
             onScrub={scrub}
             onTime={setTime}
