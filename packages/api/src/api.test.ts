@@ -423,12 +423,12 @@ test("events is an SSE stream that receives published snapshots", async () => {
   expect(res.headers.get("content-type")).toBe("text/event-stream");
   const reader = res.body?.getReader();
   if (!reader) return expect.unreachable("no body");
-  const read = async () => new TextDecoder().decode((await reader.read()).value);
-  expect(await read()).toContain(": connected");
+  const until = async (done: (s: string) => boolean, seen = ""): Promise<string> =>
+    done(seen) ? seen : until(done, seen + new TextDecoder().decode((await reader.read()).value));
+  await until((s) => s.includes(": connected"));
   a.publish();
-  const chunk = await read();
-  expect(chunk).toContain("event: status");
-  expect(chunk).toContain('"downloads":[]');
+  const status = (await until((s) => /event: status\ndata: .*\n/.test(s))).match(/event: status\ndata: (.*)\n/)?.[1];
+  expect(status).toContain('"downloads":[]');
   await reader.cancel();
 });
 

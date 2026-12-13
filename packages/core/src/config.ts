@@ -70,7 +70,7 @@ const Raw = v.strictObject({
       movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
       series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
     }),
-    "Where the organized media lives. skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to.",
+    "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to.",
   ),
   handoff: v.optional(
     doc(
@@ -194,7 +194,7 @@ const Raw = v.strictObject({
         qbittorrent: v.optional(Client),
         builtin: v.optional(builtin),
       }),
-      "Torrent clients. `builtin` (an engine inside the skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
+      "Torrent clients. `builtin` (an engine inside the Skoop daemon) is always available and is the default; an external client listed here is preferred over it. --client picks one explicitly.",
     ),
     {},
   ),
@@ -373,7 +373,7 @@ const Raw = v.strictObject({
         app_id: v.optional(
           doc(
             v.pipe(v.string(), v.regex(/^[0-9A-F]{8}$/)),
-            "Cast receiver application id. The default is skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch skoop's.",
+            "Cast receiver application id. The default is Skoop's own receiver: subtitles drawn like the web player, original audio where the TV decodes it. CC1AD845 is Google's, for a TV that cannot launch Skoop's.",
           ),
           "41EBC311",
         ),

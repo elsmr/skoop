@@ -1384,7 +1384,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       log.failure,
     ).map((lists) => lists.flat());
 
-  // Everything skoop knows about a title, gone: torrents still seeding
+  // Everything Skoop knows about a title, gone: torrents still seeding
   // (with their data), its folder on every root, and the players told.
   // Follows stay; deleting a season is not unsubscribing from the show.
   const deleteTitle = (item: MediaItem): RA<{ folders: string[]; abandoned: number }> =>

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.svg" width="720" alt="skoop"></p>
+<p align="center"><img src="docs/banner.svg" width="720" alt="Skoop"></p>
 
 <p align="center">A self-hosted media center with downloads built in.</p>
 
@@ -12,7 +12,7 @@
   <a href="#development">Development</a>
 </p>
 
-Pick a title and skoop finds a release on your indexers, downloads it, files it and plays it in the
+Pick a title and Skoop finds a release on your indexers, downloads it, files it and plays it in the
 browser, on Android TV or over Chromecast. One binary replaces the torrent client, media server and
 \*arr stack, and still works alongside them if you already run them.
 
@@ -35,7 +35,7 @@ browser, on Android TV or over Chromecast. One binary replaces the torrent clien
 
 - Linux or macOS on the same network as your TVs. Windows is experimental, see [Status](#status).
 - Disk space for the library and downloads, on one filesystem so imports are hardlinked.
-- At least one indexer. skoop ships none.
+- At least one indexer. Skoop ships none.
 - To watch: any browser, Android TV / Google TV (Android 8+), or any Chromecast.
 
 The following are optional:
@@ -66,11 +66,24 @@ cannot. Downloads go to `downloads/` under `MEDIA_DIR`, beside the library. Ever
 ones. For a GPU, uncomment the Intel/AMD or NVIDIA block in `compose.yml`. The container runs as
 root unless `.env` sets `PUID` and `PGID`, and that user must be able to write both folders.
 
+**Image variants.** The default image carries VAAPI drivers for both Intel and AMD. Set
+`IMAGE_VARIANT` in `.env` for a smaller one:
+
+| `IMAGE_VARIANT` | Tag | GPU decoding | Platforms |
+| --- | --- | --- | --- |
+| (unset) | `latest`, `<version>` | Intel, AMD, NVIDIA | amd64, arm64 |
+| `intel` | `latest-intel` | Intel, NVIDIA | amd64 |
+| `amd` | `latest-amd` | AMD, NVIDIA | amd64 |
+| `slim` | `latest-slim` | NVIDIA | amd64, arm64 |
+
+NVIDIA works with every variant: its libraries come from the host through the container toolkit.
+Without a working GPU, Skoop decodes in software and `skoop doctor` says what is missing.
+
 To update: `docker compose pull && docker compose up -d`.
 
 ### From source
 
-You need Bun ≥ 1.4 and a Rust toolchain. ffmpeg is needed for anything but browser-ready MP4s, and
+You need Bun (the version in `package.json`'s `packageManager`) and a Rust toolchain. ffmpeg is needed for anything but browser-ready MP4s, and
 for previews, embedded subtitles and skip detection.
 
 ```sh
@@ -123,7 +136,7 @@ Store listing. Install it one of two ways:
   installer: `adb install -r -i com.android.vending skoop-tv.apk`. Step 2 of
   [Building it yourself](#building-the-tv-app-yourself) connects adb to the box.
 
-Open skoop on the TV. It lists the servers it hears on the network, or takes an address, and shows
+Open Skoop on the TV. It lists the servers it hears on the network, or takes an address, and shows
 a code. Approve it under **⋯ → Sign in a TV** in the web app. Casting works on any Chromecast or
 Google TV without the app.
 
@@ -161,7 +174,7 @@ aired in the last two weeks, and every `follow.check_hours` otherwise. It grabs 
 the profile accepts, and marks the follow done when the scope is on disk (for open-ended scopes,
 also once the series has ended). Series default to new episodes only (`--from 3`, `--all` and
 `--season 2` widen that), and `download` offers to follow a series that is still running. A movie
-is not searched before its digital or disc release date. When no such date is known, skoop waits
+is not searched before its digital or disc release date. When no such date is known, Skoop waits
 `movie_wait_days` after the first release date. Movie releases must carry a source tag, so
 mislabelled low-quality releases are rejected. `follow ls` shows what each follow waits for, and
 `status` and `doctor` flag follows that have wanted something for `stale_days` without finding it.
@@ -191,9 +204,9 @@ Only approve a code you can see on your own screen, because a code someone else 
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS and hands the TV the same
 HLS or MP4 URL the page would play, so the Cast button works from any browser and no Google script
 is loaded. The TV fetches the stream from the daemon's own address on the interface that reached
-it, so video never detours through a reverse proxy. skoop's receiver (`packages/receiver`) draws
+it, so video never detours through a reverse proxy. Skoop's receiver (`packages/receiver`) draws
 subtitles the way the web player does, and the daemon learns which codecs the TV decodes, so E-AC-3
-or TrueHD is passed through instead of remuxed. A Google TV running the skoop app takes the cast
+or TrueHD is passed through instead of remuxed. A Google TV running the Skoop app takes the cast
 itself (Cast Connect). **AirPlay** uses Safari's own picker, since Safari plays HLS natively.
 
 ### Accounts
@@ -238,7 +251,7 @@ title (`skoop library ls` lists them).
 | `follow ls` / `rm` / `pause` / `resume` / `check` | manage follows; `check` searches now |
 | `status` | daemon health, downloads in flight, recent results. `-w` redraws live |
 | `library ls [query]` | what is on disk, with IMDb ids and follows |
-| `library organize` | rename and move an existing library into skoop's layout. `--dry-run` first |
+| `library organize` | rename and move an existing library into Skoop's layout. `--dry-run` first |
 | `library enrich [target]` | subtitles, seek previews and keyframe indexes now. `--only`, `--force` |
 | `library import` | users and watch state from Jellyfin, once |
 | `quality [profile]` | list profiles or show one |
@@ -415,7 +428,7 @@ latency, downloads by state, active streams and cast sessions.
 
 ## Development
 
-You need Bun ≥ 1.4, a Rust toolchain (rustup) and ffmpeg. The e2e suite also wants Chromium
+You need Bun (the version in `package.json`'s `packageManager`), a Rust toolchain (rustup) and ffmpeg. The e2e suite also wants Chromium
 (`bun run --cwd e2e playwright install chromium`).
 
 ```sh
@@ -508,7 +521,7 @@ quality upgrades.
 
 ## Legal
 
-skoop ships no indexers and no content. It is for media you have the right to download and store;
+Skoop ships no indexers and no content. It is for media you have the right to download and store;
 what you point it at is your responsibility. This product uses the TMDB API but is not endorsed or
 certified by TMDB.
 

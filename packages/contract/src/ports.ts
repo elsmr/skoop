@@ -98,8 +98,8 @@ export type Player = {
 // none of this is polled.
 export namespace Player {
   export type Libraries = {
-    // Roots the player serves, by skoop's kinds; several of one kind are
-    // matched against skoop's own roots of that kind.
+    // Roots the player serves, by Skoop's kinds; several of one kind are
+    // matched against Skoop's own roots of that kind.
     libraries(): RA<{ kind: Kind; paths: string[] }[]>;
   };
   export type Users = {

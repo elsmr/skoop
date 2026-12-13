@@ -88,9 +88,9 @@ test("hint: ffmpeg's complaint becomes the package, mount or group to fix", () =
     "--device /dev/dri",
   );
   expect(hint(va, "Permission denied")).toContain("render (or video) group");
-  expect(hint(va, "Failed to initialise VAAPI connection: -1 (unknown libva error).")).toContain(
-    "intel-media-va-driver-non-free",
-  );
+  const noDriver = hint(va, "Failed to initialise VAAPI connection: -1 (unknown libva error).");
+  expect(noDriver).toContain("intel-media-va-driver-non-free");
+  expect(noDriver).toContain("not slim");
   expect(hint({ kind: "cuda" }, "Cannot load libcuda.so.1")).toContain("--gpus all");
   expect(hint({ kind: "cuda" }, "Cannot load libnvcuvid.so.1")).toContain("NVIDIA_DRIVER_CAPABILITIES");
   expect(hint({ kind: "vaapi" }, "[x @ 0x1] something odd\nExiting with exit code -12\n")).toBe("something odd");

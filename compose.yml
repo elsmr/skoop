@@ -1,16 +1,20 @@
 # cp .env.example .env, set the two folders, then: docker compose up -d; open http://<host>:5700/.
-# Every SKOOP_* line in .env reaches skoop as config (SKOOP_<SECTION>__<KEY>), so only config
+# Every SKOOP_* line in .env reaches Skoop as config (SKOOP_<SECTION>__<KEY>), so only config
 # keys may carry that prefix. Jackett, if you want one: docker compose --profile jackett up -d.
 name: skoop
 services:
   skoop:
-    image: ghcr.io/elsmr/skoop:latest
+    # IMAGE_VARIANT in .env picks a smaller image: slim, intel or amd (README, "Image variants").
+    image: ghcr.io/elsmr/skoop:latest${IMAGE_VARIANT:+-$IMAGE_VARIANT}
     # Built here when the image cannot be pulled (several minutes). Update: docker compose pull && docker compose up -d
-    build: .
+    build:
+      context: .
+      args:
+        GPU: ${IMAGE_VARIANT:-full}
     container_name: skoop
     restart: unless-stopped
     user: ${PUID:-0}:${PGID:-0}
-    # mDNS needs it: the TV app finding skoop, skoop finding Chromecasts. Also lets torrent peers in.
+    # mDNS needs it: the TV app finding Skoop, Skoop finding Chromecasts. Also lets torrent peers in.
     network_mode: host
     env_file:
       - path: .env

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ownCgroup, rssAnon, statValue } from "./process";
 
-test("a container's cgroup and the installed unit's are skoop's own", () => {
+test("a container's cgroup and the installed unit's are Skoop's own", () => {
   expect(ownCgroup("0::/\n")).toBe("/");
   const unit = "/user.slice/user-1000.slice/user@1000.service/app.slice/skoop.service";
   expect(ownCgroup(`0::${unit}\n`)).toBe(unit);

@@ -127,7 +127,7 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
         }
       res.use {
         if (!it.isSuccessful) return@withContext Outcome.Err("$normalized answered ${it.code}", it.code)
-        if (it.body.string().contains("\"pid\"").not()) return@withContext Outcome.Err("$normalized is not skoop")
+        if (it.body.string().contains("\"pid\"").not()) return@withContext Outcome.Err("$normalized is not Skoop")
       }
       prefs.edit { putString(KEY_BASE, normalized) }
       Outcome.Ok(normalized)

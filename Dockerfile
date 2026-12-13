@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# package.json's packageManager; CI fails when this default drifts from it.
+ARG BUN_VERSION=1.4.5
 # The torrent engine's addon (packages/rqbit), named as packages/rqbit/index.js
 # requires it. Built natively per target platform like ffmpeg below, so the
 # cdylib links against that platform's glibc without a cross toolchain.
@@ -16,7 +18,7 @@ RUN touch src/lib.rs && cargo build --release --locked \
 
 # Runs on the host's architecture and names no target, so a multi-platform
 # build installs and builds the web app once for all of them.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4-slim AS web
+FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-slim AS web
 WORKDIR /src
 COPY --parents package.json bun.lock packages/*/package.json ./
 RUN bun install --frozen-lockfile
@@ -44,8 +46,6 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     build-essential clang nasm pkg-config curl ca-certificates xz-utils zlib1g-dev \
     libx264-dev libsvtav1enc-dev libdav1d-dev libwebp-dev libchromaprint-dev libva-dev libdrm-dev libffmpeg-nvenc-dev \
-    libva2 libva-drm2 libdrm2 mesa-va-drivers \
-    $([ "$(dpkg --print-architecture)" = amd64 ] && echo intel-media-va-driver libigdgmm12) \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /ffmpeg
 RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar -xJ --strip-components=1 \
@@ -63,6 +63,23 @@ RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar
   && ffmpeg -hide_banner -hwaccels | grep -qx vaapi \
   && ffmpeg -hide_banner -hwaccels | grep -qx cuda \
   && ffmpeg -hide_banner -filters | grep -q ' scale_cuda '
+# The VAAPI drivers, after the ffmpeg build so every variant shares it. NVIDIA
+# needs none here: the container toolkit mounts libcuda from the host.
+#   full   Intel (amd64) and AMD, the default
+#   intel  Intel's iHD (amd64 only)
+#   amd    Mesa's radeonsi, which brings LLVM: most of the full image's weight
+#   slim   none; software decoding, or NVIDIA
+FROM ffmpeg AS gpu
+ARG GPU=full
+RUN arch="$(dpkg --print-architecture)" \
+  && case "$GPU" in \
+    full) pkgs="mesa-va-drivers $([ "$arch" != amd64 ] || echo intel-media-va-driver libigdgmm12)" ;; \
+    intel) [ "$arch" = amd64 ] || { echo "GPU=intel is amd64 only" >&2; exit 1; }; pkgs="intel-media-va-driver libigdgmm12" ;; \
+    amd) pkgs="mesa-va-drivers" ;; \
+    slim) pkgs="" ;; \
+    *) echo "GPU must be full, intel, amd or slim, not $GPU" >&2; exit 1 ;; \
+  esac \
+  && if [ -n "$pkgs" ]; then apt-get update && apt-get install -y --no-install-recommends $pkgs && rm -rf /var/lib/apt/lists/*; fi
 # The runtime closure for a distroless final stage: both binaries, every
 # library ldd resolves for them and for the VAAPI drivers (dlopen'd, so ldd
 # has to be asked about them too), and the drivers themselves. libc, libm,
@@ -72,18 +89,21 @@ RUN curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar
 # that symlink. Mesa's *_drv_video.so are symlinks into one libgallium, hence
 # the readlink.
 RUN T="$(gcc -print-multiarch)" && mkdir /out \
-  && { ldd /usr/bin/ffmpeg /usr/bin/ffprobe /usr/lib/"$T"/dri/*_drv_video.so | awk '/=> \//{sub("^/lib/", "/usr/lib/", $3); print $3}'; \
-       readlink -f /usr/lib/"$T"/dri/*_drv_video.so; } \
+  && drivers="$(ls /usr/lib/"$T"/dri/*_drv_video.so 2>/dev/null || true)" \
+  && { ldd /usr/bin/ffmpeg /usr/bin/ffprobe $drivers | awk '/=> \//{sub("^/lib/", "/usr/lib/", $3); print $3}'; \
+       [ -z "$drivers" ] || readlink -f $drivers; } \
     | sort -u | grep -vE '/(libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s)\.so' \
     | xargs cp -L --parents -t /out \
-  && cp -a --parents /usr/bin/ffmpeg /usr/bin/ffprobe /usr/lib/"$T"/dri/*_drv_video.so /out
+  && cp -a --parents /usr/bin/ffmpeg /usr/bin/ffprobe $drivers /out
+
+FROM oven/bun:${BUN_VERSION}-slim AS bun
 
 # `bun run dev:docker`: the dev stack (e2e/dev.ts) from source on the image's
 # ffmpeg, sources synced in by compose watch. Debian because bun install and
 # compose watch need a shell. Not the default target.
 FROM debian:trixie-slim AS dev
-COPY --from=ffmpeg /out /
-COPY --from=oven/bun:1.4-slim /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=gpu /out /
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
 COPY --parents package.json bun.lock e2e/package.json packages/*/package.json ./
 RUN bun install --frozen-lockfile
@@ -95,7 +115,7 @@ CMD ["bun", "e2e/dev.ts"]
 # embedded rqbit addon is extracted there) and nothing else: no shell, no
 # package manager. Same glibc as the ffmpeg stage, so its .so files fit.
 FROM gcr.io/distroless/cc-debian13
-COPY --from=ffmpeg /out /
+COPY --from=gpu /out /
 COPY --from=build /skoop /usr/local/bin/skoop
 ENV SKOOP_HOME=/config
 # A container's loopback is unreachable; bind everywhere like every other self-hosted image.

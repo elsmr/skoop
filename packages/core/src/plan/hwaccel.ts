@@ -145,7 +145,7 @@ export const hint = (c: Candidate, stderr: string): string => {
     [/Cannot load libva|libva\.so/i, "libva missing: install libva2 (Debian/Ubuntu) or libva (Fedora/Arch)"],
     [
       /Failed to initialise VAAPI|vaInitialize|unknown libva error|no driver/i,
-      `libva found no driver for${where}: install intel-media-va-driver-non-free (Intel Gen 8+), i965-va-driver (older Intel) or mesa-va-drivers (AMD)`,
+      `libva found no driver for${where}: install intel-media-va-driver-non-free (Intel Gen 8+), i965-va-driver (older Intel) or mesa-va-drivers (AMD); in Docker, use the default image or the intel or amd variant, not slim`,
     ],
   ];
   const qsv: [RegExp, string][] = [

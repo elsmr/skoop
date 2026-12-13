@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - id: v
         env:
@@ -85,7 +85,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version-file: package.json
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -112,7 +112,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version-file: package.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -154,7 +154,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
@@ -186,8 +186,8 @@ jobs:
           # A manual rerun for a version already out only rebuilds and pushes the image.
           if gh release view "v$V" > /dev/null 2>&1; then echo "v$V exists; left as it is"; exit 0; fi
           awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/cli/CHANGELOG.md > notes.md 2> /dev/null || true
-          [ -s notes.md ] || echo "skoop $V" > notes.md
-          gh release create "v$V" --target "$SHA" --title "skoop $V" --notes-file notes.md \
+          [ -s notes.md ] || echo "Skoop $V" > notes.md
+          gh release create "v$V" --target "$SHA" --title "Skoop $V" --notes-file notes.md \
             packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
 
   # Each platform builds on its own runner (no QEMU) and pushes by digest;
@@ -198,9 +198,14 @@ jobs:
     if: needs.version.outputs.publish != 'skip'
     strategy:
       matrix:
+        # README "Image variants" says which exist; intel and amd are amd64 only.
         include:
-          - { runner: ubuntu-latest, arch: amd64, triple: x86_64-unknown-linux-gnu }
-          - { runner: ubuntu-22.04-arm, arch: arm64, triple: aarch64-unknown-linux-gnu }
+          - { gpu: full, runner: ubuntu-latest, arch: amd64, triple: x86_64-unknown-linux-gnu }
+          - { gpu: full, runner: ubuntu-22.04-arm, arch: arm64, triple: aarch64-unknown-linux-gnu }
+          - { gpu: slim, runner: ubuntu-latest, arch: amd64, triple: x86_64-unknown-linux-gnu }
+          - { gpu: slim, runner: ubuntu-22.04-arm, arch: arm64, triple: aarch64-unknown-linux-gnu }
+          - { gpu: intel, runner: ubuntu-latest, arch: amd64, triple: x86_64-unknown-linux-gnu }
+          - { gpu: amd, runner: ubuntu-latest, arch: amd64, triple: x86_64-unknown-linux-gnu }
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -211,7 +216,7 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version-file: package.json
       - name: stamp version
         run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.version }}"
       - uses: actions/download-artifact@v4
@@ -230,29 +235,36 @@ jobs:
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
+          build-args: GPU=${{ matrix.gpu }}
           build-contexts: rqbit=${{ runner.temp }}/rqbit
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=${{ needs.version.outputs.publish == 'true' }}
-          cache-from: type=gha,scope=image-${{ matrix.arch }}
-          cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
+          # Every variant's ffmpeg layer is the same; full's cache lends it to the rest.
+          cache-from: |
+            type=gha,scope=image-${{ matrix.gpu }}-${{ matrix.arch }}
+            type=gha,scope=image-full-${{ matrix.arch }}
+          cache-to: type=gha,scope=image-${{ matrix.gpu }}-${{ matrix.arch }},mode=max
       - run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
       - uses: actions/upload-artifact@v4
         with:
-          name: digest-${{ matrix.arch }}
+          name: digest-${{ matrix.gpu }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
 
   manifest:
     needs: [version, image]
     if: needs.version.outputs.publish == 'true'
+    strategy:
+      matrix:
+        gpu: [full, slim, intel, amd]
     runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: digest-*
+          pattern: digest-${{ matrix.gpu }}-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
       - uses: docker/setup-buildx-action@v3
@@ -261,11 +273,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # full is :<version> and :latest; a variant is :<version>-<gpu> and :latest-<gpu>.
       - working-directory: ${{ runner.temp }}/digests
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           V: ${{ needs.version.outputs.version }}
+          SUFFIX: ${{ matrix.gpu != 'full' && format('-{0}', matrix.gpu) || '' }}
         run: |
           set --
           for d in *; do set -- "$@" "$IMAGE@sha256:$d"; done
-          docker buildx imagetools create -t "$IMAGE:$V" -t "$IMAGE:latest" "$@"
+          docker buildx imagetools create -t "$IMAGE:$V$SUFFIX" -t "$IMAGE:latest$SUFFIX" "$@"

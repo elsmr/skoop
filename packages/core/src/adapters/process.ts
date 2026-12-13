@@ -35,8 +35,8 @@ export const run = (scope: string, cmd: string[], timeoutMs?: number): RA<Ran> =
   });
 };
 
-// Only a cgroup that is skoop's alone: a container's own (`/`) or the unit
-// `skoop daemon install` writes. Started from a terminal, skoop shares the
+// Only a cgroup that is Skoop's alone: a container's own (`/`) or the unit
+// `skoop daemon install` writes. Started from a terminal, Skoop shares the
 // session's cgroup and its totals would count the shell and everything else.
 export const ownCgroup = (procSelfCgroup: string): string | undefined => {
   const path = /^0::(\/\S*)$/m.exec(procSelfCgroup)?.[1];
@@ -56,7 +56,7 @@ export const rssAnon = (status: string): number | undefined => {
 
 export type CgroupUsage = { cpuSeconds: number; memoryBytes: number; daemonMemoryBytes: number };
 
-// skoop and every child it spawned, from cgroup v2; undefined off Linux or
+// Skoop and every child it spawned, from cgroup v2; undefined off Linux or
 // when the cgroup is shared. Memory is `anon` for both the cgroup and the
 // daemon: file pages (streamed media, the binary itself) are charged to whichever
 // cgroup touched them first, so RSS against the cgroup's total is meaningless.

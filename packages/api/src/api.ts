@@ -151,7 +151,7 @@ export const api = ({
   gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
   gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
   gauge("skoop.cast.sessions", "Cast sessions", () => [{ value: cast.state().sessions.length }]);
-  // `daemon` is skoop's own process; `cgroup` adds every child it spawned
+  // `daemon` is Skoop's own process; `cgroup` adds every child it spawned
   // (ffmpeg, ffprobe), where the platform can tell (core adapters/process.ts).
   const cgroup = cgroupUsage();
   const daemonCpu = utilization(() => {

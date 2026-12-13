@@ -1,5 +1,5 @@
 This crate began as rqbit-napi 1.0.2 (https://github.com/nglmercer/rqbit-napi,
-commit 32ce9d8), published under the MIT license below; skoop's changes since
+commit 32ce9d8), published under the MIT license below; Skoop's changes since
 are under the same terms. librqbit itself is Apache-2.0 (github.com/ikatson/rqbit).
 
 MIT License

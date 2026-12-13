@@ -36,7 +36,7 @@ export const DevicesTab = () => {
             <ListRow
               key={d.family}
               icon={<Tv aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
-              title={d.device?.name ?? "skoop tv"}
+              title={d.device?.name ?? "Skoop TV"}
               sub={[d.device?.model, msg.last_active({ when: ago(d.lastActive) })].filter(Boolean).join(" · ")}
             >
               <Button size="sm" variant="outline" loading={busy === d.family} onClick={() => void revoke(d.family)}>

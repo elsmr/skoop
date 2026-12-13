@@ -34,7 +34,7 @@ export type CastDeps = {
   base: (localAddress: string) => string;
   // A media token the TV can use at that origin, for the person casting.
   token: (origin: string, userId: number | undefined) => Promise<string>;
-  // The receiver app to launch: skoop's, Google's (DEFAULT_MEDIA_RECEIVER) or the user's own.
+  // The receiver app to launch: Skoop's, Google's (DEFAULT_MEDIA_RECEIVER) or the user's own.
   appId: () => string;
   file: (imdbId: string, key: string) => RA<T.MediaFile>;
   // The poster's path on this daemon, for the receiver to fetch with the media token.
@@ -67,7 +67,7 @@ type Live = {
   loading?: { o: T.CastLoad; userId: number | undefined; fitted: Target; f: T.MediaFile };
 };
 
-// skoop's namespace on its own receiver: caps in, subtitles out.
+// Skoop's namespace on its own receiver: caps in, subtitles out.
 const NS = "urn:x-cast:skoop";
 // What the Android app calls itself in the box's mDNS record while it is in front (Receiver.kt setStatusText).
 const RUNNING = "skoop";
@@ -131,7 +131,7 @@ export const fit = (t: Target, f: T.MediaFile, name: string, caps?: T.CastCaps):
   else query.set("aac", "");
   const picture = f.video?.hdr !== "dv" || caps.codecs.includes("dv");
   if (caps.direct && vc && picture && audio && !query.has("aac")) return okAsync({ ...t, hls: false, query });
-  // Caps come only from skoop's receiver, which draws subtitles itself; text
+  // Caps come only from Skoop's receiver, which draws subtitles itself; text
   // tracks the SDK can see would give Google TV's overlay a CC button.
   query.set("notext", "");
   return okAsync({ ...t, query });
@@ -259,7 +259,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
     return s ? okAsync(s) : errAsync(fail("api", `nothing is casting to ${id}`));
   };
 
-  // skoop's receiver says what it decodes as soon as we connect; Google's
+  // Skoop's receiver says what it decodes as soon as we connect; Google's
   // says nothing, and the page's choices stand.
   const awaitCaps = (s: Session): Promise<T.CastCaps | undefined> =>
     new Promise((resolve) => {
