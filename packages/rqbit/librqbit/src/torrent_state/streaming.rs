@@ -110,6 +110,15 @@ impl TorrentStreams {
         interleaved(false).chain(interleaved(true))
     }
 
+    // skoop: the pieces a foreground stream's read is waiting for.
+    pub(crate) fn waited_pieces(&self, lengths: &Lengths) -> Vec<ValidPieceIndex> {
+        self.streams
+            .iter()
+            .filter(|s| !s.background && s.waker.is_some())
+            .filter_map(|s| s.current_piece(lengths).map(|p| p.id))
+            .collect()
+    }
+
     pub(crate) fn wake_streams_on_piece_completed(
         &self,
         piece_id: ValidPieceIndex,

@@ -1430,7 +1430,12 @@ impl PeerHandler {
     /// "how many times is my average download speed faster to be able to steal".
     ///
     /// If this returns, an existing in-flight piece was marked to be ours.
-    fn try_steal_old_slow_piece(&self, threshold: f64) -> Option<ValidPieceIndex> {
+    // skoop: `only`, when given, the pieces it may take.
+    fn try_steal_old_slow_piece(
+        &self,
+        threshold: f64,
+        only: Option<&[ValidPieceIndex]>,
+    ) -> Option<ValidPieceIndex> {
         let my_avg_time = self.counters.average_piece_download_time()?;
 
         // skoop: the peer lock, then the state lock, as reserve_next_needed_piece takes them.
@@ -1445,6 +1450,7 @@ impl PeerHandler {
                 // the connection and the piece stays reserved to it until its sender takes
                 // it back at 10x its piece time.
                 .filter(|(p, _)| live.bitfield.get(p.get_usize()).map(|v| *v) == Some(true))
+                .filter(|(p, _)| only.is_none_or(|o| o.contains(p)))
                 .map(|(p, r)| (p, r.started.elapsed(), r))
                 .max_by_key(|(_, e, _)| *e)?;
 
@@ -1473,6 +1479,16 @@ impl PeerHandler {
         self.state.peers.on_steal(from_peer, self.addr, stolen_idx);
 
         Some(stolen_idx)
+    }
+
+    // skoop: libtorrent's time-critical pieces, narrowed: a piece a foreground stream's
+    // read waits for is taken from its sender at 2x this peer's piece time, not 10x.
+    fn try_steal_waited_piece(&self) -> Option<ValidPieceIndex> {
+        let waited = self.state.streams.waited_pieces(&self.state.lengths);
+        if waited.is_empty() {
+            return None;
+        }
+        self.try_steal_old_slow_piece(2., Some(&waited))
     }
 
     fn on_download_request(&self, request: Request) -> anyhow::Result<()> {
@@ -1644,9 +1660,10 @@ impl PeerHandler {
             // Afterwards means we are close to completion, try stealing more aggressively.
             let new_piece_notify = self.state.new_pieces_notify.notified();
             let next = match self
-                .try_steal_old_slow_piece(10.)
+                .try_steal_waited_piece()
+                .or_else(|| self.try_steal_old_slow_piece(10., None))
                 .map_or_else(|| self.reserve_next_needed_piece(), |v| Ok(Some(v)))?
-                .or_else(|| self.try_steal_old_slow_piece(3.))
+                .or_else(|| self.try_steal_old_slow_piece(3., None))
             {
                 Some(next) => next,
                 None => {
@@ -1668,14 +1685,20 @@ impl PeerHandler {
             for chunk in self.state.lengths.iter_chunk_infos(next) {
                 // skoop: a piece stolen while its chunks were being asked for is the
                 // stealer's; the rest of them would only cost this slow peer's time.
-                let mine = self
-                    .state
-                    .lock_read("is_piece_still_mine")
-                    .inflight_pieces
-                    .get(&next)
-                    .is_some_and(|p| p.peer == handle);
+                // One this peer stole keeps the chunks its sender already sent.
+                let (mine, downloaded) = {
+                    let g = self.state.lock_read("is_piece_still_mine");
+                    let mine = g
+                        .inflight_pieces
+                        .get(&next)
+                        .is_some_and(|p| p.peer == handle);
+                    (mine, g.get_chunks()?.is_chunk_downloaded(&chunk))
+                };
                 if !mine {
                     break;
+                }
+                if downloaded {
+                    continue;
                 }
                 let request = Request {
                     index: next.get(),

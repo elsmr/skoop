@@ -446,4 +446,37 @@ else {
 
     expect(order).toEqual(["foreground", "background"]);
   }, 60_000);
+
+  test("a piece a reader waits on is taken from the slow peer sending it by a faster one within a few of its own piece times", async () => {
+    const data = random(32 * PIECE);
+    const t = torrentFor("overdue.bin", data);
+    const slow = fakePeer(t.infoHash, data, { blockMs: 3_000 });
+    const dir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
+    await writeFile(join(dir, "overdue.bin"), data);
+    const fastPort = port();
+    const fast = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: fastPort });
+    fast.updateLimits(undefined, 150_000);
+    await fast.waitUntilInitialized(await fast.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: port(),
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { initialPeers: [slow.at], overwrite: true });
+    await session.waitUntilInitialized(id);
+    const file = await session.openFile(id, 0);
+    const head = file.read(0, 1_000);
+    const sending = async () =>
+      (await session.getTorrentDetails(id))?.peers.some((p) => p.addr === slow.at && p.fetchedBytes > 0);
+    const deadline = Date.now() + 10_000;
+    while (!(await sending()) && Date.now() < deadline) await Bun.sleep(100);
+    session.addPeer(id, `127.0.0.1:${fastPort}`);
+    const addedAt = Date.now();
+    await head;
+    const headAfter = Date.now() - addedAt;
+    await Promise.all([session.stop(), fast.stop()]);
+    slow.stop();
+
+    expect(headAfter).toBeLessThan(25_000);
+  }, 90_000);
 }
