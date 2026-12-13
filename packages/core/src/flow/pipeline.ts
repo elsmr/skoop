@@ -88,7 +88,7 @@ import { listUsers } from "../db/auth";
 import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
 import { findReleases, streamFirst, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
-import { planWants, wantMinutes } from "../plan/wants";
+import { planWants, streamWants, wantMinutes } from "../plan/wants";
 import {
   attemptAsync,
   coalesce,
@@ -643,8 +643,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   };
 
   // A season nobody released as a pack comes episode by episode: the aired
-  // ones not on disk or on their way.
-  const grabWant = (w: Want, o: GrabOptions): RA<{ want: Want; grabbed: Grabbed }[]> => {
+  // ones not on disk or on their way; for a stream, only the episode it plays.
+  const grabWant = (w: Want, o: GrabOptions & { episode?: number }): RA<{ want: Want; grabbed: Grabbed }[]> => {
     const season = w.season;
     return grab(w, o).andThen((grabbed) =>
       "code" in grabbed && grabbed.code === "none_acceptable" && season !== undefined && w.episode === undefined
@@ -657,7 +657,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 replace: false,
                 packs: false,
                 today: Temporal.Now.plainDateISO("UTC"),
-              }).wants,
+              }).wants.filter((e) => !o.stream || e.episode === o.episode),
               (e) => grab(e, o).map((g) => ({ want: e, grabbed: g })),
             ),
           )
@@ -1091,7 +1091,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     streamable(r)
       .andThen(() => facts(item))
       .map((f) =>
-        planWants({
+        (r.stream ? streamWants : planWants)({
           item,
           ...f,
           seasons: r.seasons,

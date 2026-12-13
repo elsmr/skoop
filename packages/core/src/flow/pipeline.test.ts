@@ -265,6 +265,14 @@ test("a stream goes to the client that can read a file in flight; a grab to the 
   expect(views.map((v) => v.stream)).toEqual([true, false]);
 });
 
+test("a series stream starts one torrent: the episode it plays when no pack of its season is offered", async () => {
+  const w = await world();
+  unwrap(upsertItem(w.db, SHOW));
+  const r = unwrap(await w.pl.request(SHOW, { seasons: [1], episode: 2, stream: true, by: {} }));
+  expect(r.downloads.map((d) => d.episodeKey)).toEqual(["S01E02"]);
+  expect(w.torrents.size).toBe(1);
+});
+
 test("a stream is refused when no client can read a file in flight", async () => {
   const w = await world({ external: "only" });
   expect(await w.pl.request(HARBOR, { stream: true, by: {} })).toBeErr(

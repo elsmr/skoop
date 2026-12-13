@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Episode, ImdbId, MediaItem } from "@skoop/contract";
 
 const tt = (id: ImdbId) => id;
-import { planWants, wantMinutes } from "./wants";
+import { planWants, streamWants, wantMinutes } from "./wants";
 
 const show: MediaItem = { imdbId: tt("tt1"), kind: "series", title: "Quiet Signal", ids: {} };
 const movie: MediaItem = { imdbId: tt("tt2"), kind: "movie", title: "Harbor Lights", ids: {} };
@@ -139,4 +139,16 @@ test("minutes: episode runtime, then show nominal, then fallback; packs sum the 
   expect(wantMinutes({ item: nominal, season: 3 }, eps)).toBe(66);
   expect(wantMinutes({ item: movie }, [])).toBe(110);
   expect(wantMinutes({ item: { ...movie, runtimeMin: 95 } }, [])).toBe(95);
+});
+
+test("a stream plays one episode: its season as a pack when the planner would fetch it so, else that episode alone", () => {
+  const args = { item: show, episodes, have: new Set<string>(), active: [], replace: false, today };
+  expect(shape(streamWants({ ...args, seasons: [1], episode: 2 })).wants).toEqual([[1, undefined]]);
+  expect(shape(streamWants({ ...args, have: new Set(["S01E01"]), seasons: [1], episode: 2 })).wants).toEqual([[1, 2]]);
+  expect(shape(streamWants({ ...args, seasons: [2], episode: 1 })).wants).toEqual([[2, 1]]);
+  expect(shape(streamWants({ ...args, replace: true, seasons: [1], episode: 2 })).wants).toEqual([[1, 2]]);
+  expect(shape(streamWants({ ...args, active: ["S01E02"], seasons: [1], episode: 2 }))).toEqual({
+    wants: [],
+    notes: ["S01E02 already downloading"],
+  });
 });

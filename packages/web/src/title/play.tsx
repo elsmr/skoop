@@ -16,8 +16,9 @@ import { s00 } from "./AutoDialog";
 import type { Pick } from "./ReleasePicker";
 
 // Play now: the movie, or the picked episode, else a series' first aired
-// episode not on disk (in the picked season). The whole season is asked for,
-// so a pack can carry it; the player reads that episode's pieces first.
+// episode not on disk (in the picked season). That episode is asked for; the
+// daemon fetches its season's pack instead when it would anyway, and the
+// player reads the episode's pieces first. A picked pack is asked for as is.
 export const playNow = (d: ItemDetail, pick?: Pick): { request: AddRequest; key: string } => {
   const request = {
     imdbId: d.item.imdbId,
@@ -35,7 +36,8 @@ export const playNow = (d: ItemDetail, pick?: Pick): { request: AddRequest; key:
     .flatMap((s) => s.episodes);
   const e = episodes.find((x) => !x.owned && x.aired !== undefined && x.aired <= today()) ?? episodes[0];
   const season = e?.season ?? pick?.season ?? 1;
-  return { request: { ...request, seasons: [season] }, key: e?.key ?? `${s00(season)}E01` };
+  const episode = pick ? undefined : (e?.episode ?? 1);
+  return { request: { ...request, seasons: [season], episode }, key: e?.key ?? `${s00(season)}E01` };
 };
 
 // Whether a download of the title brings the file `key` names: the movie, the

@@ -19,9 +19,12 @@ const series = (seasons: EpisodeView[][]): ItemDetail => ({
 });
 const pick = { release: "abc", quality: "hd", force: false };
 
-test("play now opens a series' first aired episode not on disk and asks for its whole season", () => {
+test("play now opens a series' first aired episode not on disk and asks for that episode", () => {
   const d = series([[ep(0, 1)], [ep(1, 1, { owned: true }), ep(1, 2)], [ep(2, 1)]]);
-  expect(playNow(d)).toEqual({ request: { imdbId: "tt0000011", stream: true, seasons: [1] }, key: "S01E02" });
+  expect(playNow(d)).toEqual({
+    request: { imdbId: "tt0000011", stream: true, seasons: [1], episode: 2 },
+    key: "S01E02",
+  });
 });
 
 test("play now from the picker opens the picked season's first missing episode, or the picked episode", () => {
