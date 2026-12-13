@@ -506,11 +506,12 @@ fun PlayerScreen(
           }
         audioIdx = audio?.index
         // useSubtitles.ts: the first non-forced track in the viewer's languages is on from
-        // the start, and the menu offers only those languages until asked for all.
+        // the start, and the menu offers only those languages until asked for all
+        // (subtitles.ts offersAll: a list of five or fewer is offered whole).
         val wanted = preferred(f, languages)
         subId =
           if (cast != null) subtitle else if (playback.subtitlesOn) wanted.firstOrNull { !it.forced }?.id else null
-        allSubs = wanted.isEmpty()
+        allSubs = wanted.isEmpty() || f.subtitles.size <= 5
       }
       is Outcome.Err -> error = r.message
     }

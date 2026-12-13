@@ -149,6 +149,10 @@ export const preferred = (file: MediaFile, languages: string[]) =>
     .filter((x) => x.rank >= 0)
     .toSorted((a, b) => a.rank - b.rank)
     .map((x) => x.s);
+// A short list is offered whole: "All languages" only earns its row when
+// filtering hides enough to matter.
+export const offersAll = (file: MediaFile, wanted: MediaFile["subtitles"]) =>
+  wanted.length === 0 || file.subtitles.length <= 5;
 // The track that is on when nothing was picked: the first non-forced one in
 // the viewer's languages.
 export const defaultSub = (file: MediaFile, languages: string[]) =>

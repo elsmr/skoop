@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { paint } from "@skoop/subtitles";
-import { type Active, cues, defaultSub, preferred } from "@/player/subtitles";
+import { type Active, cues, defaultSub, offersAll, preferred } from "@/player/subtitles";
 import type { MediaFile } from "@skoop/contract";
 import { nudge } from "@/api/streams";
 
@@ -40,7 +40,7 @@ export const useSubtitles = (
   const [sub, setSub] = useState<string | undefined>(() =>
     initial === undefined ? defaultSub(file, languages) : file.subtitles.find((s) => s.id === initial)?.id,
   );
-  const [all, setAll] = useState(wanted.length === 0);
+  const [all, setAll] = useState(() => offersAll(file, wanted));
   const offered = all ? file.subtitles : wanted;
   const engine = useRef<ReturnType<typeof cues>>(undefined);
   const active = useRef<Active[]>([]);

@@ -21,7 +21,7 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
-import { preferred, trackLabel } from "@/player/subtitles";
+import { offersAll, preferred, trackLabel } from "@/player/subtitles";
 import type { Cast } from "@/player/useCast";
 import type { Remote } from "@/player/useRemote";
 import type { MediaFile } from "@skoop/contract";
@@ -239,7 +239,7 @@ export const SubtitleTrackMenu = ({
   trigger: React.ReactNode;
 }) => {
   const wanted = preferred(file, languages);
-  const [all, setAll] = useState(wanted.length === 0);
+  const [all, setAll] = useState(() => offersAll(file, wanted));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
