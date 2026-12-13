@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "skoop",
+  "identifier": "dev.skoop.desktop",
+  "version": "0.0.0",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "macOSPrivateApi": true,
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "skoop", "width": 1280, "height": 760, "transparent": true }
+    ]
+  },
+  "bundle": { "active": false }
+}
