@@ -104,6 +104,9 @@ jobs:
   # kept in the actions cache; a >1.5x slowdown comments on the commit.
   bench:
     if: github.event_name == 'push'
+    # comment-on-alert writes a commit comment.
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
