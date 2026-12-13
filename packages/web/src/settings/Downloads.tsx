@@ -50,12 +50,12 @@ export const DownloadsTab = () => {
       (v) => {
         setView(v);
         setEdit(undefined);
-        toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : msg.builtin_engine() }));
+        toast.success(msg.client_takes_new_downloads({ client: draft ? draft.kind : "Skoop" }));
       },
     );
   return (
     <div className="space-y-4">
-      <Field label={msg.client()} htmlFor="dl-kind">
+      <Field label={msg.client()} hint={draft ? undefined : msg.skoop_client_hint()} htmlFor="dl-kind">
         <div className="flex items-center gap-2">
           <Select
             id="dl-kind"
@@ -66,7 +66,7 @@ export const DownloadsTab = () => {
               setDraft(k === "builtin" ? undefined : view.external?.kind === k ? view.external : empty(k));
             }}
           >
-            <option value="builtin">{msg.builtin_client()}</option>
+            <option value="builtin">Skoop</option>
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
           </Select>

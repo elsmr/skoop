@@ -296,7 +296,9 @@ const Row = ({
           <div className="flex items-baseline justify-between gap-2">
             <span className="truncate text-sm">
               {label(j)}
-              {j.state === "downloading" && <span className="text-muted-foreground"> · {j.client}</span>}
+              {j.state === "downloading" && j.client !== "builtin" && (
+                <span className="text-muted-foreground"> · {j.client}</span>
+              )}
             </span>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {j.state === "downloading"
