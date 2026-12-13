@@ -429,6 +429,10 @@ export type MediaInfo = v.InferOutput<typeof MediaInfo>;
 export const Keyframes = v.object({
   offset: v.number(),
   times: v.array(v.number()),
+  // Byte offset of the Matroska Cluster holding each keyframe, one per time.
+  // Only the index of a file still downloading carries it, to tell which
+  // segments' bytes are on disk; the sidecar leaves it out.
+  positions: v.optional(v.array(v.number())),
   // The file this describes; a replaced file with the same name reads as unindexed.
   size: v.number(),
   mtimeMs: v.number(),

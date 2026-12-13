@@ -35,6 +35,7 @@ const noProbe: Probe = {
   streams: () => okAsync(undefined),
   subtitleTracks: () => okAsync(undefined),
   keyframes: () => okAsync(undefined),
+  keyframesFromCues: () => okAsync(undefined),
 };
 
 test("enricher: skips when subtitled, writes missing language, retries the rest", async () => {

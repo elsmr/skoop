@@ -191,4 +191,11 @@ export type Probe = {
     duration?: number,
     onProgress?: (ratio: number) => void,
   ): RA<Pick<Keyframes, "offset" | "times"> | undefined>;
+  // The container's own index only, never the full read: for a file that is
+  // not all there yet. `input` is what ffprobe and ffmpeg open, `cues` where
+  // the index's bytes are read.
+  keyframesFromCues(
+    input: string,
+    cues: Pick<TorrentReader, "read" | "close">,
+  ): RA<Pick<Keyframes, "offset" | "times" | "positions"> | undefined>;
 };

@@ -500,7 +500,14 @@ data class ItemDetail(
   val profiles: Profiles,
 )
 
-@Serializable data class Keyframes(val offset: Double, val times: List<Double>, val size: Double, val mtimeMs: Double)
+@Serializable
+data class Keyframes(
+  val offset: Double,
+  val times: List<Double>,
+  val positions: List<Double>? = null,
+  val size: Double,
+  val mtimeMs: Double,
+)
 
 @Serializable
 data class LibraryEntry(

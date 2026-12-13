@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { cueTimes } from "../plan/matroska";
+import { type ByteSource, cuePoints } from "../plan/matroska";
 import { normalizeLanguage } from "../plan/subtitles";
 import { parse, type Check, isSdh, type Keyframes, type MediaInfo, type Probe, type Stream } from "@skoop/contract";
 import { run as spawn } from "./process";
@@ -203,15 +203,22 @@ const keyframeAt = (bin: string, path: string, at: number): RA<{ pts: number; ke
 // The file's own index, trusted only after two of its entries (the last and
 // the middle) prove to sit on keyframes: a muxer that wrote cues anywhere
 // else would otherwise leave an index that breaks every segment after the
-// first bad one.
-const fromCues = (bin: string, path: string): RA<number[]> =>
-  cueTimes(path).andThen((times) => {
+// first bad one. `cues` is where the index is read from when that is not
+// the input itself: a file still downloading, its index read through the
+// client and its packets over a URL.
+const fromCues = (
+  bin: string,
+  path: string,
+  cues: string | ByteSource = path,
+): RA<Pick<Keyframes, "times" | "positions">> =>
+  cuePoints(cues, path).andThen((points) => {
+    const times = points.map((p) => p.time);
     const samples = [times[times.length - 1], times[Math.floor(times.length / 2)]].filter(
       (t): t is number => t !== undefined && t > 0,
     );
     return traverse(samples, (t) => keyframeAt(bin, path, t)).andThen((hits) =>
       hits.every((h, i) => h?.key && Math.abs(h.pts - (samples[i] ?? 0)) < 0.002)
-        ? okAsync(times)
+        ? okAsync({ times, positions: points.map((p) => p.position) })
         : err(fail(SCOPE, `${path}: cues are not on keyframes`)),
     );
   });
@@ -278,6 +285,7 @@ const keyframes = (
   onProgress: (ratio: number) => void,
 ): RA<Pick<Keyframes, "offset" | "times">> =>
   fromCues(bin, path)
+    .map((k) => k.times)
     .orElse(() => fromPackets(bin, path, duration, onProgress))
     .andThen((times) => reorderOffset(ffmpeg, path).map((offset) => ({ offset, times })));
 
@@ -299,6 +307,10 @@ export const ffprobe = (
   // The index needs both binaries: ffprobe for the keyframes, ffmpeg for the offset.
   keyframes: (path, duration, onProgress = () => {}) =>
     bin === undefined || ffmpeg === undefined ? okAsync(undefined) : keyframes(bin, ffmpeg, path, duration, onProgress),
+  keyframesFromCues: (input, cues) =>
+    bin === undefined || ffmpeg === undefined
+      ? okAsync(undefined)
+      : fromCues(bin, input, cues).andThen((k) => reorderOffset(ffmpeg, input).map((offset) => ({ offset, ...k }))),
 });
 
 export const ffprobeCheck = (): Check => {

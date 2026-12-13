@@ -87,6 +87,7 @@ test("enricher: no ffprobe or ffmpeg is a skip, not a retry", async () => {
     streams: () => okAsync(undefined),
     subtitleTracks: () => okAsync(undefined),
     keyframes: () => okAsync(undefined),
+    keyframesFromCues: () => okAsync(undefined),
   };
   const t: Target = { item, path: import.meta.path, originalName: "x", releaseName: "x" };
   expect(await keyframesEnricher(none).apply(t)).toBeOk({ status: "skipped", note: "ffprobe or ffmpeg not found" });
