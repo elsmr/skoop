@@ -184,9 +184,27 @@ fn main() {
             let mpv = Mpv::new(&options)?;
             #[cfg(target_os = "macos")]
             video_macos::attach(&window, mpv.handle(), hdr)?;
-            if let Some(file) = std::env::args().nth(1) {
-                mpv.command(&["loadfile".into(), file])?;
-                window.navigate(Url::parse(&format!("{LOCAL}/player-test.html"))?)?;
+            // `--server=builtin` or `--server=<url>` skips the connect page;
+            // any other argument is a file for the player test page.
+            match std::env::args().nth(1) {
+                Some(arg) if arg.starts_with("--server=") => {
+                    let target = arg.trim_start_matches("--server=").to_string();
+                    let (mode, url) = match target.as_str() {
+                        "builtin" => ("integrated".to_string(), String::new()),
+                        _ => ("remote".to_string(), target),
+                    };
+                    let (app, window) = (app.handle().clone(), window.clone());
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = connect(app, window, mode, url).await {
+                            eprintln!("connect: {e}");
+                        }
+                    });
+                }
+                Some(file) => {
+                    mpv.command(&["loadfile".into(), file])?;
+                    window.navigate(Url::parse(&format!("{LOCAL}/player-test.html"))?)?;
+                }
+                None => {}
             }
             let mpv = Arc::new(mpv);
             for name in OBSERVED {

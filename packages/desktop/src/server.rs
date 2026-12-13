@@ -26,12 +26,13 @@ impl Sidecar {
         let inherited = std::env::vars()
             .filter(|(k, _)| !k.starts_with("SKOOP_") || k.starts_with("SKOOP_E2E_"));
         let child = Command::new(&bin)
-            .arg("daemon")
+            .args(["daemon", "--attached"])
             .env_clear()
             .envs(inherited)
             .env("SKOOP_HOME", &home)
             .env("SKOOP_DAEMON__LISTEN", format!("127.0.0.1:{port}"))
-            .stdin(Stdio::null())
+            // Held open for the daemon's lifetime; when this process dies, so does the pipe, and the daemon stops.
+            .stdin(Stdio::piped())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
             .spawn()
