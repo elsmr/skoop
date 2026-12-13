@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Each target's rqbit addon, built where it runs: release.sh embeds all four.
+  # Each target's rqbit addon, built where it runs: release.sh embeds all five.
   # Ubuntu 22.04 links the Linux ones against glibc 2.35.
   addon:
     strategy:
@@ -29,6 +29,7 @@ jobs:
           - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
           - { runner: macos-latest, target: aarch64-apple-darwin }
           - { runner: macos-latest, target: x86_64-apple-darwin }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -125,7 +126,7 @@ jobs:
         run: |
           gh release create "v${{ inputs.version }}" --draft --target "$GITHUB_SHA" \
             --title "skoop ${{ inputs.version }}" --generate-notes \
-            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
+            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
 
   image:
     runs-on: ubuntu-latest

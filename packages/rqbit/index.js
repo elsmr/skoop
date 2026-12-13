@@ -10,4 +10,6 @@ module.exports =
         ? require("./rqbit.linux-x64-gnu.node")
         : process.platform === "linux" && process.arch === "arm64"
           ? require("./rqbit.linux-arm64-gnu.node")
-          : require(`./rqbit.${process.platform}-${process.arch}.node`);
+          : process.platform === "win32" && process.arch === "x64"
+            ? require("./rqbit.win32-x64.node")
+            : require(`./rqbit.${process.platform}-${process.arch}.node`);

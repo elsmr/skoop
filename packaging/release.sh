@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
 # Every release artifact, from a source checkout, on any host Bun runs on:
-#   packaging/release.sh [version]  →  packages/cli/dist/release/{skoop-<os>-<arch>.tar.gz, SHA256SUMS, skoop.rb}
+#   packaging/release.sh [version]  →  packages/cli/dist/release/{skoop-<os>-<arch>.tar.gz, skoop-windows-x64.zip, SHA256SUMS, skoop.rb}
 # The workflow runs exactly this; a local run produces the same files.
 # SKOOP_BASE_URL is where the formula fetches from; the default is the GitHub
 # release for the version, `file://…/dist/release` tests it offline.
-# One host cross-compiles all four targets, embedding each one's rqbit addon:
+# One host cross-compiles all five targets, embedding each one's rqbit addon:
 # packages/rqbit/rqbit.<os>-<arch>[-gnu].node must exist for every target
 # (`bun run build:rqbit <rust triple>`; the workflow builds each on its own
 # runner), and `bun build` fails on the first that does not.
@@ -26,7 +26,11 @@ for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
   COPYFILE_DISABLE=1 tar --no-xattrs -C "$out/$t" -czf "$out/skoop-$t.tar.gz" skoop
   rm -r "$out/$t"
 done
-(cd "$out" && shasum -a 256 skoop-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+# Windows (experimental) gets a zip, which Explorer opens; the formula never lists it.
+(cd packages/cli && bun build --compile --minify --target=bun-windows-x64 src/main.ts --outfile dist/release/windows-x64/skoop.exe)
+(cd "$out/windows-x64" && zip -q -X ../skoop-windows-x64.zip skoop.exe)
+rm -r "$out/windows-x64"
+(cd "$out" && shasum -a 256 skoop-*.tar.gz skoop-windows-x64.zip > SHA256SUMS && cat SHA256SUMS)
 
 sha() { awk -v f="skoop-$1.tar.gz" '$2 == f { print $1 }' "$out/SHA256SUMS"; }
 sed -e "s|@VERSION@|$version|" \

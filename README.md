@@ -20,8 +20,8 @@ library as soon as it is complete, with subtitles, seek previews and intro marke
 a separate torrent client, media server or *arr stack, though skoop works with Transmission,
 qBittorrent, Jellyfin and Plex if you already run them.
 
-skoop is one binary (Bun) with SQLite state and a TOML config, on Linux and macOS. You drive it
-from the web app, the Android TV app or the CLI.
+skoop is one binary (Bun) with SQLite state and a TOML config, on Linux and macOS (Windows is
+experimental, see [Status](#status)). You drive it from the web app, the Android TV app or the CLI.
 
 ## Features
 
@@ -150,10 +150,10 @@ skoop init               # library folders, an indexer, the owner account, the d
 
 ### Release binaries
 
-`packaging/release.sh` builds tarballs for `linux`/`darwin` × `x64`/`arm64` and a Homebrew
-formula, and the `release` workflow also pushes a multi-arch image to ghcr.io. No public release
-is published yet. Once one is, `packaging/install.sh` installs the right tarball into
-`~/.local/bin`:
+`packaging/release.sh` builds tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
+`skoop-windows-x64.zip` and a Homebrew formula, and the `release` workflow also pushes a
+multi-arch image to ghcr.io. No public release is published yet. Once one is,
+`packaging/install.sh` installs the right tarball into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
@@ -588,7 +588,11 @@ agents.
 ## Status
 
 v0.1. Tested end to end with Transmission + Jellyfin on Linux. qBittorrent, Plex, TMDB, OMDb and
-Torznab adapters are written against their documented APIs and need real-world confirmation. Windows is not supported.
+Torznab adapters are written against their documented APIs and need real-world confirmation.
+
+Windows (x64) is experimental: it builds and its unit tests run in CI, but nobody has run it on a
+real Windows machine yet. Running the daemon as a service and client hooks are Linux and macOS
+only; on Windows, run `skoop daemon` yourself.
 
 Roadmap: re-picking a release when a download stalls, notifications (webhook / Apprise), and
 quality upgrades.

@@ -8,6 +8,7 @@ const TARGETS: Record<string, { triple: string; lib: string }> = {
   "darwin-x64": { triple: "x86_64-apple-darwin", lib: "libskoop_rqbit.dylib" },
   "linux-x64-gnu": { triple: "x86_64-unknown-linux-gnu", lib: "libskoop_rqbit.so" },
   "linux-arm64-gnu": { triple: "aarch64-unknown-linux-gnu", lib: "libskoop_rqbit.so" },
+  "win32-x64": { triple: "x86_64-pc-windows-msvc", lib: "skoop_rqbit.dll" },
 };
 
 const host = `${process.platform}-${process.arch}${process.platform === "linux" ? "-gnu" : ""}`;

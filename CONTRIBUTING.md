@@ -215,9 +215,10 @@ per commit; the message says what is true afterwards, not what was done.
 
 ## Releases
 
-`packaging/release.sh [version]` builds four binaries (`linux`/`darwin` × `x64`/`arm64`) and
-`SHA256SUMS` into `packages/cli/dist/release`, cross-compiled on whatever host runs it once
-`packages/rqbit` holds all four targets' addons (the workflow builds each on its own runner). The
+`packaging/release.sh [version]` builds five binaries (`linux`/`darwin` × `x64`/`arm64`, and an
+experimental `windows-x64` zip) and `SHA256SUMS` into `packages/cli/dist/release`, cross-compiled
+on whatever host runs it once `packages/rqbit` holds all five targets' addons (the workflow builds
+each on its own runner). The
 `release` workflow runs the same script by hand (`workflow_dispatch`) and publishes nothing unless
 `publish` is ticked, and then only a draft release and a private ghcr.io image. To test each channel
 without publishing anything:
