@@ -23,6 +23,7 @@ browser, on Android TV or over Chromecast. One binary replaces the torrent clien
 - **Built-in torrent engine** (rqbit), or Transmission and qBittorrent.
 - **Bring your own indexers**: Torznab/Newznab, or any JSON/RSS search API. None are bundled.
 - **Plays anything in the browser**: MKV, E-AC-3 and DTS are remuxed to HLS on the fly.
+- **Play now**: start a title and watch it while it downloads, in the browser or on the TV.
 - **Android TV app and Chromecast**, with E-AC-3/TrueHD passthrough. AirPlay works through Safari.
 - **Skip intro, next episode, seek previews and synced subtitles**, added after import.
 - **Accounts** with their own watch state and three roles: viewer, manager and owner.
@@ -188,6 +189,24 @@ browser can't decode it. The stream is cut into segments on the file's keyframes
 every file gets a keyframe index (`[enrich.keyframes]`). If the index is missing, the player builds
 it on first play, and the title shows as *indexing* until then.
 
+**Play now** (in Add, on the title page and beside each release in the picker) starts a download
+and opens the player at once. A title still downloading also offers Play, in the browser and on
+the TV. Either way it plays from the start once its first seconds are on disk, after waiting up to
+ten seconds for subtitles; the timeline grows with the download, and a seek stops at what has
+arrived. This works for Matroska and MP4 files, whose own index (Cues, or the MP4's moov) is read
+first wherever in the file it sits; other containers play once imported. While the download is
+slower than the video, the daemon asks the trackers and the DHT for more peers, at most every five
+minutes. A download's details list its peers and have *Find more peers* and *Add peer* for doing
+it by hand.
+
+Play now always downloads through Skoop's own engine, even when qBittorrent or Transmission is set
+up, because neither hands over a file before it completes. The engine connects from the daemon's
+machine, not through your client and whatever VPN it sits behind. So playing while downloading is
+on by default only when no external client is set; with one, Play now stays hidden until the owner
+turns on **Settings → Playback → Play while downloading**. `[playback] stream_while_downloading`
+in config.toml decides it either way and locks the switch. `[clients.builtin] trackers` adds
+announce URLs to every public torrent the engine downloads, never to a private one.
+
 The player reports progress per user, and the title page resumes and offers the next episode.
 `[enrich.skips]` gives the player a *Skip intro* button and a *Next episode* countdown in the
 credits, but only where the daemon is sure of them. A crowd-sourced guess gets the button without
@@ -349,6 +368,11 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # pass = "…"
 # [clients.builtin]
 # download_dir = "/srv/media/downloads"  # on the library's disk so imports hardlink; listen_port = 6881 pins the peer port
+# trackers = ["udp://tracker.example:1337/announce"]   # added to every public torrent, never to a private one
+
+# [playback]
+# stream_while_downloading = true      # Play now, and Play on a title still downloading (always through the built-in
+                                       # engine). Unset: on without an external client, off with one; Settings → Playback
 
 # [players.jellyfin]                   # only alongside an existing media server: refreshed after each import
 # url = "http://127.0.0.1:8096"        # or [players.plex] with token = "…"
@@ -375,8 +399,8 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 # width = 240                          # thumbnail width; sheets are 10×10 (tile = 10), JPEG qscale 6 (quality)
 
 [enrich.keyframes]                     # keyframe index the web player streams MKVs from (HLS); read from the file's own
-# enabled = true                       # cues, else one ffprobe pass. On by default; the player asks for it on demand and
-                                       # `skoop library enrich <dir> --only keyframes` does the backlog
+# enabled = true                       # cues or MP4 sample tables, else one ffprobe pass. On by default; the player asks
+                                       # for it on demand and `skoop library enrich <dir> --only keyframes` does the backlog
 
 [enrich.skips]                         # where the intro and credits are: Skip intro in the player, Next episode in
 # enabled = true                       # the credits, and the episode counted as watched. Named chapters first, then
