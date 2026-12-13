@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MediaItem, Probe, Stream, TorrentReader } from "@skoop/contract";
-import type { InflightFile } from "@skoop/core";
+import { configureLog, ffprobe, type InflightFile } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { attemptAsync, errAsync, fail, okAsync } from "@skoop/std/result";
 import { hlsCodecs, media, stripsDolbyVision, toVtt } from "./media";
@@ -71,7 +71,10 @@ test("the remux drops Dolby Vision layers only where a base layer stands on its 
 
 // A movie with one file still downloading, every read on it waiting for a
 // piece that never comes, as after its torrent is removed.
-const downloading = (keyframesFromCues: Probe["keyframesFromCues"]) => {
+const downloading = (
+  keyframesFromCues: Probe["keyframesFromCues"],
+  streams: Probe["streams"] = () => okAsync(undefined),
+) => {
   const film: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
   const open = new Set<TorrentReader>();
   const reader = (): TorrentReader => {
@@ -98,7 +101,7 @@ const downloading = (keyframesFromCues: Probe["keyframesFromCues"]) => {
     open: () => okAsync(reader()),
   };
   const probe: Probe = {
-    streams: () => okAsync(undefined),
+    streams,
     subtitleTracks: () => okAsync(undefined),
     keyframes: () => okAsync(undefined),
     keyframesFromCues,
@@ -147,4 +150,18 @@ test("media: an index that failed on a read is tried again on the next sight, on
   }
   expect(tries.n).toBe(2);
   d.m.close();
+});
+
+test("media: the loopback secret is in no log line, though ffprobe's command line is", async () => {
+  const p = ffprobe();
+  if (!p.available) return;
+  const lines: string[] = [];
+  configureLog({ level: "debug", sinks: [(_, msg, fields) => lines.push(JSON.stringify([msg, fields]))] });
+  const d = downloading((_, cues) => cues.read(0, 16).map(() => undefined), p.streams);
+  unwrap(await d.files());
+  d.m.close();
+  configureLog({ level: "info", sinks: [] });
+  const urls = lines.join("\n").match(/http:\/\/127\.0\.0\.1:\d+\/[^/"]+/g) ?? [];
+  expect(urls.length).toBeGreaterThan(0);
+  expect(urls.filter((u) => !u.endsWith("/<redacted>"))).toEqual([]);
 });

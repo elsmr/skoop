@@ -1,4 +1,5 @@
 import type { TorrentReader } from "@skoop/contract";
+import { redact } from "@skoop/core";
 import { okAsync, type RA } from "@skoop/std/result";
 
 // A read resolves only once every byte it asks for is on disk, so a chunk is
@@ -59,11 +60,14 @@ export const rangeResponse = (
 // ffmpeg and ffprobe seek in a file or over HTTP, nothing else; a file still
 // downloading is neither, so they read it from here. Loopback only, an
 // ephemeral port and a secret minted per process: nothing outside this host
-// can reach it, and nothing on it without the secret. Started on first use.
+// can reach it, and nothing on it without the secret. The secret is in
+// ffmpeg's command line, which `ps` shows on this host, and out of every log
+// line (`redact`). Started on first use.
 // `?below=n` serves the file as if it ended at byte n: a reader that must not
 // wait for pieces sees the end of the file instead.
 export const loopback = () => {
   const secret = crypto.randomUUID();
+  redact(secret);
   const tokenOf = (id: string) => Bun.hash(id).toString(36);
   const opens = new Map<string, () => RA<TorrentReader>>();
   const state: { server?: Bun.Server<unknown> } = {};

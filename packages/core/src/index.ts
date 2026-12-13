@@ -75,7 +75,7 @@ export { runViews, type InFlight } from "./flow/runs";
 export { type FollowResult } from "./flow/follow";
 export { cached, confident, metadataService, plausible } from "./flow/metadata";
 export { boot } from "./flow/boot";
-export { configureLog, isLevel, log, type Fields, type Level, type Logger, type Sink } from "./log";
+export { configureLog, isLevel, log, redact, type Fields, type Level, type Logger, type Sink } from "./log";
 export * from "./telemetry";
 export {
   type EnrichPlan,
