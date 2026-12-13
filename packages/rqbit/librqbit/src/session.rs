@@ -1632,7 +1632,8 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
     }
 }
 
-#[cfg(test)]
+// skoop: needs upstream's resources/ fixture (a 215 KB torrent), which is not vendored.
+#[cfg(any())]
 mod tests {
     use buffers::ByteBuf;
     use itertools::Itertools;
