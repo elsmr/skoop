@@ -137,6 +137,13 @@ const tidewaterPack = release(tidewater.name, tidewater.year, "S01");
 const tidewaterVideo = (i: number) => (i === 3 ? trickle.sample : seed.sample);
 await trickle.seedPack(tidewaterPack, tidewaterEps, (i) => i === 3, tidewaterVideo);
 const tidewaterRelease = await seed.seedPack(tidewaterPack, tidewaterEps, (i) => i < 3, tidewaterVideo);
+// Not downloaded, for Play now in Add: a pack whose E01 comes from the throttled peer.
+const bramble = { name: "Bramble Street", year: "2018" };
+const brambleEps = [1, 2, 3, 4, 5, 6].map((n) => release(bramble.name, bramble.year, ep(n)));
+const bramblePack = release(bramble.name, bramble.year, "S01");
+const brambleVideo = (i: number) => (i === 0 ? trickle.sample : seed.sample);
+await trickle.seedPack(bramblePack, brambleEps, (i) => i === 0, brambleVideo);
+const brambleRelease = await seed.seedPack(bramblePack, brambleEps, (i) => i > 0, brambleVideo);
 // Everything but one is seeded and plays; Orbital Decay never gets a peer, so
 // the activity tray always has something at 0%. Its seeded 720p ranks below
 // the stalled 1080p, so it is what a swap goes to.
@@ -146,6 +153,7 @@ fake.releases.push(
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)))))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(meridian.name, meridian.year, ep(n)))))),
   { ...tidewaterRelease, magnet: `${tidewaterRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
+  { ...brambleRelease, magnet: `${brambleRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
   fake.stalled(release("Orbital Decay", "2020")),
   await seed.seed(release("Orbital Decay", "2020").replace("1080p", "720p")),
 );
