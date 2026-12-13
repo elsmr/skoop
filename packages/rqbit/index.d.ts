@@ -13,6 +13,22 @@ export declare class RqbitSession {
   getSessionStats(): RqbitSessionStats;
   stop(): Promise<void>;
   updateLimits(downloadBps?: number | null, uploadBps?: number | null): void;
+  /** Async because opening a stream reconnects peers. */
+  openFile(index: number, fileIndex: number): Promise<RqbitFile>;
+}
+
+/**
+ * One open read handle on a file inside a torrent. While it exists the pieces
+ * after its last read position are fetched ahead of everything else; `read`
+ * resolves only once the bytes are on disk, and waits until `close` for a
+ * piece that never comes.
+ */
+export declare class RqbitFile {
+  get length(): number;
+  /** Clipped to the file; empty at EOF. One read at a time. */
+  read(offset: number, length: number): Promise<Buffer>;
+  /** Drops the stream and its claim on piece priority; a pending read rejects. */
+  close(): Promise<void>;
 }
 
 export declare function initTracing(): void;
@@ -60,6 +76,8 @@ export interface TorrentStats {
 }
 
 export interface TorrentFile {
+  /** The file's position in the metainfo, padding files counted; what `openFile` takes. */
+  index: number;
   /** Relative to the torrent's root, as listed in its metainfo. */
   path: string;
   length: number;

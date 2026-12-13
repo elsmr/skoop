@@ -48,6 +48,8 @@ pub struct RqbitSessionStats {
 
 #[napi(object)]
 pub struct TorrentFile {
+    /// The file's position in the metainfo, padding files counted; what `openFile` takes.
+    pub index: u32,
     /// Relative to the torrent's root, as listed in its metainfo.
     pub path: String,
     pub length: i64,

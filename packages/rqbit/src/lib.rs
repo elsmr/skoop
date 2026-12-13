@@ -1,9 +1,11 @@
 use napi_derive::napi;
 use tracing_subscriber::EnvFilter;
 
+mod file;
 mod models;
 mod session;
 
+pub use file::*;
 pub use models::*;
 pub use session::*;
 

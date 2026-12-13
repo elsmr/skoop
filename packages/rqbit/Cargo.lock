@@ -2502,6 +2502,7 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
 ]

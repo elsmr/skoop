@@ -54,7 +54,8 @@ else {
     const details = await settled();
 
     expect(details?.files.map((f) => ({ ...f, path: posix(f.path) }))).toEqual(
-      files.map((f) => ({
+      files.map((f, i) => ({
+        index: 2 * i,
         path: f.path,
         length: f.data.length,
         doneBytes: f.path === "extras/two.bin" ? 0 : f.data.length,

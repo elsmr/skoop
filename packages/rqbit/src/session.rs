@@ -6,6 +6,7 @@ use librqbit::{Session, AddTorrent};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+use crate::file::RqbitFile;
 use crate::models::*;
 
 #[napi]
@@ -183,6 +184,7 @@ impl RqbitSession {
                     .enumerate()
                     .filter(|(_, f)| !f.attrs.padding)
                     .map(|(i, f)| TorrentFile {
+                        index: i as u32,
                         path: f.relative_filename.to_string_lossy().into_owned(),
                         length: f.len as i64,
                         done_bytes: file_progress.get(i).copied().unwrap_or(0) as i64,
@@ -272,6 +274,25 @@ impl RqbitSession {
     #[napi]
     pub async fn stop(&self) {
         self.inner.stop().await;
+    }
+
+    /// A read handle on one file; see `RqbitFile`. Async because opening a
+    /// stream reconnects peers, which needs the runtime.
+    #[napi]
+    pub async fn open_file(&self, index: u32, file_index: u32) -> Result<RqbitFile> {
+        let handle = self
+            .inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?;
+        let length = handle
+            .with_metadata(|m| m.file_infos.get(file_index as usize).map(|f| f.len))
+            .ok()
+            .flatten()
+            .ok_or_else(|| Error::from_reason(format!("torrent {index} has no file {file_index}")))?;
+        let stream = handle
+            .stream(file_index as usize)
+            .map_err(|e| Error::from_reason(format!("stream: {e}")))?;
+        Ok(RqbitFile::new(stream, length))
     }
 
     #[napi]

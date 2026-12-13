@@ -38,6 +38,15 @@ export type Indexer = {
   test(): Promise<Check>;
 };
 
+// A file inside a torrent, readable before the torrent completes. While it is
+// open the pieces after the last read come first; a read resolves once its
+// bytes are on disk, so one waiting on a piece no peer has waits until `close`.
+export type TorrentReader = {
+  size: number;
+  read(offset: number, length: number): RA<Uint8Array>;
+  close(): Promise<void>;
+};
+
 export type Downloader = {
   name: string;
   add(release: Release, opts: { seedRatio: number }): RA<string>;
@@ -47,6 +56,8 @@ export type Downloader = {
   pause?(clientId: string, paused: boolean): RA<void>;
   // Peers and trackers, for one torrent's detail view.
   swarm?(clientId: string): RA<Swarm>;
+  // `path` as the torrent's `files` list it.
+  open?(clientId: string, path: string): RA<TorrentReader>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;

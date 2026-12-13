@@ -5,7 +5,15 @@ import * as v from "valibot";
 import { log } from "../../log";
 import { daemonClient } from "../daemon";
 import { underTest } from "../http";
-import { type Downloader, type Hook, type HookEvent, Release, type Swarm, Torrent } from "@skoop/contract";
+import {
+  type Downloader,
+  type Hook,
+  type HookEvent,
+  Release,
+  type Swarm,
+  Torrent,
+  type TorrentReader,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
 
@@ -31,9 +39,11 @@ const hook: Hook = {
 
 // rqbit lists files relative to the torrent's own folder, which it makes
 // under the download dir only for a torrent of two or more files.
+const pathOf = (name: string, d: TorrentDetails, path: string) => (d.files.length < 2 ? path : join(name, path));
+
 const filesOf = (name: string, d: TorrentDetails): Torrent["files"] =>
   d.files.map((f) => ({
-    path: d.files.length < 2 ? f.path : join(name, f.path),
+    path: pathOf(name, d, f.path),
     bytes: f.length,
     doneBytes: f.doneBytes,
   }));
@@ -48,6 +58,7 @@ export type Engine = {
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
+  open(key: string, path: string): RA<TorrentReader>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
@@ -161,6 +172,22 @@ export const engine = (
         );
       };
 
+      const open = (key: string, path: string): RA<TorrentReader> => {
+        const id = entries.get(key)?.id;
+        if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
+        return attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)]))
+          .andThen(([s, d]) => {
+            const f = s && d?.files.find((x) => pathOf(s.name, d, x.path) === path);
+            return f ? ok(f.index) : err(fail(SCOPE, `torrent ${key} has no file ${path}`));
+          })
+          .andThen((index) => attemptAsync(SCOPE, session.openFile(id, index)))
+          .map((file) => ({
+            size: file.length,
+            read: (offset, length) => attemptAsync(SCOPE, file.read(offset, length)),
+            close: () => file.close(),
+          }));
+      };
+
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
 
       const stop = () => session.stop();
@@ -220,6 +247,7 @@ export const engine = (
           }),
         list,
         swarm,
+        open,
         remove: (key, deleteData) => {
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
@@ -270,6 +298,7 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   add: eng.add,
   list: eng.list,
   swarm: eng.swarm,
+  open: eng.open,
   remove: eng.remove,
   pause: eng.pause,
   hook: () => hook,

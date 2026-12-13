@@ -176,4 +176,42 @@ else {
     expect(await eng.swarm("0".repeat(40))).toBeErr();
     expect(await eng.remove(pack.infoHash, true)).toBeOk();
   }, 30_000);
+
+  test("open: a file reads by path while the torrent downloads; a read no peer can serve waits until close", async () => {
+    const have = new Uint8Array(3 * PIECE).map((_, i) => i % 251);
+    const files = [
+      { path: "missing.bin", data: new Uint8Array(PIECE + 1).fill(7) },
+      { path: "have.bin", data: have },
+    ];
+    const pack = torrentFor("reads", files);
+    await mkdir(join(seedDir, "reads"));
+    await writeFile(join(seedDir, "reads", "have.bin"), have);
+    await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(pack.bytes), { overwrite: true }));
+    const magnet = `magnet:?xt=urn:btih:${pack.infoHash}&x.pe=127.0.0.1:${seedPort}`;
+    expect(await eng.add({ indexer: "test", title: "reads", magnet }, { seedRatio: 0 })).toBeOk(pack.infoHash);
+
+    const deadline = Date.now() + 20_000;
+    const listed = async (): Promise<void> => {
+      const t = unwrap(await eng.list()).find((x) => x.clientId === pack.infoHash);
+      if ((t?.files.length ?? 0) > 0 || Date.now() > deadline) return;
+      await Bun.sleep(100);
+      return listed();
+    };
+    await listed();
+
+    const reader = unwrap(await eng.open(pack.infoHash, join("reads", "have.bin")));
+    expect(reader.size).toBe(have.length);
+    expect(await reader.read(PIECE + 10, 1_000)).toBeOk(Buffer.from(have.subarray(PIECE + 10, PIECE + 1_010)));
+    expect(await reader.read(have.length - 5, 100)).toBeOk(Buffer.from(have.subarray(have.length - 5)));
+    await reader.close();
+
+    const missing = unwrap(await eng.open(pack.infoHash, join("reads", "missing.bin")));
+    const pending = missing.read(0, 10);
+    expect(await Promise.race([pending.then(() => "settled"), Bun.sleep(300).then(() => "waiting")])).toBe("waiting");
+    await missing.close();
+    expect(await pending).toBeErr();
+
+    expect(await eng.open(pack.infoHash, "reads/nope.bin")).toBeErr();
+    expect(await eng.remove(pack.infoHash, true)).toBeOk();
+  }, 30_000);
 }
