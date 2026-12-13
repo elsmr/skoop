@@ -1,15 +1,26 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { isImdbId, type MediaItem, type LibraryEntry } from "@skoop/contract";
+import { isImdbId, type Kind, type MediaItem, type LibraryEntry } from "@skoop/contract";
 import { inSpan } from "../telemetry";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
-import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
+import { attemptAsync, fail, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 // Disk is the only source of truth for what the library holds: the
 // `[imdbid-…]` tag on a folder says what it is, the file names say which
-// episodes. No index to keep in sync.
-export type Roots = { movies: string; series: string };
+// episodes. No index to keep in sync. A kind may span several roots (drives);
+// a title is whatever its tagged folders hold across all of them.
+export type Roots = { movies: string[]; series: string[] };
+
+export const rootsOf = (roots: Roots, kind: Kind) => (kind === "movie" ? roots.movies : roots.series);
+export const allRoots = (roots: Roots) => [...roots.movies, ...roots.series];
+export const isWithin = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+export const rootOf = (roots: string[], path: string) => roots.find((r) => isWithin(path, r));
+
+// Two roots where one holds the other: a title in the inner one would be
+// read twice and written under the wrong kind.
+export const overlapping = (roots: string[]): [string, string] | undefined =>
+  roots.flatMap((a, i) => roots.flatMap((b, j): [string, string][] => (i !== j && isWithin(a, b) ? [[a, b]] : [])))[0];
 
 export const imdbTag = (name: string) =>
   name
@@ -62,72 +73,90 @@ const keysOf = (item: MediaItem, files: string[]): string[] => keyed(item, files
 export type Sidecar = { path: string; lang?: string; flag?: "forced" | "sdh" };
 export type MediaFile = { key: string; path: string; sidecars: Sidecar[] };
 
+// A root that cannot be listed is usually a drive that is not mounted.
+const listed = (root: string): RA<string[]> =>
+  attemptAsync("library", readdir(root)).mapErr(() =>
+    fail("library", `cannot read library folder ${root}; is its drive connected?`),
+  );
+const names = (root: string): RA<string[]> => listed(root).orElse(() => okAsync([]));
+
+const tagged = (list: (root: string) => RA<string[]>, roots: Roots, item: MediaItem): RA<string[]> =>
+  ResultAsync.combine(
+    rootsOf(roots, item.kind).map((root) =>
+      list(root).map((ns) => ns.filter((n) => imdbTag(n) === item.imdbId).map((n) => join(root, n))),
+    ),
+  ).map((lists) => lists.flat());
+
+// The title's folders, one per root that holds part of it, in root order.
+// An unreadable root contributes nothing: what is there still plays.
+export const foldersOf = (roots: Roots, item: MediaItem): RA<string[]> => tagged(names, roots, item);
+
+const filesIn = (folders: string[]): RA<string[][]> => ResultAsync.combine(folders.map(walk));
+
 // Playable files of a title, each with its sidecar subtitle files. A walk of
-// the title's folder on every call, which is why it is a span.
+// the title's folders on every call, which is why it is a span. A movie is
+// one feature even when several drives hold a folder for it: the first wins.
 export const filesOf = (roots: Roots, item: MediaItem): RA<MediaFile[]> =>
   inSpan("library files", { attributes: { "skoop.imdb": item.imdbId } }, (span) =>
-    folderOf(roots, item)
-      .andThen((dir) => (dir ? walk(dir) : okAsync([])))
-      .andTee((files) => span.setAttribute("skoop.files", files.length))
-      .map((files) => {
-        const subs = files.filter((f) => isSubtitle(f));
-        return keyed(item, files.filter(isVideo)).map((f) => ({
-          ...f,
-          sidecars: subs
-            .filter((s) => dirname(s) === dirname(f.path) && basename(s).startsWith(`${stem(f.path)}.`))
-            .map((s) => ({ path: s, ...tagOf(s) })),
-        }));
+    foldersOf(roots, item)
+      .andThen(filesIn)
+      .andTee((perFolder) => span.setAttribute("skoop.files", perFolder.flat().length))
+      .map((perFolder) => {
+        const all = perFolder.flatMap((files) => {
+          const subs = files.filter((f) => isSubtitle(f));
+          return keyed(item, files.filter(isVideo)).map((f) => ({
+            ...f,
+            sidecars: subs
+              .filter((s) => dirname(s) === dirname(f.path) && basename(s).startsWith(`${stem(f.path)}.`))
+              .map((s) => ({ path: s, ...tagOf(s) })),
+          }));
+        });
+        return item.kind === "movie" ? all.slice(0, 1) : all;
       }),
   );
 
 // `addedAt` is the folder's mtime (ISO 8601): when the title landed, or was
 // last touched by an import. No index to keep in sync.
+const entriesIn = (root: string, kind: Kind): RA<LibraryEntry[]> =>
+  names(root).andThen((ns) =>
+    ResultAsync.combine(
+      ns.flatMap((folder) => {
+        const imdbId = imdbTag(folder);
+        if (!imdbId) return [];
+        return [
+          attemptAsync("library", stat(join(root, folder)))
+            .map((s): LibraryEntry => ({ imdbId, kind, folder, addedAt: s.mtime.toISOString() }))
+            .orElse(() => okAsync<LibraryEntry>({ imdbId, kind, folder })),
+        ];
+      }),
+    ),
+  );
+
+// One entry per title: a title spread over several roots names the folder
+// in the first and was added when its newest folder last changed.
+const merged = (entries: LibraryEntry[]): LibraryEntry[] =>
+  [...Map.groupBy(entries, (e) => e.imdbId).values()].flatMap(([first, ...rest]) => {
+    if (!first) return [];
+    const latest = [first, ...rest]
+      .flatMap((e) => (e.addedAt ? [e.addedAt] : []))
+      .toSorted()
+      .at(-1);
+    return [latest ? { ...first, addedAt: latest } : first];
+  });
 
 // Every title the library holds, by the tag on its folder.
 export const libraryEntries = (roots: Roots): RA<LibraryEntry[]> =>
   ResultAsync.combine(
-    (["movie", "series"] as const).map((kind) => {
-      const root = kind === "movie" ? roots.movies : roots.series;
-      return attemptAsync("library", readdir(root))
-        .orElse(() => okAsync([]))
-        .andThen((names) =>
-          ResultAsync.combine(
-            names.flatMap((folder) => {
-              const imdbId = imdbTag(folder);
-              if (!imdbId) return [];
-              return [
-                attemptAsync("library", stat(join(root, folder)))
-                  .map((s): LibraryEntry => ({ imdbId, kind, folder, addedAt: s.mtime.toISOString() }))
-                  .orElse(() => okAsync<LibraryEntry>({ imdbId, kind, folder })),
-              ];
-            }),
-          ),
-        );
-    }),
-  ).map((lists) => lists.flat());
+    (["movie", "series"] as const).flatMap((kind) => rootsOf(roots, kind).map((root) => entriesIn(root, kind))),
+  ).map((lists) => merged(lists.flat()));
 
 export const libraryIds = (roots: Roots): RA<Set<MediaItem["imdbId"]>> =>
   libraryEntries(roots).map((es) => new Set(es.map((e) => e.imdbId)));
 
-// The title's folder in the library, if it has one.
-export const folderOf = (roots: Roots, item: MediaItem): RA<string | undefined> => {
-  const root = item.kind === "movie" ? roots.movies : roots.series;
-  return attemptAsync("library", readdir(root))
-    .orElse(() => okAsync([]))
-    .map((names) => {
-      const dir = names.find((n) => imdbTag(n) === item.imdbId);
-      return dir ? join(root, dir) : undefined;
-    });
-};
-
-// Episode keys ("S03E05") for a show, [MOVIE] for a present movie.
-export const owned = (roots: Roots, item: MediaItem): RA<Set<string>> => {
-  const root = item.kind === "movie" ? roots.movies : roots.series;
-  return attemptAsync("library", readdir(root))
-    .orElse(() => okAsync([]))
-    .andThen((names) => {
-      const dir = names.find((n) => imdbTag(n) === item.imdbId);
-      return dir ? walk(join(root, dir)) : okAsync([]);
-    })
-    .map((files) => new Set(keysOf(item, files.filter(isVideo))));
-};
+// Episode keys ("S03E05") for a show, [MOVIE] for a present movie. What
+// decides downloads, so an unreadable root fails it: with a drive unplugged,
+// its episodes would look missing and be fetched again.
+export const owned = (roots: Roots, item: MediaItem): RA<Set<string>> =>
+  tagged(listed, roots, item)
+    .andThen(filesIn)
+    .map((perFolder) => new Set(perFolder.flatMap((files) => keysOf(item, files.filter(isVideo)))));

@@ -4,7 +4,9 @@ import type { MediaItem } from "@skoop/contract";
 import { planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 
-const lib = { movies: "/lib/Movies", series: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
+const templates = templatesFrom({ preset: "jellyfin" });
+const movies = { root: "/lib/Movies", templates };
+const shows = { root: "/lib/Shows", templates };
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
 const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 
@@ -19,7 +21,7 @@ describe("movie layouts", () => {
   test("scene release: video, nfo, sample, proof", () => {
     const rel = "Harbor.Lights.2017.1080p.BluRay.x264-GRP";
     const plan = planImport(
-      lib,
+      movies,
       movie,
       rel,
       under(`/dl/${rel}`, [`${rel}.mkv`, `${rel}.nfo`, "Sample/sample.mkv", "Proof/proof.jpg"]),
@@ -31,7 +33,7 @@ describe("movie layouts", () => {
   test("release-group style: mp4 + jpg + txt + english srt with language suffix", () => {
     const rel = "Harbor Lights (2017) [1080p] [GRP]";
     const plan = planImport(
-      lib,
+      movies,
       movie,
       rel,
       under(`/dl/${rel}`, [
@@ -47,7 +49,7 @@ describe("movie layouts", () => {
   test("subtitles in Subs/ with numbered language names, sdh and forced", () => {
     const rel = "Harbor.Lights.2017.2160p.WEB-GRP";
     const plan = planImport(
-      lib,
+      movies,
       movie,
       rel,
       under(`/dl/${rel}`, [
@@ -72,7 +74,7 @@ describe("movie layouts", () => {
   test("Featurettes folder becomes featurettes/ under the movie", () => {
     const rel = "Harbor Lights (2014) + Extras (1080p BluRay x265)";
     const plan = planImport(
-      lib,
+      movies,
       movie,
       rel,
       under(`/dl/${rel}`, [
@@ -92,7 +94,7 @@ describe("movie layouts", () => {
     const rel = "Harbor.Lights.2017.1080p";
     const files = under(`/dl/${rel}`, ["Harbor.Lights.2017.1080p.mkv", "Harbor.Lights.2017.Trailer.mkv"]);
     const sizes = new Map(files.map((f, i) => [f, i === 0 ? 5e9 : 1e8]));
-    const plan = planImport(lib, movie, rel, files, (f) => sizes.get(f));
+    const plan = planImport(movies, movie, rel, files, (f) => sizes.get(f));
     expect(dsts(plan)).toEqual([
       `${MOVIE}/Harbor Lights (2017).mkv`,
       `${MOVIE}/featurettes/Harbor.Lights.2017.Trailer.mkv`,
@@ -100,14 +102,14 @@ describe("movie layouts", () => {
   });
 
   test("loose file in the library root", () => {
-    const plan = planImport(lib, movie, "[ Site.com ] Harbor.Lights.2017.MULTI.1080p.mkv", [
+    const plan = planImport(movies, movie, "[ Site.com ] Harbor.Lights.2017.MULTI.1080p.mkv", [
       "/lib/Movies/[ Site.com ] Harbor.Lights.2017.MULTI.1080p.mkv",
     ]);
     expect(dsts(plan)).toEqual([`${MOVIE}/Harbor Lights (2017).mkv`]);
   });
 
   test("already organized: moves are identity", () => {
-    const plan = planImport(lib, movie, "Harbor Lights (2017) [imdbid-tt0000001]", [
+    const plan = planImport(movies, movie, "Harbor Lights (2017) [imdbid-tt0000001]", [
       `${MOVIE}/Harbor Lights (2017).mkv`,
       `${MOVIE}/Harbor Lights (2017).en.srt`,
     ]);
@@ -124,7 +126,7 @@ describe("movie layouts", () => {
       "Quiet Signal S01E01.en.srt",
     ]);
     for (const order of [files, files.toReversed()]) {
-      const plan = planImport(lib, show, "Quiet Signal (2020) [imdbid-tt0000002]", order);
+      const plan = planImport(shows, show, "Quiet Signal (2020) [imdbid-tt0000002]", order);
       expect(plan.skipped).toEqual([]);
       expect(plan.moves.filter((m) => m.src !== m.dst)).toEqual([]);
     }
@@ -135,7 +137,7 @@ describe("show layouts", () => {
   test("season pack with per-episode Subs folders (GRP style)", () => {
     const rel = "Quiet.Signal.S01.1080p.WEBRip.x265[halden]";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, [
@@ -160,7 +162,7 @@ describe("show layouts", () => {
   test("season pack with language-named subtitle folders and episode-named srts", () => {
     const rel = "Quiet.Signal.2009.S03.Season.3.PROPER.1080p.BluRay.x264-GRP [grp]";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, [
@@ -180,7 +182,7 @@ describe("show layouts", () => {
   test("fan-encoded season with Featurettes and readme junk", () => {
     const rel = "Quiet Signal Season 6  [1080p x265 10bit Joy]";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, [
@@ -201,7 +203,7 @@ describe("show layouts", () => {
   test("Plex-style pack: Show (Year) - S02E01 - Title (quality).mkv", () => {
     const rel = "Quiet Quest (2020) Season 2 S02 (1080p ATVP WEB-DL x265 grp)";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, [
@@ -218,7 +220,7 @@ describe("show layouts", () => {
   test("single episode folder with sample dir and nfo", () => {
     const rel = "Quiet.Signal.S02E06.DV.HDR.2160p.WEB.H265-GRP[HLD]";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, [
@@ -232,7 +234,7 @@ describe("show layouts", () => {
   });
 
   test("loose episode file in the shows root", () => {
-    const plan = planImport(lib, show, "the.quiet.signal.s02e02.1080p.web.h264-grp[halden.example].mkv", [
+    const plan = planImport(shows, show, "the.quiet.signal.s02e02.1080p.web.h264-grp[halden.example].mkv", [
       "/lib/Shows/the.quiet.signal.s02e02.1080p.web.h264-grp[halden.example].mkv",
     ]);
     expect(dsts(plan)).toEqual([`${SHOW}/Season 02/Quiet Signal S02E02.mkv`]);
@@ -241,7 +243,7 @@ describe("show layouts", () => {
   test("subtitle-only leftover folder (videos moved earlier) still resolves", () => {
     const rel = "Quiet.Signal.2009.S03.Season.3.PROPER.1080p.BluRay.x264-GRP [grp]";
     const plan = planImport(
-      lib,
+      shows,
       show,
       rel,
       under(`/dl/${rel}`, ["Subs-French/Quiet.Signal.S03E09.1080p.BluRay.x264-GRP.srt", "team.jpg"]),
@@ -250,12 +252,12 @@ describe("show layouts", () => {
   });
 
   test("extras-only leftover folder still resolves", () => {
-    const plan = planImport(lib, movie, "Harbor Lights (2017) + Extras", ["/dl/x/Featurettes/Making Of.mkv"]);
+    const plan = planImport(movies, movie, "Harbor Lights (2017) + Extras", ["/dl/x/Featurettes/Making Of.mkv"]);
     expect(dsts(plan)).toEqual([`${MOVIE}/featurettes/Making Of.mkv`]);
   });
 
   test("multi-episode file", () => {
-    const plan = planImport(lib, show, "Quiet.Signal.S01.720p", [
+    const plan = planImport(shows, show, "Quiet.Signal.S01.720p", [
       "/dl/Quiet.Signal.S01.720p/Quiet.Signal.S01E01-E02.720p.mkv",
     ]);
     expect(dsts(plan)).toEqual([`${SHOW}/Season 01/Quiet Signal S01E01-E02.mkv`]);
@@ -263,7 +265,7 @@ describe("show layouts", () => {
 
   test("bare-numbered files inside a season folder", () => {
     const plan = planImport(
-      lib,
+      shows,
       show,
       "Quiet Signal Season 4 Mp4 1080p",
       under("/dl/Quiet Signal Season 4 Mp4 1080p", ["01.mp4", "02.mp4", "Episode 3.mp4"]),
@@ -277,7 +279,7 @@ describe("show layouts", () => {
 
   test("unresolvable episodes and subtitles are skipped with a reason, never guessed", () => {
     const plan = planImport(
-      lib,
+      shows,
       show,
       "Quiet.Signal.S01.1080p",
       under("/dl/Quiet.Signal.S01.1080p", [

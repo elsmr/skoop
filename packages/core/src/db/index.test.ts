@@ -15,7 +15,11 @@ import {
   transition,
   upsertItem,
 } from "./index";
-import { parse } from "@skoop/contract";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LibraryOverlay, parse } from "@skoop/contract";
+import { getSetting, LIBRARY_KEY, putSetting } from "./settings";
 import { unwrap } from "../test";
 
 const setup = () => {
@@ -145,6 +149,18 @@ test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
   for (const stmt of fromSchema.replaceAll("--> statement-breakpoint", "").split(";"))
     if (stmt.trim()) expected.run(stmt);
   expect(shape(unwrap(openDb(":memory:")).$client)).toEqual(shape(expected));
+});
+
+test("a library root saved as one folder reads back as a list of one", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "skoop-db-")), "skoop.db");
+  const old = unwrap(openDb(path));
+  unwrap(putSetting(old, LIBRARY_KEY, { movies: "/a/Movies", series: ["/b/Series"] }));
+  old.$client.run(`PRAGMA user_version = ${migrations.length - 1}`);
+  old.$client.close();
+  expect(getSetting(unwrap(openDb(path)), LIBRARY_KEY, LibraryOverlay)).toBeOk({
+    movies: ["/a/Movies"],
+    series: ["/b/Series"],
+  });
 });
 
 test("every generated migration is imported", async () => {

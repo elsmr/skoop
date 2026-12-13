@@ -30,11 +30,11 @@ const setup = async () => {
 
 const run = async (lib: Awaited<ReturnType<typeof setup>>["lib"], decide: (p: Proposal) => Proposal = (p) => p) => {
   const entries = unwrap(await scan(lib.movies, "movie", new Set()));
-  const proposals = unwrap(await proposeAll(lib, meta, entries)).map(decide);
+  const proposals = unwrap(await proposeAll(lib.templates, meta, entries)).map(decide);
   const todo = proposals.filter(
     (p) => (p.verified && (p.moves.length > 0 || p.resolutions.length > 0)) || p.note === "no media",
   );
-  return { proposals, outcomes: unwrap(await apply(lib, "move", todo)) };
+  return { proposals, outcomes: unwrap(await apply("move", todo)) };
 };
 
 const conflictSetup = async () => {
@@ -118,11 +118,13 @@ test("a pinned identity is planned without matching against the folder name", as
   const none: MetadataService = { ...meta, search: () => okAsync([]) };
   const entries = unwrap(await scan(lib.movies, "movie", new Set()));
 
-  expect(await proposeAll(lib, none, entries)).toBeOk([expect.objectContaining({ note: "no confident match" })]);
+  expect(await proposeAll(lib.templates, none, entries)).toBeOk([
+    expect.objectContaining({ note: "no confident match" }),
+  ]);
 
   expect(
     await proposeAll(
-      lib,
+      lib.templates,
       none,
       entries.map((e) => ({ ...e, pinned: movie })),
     ),

@@ -3,6 +3,7 @@ import { access, mkdir } from "node:fs/promises";
 import { type Config, LIBRARY_DEFAULTS } from "../config";
 import type { Db } from "../db";
 import { LibraryOverlay, invalid, type LibraryView } from "@skoop/contract";
+import { overlapping } from "../plan/library";
 import { getSetting, LIBRARY_KEY, putSetting } from "../db/settings";
 import { attemptAsync, errAsync, lift, type R, type RA, traverse } from "@skoop/std/result";
 
@@ -17,10 +18,10 @@ export const libraryView = (config: Config, db: Db, env: NodeJS.ProcessEnv = pro
   getSetting(db, LIBRARY_KEY, LibraryOverlay).map((saved) => {
     const one = (key: (typeof KEYS)[number]): LibraryView["movies"] => {
       const fromConfig = config.library[key];
-      if (env[envVar(key)] !== undefined) return { path: fromConfig, source: "env" };
-      if (fromConfig !== LIBRARY_DEFAULTS[key]) return { path: fromConfig, source: "config" };
+      if (env[envVar(key)] !== undefined) return { paths: fromConfig, source: "env" };
+      if (fromConfig.join("\0") !== LIBRARY_DEFAULTS[key].join("\0")) return { paths: fromConfig, source: "config" };
       const web = saved?.[key];
-      return web ? { path: web, source: "web" } : { path: fromConfig, source: "default" };
+      return web ? { paths: web, source: "web" } : { paths: fromConfig, source: "default" };
     };
     return { movies: one("movies"), series: one("series") };
   });
@@ -28,7 +29,7 @@ export const libraryView = (config: Config, db: Db, env: NodeJS.ProcessEnv = pro
 // Read on every use (a cheap point query), so a change in the web app
 // applies to the next import, scan or check without a restart.
 export const effectiveLibrary = (config: Config, db: Db): R<Config["library"]> =>
-  libraryView(config, db).map((view) => ({ movies: view.movies.path, series: view.series.path }));
+  libraryView(config, db).map((view) => ({ movies: view.movies.paths, series: view.series.paths }));
 
 // Created if missing (a bind mount is usually empty at first), then the
 // same writability test doctor runs. Locked roots say where to edit instead.
@@ -47,16 +48,24 @@ export const saveLibrary = (
           `${locked} comes from ${view[locked].source === "env" ? envVar(locked) : "config.toml"}; edit it there`,
         ),
       );
-    const next = { movies: p.movies ?? view.movies.path, series: p.series ?? view.series.path };
-    const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
-    if (inside(next.movies, next.series) || inside(next.series, next.movies))
-      return errAsync(invalid("movies and series need separate folders, not one inside the other", "roots_nested"));
+    const next = { movies: p.movies ?? view.movies.paths, series: p.series ?? view.series.paths };
+    const nested = overlapping([...next.movies, ...next.series]);
+    if (nested)
+      return errAsync(
+        invalid(
+          `${nested[0]} and ${nested[1]}: each library folder needs its own, not one inside another`,
+          "roots_nested",
+        ),
+      );
     const usable = (dir: string) =>
       attemptAsync(
         "library",
         mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
       ).mapErr(() => invalid(`${dir}: cannot create or not writable by the daemon`, "root_not_writable", { dir }));
-    return traverse(keys, (k) => usable(next[k])).andThen(() =>
+    return traverse(
+      keys.flatMap((k) => next[k]),
+      usable,
+    ).andThen(() =>
       lift(
         getSetting(db, LIBRARY_KEY, LibraryOverlay)
           .andThen((saved) =>

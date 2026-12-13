@@ -733,14 +733,18 @@
     "Deleted": {
       "type": "object",
       "properties": {
-        "folder": {
-          "type": "string"
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "abandoned": {
           "type": "number"
         }
       },
       "required": [
+        "folders",
         "abandoned"
       ]
     },
@@ -1349,9 +1353,13 @@
     "EnrichRequest": {
       "type": "object",
       "properties": {
-        "dir": {
-          "type": "string",
-          "pattern": "^/"
+        "dirs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "minItems": 1
         },
         "downloadId": {
           "type": "integer",
@@ -2280,19 +2288,30 @@
       "type": "object",
       "properties": {
         "movies": {
-          "$ref": "#/$defs/AbsolutePath"
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AbsolutePath"
+          },
+          "minItems": 1
         },
         "series": {
-          "$ref": "#/$defs/AbsolutePath"
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AbsolutePath"
+          },
+          "minItems": 1
         }
       },
       "required": []
     },
-    "LibraryRoot": {
+    "LibraryRoots": {
       "type": "object",
       "properties": {
-        "path": {
-          "type": "string"
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "source": {
           "enum": [
@@ -2305,7 +2324,7 @@
         }
       },
       "required": [
-        "path",
+        "paths",
         "source"
       ]
     },
@@ -2353,10 +2372,10 @@
       "type": "object",
       "properties": {
         "movies": {
-          "$ref": "#/$defs/LibraryRoot"
+          "$ref": "#/$defs/LibraryRoots"
         },
         "series": {
-          "$ref": "#/$defs/LibraryRoot"
+          "$ref": "#/$defs/LibraryRoots"
         }
       },
       "required": [

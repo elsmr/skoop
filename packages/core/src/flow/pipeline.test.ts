@@ -19,7 +19,7 @@ import { freeBytes } from "../plan/disk";
 import { pipeline } from "./pipeline";
 import { okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 afterEach(() => {
@@ -117,7 +117,7 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 
 // `room`: what the download dir may hold before disk.min_free_gb is reached;
 // without it the dir does not exist, so free space is unknown and anything fits.
-const world = async (o: { room?: number; series?: string; strategy?: Strategy } = {}) => {
+const world = async (o: { room?: number; series?: string | string[]; strategy?: Strategy } = {}) => {
   const dir = o.room === undefined ? "/nonexistent" : tmpdir();
   const free = o.room === undefined ? undefined : unwrap(await freeBytes(dir));
   const indexer = { down: false };
@@ -163,7 +163,10 @@ const world = async (o: { room?: number; series?: string; strategy?: Strategy } 
   };
   const config = unwrap(
     parseConfig({
-      library: { movies: "/m", series: o.series ?? "/s" },
+      library: {
+        movies: mkdtempSync(join(tmpdir(), "skoop-movies-")),
+        series: o.series ?? mkdtempSync(join(tmpdir(), "skoop-series-")),
+      },
       ...(o.strategy && { handoff: { strategy: o.strategy } }),
       ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
       indexers: {
@@ -483,10 +486,10 @@ test("views: a movie's files carry no episode key", async () => {
 // ---- partial import ---------------------------------------------------------
 
 const PACK = "Quiet.Signal.S01.1080p.WEB-DL.x264-AAA";
-const packWorld = async (strategy?: Strategy) => {
+const packWorld = async (strategy?: Strategy, before: string[] = []) => {
   const series = mkdtempSync(join(tmpdir(), "skoop-partial-lib-"));
   const dl = mkdtempSync(join(tmpdir(), "skoop-partial-dl-"));
-  const w = await world({ series, strategy });
+  const w = await world({ series: [...before, series], strategy });
   unwrap(upsertItem(w.db, SHOW));
   const pack = unwrap(
     insertDownload(w.db, {
@@ -556,6 +559,24 @@ test("partial import: when the pack finishes every episode is placed once and on
   expect(paths).toEqual([early, expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
   expect(w.rows().map((r) => r.path)).toEqual(paths);
   expect(w.enriched).toEqual(paths);
+});
+
+test("several series roots: a pack goes to the one already holding the show, and its later episodes follow", async () => {
+  const first = mkdtempSync(join(tmpdir(), "skoop-other-lib-"));
+  const w = await packWorld(undefined, [first]);
+  mkdirSync(join(w.series, "Quiet Signal (2017) [imdbid-tt0000002]", "Season 02"), { recursive: true });
+  w.arrive(1, "one!");
+  w.arrive(2, "tw");
+  w.torrent([4, 2]);
+  unwrap(await w.pl.processAll());
+  w.arrive(2, "two!");
+  w.torrent([4, 4]);
+  unwrap(await w.pl.processAll());
+
+  const paths = w.download()?.paths ?? [];
+  expect(paths).toHaveLength(2);
+  expect(paths.every((p) => p.startsWith(`${w.series}/`))).toBe(true);
+  expect(readdirSync(first)).toEqual([]);
 });
 
 test("partial import: under move nothing is placed before the whole torrent is downloaded", async () => {

@@ -89,15 +89,16 @@ export type ClientsView = v.InferOutput<typeof ClientsView>;
 
 // Skoop runs on POSIX only, so absolute means a leading slash.
 export const AbsolutePath = v.pipe(v.string(), v.trim(), v.startsWith("/", "an absolute path"));
-// Library roots set from the web app (PUT /api/settings/library); either may be missing.
-export const LibraryOverlay = v.partial(v.object({ movies: AbsolutePath, series: AbsolutePath }));
+const RootPaths = v.pipe(v.array(AbsolutePath), v.minLength(1, "at least one folder"));
+// Library roots set from the web app (PUT /api/settings/library); either kind may be missing.
+export const LibraryOverlay = v.partial(v.object({ movies: RootPaths, series: RootPaths }));
 export type LibraryOverlay = v.InferInput<typeof LibraryOverlay>;
 // Where each library root is in force from. Only "web" and "default" can be
 // changed from the web app; env and config.toml are edited where they live.
 export const LIBRARY_SOURCES = ["env", "config", "web", "default"] as const;
 export type LibrarySource = (typeof LIBRARY_SOURCES)[number];
-export const LibraryRoot = v.object({ path: v.string(), source: v.picklist(LIBRARY_SOURCES) });
-export const LibraryView = v.object({ movies: LibraryRoot, series: LibraryRoot });
+export const LibraryRoots = v.object({ paths: v.array(v.string()), source: v.picklist(LIBRARY_SOURCES) });
+export const LibraryView = v.object({ movies: LibraryRoots, series: LibraryRoots });
 export type LibraryView = v.InferOutput<typeof LibraryView>;
 
 export const Trackers = v.array(v.pipe(v.string(), v.regex(/^(udp|https?|wss?):\/\/\S+$/, "announce URL")));

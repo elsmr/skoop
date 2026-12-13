@@ -38,15 +38,28 @@ export const SCHEMA_URL = "https://raw.githubusercontent.com/elsmr/skoop/main/sc
 // What `skoop init --yes` (and the daemon, on first start) writes when it
 // finds no media folders. A [library] still at these values is treated as
 // unset, so the web app may point it elsewhere (flow/library.ts).
-export const LIBRARY_DEFAULTS = { movies: "/media/Movies", series: "/media/Series" };
+export const LIBRARY_DEFAULTS = { movies: ["/media/Movies"], series: ["/media/Series"] };
+
+// One folder, or a list of them (one per drive); read as a list.
+const roots = (text: string) =>
+  doc(
+    v.union([
+      v.pipe(
+        v.string(),
+        v.transform((s) => [s]),
+      ),
+      v.pipe(v.array(v.string()), v.minLength(1, "at least one folder")),
+    ]),
+    text,
+  );
 
 const Raw = v.strictObject({
   library: doc(
     v.strictObject({
-      movies: doc(v.string(), "Root folder for movies; one subfolder per movie."),
-      series: doc(v.string(), "Root folder for series; one subfolder per series, seasons below."),
+      movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
+      series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
     }),
-    "Where the organized media lives. skoop never writes outside these two roots.",
+    "Where the organized media lives. skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to.",
   ),
   handoff: v.optional(
     doc(
@@ -54,7 +67,7 @@ const Raw = v.strictObject({
         strategy: v.optional(
           doc(
             v.picklist(["hardlink", "copy", "move"]),
-            "hardlink: library and seeding copy share one inode (same filesystem). copy: across filesystems. move: stop seeding at import.",
+            "hardlink: library and seeding copy share one inode; a copy where that cannot be (another drive, FAT or exFAT). copy: always. move: stop seeding at import.",
           ),
           "hardlink",
         ),
@@ -113,7 +126,10 @@ const Raw = v.strictObject({
   disk: v.optional(
     v.strictObject({
       min_free_gb: v.optional(
-        doc(v.number(), "Free space that must remain in the download dir after a release is added."),
+        doc(
+          v.number(),
+          "Free space that must remain in the download dir after a release is added, and on a library root after an import copies into it.",
+        ),
         20,
       ),
     }),

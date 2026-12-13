@@ -5,7 +5,7 @@ import {
   daemonReason,
   type EnrichHooks,
   type EnrichRequest,
-  folderOf,
+  foldersOf,
   isDaemonError,
   listEnrichments,
   listRuns,
@@ -233,17 +233,17 @@ export const enrich: Command = {
 };
 
 // A number is a download, a path is a directory, anything else is a title in
-// the library, enriched through its folder.
-const target = (ctx: Ctx): RA<Pick<EnrichRequest, "downloadId" | "dir">> => {
+// the library, enriched through its folders.
+const target = (ctx: Ctx): RA<Pick<EnrichRequest, "downloadId" | "dirs">> => {
   const words = ctx.positionals;
   const [arg] = words;
   if (arg === undefined) return okAsync({});
   if (words.length === 1 && /^\d+$/.test(arg)) return okAsync({ downloadId: Number(arg) });
-  if (words.length === 1 && /^[./~]/.test(arg)) return okAsync({ dir: resolve(arg) });
+  if (words.length === 1 && /^[./~]/.test(arg)) return okAsync({ dirs: [resolve(arg)] });
   const pl = pipelineOf(ctx);
   return resolveTitle(pl, ctx, words.join(" ")).andThen((item) =>
-    folderOf(pl.lib, item).andThen((dir) =>
-      dir ? okAsync({ dir }) : errAsync(usage(`${item.title} (${item.imdbId}) has no folder in the library`)),
+    foldersOf(pl.lib, item).andThen((dirs) =>
+      dirs.length ? okAsync({ dirs }) : errAsync(usage(`${item.title} (${item.imdbId}) has no folder in the library`)),
     ),
   );
 };

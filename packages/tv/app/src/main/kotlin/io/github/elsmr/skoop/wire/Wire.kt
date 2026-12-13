@@ -183,7 +183,7 @@ data class CustomIndexerSchema(
   val seeders: String? = null,
 )
 
-@Serializable data class Deleted(val folder: String? = null, val abandoned: Double)
+@Serializable data class Deleted(val folders: List<String>, val abandoned: Double)
 
 @Serializable data class Device(val id: String, val name: String, val model: String? = null)
 
@@ -300,7 +300,7 @@ data class EnrichmentRun(
 
 @Serializable
 data class EnrichRequest(
-  val dir: String? = null,
+  val dirs: List<String>? = null,
   val downloadId: Int? = null,
   val only: List<String>? = null,
   val force: Boolean? = null,
@@ -510,9 +510,9 @@ data class LibraryEntry(
   val addedAt: String? = null,
 )
 
-@Serializable data class LibraryOverlay(val movies: String? = null, val series: String? = null)
+@Serializable data class LibraryOverlay(val movies: List<String>? = null, val series: List<String>? = null)
 
-@Serializable data class LibraryRoot(val path: String, val source: String)
+@Serializable data class LibraryRoots(val paths: List<String>, val source: String)
 
 @Serializable
 data class LibraryRow(
@@ -528,7 +528,7 @@ data class LibraryRow(
   val extras: Double? = null,
 )
 
-@Serializable data class LibraryView(val movies: LibraryRoot, val series: LibraryRoot)
+@Serializable data class LibraryView(val movies: LibraryRoots, val series: LibraryRoots)
 
 @Serializable data class Login(val name: String, val password: String)
 

@@ -8,12 +8,34 @@
       "type": "object",
       "properties": {
         "movies": {
-          "type": "string",
-          "description": "Root folder for movies; one subfolder per movie."
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ],
+          "description": "Root folder for movies, or a list of them; one subfolder per movie."
         },
         "series": {
-          "type": "string",
-          "description": "Root folder for series; one subfolder per series, seasons below."
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ],
+          "description": "Root folder for series, or a list of them; one subfolder per series, seasons below."
         }
       },
       "required": [
@@ -21,7 +43,7 @@
         "series"
       ],
       "additionalProperties": false,
-      "description": "Where the organized media lives. skoop never writes outside these two roots."
+      "description": "Where the organized media lives. skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to."
     },
     "handoff": {
       "type": "object",
@@ -33,7 +55,7 @@
             "move"
           ],
           "type": "string",
-          "description": "hardlink: library and seeding copy share one inode (same filesystem). copy: across filesystems. move: stop seeding at import.",
+          "description": "hardlink: library and seeding copy share one inode; a copy where that cannot be (another drive, FAT or exFAT). copy: always. move: stop seeding at import.",
           "default": "hardlink"
         },
         "seed_ratio": {
@@ -594,7 +616,7 @@
       "properties": {
         "min_free_gb": {
           "type": "number",
-          "description": "Free space that must remain in the download dir after a release is added.",
+          "description": "Free space that must remain in the download dir after a release is added, and on a library root after an import copies into it.",
           "default": 20
         }
       },

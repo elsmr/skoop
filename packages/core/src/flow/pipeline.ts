@@ -31,6 +31,7 @@ import {
   type ImdbId,
   type MediaItem,
   type Torrent,
+  type TorrentFile,
   type Enrichment,
   type Follow,
   type Download,
@@ -40,8 +41,19 @@ import {
 import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
-import { freeBytes, gb } from "../plan/disk";
-import { filesOf, folderOf, type MediaFile, owned, seasonKey, wantKey } from "../plan/library";
+import { freeBytes, gb, pickRoot, rootFacts } from "../plan/disk";
+import {
+  allRoots,
+  filesOf,
+  foldersOf,
+  type MediaFile,
+  owned,
+  rootOf,
+  rootsOf,
+  type Roots,
+  seasonKey,
+  wantKey,
+} from "../plan/library";
 import { effectiveLibrary } from "./library";
 import { effectiveQuality, qualityView } from "./quality";
 import { activeDownloaders } from "./clients";
@@ -119,9 +131,9 @@ export type DownloadView = {
 };
 
 // What `skoop library enrich` and POST /api/enrich ask for: a download's rows, every
-// tagged video under a library directory, or everything pending; `only`
-// narrows to some enrichers, `force` re-queues rows already settled.
-export type EnrichRequest = { dir?: string; downloadId?: number; only?: string[]; force?: boolean };
+// tagged video under library directories (a title's folders), or everything
+// pending; `only` narrows to some enrichers, `force` re-queues rows already settled.
+export type EnrichRequest = { dirs?: string[]; downloadId?: number; only?: string[]; force?: boolean };
 export type EnrichPlan = { run: NewRun; rows: (NewEnrichment | Enrichment)[]; skipped: Skipped[] };
 
 // One download's spans are traces of their own (a search, a hook, a pass, days
@@ -161,16 +173,15 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   };
   // Getters, so a root moved from the web app applies to the next import
   // or scan; consumers keep reading `lib.movies` as a plain field.
-  const lib = {
+  const lib: Roots = {
     get movies() {
       return effectiveLibrary(config, db).unwrapOr(config.library).movies;
     },
     get series() {
       return effectiveLibrary(config, db).unwrapOr(config.library).series;
     },
-    templates: templatesFrom(config.naming),
   };
-  const roots = () => [lib.movies, lib.series];
+  const templates = templatesFrom(config.naming);
 
   // `flag` is --quality; a title pinned in [titles] wins over it.
   const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> =>
@@ -407,8 +418,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // The library directory as a person names it: relative to the root's
   // parent, without the tag.
   const dirLabel = (dir: string) => {
-    const root = roots().find((r) => dir === r || dir.startsWith(`${r}/`)) ?? dir;
-    if (dir === root && roots().length === 1) return "whole library";
+    const root = rootOf(allRoots(lib), dir) ?? dir;
     return relative(dirname(root), dir).replace(/\s*\[imdbid-tt\d+\]/g, "");
   };
 
@@ -424,14 +434,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       );
     const mine = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
     const manual = (label: string, downloadId: number | null): NewRun => ({ kind: "manual", label, downloadId });
-    if (req.dir !== undefined) {
-      const dir = req.dir;
-      if (!roots().some((r) => dir === r || dir.startsWith(`${r}/`)))
-        return errAsync(fail("enrich", `${dir} is not inside a library root`));
-      return backfillRows(meta, dir, names).map(({ rows, skipped }) => ({
-        run: manual(dirLabel(dir), null),
-        rows,
-        skipped,
+    if (req.dirs !== undefined) {
+      const dirs = req.dirs;
+      const outside = dirs.find((dir) => rootOf(allRoots(lib), dir) === undefined);
+      if (outside !== undefined) return errAsync(fail("enrich", `${outside} is not inside a library root`));
+      return traverse(dirs, (dir) => backfillRows(meta, dir, names)).map((found) => ({
+        run: manual([...new Set(dirs.map(dirLabel))].join(", "), null),
+        rows: found.flatMap((f) => f.rows),
+        skipped: found.flatMap((f) => f.skipped),
       }));
     }
     if (req.downloadId !== undefined) {
@@ -697,6 +707,19 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     inSpan("import", { attributes: { ...downloadAttributes(download), "skoop.import.strategy": strategy } }, () =>
       placeDownload(d, download, t),
     );
+  // The root this import writes into (see pickRoot); `files` are what it
+  // places, so their size is what has to fit.
+  const destination = (download: Download, item: MediaItem, t: Torrent, files: TorrentFile[]): RA<string> => {
+    const roots = rootsOf(lib, item.kind);
+    const bytes = files.reduce((n, f) => n + f.bytes, 0);
+    return foldersOf(lib, item)
+      .andThen((held) => rootFacts(roots, t.downloadDir, strategy, held, download.paths))
+      .map((facts) => pickRoot(facts, bytes, keep))
+      .andThen((root) =>
+        root ? okAsync(root) : errAsync(fail("import", `none of ${roots.join(", ")} exists; is the drive connected?`)),
+      );
+  };
+
   const placeDownload = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
     getItem(db, download.imdbId)
       .andThen((item) =>
@@ -705,37 +728,39 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .asyncAndThen((item): RA<Advanced> => {
         annotate({ "skoop.title": item.title });
         const files = t.files.map((f) => join(t.downloadDir, f.path));
-        const plan = planImport(lib, item, t.name, files);
-        if (plan.moves.length === 0)
-          return errAsync(
-            fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
-          );
-        return applyPlan(strategy, plan, roots()).andThen((applied) => {
-          const paths = applied.map((a) => a.dst);
-          const record = () =>
-            emit(
-              db,
-              "download.imported",
-              { paths, skipped: plan.skipped, strategy: applied[0]?.strategy },
-              download.id,
+        return destination(download, item, t, t.files).andThen((root) => {
+          const plan = planImport({ root, templates }, item, t.name, files);
+          if (plan.moves.length === 0)
+            return errAsync(
+              fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
             );
-          // Rows go in before the download flips: a crash in between leaves the download
-          // `downloading` and the rows queued, and the re-import upserts the
-          // same rows. The other order can leave an imported download nothing
-          // would ever enrich.
-          return lift(
-            enqueueFor(download, item, applied).andThen((rows) =>
-              transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
-            ),
-          )
-            .andThen(({ rows, won }) =>
-              won
-                ? record()
-                    .asyncAndThen(() => refreshPlayers(paths))
-                    .map(() => rows)
-                : okAsync([]),
+          return applyPlan(strategy, plan, [root]).andThen((applied) => {
+            const paths = applied.map((a) => a.dst);
+            const record = () =>
+              emit(
+                db,
+                "download.imported",
+                { paths, skipped: plan.skipped, strategy: applied[0]?.strategy },
+                download.id,
+              );
+            // Rows go in before the download flips: a crash in between leaves the download
+            // `downloading` and the rows queued, and the re-import upserts the
+            // same rows. The other order can leave an imported download nothing
+            // would ever enrich.
+            return lift(
+              enqueueFor(download, item, applied).andThen((rows) =>
+                transition(db, download.id, "downloading", "imported", paths).map((won) => ({ rows, won })),
+              ),
             )
-            .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
+              .andThen(({ rows, won }) =>
+                won
+                  ? record()
+                      .asyncAndThen(() => refreshPlayers(paths))
+                      .map(() => rows)
+                  : okAsync([]),
+              )
+              .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
+          });
         });
       });
 
@@ -745,40 +770,46 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   const placeFinished = (download: Download, t: Torrent): RA<Advanced> =>
     lift(getItem(db, download.imdbId)).andThen((item): RA<Advanced> => {
       if (strategy === "move" || item?.kind !== "series") return okAsync({ download, rows: [] });
-      const finished = t.files
-        .filter((f) => f.bytes > 0 && f.doneBytes === f.bytes)
-        .map((f) => join(t.downloadDir, f.path))
-        .filter((f) => episodeKeyOf(t.name, f) !== undefined);
-      const moves = planImport(lib, item, t.name, finished).moves.filter((m) => !download.paths.includes(m.dst));
-      if (moves.length === 0) return okAsync({ download, rows: [] });
-      return inSpan(
-        "import",
-        {
-          attributes: {
-            ...downloadAttributes(download),
-            "skoop.import.strategy": strategy,
-            "skoop.import.partial": true,
-          },
-        },
-        () =>
-          applyPlan(strategy, { moves, skipped: [] }, roots()).andThen((applied) => {
-            const fresh = applied.map((a) => a.dst);
-            const paths = [...download.paths, ...fresh];
-            return lift(
-              enqueueFor(download, item, applied).andThen((rows) =>
-                transition(db, download.id, "downloading", "downloading", paths).map((won) => ({ rows, won })),
-              ),
-            )
-              .andThen(({ rows, won }) =>
-                won
-                  ? emit(db, "download.partial", { paths: fresh, strategy: applied[0]?.strategy }, download.id)
-                      .asyncAndThen(() => refreshPlayers(fresh))
-                      .map(() => rows)
-                  : okAsync([]),
-              )
-              .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
-          }),
+      const finished = t.files.filter(
+        (f) =>
+          f.bytes > 0 && f.doneBytes === f.bytes && episodeKeyOf(t.name, join(t.downloadDir, f.path)) !== undefined,
       );
+      if (finished.length === 0) return okAsync({ download, rows: [] });
+      return destination(download, item, t, finished).andThen((root) => {
+        const files = finished.map((f) => join(t.downloadDir, f.path));
+        const moves = planImport({ root, templates }, item, t.name, files).moves.filter(
+          (m) => !download.paths.includes(m.dst),
+        );
+        if (moves.length === 0) return okAsync({ download, rows: [] });
+        return inSpan(
+          "import",
+          {
+            attributes: {
+              ...downloadAttributes(download),
+              "skoop.import.strategy": strategy,
+              "skoop.import.partial": true,
+            },
+          },
+          () =>
+            applyPlan(strategy, { moves, skipped: [] }, [root]).andThen((applied) => {
+              const fresh = applied.map((a) => a.dst);
+              const paths = [...download.paths, ...fresh];
+              return lift(
+                enqueueFor(download, item, applied).andThen((rows) =>
+                  transition(db, download.id, "downloading", "downloading", paths).map((won) => ({ rows, won })),
+                ),
+              )
+                .andThen(({ rows, won }) =>
+                  won
+                    ? emit(db, "download.partial", { paths: fresh, strategy: applied[0]?.strategy }, download.id)
+                        .asyncAndThen(() => refreshPlayers(fresh))
+                        .map(() => rows)
+                    : okAsync([]),
+                )
+                .andThen((rows) => requireDownload(db, download.id).map((j) => ({ download: j, rows })));
+            }),
+        );
+      });
     });
 
   const finishDownload = (d: Downloader, download: Download): RA<Download> =>
@@ -1100,19 +1131,19 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     ).map((lists) => lists.flat());
 
   // Everything skoop knows about a title, gone: torrents still seeding
-  // (with their data), the library folder, and the players told. Follows
-  // stay; deleting a season is not unsubscribing from the show.
-  const deleteTitle = (item: MediaItem): RA<{ folder?: string; abandoned: number }> =>
+  // (with their data), its folder on every root, and the players told.
+  // Follows stay; deleting a season is not unsubscribing from the show.
+  const deleteTitle = (item: MediaItem): RA<{ folders: string[]; abandoned: number }> =>
     lift(listDownloads(db, ["downloading", "imported"], item.imdbId))
       .andThen((downloads) => traverse(downloads, (j) => abandon(j, true)).map(() => downloads.length))
       .andThen((abandoned) =>
-        folderOf(lib, item).andThen((folder) =>
-          folder
-            ? attemptAsync("library", rm(folder, { recursive: true, force: true }))
-                .andThen(() => emit(db, "title.deleted", { folder }, undefined))
-                .andThen(() => refreshPlayers([folder]))
-                .map(() => ({ folder, abandoned }))
-            : okAsync({ abandoned }),
+        foldersOf(lib, item).andThen((folders) =>
+          folders.length
+            ? traverse(folders, (folder) => attemptAsync("library", rm(folder, { recursive: true, force: true })))
+                .andThen(() => emit(db, "title.deleted", { folders }, undefined))
+                .andThen(() => refreshPlayers(folders))
+                .map(() => ({ folders, abandoned }))
+            : okAsync({ folders, abandoned }),
         ),
       );
 
@@ -1168,14 +1199,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .map((downloads) => downloads.filter((j) => inSeason(j.episodeKey)))
       .andThen((downloads) => traverse(downloads, (j) => abandon(j, true)).map(() => downloads.length))
       .andThen((abandoned) =>
-        ResultAsync.combine([filesOf(lib, item), folderOf(lib, item)]).andThen(([files, folder]) => {
+        ResultAsync.combine([filesOf(lib, item), foldersOf(lib, item)]).andThen(([files, folders]) => {
           const hit = files.filter((f) => inSeason(f.key));
           if (hit.length === 0 && abandoned === 0)
             return errAsync(fail("not-found", `${item.title} ${prefix} is not on disk`));
           // The derived-files folder before the one holding it; rmdir takes only
-          // what was left empty, and the title folder stays even then.
+          // what was left empty, and the title folders stay even then.
           const dirs = [...new Set(hit.flatMap((f) => [dirname(derived(f.path, "")), dirname(f.path)]))].filter(
-            (d) => d !== folder,
+            (d) => !folders.includes(d),
           );
           return removeFiles(hit)
             .andThen((paths) =>

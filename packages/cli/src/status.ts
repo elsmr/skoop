@@ -3,7 +3,9 @@ import { type Enrichment, type Download, type Event, RunView } from "@skoop/cont
 import {
   daemonClient,
   gb,
+  allRoots,
   effectiveLibrary,
+  rootOf,
   getDownload,
   isStale,
   type DownloadView,
@@ -83,24 +85,25 @@ export const subsSummary = (rows: Enrichment[]) => {
 const header = (subs: boolean) =>
   `${"id".padStart(4)}  ${"state".padEnd(20)}  ${"title".padEnd(36)} quality · size${subs ? " · subs" : ""}`;
 
-const line = (r: Row, seedRatio: number, root: string) => {
+const line = (r: Row, seedRatio: number, roots: string[]) => {
   const bytes = r.torrent?.sizeBytes ?? r.download.release.sizeBytes;
   const size = bytes ? gb(bytes) : "";
   const tail = [quality(r.download), size, subsSummary(r.subs)].filter(Boolean).join(" · ");
   const head = `${String(r.download.id).padStart(4)}  ${progress(r, seedRatio)}  ${c.bold(what(r).padEnd(36))} ${c.dim(tail)}`;
   const path = r.download.paths[0];
+  const root = path && rootOf(roots, path);
   return path && r.download.state !== "done"
-    ? `${head}\n      ${c.dim("→")} ${relative(dirname(root), dirname(path))}/`
+    ? `${head}\n      ${c.dim("→")} ${root ? relative(dirname(root), dirname(path)) : dirname(path)}/`
     : head;
 };
 
 const rows = (ctx: Ctx, downloads: Download[]): RA<Row[]> => pipelineOf(ctx).views(downloads);
 
-const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, root: string, empty?: string) =>
+const table = (ctx: Ctx, title: string, rs: Row[], seedRatio: number, roots: string[], empty?: string) =>
   rs.length
     ? section(title, [
         c.dim(header(subtitleProviders(ctx.config.enrich.subtitles).length > 0)),
-        ...rs.map((r) => line(r, seedRatio, root)),
+        ...rs.map((r) => line(r, seedRatio, roots)),
       ])
     : empty
       ? section(title, [c.dim(empty)])
@@ -128,7 +131,7 @@ const processing = (ctx: Ctx, up: boolean): RA<RunView[]> => {
 const runLine = (r: RunView) =>
   `${mark.ask} ${r.label}  ${c.dim(`${r.kind} · ${progressLine(r)}${r.waiting ? ` · ${r.waiting} retrying later` : ""}${r.failed ? c.red(` · ${r.failed} failed`) : ""}`)}`;
 
-const libraryRoot = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library).series;
+const libraryRoots = (ctx: Ctx) => allRoots(effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library));
 
 const newestFirst = (rs: Row[]) =>
   rs.toSorted((a, b) => Temporal.Instant.compare(b.download.updatedAt, a.download.updatedAt));
@@ -145,7 +148,7 @@ const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
       // Newest first: what just happened is the question being asked.
       const finished = newestFirst(rs.filter((r) => r.download.state === "done" || r.download.state === "failed"));
       const seedRatio = ctx.config.handoff.seed_ratio;
-      const root = libraryRoot(ctx);
+      const roots = libraryRoots(ctx);
       const follows = listFollows(ctx.db, { state: "active" }).unwrapOr([]);
       const today = Temporal.Now.plainDateISO("UTC");
       const waiting = follows.filter(
@@ -168,10 +171,10 @@ const overview = (ctx: Ctx): RA<{ value: unknown; text: string }> =>
           ...(claim ? [claim] : []),
           ...(following ? [following] : []),
           "",
-          ...table(ctx, "active", active, seedRatio, root, "  nothing in flight"),
+          ...table(ctx, "active", active, seedRatio, roots, "  nothing in flight"),
           "",
           ...(runs.length ? [...section("processing", runs.map(runLine)), ""] : []),
-          ...table(ctx, "recent", finished.slice(0, 5), seedRatio, root),
+          ...table(ctx, "recent", finished.slice(0, 5), seedRatio, roots),
           ...(finished.length <= 5 ? [] : [c.dim(`  … ${finished.length - 5} more: skoop download ls`)]),
         ].join("\n"),
       };
@@ -191,7 +194,7 @@ export const downloadList = (ctx: Ctx): RA<number> =>
             "downloads",
             all,
             ctx.config.handoff.seed_ratio,
-            libraryRoot(ctx),
+            libraryRoots(ctx),
             "  nothing downloaded yet",
           ).join("\n"),
       );

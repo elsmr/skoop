@@ -150,14 +150,15 @@ export type TelemetryView = v.InferOutput<typeof TelemetryView>;
 // POST /api/enrich: a directory, a download's files, or both; `only` names
 // enrichers, `force` redoes what is already done.
 export const EnrichRequest = v.object({
-  dir: v.optional(v.pipe(v.string(), v.startsWith("/"))),
+  // A directory, or a title's folders on each drive that holds it.
+  dirs: v.optional(v.pipe(v.array(v.pipe(v.string(), v.startsWith("/"))), v.minLength(1))),
   downloadId: v.optional(positive),
   only: v.optional(v.array(v.string())),
   force: v.optional(v.boolean()),
 });
 export type EnrichRequest = v.InferInput<typeof EnrichRequest>;
 // POST /api/enrich: the run the request made (absent when nothing was
-// left to do), and the files under `dir` that could not become rows.
+// left to do), and the files under `dirs` that could not become rows.
 export const Enriched = v.object({ run: v.optional(RunView), queued: v.number(), skipped: v.array(Skipped) });
 export type Enriched = v.InferOutput<typeof Enriched>;
 
@@ -256,7 +257,8 @@ export const MediaFile = v.object({
   skips: v.array(Skip),
 });
 export type MediaFile = v.InferOutput<typeof MediaFile>;
-export const Deleted = v.object({ folder: v.optional(v.string()), abandoned: v.number() });
+// A title on several drives has a folder on each.
+export const Deleted = v.object({ folders: v.array(v.string()), abandoned: v.number() });
 export type Deleted = v.InferOutput<typeof Deleted>;
 
 // `reason` is set when nothing is acceptable: why, in the pipeline's words

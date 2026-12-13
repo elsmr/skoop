@@ -296,10 +296,10 @@ test.skipIf(!ffmpeg || !ffprobe().available)(
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    expect((await post({ dir: "/etc" })).status).toBe(400);
-    expect((await post({ dir: folder, only: ["trickplay"] })).status).toBe(400);
-    expect(await (await post({ dir: folder })).json()).toEqual({ queued: 0, skipped: [] });
-    const forced = await (await post({ dir: folder, force: true })).json();
+    expect((await post({ dirs: ["/etc"] })).status).toBe(400);
+    expect((await post({ dirs: [folder], only: ["trickplay"] })).status).toBe(400);
+    expect(await (await post({ dirs: [folder] })).json()).toEqual({ queued: 0, skipped: [] });
+    const forced = await (await post({ dirs: [folder], force: true })).json();
     expect(forced).toMatchObject({ queued: 1, skipped: [], run: { kind: "manual", label: "m/Film (2021)", total: 1 } });
     expect(await indexed()).toBeDefined();
 

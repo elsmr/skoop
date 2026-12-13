@@ -7,12 +7,14 @@ import { applyPlan, planImport } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
 import "../test";
 
-const lib = { movies: "/lib/Movies", series: "/lib/Shows", templates: templatesFrom({ preset: "jellyfin" }) };
+const templates = templatesFrom({ preset: "jellyfin" });
+const movies = { root: "/lib/Movies", templates };
+const shows = { root: "/lib/Shows", templates };
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
 const show: MediaItem = { imdbId: "tt0000002", kind: "series", title: "Quiet Signal", year: 2020, ids: {} };
 
 test("movie: main video + matching subtitle, junk dropped", () => {
-  const plan = planImport(lib, movie, "Harbor.Lights.2017.1080p.WEB-GRP", [
+  const plan = planImport(movies, movie, "Harbor.Lights.2017.1080p.WEB-GRP", [
     "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Harbor.Lights.2017.1080p.WEB-GRP.mkv",
     "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Harbor.Lights.2017.1080p.WEB-GRP.en.srt",
     "/dl/Harbor.Lights.2017.1080p.WEB-GRP/Sample/sample.mkv",
@@ -26,7 +28,7 @@ test("movie: main video + matching subtitle, junk dropped", () => {
 });
 
 test("season pack: episodes resolved from file names", () => {
-  const plan = planImport(lib, show, "Quiet.Signal.S01.1080p.WEB-GRP", [
+  const plan = planImport(shows, show, "Quiet.Signal.S01.1080p.WEB-GRP", [
     "/dl/pack/Quiet.Signal.S01E01.1080p.WEB-GRP.mkv",
     "/dl/pack/Quiet.Signal.S01E02.1080p.WEB-GRP.mkv",
     "/dl/pack/03.mkv",
@@ -65,14 +67,14 @@ test("applyPlan hardlinks, refuses paths outside roots, never overwrites", async
 });
 
 test("indexer-prefixed file names are not junk", () => {
-  const plan = planImport(lib, movie, "www.Example.org - Harbor.Lights.2017.1080p", [
+  const plan = planImport(movies, movie, "www.Example.org - Harbor.Lights.2017.1080p", [
     "/dl/www.Example.org - Harbor.Lights.2017.1080p.mkv",
   ]);
   expect(plan.moves.length).toBe(1);
 });
 
 test("season extras go to featurettes, root-level oddities are skipped", () => {
-  const plan = planImport(lib, show, "Quiet Signal Season 6 [1080p]", [
+  const plan = planImport(shows, show, "Quiet Signal Season 6 [1080p]", [
     "/dl/pack/Quiet Signal S06E05 Title.mkv",
     "/dl/pack/Featurettes/Quiet Signal S06 - Gag Reel.mkv",
     "/dl/pack/Quiet Signal S06 - Bloopers.mkv",

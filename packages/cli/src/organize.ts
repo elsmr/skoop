@@ -20,6 +20,7 @@ import {
   proposeAll,
   type Resolution,
   scan,
+  type Templates,
   templatesFrom,
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
@@ -131,7 +132,7 @@ const askImdb = (meta: MetadataService, kind: Kind): RA<MediaItem | undefined> =
 
 // Unmatched entries: pick from the metadata candidates or type an IMDb id,
 // then re-plan with that identity.
-const review = (ctx: Ctx, lib: ReturnType<typeof libOf>, unverified: Proposal[]): RA<Proposal[]> => {
+const review = (ctx: Ctx, templates: Templates, unverified: Proposal[]): RA<Proposal[]> => {
   const meta = metaOf(ctx);
   return traverse(unverified, (p) => {
     console.log(`\n${summarize(p, ctx.verbose)}`);
@@ -144,7 +145,7 @@ const review = (ctx: Ctx, lib: ReturnType<typeof libOf>, unverified: Proposal[])
       : askImdb(meta, p.entry.kind);
     return chosen.andThen((item) =>
       item
-        ? proposeAll(lib, meta, [{ ...p.entry, pinned: item }]).andTee((ps) => {
+        ? proposeAll(templates, meta, [{ ...p.entry, pinned: item }]).andTee((ps) => {
             for (const q of ps) console.log(summarize(q, ctx.verbose));
           })
         : okAsync<Proposal[]>([]),
@@ -170,17 +171,14 @@ const metaOf = (ctx: Ctx) => {
   return ctx.flags.refresh === true ? { ...m, get: m.fresh } : m;
 };
 
-const libOf = (ctx: Ctx) => ({
-  ...effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library),
-  templates: templatesFrom(ctx.config.naming),
-});
+const rootsOfCtx = (ctx: Ctx) => effectiveLibrary(ctx.config, ctx.db).unwrapOr(ctx.config.library);
 
 export const organize: Command = {
   name: "organize",
   summary: "rename and move an existing library into the configured layout",
   args: "[movies|series]",
   description:
-    "Scans the library roots, matches every folder or loose file against metadata and proposes moves into the naming template. Confident matches are applied; in a terminal the rest are reviewed one by one (pick a candidate or type an IMDb id), and files that already exist in the library as a different version are yours to keep, replace or leave. Never overwrites without asking, never writes outside the library roots.",
+    "Scans the library roots, matches every folder or loose file against metadata and proposes moves into the naming template. Confident matches are applied; in a terminal the rest are reviewed one by one (pick a candidate or type an IMDb id), and files that already exist in the library as a different version are yours to keep, replace or leave. Each entry stays on the root (drive) it was found on. Never overwrites without asking, never writes outside the library roots.",
   options: {
     "dry-run": { type: "boolean", short: "n", default: false, description: "print the plan, move nothing" },
     yes: { type: "boolean", short: "y", default: false, description: "apply confident matches only, ask nothing" },
@@ -189,14 +187,15 @@ export const organize: Command = {
   },
   examples: ["skoop library organize --dry-run", "skoop library organize movies", "skoop library organize -y"],
   run: (ctx) => {
-    const lib = libOf(ctx);
+    const lib = rootsOfCtx(ctx);
+    const templates = templatesFrom(ctx.config.naming);
     const meta = metaOf(ctx);
     const only = ctx.positionals[0];
     if (only !== undefined && only !== "movies" && only !== "series")
       return errAsync(usage(`expected movies or series, got ${only}`));
     const all: [string, Kind, string][] = [
-      [lib.movies, "movie", "movies"],
-      [lib.series, "series", "series"],
+      ...lib.movies.map((root): [string, Kind, string] => [root, "movie", "movies"]),
+      ...lib.series.map((root): [string, Kind, string] => [root, "series", "series"]),
     ];
     const roots = all.filter(([, , name]) => only === undefined || only === name);
     const strategy = flag(ctx, "strategy") ?? "move";
@@ -212,11 +211,11 @@ export const organize: Command = {
         spin?.stop(
           `${scanned.reduce((n, x) => n + x.es.length, 0)} entries in ${scanned.length} librar${scanned.length === 1 ? "y" : "ies"}`,
         );
-        for (const { root, es } of scanned) log.step(`${basename(root)}: ${es.length} entries`);
+        for (const { root, es } of scanned) log.step(`${root}: ${es.length} entries`);
         spin?.start("matching");
       })
       .map((scanned) => scanned.flatMap(({ es }) => es))
-      .andThen((es) => proposeAll(lib, meta, es, progress))
+      .andThen((es) => proposeAll(templates, meta, es, progress))
       .andTee((ps) => {
         spin?.stop(`${ps.length} entries looked up`);
         if (!ctx.json) console.log();
@@ -252,7 +251,7 @@ export const organize: Command = {
           log.warn(
             `${pending} left untouched: ${unverified.length} need review, ${conflicts} conflict with library files.\nRun in a terminal without -y to decide, or tag a folder with [imdbid-ttNNNNNNN] to pin its match.`,
           );
-        const reviewed = interactive ? review(ctx, lib, unverified) : okAsync<Proposal[]>([]);
+        const reviewed = interactive ? review(ctx, templates, unverified) : okAsync<Proposal[]>([]);
         return reviewed
           .andThen((extra) =>
             interactive ? resolveConflicts([...verified, ...extra, ...conflictOnly]) : okAsync([...verified, ...extra]),
@@ -263,7 +262,7 @@ export const organize: Command = {
               ...leftovers,
             ];
             spin?.start("moving");
-            return apply(lib, strategy, todo, (i, total, p, failure) =>
+            return apply(strategy, todo, (i, total, p, failure) =>
               failure
                 ? log.error(`${basename(p.entry.path)}: ${failure}`)
                 : spin?.message(`moving ${i + 1}/${total}  ${p.item ? label(p.item) : basename(p.entry.path)}`),

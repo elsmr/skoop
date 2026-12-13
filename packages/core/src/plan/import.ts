@@ -2,7 +2,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join } from "node:path";
-import type { Kind, MediaItem } from "@skoop/contract";
+import type { MediaItem } from "@skoop/contract";
 import { inSpan } from "../telemetry";
 import { key } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
@@ -36,7 +36,8 @@ const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[
 const EXTRAS_DIR =
   /\/(featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)\//i;
 
-type Library = { movies: string; series: string; templates: Templates };
+// The one root an import writes into, chosen beforehand among its kind's roots.
+export type Destination = { root: string; templates: Templates };
 
 export type Episodes = { season: number; episodes: number[] };
 
@@ -90,7 +91,7 @@ const withExt = (path: string, extension: string) => path.replace(/\.[^.]+$/, `.
 export type PlanInput = { files: string[]; sizeOf?: (f: string) => number | undefined };
 
 export const planImport = (
-  lib: Library,
+  { root, templates }: Destination,
   item: MediaItem,
   releaseName: string,
   files: string[],
@@ -103,20 +104,14 @@ export const planImport = (
   const subs = media.filter(isSubtitle);
 
   const target = (ep: Episodes | undefined, extension: string): R<string> => {
-    if (item.kind === "movie") return ok(join(lib.movies, movieRelPath(lib.templates, { item, ext: extension })));
+    if (item.kind === "movie") return ok(join(root, movieRelPath(templates, { item, ext: extension })));
     return ep
-      ? ok(
-          join(
-            lib.series,
-            episodeRelPath(lib.templates, { item, ext: extension, season: ep.season, episodes: ep.episodes }),
-          ),
-        )
+      ? ok(join(root, episodeRelPath(templates, { item, ext: extension, season: ep.season, episodes: ep.episodes })))
       : err(fail("import", "cannot tell which episode this is"));
   };
 
   // The title's folder is whatever the template puts above the file; probe it
   // with a placeholder so extras can be placed even when no video is present.
-  const root = item.kind === "movie" ? lib.movies : lib.series;
   const probe = target({ season: 1, episodes: [1] }, "mkv").unwrapOr(root);
   const itemRoot = join(root, relativeFirstSegment(root, probe));
   const hasFolder = itemRoot !== probe;
@@ -283,5 +278,3 @@ export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[]): RA<A
   if (!inside) return errAsync(fail(SCOPE, "refusing to write outside library roots"));
   return traverse(plan.moves, (m) => applyOne(strategy, m));
 };
-
-export const kindDir = (lib: Library, kind: Kind) => (kind === "movie" ? lib.movies : lib.series);

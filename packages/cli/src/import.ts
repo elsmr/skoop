@@ -1,6 +1,14 @@
 import { resolve } from "node:path";
 import { Player, USER_NAME, USER_NAME_MAX } from "@skoop/contract";
-import { buildAdapters, createUser, effectiveLibrary, importProgress, libraryIds, listUsers } from "@skoop/core";
+import {
+  buildAdapters,
+  createUser,
+  effectiveLibrary,
+  importProgress,
+  libraryIds,
+  listUsers,
+  rootsOf,
+} from "@skoop/core";
 import { type Command, type Ctx, EXIT } from "./main";
 import { c, mark } from "./style";
 import { errAsync, fail, lift, okAsync, type RA, traverse } from "@skoop/std/result";
@@ -13,12 +21,12 @@ const libraries = (ctx: Ctx, player: Player.Libraries): RA<string[]> =>
   lift(effectiveLibrary(ctx.config, ctx.db)).andThen((lib) =>
     player.libraries().map((found) =>
       found.flatMap(({ kind, paths }) => {
-        const root = resolve(kind === "movie" ? lib.movies : lib.series);
+        const roots = rootsOf(lib, kind).map((r) => resolve(r));
         const what = kind === "movie" ? "movies" : "series";
         return paths.map((path) =>
-          resolve(path) === root
-            ? `${mark.ok} ${path} is your ${what} root`
-            : `${mark.warn} ${path} holds ${what} in the player but is not your root; move its contents into ${root} and run skoop library organize`,
+          roots.includes(resolve(path))
+            ? `${mark.ok} ${path} is one of your ${what} folders`
+            : `${mark.warn} ${path} holds ${what} in the player but is not one of your ${what} folders; add it to [library] ${what} in config.toml (or Settings › Library) and run skoop library organize`,
         );
       }),
     ),

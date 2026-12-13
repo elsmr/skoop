@@ -189,7 +189,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
       (d) =>
         toast(msg.deleted({ name: title }), {
           description: uniq([
-            d.folder ? msg.folder_removed() : msg.no_folder(),
+            d.folders.length ? msg.folder_removed({ count: d.folders.length }) : msg.no_folder(),
             d.abandoned ? msg.downloads_stopped({ count: d.abandoned }) : undefined,
           ]).join(" · "),
         }),

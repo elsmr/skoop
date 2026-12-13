@@ -109,7 +109,16 @@
       }
     }
   ],
-  "folder_removed": "Folder removed",
+  "folder_removed": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "Folder removed",
+        "n=other": "{count} folders removed"
+      }
+    }
+  ],
   "no_folder": "No folder",
   "downloads_stopped": [
     {
@@ -591,6 +600,8 @@
   "check_services": "Check services",
   "library_folders_saved": "Library folders saved",
   "kind_folder": "{kind} folder",
+  "add_folder": "Add folder",
+  "library_folders_hint": "Several folders per kind spread the library over drives: a title is read from all of them, and a download goes where there is room, preferring the drive that already has the title.",
   "set_in_edit_there": "Set in {where}; edit it there",
   "set_in": "Set in {where}",
   "trackers_saved": "Trackers saved",
@@ -688,7 +699,7 @@
   "err_profile_is_builtin": "'{name}' is a builtin profile.",
   "err_profile_unresolved": "'{name}' does not resolve: unknown name or a base loop.",
   "err_client_from_config": "The torrent client comes from config.toml; edit it there.",
-  "err_roots_nested": "Movies and series need separate folders, not one inside the other.",
+  "err_roots_nested": "Each library folder needs its own place, not one inside another.",
   "err_root_not_writable": "{dir}: cannot create or not writable by the daemon.",
   "season_n_ready_of": "Season {n} · {done} of {count} ready",
   "n_downloads": [

@@ -26,7 +26,7 @@ type Table = Record<string, string>;
 
 // Values as typed; the TOML they render into is validated before it is written.
 type Draft = {
-  library: { movies: string; series: string };
+  library: { movies: string[]; series: string[] };
   indexers: { custom: Record<string, Table>; torznab: Record<string, Table> };
   clients: Record<string, Record<string, string>>;
   players: Record<string, Record<string, string>>;
@@ -104,7 +104,7 @@ const tested = <T>(check: Check, keep: T, retry: () => RA<T>, skip: T): RA<T> =>
 
 const askLibrary = (guess: Guess) =>
   dir("Movies directory", guess.movies).andThen((movies) =>
-    dir("Series directory", guess.series).map((series) => ({ movies, series })),
+    dir("Series directory", guess.series).map((series) => ({ movies: [movies], series: [series] })),
   );
 
 const validName = (v: string) => (/^[a-z0-9][a-z0-9_-]*$/i.test(v) ? undefined : "letters, digits, - and _ only");
@@ -300,6 +300,8 @@ const table = (name: string, rows: Record<string, unknown>) => [
   ...Object.entries(rows).map(([k, v]) => `${k} = ${JSON.stringify(v)}`),
 ];
 
+const folders = (xs: string[]) => JSON.stringify(xs.length === 1 ? xs[0] : xs);
+
 const render = (d: Draft): string =>
   [
     `#:schema ${SCHEMA_URL}`,
@@ -308,9 +310,9 @@ const render = (d: Draft): string =>
     "",
     "# ═══ Required ═════════════════════════════════════════════════════════════",
     "",
-    "[library]                         # two writable folders; skoop never writes outside them",
-    `movies = ${JSON.stringify(d.library.movies)}`,
-    `series = ${JSON.stringify(d.library.series)}`,
+    "[library]                         # writable folders, or a list per kind (one per drive); skoop never writes outside them",
+    `movies = ${folders(d.library.movies)}`,
+    `series = ${folders(d.library.series)}`,
     "",
     "[indexers]                        # where releases are searched; `skoop download` finds nothing without one.",
     "                                  # The web app (Settings › Indexers) can add more without editing this file.",
@@ -448,7 +450,10 @@ export const writeDefaults = (): RA<Config> =>
   guessLibrary().andThen((g) =>
     writeConfig({
       ...DEFAULTS,
-      library: { movies: g.movies ?? DEFAULTS.library.movies, series: g.series ?? DEFAULTS.library.series },
+      library: {
+        movies: g.movies ? [g.movies] : DEFAULTS.library.movies,
+        series: g.series ? [g.series] : DEFAULTS.library.series,
+      },
     }),
   );
 

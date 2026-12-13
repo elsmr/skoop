@@ -16,6 +16,7 @@ import downloadsClient from "../../drizzle/0008_downloads_client.sql" with { typ
 import itemSources from "../../drizzle/0009_item_sources.sql" with { type: "text" };
 import downloadProgress from "../../drizzle/0010_download_progress.sql" with { type: "text" };
 import followSkip from "../../drizzle/0011_follow_skip.sql" with { type: "text" };
+import libraryLists from "../../drizzle/0012_library_lists.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -54,6 +55,7 @@ export const migrations = [
   itemSources,
   downloadProgress,
   followSkip,
+  libraryLists,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:

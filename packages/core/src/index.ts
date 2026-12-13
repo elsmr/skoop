@@ -94,7 +94,11 @@ export {
   key as episodeKey,
   seasonKey,
   wantKey,
-  folderOf,
+  foldersOf,
+  allRoots,
+  rootsOf,
+  rootOf,
+  overlapping,
   libraryEntries,
   libraryIds,
   MOVIE,
@@ -118,6 +122,6 @@ export {
 export { splitQuery, type Found } from "./plan/search";
 export { planWants, type Want } from "./plan/wants";
 export { norm } from "./vocabulary/match";
-export { templatesFrom } from "./vocabulary/naming";
+export { type Templates, templatesFrom } from "./vocabulary/naming";
 export { VIDEO_EXT, parseRelease, resolutionOf } from "./vocabulary/parse";
 export { BUILTIN, namedProfile, type Profile } from "./vocabulary/quality";

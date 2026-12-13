@@ -3,13 +3,14 @@ import { buildAdapters, ffprobeCheck, subtitleProviders } from "../adapters";
 import { type Config, hookUrl, paths } from "../config";
 import type { Db } from "../db";
 import { listFollows } from "../db";
-import { freeBytes, gb, sameFilesystem } from "../plan/disk";
+import { freeBytes, gb, hardlinks } from "../plan/disk";
+import { allRoots, overlapping } from "../plan/library";
 import { isStale } from "../plan/scope";
 import { type Check, type Downloader, type Group, GROUPS } from "@skoop/contract";
 import { activeDownloaders } from "./clients";
 import { activeIndexers } from "./indexers";
 import { effectiveLibrary } from "./library";
-import { attemptAsync, fromSafe, okAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 // The live checks `skoop doctor` prints and Settings › System series: every
 // configured integration is exercised once. What needs a terminal or a look
@@ -21,17 +22,46 @@ const writable = (dir: string) =>
     () => false,
   );
 
-const dirCheck = (name: string, dir: string, minFreeGb: number): RA<Check> =>
+type RootState = { usable: boolean; room: boolean; detail: string };
+
+const rootState = (dir: string, minFreeGb: number): RA<RootState> =>
   fromSafe(writable(dir)).andThen((ok) =>
     !ok
-      ? okAsync({ name, ok: false, detail: `${dir} not writable or missing`, required: true })
+      ? okAsync({ usable: false, room: false, detail: `${dir} not writable or missing` })
       : freeBytes(dir).map((free) => ({
-          name,
-          ok: free === undefined || free >= minFreeGb * 1e9,
+          usable: true,
+          room: free === undefined || free >= minFreeGb * 1e9,
           detail: `${dir} · ${free === undefined ? "free space unknown" : `${gb(free)} free`}`,
-          required: true,
         })),
   );
+
+// One check per kind, over all its roots. A missing root fails it: titles on
+// an unplugged drive would look absent and be fetched again. A full one only
+// warns while another has room, since imports go there.
+const dirCheck = (name: string, dirs: string[], minFreeGb: number): RA<Check> =>
+  ResultAsync.combine(dirs.map((dir) => rootState(dir, minFreeGb))).map((states) => ({
+    name,
+    ok:
+      !states.every((st) => st.usable) || !states.some((st) => st.room)
+        ? false
+        : states.every((st) => st.room) || "warn",
+    detail: states.map((st) => st.detail).join("; "),
+    required: true,
+  }));
+
+const overlapCheck = (library: Config["library"]): Check[] => {
+  const pair = overlapping(allRoots(library));
+  return pair
+    ? [
+        {
+          name: "library",
+          ok: false,
+          detail: `${pair[0]} is inside ${pair[1]}; give each its own folder`,
+          required: true,
+        },
+      ]
+    : [];
+};
 
 const hardlinkCheck = (config: Config, library: Config["library"], downloaders: Downloader[]): RA<Check[]> =>
   config.handoff.strategy !== "hardlink"
@@ -41,15 +71,20 @@ const hardlinkCheck = (config: Config, library: Config["library"], downloaders: 
           downloaders.map((d) =>
             d
               .downloadDir()
-              .andThen((dl) => sameFilesystem(dl, library.movies).map((same) => ({ dl, same })))
+              .andThen((dl) =>
+                ResultAsync.combine(
+                  allRoots(library).map((root) => hardlinks(dl, root).map((ok) => ({ root, ok }))),
+                ).map((roots) => ({ dl, copies: roots.filter((r) => !r.ok).map((r) => r.root) })),
+              )
               .match(
-                ({ dl, same }): Check[] => [
+                ({ dl, copies }): Check[] => [
                   {
                     name: `hardlink (${d.name})`,
-                    ok: same || "warn",
-                    detail: same
-                      ? `${dl} shares a filesystem with the library`
-                      : `${dl} is on another filesystem than the library: imports will copy (2x disk until seeded)`,
+                    ok: copies.length === 0 || "warn",
+                    detail:
+                      copies.length === 0
+                        ? `${dl} hardlinks into every library folder`
+                        : `imports from ${dl} into ${copies.join(", ")} will copy (2x disk until seeded): another filesystem, or one without hardlinks (FAT, exFAT)`,
                   },
                 ],
                 () => [],
@@ -173,7 +208,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
             ...hooks,
           ]),
           ...grouped("download", hl),
-          ...grouped("library", dirs),
+          ...grouped("library", [...dirs, ...overlapCheck(library)]),
           ...checks,
           ...noIndexers,
           ...probe,

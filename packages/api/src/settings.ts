@@ -43,8 +43,8 @@ import { attemptAsync, fromSafe, errAsync, lift, type RA } from "@skoop/std/resu
 const LibraryBody = v.pipe(
   LibraryOverlay,
   v.transform((o) => ({
-    ...(o.movies !== undefined && { movies: resolve(o.movies) }),
-    ...(o.series !== undefined && { series: resolve(o.series) }),
+    ...(o.movies !== undefined && { movies: o.movies.map((p) => resolve(p)) }),
+    ...(o.series !== undefined && { series: o.series.map((p) => resolve(p)) }),
   })),
 );
 

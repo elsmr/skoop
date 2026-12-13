@@ -9,10 +9,9 @@ import type { Templates } from "../vocabulary/naming";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 import { attemptAsync, fromSafe, okAsync, pool, present, type RA, traverse } from "@skoop/std/result";
 
-export type Library = { movies: string; series: string; templates: Templates };
-
 // One unit of organizing: a top-level entry in a library root (a release
-// folder or a loose file) with the media files under it. `pinned` is an
+// folder or a loose file) with the media files under it. It is organized
+// within that root: a title is never moved to another drive. `pinned` is an
 // identity chosen by the user and bypasses matching.
 export type Entry = { root: string; kind: Kind; path: string; files: string[]; pinned?: MediaItem };
 
@@ -86,7 +85,7 @@ const conflicting = (m: Move) =>
 
 // A folder in a library root without a single video or subtitle is a
 // leftover (nfo, artwork, sample) — removed on apply, nothing to match.
-export const propose = (lib: Library, meta: MetadataService, entry: Entry): RA<Proposal> => {
+export const propose = (templates: Templates, meta: MetadataService, entry: Entry): RA<Proposal> => {
   if (entry.files.length === 0)
     return okAsync({
       entry,
@@ -119,7 +118,7 @@ export const propose = (lib: Library, meta: MetadataService, entry: Entry): RA<P
   return lookup.andThen(({ item, candidates, best }) => {
     const empty = { entry, guess, candidates, best, moves: [], conflicts: [], resolutions: [], skipped: [] };
     if (!item) return okAsync({ ...empty, verified: false, note: "no confident match" });
-    const plan = planImport(lib, item, basename(entry.path), entry.files);
+    const plan = planImport({ root: entry.root, templates }, item, basename(entry.path), entry.files);
     const pending = plan.moves.filter((m) => m.src !== m.dst);
     return fromSafe(Promise.all(pending.map(async (m) => [m, await conflicting(m)] as const))).map((checked) => {
       const moves = checked.filter(([, c]) => !c).map(([m]) => m);
@@ -143,14 +142,14 @@ export type Progress = (started: number, total: number, entry: Entry) => void;
 const LOOKUPS_IN_FLIGHT = 4;
 
 export const proposeAll = (
-  lib: Library,
+  templates: Templates,
   meta: MetadataService,
   entries: Entry[],
   onProgress: Progress = () => {},
 ): RA<Proposal[]> =>
   pool(entries, LOOKUPS_IN_FLIGHT, (e, i) =>
     okAsync(onProgress(i, entries.length, e))
-      .andThen(() => propose(lib, meta, e))
+      .andThen(() => propose(templates, meta, e))
       .orElse((f) => {
         log.warn("organize: metadata lookup failed", { path: e.path, scope: f.scope, err: f.message });
         return okAsync<Proposal>({
@@ -205,18 +204,13 @@ const resolve = (p: Proposal): RA<Resolved> =>
   );
 
 // One entry at a time; a failing entry is reported and the rest continue.
-export const apply = (
-  lib: Library,
-  strategy: Strategy,
-  proposals: Proposal[],
-  onProgress: ApplyProgress = () => {},
-): RA<Outcome[]> =>
+export const apply = (strategy: Strategy, proposals: Proposal[], onProgress: ApplyProgress = () => {}): RA<Outcome[]> =>
   traverse(proposals, (proposal, i) => {
     onProgress(i, proposals.length, proposal);
     const replaced = new Set(proposal.resolutions.filter((r) => r.keep === "this").map((r) => r.move.src));
     return resolve(proposal)
       .andThen(({ moves, dropped }) =>
-        applyPlan(strategy, { moves, skipped: proposal.skipped }, [lib.movies, lib.series]).map((applied) => [
+        applyPlan(strategy, { moves, skipped: proposal.skipped }, [proposal.entry.root]).map((applied) => [
           ...dropped,
           ...applied.map((a): Applied => (replaced.has(a.src) ? { ...a, strategy: "replaced" } : a)),
         ]),
