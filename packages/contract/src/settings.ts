@@ -87,8 +87,9 @@ export const ClientsView = v.object({
 });
 export type ClientsView = v.InferOutput<typeof ClientsView>;
 
-// Skoop runs on POSIX only, so absolute means a leading slash.
-export const AbsolutePath = v.pipe(v.string(), v.trim(), v.startsWith("/", "an absolute path"));
+// A regex, not node:path, as the contract is shared with the web: POSIX `/x`,
+// or Windows `C:\x`, `C:/x`, `\\server\share`.
+export const AbsolutePath = v.pipe(v.string(), v.trim(), v.regex(/^(\/|[A-Za-z]:[\\/]|\\\\)/, "an absolute path"));
 const RootPaths = v.pipe(v.array(AbsolutePath), v.minLength(1, "at least one folder"));
 // Library roots set from the web app (PUT /api/settings/library); either kind may be missing.
 export const LibraryOverlay = v.partial(v.object({ movies: RootPaths, series: RootPaths }));

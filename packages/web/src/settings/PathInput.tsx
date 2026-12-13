@@ -29,7 +29,8 @@ export const PathInput = ({
   const [dirs, setDirs] = useState<string[]>([]);
   const [exists, setExists] = useState(true);
   const [focused, setFocused] = useState(false);
-  const absolute = value.startsWith("/");
+  // AbsolutePath's test in @skoop/contract, which this bundle does not import (valibot).
+  const absolute = /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(value);
   useEffect(() => {
     if (readOnly || !absolute) return;
     const t = setTimeout(() => {

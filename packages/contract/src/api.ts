@@ -151,7 +151,7 @@ export type TelemetryView = v.InferOutput<typeof TelemetryView>;
 // enrichers, `force` redoes what is already done.
 export const EnrichRequest = v.object({
   // A directory, or a title's folders on each drive that holds it.
-  dirs: v.optional(v.pipe(v.array(v.pipe(v.string(), v.startsWith("/"))), v.minLength(1))),
+  dirs: v.optional(v.pipe(v.array(AbsolutePath), v.minLength(1))),
   downloadId: v.optional(positive),
   only: v.optional(v.array(v.string())),
   force: v.optional(v.boolean()),

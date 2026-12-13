@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { isImdbId, type Kind, type MediaItem, type LibraryEntry } from "@skoop/contract";
 import { inSpan } from "../telemetry";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
@@ -14,7 +14,7 @@ export type Roots = { movies: string[]; series: string[] };
 
 export const rootsOf = (roots: Roots, kind: Kind) => (kind === "movie" ? roots.movies : roots.series);
 export const allRoots = (roots: Roots) => [...roots.movies, ...roots.series];
-export const isWithin = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+export const isWithin = (path: string, root: string) => path === root || path.startsWith(`${root}${sep}`);
 export const rootOf = (roots: string[], path: string) => roots.find((r) => isWithin(path, r));
 
 // Two roots where one holds the other: a title in the inner one would be

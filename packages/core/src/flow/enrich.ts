@@ -1,4 +1,4 @@
-import { basename, extname, relative } from "node:path";
+import { basename, extname, relative, sep } from "node:path";
 import {
   claimEnrichment,
   type Db,
@@ -95,7 +95,7 @@ export const enqueue = (db: Db, run: NewRun, news: (NewEnrichment | Enrichment)[
 // The `[imdbid-tt…]` tag sits on the title folder; anything under it inherits.
 const tagIn = (path: string): ImdbId | undefined =>
   path
-    .split("/")
+    .split(sep)
     .map(imdbTag)
     .find((t): t is ImdbId => t !== undefined);
 
@@ -108,7 +108,7 @@ export const backfillRows = (
   enrichers: string[],
 ): RA<{ rows: NewEnrichment[]; skipped: Skipped[] }> =>
   walk(dir)
-    .map((files) => files.filter(isVideo).filter((f) => !/\/featurettes\//.test(f)))
+    .map((files) => files.filter(isVideo).filter((f) => !f.split(sep).includes("featurettes")))
     .andThen((videos) =>
       traverse(videos, (path): RA<{ rows: NewEnrichment[]; skipped: Skipped[] }> => {
         const imdbId = tagIn(path);

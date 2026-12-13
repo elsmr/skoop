@@ -5,7 +5,7 @@
   "$defs": {
     "AbsolutePath": {
       "type": "string",
-      "pattern": "^/"
+      "pattern": "^(\\/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
     },
     "AddRequest": {
       "type": "object",
@@ -1356,8 +1356,7 @@
         "dirs": {
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^/"
+            "$ref": "#/$defs/AbsolutePath"
           },
           "minItems": 1
         },

@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { basename, dirname, relative } from "node:path";
+import { basename, dirname, relative, sep } from "node:path";
 import * as clack from "@clack/prompts";
 import { isImdbId, type Kind, type MediaItem, type MetadataService } from "@skoop/contract";
 import {
@@ -41,7 +41,7 @@ const compact = (root: string, ps: Proposal[]) => {
   return [...Map.groupBy(moves, (m) => dirname(m.dst)).entries()]
     .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([dir, ms]) => {
-      const sources = [...new Set(ms.map((m) => basename(relative(root, m.src).split("/")[0] ?? "")))];
+      const sources = [...new Set(ms.map((m) => basename(relative(root, m.src).split(sep)[0] ?? "")))];
       const from =
         sources.length > 2
           ? `${sources.slice(0, 2).join(", ")} ${c.dim(`+${sources.length - 2} more`)}`

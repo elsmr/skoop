@@ -1,6 +1,6 @@
 import type { BunRequest } from "bun";
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   invalid,
   QualityOverlay,
@@ -95,7 +95,7 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
   // an empty list, not an error.
   const dirs = (typed: string): Promise<T.DirsView> => {
     const path = resolve(typed);
-    const [parent, prefix] = typed.endsWith("/") ? [path, ""] : [dirname(path), basename(path)];
+    const [parent, prefix] = typed.endsWith("/") || typed.endsWith(sep) ? [path, ""] : [dirname(path), basename(path)];
     const shown = (name: string) =>
       name.toLowerCase().startsWith(prefix.toLowerCase()) && (prefix.startsWith(".") || !name.startsWith("."));
     return attemptAsync("api", stat(path))

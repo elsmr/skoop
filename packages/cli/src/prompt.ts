@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import * as p from "@clack/prompts";
 import { EXIT } from "./main";
 import { err, fail, type Failure, fromSafe, ok, okAsync, type RA } from "@skoop/std/result";
@@ -68,21 +68,22 @@ const isDir = (path: string) => {
 // when it is not one of them (so a new folder can be named and created).
 // clack's own `path` prompt only picks existing directories.
 const dirOptions = (raw: string): p.Option<string>[] => {
-  if (!raw.startsWith("/")) return [];
+  if (!isAbsolute(raw)) return [];
   const typed = normalize(raw);
-  const parent = typed.endsWith("/") ? typed : dirname(typed);
+  const parent = typed.endsWith(sep) ? typed : dirname(typed);
   const children = (() => {
     try {
       return readdirSync(parent, { withFileTypes: true })
         .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(join(parent, d.name))))
         .map((d) => join(parent, d.name))
-        .filter((path) => path.startsWith(typed.length > 1 && typed.endsWith("/") ? typed.slice(0, -1) : typed))
+        .filter((path) => path.startsWith(typed.length > 1 && typed.endsWith(sep) ? typed.slice(0, -1) : typed))
         .toSorted();
     } catch {
       return [];
     }
   })();
-  const clean = typed.length > 1 ? typed.replace(/\/+$/, "") : typed;
+  // Drops a trailing separator but keeps a root (`/`, `C:\`) whole.
+  const clean = resolve(typed);
   const self = children.includes(clean) ? [] : [{ value: clean, hint: isDir(clean) ? "this folder" : "new folder" }];
   return isDir(clean)
     ? [...self, ...children.map((value) => ({ value }))]
@@ -103,7 +104,7 @@ export const dir = (message: string, initialValue?: string): RA<string> =>
         return dirOptions(this.userInput);
       },
       filter: () => true,
-      validate: (v) => (typeof v === "string" && v.startsWith("/") ? undefined : "absolute path please"),
+      validate: (v) => (typeof v === "string" && isAbsolute(v) ? undefined : "absolute path please"),
     }),
   ).andThen((chosen) => {
     if (isDir(chosen)) return okAsync(chosen);
