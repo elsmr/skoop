@@ -16,6 +16,34 @@ jobs:
         run: |
           gh run download 49400949966 -R ${{ github.repository }} -n desktop-windows -D art
           Start-Process (Get-Item art/target/release/bundle/nsis/*-setup.exe) -ArgumentList /S -Wait
+      - name: the long-running daemon under different stdio
+        run: |
+          $skoop = "$env:LOCALAPPDATA\skoop\skoop.exe"
+          $n = 0
+          function Try-It($label, [scriptblock]$start) {
+            $script:n++
+            $env:SKOOP_HOME = "$env:RUNNER_TEMP\t$script:n"
+            $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:$(5800 + $script:n)"
+            $p = & $start
+            Start-Sleep 8
+            $h = try { (Invoke-WebRequest "http://$env:SKOOP_DAEMON__LISTEN/health" -UseBasicParsing -TimeoutSec 3).StatusCode } catch { "refused" }
+            if (-not $p.HasExited) { Stop-Process $p.Id }
+            $p.WaitForExit()
+            "== $label : health $h, exited by itself $($p.ExitCode -ne -1) code $($p.ExitCode)"
+            Get-ChildItem "t$script:n.*" -ErrorAction SilentlyContinue | ForEach-Object { "-- $($_.Name)"; Get-Content $_ }
+          }
+          Try-It "stdout+stderr files, new console" { Start-Process $skoop daemon -PassThru -RedirectStandardOutput t1.out -RedirectStandardError t1.err }
+          Try-It "stdout+stderr files, no new window" { Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput t2.out -RedirectStandardError t2.err }
+          Try-It "stdout file only, no new window" { Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput t3.out }
+          Try-It "stderr file only, no new window" { Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardError t4.err }
+          Try-It "nothing redirected, new console" { Start-Process $skoop daemon -PassThru }
+          Try-It "the desktop app's own spawn" {
+            $env:SKOOP_DESKTOP_HOME = "$env:RUNNER_TEMP\t6"
+            $app = Start-Process "$env:LOCALAPPDATA\skoop\skoop-desktop.exe" --server=builtin -PassThru -RedirectStandardError t6.err
+            Start-Sleep 10
+            Copy-Item "$env:SKOOP_DESKTOP_HOME\daemon.log" t6.log -ErrorAction SilentlyContinue
+            $app
+          }
       - name: stdout or stderr to a file, through cmd
         shell: cmd
         run: |
