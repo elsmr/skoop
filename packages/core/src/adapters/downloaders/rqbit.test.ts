@@ -501,7 +501,7 @@ else {
     expect(headAfter).toBeLessThan(15_000);
   }, 90_000);
 
-  test("a file opened while its torrent still checks the data on disk reads once the check is done; one opened on a torrent removed during its check rejects", async () => {
+  test("a file opened while its torrent still checks the data on disk reads once the check is done; one opened on a torrent removed before its check is done rejects", async () => {
     const dir = await mkdtemp(join(tmpdir(), "skoop-checking-"));
     const big = async (name: string) => {
       const data = random(256 * PIECE);
@@ -509,20 +509,28 @@ else {
       return { data, t: torrentFor(name, data) };
     };
     const [kept, removed] = await Promise.all([big("kept.bin"), big("removed.bin")]);
-    const session = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: 0 });
+    // One check at a time: removed.bin's waits for kept.bin's.
+    const session = await rqbit.create(dir, {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: 0,
+      concurrentInitLimit: 1,
+    });
     const keptId = await session.addTorrentBuffer(Buffer.from(kept.t.bytes), { overwrite: true });
-    const file = await session.openFile(keptId, 0);
-    const tail = await file.read(kept.data.length - 10, 10);
+    const reading = session.openFile(keptId, 0).then((f) => f.read(kept.data.length - 10, 10));
     const removedId = await session.addTorrentBuffer(Buffer.from(removed.t.bytes), { overwrite: true });
     const opening = session.openFile(removedId, 0).then(
       () => "opened",
-      () => "rejected",
+      (e: Error) => e.message,
     );
+    const early = await Promise.race([opening, Bun.sleep(20).then(() => "waiting")]);
     await session.deleteTorrent(removedId, false);
     const outcome = await opening;
+    const tail = await reading;
     await session.stop();
 
     expect(tail).toEqual(Buffer.from(kept.data.subarray(kept.data.length - 10)));
-    expect(outcome).toBe("rejected");
+    expect(early).toBe("waiting");
+    expect(outcome).toStartWith("open:");
   }, 30_000);
 }
