@@ -227,6 +227,6 @@ export const open = (host: string, port = 8009): RA<Channel> =>
       request,
       onMessage,
       onClose: (fn) => closers.add(fn),
-      close: () => close("closed by skoop"),
+      close: () => close("closed by Skoop"),
     };
   });
