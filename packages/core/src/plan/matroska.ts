@@ -1,5 +1,7 @@
 import { open } from "node:fs/promises";
+import type { TorrentReader } from "@skoop/contract";
 import { attemptAsync, err, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
+import { isMp4, mp4Points } from "./mp4";
 
 const SCOPE = "matroska";
 
@@ -22,6 +24,7 @@ const ID = {
   cueTime: 0xb3,
   cueTrackPositions: 0xb7,
   cueTrack: 0xf7,
+  cueClusterPosition: 0xf1,
   cluster: 0x1f43b675,
 };
 const VIDEO = 1;
@@ -66,21 +69,39 @@ const children = (b: Uint8Array, from: number, to: number): Element[] => {
 const child = (b: Uint8Array, e: Element, id: number) =>
   children(b, e.body, e.body + (e.size ?? 0)).find((c) => c.id === id);
 
-// Where the file's own index says its keyframes are. mkvmerge, MakeMKV and
-// ffmpeg all write a CuePoint per video keyframe (or per cluster, whichever is
-// sparser), so this replaces demuxing the whole file with a few small reads.
+// One video keyframe as the file's own index records it: when it shows, and
+// where in the file the Cluster holding it begins.
+export type CuePoint = { time: number; position: number };
+
+// Positional reads, as a file on disk or a torrent still downloading offers them.
+export type ByteSource = Pick<TorrentReader, "read" | "close">;
+
+const fileSource = (path: string): RA<ByteSource> =>
+  attemptAsync(SCOPE, open(path, "r")).map((fh) => ({
+    read: (pos, len) =>
+      attemptAsync(SCOPE, fh.read(new Uint8Array(len), 0, len, pos)).map((r) => r.buffer.subarray(0, r.bytesRead)),
+    close: () => fh.close(),
+  }));
+
+// Where the file's own index says its keyframes are: its Cues, or an MP4's
+// sample tables (see mp4Points). mkvmerge, MakeMKV and ffmpeg all write a
+// CuePoint per video keyframe (or per cluster, whichever is sparser), so this
+// replaces demuxing the whole file with a few small reads.
 // Anything unexpected is a failure the caller falls back from, never a
 // guess: a cue that is not on a keyframe would break every segment after it.
-export const cueTimes = (path: string): RA<number[]> =>
-  attemptAsync(SCOPE, open(path, "r")).andThen((fh) => {
-    const read = (pos: number, len: number): RA<Uint8Array> =>
-      attemptAsync(SCOPE, fh.read(new Uint8Array(len), 0, len, pos)).map((r) => r.buffer.subarray(0, r.bytesRead));
-    const bad = (why: string) => errAsync(fail(SCOPE, `${path}: ${why}`));
+export const cuePoints = (
+  source: string | ByteSource,
+  label = typeof source === "string" ? source : "stream",
+): RA<CuePoint[]> =>
+  (typeof source === "string" ? fileSource(source) : okAsync(source)).andThen((src) => {
+    const read = src.read;
+    const bad = (why: string) => errAsync(fail(SCOPE, `${label}: ${why}`));
 
     // Segment data start and its first few children; the SeekHead is
     // normally first, the Cues normally last.
     const parse = read(0, 64 * 1024).andThen((head) => {
       const ebml = element(head, 0);
+      if (isMp4(head)) return mp4Points(read, label);
       if (ebml?.id !== ID.ebml || ebml.size === undefined) return bad("not an EBML file");
       const seg = element(head, ebml.body + ebml.size);
       if (seg?.id !== ID.segment) return bad("no Segment");
@@ -136,22 +157,27 @@ export const cueTimes = (path: string): RA<number[]> =>
         )
         .andThen(({ scale, track }) =>
           load(ID.cues, "Cues").andThen(({ b, e }) => {
-            const times = children(b, e.body, e.body + (e.size ?? 0))
+            const points = children(b, e.body, e.body + (e.size ?? 0))
               .filter((p) => p.id === ID.cuePoint)
               .flatMap((p) => {
                 const time = child(b, p, ID.cueTime);
-                const forVideo = children(b, p.body, p.body + (p.size ?? 0))
+                const video = children(b, p.body, p.body + (p.size ?? 0))
                   .filter((c) => c.id === ID.cueTrackPositions)
-                  .some((c) => {
+                  .find((c) => {
                     const t = child(b, c, ID.cueTrack);
                     return t && uint(b, t) === track;
                   });
-                return time && forVideo ? [(uint(b, time) * scale) / 1e9] : [];
+                const cluster = video && child(b, video, ID.cueClusterPosition);
+                return time && cluster
+                  ? [{ time: (uint(b, time) * scale) / 1e9, position: base + uint(b, cluster) }]
+                  : [];
               });
-            return times.length ? okAsync(times.toSorted((x, y) => x - y)) : bad("Cues has no video entries");
+            return points.length
+              ? okAsync(points.toSorted((x, y) => x.time - y.time))
+              : bad("Cues has no video entries");
           }),
         );
     });
-    const close = () => attemptAsync(SCOPE, fh.close());
-    return parse.andThen((times) => close().map(() => times)).orElse((f) => close().andThen(() => err(f)));
+    const close = () => attemptAsync(SCOPE, src.close());
+    return parse.andThen((points) => close().map(() => points)).orElse((f) => close().andThen(() => err(f)));
   });

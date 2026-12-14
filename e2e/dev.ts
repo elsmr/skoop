@@ -101,6 +101,9 @@ if (
 
 const fake = fakes();
 const seed = await seeder();
+// Three minutes of video (~9 MB) at 60 kB/s: one of Tidewater's episodes
+// takes a few minutes to arrive, so there is something to play while it does.
+const trickle = await seeder({ seconds: 180, uploadBps: 60_000 });
 const h = await home(fake.url, {
   listen: `${lan ? "0.0.0.0" : "127.0.0.1"}:${DAEMON_PORT}`,
   // The web app first: it is what setup hints point at. 10.0.2.2 is the Android emulator's
@@ -127,9 +130,20 @@ if (guest.id === undefined) console.error(`add ${GUEST.name}: ${JSON.stringify(g
 const catalogueOnly = new Set(["The Cartographer's Daughter", "Bramble Street"]);
 const movies = EXTRAS.filter((m) => m.type === "movie" && !catalogueOnly.has(m.name));
 const meridian = { imdb_id: "tt0000012", name: "The Long Meridian", year: "2023" };
-// A season pack the seeder has half of: three episodes done, three at 0% forever.
+// A season pack: three episodes done, the fourth from a throttled peer, two at 0% forever.
 const tidewater = { imdb_id: "tt0000013", name: "Tidewater Hollow", year: "2019" };
-const tidewaterEp = (n: number) => release(tidewater.name, tidewater.year, ep(n));
+const tidewaterEps = [1, 2, 3, 4, 5, 6].map((n) => release(tidewater.name, tidewater.year, ep(n)));
+const tidewaterPack = release(tidewater.name, tidewater.year, "S01");
+const tidewaterVideo = (i: number) => (i === 3 ? trickle.sample : seed.sample);
+await trickle.seedPack(tidewaterPack, tidewaterEps, (i) => i === 3, tidewaterVideo);
+const tidewaterRelease = await seed.seedPack(tidewaterPack, tidewaterEps, (i) => i < 3, tidewaterVideo);
+// Not downloaded, for Play now in Add: a pack whose E01 comes from the throttled peer.
+const bramble = { name: "Bramble Street", year: "2018" };
+const brambleEps = [1, 2, 3, 4, 5, 6].map((n) => release(bramble.name, bramble.year, ep(n)));
+const bramblePack = release(bramble.name, bramble.year, "S01");
+const brambleVideo = (i: number) => (i === 0 ? trickle.sample : seed.sample);
+await trickle.seedPack(bramblePack, brambleEps, (i) => i === 0, brambleVideo);
+const brambleRelease = await seed.seedPack(bramblePack, brambleEps, (i) => i > 0, brambleVideo);
 // Everything but one is seeded and plays; Orbital Decay never gets a peer, so
 // the activity tray always has something at 0%. Its seeded 720p ranks below
 // the stalled 1080p, so it is what a swap goes to.
@@ -138,7 +152,8 @@ fake.releases.push(
   ...(await Promise.all(playable.map((m) => seed.seed(release(m.name, m.year))))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)))))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(meridian.name, meridian.year, ep(n)))))),
-  await seed.seedPack(release(tidewater.name, tidewater.year, "S01"), [1, 2, 3, 4, 5, 6].map(tidewaterEp), 3),
+  { ...tidewaterRelease, magnet: `${tidewaterRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
+  { ...brambleRelease, magnet: `${brambleRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
   fake.stalled(release("Orbital Decay", "2020")),
   await seed.seed(release("Orbital Decay", "2020").replace("1080p", "720p")),
 );
@@ -234,7 +249,7 @@ const stop = async () => {
   hmr.kill();
   reversed.forEach((s) => Bun.spawnSync([ADB, "-s", s, "reverse", "--remove", `tcp:${DAEMON_PORT}`]));
   await d.stop();
-  await seed.stop();
+  await Promise.all([seed.stop(), trickle.stop()]);
   await fake.stop();
   process.exit(0);
 };

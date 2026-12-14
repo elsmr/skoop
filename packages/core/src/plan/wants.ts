@@ -104,3 +104,14 @@ export const planWants = ({
     { wants: [], notes: [] },
   );
 };
+
+// A stream plays one episode: its season as a pack when the planner would
+// fetch it so, else that episode alone. A request that replaces (a release
+// picked by hand) is its own want.
+export const streamWants = (input: Input): WantPlan => {
+  const one = planWants(input);
+  const [season] = input.seasons ?? [];
+  if (input.replace || input.episode === undefined || season === undefined || one.wants.length === 0) return one;
+  const whole = planWants({ ...input, seasons: [season], episode: undefined });
+  return whole.wants.some((w) => w.episode === undefined) ? whole : one;
+};

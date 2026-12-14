@@ -13,13 +13,18 @@ import {
   parseConfig,
   signingKey,
   trickplayPaths,
+  insertDownload,
   upsertItem,
+  CLIENTS_KEY,
+  PLAYBACK_KEY,
+  deleteSetting,
+  putSetting,
 } from "@skoop/core";
 import type { Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
-import { ownerToken } from "./fixtures/login";
+import { ownerToken, ownerTokenWith } from "./fixtures/login";
 
 // Every provider answers 404 here, and the Cast discovery stays shut: the
 // daemon under test reaches nothing beyond this machine.
@@ -178,6 +183,39 @@ test("validation failures are 400 with the field named", async () => {
   expect(body.error.message).toContain("q");
   const post = await fetch(url("/api/downloads"), { method: "POST", body: JSON.stringify({ imdbId: "nope" }) });
   expect(post.status).toBe(400);
+  const stream = await fetch(url("/api/downloads"), {
+    method: "POST",
+    body: JSON.stringify({ imdbId: "tt0000001", stream: "yes" }),
+  });
+  expect(stream.status).toBe(400);
+  expect((await stream.json()).error.message).toContain("stream");
+});
+
+test("playback: anyone signed in reads whether play while downloading is on, only the owner sets it, and while it is off a stream is refused", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Clip", year: 2020, ids: {} }));
+  const reader = await ownerTokenWith(`http://127.0.0.1:${server.port}`, "library:read");
+  const as = { authorization: `Bearer ${reader}` };
+  const off = json("PUT", { stream_while_downloading: false });
+  expect((await fetch(url("/api/settings/playback"), off)).status).toBe(200);
+  const read = await fetch(url("/api/settings/playback"), { headers: as });
+  expect([read.status, await read.json()]).toEqual([200, { streamWhileDownloading: false, source: "web" }]);
+  expect((await fetch(url("/api/settings/playback"), { ...off, headers: as })).status).toBe(403);
+  const stream = await fetch(url("/api/downloads"), json("POST", { imdbId: "tt0000001", stream: true }));
+  expect([stream.status, (await stream.json()).error.code]).toEqual([400, "streaming_off"]);
+  expect((await fetch(url("/api/settings/playback"), json("PUT", { stream_while_downloading: true }))).status).toBe(
+    200,
+  );
+});
+
+test("playback: with an external client set, a stream is refused until the owner turns playing while downloading on", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Clip", year: 2020, ids: {} }));
+  unwrap(deleteSetting(db, PLAYBACK_KEY));
+  unwrap(putSetting(db, CLIENTS_KEY, { kind: "transmission", url: "http://127.0.0.1:9" }));
+  const read = await fetch(url("/api/settings/playback"));
+  expect(await read.json()).toEqual({ streamWhileDownloading: false, source: "default" });
+  const stream = await fetch(url("/api/downloads"), json("POST", { imdbId: "tt0000001", stream: true }));
+  expect([stream.status, (await stream.json()).error.code]).toEqual([400, "streaming_off"]);
+  unwrap(deleteSetting(db, CLIENTS_KEY));
 });
 
 test("unknown ids are 404", async () => {
@@ -710,4 +748,35 @@ test("telemetry relayed from the browser has its access tokens masked, gzipped o
   const plain = new TextEncoder().encode(span);
   expect(new TextDecoder().decode(maskTokens(plain, false))).toBe(masked);
   expect(new TextDecoder().decode(Bun.gunzipSync(maskTokens(Bun.gzipSync(plain), true)))).toBe(masked);
+});
+
+test("find more peers and add peer are refused for a client that cannot, and a peer that is not ip:port is a 400", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000009", kind: "movie", title: "Peerless", year: 2022, ids: {} }));
+  const j = unwrap(
+    insertDownload(db, {
+      imdbId: "tt0000009",
+      episodeKey: null,
+      release: { indexer: "test", title: "Peerless.2022.1080p" },
+      client: "builtin",
+      clientId: "0".repeat(40),
+    }),
+  );
+  const peer = (addr: string) =>
+    fetch(url(`/api/downloads/${j.id}/peers`), { method: "POST", body: JSON.stringify({ addr }) });
+  const reannounce = await fetch(url(`/api/downloads/${j.id}/reannounce`), { method: "POST" });
+  expect(reannounce.status).toBe(400);
+  const refused = await reannounce.json();
+  expect(refused).toMatchObject({ error: { code: "client_cannot", params: { client: "builtin" } } });
+  expect(refused.error.message).not.toContain("builtin");
+  for (const good of ["203.0.113.5:6881", " [2001:db8::1]:6881 "]) {
+    const res = await peer(good);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "client_cannot" } });
+  }
+  for (const bad of ["peer.example:6881", "203.0.113.5", "203.0.113.256:6881", "203.0.113.5:0", "2001:db8::1:6881"]) {
+    const res = await peer(bad);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { message: expect.stringContaining("ip:port") } });
+  }
+  expect((await fetch(url("/api/downloads/4242/reannounce"), { method: "POST" })).status).toBe(404);
 });

@@ -4,6 +4,7 @@ import * as m from "motion/react-m";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
+import { Input } from "@/shared/ui/input";
 import { Eyebrow } from "@/shared/ui/eyebrow";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 import { Progress } from "@/shared/ui/progress";
@@ -24,7 +25,7 @@ import {
 import { ago, eta, left, list, mbs, percent, size, SOURCE } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadRow, ItemDetail, RunView, Snapshot, Swarm, TorrentFile } from "@skoop/contract";
+import type { DownloadDetail, DownloadRow, ItemDetail, RunView, Snapshot, TorrentFile } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
@@ -143,6 +144,47 @@ const subline = (j: DownloadRow) => {
   return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
 };
 
+const reannounce = async (j: DownloadRow) => {
+  await downloads.reannounce(j.id).match(
+    () => toast(msg.finding_more_peers({ name: label(j) })),
+    (f) => toast.error(msg.could_not_find_more_peers({ name: label(j) }), { description: f.message }),
+  );
+};
+
+const PeerInput = ({ j }: { j: DownloadRow }) => {
+  const [addr, setAddr] = useState("");
+  const add = async () => {
+    await downloads.addPeer(j.id, addr.trim()).match(
+      ({ added }) => {
+        toast(added ? msg.peer_added({ addr: addr.trim() }) : msg.peer_known({ addr: addr.trim() }));
+        setAddr("");
+      },
+      (f) => toast.error(msg.could_not_add_peer({ addr: addr.trim() }), { description: f.message }),
+    );
+  };
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (addr.trim()) void add();
+      }}
+    >
+      <Input
+        size="sm"
+        value={addr}
+        onChange={(e) => setAddr(e.target.value)}
+        placeholder={msg.peer_addr_placeholder()}
+        aria-label={msg.peer_addr()}
+        className="w-44 font-mono"
+      />
+      <Button type="submit" variant="outline" size="xs" disabled={!addr.trim()}>
+        {msg.add_peer()}
+      </Button>
+    </form>
+  );
+};
+
 const fileName = (f: TorrentFile) => f.key ?? f.path.split("/").at(-1) ?? f.path;
 const SWARM_POLL_MS = 3_000;
 
@@ -150,10 +192,13 @@ const SWARM_POLL_MS = 3_000;
 // peers and trackers are asked of the client, again every few seconds while
 // this is open (it unmounts with the sheet).
 const Details = ({ j }: { j: DownloadRow }) => {
-  const [swarm, setSwarm] = useState<{ swarm?: Swarm }>();
+  const [swarm, setSwarm] = useState<Pick<DownloadDetail, "swarm" | "reannounce" | "addPeer">>();
   useEffect(() => {
     let live = true;
-    const load = () => void downloads.get(j.id).map((d) => live && setSwarm({ swarm: d.swarm }));
+    const load = () =>
+      void downloads
+        .get(j.id)
+        .map((d) => live && setSwarm({ swarm: d.swarm, reannounce: d.reannounce, addPeer: d.addPeer }));
     load();
     const t = setInterval(load, SWARM_POLL_MS);
     return () => {
@@ -198,6 +243,16 @@ const Details = ({ j }: { j: DownloadRow }) => {
             <Eyebrow asChild className="mb-1">
               <h4>{peers.length ? msg.n_peers({ count: peers.length }) : msg.peers()}</h4>
             </Eyebrow>
+            {(swarm.reannounce || swarm.addPeer) && (
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                {swarm.reannounce && (
+                  <Button variant="outline" size="xs" onClick={() => void reannounce(j)}>
+                    {msg.find_more_peers()}
+                  </Button>
+                )}
+                {swarm.addPeer && <PeerInput j={j} />}
+              </div>
+            )}
             {peers.length === 0 ? (
               <p className="text-muted-foreground">{msg.no_peers()}</p>
             ) : (
@@ -296,7 +351,9 @@ const Row = ({
           <div className="flex items-baseline justify-between gap-2">
             <span className="truncate text-sm">
               {label(j)}
-              {j.state === "downloading" && <span className="text-muted-foreground"> · {j.client}</span>}
+              {j.state === "downloading" && j.client !== "builtin" && (
+                <span className="text-muted-foreground"> · {j.client}</span>
+              )}
             </span>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {j.state === "downloading"

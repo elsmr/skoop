@@ -26,6 +26,16 @@ export const configureLog = (o: { sinks?: Sink[]; level?: Level }) => {
   if (o.level) state.min = RANK[o.level];
 };
 
+// Strings no log line may carry, replaced wherever they appear: a secret that
+// rides in a URL handed to ffmpeg shows up in its command line, its stderr
+// and the failures quoting either.
+const secrets = new Set<string>();
+export const redact = (secret: string) => void secrets.add(secret);
+const scrub = (v: unknown): unknown => {
+  if (typeof v === "string") return [...secrets].reduce((s, x) => s.replaceAll(x, "<redacted>"), v);
+  return Array.isArray(v) ? v.map(scrub) : v;
+};
+
 const traceFields = (): Fields => {
   const ctx = trace.getActiveSpan()?.spanContext();
   return ctx && trace.isSpanContextValid(ctx) ? { trace_id: ctx.traceId, span_id: ctx.spanId } : {};
@@ -41,7 +51,8 @@ const make = (bound: Fields): Logger => {
     (msg: string, fields: Fields = {}) => {
       if (!enabled(level)) return;
       const all = { ...userOf(), ...bound, ...fields, ...traceFields() };
-      for (const sink of state.sinks) sink(level, msg, all);
+      const clean = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, scrub(v)]));
+      for (const sink of state.sinks) sink(level, String(scrub(msg)), clean);
     };
   return {
     debug: write("debug"),

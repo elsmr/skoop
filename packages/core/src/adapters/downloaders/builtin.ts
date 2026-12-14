@@ -1,15 +1,29 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { TorrentDetails, TorrentStats } from "@skoop/rqbit";
+import type { TorrentFile as RqbitFile, TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
 import { log } from "../../log";
 import { daemonClient } from "../daemon";
 import { underTest } from "../http";
-import { type Downloader, type Hook, type HookEvent, Release, type Swarm, Torrent } from "@skoop/contract";
+import {
+  type Downloader,
+  type Hook,
+  type HookEvent,
+  Release,
+  type Swarm,
+  Torrent,
+  type TorrentReader,
+} from "@skoop/contract";
 import { toCheck } from "../check";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
 
-export type BuiltinCfg = { download_dir: string; listen_port?: number; download_kbs?: number; upload_kbs?: number };
+export type BuiltinCfg = {
+  download_dir: string;
+  listen_port?: number;
+  download_kbs?: number;
+  upload_kbs?: number;
+  trackers?: string[];
+};
 
 const SCOPE = "builtin";
 const MIB = 1024 * 1024;
@@ -31,12 +45,41 @@ const hook: Hook = {
 
 // rqbit lists files relative to the torrent's own folder, which it makes
 // under the download dir only for a torrent of two or more files.
-const filesOf = (name: string, d: TorrentDetails): Torrent["files"] =>
-  d.files.map((f) => ({
-    path: d.files.length < 2 ? f.path : join(name, f.path),
+const pathOf = (name: string, files: RqbitFile[], path: string) => (files.length < 2 ? path : join(name, path));
+
+const filesOf = (name: string, files: RqbitFile[]): Torrent["files"] =>
+  files.map((f) => ({
+    path: pathOf(name, files, f.path),
     bytes: f.length,
     doneBytes: f.doneBytes,
   }));
+
+// librqbit counts the bytes each peer sent but keeps no rate, so a rate is
+// the bytes since the previous look. Looks closer than a second (two views
+// polling) share the last rates rather than divide by almost nothing; one
+// older than `STALE_LOOK_MS` is too old to average over.
+const STALE_LOOK_MS = 15_000;
+export type PeerLook = { at: number; bytes: Map<string, number>; rates: Map<string, number> };
+export const peerLook = (
+  prev: PeerLook | undefined,
+  at: number,
+  peers: { addr: string; fetchedBytes: number }[],
+): PeerLook => {
+  if (prev && at - prev.at < 1_000) return prev;
+  const base = prev && at - prev.at <= STALE_LOOK_MS ? prev : undefined;
+  return {
+    at,
+    bytes: new Map(peers.map((p) => [p.addr, p.fetchedBytes])),
+    rates: new Map(
+      peers.flatMap((p) => {
+        const before = base?.bytes.get(p.addr);
+        return base && before !== undefined
+          ? [[p.addr, (Math.max(0, p.fetchedBytes - before) * 1000) / (at - base.at)] as const]
+          : [];
+      }),
+    ),
+  };
+};
 
 export type Engine = {
   // Returns once rqbit has the torrent or `graceMs` has passed, whichever is
@@ -48,6 +91,9 @@ export type Engine = {
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
+  open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
+  reannounce(key: string, opts?: { automatic?: boolean }): RA<void>;
+  addPeer(key: string, addr: string): RA<boolean>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
@@ -98,6 +144,7 @@ export const engine = (
             disableDht: underTest(),
             disableDhtPersistence: underTest(),
             dhtConfigFilename: join(stateDir, "dht.json"),
+            trackers: cfg.trackers,
           }),
         ),
       ),
@@ -144,21 +191,62 @@ export const engine = (
         return id === undefined
           ? okAsync(queued(key, e))
           : attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)])).map(
-              ([s, d]) => (s && d ? toTorrent(key, e, s, filesOf(s.name, d)) : undefined),
+              ([s, d]) => (s && d ? toTorrent(key, e, s, filesOf(s.name, d.files)) : undefined),
             );
       };
 
+      const looks = new Map<string, PeerLook>();
       const swarm = (key: string): RA<Swarm> => {
         const id = entries.get(key)?.id;
         if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
-        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) =>
-          d
-            ? ok({
-                peers: d.peers.map((p) => ({ addr: p.addr, downloadedBytes: p.fetchedBytes })),
-                trackers: d.trackers.map((url) => ({ url })),
-              })
-            : err(fail(SCOPE, `torrent ${key} is not in the client`)),
+        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) => {
+          if (!d) return err(fail(SCOPE, `torrent ${key} is not in the client`));
+          const look = peerLook(looks.get(key), performance.now(), d.peers);
+          looks.set(key, look);
+          return ok({
+            peers: d.peers.map((p) => ({
+              addr: p.addr,
+              downloadedBytes: p.fetchedBytes,
+              rateDown: look.rates.get(p.addr),
+            })),
+            trackers: d.trackers.map((url) => ({ url })),
+          });
+        });
+      };
+
+      // The metainfo indexes of `paths`, which the torrent's `files` name.
+      const indexesOf = (key: string, id: number, paths: string[]): RA<number[]> =>
+        attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)])).andThen(
+          ([s, d]) => {
+            const files = d?.files ?? [];
+            const byPath = new Map(files.map((f) => [pathOf(s?.name ?? "", files, f.path), f.index]));
+            const missing = paths.filter((p) => !byPath.has(p));
+            return missing.length > 0
+              ? err(fail(SCOPE, `torrent ${key} has no file ${missing.join(", ")}`))
+              : ok(paths.map((p) => byPath.get(p) ?? -1));
+          },
         );
+
+      const open: Engine["open"] = (key, path, opts) => {
+        const id = entries.get(key)?.id;
+        if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
+        return indexesOf(key, id, [path])
+          .andThen(([index = -1]) => attemptAsync(SCOPE, session.openFile(id, index, opts)))
+          .map((file) => ({
+            size: file.length,
+            read: (offset, length) => attemptAsync(SCOPE, file.read(offset, length)),
+            close: () => file.close(),
+          }));
+      };
+
+      const live = <T>(key: string, f: (id: number) => T | Promise<T>): RA<T> => {
+        const id = entries.get(key)?.id;
+        return id === undefined
+          ? errAsync(fail(SCOPE, `torrent ${key} is not in the client`))
+          : attemptAsync(
+              SCOPE,
+              Promise.resolve().then(() => f(id)),
+            );
       };
 
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
@@ -220,11 +308,15 @@ export const engine = (
           }),
         list,
         swarm,
+        open,
+        reannounce: (key, opts) => live(key, (id) => session.reannounce(id, opts?.automatic)),
+        addPeer: (key, addr) => live(key, (id) => session.addPeer(id, addr)),
         remove: (key, deleteData) => {
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
           const gone = () => {
             entries.delete(key);
+            looks.delete(key);
           };
           return e.id === undefined
             ? okAsync(gone())
@@ -270,6 +362,9 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   add: eng.add,
   list: eng.list,
   swarm: eng.swarm,
+  open: eng.open,
+  reannounce: eng.reannounce,
+  addPeer: eng.addPeer,
   remove: eng.remove,
   pause: eng.pause,
   hook: () => hook,

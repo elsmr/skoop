@@ -9,6 +9,7 @@ ARG BUN_VERSION=1.4.5
 FROM rust:1-slim-trixie AS rqbit
 WORKDIR /rqbit
 COPY packages/rqbit/Cargo.toml packages/rqbit/Cargo.lock packages/rqbit/build.rs ./
+COPY packages/rqbit/librqbit librqbit
 RUN mkdir src && touch src/lib.rs && cargo build --release --locked && rm -r src
 COPY packages/rqbit/src src
 RUN touch src/lib.rs && cargo build --release --locked \
@@ -22,7 +23,7 @@ WORKDIR /src
 COPY --parents package.json bun.lock packages/*/package.json ./
 RUN bun install --frozen-lockfile
 # The Rust sources reach the image only as the rqbit stage's addon.
-COPY --exclude=rqbit/src --exclude=rqbit/Cargo.* --exclude=rqbit/build.rs packages packages
+COPY --exclude=rqbit/src --exclude=rqbit/librqbit --exclude=rqbit/Cargo.* --exclude=rqbit/build.rs packages packages
 RUN bun run --cwd packages/web build
 
 # Cross-compiles for the target, so an arm64 image is not a QEMU-emulated Bun.

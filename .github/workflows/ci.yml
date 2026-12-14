@@ -31,6 +31,9 @@ jobs:
           workspaces: packages/rqbit
       - &addon
         run: bun run build:rqbit
+      - name: librqbit unit tests
+        working-directory: packages/rqbit
+        run: cp Cargo.lock librqbit/ && cargo test --manifest-path librqbit/Cargo.toml --target-dir target/librqbit-test --lib
       - run: bun run lint
       - run: bunx oxfmt --check packages lint e2e bench
       - run: bun run typecheck

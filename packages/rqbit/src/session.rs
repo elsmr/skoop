@@ -6,6 +6,7 @@ use librqbit::{Session, AddTorrent};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+use crate::file::RqbitFile;
 use crate::models::*;
 
 #[napi]
@@ -56,6 +57,12 @@ impl RqbitSession {
             if let Some(limit) = opts.concurrent_init_limit {
                 rqbit_opts.concurrent_init_limit = Some(limit as usize);
             }
+            if let Some(trackers) = opts.trackers {
+                rqbit_opts.trackers = trackers
+                    .iter()
+                    .map(|t| url::Url::parse(t).map_err(|e| Error::from_reason(format!("tracker {t}: {e}"))))
+                    .collect::<Result<_>>()?;
+            }
             if let Some(fastresume) = opts.fastresume {
                 rqbit_opts.fastresume = fastresume;
             }
@@ -100,6 +107,7 @@ impl RqbitSession {
             overwrite: options.overwrite.unwrap_or(true),
             paused: options.paused.unwrap_or(false),
             initial_peers,
+            only_files: options.only_files.map(|f| f.into_iter().map(|i| i as usize).collect()),
             ..Default::default()
         };
         let response = self.inner.add_torrent(AddTorrent::from_url(url), Some(rqbit_options))
@@ -130,6 +138,7 @@ impl RqbitSession {
             overwrite: options.overwrite.unwrap_or(true),
             paused: options.paused.unwrap_or(false),
             initial_peers,
+            only_files: options.only_files.map(|f| f.into_iter().map(|i| i as usize).collect()),
             ..Default::default()
         };
         let bytes = bytes::Bytes::from(buffer.as_ref().to_vec());
@@ -183,6 +192,7 @@ impl RqbitSession {
                     .enumerate()
                     .filter(|(_, f)| !f.attrs.padding)
                     .map(|(i, f)| TorrentFile {
+                        index: i as u32,
                         path: f.relative_filename.to_string_lossy().into_owned(),
                         length: f.len as i64,
                         done_bytes: file_progress.get(i).copied().unwrap_or(0) as i64,
@@ -272,6 +282,73 @@ impl RqbitSession {
     #[napi]
     pub async fn stop(&self) {
         self.inner.stop().await;
+    }
+
+    /// A read handle on one file; see `RqbitFile`. Waits for the torrent's
+    /// check of the data on disk; async also because opening a stream
+    /// reconnects peers, which needs the runtime.
+    #[napi]
+    pub async fn open_file(&self, index: u32, file_index: u32, options: Option<RqbitOpenFileOptions>) -> Result<RqbitFile> {
+        let handle = self
+            .inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?;
+        let length = handle
+            .with_metadata(|m| m.file_infos.get(file_index as usize).map(|f| f.len))
+            .ok()
+            .flatten()
+            .ok_or_else(|| Error::from_reason(format!("torrent {index} has no file {file_index}")))?;
+        // A stream reads the torrent's files, which it holds only once its check of what is
+        // on disk is done; removed meanwhile, the wait fails.
+        handle
+            .wait_until_initialized()
+            .await
+            .map_err(|e| Error::from_reason(format!("open: {e}")))?;
+        let stream = handle
+            .stream(file_index as usize, options.and_then(|o| o.background).unwrap_or(false))
+            .map_err(|e| Error::from_reason(format!("stream: {e}")))?;
+        Ok(RqbitFile::new(stream, length))
+    }
+
+    /// Hands the torrent a peer to connect to; false when it already knows it.
+    #[napi]
+    pub fn add_peer(&self, index: u32, addr: String) -> Result<bool> {
+        let addr: SocketAddr = addr
+            .parse()
+            .map_err(|e| Error::from_reason(format!("peer {addr}: {e}")))?;
+        self.inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .and_then(|h| h.live())
+            .ok_or_else(|| Error::from_reason(format!("torrent {index} is not live")))?
+            .add_peer_if_not_seen(addr)
+            .map_err(|e| Error::from_reason(format!("add peer: {e}")))
+    }
+
+    /// Asks the trackers and the DHT for peers now, outside the announce
+    /// schedule; what they answer within a minute joins the torrent, and
+    /// asking again within that minute does nothing. An `automatic` one, which
+    /// no user asked for, does nothing for a torrent not known to be public: a
+    /// private tracker penalises announces off its schedule. Async for the
+    /// runtime the announces are spawned on.
+    #[napi]
+    pub async fn reannounce(&self, index: u32, automatic: Option<bool>) -> Result<()> {
+        let handle = self
+            .inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?;
+        let public = matches!(handle.with_metadata(|m| m.info.private), Ok(false));
+        if automatic.unwrap_or(false) && !public {
+            return Ok(());
+        }
+        self.inner
+            .reannounce(&handle, Duration::from_secs(60))
+            .map_err(|e| Error::from_reason(format!("reannounce: {e}")))
+    }
+
+    /// The port peers connect to; with `listenPort` 0 the one the OS picked.
+    #[napi(getter)]
+    pub fn listen_port(&self) -> Option<u16> {
+        self.inner.tcp_listen_port()
     }
 
     #[napi]

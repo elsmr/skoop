@@ -66,8 +66,9 @@ const MP4 = new Set(["mp4", "m4v", "mov"]);
 // decodes. Otherwise the daemon serves it as HLS, remuxed segment by segment
 // from the file's keyframe index, re-encoding the audio only when the browser
 // cannot decode it.
-// `indexing`: the file needs the remux but has no keyframe index yet; the
-// player asks the daemon for one and waits.
+// `indexing`: the file needs the remux but has no keyframe index yet, or is
+// still downloading and has not got its first seconds; the player asks the
+// daemon for the index and waits.
 export type Source =
   | { mode: "direct" }
   | { mode: "hls"; aac: boolean }
@@ -75,6 +76,7 @@ export type Source =
   | { mode: "unplayable"; reason: string };
 
 export const plan = (file: MediaFile, audioIdx: number): Source => {
+  if (file.downloading?.ready === false) return { mode: "indexing" };
   if (!file.probed) return { mode: "direct" };
   if (!file.video) return { mode: "unplayable", reason: msg.no_video_track() };
   const vc = videoCodec(file.video);

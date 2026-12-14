@@ -38,6 +38,9 @@
         },
         "force": {
           "type": "boolean"
+        },
+        "stream": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1041,6 +1044,9 @@
             "hdr"
           ]
         },
+        "stream": {
+          "type": "boolean"
+        },
         "events": {
           "type": "array",
           "items": {
@@ -1049,6 +1055,12 @@
         },
         "swarm": {
           "$ref": "#/$defs/Swarm"
+        },
+        "reannounce": {
+          "type": "boolean"
+        },
+        "addPeer": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1159,6 +1171,9 @@
           "required": [
             "hdr"
           ]
+        },
+        "stream": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2240,6 +2255,12 @@
             "type": "number"
           }
         },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
         "size": {
           "type": "number"
         },
@@ -2466,6 +2487,21 @@
           "items": {
             "$ref": "#/$defs/Skip"
           }
+        },
+        "downloading": {
+          "type": "object",
+          "properties": {
+            "downloaded": {
+              "type": "number"
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "downloaded",
+            "ready"
+          ]
         }
       },
       "required": [
@@ -2802,6 +2838,17 @@
         "paused"
       ]
     },
+    "PeerRequest": {
+      "type": "object",
+      "properties": {
+        "addr": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "addr"
+      ]
+    },
     "Pending": {
       "type": "object",
       "properties": {
@@ -2877,6 +2924,37 @@
       },
       "required": [
         "event",
+        "source"
+      ]
+    },
+    "PlaybackOverlay": {
+      "type": "object",
+      "properties": {
+        "stream_while_downloading": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stream_while_downloading"
+      ]
+    },
+    "PlaybackView": {
+      "type": "object",
+      "properties": {
+        "streamWhileDownloading": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "config",
+            "web",
+            "default"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "streamWhileDownloading",
         "source"
       ]
     },

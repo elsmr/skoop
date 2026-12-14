@@ -1,3 +1,5 @@
+const OWNER = { name: "owner", password: "correct horse" };
+
 // Claims a fresh daemon as its owner and runs the PKCE flow; returns a bearer
 // with every scope the owner role has. Shared by the api tests.
 export const ownerToken = async (
@@ -8,10 +10,24 @@ export const ownerToken = async (
   const claim = await fetch(`${origin}/oauth/claim`, {
     method: "POST",
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-    body: JSON.stringify({ token: setupToken, name: "owner", password: "correct horse" }),
+    body: JSON.stringify({ token: setupToken, ...OWNER }),
   });
   if (claim.status !== 201) return Promise.reject(new Error(`claim failed: ${claim.status} ${await claim.text()}`));
-  const cookie = claim.headers.get("set-cookie")?.split(";")[0] ?? "";
+  return tokenFor(origin, claim.headers.get("set-cookie")?.split(";")[0] ?? "", scope);
+};
+
+// Another bearer for the owner `ownerToken` claimed, with only `scope`.
+export const ownerTokenWith = async (origin: string, scope: string) => {
+  const login = await fetch(`${origin}/oauth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify(OWNER),
+  });
+  if (login.status !== 200) return Promise.reject(new Error(`login failed: ${login.status} ${await login.text()}`));
+  return tokenFor(origin, login.headers.get("set-cookie")?.split(";")[0] ?? "", scope);
+};
+
+const tokenFor = async (origin: string, cookie: string, scope: string) => {
   const verifier = "v".repeat(43);
   const challenge = new Bun.CryptoHasher("sha256").update(verifier).digest("base64url");
   const q = new URLSearchParams({

@@ -20,6 +20,11 @@ test("health reads playback as ok once indexed and bad when indexing failed", ()
   ).toBe("bad");
 });
 
+test("health reads playback as busy while a file still downloading has not got its first seconds", () => {
+  expect(lines([file({}), file({ key: "S01E02", downloading: { downloaded: 0, ready: false } })])[0]).toBe("busy");
+  expect(lines([file({ downloading: { downloaded: 9, ready: true } })])[0]).toBe("ok");
+});
+
 test("health lists an enricher only when the daemon runs it", () => {
   expect(lines([file({})])).toHaveLength(3);
   expect(lines([file({})], { enrichers: new Set(["trickplay", "skips"]) })).toHaveLength(5);

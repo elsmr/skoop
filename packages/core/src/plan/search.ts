@@ -90,6 +90,31 @@ export const findReleases = ({ indexers, want, profile, minutes }: SearchInput):
     };
   });
 
+// Before its metadata only the name says the container. Scene releases are
+// Matroska and rarely say so; these names say otherwise.
+const NOT_MATROSKA = /(^|[ ._\-[(])(mp4|m4v|avi|wmv)([ ._\-\])]|$)/i;
+
+// Fewer seeders than this rarely bring a stream's first seconds soon enough.
+const STREAM_MIN_SEEDERS = 5;
+
+// What a stream starts first, of the acceptable releases: those seeded enough
+// by the profile's score, Matroska first at an equal score (only it is indexed
+// in flight, from its cues); with none seeded enough, the most seeded.
+export const streamFirst = (scored: Scored[]): Scored[] => {
+  const seeders = (s: Scored) => s.release.seeders ?? 0;
+  const seeded = (s: Scored) => seeders(s) >= STREAM_MIN_SEEDERS;
+  const matroska = (s: Scored) => !NOT_MATROSKA.test(s.release.title);
+  return scored.toSorted(
+    (a, b) =>
+      Number(!b.rejected) - Number(!a.rejected) ||
+      Number(seeded(b)) - Number(seeded(a)) ||
+      (seeded(a) ? 0 : seeders(b) - seeders(a)) ||
+      b.score - a.score ||
+      Number(matroska(b)) - Number(matroska(a)) ||
+      seeders(b) - seeders(a),
+  );
+};
+
 // "quiet signal s03e07", "… s03", "… season 3", "harbor lights 2049":
 // the episode tag and year come out of the query itself; flags override.
 // A "year" past next year is part of the title ("Harbor Lights 2049").

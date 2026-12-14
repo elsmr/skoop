@@ -96,7 +96,8 @@ export const api = ({
   const respond = <V>(ra: RA<V>) => ra.match((value) => Response.json(localize(value)), failure);
   const sse = { ...raw, publish: (event: string, data: unknown) => raw.publish(event, localize(data)) };
   const auth_ = oauth({ db, config, ...auth, onDevicePending: (d) => sse.publish("device", d) });
-  const probes = probeCache(ffprobe(), cacheFile);
+  const probe = ffprobe();
+  const probes = probeCache(probe, cacheFile);
   const state: { health: T.Health } = {
     health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
   };
@@ -107,7 +108,7 @@ export const api = ({
   const item = (imdbId: MediaItem["imdbId"]): RA<MediaItem> =>
     pl.meta.get(imdbId).andThen((i) => (i ? okAsync(i) : errAsync(missing(`${imdbId} not found`))));
   const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
-  const files = media(pl, item, probes);
+  const files = media(pl, item, probes, probe);
 
   const status = statusApi({ pl, db, config, guard: auth_.guard, respond, sse, item, essential, health, version });
   // Whatever changed the snapshot may have changed what is on disk: an import, a deleted episode.
@@ -136,7 +137,7 @@ export const api = ({
     ...web.routes,
     ...status.routes,
     ...downloadRoutes(ctx, afterHook),
-    ...enrichRoutes(ctx, status.runView),
+    ...enrichRoutes(ctx, status.runView, files),
     ...imageRoutes(ctx, pictures),
     ...items.routes,
     ...mediaRoutes(ctx, files),

@@ -1,10 +1,21 @@
 import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
-import { type Keyframes, isSdh, type MediaInfo, type Stream, type MediaItem, type Skip } from "@skoop/contract";
+import {
+  type Keyframes,
+  isSdh,
+  type MediaInfo,
+  type Probe,
+  type Stream,
+  type MediaItem,
+  type Skip,
+  type TorrentReader,
+} from "@skoop/contract";
 import {
   decodeSubtitle,
   filesOf,
+  type InflightFile,
   inSpan,
+  listable,
   type MediaFile as CoreFile,
   log,
   looks,
@@ -25,9 +36,20 @@ import {
   trickplayPaths,
 } from "@skoop/core";
 import { type Body, hls, type Layout } from "./hls";
+import { loopback, rangeResponse } from "./loopback";
 import { parseVtt, scaleVtt, vttSegment } from "./vtt";
 import type { ProbeCache } from "./scan";
-import { attemptAsync, errAsync, fail, okAsync, ResultAsync, type RA, traverse } from "@skoop/std/result";
+import {
+  attemptAsync,
+  errAsync,
+  type Failure,
+  fail,
+  fromSafe,
+  okAsync,
+  ResultAsync,
+  type RA,
+  traverse,
+} from "@skoop/std/result";
 import type * as T from "@skoop/contract";
 
 const SCOPE = "media";
@@ -77,6 +99,18 @@ export const stripsDolbyVision = (video: Stream | undefined): boolean =>
 
 // Embedded subtitle tracks are demuxed in windows this long; the web player asks in the same units.
 const WINDOW = 600;
+// A file still downloading is offered for play once this much of it can be listed.
+const HEAD_SECONDS = 10;
+// The follower's reads; a read resolves once all of it is on disk.
+const FOLLOW_CHUNK = 1 << 20;
+// How often the files still downloading are checked for still being so.
+const SWEEP_MS = 10_000;
+// How long after its first sight a file still downloading waits for its
+// subtitles before it is offered for play without them.
+const SUBTITLES_WAIT_MS = 10_000;
+// How long a file still downloading may arrive slower than it plays before
+// its client is asked for more peers.
+const SLOW_MS = 30_000;
 
 // `token`: the bearer the playlist was fetched with; segment URIs repeat it.
 // `sub`: the subtitle track the master playlist marks DEFAULT, so a TV that
@@ -94,12 +128,24 @@ export type HlsOptions = {
 };
 
 // Serving a library file to a browser. Paths never come from the client: a
-// title + key is resolved under the library roots on every request.
-export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaItem>, probes: ProbeCache) => {
+// title + key is resolved under the library roots on every request, or
+// among the title's files still downloading.
+export const media = (
+  pl: Pick<Pipeline, "lib" | "inflight" | "inflightIndexes" | "reindex">,
+  item: (id: MediaItem["imdbId"]) => RA<MediaItem>,
+  probes: ProbeCache,
+  probe: Pick<Probe, "streams" | "keyframesFromCues">,
+) => {
   const ffmpeg = Bun.which("ffmpeg") ?? undefined;
   const running = new Set<Bun.Subprocess>();
+  const reads = loopback();
 
+  // `input` is what ffmpeg and ffprobe open: the path, or for a file still
+  // downloading (`inflight`) a loopback URL. `id` names the bytes for caches.
   type Located = CoreFile & {
+    id: string;
+    input: string;
+    inflight?: InflightFile;
     size: number;
     mtimeMs: number;
     info?: MediaInfo;
@@ -111,11 +157,14 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     offset?: number;
   };
 
-  // Written by the enrichers; absent until then.
-  const keyframesOf = (path: string): RA<Keyframes> =>
-    readKeyframes(path).andThen((k) =>
-      k ? okAsync(k) : errAsync(fail("not-found", `${basename(path)} has no keyframe index yet`)),
+  // Written by the enrichers, or built here while the file downloads; absent until then.
+  type Index = Pick<Keyframes, "offset" | "times" | "positions">;
+  const keyframesOf = (f: Located): RA<Index> => {
+    const have: RA<Index | undefined> = f.inflight ? okAsync(indexes.get(f.id)) : readKeyframes(f.path);
+    return have.andThen((k) =>
+      k ? okAsync(k) : errAsync(fail("not-found", `${basename(f.path)} has no keyframe index yet`)),
     );
+  };
 
   // stat, the probe and four sidecar JSONs per file; a season's worth adds up.
   const locate = (f: CoreFile, withInfo: boolean): RA<Located> =>
@@ -124,7 +173,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     );
   const locateFile = (f: CoreFile, withInfo: boolean): RA<Located> =>
     attemptAsync(SCOPE, stat(f.path)).andThen((s) => {
-      const base = { ...f, size: s.size, mtimeMs: s.mtimeMs, indexed: false };
+      const base = { ...f, id: `${f.path}:${s.size}`, input: f.path, size: s.size, mtimeMs: s.mtimeMs, indexed: false };
       return withInfo
         ? ResultAsync.combine([
             probes.info(f.path, s),
@@ -145,6 +194,193 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
         : okAsync(base);
     });
 
+  // What is known of each file still downloading, by its id: the probe, how
+  // far its bytes run unbroken from the start, when it was first seen and
+  // whether its subtitles are staged, the tasks under way and every reader
+  // open on it. Each is found in the background from the first sight
+  // of the file, so no request waits for pieces. The keyframe index is kept
+  // by the pipeline, which hands it to the library file at import.
+  type Watched = {
+    id: string;
+    item: MediaItem;
+    info?: MediaInfo;
+    front: number;
+    since: number;
+    paced: { at: number; front: number };
+    subtitled: boolean;
+    busy: Set<string>;
+    readers: Set<TorrentReader>;
+  };
+  const watched = new Map<string, Watched>();
+  const indexes = pl.inflightIndexes;
+
+  // A file no longer downloading (imported, removed, the switch turned off)
+  // is dropped within SWEEP_MS: closing its readers fails every read waiting
+  // on its pieces, and with them the loopback requests and ffmpeg runs.
+  const sweeper: { timer?: ReturnType<typeof setInterval> } = {};
+  const drop = (id: string) => {
+    const w = watched.get(id);
+    watched.delete(id);
+    indexes.delete(id);
+    reads.forget(id);
+    for (const r of w?.readers ?? []) void r.close();
+  };
+  const sweep = () => {
+    if (watched.size === 0) {
+      clearInterval(sweeper.timer);
+      sweeper.timer = undefined;
+      return;
+    }
+    const titles = new Map([...watched.values()].map((w) => [w.item.imdbId, w.item]));
+    for (const title of titles.values())
+      void pl
+        .inflight(title)
+        .map((files) => {
+          const live = new Set(files.map((f) => f.id));
+          for (const [id, w] of watched) if (w.item.imdbId === title.imdbId && !live.has(id)) drop(id);
+        })
+        .orTee(log.failure);
+  };
+
+  // Every reader on the file, and on the torrent's subtitles staged beside
+  // it, is opened through its entry, so dropping the entry closes them all.
+  const locateInflight = (title: MediaItem, d: InflightFile): Located => {
+    const seen = watched.get(d.id);
+    const w = seen ?? {
+      id: d.id,
+      item: title,
+      front: 0,
+      since: Date.now(),
+      paced: { at: Date.now(), front: 0 },
+      subtitled: false,
+      busy: new Set(),
+      readers: new Set(),
+    };
+    if (!seen) void d.reannounce().orTee(log.failure);
+    watched.set(d.id, w);
+    sweeper.timer ??= setInterval(sweep, SWEEP_MS);
+    const open = (path?: string, opts?: { background?: boolean }): RA<TorrentReader> =>
+      d.open(path, opts).map((r) => {
+        const tracked: TorrentReader = { ...r, close: () => (w.readers.delete(tracked), r.close()) };
+        w.readers.add(tracked);
+        return tracked;
+      });
+    const kf = indexes.get(d.id);
+    return {
+      key: d.key,
+      path: d.path,
+      sidecars: d.sidecars,
+      id: d.id,
+      input: reads.url(d.id, open),
+      inflight: { ...d, open },
+      size: d.bytes,
+      mtimeMs: 0,
+      info: w.info,
+      indexed: kf !== undefined,
+      offset: kf?.offset,
+    };
+  };
+  const frontOf = (f: Located) => watched.get(f.id)?.front ?? 0;
+
+  // One run of each per file at a time, tried again on the next sight when
+  // `retry` says the failure may pass. A run that fails because its file was
+  // dropped is no failure.
+  const once = (task: string, w: Watched, retry: (e: Failure) => boolean, run: () => RA<unknown>) => {
+    if (w.busy.has(task)) return;
+    w.busy.add(task);
+    void run().orTee((e) => {
+      if (watched.get(w.id) !== w) return;
+      log.failure(e);
+      if (retry(e)) w.busy.delete(task);
+    });
+  };
+  const always = () => true;
+  const never = () => false;
+  // The file's cues do not change, so an index they refuse (a failure of the
+  // index's own, without a thrown cause) is not tried again: the file plays
+  // once imported. One that failed opening or reading the file may yet work.
+  const thrown = (e: Failure) => e.cause !== undefined;
+
+  // The follower walks the file from its first byte and drops what it
+  // reads: while it is open the client fetches the pieces after it first,
+  // and how far it has got is all a playlist may list. In the background, so
+  // the player's own reads after a seek come first.
+  const walk = (w: Watched, inflight: InflightFile): RA<void> =>
+    inflight.open(undefined, { background: true }).andThen((r) => {
+      const go = async (): Promise<Failure | undefined> => {
+        for (let at = w.front; at < inflight.bytes;) {
+          const got = await r.read(at, Math.min(FOLLOW_CHUNK, inflight.bytes - at));
+          if (got.isErr()) return got.error;
+          if (got.value.length === 0) return undefined;
+          at += got.value.length;
+          w.front = at;
+        }
+        return undefined;
+      };
+      return fromSafe(go().finally(() => r.close())).andThen((e) => (e ? errAsync(e) : okAsync(undefined)));
+    });
+
+  const touch = (f: Located) => {
+    const inflight = f.inflight;
+    const w = watched.get(f.id);
+    if (!inflight || !w) return;
+    once("probe", w, always, () =>
+      probe.streams(f.input).map((info) => {
+        if (info) w.info = info;
+      }),
+    );
+    once("index", w, thrown, () =>
+      inflight
+        .open()
+        .andThen((r) => probe.keyframesFromCues(f.input, r))
+        .andThen((k) => {
+          if (!k) return errAsync(fail(SCOPE, "ffprobe or ffmpeg not found"));
+          if (watched.get(w.id) === w) indexes.set(w.id, k);
+          return okAsync(undefined);
+        }),
+    );
+    once("follow", w, always, () => walk(w, inflight));
+    pace(w, inflight);
+    // Not tried again: providers ration downloads, and play waits no longer.
+    once("subtitles", w, never, () =>
+      inflight.stageSubtitles(f.input, inflight.open).andTee(subtitled(w)).orTee(subtitled(w)),
+    );
+  };
+  // Paced over SLOW_MS of sights; a span much longer than that had nobody
+  // asking. Before the probe the rate it plays at is unknown, and a file not
+  // probed in that long is arriving too slowly anyway.
+  const pace = (w: Watched, inflight: InflightFile) => {
+    const now = Date.now();
+    const { at, front } = w.paced;
+    if (now - at < SLOW_MS) return;
+    w.paced = { at: now, front: w.front };
+    const plays = w.info?.duration ? inflight.bytes / w.info.duration : Infinity;
+    const arrives = ((w.front - front) * 1000) / (now - at);
+    if (now - at < 2 * SLOW_MS && w.front < inflight.bytes && arrives < plays)
+      void inflight.reannounce().orTee(log.failure);
+  };
+  const subtitled = (w: Watched) => () => {
+    w.subtitled = true;
+  };
+
+  // The segments of a file and how many of them can be served now: all of a
+  // library file's, those of a file still downloading whose bytes are here.
+  type Laid = { layout: Layout; listed: number };
+  const arrange = (f: Located, kf: Index, duration: number): Laid => {
+    const layout = { offset: kf.offset, times: kf.times, segments: segments(kf, duration) };
+    const listed = f.inflight ? listable(kf, layout.segments, frontOf(f), f.size) : layout.segments.length;
+    return { layout, listed };
+  };
+  const ready = (f: Located): boolean => {
+    const kf = indexes.get(f.id);
+    const duration = f.info?.duration;
+    const w = watched.get(f.id);
+    if (!kf || duration === undefined || !w) return false;
+    if (!w.subtitled && Date.now() - w.since < SUBTITLES_WAIT_MS) return false;
+    const { layout, listed } = arrange(f, kf, duration);
+    return listed === layout.segments.length || (layout.segments[listed - 1]?.end ?? 0) >= HEAD_SECONDS;
+  };
+
   const timingOf = (f: Located, key: string): T.SubtitleTrack["timing"] => {
     const t = f.timing?.[key] ?? { offset: 0, rate: 1 };
     const manual = f.manual?.[key];
@@ -162,7 +398,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
   const nudge = (imdbId: MediaItem["imdbId"], key: string, id: string, seconds: number): RA<T.SubtitleTrack> =>
     one(imdbId, key, true).andThen((f) => {
       const k = timingKey(f, id);
-      if (k === undefined) return errAsync(fail("not-found", `${key} has no subtitle ${id}`));
+      if (k === undefined || f.inflight) return errAsync(fail("not-found", `${key} has no subtitle ${id}`));
       return nudgeTiming(f.path, k, seconds).andThen((tm) => {
         const track = view({ ...f, timing: tm.tracks, manual: tm.manual }).subtitles.find((t) => t.id === id);
         return track ? okAsync(track) : errAsync(fail("not-found", `${key} has no subtitle ${id}`));
@@ -227,33 +463,54 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       subtitles,
       trickplay: f.trickplay && { interval: f.trickplay.interval, cols: f.trickplay.cols, rows: f.trickplay.rows },
       skips: f.skips ?? [],
+      ...(f.inflight ? { downloading: { downloaded: f.inflight.doneBytes, ready: ready(f) } } : {}),
     };
   };
 
+  // A title's files: the library's, then those still downloading under a
+  // key the library does not have yet. Listing them is what a title page
+  // does, so that is when a downloading file starts on its way to ready.
   const files = (imdbId: MediaItem["imdbId"]): RA<T.MediaFile[]> =>
-    item(imdbId)
-      .andThen((i) => filesOf(pl.lib, i))
-      .andThen((fs) => traverse(fs, (f) => locate(f, true)))
-      .map((fs) => fs.map(view));
-
-  const one = (imdbId: MediaItem["imdbId"], key: string, withInfo: boolean): RA<Located> =>
-    item(imdbId)
-      .andThen((i) => filesOf(pl.lib, i))
-      .andThen((fs) => {
-        const f = fs.find((x) => x.key === key);
-        return f ? locate(f, withInfo) : errAsync(fail("not-found", `${imdbId} has no ${key}`));
-      });
-
-  // Range is handled by Bun for a Bun.file body.
-  const file = (imdbId: MediaItem["imdbId"], key: string, download: boolean): RA<Response> =>
-    one(imdbId, key, false).map(
-      (f) =>
-        new Response(Bun.file(f.path), {
-          headers: download
-            ? { "Content-Disposition": `attachment; filename="${encodeURIComponent(basename(f.path))}"` }
-            : {},
-        }),
+    item(imdbId).andThen((i) =>
+      filesOf(pl.lib, i)
+        .andThen((fs) => traverse(fs, (f) => locate(f, true)))
+        .andThen((located) =>
+          pl.inflight(i).map((inflight) => {
+            const more = inflight.filter((f) => !located.some((l) => l.key === f.key)).map((f) => locateInflight(i, f));
+            more.forEach(touch);
+            return [...located, ...more].map(view);
+          }),
+        ),
     );
+
+  // Every segment request comes through here: the library answers without
+  // asking the client, which is asked only for a key the library lacks.
+  const one = (imdbId: MediaItem["imdbId"], key: string, withInfo: boolean): RA<Located> =>
+    item(imdbId).andThen((i) =>
+      filesOf(pl.lib, i).andThen((fs) => {
+        const f = fs.find((x) => x.key === key);
+        if (f) return locate(f, withInfo);
+        return pl.inflight(i).andThen((inflight) => {
+          const d = inflight.find((x) => x.key === key);
+          if (!d) return errAsync(fail("not-found", `${imdbId} has no ${key}`));
+          const located = locateInflight(i, d);
+          touch(located);
+          return okAsync(located);
+        });
+      }),
+    );
+
+  // Range is handled by Bun for a Bun.file body; a file still downloading is
+  // read through its client, each read waiting for its pieces.
+  const file = (imdbId: MediaItem["imdbId"], key: string, download: boolean, range: string | null): RA<Response> =>
+    one(imdbId, key, false).andThen((f) => {
+      const headers: Record<string, string> = download
+        ? { "Content-Disposition": `attachment; filename="${encodeURIComponent(basename(f.path))}"` }
+        : {};
+      return f.inflight
+        ? f.inflight.open().map((r) => rangeResponse(r, range, headers))
+        : okAsync(new Response(Bun.file(f.path), { headers }));
+    });
 
   // The path of one trickplay sheet, if it has been generated.
   const sheet = (imdbId: MediaItem["imdbId"], key: string, n: number): RA<string> =>
@@ -283,7 +540,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       "-noaccurate_seek",
       ...(o.ss !== undefined ? ["-ss", String(o.ss)] : []),
       "-i",
-      f.path,
+      f.input,
       "-map",
       "0:v:0",
       "-map",
@@ -314,11 +571,11 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
   };
 
   // Segment layout of a file: pure, from the index and the probed duration.
-  const layoutOf = (f: Located): RA<Layout> =>
-    keyframesOf(f.path).andThen((kf) => {
+  const layoutOf = (f: Located): RA<Laid> =>
+    keyframesOf(f).andThen((kf) => {
       const duration = f.info?.duration;
       if (duration === undefined) return errAsync(fail(SCOPE, `${basename(f.path)} has no duration`));
-      return okAsync({ offset: kf.offset, times: kf.times, segments: segments(kf, duration) });
+      return okAsync(arrange(f, kf, duration));
     });
 
   const query = (o: HlsOptions) => {
@@ -343,7 +600,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
   // renditions, which is how a TV taking the stream over gets them.
   const master = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
     one(imdbId, key, true).andThen((f) =>
-      layoutOf(f).map((l) => {
+      layoutOf(f).map(({ layout: l }) => {
         const q = query(o);
         // Image tracks (PGS) have no HLS form; the page decodes those itself.
         const tracks = o.text
@@ -391,40 +648,37 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
       }),
     );
 
-  // The media playlist: every segment declared up front from the index, so
-  // a player can seek anywhere before a byte of video has been remuxed.
+  // A library file's playlist declares every segment up front from the
+  // index, so a player can seek anywhere before a byte of video has been
+  // remuxed. A file still downloading gets an EVENT playlist of the segments
+  // whose bytes are here, growing as they arrive and ending once the whole
+  // file has; players reload it on their own, so no request waits.
+  const mediaPlaylist = ({ layout: l, listed }: Laid, ext: string, head: string[], q: string) =>
+    m3u8([
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      `#EXT-X-TARGETDURATION:${targetDuration(l)}`,
+      `#EXT-X-PLAYLIST-TYPE:${listed === l.segments.length ? "VOD" : "EVENT"}`,
+      ...head,
+      ...l.segments
+        .slice(0, listed)
+        .flatMap((s, n) => [`#EXTINF:${(s.end - s.start).toFixed(3)},`, `${n}.${ext}?${q}`]),
+      ...(listed === l.segments.length ? ["#EXT-X-ENDLIST"] : []),
+    ]);
+
   const playlist = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
     one(imdbId, key, true)
       .andThen(layoutOf)
-      .map((l) => {
+      .map((laid) => {
         const q = query(o);
-        return m3u8([
-          "#EXTM3U",
-          "#EXT-X-VERSION:7",
-          `#EXT-X-TARGETDURATION:${targetDuration(l)}`,
-          "#EXT-X-PLAYLIST-TYPE:VOD",
-          "#EXT-X-INDEPENDENT-SEGMENTS",
-          `#EXT-X-MAP:URI="init.mp4?${q}"`,
-          ...l.segments.flatMap((s, n) => [`#EXTINF:${(s.end - s.start).toFixed(3)},`, `${n}.m4s?${q}`]),
-          "#EXT-X-ENDLIST",
-        ]);
+        return mediaPlaylist(laid, "m4s", ["#EXT-X-INDEPENDENT-SEGMENTS", `#EXT-X-MAP:URI="init.mp4?${q}"`], q);
       });
 
   // A subtitle rendition follows the video's segments one for one.
   const subtitlePlaylist = (imdbId: MediaItem["imdbId"], key: string, id: string, o: HlsOptions): RA<Response> =>
-    one(imdbId, key, true).andThen((f) =>
-      layoutOf(f).map((l) => {
-        const q = query(o);
-        return m3u8([
-          "#EXTM3U",
-          "#EXT-X-VERSION:7",
-          `#EXT-X-TARGETDURATION:${targetDuration(l)}`,
-          "#EXT-X-PLAYLIST-TYPE:VOD",
-          ...l.segments.flatMap((s, n) => [`#EXTINF:${(s.end - s.start).toFixed(3)},`, `${n}.vtt?${q}`]),
-          "#EXT-X-ENDLIST",
-        ]);
-      }),
-    );
+    one(imdbId, key, true)
+      .andThen(layoutOf)
+      .map((laid) => mediaPlaylist(laid, "vtt", [], query(o)));
 
   // Embedded tracks come out of the file in windows; a segment takes the
   // window it starts in and, when it runs past it, the next.
@@ -436,8 +690,8 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     signal: AbortSignal,
   ): RA<Response> =>
     one(imdbId, key, true).andThen((f) =>
-      layoutOf(f).andThen((l) => {
-        const seg = l.segments[n];
+      layoutOf(f).andThen(({ layout: l, listed }) => {
+        const seg = n < listed ? l.segments[n] : undefined;
         if (!seg) return errAsync(fail("not-found", `no segment ${n}`));
         const windows = id.startsWith("e")
           ? [...new Set([Math.floor(seg.start / WINDOW), Math.floor(seg.end / WINDOW)])].map((w) => ({
@@ -489,46 +743,47 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
 
   // Finding a file walks its title's folder and reads its sidecars, and a
   // player asks for a segment every few seconds; the answer holds for as
-  // long as one stat says the file is the one it was.
+  // long as one stat says the file is the one it was. A file still
+  // downloading is never kept: what it can list grows.
   const PLAYING_MAX = 32;
-  const playing = new Map<string, { f: Located; layout: Layout }>();
-  const still = (hit: { f: Located; layout: Layout } | undefined) =>
+  const playing = new Map<string, { f: Located } & Laid>();
+  const still = (hit: ({ f: Located } & Laid) | undefined) =>
     hit === undefined
       ? okAsync(undefined)
       : attemptAsync(SCOPE, stat(hit.f.path))
           .map((s) => (s.size === hit.f.size && s.mtimeMs === hit.f.mtimeMs ? hit : undefined))
           .orElse(() => okAsync(undefined));
-  const remuxable = (imdbId: MediaItem["imdbId"], key: string): RA<{ f: Located; layout: Layout }> => {
+  const remuxable = (imdbId: MediaItem["imdbId"], key: string): RA<{ f: Located } & Laid> => {
     const id = `${imdbId}:${key}`;
     return still(playing.get(id)).andThen((hit) =>
       hit
         ? okAsync(hit)
         : one(imdbId, key, true).andThen((f) =>
-            layoutOf(f).map((layout) => {
+            layoutOf(f).map((laid) => {
+              if (f.inflight) return { f, ...laid };
               playing.delete(id);
-              playing.set(id, { f, layout });
+              playing.set(id, { f, ...laid });
               const [oldest] = playing.keys();
               if (playing.size > PLAYING_MAX && oldest !== undefined) playing.delete(oldest);
-              return { f, layout };
+              return { f, ...laid };
             }),
           ),
     );
   };
 
-  // A file the HLS runs can remux, keyed for reuse across requests.
-  const target = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions) =>
+  // A file the HLS runs can remux, keyed for reuse across requests. Segment
+  // `n` must be listed: a run never waits on bytes still downloading.
+  const target = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions, n: number) =>
     ffmpeg === undefined
       ? errAsync(fail(SCOPE, "ffmpeg not found"))
-      : remuxable(imdbId, key).map(({ f, layout }) => ({
-          key: `${f.path}:${f.size}`,
-          file: { f, layout },
-          audio: o.audio,
-          aac: o.aac,
-          layout,
-        }));
+      : remuxable(imdbId, key).andThen(({ f, layout, listed }) =>
+          n < listed
+            ? okAsync({ key: f.id, file: { f, layout }, audio: o.audio, aac: o.aac, layout })
+            : errAsync(fail("not-found", `no segment ${n}`)),
+        );
 
   const init = (imdbId: MediaItem["imdbId"], key: string, o: HlsOptions): RA<Response> =>
-    target(imdbId, key, o).andThen((t) => runs.init(o.viewer, t).map(mp4));
+    target(imdbId, key, o, 0).andThen((t) => runs.init(o.viewer, t).map(mp4));
 
   const segment = (
     imdbId: MediaItem["imdbId"],
@@ -538,7 +793,7 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     signal: AbortSignal,
     from = 0,
   ): RA<Response> =>
-    target(imdbId, key, o).andThen((t) =>
+    target(imdbId, key, o, n).andThen((t) =>
       runs.segment(o.viewer, t, n, signal).andThen((body) => attemptAsync(SCOPE, served(body, from))),
     );
 
@@ -632,52 +887,71 @@ export const media = (pl: Pipeline, item: (id: MediaItem["imdbId"]) => RA<MediaI
     if (!embedded || !track || !PLAYABLE_CODECS.has(track.codec) || ffmpeg === undefined)
       return errAsync(fail("not-found", `${key} has no playable subtitle ${id}`));
     const text = TEXT_CODECS.has(track.codec);
-    // Snapped to WINDOW so the cache holds one entry per window, not per
-    // query. The window is video time; the track's own clock runs 1/rate.
-    const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
-    const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW);
-    const cacheKey = `${f.path}:${f.size}:${id}:${from}:${to}:${rate}`;
-    const hit = extracted.get(cacheKey);
-    if (hit) return okAsync({ body: hit, text });
-    const proc = spawn(
-      ffmpeg,
-      [
-        "-v",
-        "error",
-        "-nostdin",
-        ...(from > 0 ? ["-ss", String(from / rate)] : []),
-        "-copyts",
-        "-i",
-        f.path,
-        "-map",
-        `0:${embedded[1]}`,
-        "-to",
-        String(to / rate),
-        ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
-        "pipe:1",
-      ],
-      signal,
-    );
-    return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((raw) => {
-      const body = text && rate !== 1 ? new TextEncoder().encode(scaleVtt(new TextDecoder().decode(raw), rate)) : raw;
-      extracted.set(cacheKey, body);
-      return { body, text };
+    return listedEnd(f).andThen((end) => {
+      // Snapped to WINDOW so the cache holds one entry per window, not per
+      // query. The window is video time; the track's own clock runs 1/rate.
+      const from = Math.floor(Math.max(0, w.from) / WINDOW) * WINDOW;
+      const to = Math.min(Math.ceil(w.to / WINDOW) * WINDOW, from + 2 * WINDOW, end);
+      if (to <= from) return okAsync({ body: new Uint8Array(), text });
+      const cacheKey = `${f.id}:${id}:${from}:${to}:${rate}`;
+      const hit = extracted.get(cacheKey);
+      if (hit) return okAsync({ body: hit, text });
+      const proc = spawn(
+        ffmpeg,
+        [
+          "-v",
+          "error",
+          "-nostdin",
+          ...(from > 0 ? ["-ss", String(from / rate)] : []),
+          "-copyts",
+          "-i",
+          f.inflight ? `${f.input}?below=${frontOf(f)}` : f.input,
+          "-map",
+          `0:${embedded[1]}`,
+          "-to",
+          String(to / rate),
+          ...(text ? ["-f", "webvtt"] : ["-c", "copy", "-f", "sup"]),
+          "pipe:1",
+        ],
+        signal,
+      );
+      return attemptAsync(SCOPE, new Response(proc.stdout).bytes()).map((raw) => {
+        const body = text && rate !== 1 ? new TextEncoder().encode(scaleVtt(new TextDecoder().decode(raw), rate)) : raw;
+        extracted.set(cacheKey, body);
+        return { body, text };
+      });
     });
   };
+  // How far into a file a request may read: a file still downloading only
+  // up to its listed segments. The time alone does not stop ffmpeg, which
+  // reads on to the track's next packet however far that is, so it is also
+  // given the file as ending at the download front.
+  const listedEnd = (f: Located): RA<number> =>
+    f.inflight
+      ? layoutOf(f).map(({ layout, listed }) => layout.segments[listed - 1]?.end ?? 0)
+      : okAsync(Number.POSITIVE_INFINITY);
   const extracted = new Map<string, Uint8Array<ArrayBuffer>>();
 
   const close = () => {
     runs.close();
     for (const p of running) p.kill();
+    clearInterval(sweeper.timer);
+    for (const id of watched.keys()) drop(id);
+    reads.stop();
   };
 
-  // Where a title's file is on disk, for whoever needs to enqueue work on it.
-  const path = (imdbId: MediaItem["imdbId"], key: string): RA<string> => one(imdbId, key, false).map((f) => f.path);
+  // The player asks this of a file without its keyframe index. A library
+  // file has its essential enrichers queued; one still downloading is
+  // indexed here, which finding it has already set off.
+  const reindex = (imdbId: MediaItem["imdbId"], key: string): RA<{ queued: number }> =>
+    item(imdbId).andThen((i) =>
+      one(imdbId, key, false).andThen((f) => (f.inflight ? okAsync({ queued: 1 }) : pl.reindex(i, key))),
+    );
 
   return {
     files,
     file,
-    path,
+    reindex,
     sheet,
     master,
     playlist,

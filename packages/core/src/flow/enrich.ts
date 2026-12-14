@@ -12,6 +12,7 @@ import {
   upsertEnrichment,
 } from "../db";
 import { listUsers } from "../db/auth";
+import type { User } from "../db/schema";
 import { log } from "../log";
 import { inSpan, instruments } from "../telemetry";
 import type {
@@ -136,7 +137,10 @@ export const backfillRows = (
 
 // The file's own name knows its episode (season packs); the download's key is the
 // fallback for files named without one.
-export const targetOf = (e: Enrichment, item: MediaItem): Target => {
+export const targetOf = (
+  e: Pick<Enrichment, "episodeKey" | "path" | "originalName" | "releaseName">,
+  item: MediaItem,
+): Target => {
   const p = parseRelease(e.originalName);
   const key = e.episodeKey?.match(/^S(\d+)(?:E(\d+))?$/);
   const fromKey = {
@@ -198,6 +202,12 @@ export const runEnrichment = (
         .andTee((row) => span.setAttribute("skoop.enrich.state", row.state)),
   );
 
+// What the users' preferences add to every enricher's own configuration.
+export const askedBy = (users: Pick<User, "prefs">[]) => ({
+  languages: [...new Set(users.flatMap((u) => u.prefs.languages ?? []))],
+  sdh: users.flatMap((u) => (u.prefs.sdh === undefined ? [] : [u.prefs.sdh])),
+});
+
 const attemptClaimed = (
   db: Db,
   enrichers: Enricher[],
@@ -231,8 +241,7 @@ const attemptClaimed = (
   if (!enricher) return record({ status: "skipped", note: "enricher not configured" }, { state: "skipped" });
   return lift(Result.combine([getItem(db, e.imdbId), listUsers(db)])).andThen(([item, users]) => {
     if (!item) return record({ status: "skipped", note: `item ${e.imdbId} missing` }, { state: "failed" });
-    const sdh = users.flatMap((u) => (u.prefs.sdh === undefined ? [] : [u.prefs.sdh]));
-    const languages = [...new Set(users.flatMap((u) => u.prefs.languages ?? []))];
+    const { languages, sdh } = askedBy(users);
     // A media file is untrusted input: an enricher that throws on one is a
     // retry for that row, not the end of the daemon.
     return attemptAsync(

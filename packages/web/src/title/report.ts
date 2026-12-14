@@ -8,7 +8,7 @@ import type { AddResult } from "@skoop/contract";
 export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
   for (const j of r.downloads)
     toast.success(msg.downloading_release({ title: j.release.title }), {
-      description: msg.sent_to({ client: j.client }),
+      description: j.client === "builtin" ? undefined : msg.sent_to({ client: j.client }),
     });
   for (const s of r.skipped)
     toast(s.want === "movie" ? msg.not_added() : msg.key_not_added({ key: s.want }), {

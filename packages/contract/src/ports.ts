@@ -38,6 +38,15 @@ export type Indexer = {
   test(): Promise<Check>;
 };
 
+// A file inside a torrent, readable before the torrent completes. While it is
+// open the pieces after the last read come first; a read resolves once its
+// bytes are on disk, so one waiting on a piece no peer has waits until `close`.
+export type TorrentReader = {
+  size: number;
+  read(offset: number, length: number): RA<Uint8Array>;
+  close(): Promise<void>;
+};
+
 export type Downloader = {
   name: string;
   add(release: Release, opts: { seedRatio: number }): RA<string>;
@@ -47,6 +56,15 @@ export type Downloader = {
   pause?(clientId: string, paused: boolean): RA<void>;
   // Peers and trackers, for one torrent's detail view.
   swarm?(clientId: string): RA<Swarm>;
+  // Asks the trackers and the DHT for peers now, outside their schedule. An
+  // `automatic` one, which no user asked for, skips a private torrent: its
+  // tracker penalises announces off schedule.
+  reannounce?(clientId: string, opts?: { automatic?: boolean }): RA<void>;
+  // `addr` is host:port. False when the torrent already knows the peer.
+  addPeer?(clientId: string, addr: string): RA<boolean>;
+  // `path` as the torrent's `files` list it. A `background` reader's pieces come
+  // after every other reader's.
+  open?(clientId: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;
@@ -107,6 +125,10 @@ export type Target = {
   releaseName: string;
   languages?: string[];
   sdh?: boolean[];
+  // A file still downloading is not at `path` yet (only its sidecars go
+  // there): ffprobe opens `input`, and its bytes are read through `source`.
+  input?: string;
+  source?: Pick<TorrentReader, "size" | "read">;
 };
 
 // "retry": nothing to do yet (no subtitles published), try again later.
@@ -159,4 +181,11 @@ export type Probe = {
     duration?: number,
     onProgress?: (ratio: number) => void,
   ): RA<Pick<Keyframes, "offset" | "times"> | undefined>;
+  // The container's own index only, never the full read: for a file that is
+  // not all there yet. `input` is what ffprobe and ffmpeg open, `cues` where
+  // the index's bytes are read.
+  keyframesFromCues(
+    input: string,
+    cues: Pick<TorrentReader, "read" | "close">,
+  ): RA<Pick<Keyframes, "offset" | "times" | "positions"> | undefined>;
 };

@@ -2,9 +2,9 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join, normalize, relative, sep } from "node:path";
-import type { MediaItem } from "@skoop/contract";
+import type { MediaItem, Torrent, TorrentFile } from "@skoop/contract";
 import { inSpan } from "../telemetry";
-import { isWithin, key } from "./library";
+import { isWithin, key, MOVIE } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
 import { parseRelease, standaloneEpisode, subtitleSuffix, isVideo, isSubtitle, extOf } from "../vocabulary/parse";
 import {
@@ -29,12 +29,12 @@ export type Move = { src: string; dst: string };
 
 export type Plan = { moves: Move[]; skipped: { file: string; reason: string }[] };
 
-const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
+const isSample = (f: string) => /(^|[\\/])(sample|proof)s?([\\/]|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
 
 // Extras travel with the title into a `featurettes/` folder, which Jellyfin
 // and Plex both pick up as bonus content.
 const EXTRAS_DIR =
-  /\/(featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)\//i;
+  /[\\/](featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)[\\/]/i;
 
 // The one root an import writes into, chosen beforehand among its kind's roots.
 export type Destination = { root: string; templates: Templates };
@@ -62,6 +62,39 @@ export const episodeKeyOf = (releaseName: string, file: string): string | undefi
   return ep && first !== undefined ? key(ep.season, first) : undefined;
 };
 
+// A movie release's film among its videos that are neither samples nor
+// extras: the largest when sizes are known, else the shortest name — extras
+// tend to be "Title - Featurette.mkv".
+const filmOf = (videos: string[], sizeOf: (f: string) => number | undefined): string | undefined =>
+  videos.toSorted((a, b) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length))[0];
+
+// A torrent's videos under the keys import gives them, by the same rules: a
+// show's by `episodeKeyOf`, a movie's by `filmOf`; with each, the torrent's
+// subtitles import places beside it. What a player can start on before the
+// import.
+export const videosOf = (
+  item: MediaItem,
+  t: Pick<Torrent, "name" | "downloadDir" | "files">,
+): (TorrentFile & { key: string; subtitles: TorrentFile[] })[] => {
+  const at = (f: TorrentFile) => join(t.downloadDir, f.path);
+  const subs = t.files.filter((f) => isSubtitle(f.path) && !isSample(at(f)));
+  const byPath = new Map(t.files.map((f) => [at(f), f]));
+  const videos = [...byPath.keys()].filter((f) => isVideo(f) && !isSample(f) && !EXTRAS_DIR.test(f));
+  if (item.kind === "series") {
+    const release = parseRelease(t.name);
+    const keyOf = (ep: Episodes | undefined) => ep?.episodes[0] !== undefined && key(ep.season, ep.episodes[0]);
+    return t.files.flatMap((f) => {
+      const k = episodeKeyOf(t.name, at(f));
+      return k
+        ? [{ ...f, key: k, subtitles: subs.filter((s) => keyOf(subtitleEpisodeOf(at(s), release, videos)) === k) }]
+        : [];
+    });
+  }
+  const film = filmOf(videos, (f) => byPath.get(f)?.bytes);
+  const f = film === undefined ? undefined : byPath.get(film);
+  return f ? [{ ...f, key: MOVIE, subtitles: subs }] : [];
+};
+
 // Subtitles need an explicit S00E00 in their own name or their parent folder
 // ("Subs/<episode folder>/2_English.srt"); the bare number is a language
 // index, not an episode.
@@ -72,8 +105,11 @@ const taggedEpisode = (name: string, release: ReturnType<typeof parseRelease>): 
   return season === undefined ? undefined : { season, episodes: p.episodes };
 };
 
-const subtitleEpisode = (sub: string, release: ReturnType<typeof parseRelease>) =>
-  taggedEpisode(basename(sub), release) ?? taggedEpisode(basename(dirname(sub)), release);
+// A subtitle tagged with no episode belongs to the release's only video.
+const subtitleEpisodeOf = (sub: string, release: ReturnType<typeof parseRelease>, videos: string[]) =>
+  taggedEpisode(basename(sub), release) ??
+  taggedEpisode(basename(dirname(sub)), release) ??
+  (videos.length === 1 && videos[0] ? episodeOf(videos[0], release) : undefined);
 
 // Already at the target, possibly with a collision counter ("….2.srt"). `dst`
 // comes from join, so `src` is normalized to the same separators first.
@@ -120,10 +156,8 @@ export const planImport = (
   const itemRoot = join(root, relativeFirstSegment(root, probe));
   const hasFolder = itemRoot !== probe;
 
-  // Movies: the largest video is the film (by size when known, else the
-  // shortest name — extras tend to be "Title - Featurette.mkv").
-  const bySize = (a: string, b: string) => (sizeOf(b) ?? -b.length) - (sizeOf(a) ?? -a.length);
-  const mainVideos = item.kind === "movie" ? videos.toSorted(bySize).slice(0, 1) : videos;
+  const film = filmOf(videos, sizeOf);
+  const mainVideos = item.kind === "movie" ? videos.filter((v) => v === film) : videos;
   const movieExtras = item.kind === "movie" ? videos.filter((v) => !mainVideos.includes(v)) : [];
 
   const taken = new Set<string>();
@@ -152,10 +186,8 @@ export const planImport = (
 
   // Subtitles resolve their own destination, so a folder holding only
   // subtitles (videos moved earlier) still gets organized.
-  const subEpisode = (sub: string) =>
-    subtitleEpisode(sub, release) ?? (videos.length === 1 && videos[0] ? episodeOf(videos[0], release) : undefined);
   const subTarget = (sub: string): R<string> => {
-    const ep = item.kind === "movie" ? undefined : subEpisode(sub);
+    const ep = item.kind === "movie" ? undefined : subtitleEpisodeOf(sub, release, videos);
     if (item.kind !== "movie" && !ep) return err(fail("import", "cannot tell which episode this subtitle is"));
     return target(ep, extOf(sub)).map((dst) =>
       withExt(dst, `${subtitleSuffix(sub).slice(1)}${subtitleSuffix(sub) && "."}${extOf(sub)}`),

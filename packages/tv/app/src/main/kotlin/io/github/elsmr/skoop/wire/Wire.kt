@@ -19,6 +19,7 @@ data class AddRequest(
   val client: String? = null,
   val release: String? = null,
   val force: Boolean? = null,
+  val stream: Boolean? = null,
 )
 
 @Serializable data class AddResultSkipped(val want: String, val reason: String)
@@ -242,8 +243,11 @@ data class DownloadDetail(
   val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
+  val stream: Boolean? = null,
   val events: List<Event>,
   val swarm: Swarm? = null,
+  val reannounce: Boolean? = null,
+  val addPeer: Boolean? = null,
 )
 
 @Serializable
@@ -265,6 +269,7 @@ data class DownloadRow(
   val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
+  val stream: Boolean? = null,
 )
 
 @Serializable data class Enriched(val run: RunView? = null, val queued: Double, val skipped: List<Skipped>)
@@ -500,7 +505,14 @@ data class ItemDetail(
   val profiles: Profiles,
 )
 
-@Serializable data class Keyframes(val offset: Double, val times: List<Double>, val size: Double, val mtimeMs: Double)
+@Serializable
+data class Keyframes(
+  val offset: Double,
+  val times: List<Double>,
+  val positions: List<Double>? = null,
+  val size: Double,
+  val mtimeMs: Double,
+)
 
 @Serializable
 data class LibraryEntry(
@@ -534,6 +546,8 @@ data class LibraryRow(
 
 @Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
 
+@Serializable data class Downloading(val downloaded: Double, val ready: Boolean)
+
 @Serializable
 data class MediaFile(
   val key: String,
@@ -549,6 +563,7 @@ data class MediaFile(
   val subtitles: List<SubtitleTrack>,
   val trickplay: Trickplay? = null,
   val skips: List<Skip>,
+  val downloading: Downloading? = null,
 )
 
 @Serializable data class MediaInfo(val duration: Double? = null, val streams: List<Stream>)
@@ -623,6 +638,8 @@ data class Parsed(
 
 @Serializable data class PauseRequest(val paused: Boolean)
 
+@Serializable data class PeerRequest(val addr: String)
+
 @Serializable data class Pending(val imdbId: String, val name: String, val enricher: String)
 
 @Serializable
@@ -637,6 +654,10 @@ data class PlaybackEvent(
   val audio: String? = null,
   val decoder: String? = null,
 )
+
+@Serializable data class PlaybackOverlay(val stream_while_downloading: Boolean)
+
+@Serializable data class PlaybackView(val streamWhileDownloading: Boolean, val source: String)
 
 @Serializable data class PlayLink(val player: String, val url: String)
 

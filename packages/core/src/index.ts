@@ -16,7 +16,7 @@ export {
 export { ffprobe, ffprobeCheck, PLAYABLE_CODECS, TEXT_CODECS } from "./adapters/probe";
 export { cgroupUsage } from "./adapters/process";
 export { decodeSubtitle, normalizeLanguage } from "./plan/subtitles";
-export { keyframesPath, readKeyframes, segments, type Segment } from "./plan/keyframes";
+export { keyframesPath, listable, readKeyframes, segments, type Segment } from "./plan/keyframes";
 export { readTrickplay, TrickplayInfo, trickplayPaths } from "./plan/trickplay";
 export { readSkips, skipsPath } from "./plan/skips";
 export { looks, nudgeTiming, readTiming, type Track as TimingTrack, timingPath } from "./plan/timing";
@@ -45,6 +45,7 @@ export { activeIndexers, defaultTrackers, indexerEntries, saveIndexer, webIndexe
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
 export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
 export { effectiveQuality, qualityView, saveQuality } from "./flow/quality";
+export { playbackView, savePlayback } from "./flow/playback";
 export { indexerFrom } from "./adapters";
 export {
   deleteFollow,
@@ -53,6 +54,7 @@ export {
   getFollow,
   getItem,
   getDownload,
+  insertDownload,
   lastEventId,
   listEnrichments,
   listEvents,
@@ -73,7 +75,7 @@ export { runViews, type InFlight } from "./flow/runs";
 export { type FollowResult } from "./flow/follow";
 export { cached, confident, metadataService, plausible } from "./flow/metadata";
 export { boot } from "./flow/boot";
-export { configureLog, isLevel, log, type Fields, type Level, type Logger, type Sink } from "./log";
+export { configureLog, isLevel, log, redact, type Fields, type Level, type Logger, type Sink } from "./log";
 export * from "./telemetry";
 export {
   type EnrichPlan,
@@ -83,6 +85,7 @@ export {
   type Request,
   type Requested,
   type DownloadView,
+  type InflightFile,
   type Pipeline,
   releaseKey,
 } from "./flow/pipeline";

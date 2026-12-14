@@ -1,5 +1,13 @@
 import type { BunRequest } from "bun";
-import { invalid, isHookEvent, type Download, AddRequest, PauseRequest, SwapRequest } from "@skoop/contract";
+import {
+  invalid,
+  isHookEvent,
+  type Download,
+  AddRequest,
+  PauseRequest,
+  PeerRequest,
+  SwapRequest,
+} from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -16,7 +24,7 @@ import type { Caller } from "./oauth";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, failures, idOf, missing, urlOf } from "./http";
-import { errAsync, lift, okAsync, type RA } from "@skoop/std/result";
+import { errAsync, type Failure, lift, okAsync, type RA } from "@skoop/std/result";
 
 export const rowsOf = (db: Db) => {
   // Why a download failed lives in its events, not on the row.
@@ -36,7 +44,7 @@ export const rowsOf = (db: Db) => {
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
-  const rowOf = ({ download, item, torrent, subs }: DownloadView): T.DownloadRow => {
+  const rowOf = ({ download, item, torrent, subs, stream }: DownloadView): T.DownloadRow => {
     const { resolution, source, codec, hdr } = parseRelease(download.release.title);
     return {
       ...download,
@@ -45,6 +53,7 @@ export const rowsOf = (db: Db) => {
       subs,
       reason: reasonOf(download),
       quality: { resolution, source, codec, hdr },
+      stream,
     };
   };
   return rowOf;
@@ -62,21 +71,33 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
         const [row] = rows;
         return row
           ? lift(listEvents(db, row.download.id)).andThen((events) =>
-              swarmOf(row.download, row.torrent).map((swarm) => ({ ...rowOf(row), events, swarm })),
+              swarmOf(row.download, row.torrent).map((swarm) => ({ ...rowOf(row), events, ...swarm })),
             )
           : errAsync(missing(`no download ${id}`));
       });
-  // Peers and trackers are extra: a client that cannot say leaves them out of the detail.
-  const swarmOf = (j: Download, torrent: T.Torrent | undefined): RA<T.Swarm | undefined> =>
-    torrent
+  // Peers, trackers and what can be asked of them are extra: a client that
+  // cannot say leaves them out of the detail.
+  type SwarmDetail = Pick<T.DownloadDetail, "swarm" | "reannounce" | "addPeer">;
+  const swarmOf = (j: Download, torrent: T.Torrent | undefined): RA<SwarmDetail> => {
+    const quiet = <V>(f: Failure, v: V) => {
+      log.failure(f);
+      return okAsync(v);
+    };
+    return torrent
       ? pl
           .downloader(j.client)
-          .andThen((d) => (d.swarm ? d.swarm(j.clientId) : okAsync(undefined)))
-          .orElse((f) => {
-            log.failure(f);
-            return okAsync(undefined);
-          })
-      : okAsync(undefined);
+          .andThen((d) =>
+            (d.swarm ? d.swarm(j.clientId).orElse((f) => quiet(f, undefined)) : okAsync(undefined)).map((swarm) => ({
+              swarm,
+              reannounce: d.reannounce !== undefined,
+              addPeer: d.addPeer !== undefined,
+            })),
+          )
+          .orElse((f) => quiet<SwarmDetail>(f, {}))
+      : okAsync({});
+  };
+  const cannot = (d: T.Downloader, what: string) =>
+    errAsync(invalid(`its client cannot ${what}`, "client_cannot", { client: d.name }));
   const add = ({ imdbId, ...r }: AddRequest, c: Caller): RA<T.AddResult> =>
     item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
@@ -164,6 +185,37 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
               ),
             )
             .andTee(publish),
+        ),
+      ),
+    },
+    "/api/downloads/:id/reannounce": {
+      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/reannounce">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(download)
+            .andThen((j) =>
+              pl
+                .downloader(j.client)
+                .andThen((d) => (d.reannounce ? d.reannounce(j.clientId) : cannot(d, "find more peers"))),
+            )
+            .map(() => ({ reannounced: true })),
+        ),
+      ),
+    },
+    // `added` is false when the torrent already knew the peer.
+    "/api/downloads/:id/peers": {
+      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/peers">) =>
+        respond(
+          lift(idOf(req.params.id))
+            .andThen(download)
+            .andThen((j) =>
+              body(req, PeerRequest).andThen((p) =>
+                pl
+                  .downloader(j.client)
+                  .andThen((d) => (d.addPeer ? d.addPeer(j.clientId, p.addr) : cannot(d, "be handed a peer"))),
+              ),
+            )
+            .map((added) => ({ added })),
         ),
       ),
     },

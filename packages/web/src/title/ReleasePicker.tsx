@@ -1,4 +1,4 @@
-import { ChevronDown, List as ListIcon } from "lucide-react";
+import { ChevronDown, List as ListIcon, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { can } from "@/auth/session";
@@ -21,6 +21,8 @@ import { s00 } from "./AutoDialog";
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 // `busy` while the daemon picks the release itself.
 export const BEST = "best";
+// `busy` prefix while a release is started to play now.
+export const PLAY = "play:";
 
 // Nothing to offer: say which of the three reasons, and where to fix it.
 const NoCandidates = ({ c }: { c: Candidates }) => {
@@ -63,14 +65,19 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
 };
 
 // `force` once the user has said to download a release that won't fit.
-type ListProps = { onPick: (key: string, force: boolean) => void; busy?: string; current?: string };
+type ListProps = {
+  onPick: (key: string, force: boolean) => void;
+  onPlay?: (key: string) => void;
+  busy?: string;
+  current?: string;
+};
 
 // Nothing and less shown as zero.
 const space = (bytes: number) => size(Math.max(bytes, 0));
 // The daemon's rule (Candidates in the contract), so a pick it would refuse asks first.
 const fitsOn = (c: Candidates, s: Scored) => c.free === undefined || c.free - (s.release.sizeBytes ?? 0) >= c.keep;
 
-const Candidate = ({ s, c, onPick, busy, current }: { s: Scored; c: Candidates } & ListProps) => {
+const Candidate = ({ s, c, onPick, onPlay, busy, current }: { s: Scored; c: Candidates } & ListProps) => {
   const key = releaseKey(s.release);
   const fits = fitsOn(c, s);
   const [asking, setAsking] = useState(false);
@@ -107,6 +114,17 @@ const Candidate = ({ s, c, onPick, busy, current }: { s: Scored; c: Candidates }
             <Badge variant="tag" className="text-destructive">
               {msg.wont_fit()}
             </Badge>
+          )}
+          {onPlay && fits && (
+            <Button
+              size="icon-xs"
+              variant="outline"
+              aria-label={msg.play_now()}
+              disabled={busy !== undefined}
+              loading={busy === PLAY + key}
+              icon={<Play />}
+              onClick={() => onPlay(key)}
+            />
           )}
           <Button
             size="xs"
@@ -179,6 +197,7 @@ export const ReleasePicker = ({
   current,
   busy,
   onPick,
+  onPlay,
   onBest,
   onClose,
 }: {
@@ -189,6 +208,8 @@ export const ReleasePicker = ({
   current?: string;
   busy?: string;
   onPick: (p: Pick) => void;
+  // Starts a release to play while it downloads, instead of picking it.
+  onPlay?: (p: Pick) => void;
   onBest?: () => void;
   onClose: () => void;
 }) => {
@@ -284,6 +305,9 @@ export const ReleasePicker = ({
               busy={busy}
               current={current}
               onPick={(release, force) => onPick({ release, quality, season, episode: want.episode, force })}
+              onPlay={
+                onPlay && ((release) => onPlay({ release, quality, season, episode: want.episode, force: false }))
+              }
             />
           ) : shown?.error ? (
             <p role="alert" className="text-sm text-destructive">

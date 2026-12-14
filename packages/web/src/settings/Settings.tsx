@@ -3,6 +3,7 @@ import {
   Download,
   FolderOpen,
   type LucideIcon,
+  Play,
   Radio,
   Search,
   Server,
@@ -22,6 +23,7 @@ import { DevicesTab } from "./Devices";
 import { DownloadsTab } from "./Downloads";
 import { IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
+import { PlaybackTab } from "./Playback";
 import { SystemTab } from "./System";
 import { TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
@@ -35,6 +37,7 @@ export const SETTINGS_TABS = [
   "devices",
   "library",
   "downloads",
+  "playback",
   "indexers",
   "trackers",
   "system",
@@ -55,10 +58,11 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
     ],
   },
   {
-    group: () => "Skoop",
+    group: msg.skoop,
     entries: [
       { id: "library", label: msg.library, Icon: FolderOpen, scope: "settings:read" },
       { id: "downloads", label: msg.downloads, Icon: Download, scope: "settings:read" },
+      { id: "playback", label: msg.playback, Icon: Play, scope: "settings:read" },
       { id: "indexers", label: msg.indexers, Icon: Search, scope: "settings:read" },
       { id: "trackers", label: msg.trackers, Icon: Radio, scope: "settings:read" },
       { id: "system", label: msg.system, Icon: Server, scope: "settings:read" },
@@ -121,6 +125,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "devices" && <DevicesTab />}
           {tab === "library" && <LibraryTab />}
           {tab === "downloads" && <DownloadsTab />}
+          {tab === "playback" && <PlaybackTab />}
           {tab === "indexers" && <IndexersTab />}
           {tab === "trackers" && <TrackersTab />}
           {tab === "system" && <SystemTab />}

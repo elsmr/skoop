@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import type { Indexer, MediaItem, Release } from "@skoop/contract";
+import type { Indexer, MediaItem, Release, Scored } from "@skoop/contract";
+import { parseRelease } from "../vocabulary/parse";
 import { BUILTINS } from "../vocabulary/quality";
-import { findReleases, matches } from "./search";
+import { findReleases, matches, streamFirst } from "./search";
 import { errAsync, fail, okAsync } from "@skoop/std/result";
 
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
@@ -59,4 +60,36 @@ test("findReleases reports each indexer: count, failure, or nothing for this tit
 test("findReleases with no indexers is empty, not an error", async () => {
   const found = await findReleases({ indexers: [], want: { item: movie }, profile, minutes: 100 });
   expect(found._unsafeUnwrap()).toEqual({ scored: [], outcomes: [] });
+});
+
+test("a stream starts the best-scored release with enough seeders, Matroska at an equal score; with none seeded enough, the most seeded; never a rejected one", () => {
+  const scored = (title: string, seeders: number, score: number, rejected?: string): Scored => ({
+    release: { indexer: "t", title, seeders },
+    parsed: parseRelease(title),
+    score,
+    reasons: [],
+    rejected,
+  });
+  const titles = (all: Scored[]) => streamFirst(all).map((s) => s.release.title);
+  expect(
+    titles([
+      scored("Harbor.Lights.2017.2160p.WEB.x265-AAA", 900, -1, "2160p not in profile"),
+      scored("Harbor.Lights.2017.720p.WEB.x264-DDD", 500, 200),
+      scored("Harbor.Lights.2017.1080p.WEB.x264-EEE", 3, 400),
+      scored("Harbor.Lights.2017.1080p.WEB.x264.mp4", 900, 300),
+      scored("Harbor.Lights.2017.1080p.WEB.x264-BBB", 6, 300),
+    ]),
+  ).toEqual([
+    "Harbor.Lights.2017.1080p.WEB.x264-BBB",
+    "Harbor.Lights.2017.1080p.WEB.x264.mp4",
+    "Harbor.Lights.2017.720p.WEB.x264-DDD",
+    "Harbor.Lights.2017.1080p.WEB.x264-EEE",
+    "Harbor.Lights.2017.2160p.WEB.x265-AAA",
+  ]);
+  expect(
+    titles([
+      scored("Harbor.Lights.2017.1080p.WEB.x264-FFF", 2, 300),
+      scored("Harbor.Lights.2017.720p.WEB-GGG", 4, 100),
+    ]),
+  ).toEqual(["Harbor.Lights.2017.720p.WEB-GGG", "Harbor.Lights.2017.1080p.WEB.x264-FFF"]);
 });

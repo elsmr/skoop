@@ -4,9 +4,11 @@ import { useFetched } from "@/shared/hooks";
 import { lastAired } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
+import { Preparing } from "@/player/Overlays";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { brings } from "@/title/play";
 import { useWatch } from "@/api/watch";
 import { items } from "@/api/items";
 
@@ -98,17 +100,49 @@ export const PlayerPage = ({
   // Once indexing was asked for, every pushed snapshot without a row for this
   // file may mean it is done: read the files again. Absence, not a pending row
   // going away, because a fast index can start and settle between two pushes.
-  // The player remounts when the file flips to indexed and plays.
+  // The player remounts when the file flips to playable and plays.
   const [awaiting, setAwaiting] = useState(false);
   useEffect(() => {
     if (!awaiting || file?.indexed || row) return;
     void items.files(imdbId).map(setFiles);
   }, [awaiting, file?.indexed, row, indexing, imdbId]);
+  // A file still downloading has no indexing row, and nothing is pushed when
+  // its first seconds arrive: ask until they have.
+  const playable = file !== undefined && file.indexed && (file.downloading?.ready ?? true);
+  const downloading = file?.downloading !== undefined;
+  useEffect(() => {
+    if (!awaiting || playable || !downloading) return;
+    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
+    return () => clearInterval(t);
+  }, [awaiting, playable, downloading, imdbId]);
+  // Play now opens the player before the download has its metadata, so
+  // before the file is listed: while a client that plays it in flight
+  // downloads it, ask until it is.
+  const inFlight = useLive((l) =>
+    l.snapshot?.downloads.some((j) => j.state === "downloading" && j.stream === true && brings(j, imdbId, fileKey)),
+  );
+  const unlisted = files !== undefined && !file && inFlight === true;
+  useEffect(() => {
+    if (!unlisted) return;
+    const t = setInterval(() => void items.files(imdbId).map(setFiles), 1_500);
+    return () => clearInterval(t);
+  }, [unlisted, imdbId]);
   const onIndex = () => {
     setAwaiting(true);
     void items.index(imdbId, fileKey);
   };
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
+  if (unlisted)
+    return (
+      <main className="absolute inset-0 grid place-items-center bg-black text-white">
+        <div className="flex flex-col items-center">
+          <Preparing unlisted />
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            {msg.back_to_the_title()}
+          </Button>
+        </div>
+      </main>
+    );
   if (files && !file)
     return (
       <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
@@ -136,7 +170,7 @@ export const PlayerPage = ({
   };
   return (
     <Player
-      key={String(file.indexed)}
+      key={String(playable)}
       imdbId={imdbId}
       title={detail?.item.title ?? ""}
       label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
@@ -159,6 +193,7 @@ export const PlayerPage = ({
       nextUp={next}
       indexing={row}
       onIndex={onIndex}
+      downloading={file.downloading && file.downloading.downloaded / file.size}
       cast={cast}
       castTo={castTo}
     />

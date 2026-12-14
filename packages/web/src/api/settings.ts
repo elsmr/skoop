@@ -6,6 +6,7 @@ import type {
   IndexerSpec,
   IndexerView,
   LibraryView,
+  PlaybackView,
   QualityOverlay,
   QualityView,
   TrackersView,
@@ -34,6 +35,13 @@ export const clients = {
   set: (external: NonNullable<ClientsView["external"]>) =>
     call<ClientsView>("/api/settings/clients", json(external, "PUT")),
   clear: () => call<ClientsView>("/api/settings/clients", { method: "DELETE" }),
+};
+
+export const playback = {
+  // Read by anyone signed in.
+  get: () => call<PlaybackView>("/api/settings/playback"),
+  set: (streamWhileDownloading: boolean) =>
+    call<PlaybackView>("/api/settings/playback", json({ stream_while_downloading: streamWhileDownloading }, "PUT")),
 };
 
 export const quality = {

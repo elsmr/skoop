@@ -15,8 +15,8 @@ watch("messages", () => void compileMessages());
 const daemon = process.env.SKOOP_DAEMON ?? "http://127.0.0.1:5700";
 const proxy = (req: Request, server: Bun.Server<unknown>) => {
   const url = new URL(req.url);
-  // The SSE stream must outlive Bun's 10s idle timeout.
-  if (url.pathname === "/events") server.timeout(req, 0);
+  // The SSE stream and a range read of a file still downloading must outlive Bun's 10s idle timeout.
+  if (url.pathname === "/events" || url.pathname.startsWith("/media/")) server.timeout(req, 0);
   const headers = new Headers(req.headers);
   headers.set("x-forwarded-host", url.host);
   headers.set("x-forwarded-proto", url.protocol.replace(":", ""));

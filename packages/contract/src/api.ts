@@ -79,6 +79,7 @@ export type Health = v.InferOutput<typeof Health>;
 
 // `reason` is the last failure/abandon event's explanation, for failed downloads.
 // `quality` is what the release name claims; the file on disk may say otherwise.
+// `stream`: its client can play its files while they download.
 export const DownloadRow = v.object({
   ...Download.entries,
   item: v.optional(MediaItem),
@@ -86,10 +87,18 @@ export const DownloadRow = v.object({
   subs: v.array(Enrichment),
   reason: v.optional(v.string()),
   quality: v.pick(Parsed, ["resolution", "source", "codec", "hdr"]),
+  stream: v.optional(v.boolean()),
 });
 export type DownloadRow = v.InferOutput<typeof DownloadRow>;
 // `swarm` only here, not in the snapshot: asking a client for peers is per torrent.
-export const DownloadDetail = v.object({ ...DownloadRow.entries, events: v.array(Event), swarm: v.optional(Swarm) });
+// `reannounce` and `addPeer`: whether the torrent's client takes those requests.
+export const DownloadDetail = v.object({
+  ...DownloadRow.entries,
+  events: v.array(Event),
+  swarm: v.optional(Swarm),
+  reannounce: v.optional(v.boolean()),
+  addPeer: v.optional(v.boolean()),
+});
 export type DownloadDetail = v.InferOutput<typeof DownloadDetail>;
 
 // An essential enrichment a file still lacks: queued, running (with a
@@ -258,6 +267,10 @@ export const MediaFile = v.object({
   trickplay: v.optional(v.object({ interval: v.number(), cols: int, rows: int })),
   // Intro and credits as the skips enricher found them; empty until it has run.
   skips: v.array(Skip),
+  // Still downloading in a client that reads it as it arrives; `downloaded` is
+  // bytes on disk out of `size`. `ready` once the index and the first ten seconds
+  // are here: before that Play is not offered and the playlist is empty.
+  downloading: v.optional(v.object({ downloaded: v.number(), ready: v.boolean() })),
 });
 export type MediaFile = v.InferOutput<typeof MediaFile>;
 // A title on several drives has a folder on each.
@@ -332,6 +345,8 @@ export const AddRequest = v.object({
   release: v.optional(v.string()),
   // Add `release` even when it leaves less than disk.min_free_gb free.
   force: v.optional(v.boolean()),
+  // To be played while it downloads: to a client that can, the release likeliest to.
+  stream: v.optional(v.boolean()),
 });
 export type AddRequest = v.InferInput<typeof AddRequest>;
 export const AddResult = v.object({
@@ -347,6 +362,25 @@ export type PauseRequest = v.InferInput<typeof PauseRequest>;
 // `force` as on AddRequest.
 export const SwapRequest = v.object({ release: v.optional(v.string()), force: v.optional(v.boolean()) });
 export type SwapRequest = v.InferInput<typeof SwapRequest>;
+// An IP, not a name: clients connect to peers by address. IPv6 in brackets.
+const isPeerAddr = (s: string): boolean => {
+  const m = /^(?:\[([^\]]+)\]|([^:]+)):(\d{1,5})$/.exec(s);
+  const port = Number(m?.[3]);
+  return (
+    port >= 1 &&
+    port <= 65_535 &&
+    (m?.[1] !== undefined ? v.is(v.pipe(v.string(), v.ipv6()), m[1]) : v.is(v.pipe(v.string(), v.ipv4()), m?.[2] ?? ""))
+  );
+};
+// POST /api/downloads/:id/peers
+export const PeerRequest = v.object({
+  addr: v.pipe(
+    v.string(),
+    v.trim(),
+    v.check(isPeerAddr, "expected ip:port, like 203.0.113.5:6881 or [2001:db8::1]:6881"),
+  ),
+});
+export type PeerRequest = v.InferInput<typeof PeerRequest>;
 
 export const FollowRequest = v.object({
   imdbId: ImdbId,

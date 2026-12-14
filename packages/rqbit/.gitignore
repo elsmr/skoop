@@ -1,2 +1,4 @@
 target
 *.node
+# Written by librqbit's own cargo test; see CONTRIBUTING.md.
+librqbit/Cargo.lock

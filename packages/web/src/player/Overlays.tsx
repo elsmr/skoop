@@ -12,16 +12,32 @@ import type { PlayLink } from "@skoop/contract";
 
 // What fills the player instead of the picture, and what sits over it.
 
-// The daemon is building the index this file needs before it can play.
-export const Preparing = ({ ratio }: { ratio?: number }) => (
+// The daemon is building the index this file needs before it can play, or
+// the file is still downloading (`downloading`, 0–1) and its first seconds
+// are not here yet, or its download has no file list yet (`unlisted`).
+export const Preparing = ({
+  ratio,
+  downloading,
+  unlisted,
+}: {
+  ratio?: number;
+  downloading?: number;
+  unlisted?: boolean;
+}) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
     <Loader2 className="size-8 animate-spin text-white/70" />
     <p className="text-white/80">
-      {ratio === undefined
-        ? msg.preparing_for_playback()
-        : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
+      {unlisted
+        ? msg.fetching_metadata()
+        : downloading !== undefined
+          ? `${msg.waiting_for_download()} · ${percent(downloading)}`
+          : ratio === undefined
+            ? msg.preparing_for_playback()
+            : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
     </p>
-    <p className="max-w-md text-balance text-sm text-white/50">{msg.preparing_hint()}</p>
+    <p className="max-w-md text-balance text-sm text-white/50">
+      {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
+    </p>
   </div>
 );
 
@@ -73,8 +89,16 @@ export const BigPlay = ({ time, onPlay }: { time: number; onPlay: () => void }) 
   </Button>
 );
 
-export const Buffering = () => (
-  <Loader2 className="pointer-events-none absolute top-1/2 left-1/2 size-10 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />
+// `downloading` (0–1): the file is still downloading, and the wait may be for it.
+export const Buffering = ({ downloading }: { downloading?: number }) => (
+  <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3">
+    <Loader2 className="size-10 animate-spin text-white/70" />
+    {downloading !== undefined && (
+      <p className="text-sm text-white/70">
+        {msg.state_downloading()} · {percent(downloading)}
+      </p>
+    )}
+  </div>
 );
 
 // AirPlay or the browser's Chromecast has the picture.

@@ -210,8 +210,9 @@ test("delete season: the season menu asks first, then the episodes on disk go", 
   const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
   fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
   expect((await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes")).code).toBe(0);
-  const files = () => d.api<unknown[]>(`/api/items/${SHOW.imdb_id}/files`);
-  expect(await until(async () => ((await files()).length === 3 ? true : undefined), 60_000)).toBe(true);
+  const files = () => d.api<{ downloading?: unknown }[]>(`/api/items/${SHOW.imdb_id}/files`);
+  const onDisk = async () => (await files()).filter((f) => !f.downloading).length;
+  expect(await until(async () => ((await onDisk()) === 3 ? true : undefined), 60_000)).toBe(true);
 
   await page.goto(`${d.url}/title/${SHOW.imdb_id}`);
   await page.getByRole("button", { name: "More for season 1" }).click();

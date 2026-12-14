@@ -7,6 +7,15 @@ pub struct RqbitAddTorrentOptions {
     pub overwrite: Option<bool>,
     pub paused: Option<bool>,
     pub initial_peers: Option<Vec<String>>,
+    /// Only these files (metainfo indexes, as `TorrentFile.index`) download.
+    pub only_files: Option<Vec<u32>>,
+}
+
+#[napi(object)]
+#[derive(Default)]
+pub struct RqbitOpenFileOptions {
+    /// Its pieces come after every other open file's.
+    pub background: Option<bool>,
 }
 
 #[napi(object)]
@@ -24,6 +33,8 @@ pub struct RqbitSessionOptions {
     /// If not set and disable_dht_persistence is false, uses the OS default cache dir.
     /// Set disable_dht_persistence = true to skip file-based DHT state entirely.
     pub dht_config_filename: Option<String>,
+    /// Announce URLs added to every torrent once its metadata says it is public.
+    pub trackers: Option<Vec<String>>,
 }
 
 #[napi(object)]
@@ -48,6 +59,8 @@ pub struct RqbitSessionStats {
 
 #[napi(object)]
 pub struct TorrentFile {
+    /// The file's position in the metainfo, padding files counted; what `openFile` takes.
+    pub index: u32,
     /// Relative to the torrent's root, as listed in its metainfo.
     pub path: String,
     pub length: i64,

@@ -894,6 +894,13 @@
             "upload_kbs": {
               "type": "number",
               "description": "Upload cap in kB/s. Unset: unlimited."
+            },
+            "trackers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Announce URLs added to every torrent whose metadata shows it is public; a private torrent, or a magnet still fetching its metadata, never reaches them. Unset: none."
             }
           },
           "required": [],
@@ -1206,6 +1213,19 @@
       "required": [],
       "additionalProperties": false,
       "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+      "default": {}
+    },
+    "playback": {
+      "type": "object",
+      "properties": {
+        "stream_while_downloading": {
+          "type": "boolean",
+          "description": "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Play now always downloads through Skoop's own engine, even when an external client is set. Unset: on with no external client, off with one; the owner can switch it in the web app."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "The web player and what the daemon serves it.",
       "default": {}
     },
     "hwaccel": {

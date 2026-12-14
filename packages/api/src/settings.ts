@@ -11,6 +11,7 @@ import {
   ClientsRequest,
   DirsQuery,
   LibraryOverlay,
+  PlaybackOverlay,
 } from "@skoop/contract";
 import {
   clearClients,
@@ -23,6 +24,8 @@ import {
   defaultTrackers,
   clientsView,
   libraryView,
+  playbackView,
+  savePlayback,
   deleteIndexer,
   deleteSetting,
   indexerEntries,
@@ -187,6 +190,13 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
       GET: guard("settings:read", () => respond(qualityView_())),
       PUT: guard("settings:write", (req: Request) =>
         respond(body(req, QualityOverlay).andThen((p) => lift(saveQuality(config, db, p)))),
+      ),
+    },
+    "/api/settings/playback": {
+      // Read by anyone: Play now shows only while it is on.
+      GET: guard("library:read", () => respond(lift(playbackView(config, db)))),
+      PUT: guard("settings:write", (req: Request) =>
+        respond(body(req, PlaybackOverlay).andThen((p) => lift(savePlayback(config, db, p)))),
       ),
     },
     "/api/settings/library": {

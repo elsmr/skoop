@@ -28,6 +28,17 @@ const builtin = v.strictObject({
   ),
   download_kbs: v.optional(doc(v.number(), "Download cap in kB/s. Unset: unlimited.")),
   upload_kbs: v.optional(doc(v.number(), "Upload cap in kB/s. Unset: unlimited.")),
+  trackers: v.optional(
+    doc(
+      v.array(
+        v.pipe(
+          v.string(),
+          v.check((s) => URL.canParse(s), "not a URL"),
+        ),
+      ),
+      "Announce URLs added to every torrent whose metadata shows it is public; a private torrent, or a magnet still fetching its metadata, never reaches them. Unset: none.",
+    ),
+  ),
 });
 
 const optionalRecord = <T extends v.GenericSchema>(s: T) => v.optional(v.record(v.string(), s), {});
@@ -321,6 +332,20 @@ const Raw = v.strictObject({
     ),
     {},
   ),
+  playback: v.optional(
+    doc(
+      v.strictObject({
+        stream_while_downloading: v.optional(
+          doc(
+            v.boolean(),
+            "Offer Play on a title still downloading, in a client that can read a file before it completes (builtin): it plays from the start once its index and first seconds are on disk, and the timeline grows with the download. Play now always downloads through Skoop's own engine, even when an external client is set. Unset: on with no external client, off with one; the owner can switch it in the web app.",
+          ),
+        ),
+      }),
+      "The web player and what the daemon serves it.",
+    ),
+    {},
+  ),
   hwaccel: v.optional(
     doc(
       v.strictObject({
@@ -452,6 +477,8 @@ export const paths = (() => {
     cliSecret: join(data, "cli.secret"),
     // The daemon's current setup code while the install has no owner; gone once claimed.
     setupCode: join(data, "setup.code"),
+    // Subtitles fetched for files still downloading, until their import.
+    staging: join(data, "staging"),
     // Same convention as Transmission/qBittorrent; under SKOOP_HOME (Docker) ~ is not persisted.
     downloads: home ? join(home, "downloads") : join(homedir(), "Downloads"),
   };

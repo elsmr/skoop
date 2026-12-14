@@ -3,10 +3,11 @@ import { invalid, EnrichRequest } from "@skoop/contract";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, target } from "./http";
+import type { Media } from "./media";
 import { okAsync, type RA } from "@skoop/std/result";
 
-export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | undefined>) => {
-  const { pl, guard, respond, publish, item } = ctx;
+export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | undefined>, files: Media) => {
+  const { pl, guard, respond, publish } = ctx;
   return {
     // The player asks for this when it meets a file without its essential
     // enrichments; the snapshot carries their progress. Already running is
@@ -15,7 +16,7 @@ export const enrichRoutes = (ctx: Ctx, runView: (id: number) => RA<T.RunView | u
       POST: guard("library:read", (req: BunRequest<"/api/items/:imdb/index/:key">) =>
         respond(
           target(req.params)
-            .andThen(([id, key]) => item(id).andThen((i) => pl.reindex(i, key)))
+            .andThen(([id, key]) => files.reindex(id, key))
             .andTee(publish),
         ),
       ),

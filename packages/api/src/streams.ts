@@ -34,10 +34,16 @@ export const mediaRoutes = ({ guard, respond }: Ctx, files: Media) => ({
   "/media/:imdb/:key/file": {
     GET: guard(
       "media:read",
-      (req: BunRequest<"/media/:imdb/:key/file">) =>
-        passthrough(
-          target(req.params).andThen(([id, key]) => files.file(id, key, urlOf(req).searchParams.has("download"))),
-        ),
+      (req: BunRequest<"/media/:imdb/:key/file">, server) => {
+        // A read of a file still downloading waits for its pieces, past Bun's
+        // idle timeout; the request's own signal still ends it.
+        server.timeout(req, 0);
+        return passthrough(
+          target(req.params).andThen(([id, key]) =>
+            files.file(id, key, urlOf(req).searchParams.has("download"), req.headers.get("range")),
+          ),
+        );
+      },
       { query: true },
     ),
   },
