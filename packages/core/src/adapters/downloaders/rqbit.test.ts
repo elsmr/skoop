@@ -471,7 +471,7 @@ else {
     await Promise.all([session.stop(), fast.stop()]);
     slow.stop();
 
-    expect(headAfter).toBeLessThan(25_000);
+    expect(headAfter).toBeLessThan(15_000);
   }, 90_000);
 
   test("a file opened while its torrent still checks the data on disk reads once the check is done; one opened on a torrent removed during its check rejects", async () => {
