@@ -19,10 +19,10 @@ jobs:
       - name: first starts, with and without the torrent session's DHT and UPnP
         run: |
           $skoop = "$env:LOCALAPPDATA\skoop\skoop.exe"
-          function Start-Daemon($home, $port) {
-            $env:SKOOP_HOME = $home
+          function Start-Daemon($dir, $port) {
+            $env:SKOOP_HOME = $dir
             $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:$port"
-            $p = Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput "$home.out" -RedirectStandardError "$home.err"
+            $p = Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput "$dir.out" -RedirectStandardError "$dir.err"
             Start-Sleep 6
             $up = -not $p.HasExited
             if ($up) { Stop-Process $p.Id }
@@ -32,10 +32,10 @@ jobs:
           foreach ($mode in "normal", "no-dht-upnp") {
             if ($mode -eq "no-dht-upnp") { $env:SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9" }
             foreach ($i in 1..6) {
-              $home = "$env:RUNNER_TEMP\$mode-$i"
-              $first = Start-Daemon $home (5800 + $i)
-              $again = if ($first) { "-" } else { Start-Daemon $home (5900 + $i) }
+              $dir = "$env:RUNNER_TEMP\$mode-$i"
+              $first = Start-Daemon $dir (5800 + $i)
+              $again = if ($first) { "-" } else { Start-Daemon $dir (5900 + $i) }
               "$mode #$i first start up: $first, second start up: $again"
-              if (-not $first) { Get-Content "$home.out", "$home.err" }
+              if (-not $first) { Get-Content "$dir.out", "$dir.err" }
             }
           }
