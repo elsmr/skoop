@@ -6,6 +6,12 @@
 //! is the only embedding stock libmpv offers here (the approach IINA uses).
 
 use crate::mpv::Handle;
+use crate::mpv::render::{
+    BLOCK_FOR_TARGET_TIME, DEPTH, FLIP_Y, GL_DRAW_FRAMEBUFFER_BINDING, OPENGL_FBO, OpenGlFbo,
+    OpenGlInitParams, RenderContext, RenderParam, UPDATE_FRAME, mpv_render_context_render,
+    mpv_render_context_report_swap, mpv_render_context_set_update_callback,
+    mpv_render_context_update,
+};
 use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindow, NSWindowOrderingMode};
@@ -19,59 +25,13 @@ use objc2_open_gl::{
 };
 use objc2_quartz_core::{CALayer, CAOpenGLLayer, CATransaction, kCAContentsFormatRGBA16Float};
 use std::cell::Cell;
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{NonNull, null_mut};
 
-#[repr(C)]
-struct RenderContext {
-    _private: [u8; 0],
-}
-
-#[repr(C)]
-struct RenderParam {
-    kind: c_int,
-    data: *mut c_void,
-}
-
-#[repr(C)]
-struct OpenGlInitParams {
-    get_proc_address: extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
-    ctx: *mut c_void,
-}
-
-#[repr(C)]
-struct OpenGlFbo {
-    fbo: c_int,
-    w: c_int,
-    h: c_int,
-    internal_format: c_int,
-}
-
-const API_TYPE: c_int = 1;
-const OPENGL_INIT_PARAMS: c_int = 2;
-const OPENGL_FBO: c_int = 3;
-const FLIP_Y: c_int = 4;
-const DEPTH: c_int = 5;
-const BLOCK_FOR_TARGET_TIME: c_int = 12;
-const UPDATE_FRAME: u64 = 1;
-const GL_DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 const GL_VIEWPORT: u32 = 0x0BA2;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 
 unsafe extern "C" {
-    fn mpv_render_context_create(
-        res: *mut *mut RenderContext,
-        mpv: *mut Handle,
-        params: *mut RenderParam,
-    ) -> c_int;
-    fn mpv_render_context_update(ctx: *mut RenderContext) -> u64;
-    fn mpv_render_context_render(ctx: *mut RenderContext, params: *mut RenderParam) -> c_int;
-    fn mpv_render_context_report_swap(ctx: *mut RenderContext);
-    fn mpv_render_context_set_update_callback(
-        ctx: *mut RenderContext,
-        callback: extern "C" fn(*mut c_void),
-        data: *mut c_void,
-    );
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
@@ -201,10 +161,9 @@ impl VideoLayer {
         let mut pixel_format: CGLPixelFormatObj = null_mut();
         let mut count = 0;
         let mut context: CGLContextObj = null_mut();
-        let mut render: *mut RenderContext = null_mut();
         // SAFETY: a 0-terminated attribute list and valid out pointers; the
         // context is made current only for mpv_render_context_create.
-        unsafe {
+        let render = unsafe {
             CGLChoosePixelFormat(
                 NonNull::new_unchecked(attrs.as_mut_ptr().cast()),
                 NonNull::from(&mut pixel_format),
@@ -218,31 +177,16 @@ impl VideoLayer {
                 return Err("no OpenGL context".into());
             }
             CGLSetCurrentContext(context);
-            let api = CString::new("opengl").expect("static");
-            let mut init = OpenGlInitParams {
-                get_proc_address,
-                ctx: null_mut(),
-            };
-            let mut params = [
-                RenderParam {
-                    kind: API_TYPE,
-                    data: api.as_ptr().cast_mut().cast(),
+            let created = crate::mpv::render::create(
+                mpv,
+                OpenGlInitParams {
+                    get_proc_address,
+                    ctx: null_mut(),
                 },
-                RenderParam {
-                    kind: OPENGL_INIT_PARAMS,
-                    data: (&raw mut init).cast(),
-                },
-                RenderParam {
-                    kind: 0,
-                    data: null_mut(),
-                },
-            ];
-            let code = mpv_render_context_create(&mut render, mpv, params.as_mut_ptr());
+            );
             CGLSetCurrentContext(null_mut());
-            if code < 0 {
-                return Err(format!("mpv_render_context_create: {code}"));
-            }
-        }
+            created?
+        };
         let layer = Self::alloc().set_ivars(Ivars {
             pixel_format,
             context,

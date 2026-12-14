@@ -211,3 +211,97 @@ impl Drop for Mpv {
         unsafe { mpv_terminate_destroy(self.0) };
     }
 }
+
+/// libmpv's OpenGL render API (render.h, render_gl.h), which the macOS and
+/// Linux video surfaces draw with.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod render {
+    use super::Handle;
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::ptr::null_mut;
+
+    #[repr(C)]
+    pub struct RenderContext {
+        _private: [u8; 0],
+    }
+
+    #[repr(C)]
+    pub struct RenderParam {
+        pub kind: c_int,
+        pub data: *mut c_void,
+    }
+
+    #[repr(C)]
+    pub struct OpenGlInitParams {
+        pub get_proc_address: extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
+        pub ctx: *mut c_void,
+    }
+
+    #[repr(C)]
+    pub struct OpenGlFbo {
+        pub fbo: c_int,
+        pub w: c_int,
+        pub h: c_int,
+        pub internal_format: c_int,
+    }
+
+    const API_TYPE: c_int = 1;
+    const OPENGL_INIT_PARAMS: c_int = 2;
+    pub const OPENGL_FBO: c_int = 3;
+    pub const FLIP_Y: c_int = 4;
+    #[cfg(target_os = "macos")]
+    pub const DEPTH: c_int = 5;
+    pub const BLOCK_FOR_TARGET_TIME: c_int = 12;
+    pub const UPDATE_FRAME: u64 = 1;
+    pub const GL_DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+
+    unsafe extern "C" {
+        fn mpv_render_context_create(
+            res: *mut *mut RenderContext,
+            mpv: *mut Handle,
+            params: *mut RenderParam,
+        ) -> c_int;
+        pub fn mpv_render_context_update(ctx: *mut RenderContext) -> u64;
+        pub fn mpv_render_context_render(
+            ctx: *mut RenderContext,
+            params: *mut RenderParam,
+        ) -> c_int;
+        #[cfg(target_os = "macos")]
+        pub fn mpv_render_context_report_swap(ctx: *mut RenderContext);
+        pub fn mpv_render_context_set_update_callback(
+            ctx: *mut RenderContext,
+            callback: extern "C" fn(*mut c_void),
+            data: *mut c_void,
+        );
+    }
+
+    /// # Safety
+    /// The GL context mpv will draw with must be current on this thread.
+    pub unsafe fn create(
+        mpv: *mut Handle,
+        mut init: OpenGlInitParams,
+    ) -> Result<*mut RenderContext, String> {
+        let api = CString::new("opengl").map_err(|e| e.to_string())?;
+        let mut params = [
+            RenderParam {
+                kind: API_TYPE,
+                data: api.as_ptr().cast_mut().cast(),
+            },
+            RenderParam {
+                kind: OPENGL_INIT_PARAMS,
+                data: (&raw mut init).cast(),
+            },
+            RenderParam {
+                kind: 0,
+                data: null_mut(),
+            },
+        ];
+        let mut render = null_mut();
+        // SAFETY: params outlive the call; the caller made the GL context current.
+        let code = unsafe { mpv_render_context_create(&mut render, mpv, params.as_mut_ptr()) };
+        if code < 0 {
+            return Err(format!("mpv_render_context_create: {code}"));
+        }
+        Ok(render)
+    }
+}
