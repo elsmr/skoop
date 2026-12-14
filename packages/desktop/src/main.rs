@@ -296,8 +296,11 @@ fn main() {
         // and on which OS, so it can leave room for the window controls.
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("desktop")
+                // Some engines run init scripts before <html> exists; the
+                // first state change after it does is still before any paint.
                 .js_init_script(format!(
-                    "document.documentElement.dataset.desktop = {:?};",
+                    "(() => {{ const mark = () => document.documentElement && (document.documentElement.dataset.desktop = {:?}); \
+                     if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();",
                     std::env::consts::OS
                 ))
                 .build(),
