@@ -4,7 +4,7 @@ import { err, errAsync, fail as failIn, ok, parseJson, type R, type RA, ResultAs
 export const fail = (message: string, cause?: unknown) => failIn("cast", message, cause);
 
 // One CastMessage (cast_channel.proto). Binary payloads exist on the wire
-// but nothing skoop speaks uses them, so they are dropped on decode.
+// but nothing Skoop speaks uses them, so they are dropped on decode.
 export type Message = { source: string; destination: string; namespace: string; payload: string };
 
 export const NS = {
@@ -227,6 +227,6 @@ export const open = (host: string, port = 8009): RA<Channel> =>
       request,
       onMessage,
       onClose: (fn) => closers.add(fn),
-      close: () => close("closed by skoop"),
+      close: () => close("closed by Skoop"),
     };
   });

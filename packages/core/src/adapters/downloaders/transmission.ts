@@ -177,7 +177,7 @@ export const transmission = (cfg: Cfg): Downloader => {
     const body = (ev: HookEvent) =>
       [
         "#!/bin/sh",
-        "# installed by skoop init: notify the skoop daemon",
+        "# installed by skoop init: notify the Skoop daemon",
         '[ -n "$TR_TORRENT_ID" ] || exit 0',
         `url="${hookUrl}/hooks/transmission/$TR_TORRENT_ID/${ev}"`,
         'if command -v curl >/dev/null 2>&1; then exec curl -sf -m 5 -X POST "$url" >/dev/null; fi',

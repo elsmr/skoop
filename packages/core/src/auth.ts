@@ -17,7 +17,7 @@ export const SCOPES = [
   "users:write",
   "settings:read",
   "settings:write",
-  // Builtin torrent RPC between skoop processes; no role grants it.
+  // Builtin torrent RPC between Skoop processes; no role grants it.
   "torrents",
 ] as const;
 // `Scope` is taken by follows; this is the OAuth one.
@@ -27,7 +27,7 @@ const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "
 const MANAGER: readonly AuthScope[] = [...VIEWER, "downloads:write", "follows:write", "library:write"];
 const OWNER: readonly AuthScope[] = [...MANAGER, "users:read", "users:write", "settings:read", "settings:write"];
 const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: MANAGER, owner: OWNER };
-// What one skoop process asks of another: the builtin client's RPC, and
+// What one Skoop process asks of another: the builtin client's RPC, and
 // `skoop library enrich` handing its run to the daemon and watching it.
 const CLI: readonly AuthScope[] = ["torrents", "downloads:write", "follows:write", "library:read"];
 

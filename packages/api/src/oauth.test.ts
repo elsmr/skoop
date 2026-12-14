@@ -438,7 +438,7 @@ test("device code: the TV polls, a signed-in person types the code, tokens follo
   const look = await fetch(`${origin}/oauth/device?code=${encodeURIComponent(typed)}`, { headers: cookie() });
   expect(look.status).toBe(200);
   expect(await look.json()).toEqual({
-    client: "skoop tv",
+    client: "Skoop TV",
     code: dev.user_code,
     device: { id: "tv-1", name: "Living room" },
   });

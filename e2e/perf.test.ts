@@ -6,7 +6,7 @@ import { fakes, home, MOVIE, removeTempDirs, skoop } from "./harness";
 // Budgets for the enrich passes. Shared runners are slow and noisy, so the
 // trickplay budget is not a number but a reference run on the same machine:
 // ffmpeg decoding every frame of the clip. Keyframe-only decode is what
-// keeps skoop's whole pass (binary start-up included) under that; lose it
+// keeps Skoop's whole pass (binary start-up included) under that; lose it
 // and the pass is a multiple, not a few percent.
 const fake = fakes();
 const h = await home(fake.url);

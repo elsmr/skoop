@@ -527,7 +527,7 @@ export type CastStyle = v.InferOutput<typeof CastStyle>;
 // itself (the Android app), so it can take it as it is instead of the HLS remux.
 export const CastCaps = v.object({ codecs: v.array(v.string()), hdr: v.boolean(), direct: v.optional(v.boolean()) });
 export type CastCaps = v.InferOutput<typeof CastCaps>;
-// A Cast device on the LAN that can show video. `caps` arrives from skoop's
+// A Cast device on the LAN that can show video. `caps` arrives from Skoop's
 // own receiver once it is running. `subtitles` is the TV's own style, kept by
 // the daemon: a screen's look is the screen's, whoever is casting to it.
 export const CastDevice = v.object({

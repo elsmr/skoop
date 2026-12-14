@@ -62,7 +62,7 @@ interface Controls {
   fun status(): MediaStatus
 }
 
-// skoop's own channel next to the media namespace: caps out, subtitles in, as packages/receiver has it.
+// Skoop's own channel next to the media namespace: caps out, subtitles in, as packages/receiver has it.
 const val NS = "urn:x-cast:skoop"
 
 // Named in the manifest; the Cast stack reads it before anything of ours runs.
@@ -72,7 +72,7 @@ class Options : ReceiverOptionsProvider {
 }
 
 // This TV as a Cast receiver: the box's Cast stack starts the app for a
-// LAUNCH of skoop's app id and carries the media channel; MediaManager turns
+// LAUNCH of Skoop's app id and carries the media channel; MediaManager turns
 // LOAD/PLAY/PAUSE/SEEK/STOP into MediaSession callbacks and reads MEDIA_STATUS
 // off the session's state, so the daemon drives it as it drives the web
 // receiver. Everything here runs on the main thread, where the player lives.

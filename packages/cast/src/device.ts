@@ -172,7 +172,7 @@ export const session = (ch: Channel, app: Application): Session => {
     stop: () => command({ type: "STOP" }),
     seek: (seconds) => command({ type: "SEEK", currentTime: seconds }),
     quit: () => {
-      end("stopped by skoop");
+      end("stopped by Skoop");
       return ch.request(RECEIVER, NS.receiver, { type: "STOP", sessionId: app.sessionId }).map(() => ch.close());
     },
     status: () =>

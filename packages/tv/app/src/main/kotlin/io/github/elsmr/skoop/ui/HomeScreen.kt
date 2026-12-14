@@ -97,7 +97,7 @@ enum class Page(@StringRes val label: Int, val kind: String? = null) {
   Settings(R.string.settings),
 }
 
-// The Android TV home, for skoop's library: a nav of pages across the top that
+// The Android TV home, for Skoop's library: a nav of pages across the top that
 // switches on focus, and under it rows of landscape cards, all one scrolling
 // column. What is shown comes from `live`, so a download that finishes appears
 // on its own.

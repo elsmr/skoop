@@ -186,8 +186,8 @@ jobs:
           # A manual rerun for a version already out only rebuilds and pushes the image.
           if gh release view "v$V" > /dev/null 2>&1; then echo "v$V exists; left as it is"; exit 0; fi
           awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/cli/CHANGELOG.md > notes.md 2> /dev/null || true
-          [ -s notes.md ] || echo "skoop $V" > notes.md
-          gh release create "v$V" --target "$SHA" --title "skoop $V" --notes-file notes.md \
+          [ -s notes.md ] || echo "Skoop $V" > notes.md
+          gh release create "v$V" --target "$SHA" --title "Skoop $V" --notes-file notes.md \
             packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
 
   # Each platform builds on its own runner (no QEMU) and pushes by digest;

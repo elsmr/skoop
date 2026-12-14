@@ -1,6 +1,6 @@
 ---
 name: tv-on-hardware
-description: Build, install and debug the skoop Android TV app (packages/tv) on a real Google TV box over Wi-Fi adb, and prove Cast Connect end to end against the household daemon — launch from the phone, LOAD/PLAY/PAUSE/SEEK/STOP, join, standby, codec and HDR checks. Use when a change touches packages/tv, packages/cast or the caster in packages/api and the emulator is not enough.
+description: Build, install and debug the Skoop Android TV app (packages/tv) on a real Google TV box over Wi-Fi adb, and prove Cast Connect end to end against the household daemon — launch from the phone, LOAD/PLAY/PAUSE/SEEK/STOP, join, standby, codec and HDR checks. Use when a change touches packages/tv, packages/cast or the caster in packages/api and the emulator is not enough.
 ---
 
 # The TV app on a real box

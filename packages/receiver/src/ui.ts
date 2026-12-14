@@ -6,7 +6,7 @@ import { peek, settle } from "../../web/src/shared/logo-peek";
 // The web player's chrome (Player.tsx), driven by CAF's player data instead
 // of a <video>: bars that show on any change and slide away after 3 s of
 // playing, a glass bubble that pops on play, pause and skips, the big play
-// button while paused, a spinner while buffering, and skoop's idle screen
+// button while paused, a spinner while buffering, and Skoop's idle screen
 // when nothing is loaded.
 const IDLE_MS = 3_000;
 // Skips within this of each other add up in one bubble (Player.tsx Flash.skipped).

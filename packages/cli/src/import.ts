@@ -58,7 +58,7 @@ const progress = (ctx: Ctx, player: Player.Users & Player.Progress, dry: boolean
           traverse(found, (u) => {
             const local = have.find((h) => same(h.name, u.name));
             if (!local && (!dry || !nameOk(u.name)))
-              return okAsync(`${mark.skip} ${u.name}: no skoop user of that name`);
+              return okAsync(`${mark.skip} ${u.name}: no Skoop user of that name`);
             return player.progress(u.id).andThen((rows) => {
               const kept = rows.filter((r) => inLibrary.has(r.imdbId));
               const dropped = rows.length - kept.length;
@@ -67,7 +67,7 @@ const progress = (ctx: Ctx, player: Player.Users & Player.Progress, dry: boolean
                 ? okAsync(`${mark.ask} ${u.name}: ${kept.length} rows would be imported${tail}`)
                 : lift(importProgress(ctx.db, local.id, kept)).map(
                     (n) =>
-                      `${mark.ok} ${u.name}: ${n} rows imported${n < kept.length ? c.dim(` (${kept.length - n} already in skoop)`) : ""}${tail}`,
+                      `${mark.ok} ${u.name}: ${n} rows imported${n < kept.length ? c.dim(` (${kept.length - n} already in Skoop)`) : ""}${tail}`,
                   );
             });
           }),
@@ -81,7 +81,7 @@ export const import_: Command = {
   name: "import",
   summary: "bring users and watch state over from Jellyfin, once",
   description:
-    "Reads the configured player (Jellyfin) and copies what skoop can hold: its users become skoop users without a password (admins as managers, the rest as viewers), and each user's positions and watched marks land on the titles that are in your library. Rows a user already has in skoop are left alone, so running it again is safe. Library folders are compared with yours and reported, not changed.",
+    "Reads the configured player (Jellyfin) and copies what Skoop can hold: its users become Skoop users without a password (admins as managers, the rest as viewers), and each user's positions and watched marks land on the titles that are in your library. Rows a user already has in Skoop are left alone, so running it again is safe. Library folders are compared with yours and reported, not changed.",
   options: {
     "dry-run": { type: "boolean", short: "n", default: false, description: "print what would happen, write nothing" },
   },

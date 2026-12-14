@@ -34,7 +34,7 @@
         <category android:name="android.intent.category.DEFAULT" />
         <data android:scheme="skoop" android:host="play" />
       </intent-filter>
-      <!-- Cast Connect: the box's Cast stack starts this for a LAUNCH of skoop's app id and hands LOAD over as an intent. -->
+      <!-- Cast Connect: the box's Cast stack starts this for a LAUNCH of Skoop's app id and hands LOAD over as an intent. -->
       <intent-filter>
         <action android:name="com.google.android.gms.cast.tv.action.LAUNCH" />
         <action android:name="com.google.android.gms.cast.tv.action.LOAD" />

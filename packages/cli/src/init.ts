@@ -305,12 +305,12 @@ const folders = (xs: string[]) => JSON.stringify(xs.length === 1 ? xs[0] : xs);
 const render = (d: Draft): string =>
   [
     `#:schema ${SCHEMA_URL}`,
-    "# skoop configuration — https://github.com/elsmr/skoop  (the line above gives editors completion via Taplo)",
+    "# Skoop configuration — https://github.com/elsmr/skoop  (the line above gives editors completion via Taplo)",
     "# Any key can be overridden with SKOOP_<SECTION>__<KEY>, e.g. SKOOP_CLIENTS__TRANSMISSION__PASS",
     "",
     "# ═══ Required ═════════════════════════════════════════════════════════════",
     "",
-    "[library]                         # writable folders, or a list per kind (one per drive); skoop never writes outside them",
+    "[library]                         # writable folders, or a list per kind (one per drive); Skoop never writes outside them",
     `movies = ${folders(d.library.movies)}`,
     `series = ${folders(d.library.series)}`,
     "",
@@ -585,7 +585,7 @@ export const init: Command = {
   name: "init",
   summary: "interactive setup: library, indexers, daemon, owner; ends with doctor",
   description:
-    "Asks for what skoop cannot work without (library folders, an indexer), then the recommended parts (daemon as a user service, owner account for the web app), then optional extras (torrent client, media server, metadata keys). Every connection is tested as you enter it. Writes a fully commented config.toml (chmod 600) and ends with doctor. With --yes (or no TTY) it writes defaults you can override via SKOOP_* env vars.",
+    "Asks for what Skoop cannot work without (library folders, an indexer), then the recommended parts (daemon as a user service, owner account for the web app), then optional extras (torrent client, media server, metadata keys). Every connection is tested as you enter it. Writes a fully commented config.toml (chmod 600) and ends with doctor. With --yes (or no TTY) it writes defaults you can override via SKOOP_* env vars.",
   options: {
     yes: { type: "boolean", short: "y", default: false, description: "no prompts: defaults + env" },
   },

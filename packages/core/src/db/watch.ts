@@ -96,7 +96,7 @@ export const putProgress = (
   });
 
 // Rows brought over from another player. Anything the user already did in
-// skoop wins, so an existing row is left alone. Returns how many landed.
+// Skoop wins, so an existing row is left alone. Returns how many landed.
 export const importProgress = (
   db: Db,
   userId: number,

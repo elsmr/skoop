@@ -744,7 +744,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const row = take(getDeviceCodeByUserCode(db, code));
         return row
           ? json(200, {
-              client: "skoop tv",
+              client: "Skoop TV",
               code: formatSetupCode(code),
               ...(row.device ? { device: row.device } : {}),
             } satisfies DeviceView)
