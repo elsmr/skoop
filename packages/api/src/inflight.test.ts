@@ -24,6 +24,11 @@ import { ownerToken } from "./fixtures/login";
 // holds the file; the daemon's is rate-limited so the file is still arriving
 // while it plays.
 const ffmpeg = Bun.which("ffmpeg") ?? "";
+// Keeps both engines off the DHT and UPnP, which reach past this machine.
+process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
+afterAll(() => {
+  delete process.env.SKOOP_E2E_UPSTREAM;
+});
 // Off the ephemeral range, where a port picked at random may be taken.
 const port = () => 40_000 + Math.floor(Math.random() * 9_000);
 const root = mkdtempSync(join(tmpdir(), "skoop-inflight-"));

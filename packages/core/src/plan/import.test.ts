@@ -50,6 +50,20 @@ test("videosOf: a movie's largest video that is no sample or extra, a show's epi
   expect(videosOf(show, pack).map((f) => f.key)).toEqual(["S01E01", "S01E02"]);
 });
 
+test("videosOf: a sample or extra is passed over in a Windows path too", () => {
+  const file = (path: string, bytes: number) => ({ path, bytes, doneBytes: 0 });
+  const film = {
+    name: "Harbor.Lights.2017.1080p",
+    downloadDir: "C:\\dl",
+    files: [
+      file("Harbor.Lights.2017.1080p\\Sample\\sample.mkv", 900),
+      file("Harbor.Lights.2017.1080p\\Featurettes\\making-of.mkv", 800),
+      file("Harbor.Lights.2017.1080p\\Harbor.Lights.2017.1080p.mkv", 500),
+    ],
+  };
+  expect(videosOf(movie, film).map((f) => f.path)).toEqual(["Harbor.Lights.2017.1080p\\Harbor.Lights.2017.1080p.mkv"]);
+});
+
 test("videosOf: each video carries the torrent's subtitles import places beside it", () => {
   const file = (path: string) => ({ path, bytes: 100, doneBytes: 0 });
   const film = {

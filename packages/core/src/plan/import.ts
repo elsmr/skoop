@@ -29,12 +29,12 @@ export type Move = { src: string; dst: string };
 
 export type Plan = { moves: Move[]; skipped: { file: string; reason: string }[] };
 
-const isSample = (f: string) => /(^|\/)(sample|proof)s?(\/|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
+const isSample = (f: string) => /(^|[\\/])(sample|proof)s?([\\/]|\.|$)/i.test(f) || /[. _-]sample[. _-]/i.test(f);
 
 // Extras travel with the title into a `featurettes/` folder, which Jellyfin
 // and Plex both pick up as bonus content.
 const EXTRAS_DIR =
-  /\/(featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)\//i;
+  /[\\/](featurettes?|extras?|bonus|behind[. _-]the[. _-]scenes|deleted[. _-]scenes|interviews?|trailers?)[\\/]/i;
 
 // The one root an import writes into, chosen beforehand among its kind's roots.
 export type Destination = { root: string; templates: Templates };

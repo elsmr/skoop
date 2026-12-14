@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { copyFile, mkdir, readdir, rm, rmdir } from "node:fs/promises";
-import { basename, dirname, extname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { Adapters, Images } from "../adapters";
 import { type Config, paths as home } from "../config";
 import {
@@ -160,7 +160,10 @@ export type InflightFile = TorrentFile & {
   reannounce(): RA<void>;
   stageSubtitles(input: string, open: (path?: string) => RA<TorrentReader>): RA<void>;
 };
-const inflightId = (download: Download, path: string) => `${download.client}:${download.clientId}:${path}`;
+// One id whichever separator built `path`: a client's file list and import's
+// relative() disagree on Windows.
+const inflightId = (download: Download, path: string) =>
+  `${download.client}:${download.clientId}:${path.split(sep).join("/")}`;
 
 export type DownloadView = {
   download: Download;
