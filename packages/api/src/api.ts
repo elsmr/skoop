@@ -1,4 +1,4 @@
-import type { MediaItem } from "@skoop/contract";
+import { API_LEVEL, type MediaItem } from "@skoop/contract";
 import {
   cgroupUsage,
   gauge,
@@ -45,8 +45,9 @@ export type ApiDeps = {
   // Fires after a hook advanced a download; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
-  // Shown in Settings › System; the binary's package version.
+  // Shown in Settings › System; the binary's package version and the embedded web app's.
   version?: string;
+  webVersion?: string;
   // Where the web app's telemetry is relayed; the web app exports nothing when absent.
   otlp?: OtlpRelay;
 };
@@ -81,6 +82,7 @@ export const api = ({
   afterHook,
   auth,
   version = "dev",
+  webVersion = "dev",
   otlp,
 }: ApiDeps) => {
   const raw = channel(() =>
@@ -98,7 +100,13 @@ export const api = ({
   const auth_ = oauth({ db, config, ...auth, onDevicePending: (d) => sse.publish("device", d) });
   const probes = probeCache(ffprobe(), cacheFile);
   const state: { health: T.Health } = {
-    health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
+    health: {
+      apiLevel: API_LEVEL,
+      pid: process.pid,
+      startedAt: Temporal.Now.instant().toString(),
+      hooks: 0,
+      watching: [],
+    },
   };
   const health = (patch: Partial<T.Health> = {}): T.Health => {
     state.health = { ...state.health, ...patch };
@@ -143,7 +151,7 @@ export const api = ({
     ...followRoutes(ctx),
     ...watchRoutes(ctx),
     ...userRoutes(ctx),
-    ...settingsRoutes(ctx, version),
+    ...settingsRoutes(ctx, webVersion),
     ...castRoutes,
     ...otel.routes,
   };

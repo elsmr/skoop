@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 
+const val API_LEVEL = 1
+
 @Serializable
 data class AddRequest(
   val imdbId: String,
@@ -405,6 +407,7 @@ data class LastHook(
 
 @Serializable
 data class Health(
+  val apiLevel: Int? = null,
   val pid: Double,
   val startedAt: String,
   val lastPass: LastPass? = null,
@@ -479,6 +482,7 @@ data class Indexing(
 @Serializable
 data class Instance(
   val version: String,
+  val webVersion: String,
   val pid: Double,
   val startedAt: String,
   val listen: String,

@@ -59,7 +59,14 @@ export type ApiError = v.InferOutput<typeof ApiError>;
 
 // ---- status ----------------------------------------------------------------
 
+// Bumped on every wire change an app built against the previous level cannot
+// read or make. The TV refuses a server below its minimum or above its own.
+export const API_LEVEL = 1;
+
 export const Health = v.object({
+  // Public, so an app can tell before signing in whether it speaks this
+  // server's wire. Absent from servers older than API levels, which are level 1.
+  apiLevel: v.optional(v.pipe(v.number(), v.integer())),
   pid: v.number(),
   startedAt: v.string(),
   lastPass: v.optional(v.object({ at: v.string(), reason: v.string(), active: v.number() })),
@@ -134,6 +141,8 @@ export type Snapshot = v.InferOutput<typeof Snapshot>;
 
 export const Instance = v.object({
   version: v.string(),
+  // The web app's own version, as embedded in this binary.
+  webVersion: v.string(),
   pid: v.number(),
   startedAt: v.string(),
   listen: v.string(),

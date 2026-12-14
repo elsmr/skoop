@@ -587,6 +587,7 @@
   "n_warned": "{count} warned",
   "n_ok": "{count} ok",
   "version": "Version",
+  "web_version": "Web app version",
   "process": "Process",
   "pid_up_since": "PID {pid}, up since {since}",
   "listening": "Listening",

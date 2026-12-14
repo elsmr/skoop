@@ -28,6 +28,7 @@ import {
   subtitleProviders,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
+import { version as WEB_VERSION } from "@skoop/web/package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
 import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
@@ -190,6 +191,7 @@ const start = (
     afterHook: echo,
     auth,
     version: VERSION,
+    webVersion: WEB_VERSION,
     // The web app loads its telemetry SDK only when this is set: debug, and exporting.
     otlp: log.enabled("debug") ? relayTarget() : undefined,
   });

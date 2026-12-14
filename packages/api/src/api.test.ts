@@ -15,7 +15,7 @@ import {
   trickplayPaths,
   upsertItem,
 } from "@skoop/core";
-import type { Follow } from "@skoop/contract";
+import { API_LEVEL, type Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
@@ -75,7 +75,7 @@ test("status joins daemon health, follows and downloads", async () => {
   const res = await fetch(url("/api/status"));
   expect(res.status).toBe(200);
   const health = await (await fetch(url("/health"))).json();
-  expect(health).toMatchObject({ pid: process.pid, hooks: 0, watching: ["/dl"] });
+  expect(health).toMatchObject({ apiLevel: API_LEVEL, pid: process.pid, hooks: 0, watching: ["/dl"] });
   expect(health).not.toHaveProperty("version");
   expect(await res.json()).toEqual({
     daemon: health,
@@ -525,9 +525,12 @@ test("clients: an unreachable client is refused, not saved", async () => {
 });
 
 test("health lists the instance and local checks; ?remote adds the services", async () => {
-  type Report = { instance: { pid: number; version: string }; checks: { name: string; group?: string }[] };
+  type Report = {
+    instance: { pid: number; version: string; webVersion: string };
+    checks: { name: string; group?: string }[];
+  };
   const h: Report = await (await fetch(url("/api/health"))).json();
-  expect(h.instance.pid).toBe(process.pid);
+  expect(h.instance).toMatchObject({ pid: process.pid, version: "dev", webVersion: "dev" });
   expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
   expect(h.checks.map((c) => c.name)).not.toContain("cinemeta");
   const r: Report = await (await fetch(url("/api/health?remote"))).json();

@@ -209,6 +209,8 @@ export const wireKotlin = (defs: Record<string, Def>) => {
     "",
     ...imports.map((i) => `import ${i}`),
     "",
+    `const val API_LEVEL = ${C.API_LEVEL}`,
+    "",
     body,
     "",
   ].join("\n");

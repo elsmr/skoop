@@ -48,8 +48,8 @@ const LibraryBody = v.pipe(
   })),
 );
 
-export const settingsRoutes = (ctx: Ctx, version: string) => {
-  const { db, config, guard, respond, health } = ctx;
+export const settingsRoutes = (ctx: Ctx, webVersion: string) => {
+  const { db, config, guard, respond, health, version } = ctx;
   // Last live test per indexer in this process; a save or a Test refreshes it.
   const checks = new Map<string, T.IndexerView["check"]>();
   const testIndexer = (name: string, spec: T.IndexerSpec): RA<T.IndexerView["check"]> =>
@@ -73,6 +73,7 @@ export const settingsRoutes = (ctx: Ctx, version: string) => {
     collectChecks({ config, db, daemonUp: true, remote }).map((all) => ({
       instance: {
         version,
+        webVersion,
         pid: process.pid,
         startedAt: health().startedAt,
         listen: config.daemon.listen,
