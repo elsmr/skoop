@@ -27,6 +27,22 @@ export type Mpv = {
 // The desktop shell's IPC; undefined in a browser.
 export const desktop = () => (typeof window === "undefined" ? undefined : window.__TAURI__);
 
+export type MenuAction = { id: string; label: string; run: () => void };
+
+// In the desktop shell, a handler that opens `actions` as a native menu at
+// the pointer and runs the chosen one; undefined leaves the browser's own menu.
+export const nativeMenu = (actions: MenuAction[]) => {
+  const invoke = desktop()?.core?.invoke;
+  if (!invoke || actions.length === 0) return undefined;
+  const items = actions.map(({ id, label }) => ({ id, label }));
+  return (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    void attemptAsync("context_menu", invoke("context_menu", { items })).map((id) =>
+      actions.find((a) => a.id === id)?.run(),
+    );
+  };
+};
+
 // Inside the desktop shell, which plays through libmpv drawn under the
 // webview; undefined in a browser.
 export const connectMpv = (): Mpv | undefined => {

@@ -26,6 +26,7 @@ import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { DownloadRow, ItemDetail, RunView, Snapshot, Swarm, TorrentFile } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { nativeMenu } from "@/player/native";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
 import { BEST, ReleasePicker, releaseKey } from "@/title/ReleasePicker";
@@ -275,8 +276,27 @@ const Row = ({
 }) => {
   const [open, setOpen] = useState(false);
   const expandable = isActive(j) && j.torrent !== undefined;
+  const torrent = j.torrent;
+  const actions = !isActive(j)
+    ? []
+    : j.state === "downloading"
+      ? [
+          torrent &&
+            !torrent.queued && {
+              id: "pause",
+              label: torrent.paused ? msg.resume() : msg.pause(),
+              run: () => void pause(j, !torrent.paused),
+            },
+          onSwap && { id: "swap", label: msg.swap_release(), run: () => onSwap(j) },
+          { id: "cancel", label: msg.cancel_download(), destructive: true, run: () => void abandon(j, false) },
+        ].filter((a) => a !== false && a !== undefined)
+      : [
+          { id: "seed", label: msg.stop_seeding(), run: () => void abandon(j, true) },
+          { id: "delete", label: msg.delete_download(), destructive: true, run: () => void abandon(j, false) },
+        ];
   return (
     <m.li
+      onContextMenu={nativeMenu(actions)}
       layout
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
@@ -354,26 +374,11 @@ const Row = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {j.state === "downloading" ? (
-                <>
-                  {j.torrent && !j.torrent.queued && (
-                    <DropdownMenuItem onClick={() => void pause(j, !j.torrent?.paused)}>
-                      {j.torrent.paused ? msg.resume() : msg.pause()}
-                    </DropdownMenuItem>
-                  )}
-                  {onSwap && <DropdownMenuItem onClick={() => onSwap(j)}>{msg.swap_release()}</DropdownMenuItem>}
-                  <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                    {msg.cancel_download()}
-                  </DropdownMenuItem>
-                </>
-              ) : (
-                <>
-                  <DropdownMenuItem onClick={() => void abandon(j, true)}>{msg.stop_seeding()}</DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={() => void abandon(j, false)}>
-                    {msg.delete_download()}
-                  </DropdownMenuItem>
-                </>
-              )}
+              {actions.map((a) => (
+                <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
+                  {a.label}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -525,7 +530,10 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader>
+        <SheetHeader
+          data-tauri-drag-region="deep"
+          className="macos:h-(--toolbar-h) macos:shrink-0 macos:justify-center macos:py-0"
+        >
           <SheetTitle>{msg.activity()}</SheetTitle>
         </SheetHeader>
         <div className="space-y-6 px-4 pb-6">

@@ -4,6 +4,9 @@
 @import "./shared/wordmark.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The desktop shell's macOS window has no title bar (packages/desktop): the
+   page runs to the top edge under the traffic lights. */
+@custom-variant macos (&:where([data-desktop="macos"] *));
 
 /* shadcn neutral palette. Crimson is the one brand colour; green/blue/amber
    are states (on disk, moving, warning) and keep their meaning in both themes. */
@@ -144,6 +147,35 @@
   code {
     @apply rounded-[0.35em] bg-current/10 px-[0.4em] py-[0.15em] font-mono text-[85%];
   }
+}
+
+/* macOS: each full-window page's top bar is the window's toolbar, as tall as
+   the band the shell centres the traffic lights in, and starting right of them. */
+html[data-desktop="macos"] {
+  --toolbar-h: 52px;
+  --toolbar-inset: 88px;
+}
+/* The player's full screen hides the lights. */
+html[data-desktop="macos"]:has(:fullscreen) {
+  --toolbar-inset: 1rem;
+}
+
+/* The desktop shell: the chrome acts like an app's rather than a page's. */
+html[data-desktop] {
+  font-family: -apple-system, system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+html[data-desktop] :is(p, input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+html[data-desktop] :is(a, .cursor-pointer, .slider) {
+  cursor: default;
+}
+html[data-desktop],
+html[data-desktop] * {
+  overscroll-behavior: none;
 }
 
 /* The desktop shell's mpv draws under the webview: while the player shows it
