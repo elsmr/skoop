@@ -3,7 +3,9 @@ package io.github.elsmr.skoop.net
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
+import io.github.elsmr.skoop.wire.API_LEVEL
 import io.github.elsmr.skoop.wire.Device
+import io.github.elsmr.skoop.wire.Health
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.MediaFile
@@ -46,6 +48,24 @@ data class DeviceAuthorization(
 @Serializable private data class Grant(val access_token: String, val refresh_token: String? = null, val expires_in: Int)
 
 @Serializable data class Me(val name: String, val role: String)
+
+// The oldest server API level this app works with; API_LEVEL, generated from the contract, is the newest.
+const val MIN_API_LEVEL = 1
+
+enum class Mismatch {
+  ServerTooOld,
+  AppTooOld,
+}
+
+// A server from before API levels reports none; its wire is level 1.
+fun mismatch(health: Health): Mismatch? {
+  val level = health.apiLevel ?: 1
+  return when {
+    level < MIN_API_LEVEL -> Mismatch.ServerTooOld
+    level > API_LEVEL -> Mismatch.AppTooOld
+    else -> null
+  }
+}
 
 @Serializable private data class OAuthError(val error: String, val error_description: String? = null)
 
@@ -115,22 +135,27 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       forget()
     }
 
-  // /health is public; it says whether the address is a daemon at all.
-  suspend fun probe(url: String): Outcome<String> =
+  // /health is public; it says whether the address is a daemon at all, and which API level it speaks.
+  suspend fun probe(url: String): Outcome<Health> {
+    val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+    return health(normalized).also { if (it is Outcome.Ok) prefs.edit { putString(KEY_BASE, normalized) } }
+  }
+
+  suspend fun health(at: String? = base): Outcome<Health> =
     withContext(Dispatchers.IO) {
-      val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+      val base = at ?: return@withContext Outcome.Err("no daemon address")
       val res = runCatching {
-        http.newCall(Request.Builder().url("$normalized/health").build()).execute()
+        http.newCall(Request.Builder().url("$base/health").build()).execute()
       }
         .getOrElse {
-          return@withContext Outcome.Err(it.message ?: "cannot reach $normalized")
+          return@withContext Outcome.Err(it.message ?: "cannot reach $base")
         }
       res.use {
-        if (!it.isSuccessful) return@withContext Outcome.Err("$normalized answered ${it.code}", it.code)
-        if (it.body.string().contains("\"pid\"").not()) return@withContext Outcome.Err("$normalized is not skoop")
+        if (!it.isSuccessful) return@withContext Outcome.Err("$base answered ${it.code}", it.code)
+        runCatching { json.decodeFromString<Health>(it.body.string()) }
+          .map { h -> Outcome.Ok(h) }
+          .getOrElse { Outcome.Err("$base is not skoop") }
       }
-      prefs.edit { putString(KEY_BASE, normalized) }
-      Outcome.Ok(normalized)
     }
 
   suspend fun deviceAuthorization(device: Device): Outcome<DeviceAuthorization> =

@@ -80,6 +80,10 @@
   <string name="signed_in_as">Signed in as %1$s</string>
   <string name="signed_in">Signed in</string>
   <string name="signed_in_hint">Your library is on its way.</string>
+  <string name="update_server">Update your skoop server</string>
+  <string name="update_server_hint">This server is older than this app works with. Update it, then reload.</string>
+  <string name="update_app">Update this app</string>
+  <string name="update_app_hint">This server is newer than this app understands. Install the latest skoop-tv.apk the way you installed this one.</string>
   <string name="settings">Settings</string>
   <string name="signed_in_as_label">Signed in as</string>
   <string name="daemon_label">Skoop</string>

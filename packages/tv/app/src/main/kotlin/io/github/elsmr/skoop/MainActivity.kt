@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -47,13 +48,16 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import com.google.android.gms.cast.tv.CastReceiverContext
+import io.github.elsmr.skoop.net.Mismatch
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.ui.Centered
 import io.github.elsmr.skoop.ui.ConnectScreen
 import io.github.elsmr.skoop.ui.Hero
 import io.github.elsmr.skoop.ui.HeroZoom
 import io.github.elsmr.skoop.ui.HomeScreen
 import io.github.elsmr.skoop.ui.LocalDaemon
+import io.github.elsmr.skoop.ui.Outdated
 import io.github.elsmr.skoop.ui.PlayerScreen
 import io.github.elsmr.skoop.ui.SkoopTheme
 import io.github.elsmr.skoop.ui.TitleScreen
@@ -63,6 +67,8 @@ sealed interface Screen {
   data object Connect : Screen
 
   data object Home : Screen
+
+  data class Outdated(val mismatch: Mismatch) : Screen
 
   data class Title(val imdbId: String) : Screen
 
@@ -120,6 +126,7 @@ class MainActivity : ComponentActivity() {
           val rows by live.rows.collectAsStateWithLifecycle()
           val watch by live.watch.collectAsStateWithLifecycle()
           val signedOut by live.signedOut.collectAsStateWithLifecycle()
+          val outdated by live.outdated.collectAsStateWithLifecycle()
           val lifecycle = LocalLifecycleOwner.current.lifecycle
           BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
           // A screen leaves only if it is still on top: the player's end and a close
@@ -140,6 +147,17 @@ class MainActivity : ComponentActivity() {
             if (signedOut) {
               daemon.forget()
               toConnect()
+            }
+          }
+          // A server updated (or rolled back) since sign-in: nothing else is shown until the levels agree again.
+          LaunchedEffect(outdated) {
+            val m = outdated
+            if (m != null) {
+              stack.clear()
+              stack.add(Screen.Outdated(m))
+            } else if (stack.last() is Screen.Outdated) {
+              stack.clear()
+              stack.add(Screen.Home)
             }
           }
           // A cast from the phone: the player opens on top, or takes over the one already playing.
@@ -221,6 +239,10 @@ class MainActivity : ComponentActivity() {
                         },
                         onSignedOut = toConnect,
                       )
+                    }
+                  is Screen.Outdated ->
+                    Centered(Modifier.fillMaxSize()) {
+                      Outdated(screen.mismatch, stringResource(R.string.reload)) { live.reload() }
                     }
                   is Screen.Title ->
                     TitleScreen(
