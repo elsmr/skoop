@@ -797,7 +797,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       return okAsync(undefined);
     announced.set(download.id, now);
     log.info("stream.reannounce", { download: download.id });
-    return d.reannounce(download.clientId);
+    return d.reannounce(download.clientId, { automatic: true });
   };
 
   // Subtitles of a file still downloading wait for its import in a folder of

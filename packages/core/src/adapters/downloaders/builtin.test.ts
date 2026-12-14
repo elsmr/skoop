@@ -233,9 +233,9 @@ else {
     expect(await eng.remove(pack.infoHash, true)).toBeOk();
   }, 30_000);
   // A .torrent served over HTTP: the metadata is in at once, and no peer comes with it.
-  const served = async (name: string, announce?: string) => {
+  const served = async (name: string, announce?: string, opts?: { private: boolean }) => {
     const content = new Uint8Array(PIECE + 1_000).map((_, i) => (i * 7) % 256);
-    const t = torrentFor(name, content, announce);
+    const t = torrentFor(name, content, announce, opts);
     await writeFile(join(seedDir, name), content);
     await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
     const host = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(t.bytes)) });
@@ -274,16 +274,21 @@ else {
     await stop();
   }, 20_000);
 
-  test("reannounce: the tracker hears from the torrent again well before its interval, and once however often it is asked within a minute", async () => {
+  // A tracker counting the leecher's announces; the seeder announces here too, with nothing left.
+  const counting = () => {
     const announces = { count: 0 };
     const tracker = Bun.serve({
       port: 0,
-      // The seeder announces here too, with nothing left.
       fetch: (req) => {
         if (!/[?&]left=0(&|$)/.test(req.url)) announces.count += 1;
         return new Response("d8:intervali1800e5:peers0:e");
       },
     });
+    return { announces, tracker };
+  };
+
+  test("reannounce: the tracker hears from the torrent again well before its interval, and once however often it is asked within a minute", async () => {
+    const { announces, tracker } = counting();
     const { key, stop } = await served("announced.bin", `http://127.0.0.1:${tracker.port}/announce`);
     expect(await until(async () => announces.count >= 1)).toBe(true);
     const before = announces.count;
@@ -294,6 +299,21 @@ else {
     await Bun.sleep(2_000);
     expect(announces.count).toBe(before + 1);
     expect(await eng.reannounce("0".repeat(40))).toBeErr();
+    expect(await eng.remove(key, true)).toBeOk();
+    await stop();
+    await tracker.stop(true);
+  }, 20_000);
+
+  test("reannounce: an automatic one never reaches a private torrent's tracker; one asked for by hand does", async () => {
+    const { announces, tracker } = counting();
+    const { key, stop } = await served("private.bin", `http://127.0.0.1:${tracker.port}/announce`, { private: true });
+    expect(await until(async () => announces.count >= 1)).toBe(true);
+    const before = announces.count;
+    expect(await eng.reannounce(key, { automatic: true })).toBeOk();
+    await Bun.sleep(2_000);
+    expect(announces.count).toBe(before);
+    expect(await eng.reannounce(key)).toBeOk();
+    expect(await until(async () => announces.count > before, 5_000)).toBe(true);
     expect(await eng.remove(key, true)).toBeOk();
     await stop();
     await tracker.stop(true);

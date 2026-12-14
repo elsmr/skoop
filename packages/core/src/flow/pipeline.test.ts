@@ -175,8 +175,8 @@ const world = async (
       removed.push(clientId);
       return okAsync(undefined);
     },
-    reannounce: (clientId) => {
-      reannounced.push(clientId);
+    reannounce: (clientId, opts) => {
+      if (opts?.automatic) reannounced.push(clientId);
       return okAsync(undefined);
     },
     hook: () => ({
@@ -649,7 +649,7 @@ test("inflight: a pack's episodes still downloading are listed under their keys,
   expect(w.pl.inflightIndexes.size).toBe(0);
 });
 
-test("inflight: a download its files ask for more peers asks its client once, and again only minutes later", async () => {
+test("inflight: a download its files ask for more peers asks its client automatically, once, and again only minutes later", async () => {
   const w = await packWorld();
   w.arrive(1, "on");
   w.arrive(2, "tw");

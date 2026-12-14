@@ -92,7 +92,7 @@ export type Engine = {
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
   open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
-  reannounce(key: string): RA<void>;
+  reannounce(key: string, opts?: { automatic?: boolean }): RA<void>;
   addPeer(key: string, addr: string): RA<boolean>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
@@ -309,7 +309,7 @@ export const engine = (
         list,
         swarm,
         open,
-        reannounce: (key) => live(key, (id) => session.reannounce(id)),
+        reannounce: (key, opts) => live(key, (id) => session.reannounce(id, opts?.automatic)),
         addPeer: (key, addr) => live(key, (id) => session.addPeer(id, addr)),
         remove: (key, deleteData) => {
           const e = entries.get(key);

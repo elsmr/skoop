@@ -326,14 +326,20 @@ impl RqbitSession {
 
     /// Asks the trackers and the DHT for peers now, outside the announce
     /// schedule; what they answer within a minute joins the torrent, and
-    /// asking again within that minute does nothing. Async for the runtime
-    /// the announces are spawned on.
+    /// asking again within that minute does nothing. An `automatic` one, which
+    /// no user asked for, does nothing for a torrent not known to be public: a
+    /// private tracker penalises announces off its schedule. Async for the
+    /// runtime the announces are spawned on.
     #[napi]
-    pub async fn reannounce(&self, index: u32) -> Result<()> {
+    pub async fn reannounce(&self, index: u32, automatic: Option<bool>) -> Result<()> {
         let handle = self
             .inner
             .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
             .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?;
+        let public = matches!(handle.with_metadata(|m| m.info.private), Ok(false));
+        if automatic.unwrap_or(false) && !public {
+            return Ok(());
+        }
         self.inner
             .reannounce(&handle, Duration::from_secs(60))
             .map_err(|e| Error::from_reason(format!("reannounce: {e}")))

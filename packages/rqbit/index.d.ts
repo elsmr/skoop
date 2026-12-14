@@ -19,9 +19,10 @@ export declare class RqbitSession {
   addPeer(index: number, addr: string): boolean;
   /**
    * Asks the trackers and the DHT for peers now; what they answer within a minute joins the
-   * torrent, and asking again within that minute does nothing.
+   * torrent, and asking again within that minute does nothing. An `automatic` one does
+   * nothing for a torrent not known to be public.
    */
-  reannounce(index: number): Promise<void>;
+  reannounce(index: number, automatic?: boolean | null): Promise<void>;
   /** Waits for the torrent's check of the data on disk; rejects if it is removed meanwhile. */
   openFile(index: number, fileIndex: number, options?: RqbitOpenFileOptions | null): Promise<RqbitFile>;
 }
