@@ -1,0 +1,57 @@
+name: desktop-windows
+# Builds the desktop shell on Windows and plays a test clip in it; the
+# screenshot shows whether mpv's video appears under the transparent WebView2.
+# A smoke test for ticket B-4, until the release's desktop job (D-8) does the same.
+on:
+  push:
+    branches: [tauri-windows]
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: packages/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop
+      - run: cargo build --release
+      # mpv's own LGPL build; the exe loads libmpv-2.dll from its directory.
+      - name: libmpv
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.42.0 -R mpv-player/mpv -p libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip -O libmpv.zip
+          Expand-Archive libmpv.zip libmpv
+          Copy-Item libmpv/libmpv-2.dll target/release/
+      - name: test clip
+        run: |
+          choco install ffmpeg -y --no-progress | Out-Null
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=5 -c:v libx264 -pix_fmt yuv420p sdr.mkv
+      - name: play it and take a screenshot
+        run: |
+          $env:SKOOP_MPV_STATS = "1"
+          $app = Start-Process target/release/skoop-desktop.exe -ArgumentList "$PWD\sdr.mkv" -PassThru `
+            -RedirectStandardOutput stdout.log -RedirectStandardError stderr.log
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $shot.Save("$PWD\screenshot.png")
+          Stop-Process $app.Id
+      - if: always()
+        run: cargo clippy --release -- -D warnings
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: |
+            packages/desktop/screenshot.png
+            packages/desktop/stdout.log
+            packages/desktop/stderr.log

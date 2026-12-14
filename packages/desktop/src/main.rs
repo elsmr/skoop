@@ -2,6 +2,8 @@ mod mpv;
 mod server;
 #[cfg(target_os = "macos")]
 mod video_macos;
+#[cfg(windows)]
+mod video_windows;
 
 use mpv::Mpv;
 use server::Sidecar;
@@ -213,6 +215,8 @@ async fn connect(
 }
 
 // Output follows the file: PQ to an EDR layer for PQ/HLG video, SDR otherwise.
+// On Windows mpv's d3d11 VO signals HDR to the display itself (target-colorspace-hint).
+#[cfg(not(windows))]
 fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let hdr = matches!(gamma, Some("pq" | "hlg"));
     let (trc, prim) = if hdr {
@@ -331,7 +335,18 @@ fn main() {
         })
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
+            #[cfg(not(windows))]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
+            #[cfg(windows)]
+            let wid = video_windows::attach(&window)?.to_string();
+            #[cfg(windows)]
+            let mut options = vec![
+                ("wid", wid.as_str()),
+                ("vo", "gpu-next"),
+                ("gpu-context", "d3d11"),
+                ("hwdec", "d3d11va"),
+                ("target-colorspace-hint", "auto"),
+            ];
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
@@ -387,6 +402,7 @@ fn main() {
                         Some(mpv::Event::Property { ref name, .. })
                             if (name == "time-pos" || name == "demuxer-cache-time")
                                 && last_tick.elapsed() < std::time::Duration::from_millis(200) => {}
+                        #[cfg(not(windows))]
                         Some(mpv::Event::Property { ref name, ref value }) if name == "video-params/gamma" => {
                             follow_hdr(&mpv, &app, value.as_deref());
                         }
