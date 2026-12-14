@@ -21,6 +21,8 @@ export type KeyContext = {
   // Set while the next episode is on offer.
   next?: () => void;
   close: () => void;
+  // Set where the corner is offered.
+  minimize?: () => void;
   dismiss?: () => void;
 };
 
@@ -59,6 +61,7 @@ export const keyAction = (
     c: c.cycleSubtitles,
     s: () => c.intro !== undefined && c.seek(c.intro),
     n: () => c.next?.(),
+    i: () => !c.mini && c.minimize?.(),
     Home: () => c.seek(0),
     End: () => c.seek(c.duration - 1),
     ",": () => c.canStep && c.seek(c.time - 1 / 24),
