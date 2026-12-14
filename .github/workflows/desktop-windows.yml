@@ -16,37 +16,19 @@ jobs:
         run: |
           gh run download 49400949966 -R ${{ github.repository }} -n desktop-windows -D art
           Start-Process (Get-Item art/target/release/bundle/nsis/*-setup.exe) -ArgumentList /S -Wait
-      - name: daemon, stdout to a file
+      - name: stdout or stderr to a file, through cmd
+        shell: cmd
         run: |
-          $skoop = "$env:LOCALAPPDATA\skoop\skoop.exe"
-          $env:SKOOP_HOME = "$env:RUNNER_TEMP\h1"
-          $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:5899"
-          $p = Start-Process $skoop -ArgumentList daemon -PassThru -RedirectStandardOutput d1.out -RedirectStandardError d1.err
-          Start-Sleep 15
-          "exited: $($p.HasExited)"
-          try { (Invoke-WebRequest http://127.0.0.1:5899/health -UseBasicParsing -TimeoutSec 5).Content } catch { "health: $_" }
-          Stop-Process $p.Id -ErrorAction SilentlyContinue
-          Start-Sleep 2
-          "-- out"; Get-Content d1.out; "-- err"; Get-Content d1.err
-      - name: daemon --attached, stdin a pipe held open
-        run: |
-          $skoop = "$env:LOCALAPPDATA\skoop\skoop.exe"
-          $env:SKOOP_HOME = "$env:RUNNER_TEMP\h2"
-          $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:5898"
-          $psi = [Diagnostics.ProcessStartInfo]::new($skoop, "daemon --attached")
-          $psi.UseShellExecute = $false
-          $psi.RedirectStandardInput = $true
-          $psi.RedirectStandardOutput = $true
-          $psi.RedirectStandardError = $true
-          $p = [Diagnostics.Process]::Start($psi)
-          $out = $p.StandardOutput.ReadToEndAsync()
-          $err = $p.StandardError.ReadToEndAsync()
-          Start-Sleep 15
-          "exited: $($p.HasExited)"
-          try { (Invoke-WebRequest http://127.0.0.1:5898/health -UseBasicParsing -TimeoutSec 5).Content } catch { "health: $_" }
-          $p.StandardInput.Close()
-          Start-Sleep 5
-          "exited after stdin closed: $($p.HasExited)"
-          Stop-Process $p.Id -ErrorAction SilentlyContinue
-          Start-Sleep 2
-          "-- out"; $out.Result; "-- err"; $err.Result
+          set SKOOP_HOME=%RUNNER_TEMP%\h3
+          set SKOOP_DAEMON__LISTEN=127.0.0.1:5897
+          set SKOOP=%LOCALAPPDATA%\skoop\skoop.exe
+          "%SKOOP%" --version > v.out
+          echo version exit %ERRORLEVEL%: & type v.out
+          "%SKOOP%" daemon once > o1.out 2> o1.err
+          echo once, both to files, exit %ERRORLEVEL%: & type o1.out & type o1.err
+          "%SKOOP%" daemon once 2> o2.err | more
+          echo once, stdout piped, exit %ERRORLEVEL%: & type o2.err
+          "%SKOOP%" daemon once > o3.out 2>&1 | more
+          echo once, both to one file, exit %ERRORLEVEL%: & type o3.out
+          "%SKOOP%" daemon once 2>&1 > o4.out | more
+          echo once, stdout to a file, stderr piped, exit %ERRORLEVEL%: & type o4.out
