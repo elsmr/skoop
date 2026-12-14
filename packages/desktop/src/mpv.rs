@@ -8,6 +8,9 @@ pub struct Handle {
     _private: [u8; 0],
 }
 
+// Windows links mpv's own libmpv-2.dll by name, so no import library is needed;
+// elsewhere build.rs links libmpv.
+#[cfg_attr(windows, link(name = "libmpv-2", kind = "raw-dylib"))]
 unsafe extern "C" {
     fn mpv_create() -> *mut Handle;
     fn mpv_initialize(ctx: *mut Handle) -> c_int;
@@ -185,6 +188,8 @@ impl Mpv {
         }
     }
 
+    // For the render API; Windows hands mpv a window instead.
+    #[cfg(not(windows))]
     pub fn handle(&self) -> *mut Handle {
         self.0
     }

@@ -4,6 +4,8 @@ mod server;
 mod video_linux;
 #[cfg(target_os = "macos")]
 mod video_macos;
+#[cfg(windows)]
+mod video_windows;
 
 use mpv::Mpv;
 use server::Sidecar;
@@ -219,7 +221,8 @@ async fn connect(
 }
 
 // Output follows the file: PQ to an EDR layer for PQ/HLG video, SDR otherwise.
-// Linux's surface is SDR only; mpv tone-maps there.
+// Linux's surface is SDR only, where mpv tone-maps; on Windows the d3d11 VO
+// signals HDR to the display itself (target-colorspace-hint).
 #[cfg(target_os = "macos")]
 fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let hdr = matches!(gamma, Some("pq" | "hlg"));
@@ -343,10 +346,19 @@ fn main() {
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
             #[cfg(target_os = "macos")]
-            let hwdec = "videotoolbox";
-            #[cfg(not(target_os = "macos"))]
-            let hwdec = "auto-safe";
-            let mut options = vec![("vo", "libmpv"), ("hwdec", hwdec)];
+            let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
+            #[cfg(target_os = "linux")]
+            let mut options = vec![("vo", "libmpv"), ("hwdec", "auto-safe")];
+            #[cfg(windows)]
+            let wid = video_windows::attach(&window)?.to_string();
+            #[cfg(windows)]
+            let mut options = vec![
+                ("wid", wid.as_str()),
+                ("vo", "gpu-next"),
+                ("gpu-context", "d3d11"),
+                ("hwdec", "d3d11va"),
+                ("target-colorspace-hint", "auto"),
+            ];
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
