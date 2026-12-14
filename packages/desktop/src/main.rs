@@ -7,7 +7,7 @@ use mpv::Mpv;
 use server::Sidecar;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
-use tauri::menu::{Menu, MenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow};
 
 // Where the shell's own pages are served from (the connect page).
@@ -149,6 +149,22 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
 }
 
+// The web app's own settings page, on whichever server the window shows.
+fn open_settings(app: &AppHandle) {
+    let base = app
+        .state::<Server>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|s| s.as_ref().map(|c| c.url.clone()));
+    if let (Some(window), Some(Ok(url))) = (
+        app.get_webview_window("main"),
+        base.map(|b| Url::parse(&format!("{b}/settings"))),
+    ) {
+        let _ = window.navigate(url);
+    }
+}
+
 fn show_connect(app: &AppHandle) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
@@ -211,20 +227,21 @@ fn main() {
         .manage(Server::default())
         .menu(|app| {
             let menu = Menu::default(app)?;
-            let switch = MenuItem::with_id(
-                app,
-                "switch",
-                "Switch Server…",
-                true,
-                Some("CmdOrCtrl+Shift+S"),
-            )?;
-            menu.append(&Submenu::with_items(app, "Server", true, &[&switch])?)?;
+            let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+            let switch = MenuItem::with_id(app, "switch", "Switch Server…", true, Some("CmdOrCtrl+Shift+S"))?;
+            // Where macOS users look for them: the app menu, after About.
+            #[cfg(target_os = "macos")]
+            if let Some(tauri::menu::MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
+                app_menu.insert_items(&[&settings, &switch, &PredefinedMenuItem::separator(app)?], 2)?;
+                return Ok(menu);
+            }
+            menu.append(&Submenu::with_items(app, "Server", true, &[&settings, &switch])?)?;
             Ok(menu)
         })
-        .on_menu_event(|app, event| {
-            if event.id() == "switch" {
-                show_connect(app);
-            }
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "switch" => show_connect(app),
+            "settings" => open_settings(app),
+            _ => {}
         })
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
