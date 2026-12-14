@@ -1,112 +1,41 @@
 name: desktop-windows
-# Builds the Windows installers, installs the NSIS one and runs the installed
-# app: once on a test clip, whose screenshot shows whether mpv's video appears
-# under the transparent WebView2, and once with its built-in server.
-# A smoke test until the release's desktop job (D-8) does the same.
+# Temporary: how often the server sidecar exits at its first start on Windows, and whether the torrent session is why.
 on:
   push:
     branches: [tauri-windows]
 
 jobs:
-  smoke:
+  diagnose:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: packages/desktop
+    permissions:
+      actions: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            packages/desktop
-            packages/rqbit
-      # mpv's own LGPL build, FFmpeg linked into the one DLL; tauri.windows.conf.json
-      # installs it beside the exe, where the loader finds it.
-      - name: libmpv
+      - name: install the previous run's installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.42.0 -R mpv-player/mpv -p libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip -O libmpv.zip
-          if ((Get-FileHash libmpv.zip).Hash -ne "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce") { throw "libmpv.zip: unexpected sha256" }
-          Expand-Archive libmpv.zip libmpv
-          New-Item -ItemType Directory -Force binaries | Out-Null
-          Copy-Item libmpv/libmpv-2.dll binaries/
-      - run: bun install --frozen-lockfile
-        working-directory: .
-      # The server sidecar embeds this host's torrent addon.
-      - run: bun run build:rqbit
-        working-directory: .
-      - run: bun run bundle
-      - name: installers
-        run: Get-ChildItem target/release/bundle/msi/*.msi, target/release/bundle/nsis/*.exe | Format-Table Name, Length
-      - name: install
+          gh run download 49407538621 -R ${{ github.repository }} -n desktop-windows -D art
+          Start-Process (Get-Item art/target/release/bundle/nsis/*-setup.exe) -ArgumentList /S -Wait
+      - name: first starts, with and without the torrent session's DHT and UPnP
         run: |
-          Start-Process (Get-Item target/release/bundle/nsis/*-setup.exe) -ArgumentList /S -Wait
-          Get-ChildItem "$env:LOCALAPPDATA\skoop" | Format-Table Name, Length
-      - name: test clip
-        run: |
-          choco install ffmpeg -y --no-progress | Out-Null
-          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=5 -c:v libx264 -pix_fmt yuv420p sdr.mkv
-      - name: play it in the installed app and take a screenshot
-        run: |
-          $env:SKOOP_MPV_STATS = "1"
-          $app = Start-Process "$env:LOCALAPPDATA\skoop\skoop-desktop.exe" -ArgumentList "$PWD\sdr.mkv" -PassThru `
-            -RedirectStandardOutput stdout.log -RedirectStandardError stderr.log
-          Start-Sleep 4
-          # The runner's screen is 1024x768, smaller than the window: maximizing
-          # brings the control bar into view and exercises the video window's resize.
-          Add-Type -Namespace Win32 -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);'
-          $app.Refresh()
-          [Win32.User32]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
-          Start-Sleep 4
-          # Which libmpv the installed app loaded: the bundled one, not the build's.
-          (Get-Process -Id $app.Id).Modules | Where-Object ModuleName -like "libmpv*" | Format-List FileName
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
-          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-          $shot.Save("$PWD\screenshot.png")
-          Stop-Process $app.Id
-      - name: start the installed app's built-in server
-        run: |
-          $env:SKOOP_DESKTOP_HOME = "$env:RUNNER_TEMP\skoop-desktop"
-          $app = Start-Process "$env:LOCALAPPDATA\skoop\skoop-desktop.exe" -ArgumentList "--server=builtin" -PassThru `
-            -RedirectStandardOutput builtin-stdout.log -RedirectStandardError builtin-stderr.log
-          $health = $null
-          foreach ($i in 1..60) {
-            Start-Sleep 1
-            $port = Get-Content "$env:SKOOP_DESKTOP_HOME\desktop.port" -ErrorAction SilentlyContinue
-            if (-not $port) { continue }
-            try { $health = Invoke-WebRequest "http://127.0.0.1:$port/health" -UseBasicParsing; break } catch {}
+          $skoop = "$env:LOCALAPPDATA\skoop\skoop.exe"
+          function Start-Daemon($home, $port) {
+            $env:SKOOP_HOME = $home
+            $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:$port"
+            $p = Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput "$home.out" -RedirectStandardError "$home.err"
+            Start-Sleep 6
+            $up = -not $p.HasExited
+            if ($up) { Stop-Process $p.Id }
+            $p.WaitForExit()
+            $up
           }
-          Get-Process skoop -ErrorAction SilentlyContinue | Format-List Path
-          Start-Sleep 4
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
-          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-          $shot.Save("$PWD\builtin.png")
-          Stop-Process $app.Id
-          Copy-Item "$env:SKOOP_DESKTOP_HOME\daemon.log" . -ErrorAction SilentlyContinue
-          if (-not $health) { throw "the built-in server never answered /health" }
-          "/health: $($health.StatusCode) $($health.Content)"
-          # The daemon is --attached: it stops when the app's end of its stdin closes.
-          Start-Sleep 5
-          if (Get-Process skoop -ErrorAction SilentlyContinue) { throw "the server outlived the app" }
-      - if: always()
-        run: cargo clippy --release -- -D warnings
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-windows
-          path: |
-            packages/desktop/target/release/bundle/msi/*.msi
-            packages/desktop/target/release/bundle/nsis/*.exe
-            packages/desktop/*.png
-            packages/desktop/*.log
+          foreach ($mode in "normal", "no-dht-upnp") {
+            if ($mode -eq "no-dht-upnp") { $env:SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9" }
+            foreach ($i in 1..6) {
+              $home = "$env:RUNNER_TEMP\$mode-$i"
+              $first = Start-Daemon $home (5800 + $i)
+              $again = if ($first) { "-" } else { Start-Daemon $home (5900 + $i) }
+              "$mode #$i first start up: $first, second start up: $again"
+              if (-not $first) { Get-Content "$home.out", "$home.err" }
+            }
+          }
