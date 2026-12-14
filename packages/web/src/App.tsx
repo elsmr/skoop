@@ -24,6 +24,7 @@ import { activeFilterCount, type Filters, type Sort, type Tab } from "@/library/
 import { playKey, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { PlayerLayer, usePlayerOver } from "@/player/PlayerLayer";
+import { offerDesktopUpdate } from "@/player/native";
 import { ACTIVITY, addPath, PLAY_ROUTE, playPath, SETTINGS, titlePath } from "@/routes";
 import type { DownloadRow } from "@skoop/contract";
 import { connectLive, useLive } from "@/api/status";
@@ -36,6 +37,7 @@ export const App = () => {
   const watch = useWatch((s) => s.watch);
   useEffect(connectLive, []);
   useEffect(loadMe, []);
+  useEffect(offerDesktopUpdate, []);
   usePrefsEffects();
   const { lib, libUrl, onLibrary, setLib, draft, setDraft } = useLibraryUrl();
   const { tab, f, sort, q } = lib;

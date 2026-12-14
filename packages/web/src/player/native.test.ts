@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import type { MediaFile, SubtitleTrack } from "@skoop/contract";
-import { aidOf, mpvPatch, sidOf } from "./native";
+import { aidOf, desktop, mpvPatch, sidOf } from "./native";
 
 const track = (id: string, source: SubtitleTrack["source"]): SubtitleTrack => ({
   id,
@@ -65,4 +65,16 @@ test("an embedded subtitle is numbered among the embedded ones, a sidecar has no
   expect(sidOf(file, "e5")).toBe("2");
   expect(sidOf(file, "s1")).toBeUndefined();
   expect(sidOf(file, undefined)).toBe("no");
+});
+
+afterEach(() => Reflect.deleteProperty(globalThis, "window"));
+
+test("a desktop shell below the page's IPC level, or one that reports none, is used as a browser", () => {
+  const tauri = {};
+  Object.assign(globalThis, { window: { __TAURI__: tauri } });
+  expect(desktop()).toBeUndefined();
+  Object.assign(globalThis, { window: { __TAURI__: tauri, skoopDesktop: { ipc: 0, version: "0.0.9" } } });
+  expect(desktop()).toBeUndefined();
+  Object.assign(globalThis, { window: { __TAURI__: tauri, skoopDesktop: { ipc: 1, version: "0.1.0" } } });
+  expect(desktop()).toBe(tauri);
 });

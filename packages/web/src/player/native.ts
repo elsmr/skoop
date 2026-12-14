@@ -1,5 +1,7 @@
+import { toast } from "sonner";
 import { attemptAsync } from "@skoop/std/result";
 import type { MediaFile } from "@skoop/contract";
+import { m as msg } from "@/paraglide/messages";
 
 // What packages/desktop forwards from libmpv as the `mpv` event. Values are
 // mpv's string forms ("yes", "12.345000"); null is unavailable.
@@ -15,6 +17,8 @@ declare global {
       core?: { invoke?: (cmd: string, args: Record<string, unknown>) => Promise<unknown> };
       event?: { listen?: (event: "mpv", handler: (e: { payload: MpvEvent }) => void) => Promise<() => void> };
     };
+    // Set by packages/desktop's init script.
+    skoopDesktop?: { ipc: number; version: string };
   }
 }
 
@@ -24,8 +28,27 @@ export type Mpv = {
   listen: (on: (e: MpvEvent) => void, ready: () => void) => () => void;
 };
 
-// The desktop shell's IPC; undefined in a browser.
-export const desktop = () => (typeof window === "undefined" ? undefined : window.__TAURI__);
+// The lowest IPC level of packages/desktop (IPC_LEVEL in main.rs) whose
+// commands and events this page speaks.
+const DESKTOP_IPC = 1;
+const tooOld = () => (window.skoopDesktop?.ipc ?? 0) < DESKTOP_IPC;
+
+// The desktop shell's IPC; undefined in a browser, and in a shell too old for
+// this page, which then behaves as a browser.
+export const desktop = () => (typeof window === "undefined" || tooOld() ? undefined : window.__TAURI__);
+
+const DESKTOP_RELEASES = "https://github.com/elsmr/skoop/releases?q=desktop-v&expanded=true";
+const DESKTOP_UPDATE_OFFERED = "skoop.desktop-update-offered";
+
+// Once per session: a shell too old for this page still works as a browser.
+export const offerDesktopUpdate = () => {
+  if (!window.__TAURI__ || !tooOld() || sessionStorage.getItem(DESKTOP_UPDATE_OFFERED)) return;
+  sessionStorage.setItem(DESKTOP_UPDATE_OFFERED, "1");
+  toast(msg.desktop_too_old({ version: window.skoopDesktop?.version ?? "" }), {
+    description: msg.desktop_too_old_hint(),
+    action: { label: msg.update_app(), onClick: () => window.open(DESKTOP_RELEASES, "_blank") },
+  });
+};
 
 export type MenuAction = { id: string; label: string; run: () => void };
 

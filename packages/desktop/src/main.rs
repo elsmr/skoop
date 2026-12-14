@@ -16,6 +16,10 @@ const LOCAL: &str = "http://tauri.localhost";
 #[cfg(not(windows))]
 const LOCAL: &str = "tauri://localhost";
 
+// The page's side of the IPC (packages/web player/native.ts) uses the shell
+// only at this level or above; bump it when a command or event changes shape.
+const IPC_LEVEL: u32 = 1;
+
 // What the window is connected to. Dropping the sidecar stops the built-in server.
 #[derive(Default)]
 struct Server(Mutex<Option<Connection>>);
@@ -291,15 +295,19 @@ const STATS: &[&str] = &[
 ];
 
 fn main() {
+    let context = tauri::generate_context!();
+    let version = context.package_info().version.to_string();
     tauri::Builder::default()
         // Every page, the server's included, learns it is in the desktop shell
-        // and on which OS, so it can leave room for the window controls.
+        // and on which OS, so it can leave room for the window controls, and
+        // which IPC level and version the shell has.
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("desktop")
                 // Some engines run init scripts before <html> exists; the
                 // first state change after it does is still before any paint.
                 .js_init_script(format!(
-                    "(() => {{ const mark = () => document.documentElement && (document.documentElement.dataset.desktop = {:?}); \
+                    "(() => {{ window.skoopDesktop = {{ ipc: {IPC_LEVEL}, version: {version:?} }}; \
+                     const mark = () => document.documentElement && (document.documentElement.dataset.desktop = {:?}); \
                      if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();",
                     std::env::consts::OS
                 ))
@@ -430,7 +438,7 @@ fn main() {
             context_menu,
             connect
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("tauri app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
