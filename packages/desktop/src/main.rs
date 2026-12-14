@@ -359,11 +359,12 @@ fn main() {
                 ("hwdec", "d3d11va"),
                 ("target-colorspace-hint", "auto"),
             ];
+            // No "osc": libmpv's profile already turns it off, and builds without
+            // Lua (the macOS bundle's mpv 0.36) reject it as an unknown option.
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
                 ("input-default-bindings", "no"),
-                ("osc", "no"),
                 ("terminal", "yes"),
                 ("msg-level", "all=info"),
             ]);
