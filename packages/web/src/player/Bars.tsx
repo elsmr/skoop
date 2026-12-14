@@ -1,4 +1,4 @@
-import { Maximize, Minimize, PictureInPicture2, X } from "lucide-react";
+import { Maximize, Minimize, Minimize2, PictureInPicture2, X } from "lucide-react";
 import { Tip } from "@/shared/Shortcuts";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
@@ -25,7 +25,6 @@ export const TopBar = ({
   lastAired,
   title,
   label,
-  keep,
   onWake,
   onClose,
 }: {
@@ -36,8 +35,6 @@ export const TopBar = ({
   lastAired?: string;
   title: string;
   label?: string;
-  // Closing carries on in the corner.
-  keep: boolean;
   onWake: () => void;
   onClose: () => void;
 }) => (
@@ -54,7 +51,7 @@ export const TopBar = ({
       ) : (
         <TitleInfo item={item} lastAired={lastAired} title={title} label={label} onWake={onWake} />
       )}
-      <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
+      <Tip label={msg.close()} keys={["Esc"]} side="bottom">
         <Button size="icon-sm" variant="ghost" className={CONTROL} onClick={onClose} aria-label={msg.close_player()}>
           <X className="size-5" />
         </Button>
@@ -64,7 +61,7 @@ export const TopBar = ({
 );
 
 // The scrubber over the transport: play, volume, time, then the tracks, the
-// TVs, picture-in-picture and full screen.
+// TVs, picture-in-picture, the corner and full screen.
 export const BottomBar = ({
   away,
   imdbId,
@@ -88,6 +85,7 @@ export const BottomBar = ({
   cast,
   remote,
   pip,
+  onMinimize,
   full,
   onFullscreen,
 }: {
@@ -114,6 +112,7 @@ export const BottomBar = ({
   remote: AirPlay;
   // Offered only where the browser can.
   pip?: () => void;
+  onMinimize?: () => void;
   full: boolean;
   onFullscreen: () => void;
 }) => (
@@ -171,6 +170,19 @@ export const BottomBar = ({
                 aria-label={msg.picture_in_picture()}
               >
                 <PictureInPicture2 className="size-5" />
+              </Button>
+            </Tip>
+          )}
+          {onMinimize && (
+            <Tip label={msg.mini_player()} keys={["i"]}>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className={CONTROL}
+                onClick={onMinimize}
+                aria-label={msg.mini_player()}
+              >
+                <Minimize2 className="size-5" />
               </Button>
             </Tip>
           )}

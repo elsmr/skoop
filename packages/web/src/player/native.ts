@@ -24,10 +24,13 @@ export type Mpv = {
   listen: (on: (e: MpvEvent) => void, ready: () => void) => () => void;
 };
 
+// The desktop shell's IPC; undefined in a browser.
+export const desktop = () => (typeof window === "undefined" ? undefined : window.__TAURI__);
+
 // Inside the desktop shell, which plays through libmpv drawn under the
 // webview; undefined in a browser.
 export const connectMpv = (): Mpv | undefined => {
-  const tauri = typeof window === "undefined" ? undefined : window.__TAURI__;
+  const tauri = desktop();
   const invoke = tauri?.core?.invoke;
   const listen = tauri?.event?.listen;
   if (!invoke || !listen) return undefined;

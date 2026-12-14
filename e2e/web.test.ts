@@ -151,6 +151,25 @@ test("player mounts and streams the file; nothing trips the page's CSP", async (
   expect(cspViolations).toEqual([]);
 });
 
+test("mini player: closing the player stops it; the bar's Mini player shrinks it into a corner over the title", async () => {
+  const titleUrl = `${d.url}/title/${MOVIE.imdb_id}`;
+  await page.goto(`${titleUrl}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("button", { name: "Close player" }).click();
+  await page.waitForURL(titleUrl);
+  await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
+
+  await page.goto(`${titleUrl}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("button", { name: "Mini player" }).click();
+  await page.waitForURL(titleUrl);
+  await visible(page.getByRole("region", { name: "Mini player" }));
+  expect(await page.getByRole("region", { name: "Mini player" }).locator("video").count()).toBe(1);
+
+  await page.getByRole("button", { name: "Close mini player" }).click();
+  await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
+});
+
 test("watch: the player reports its position; a saved position turns Play into Resume", async () => {
   const reported = page.waitForRequest(
     (r) => r.url().endsWith(`/api/watch/${MOVIE.imdb_id}/movie`) && r.method() === "PUT",

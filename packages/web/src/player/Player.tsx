@@ -53,8 +53,7 @@ type Props = {
   onExpand?: () => void;
   onDismiss?: () => void;
   onPip?: (on: boolean) => void;
-  // Whether leaving keeps playing; off, the unmount stops the TV as well.
-  keep?: boolean;
+  onMinimize: () => void;
   // The episode after this one, when there is one on disk; offered in the credits.
   nextUp?: { key: string; seasonLeft: number; play: () => void };
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
@@ -85,7 +84,7 @@ export const Player = ({
   onExpand,
   onDismiss,
   onPip,
-  keep = true,
+  onMinimize,
   nextUp: next,
   indexing,
   onIndex,
@@ -458,8 +457,8 @@ export const Player = ({
     actions: { toggle, skip, seek, next: next ? playNext : undefined },
   });
 
-  // Without the corner, closing the remote stops the TV too, which stays
-  // connected for the next cast.
+  // Closing the full player stops the TV too, which stays connected for the
+  // next cast; dismissing the corner leaves it playing.
   useProgress({
     imdbId,
     file,
@@ -470,8 +469,16 @@ export const Player = ({
     last: () => (casting ? time : (video.current?.currentTime ?? time)),
     trace: () => attempt.current?.trace,
     onProgress,
-    onLeave: () => !keep && cast.leave(),
+    onLeave: () => !mini && cast.leave(),
   });
+
+  // mpv draws only under the full-size player: in the shell a corner would be sound without a picture.
+  const minimize = mpv
+    ? undefined
+    : () => {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        onMinimize();
+      };
 
   const onKey = (e: KeyboardEvent | React.KeyboardEvent) => {
     const act = keyAction(e, {
@@ -492,6 +499,7 @@ export const Player = ({
       rate: setRate,
       next: offer ? playNext : undefined,
       close: onClose,
+      minimize,
       dismiss: onDismiss,
     });
     if (!act) return;
@@ -729,7 +737,6 @@ export const Player = ({
             lastAired={aired}
             title={title}
             label={label}
-            keep={keep}
             onWake={wake}
             onClose={onClose}
           />
@@ -763,6 +770,7 @@ export const Player = ({
             cast={cast}
             remote={remote}
             pip={pip.can ? pip.enter : undefined}
+            onMinimize={minimize}
             full={fullscreen.full}
             onFullscreen={fullscreen.toggle}
           />
