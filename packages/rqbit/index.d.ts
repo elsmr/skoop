@@ -22,7 +22,7 @@ export declare class RqbitSession {
    * torrent, and asking again within that minute does nothing.
    */
   reannounce(index: number): Promise<void>;
-  /** Async because opening a stream reconnects peers. */
+  /** Waits for the torrent's check of the data on disk; rejects if it is removed meanwhile. */
   openFile(index: number, fileIndex: number, options?: RqbitOpenFileOptions | null): Promise<RqbitFile>;
 }
 

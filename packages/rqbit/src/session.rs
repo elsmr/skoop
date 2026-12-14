@@ -284,8 +284,9 @@ impl RqbitSession {
         self.inner.stop().await;
     }
 
-    /// A read handle on one file; see `RqbitFile`. Async because opening a
-    /// stream reconnects peers, which needs the runtime.
+    /// A read handle on one file; see `RqbitFile`. Waits for the torrent's
+    /// check of the data on disk; async also because opening a stream
+    /// reconnects peers, which needs the runtime.
     #[napi]
     pub async fn open_file(&self, index: u32, file_index: u32, options: Option<RqbitOpenFileOptions>) -> Result<RqbitFile> {
         let handle = self
@@ -297,6 +298,12 @@ impl RqbitSession {
             .ok()
             .flatten()
             .ok_or_else(|| Error::from_reason(format!("torrent {index} has no file {file_index}")))?;
+        // A stream reads the torrent's files, which it holds only once its check of what is
+        // on disk is done; removed meanwhile, the wait fails.
+        handle
+            .wait_until_initialized()
+            .await
+            .map_err(|e| Error::from_reason(format!("open: {e}")))?;
         let stream = handle
             .stream(file_index as usize, options.and_then(|o| o.background).unwrap_or(false))
             .map_err(|e| Error::from_reason(format!("stream: {e}")))?;
