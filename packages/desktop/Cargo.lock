@@ -2674,6 +2674,7 @@ name = "skoop-desktop"
 version = "0.0.0"
 dependencies = [
  "dirs 6.0.0",
+ "gtk",
  "libc",
  "objc2",
  "objc2-app-kit",

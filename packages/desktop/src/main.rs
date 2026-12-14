@@ -1,5 +1,7 @@
 mod mpv;
 mod server;
+#[cfg(target_os = "linux")]
+mod video_linux;
 #[cfg(target_os = "macos")]
 mod video_macos;
 
@@ -213,6 +215,8 @@ async fn connect(
 }
 
 // Output follows the file: PQ to an EDR layer for PQ/HLG video, SDR otherwise.
+// Linux's surface is SDR only; mpv tone-maps there.
+#[cfg(target_os = "macos")]
 fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let hdr = matches!(gamma, Some("pq" | "hlg"));
     let (trc, prim) = if hdr {
@@ -223,7 +227,6 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let _ = mpv
         .set("target-trc", trc)
         .and_then(|_| mpv.set("target-prim", prim));
-    #[cfg(target_os = "macos")]
     let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
 }
 
@@ -331,7 +334,11 @@ fn main() {
         })
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
-            let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
+            #[cfg(target_os = "macos")]
+            let hwdec = "videotoolbox";
+            #[cfg(not(target_os = "macos"))]
+            let hwdec = "auto-safe";
+            let mut options = vec![("vo", "libmpv"), ("hwdec", hwdec)];
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
@@ -348,6 +355,8 @@ fn main() {
             let mpv = Mpv::new(&options)?;
             #[cfg(target_os = "macos")]
             video_macos::attach(&window, mpv.handle())?;
+            #[cfg(target_os = "linux")]
+            video_linux::attach(&window, mpv.handle())?;
             // `--server=builtin` or `--server=<url>` skips the connect page;
             // any other argument is a file for the player test page.
             match std::env::args().nth(1) {
@@ -387,6 +396,7 @@ fn main() {
                         Some(mpv::Event::Property { ref name, .. })
                             if (name == "time-pos" || name == "demuxer-cache-time")
                                 && last_tick.elapsed() < std::time::Duration::from_millis(200) => {}
+                        #[cfg(target_os = "macos")]
                         Some(mpv::Event::Property { ref name, ref value }) if name == "video-params/gamma" => {
                             follow_hdr(&mpv, &app, value.as_deref());
                         }

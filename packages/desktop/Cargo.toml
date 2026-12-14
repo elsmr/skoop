@@ -34,5 +34,8 @@ objc2-quartz-core = { version = "0.3", features = [
   "objc2-core-foundation",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"
