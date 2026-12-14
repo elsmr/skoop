@@ -20,10 +20,15 @@ else {
   // A seeder of `data` speaking just enough BitTorrent to control what an rqbit seeder
   // cannot: it answers one request every `blockMs`, in order, never answers one for a
   // piece in `sitsOn`, drops a cancelled request, and sends keep-alives while idle. With
-  // `reqq` it says, in its extended handshake, how many requests it queues. Only the first
+  // `reqq` it says, in its extended handshake, how many requests it queues. With `unasked`
+  // it never unchokes and sends piece 0's first chunk instead of keep-alives. Only the first
   // peer to connect is served, not one that learnt of it by PEX.
   type Request = { index: number; begin: number; length: number };
-  const fakePeer = (infoHash: string, data: Uint8Array, o: { blockMs: number; sitsOn?: number[]; reqq?: number }) => {
+  const fakePeer = (
+    infoHash: string,
+    data: Uint8Array,
+    o: { blockMs: number; sitsOn?: number[]; reqq?: number; unasked?: boolean },
+  ) => {
     const pieces = Math.ceil(data.length / PIECE);
     const seen = { connections: 0, requested: 0, cancelled: 0, mostQueued: 0 };
     const frame = (id: number, ...body: Uint8Array[]) => {
@@ -38,7 +43,7 @@ else {
       s.data.out = s.data.out.subarray(Math.max(0, s.write(s.data.out)));
     };
     const tick = (s: Bun.Socket<Conn>) => {
-      const r = s.data.queue.shift();
+      const r = s.data.queue.shift() ?? (o.unasked ? { index: 0, begin: 0, length: 16_384 } : undefined);
       if (!r) return send(s, Buffer.alloc(4));
       const at = Buffer.alloc(8);
       at.writeUInt32BE(r.index);
@@ -76,7 +81,7 @@ else {
                 random(20),
                 o.reqq ? frame(20, Uint8Array.of(0), Buffer.from(`d1:mde4:reqqi${o.reqq}ee`)) : Buffer.alloc(0),
                 frame(5, bits),
-                frame(1),
+                o.unasked ? Buffer.alloc(0) : frame(1),
               ]),
             );
             c.timer = setInterval(() => tick(s), o.blockMs);
@@ -411,6 +416,28 @@ else {
 
     expect(finished).toBe(true);
     expect(peer.seen.mostQueued).toBeLessThanOrEqual(8);
+  }, 30_000);
+
+  test("a chunk no request asked for adds nothing to the peer's fetched bytes", async () => {
+    const data = random(2 * PIECE);
+    const t = torrentFor("unasked.bin", data);
+    const peer = fakePeer(t.infoHash, data, { blockMs: 50, unasked: true });
+    const session = await rqbit.create(await mkdtemp(join(tmpdir(), "skoop-leech-")), {
+      disableDht: true,
+      enableUpnp: false,
+      listenPort: 0,
+    });
+    const id = await session.addTorrentBuffer(Buffer.from(t.bytes), { initialPeers: [peer.at], overwrite: true });
+    const fetched = async () =>
+      (await session.getTorrentDetails(id))?.peers.find((p) => p.addr === peer.at)?.fetchedBytes;
+    const deadline = Date.now() + 10_000;
+    while ((await fetched()) === undefined && Date.now() < deadline) await Bun.sleep(100);
+    await Bun.sleep(1_000);
+    const after = await fetched();
+    await session.stop();
+    peer.stop();
+
+    expect(after).toBe(0);
   }, 30_000);
 
   test("a background reader's pieces come after a foreground reader's: a read far into a file arrives before one at its start", async () => {

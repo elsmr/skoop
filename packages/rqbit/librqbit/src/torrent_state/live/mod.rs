@@ -1815,27 +1815,32 @@ impl PeerHandler {
             }
         };
 
-        // Peer chunk/byte counters.
-        self.counters
-            .fetched_bytes
-            .fetch_add(piece.block.len() as u64, Ordering::Relaxed);
-        self.counters.fetched_chunks.fetch_add(1, Ordering::Relaxed);
-
         let asked = self
             .state
             .peers
             .with_live_mut(self.addr, "inflight_requests.remove", |h| {
+                let asked = h.inflight_requests.remove(&chunk_info);
                 // skoop:
-                h.last_piece_data = Instant::now();
-                h.inflight_requests.remove(&chunk_info)
+                if asked {
+                    h.last_piece_data = Instant::now();
+                }
+                asked
             })
             .context("peer not found")?;
         // skoop: upstream dropped the peer here. A request a steal cancelled may be answered
-        // anyway (rqbit itself ignores Cancel); its permit is already back.
+        // anyway (rqbit itself ignores Cancel); its permit is already back. Neither it nor a
+        // chunk never asked for counts toward the peer's rate or keeps it from idling out.
         if !asked {
             debug!(?chunk_info, "ignoring a chunk not asked for, or cancelled");
             return Ok(());
         }
+
+        // Peer chunk/byte counters.
+        // skoop: upstream counted before the check above.
+        self.counters
+            .fetched_bytes
+            .fetch_add(piece.block.len() as u64, Ordering::Relaxed);
+        self.counters.fetched_chunks.fetch_add(1, Ordering::Relaxed);
 
         // skoop: see REQUEST_QUEUE_SECS.
         let permits = self
