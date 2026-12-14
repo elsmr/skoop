@@ -437,7 +437,11 @@ async fn create_tcp_listener(
 ) -> anyhow::Result<(TcpListener, u16)> {
     for port in port_range.clone() {
         match TcpListener::bind(("0.0.0.0", port)).await {
-            Ok(l) => return Ok((l, port)),
+            Ok(l) => {
+                // skoop: the bound port, which for port 0 is the one the OS picked.
+                let port = l.local_addr().map_or(port, |a| a.port());
+                return Ok((l, port));
+            }
             Err(e) => {
                 debug!("error listening on port {port}: {e:#}")
             }
@@ -1347,16 +1351,24 @@ impl Session {
 
     // skoop: one round of tracker announces and DHT lookups on demand, its
     // peers fed to the live torrent for `window` and then dropped. The
-    // torrent's own announce loop keeps its schedule.
+    // torrent's own announce loop keeps its schedule. Asked again while a
+    // round is open it does nothing: another round would announce `started`
+    // to every tracker again, which private trackers penalise.
     pub fn reannounce(
         self: &Arc<Self>,
         t: &ManagedTorrentHandle,
         window: Duration,
     ) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering;
         let live = t.live().context("torrent is not live")?;
-        let mut peer_rx = self
-            .make_peer_rx_managed_torrent(t, true)
-            .context("no trackers and no DHT to ask")?;
+        if live.reannouncing.swap(true, Ordering::Relaxed) {
+            debug!("reannounce: a round is still open");
+            return Ok(());
+        }
+        let Some(mut peer_rx) = self.make_peer_rx_managed_torrent(t, true) else {
+            live.reannouncing.store(false, Ordering::Relaxed);
+            bail!("no trackers and no DHT to ask");
+        };
         let weak = Arc::downgrade(&live);
         live.spawn(
             error_span!(parent: live.torrent().span.clone(), "reannounce"),
@@ -1368,6 +1380,9 @@ impl Session {
                     }
                 };
                 let _ = tokio::time::timeout(window, feed).await;
+                if let Some(live) = weak.upgrade() {
+                    live.reannouncing.store(false, Ordering::Relaxed);
+                }
                 Ok(())
             },
         );
@@ -1621,7 +1636,8 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
     }
 }
 
-#[cfg(test)]
+// skoop: needs upstream's resources/ fixture (a 215 KB torrent), which is not vendored.
+#[cfg(any())]
 mod tests {
     use buffers::ByteBuf;
     use itertools::Itertools;

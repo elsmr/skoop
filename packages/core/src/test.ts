@@ -60,5 +60,7 @@ export const torrentFor = (
   return {
     bytes: bencode(announce ? { announce, info } : { info }),
     infoHash: Buffer.from(sha1(bencode(info))).toString("hex"),
+    // Each of `content`'s files' place in the metainfo, pad files counted: rqbit's file index.
+    indexes: content instanceof Uint8Array ? [0] : parts.flatMap((p, i) => ("attr" in p.file ? [] : [i])),
   };
 };

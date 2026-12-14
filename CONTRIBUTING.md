@@ -89,6 +89,16 @@ downloads through the builtin client. It tests the artefact, so it builds first 
 nothing about source that hasn't been built. CI runs `check` and `e2e` on every push to main and
 every PR, and `bench` on main.
 
+The engine is librqbit 8.1.1 from crates.io (upstream commit 00b9748), vendored in
+`packages/rqbit/librqbit` because the changes reach internals its API does not expose; `src/` next
+to it is the napi binding. Each change to the vendored crate carries a `// skoop:` comment saying
+why, so `grep -rn "skoop:" packages/rqbit/librqbit` is the patch set. Its unit tests, which CI runs
+too (the lockfile copy pins it to the addon's dependency versions):
+
+```sh
+cd packages/rqbit && cp Cargo.lock librqbit/ && cargo test --manifest-path librqbit/Cargo.toml --target-dir target/librqbit-test --lib
+```
+
 ## Architecture
 
 A Bun workspace. `packages/std` is what every package builds on (results, `parseJson`, backoff);

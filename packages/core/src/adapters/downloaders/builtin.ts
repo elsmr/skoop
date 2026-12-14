@@ -12,7 +12,6 @@ import {
   Release,
   type Swarm,
   Torrent,
-  type TorrentFile,
   type TorrentReader,
 } from "@skoop/contract";
 import { toCheck } from "../check";
@@ -92,9 +91,7 @@ export type Engine = {
   restore(release: Release, opts: { seedRatio: number }): RA<string>;
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
-  open(key: string, path: string): RA<TorrentReader>;
-  peek(release: Release): RA<TorrentFile[]>;
-  want(key: string, paths: string[]): RA<void>;
+  open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
   reannounce(key: string): RA<void>;
   addPeer(key: string, addr: string): RA<boolean>;
   remove(key: string, deleteData: boolean): RA<void>;
@@ -110,8 +107,7 @@ export type Engine = {
 // `adding` while an addTorrent call for it is outstanding.
 type Entry = { id: number | undefined; seedRatio: number; release: Release; paused?: boolean; adding?: boolean };
 
-// `peekMs` bounds a magnet's metadata fetch for `peek`, which someone waits on.
-export type Timings = { graceMs?: number; attemptMs?: number; peekMs?: number };
+export type Timings = { graceMs?: number; attemptMs?: number };
 
 // Loaded here, not at the top: the native binding needs a recent glibc, and
 // every CLI command imports this module whether or not the engine is used.
@@ -131,7 +127,7 @@ const peerPort = (file: string): Promise<number> =>
 export const engine = (
   cfg: BuiltinCfg,
   stateDir: string,
-  { graceMs = 5_000, attemptMs = 5 * 60_000, peekMs = 30_000 }: Timings = {},
+  { graceMs = 5_000, attemptMs = 5 * 60_000 }: Timings = {},
 ): RA<Engine> =>
   attemptAsync(SCOPE, mkdir(cfg.download_dir, { recursive: true }))
     .andThen(() =>
@@ -231,11 +227,11 @@ export const engine = (
           },
         );
 
-      const open = (key: string, path: string): RA<TorrentReader> => {
+      const open: Engine["open"] = (key, path, opts) => {
         const id = entries.get(key)?.id;
         if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
         return indexesOf(key, id, [path])
-          .andThen(([index = -1]) => attemptAsync(SCOPE, session.openFile(id, index)))
+          .andThen(([index = -1]) => attemptAsync(SCOPE, session.openFile(id, index, opts)))
           .map((file) => ({
             size: file.length,
             read: (offset, length) => attemptAsync(SCOPE, file.read(offset, length)),
@@ -251,28 +247,6 @@ export const engine = (
               SCOPE,
               Promise.resolve().then(() => f(id)),
             );
-      };
-
-      const peek = (release: Release): RA<TorrentFile[]> => {
-        const key = keyOf(release);
-        const source = release.magnet ?? release.url;
-        if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-        const e = key === undefined ? undefined : entries.get(key);
-        if (key !== undefined && e?.id !== undefined)
-          return one(key, e).andThen((t) =>
-            t ? ok(t.files) : err(fail(SCOPE, `torrent ${key} is not in the client`)),
-          );
-        return attemptAsync(SCOPE, session.peek(source, peersOf(release.magnet), peekMs)).map((l) =>
-          filesOf(l.name, l.files),
-        );
-      };
-
-      const want = (key: string, paths: string[]): RA<void> => {
-        const id = entries.get(key)?.id;
-        if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
-        return indexesOf(key, id, paths).andThen((indexes) =>
-          attemptAsync(SCOPE, session.updateOnlyFiles(id, indexes)),
-        );
       };
 
       const list = (): RA<Torrent[]> => settle([...entries].map(([key, e]) => one(key, e))).map(present);
@@ -335,8 +309,6 @@ export const engine = (
         list,
         swarm,
         open,
-        peek,
-        want,
         reannounce: (key) => live(key, (id) => session.reannounce(id)),
         addPeer: (key, addr) => live(key, (id) => session.addPeer(id, addr)),
         remove: (key, deleteData) => {
@@ -391,8 +363,6 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   list: eng.list,
   swarm: eng.swarm,
   open: eng.open,
-  peek: eng.peek,
-  want: eng.want,
   reannounce: eng.reannounce,
   addPeer: eng.addPeer,
   remove: eng.remove,

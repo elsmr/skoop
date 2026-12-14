@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { localUrl } from "@skoop/core";
 import { torrentFor } from "@skoop/core/test";
 import { RqbitSession } from "@skoop/rqbit";
@@ -346,17 +346,14 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
     await mkdir(join(dir, title));
     const held = files.filter((_, i) => holds(i));
     await Promise.all(held.map((f) => writeFile(join(dir, title, f.path), f.data)));
-    const { bytes, infoHash } = torrentFor(title, files);
-    const id = await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true });
-    await session.waitUntilInitialized(id);
+    const { bytes, infoHash, indexes } = torrentFor(title, files);
     // A seeder fetching another seeder's episodes of the pack would take a share of a
     // throttled seeder meant for the downloader.
-    const heldPaths = new Set(held.map((f) => f.path));
-    const details = await session.getTorrentDetails(id);
-    await session.updateOnlyFiles(
-      id,
-      (details?.files ?? []).filter((f) => heldPaths.has(basename(f.path))).map((f) => f.index),
-    );
+    const id = await session.addTorrentBuffer(Buffer.from(bytes), {
+      overwrite: true,
+      onlyFiles: indexes.filter((_, i) => holds(i)),
+    });
+    await session.waitUntilInitialized(id);
     return {
       title,
       infoHash,

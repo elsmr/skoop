@@ -26,7 +26,12 @@ if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build
 else {
   // The engine joins no real swarm under test; the seeder is handed over as a magnet peer.
   process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
-  const port = () => 40_000 + Math.floor(Math.random() * 20_000);
+  // A port the OS just handed out, for an engine, which takes a number.
+  const port = () => {
+    const s = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data: () => {} } });
+    s.stop(true);
+    return s.port;
+  };
   const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
   const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
   const data = new Uint8Array(1_500_000);
@@ -35,8 +40,8 @@ else {
   await writeFile(join(seedDir, "blob.bin"), data);
   const { bytes, infoHash } = torrentFor("blob.bin", data);
 
-  const seedPort = port();
-  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: seedPort });
+  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: 0 });
+  const seedPort = seeder.listenPort;
   await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
   const server = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(bytes)) });
   // No tracker in the test: hand the seeder over as a magnet peer hint.
@@ -249,53 +254,6 @@ else {
     return poll();
   };
 
-  // A two-file pack the seeder has whole, offered as a .torrent URL and as a magnet naming the seeder.
-  const pack = async (name: string) => {
-    const files = [
-      { path: "a.bin", data: new Uint8Array(PIECE + 3).fill(1) },
-      { path: "sub/b.bin", data: new Uint8Array(PIECE + 5).fill(2) },
-    ];
-    const t = torrentFor(name, files);
-    await mkdir(join(seedDir, name, "sub"), { recursive: true });
-    await Promise.all(files.map((f) => writeFile(join(seedDir, name, f.path), f.data)));
-    await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(t.bytes), { overwrite: true }));
-    const host = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(t.bytes)) });
-    return {
-      key: t.infoHash,
-      byUrl: { indexer: "test", title: name, infoHash: t.infoHash, url: `http://127.0.0.1:${host.port}/t` },
-      byMagnet: {
-        indexer: "test",
-        title: name,
-        magnet: `magnet:?xt=urn:btih:${t.infoHash}&x.pe=127.0.0.1:${seedPort}`,
-      },
-      listed: files.map((f) => ({ path: join(name, f.path), bytes: f.data.length, doneBytes: 0 })),
-      stop: () => host.stop(true),
-    };
-  };
-
-  test("peek: a release's files, from a .torrent URL or from a magnet's peers, without adding it", async () => {
-    const p = await pack("peeked");
-    expect(await eng.peek(p.byUrl)).toBeOk(p.listed);
-    expect(await eng.peek(p.byMagnet)).toBeOk(p.listed);
-    expect(unwrap(await eng.list()).some((t) => t.clientId === p.key)).toBe(false);
-    await p.stop();
-  }, 20_000);
-
-  test("want: only the chosen files download; the rest stay untouched", async () => {
-    const p = await pack("wanted");
-    const [a = "", b = ""] = p.listed.map((f) => f.path);
-    expect(await eng.add(p.byUrl, { seedRatio: 0 })).toBeOk(p.key);
-    expect(await until(async () => (await eng.want(p.key, [a])).isOk())).toBe(true);
-    expect(await eng.want(p.key, ["wanted/nope.bin"])).toBeErr();
-    expect(await eng.addPeer(p.key, `127.0.0.1:${seedPort}`)).toBeOk(true);
-    const files = async () => unwrap(await eng.list()).find((t) => t.clientId === p.key)?.files ?? [];
-    expect(await until(async () => (await files()).some((f) => f.path === a && f.doneBytes === f.bytes))).toBe(true);
-    await Bun.sleep(500);
-    expect((await files()).find((f) => f.path === b)?.doneBytes).toBe(0);
-    expect(await eng.remove(p.key, true)).toBeOk();
-    await p.stop();
-  }, 20_000);
-
   test("addPeer: a torrent that came with no peers downloads from one handed over; the same peer again is known", async () => {
     const { key, stop } = await served("handed.bin");
     const seed = `127.0.0.1:${seedPort}`;
@@ -316,7 +274,7 @@ else {
     await stop();
   }, 20_000);
 
-  test("reannounce: the tracker hears from the torrent again well before its interval", async () => {
+  test("reannounce: the tracker hears from the torrent again well before its interval, and once however often it is asked within a minute", async () => {
     const announces = { count: 0 };
     const tracker = Bun.serve({
       port: 0,
@@ -331,6 +289,10 @@ else {
     const before = announces.count;
     expect(await until(async () => (await eng.reannounce(key)).isOk())).toBe(true);
     expect(await until(async () => announces.count > before, 5_000)).toBe(true);
+    expect(await eng.reannounce(key)).toBeOk();
+    expect(await eng.reannounce(key)).toBeOk();
+    await Bun.sleep(2_000);
+    expect(announces.count).toBe(before + 1);
     expect(await eng.reannounce("0".repeat(40))).toBeErr();
     expect(await eng.remove(key, true)).toBeOk();
     await stop();
