@@ -439,10 +439,17 @@ export const Player = ({
 
   // Entering the browser's floating window from the full player leaves the
   // page, as the corner would; the window is the corner then. The overlay
-  // cannot follow, so the browser draws the track meanwhile.
+  // cannot follow, so the browser draws the track meanwhile. The window's ×
+  // pauses the video (Chromium, WebKit) and ends playback; its way back to
+  // the tab plays on, full size unless the corner opened it. That is back on
+  // the play route before `onPip` hears the end, which off it unmounts.
+  const pipFromCorner = useRef(false);
   const pip = usePip(el, casting, (on) => {
+    if (!on && video.current?.paused !== false) onDismiss?.();
+    else if (!on && !pipFromCorner.current) onExpand?.();
     onPip?.(on);
     subs.present(on);
+    if (on) pipFromCorner.current = mini;
     if (on && !mini) onClose();
   });
 
@@ -457,8 +464,6 @@ export const Player = ({
     actions: { toggle, skip, seek, next: next ? playNext : undefined },
   });
 
-  // Closing the full player stops the TV too, which stays connected for the
-  // next cast; dismissing the corner leaves it playing.
   useProgress({
     imdbId,
     file,
@@ -469,7 +474,6 @@ export const Player = ({
     last: () => (casting ? time : (video.current?.currentTime ?? time)),
     trace: () => attempt.current?.trace,
     onProgress,
-    onLeave: () => !mini && cast.leave(),
   });
 
   // mpv draws only under the full-size player: in the shell a corner would be sound without a picture.

@@ -170,6 +170,39 @@ test("mini player: closing the player stops it; the bar's Mini player shrinks it
   await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
 });
 
+test("picture-in-picture: leaving it still playing returns to the full player; leaving it paused, as its × does, stops", async () => {
+  const titleUrl = `${d.url}/title/${MOVIE.imdb_id}`;
+  const playUrl = `${titleUrl}/play/movie`;
+  const video = page.locator("video");
+  const intoPip = async () => {
+    await page.goto(playUrl);
+    await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 1, undefined, {
+      timeout: 10_000,
+    });
+    await video.evaluate(async (v: HTMLVideoElement) => {
+      v.loop = true;
+      v.muted = true;
+      await v.play();
+    });
+    await page.mouse.move(640, 400);
+    await page.getByRole("button", { name: "Picture in picture" }).click();
+    await page.waitForURL(titleUrl);
+  };
+
+  await intoPip();
+  await page.evaluate(() => document.exitPictureInPicture());
+  await page.waitForURL(playUrl);
+  expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+
+  await intoPip();
+  await video.evaluate(async (v: HTMLVideoElement) => {
+    v.pause();
+    await document.exitPictureInPicture();
+  });
+  await video.waitFor({ state: "detached", timeout: 10_000 });
+  expect(page.url()).toBe(titleUrl);
+});
+
 test("watch: the player reports its position; a saved position turns Play into Resume", async () => {
   const reported = page.waitForRequest(
     (r) => r.url().endsWith(`/api/watch/${MOVIE.imdb_id}/movie`) && r.method() === "PUT",
