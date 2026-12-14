@@ -332,6 +332,12 @@ impl RqbitSession {
             .map_err(|e| Error::from_reason(format!("reannounce: {e}")))
     }
 
+    /// The port peers connect to; with `listenPort` 0 the one the OS picked.
+    #[napi(getter)]
+    pub fn listen_port(&self) -> Option<u16> {
+        self.inner.tcp_listen_port()
+    }
+
     #[napi]
     pub fn update_limits(&self, download_bps: Option<u32>, upload_bps: Option<u32>) {
         self.inner.ratelimits.set_download_bps(download_bps.and_then(NonZeroU32::new));

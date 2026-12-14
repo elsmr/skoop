@@ -1,6 +1,8 @@
 // Mirrors the #[napi] items in src/; keep the two in step.
 export declare class RqbitSession {
   static create(downloadPath: string, options?: RqbitSessionOptions | null): Promise<RqbitSession>;
+  /** The port peers connect to; with `listenPort` 0 the one the OS picked. */
+  get listenPort(): number | null;
   addTorrent(url: string, options?: RqbitAddTorrentOptions | null): Promise<number>;
   addTorrentBuffer(buffer: Buffer, options?: RqbitAddTorrentOptions | null): Promise<number>;
   getTorrentStats(index: number): Promise<TorrentStats | null>;

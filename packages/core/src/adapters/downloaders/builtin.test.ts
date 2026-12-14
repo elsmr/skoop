@@ -26,7 +26,12 @@ if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build
 else {
   // The engine joins no real swarm under test; the seeder is handed over as a magnet peer.
   process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
-  const port = () => 40_000 + Math.floor(Math.random() * 20_000);
+  // A port the OS just handed out, for an engine, which takes a number.
+  const port = () => {
+    const s = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data: () => {} } });
+    s.stop(true);
+    return s.port;
+  };
   const seedDir = await mkdtemp(join(tmpdir(), "skoop-seed-"));
   const leechDir = await mkdtemp(join(tmpdir(), "skoop-leech-"));
   const data = new Uint8Array(1_500_000);
@@ -35,8 +40,8 @@ else {
   await writeFile(join(seedDir, "blob.bin"), data);
   const { bytes, infoHash } = torrentFor("blob.bin", data);
 
-  const seedPort = port();
-  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: seedPort });
+  const seeder = await rqbit.create(seedDir, { disableDht: true, enableUpnp: false, listenPort: 0 });
+  const seedPort = seeder.listenPort;
   await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
   const server = Bun.serve({ port: 0, fetch: () => new Response(Buffer.from(bytes)) });
   // No tracker in the test: hand the seeder over as a magnet peer hint.

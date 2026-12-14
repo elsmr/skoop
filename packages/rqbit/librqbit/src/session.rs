@@ -437,7 +437,11 @@ async fn create_tcp_listener(
 ) -> anyhow::Result<(TcpListener, u16)> {
     for port in port_range.clone() {
         match TcpListener::bind(("0.0.0.0", port)).await {
-            Ok(l) => return Ok((l, port)),
+            Ok(l) => {
+                // skoop: the bound port, which for port 0 is the one the OS picked.
+                let port = l.local_addr().map_or(port, |a| a.port());
+                return Ok((l, port));
+            }
             Err(e) => {
                 debug!("error listening on port {port}: {e:#}")
             }
