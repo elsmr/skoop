@@ -46,6 +46,83 @@ fn server_info(server: State<'_, Server>) -> Option<ServerInfo> {
     })
 }
 
+// The pending answer of a native context menu the page asked for.
+#[derive(Default)]
+struct ContextMenu(Mutex<Option<std::sync::mpsc::Sender<Option<String>>>>);
+
+fn answer_context_menu(app: &AppHandle, choice: Option<String>) {
+    if let Some(tx) = app
+        .state::<ContextMenu>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut p| p.take())
+    {
+        let _ = tx.send(choice);
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct MenuEntry {
+    // "-" is a separator.
+    id: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default = "yes")]
+    enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+// A native menu at the pointer; resolves to the chosen entry's id, or null
+// when dismissed.
+#[tauri::command]
+async fn context_menu(
+    app: AppHandle,
+    window: WebviewWindow,
+    items: Vec<MenuEntry>,
+) -> Result<Option<String>, String> {
+    let menu = Menu::new(&app).map_err(|e| e.to_string())?;
+    for item in &items {
+        if item.id == "-" {
+            menu.append(&PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?)
+        } else {
+            menu.append(
+                &MenuItem::with_id(
+                    &app,
+                    format!("ctx:{}", item.id),
+                    &item.label,
+                    item.enabled,
+                    None::<&str>,
+                )
+                .map_err(|e| e.to_string())?,
+            )
+        }
+        .map_err(|e| e.to_string())?;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    // A menu still open from before is answered "dismissed".
+    answer_context_menu(&app, None);
+    *app.state::<ContextMenu>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())? = Some(tx);
+    let main = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = window.popup_menu(&menu);
+        // Runs after any selection the popup queued (the event loop is FIFO),
+        // so it only answers when nothing was chosen.
+        let after = main.clone();
+        let _ = main.run_on_main_thread(move || answer_context_menu(&after, None));
+    })
+    .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn switch_server(app: AppHandle) {
     // After this call returns, so the page's promise settles before it unloads.
@@ -124,6 +201,7 @@ async fn connect(
             .permission("allow-mpv-get")
             .permission("allow-server-info")
             .permission("allow-switch-server")
+            .permission("allow-context-menu")
             .permission("core:window:allow-start-dragging")
             .permission("core:window:allow-internal-toggle-maximize")
             .permission("core:event:allow-listen")
@@ -225,6 +303,7 @@ fn main() {
                 .build(),
         )
         .manage(Server::default())
+        .manage(ContextMenu::default())
         .menu(|app| {
             let menu = Menu::default(app)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
@@ -241,7 +320,11 @@ fn main() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "switch" => show_connect(app),
             "settings" => open_settings(app),
-            _ => {}
+            id => {
+                if let Some(choice) = id.strip_prefix("ctx:") {
+                    answer_context_menu(app, Some(choice.to_string()));
+                }
+            }
         })
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
@@ -341,6 +424,7 @@ fn main() {
             mpv_get,
             server_info,
             switch_server,
+            context_menu,
             connect
         ])
         .build(tauri::generate_context!())

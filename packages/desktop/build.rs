@@ -11,6 +11,7 @@ fn main() {
         "connect",
         "server_info",
         "switch_server",
+        "context_menu",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri build");
