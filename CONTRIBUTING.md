@@ -220,17 +220,37 @@ experimental `windows-x64` zip) and `SHA256SUMS` into `packages/cli/dist/release
 on whatever host runs it once `packages/rqbit` holds all five targets' addons (the workflow builds
 each on its own runner).
 
-A PR that should ship adds a changeset: `bunx changeset`, pick `skoop`, then patch, minor or major,
-and write the line that goes in `packages/cli/CHANGELOG.md`. On merge, the `release` workflow
-runs `changeset version`, commits the bump to main as `dev: release <version>` and publishes
-`v<version>`: every binary, `skoop-tv.apk` (signed with the `SKOOP_TV_KEYSTORE` secret, its
-versionCode from the version) and the ghcr.io image, `:latest` included. Release and image are as
-private as the repository. A merge without a changeset releases nothing. Run by hand
-(`workflow_dispatch`), it builds a given version and publishes only when `publish` is ticked. To
-test each channel without publishing anything:
+Four components have their own version, changelog and release: the server `skoop`
+(`packages/cli`: binaries, image, Homebrew formula), the web app `@skoop/web`, the desktop app
+`@skoop/desktop` and the TV app `@skoop/tv`. A PR that should ship adds a changeset: `bunx
+changeset`, pick each component it changes, then patch, minor or major, and write the line that
+goes in that package's `CHANGELOG.md`. The web app ships inside the server, so a web changeset
+patch-bumps the server too. On merge, the `release` workflow runs `packaging/version.sh`
+(`changeset version`, then which versions moved), commits the bumps to main as `dev: release
+server 0.1.4, web 0.1.1` and publishes a release per moved component:
+
+- `server-v<version>`: every binary, `SHA256SUMS`, `skoop.rb` and the ghcr.io image tagged with
+  the version and `:latest`; its notes add the web app's when it moved. The only release marked
+  the repository's latest, so `install.sh` finds it.
+- `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
+  from the TV version. Its APK also replaces the one on the rolling `tv-latest` release, which
+  the README's Downloader URL points at.
+- `desktop-v<version>`: not built by the workflow yet.
+
+Release and image are as private as the repository. A merge without a changeset releases nothing.
+Run by hand (`workflow_dispatch`), it builds one component at a given version and publishes only
+when `publish` is ticked. To test each channel without publishing anything:
 
 ```sh
 packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it
 docker run -d -p 5000:5000 registry:2                         # a throwaway registry, then the multi-arch image against it:
 docker buildx build --platform linux/amd64,linux/arm64 --push -t localhost:5000/skoop:dev .
 ```
+
+The TV app and the server agree through `API_LEVEL` in `@skoop/contract`, which `/health`
+reports and `bun run schema` copies into the TV's `Wire.kt`: bump it with a wire change an app
+built against the old level cannot follow. The TV asks for an update of the server below its
+`MIN_API_LEVEL` (`net/Daemon.kt`) and of itself above its `API_LEVEL`. The desktop shell reports
+its `IPC_LEVEL` (`packages/desktop/src/main.rs`) and version to every page; the web app uses the
+shell's commands only from `DESKTOP_IPC` (`player/native.ts`) up, and otherwise behaves as in a
+browser and offers the update.
