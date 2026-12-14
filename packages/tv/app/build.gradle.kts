@@ -5,12 +5,12 @@ plugins {
   alias(libs.plugins.ktfmt)
 }
 
-// One version per release, stamped into packages/cli/package.json by release.sh and the workflow.
+// The app's own version, bumped by changesets in packages/tv/package.json.
 // Read through providers so the configuration cache sees a new version.
 val skoopVersion =
   (groovy.json
     .JsonSlurper()
-    .parseText(providers.fileContents(rootProject.layout.projectDirectory.file("../cli/package.json")).asText.get())
+    .parseText(providers.fileContents(rootProject.layout.projectDirectory.file("package.json")).asText.get())
     as Map<*, *>)["version"]
     as String
 
@@ -24,6 +24,8 @@ android {
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
     targetSdk = 37
+    // The same formula as when the APK carried the server's version (last 0.1.3, so 103); the app's own
+    // versions start at 0.2.0 to stay above it.
     versionCode =
       skoopVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
     versionName = skoopVersion

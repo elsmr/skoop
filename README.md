@@ -100,10 +100,10 @@ skoop init               # library folders, an indexer, the owner account, the d
 curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
 ```
 
-This installs the right tarball into `~/.local/bin`. Releases carry tarballs for
-`linux`/`darwin` × `x64`/`arm64`, an experimental `skoop-windows-x64.zip`, a Homebrew formula and a
-multi-arch image on ghcr.io (`packaging/release.sh`). While the repository is private, so are its
-releases.
+This installs the newest server release's tarball into `~/.local/bin`. Server releases
+(`server-v<version>`) carry tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
+`skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
+(`packaging/release.sh`). While the repository is private, so are its releases.
 
 ## Getting started
 
@@ -125,12 +125,12 @@ skoop status -w                  # what the daemon is doing, live
 
 ### Installing the TV app
 
-Each [release](https://github.com/elsmr/skoop/releases) carries `skoop-tv.apk`. There is no Play
-Store listing. Install it one of two ways:
+Each [TV release](https://github.com/elsmr/skoop/releases?q=tv-v&expanded=true) (`tv-v<version>`)
+carries `skoop-tv.apk`. There is no Play Store listing. Install it one of two ways:
 
 - **From the TV.** Install *Downloader* (by AFTVnews) from the Play Store, allow it to install
-  unknown apps, and open `https://github.com/elsmr/skoop/releases/latest/download/skoop-tv.apk`.
-  Do the same again to update.
+  unknown apps, and open `https://github.com/elsmr/skoop/releases/download/tv-latest/skoop-tv.apk`,
+  always the newest. Do the same again to update.
 - **From a computer over adb**, which also enables Cast Connect, so casting to that TV opens the
   app instead of the web receiver. Cast only launches apps Play installed, so name Play as the
   installer: `adb install -r -i com.android.vending skoop-tv.apk`. Step 2 of
