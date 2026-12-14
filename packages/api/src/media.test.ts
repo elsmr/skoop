@@ -78,6 +78,7 @@ const downloading = (
 ) => {
   const film: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
   const open = new Set<TorrentReader>();
+  const background: boolean[] = [];
   const reader = (): TorrentReader => {
     const waiting: (() => void)[] = [];
     const r: TorrentReader = {
@@ -100,7 +101,7 @@ const downloading = (
     key: "movie",
     id: "fake:X:Harbor.Lights.2017.mkv",
     sidecars: [],
-    open: () => okAsync(reader()),
+    open: (_, opts) => (background.push(opts?.background ?? false), okAsync(reader())),
     reannounce: () => okAsync(undefined),
     stageSubtitles: () => okAsync(undefined),
     ...more,
@@ -125,14 +126,16 @@ const downloading = (
   const settle = async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
   };
-  return { m, open, state, settle, files: () => m.files(film.imdbId) };
+  return { m, open, background, state, settle, files: () => m.files(film.imdbId) };
 };
 
-test("media: a download that stops downloading has every reader open on its file closed", async () => {
+test("media: the follower reads in the background, the index in the foreground; a download that stops downloading has every reader open on its file closed", async () => {
   jest.useFakeTimers();
   const d = downloading((_, cues) => cues.read(0, 16).map(() => undefined));
   expect(unwrap(await d.files()).map((f) => f.downloading)).toEqual([{ downloaded: 0, ready: false }]);
   expect(d.open.size).toBe(2);
+  expect(d.background.filter(Boolean)).toHaveLength(1);
+  expect(d.background).toHaveLength(2);
 
   d.state.downloading = false;
   jest.advanceTimersByTime(10_000);

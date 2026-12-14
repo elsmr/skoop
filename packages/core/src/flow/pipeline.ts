@@ -156,7 +156,7 @@ export type InflightFile = TorrentFile & {
   key: string;
   id: string;
   sidecars: Sidecar[];
-  open(path?: string): RA<TorrentReader>;
+  open(path?: string, opts?: { background?: boolean }): RA<TorrentReader>;
   reannounce(): RA<void>;
   stageSubtitles(input: string, open: (path?: string) => RA<TorrentReader>): RA<void>;
 };
@@ -778,7 +778,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 ...f,
                 id: inflightId(download, f.path),
                 sidecars,
-                open: (path = f.path) => open(download.clientId, path),
+                open: (path = f.path, opts?: { background?: boolean }) => open(download.clientId, path, opts),
                 reannounce: () => reannounce(d, download),
                 stageSubtitles: (input: string, opener: (path?: string) => RA<TorrentReader>) =>
                   stageSubtitles(item, download, f, subtitles, input, opener),

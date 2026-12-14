@@ -259,8 +259,8 @@ export const media = (
     if (!seen) void d.reannounce().orTee(log.failure);
     watched.set(d.id, w);
     sweeper.timer ??= setInterval(sweep, SWEEP_MS);
-    const open = (path?: string): RA<TorrentReader> =>
-      d.open(path).map((r) => {
+    const open = (path?: string, opts?: { background?: boolean }): RA<TorrentReader> =>
+      d.open(path, opts).map((r) => {
         const tracked: TorrentReader = { ...r, close: () => (w.readers.delete(tracked), r.close()) };
         w.readers.add(tracked);
         return tracked;
@@ -303,9 +303,10 @@ export const media = (
 
   // The follower walks the file from its first byte and drops what it
   // reads: while it is open the client fetches the pieces after it first,
-  // and how far it has got is all a playlist may list.
+  // and how far it has got is all a playlist may list. In the background, so
+  // the player's own reads after a seek come first.
   const walk = (w: Watched, inflight: InflightFile): RA<void> =>
-    inflight.open().andThen((r) => {
+    inflight.open(undefined, { background: true }).andThen((r) => {
       const go = async (): Promise<Failure | undefined> => {
         for (let at = w.front; at < inflight.bytes;) {
           const got = await r.read(at, Math.min(FOLLOW_CHUNK, inflight.bytes - at));
