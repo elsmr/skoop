@@ -124,6 +124,8 @@ async fn connect(
             .permission("allow-mpv-get")
             .permission("allow-server-info")
             .permission("allow-switch-server")
+            .permission("core:window:allow-start-dragging")
+            .permission("core:window:allow-internal-toggle-maximize")
             .permission("core:event:allow-listen")
             .permission("core:event:allow-unlisten"),
     );
@@ -196,6 +198,16 @@ const STATS: &[&str] = &[
 
 fn main() {
     tauri::Builder::default()
+        // Every page, the server's included, learns it is in the desktop shell
+        // and on which OS, so it can leave room for the window controls.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("desktop")
+                .js_init_script(format!(
+                    "document.documentElement.dataset.desktop = {:?};",
+                    std::env::consts::OS
+                ))
+                .build(),
+        )
         .manage(Server::default())
         .menu(|app| {
             let menu = Menu::default(app)?;

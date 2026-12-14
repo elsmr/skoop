@@ -8,6 +8,8 @@
     "allow-connect",
     "allow-mpv-command",
     "allow-mpv-set",
-    "allow-mpv-get"
+    "allow-mpv-get",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
   ]
 }
