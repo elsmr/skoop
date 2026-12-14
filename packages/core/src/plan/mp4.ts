@@ -4,6 +4,9 @@ import type { CuePoint } from "./matroska";
 const SCOPE = "mp4";
 // A moov bigger than this is not one we want to hold in memory.
 const MAX_MOOV = 64 * 1024 * 1024;
+// About 14 hours at 60 fps. A fixed-size stsz lists no sizes, so nothing
+// but its 32 bits bounds its sample count, and every sample costs memory.
+const MAX_SAMPLES = 3_000_000;
 
 type Read = (pos: number, len: number) => RA<Uint8Array>;
 type Box = { type: string; body: number; end: number };
@@ -84,6 +87,7 @@ const syncPoints = (b: Uint8Array): CuePoint[] | string => {
   const fixed = d.getUint32(stsz.body + 4);
   const count = d.getUint32(stsz.body + 8);
   if (fixed === 0 && entries(stsz, 12, 4) < count) return "short stsz";
+  if (count > MAX_SAMPLES) return `${count} samples`;
 
   const dts = new Float64Array(count);
   for (let e = 0, n = 0, t = 0; e < entries(stts, 8, 8); e++) {
