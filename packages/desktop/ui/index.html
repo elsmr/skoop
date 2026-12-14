@@ -62,11 +62,11 @@
     <main>
       <h1>skoop</h1>
       <div class="modes">
-        <button id="integrated" aria-pressed="true">Built-in server</button>
-        <button id="remote" aria-pressed="false">Remote server</button>
+        <button id="this-computer" aria-pressed="true">On this computer</button>
+        <button id="server" aria-pressed="false">Connect to a server</button>
       </div>
       <input id="url" placeholder="https://skoop.example.com" hidden />
-      <p id="hint" class="muted">Runs skoop on this computer, only while the app is open.</p>
+      <p id="hint" class="muted">skoop runs inside the app; your library stays on this computer.</p>
       <button id="go">Connect</button>
       <p id="error"></p>
       <a href="player-test.html">Player test page</a>
@@ -75,18 +75,19 @@
       const { invoke } = window.__TAURI__.core;
       const $ = (id) => document.getElementById(id);
       const KEY = "skoop.connection";
-      const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? { mode: "integrated", url: "" };
+      const stored = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      const saved = { url: stored?.url ?? "", mode: stored?.mode === "server" ? "server" : "this-computer" };
       const pick = (mode) => {
         saved.mode = mode;
-        $("integrated").setAttribute("aria-pressed", mode === "integrated");
-        $("remote").setAttribute("aria-pressed", mode === "remote");
-        $("url").hidden = mode !== "remote";
-        $("hint").hidden = mode === "remote";
+        $("this-computer").setAttribute("aria-pressed", mode === "this-computer");
+        $("server").setAttribute("aria-pressed", mode === "server");
+        $("url").hidden = mode !== "server";
+        $("hint").hidden = mode === "server";
       };
       const connect = async () => {
         $("error").textContent = "";
         $("go").disabled = true;
-        $("go").textContent = saved.mode === "integrated" ? "Starting…" : "Connecting…";
+        $("go").textContent = saved.mode === "this-computer" ? "Starting…" : "Connecting…";
         saved.url = $("url").value.trim();
         try {
           localStorage.setItem(KEY, JSON.stringify(saved));
@@ -98,8 +99,8 @@
           $("go").textContent = "Connect";
         }
       };
-      $("integrated").onclick = () => pick("integrated");
-      $("remote").onclick = () => pick("remote");
+      $("this-computer").onclick = () => pick("this-computer");
+      $("server").onclick = () => pick("server");
       $("go").onclick = connect;
       $("url").onkeydown = (e) => e.key === "Enter" && connect();
       $("url").value = saved.url;

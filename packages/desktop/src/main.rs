@@ -16,9 +16,41 @@ const LOCAL: &str = "http://tauri.localhost";
 #[cfg(not(windows))]
 const LOCAL: &str = "tauri://localhost";
 
-// Dropping it stops the built-in server.
+// What the window is connected to. Dropping the sidecar stops the built-in server.
 #[derive(Default)]
-struct Server(Mutex<Option<Sidecar>>);
+struct Server(Mutex<Option<Connection>>);
+
+struct Connection {
+    url: String,
+    sidecar: Option<Sidecar>,
+}
+
+#[derive(serde::Serialize)]
+struct ServerInfo {
+    // "this-computer": the built-in server; "server": one the user connected to.
+    mode: &'static str,
+    url: String,
+}
+
+#[tauri::command]
+fn server_info(server: State<'_, Server>) -> Option<ServerInfo> {
+    let server = server.0.lock().ok()?;
+    let c = server.as_ref()?;
+    Some(ServerInfo {
+        mode: if c.sidecar.is_some() {
+            "this-computer"
+        } else {
+            "server"
+        },
+        url: c.url.clone(),
+    })
+}
+
+#[tauri::command]
+fn switch_server(app: AppHandle) {
+    // After this call returns, so the page's promise settles before it unloads.
+    let _ = app.clone().run_on_main_thread(move || show_connect(&app));
+}
 
 // Async so they run off the main thread: mpv calls can wait on its core,
 // which may itself be waiting for a frame to be drawn.
@@ -63,7 +95,7 @@ async fn connect(
     url: String,
 ) -> Result<(), String> {
     let (base, sidecar) = tauri::async_runtime::spawn_blocking(move || match mode.as_str() {
-        "integrated" => Sidecar::start().map(|s| (s.url.clone(), Some(s))),
+        "this-computer" => Sidecar::start().map(|s| (s.url.clone(), Some(s))),
         _ => normalize(&url).and_then(|base| {
             ureq::get(format!("{base}/health"))
                 .call()
@@ -78,7 +110,10 @@ async fn connect(
         Some(code) => format!("{base}/claim?token={code}"),
         None => format!("{base}/"),
     };
-    *app.state::<Server>().0.lock().map_err(|e| e.to_string())? = sidecar;
+    *app.state::<Server>().0.lock().map_err(|e| e.to_string())? = Some(Connection {
+        url: base.clone(),
+        sidecar,
+    });
     // Re-adding the same server's capability is refused; it is already there.
     let _ = app.add_capability(
         CapabilityBuilder::new(format!("server {base}"))
@@ -87,6 +122,8 @@ async fn connect(
             .permission("allow-mpv-command")
             .permission("allow-mpv-set")
             .permission("allow-mpv-get")
+            .permission("allow-server-info")
+            .permission("allow-switch-server")
             .permission("core:event:allow-listen")
             .permission("core:event:allow-unlisten"),
     );
@@ -110,7 +147,7 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
 }
 
-fn switch_server(app: &AppHandle) {
+fn show_connect(app: &AppHandle) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
     }
@@ -174,7 +211,7 @@ fn main() {
         })
         .on_menu_event(|app, event| {
             if event.id() == "switch" {
-                switch_server(app);
+                show_connect(app);
             }
         })
         .setup(|app| {
@@ -202,8 +239,8 @@ fn main() {
                 Some(arg) if arg.starts_with("--server=") => {
                     let target = arg.trim_start_matches("--server=").to_string();
                     let (mode, url) = match target.as_str() {
-                        "builtin" => ("integrated".to_string(), String::new()),
-                        _ => ("remote".to_string(), target),
+                        "builtin" => ("this-computer".to_string(), String::new()),
+                        _ => ("server".to_string(), target),
                     };
                     let (app, window) = (app.handle().clone(), window.clone());
                     tauri::async_runtime::spawn(async move {
@@ -273,6 +310,8 @@ fn main() {
             mpv_command,
             mpv_set,
             mpv_get,
+            server_info,
+            switch_server,
             connect
         ])
         .build(tauri::generate_context!())
