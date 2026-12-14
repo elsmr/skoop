@@ -188,6 +188,8 @@ impl Mpv {
         }
     }
 
+    // For the render API; Windows hands mpv a window instead.
+    #[cfg(not(windows))]
     pub fn handle(&self) -> *mut Handle {
         self.0
     }
