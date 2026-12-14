@@ -1,5 +1,11 @@
 # skoop
 
+## 0.1.4
+
+### Patch Changes
+
+- The app calls itself Skoop, with a capital, wherever you read it: the web app, the TV app, CLI help and messages, and the docs. The `skoop` command is unchanged.
+
 ## 0.1.3
 
 ### Patch Changes
