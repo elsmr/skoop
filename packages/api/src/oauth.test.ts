@@ -15,7 +15,7 @@ import {
   updateUser,
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
-import { oauth } from "./oauth";
+import { failureWindow, oauth } from "./oauth";
 import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
@@ -100,6 +100,100 @@ test("login needs same-origin and the right password", async () => {
   ).toBe(403);
   expect((await post("/oauth/login", { name: "elias", password: "wrong" })).status).toBe(401);
   expect((await post("/oauth/login", { name: "elias", password: "correct horse" })).status).toBe(200);
+});
+
+test("failureWindow: at its key limit it forgets the longest-quiet key; failures age out or are forgiven", async () => {
+  const full = failureWindow(1, 60_000, 2);
+  for (const k of ["a", "b", "c"]) full.fail(k);
+  expect([full.retryAfter("a"), full.retryAfter("b"), full.retryAfter("c")]).toEqual([undefined, 60, 60]);
+  const brief = failureWindow(2, 20, 10);
+  brief.fail("x");
+  brief.fail("x");
+  expect(brief.retryAfter("x")).toBe(1);
+  brief.forgive("x");
+  expect(brief.retryAfter("x")).toBeUndefined();
+  brief.fail("x");
+  await Bun.sleep(30);
+  expect(brief.retryAfter("x")).toBeUndefined();
+});
+
+// Behind a proxy, so each test's callers can come from addresses of their own.
+const proxiedConfig = unwrap(
+  parseConfig({
+    library: { movies: join(root, "m"), series: join(root, "s") },
+    daemon: { origins: ["https://skoop.example.com"] },
+  }),
+);
+const freshServers: Bun.Server<unknown>[] = [];
+afterAll(() => Promise.all(freshServers.map((s) => s.stop(true))));
+const serveFresh = (cfg = proxiedConfig) => {
+  const fresh = oauth({ db, config: cfg, key, cliSecret: secret });
+  const srv = Bun.serve({ port: 0, routes: fresh.routes });
+  freshServers.push(srv);
+  // `hops` is X-Forwarded-For as the nearest proxy passes it on: the caller's own claims, then the address it saw.
+  return (path: string, body: unknown, hops?: string) =>
+    fetch(`http://localhost:${srv.port}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        "x-forwarded-host": "skoop.example.com",
+        "x-forwarded-proto": "https",
+        ...(hops ? { "x-forwarded-for": hops } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+};
+const retryAfter = (res: Response) => Number(res.headers.get("retry-after"));
+
+test("login: ten failures lock a name from any address, counted before argon2 so parallel guesses stop too", async () => {
+  const send = serveFresh();
+  unwrap(createUser(db, { name: "lena", role: "viewer", passwordHash: await hashPassword("correct horse") }));
+  const guesses = await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      send("/oauth/login", { name: "lena", password: `guess ${i}` }, `203.0.113.${i}`),
+    ),
+  );
+  expect(guesses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([
+    ...Array(10).fill(401),
+    ...Array(10).fill(429),
+  ]);
+  for (const r of guesses.filter((g) => g.status === 429)) {
+    expect(retryAfter(r)).toBeGreaterThan(0);
+    expect(retryAfter(r)).toBeLessThanOrEqual(15 * 60);
+  }
+  const right = await send("/oauth/login", { name: "LENA", password: "correct horse" }, "203.0.113.99");
+  expect(right.status).toBe(429);
+});
+
+test("login: a success clears its name's count", async () => {
+  const send = serveFresh();
+  unwrap(createUser(db, { name: "lou", role: "viewer", passwordHash: await hashPassword("correct horse") }));
+  const wrong = () => send("/oauth/login", { name: "lou", password: "wrong" }, "192.0.2.1");
+  for (let i = 0; i < 9; i++) expect((await wrong()).status).toBe(401);
+  expect((await send("/oauth/login", { name: "lou", password: "correct horse" }, "192.0.2.1")).status).toBe(200);
+  for (let i = 0; i < 10; i++) expect((await wrong()).status).toBe(401);
+  expect((await wrong()).status).toBe(429);
+});
+
+test("login and claim: thirty failures lock the address the proxy saw, whatever the caller put before it", async () => {
+  const send = serveFresh();
+  const from = (i: number) => `10.9.8.${i}, 198.51.100.1`;
+  const misses = await Promise.all(
+    Array.from({ length: 31 }, (_, i) => send("/oauth/login", { name: `nobody-${i}`, password: "x" }, from(i))),
+  );
+  expect(misses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([...Array(30).fill(401), 429]);
+  expect((await send("/oauth/login", { name: "someone", password: "x" }, from(99))).status).toBe(429);
+  expect((await send("/oauth/claim/check", { token: "ABCD1234" }, from(99))).status).toBe(429);
+  expect((await send("/oauth/login", { name: "someone", password: "x" }, "198.51.100.2")).status).toBe(401);
+});
+
+test("login without a proxy: X-Forwarded-For is the caller's to write, so it is not their address", async () => {
+  const send = serveFresh(config);
+  const misses = await Promise.all(
+    Array.from({ length: 31 }, (_, i) => send("/oauth/login", { name: `stranger-${i}`, password: "x" }, `10.0.0.${i}`)),
+  );
+  expect(misses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([...Array(30).fill(401), 429]);
 });
 
 test("authorize without a session bounces to /login and back", async () => {

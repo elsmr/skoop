@@ -134,6 +134,16 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 const CONSENT_PATH = "/consent";
 // Third-party client documents held at once; a full cache just starts over.
 const DOCUMENTS_MAX = 100;
+// Failed logins per window: 10 per name gives someone who forgot their
+// password room to try, yet holds an online guesser to about a thousand a day
+// per account; 30 per address leaves room for a household behind one NAT.
+// The window is also the longest Retry-After.
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const NAME_FAILURES = 10;
+const ADDRESS_FAILURES = 30;
+const THROTTLED_KEYS = 10_000;
+// Login does not limit a name's length; a throttle key does.
+const NAME_KEY_MAX = 256;
 
 // The library's repository contract is exception-based (OAuthException maps
 // to the RFC 6749 error response), so this file is the one place that throws;
@@ -168,6 +178,53 @@ export const originOf = (req: Request, forwarded: boolean): string => {
   const proto = first("x-forwarded-proto") ?? url.protocol.replace(":", "");
   return URL.canParse(`${proto}://${host}`) ? new URL(`${proto}://${host}`).origin : "";
 };
+// The caller's address, for throttling. Behind a proxy (`origins` set) it is
+// the last X-Forwarded-For hop, the one the nearest proxy saw; the hops before
+// it are the caller's to write. Behind a chain of proxies that hop is the next
+// proxy, whose callers then share one count: over-throttling, never a bypass.
+const addressOf = (req: Request, srv: Bun.Server<unknown>, forwarded: boolean): string => {
+  const hop = forwarded ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() : undefined;
+  return hop || srv.requestIP(req)?.address || "unknown";
+};
+// Failures per key over a sliding window, in memory. A failure is counted
+// before the work it guards, so parallel attempts cannot all slip under the
+// limit; `forgive` takes back one that turned out to succeed. A full table
+// drops its expired keys, then its longest-quiet one, so memory stays at most
+// `keys` × `limit` timestamps.
+export const failureWindow = (limit: number, windowMs: number, keys: number) => {
+  const seen = new Map<string, number[]>();
+  const live = (times: number[], now: number) => times.filter((t) => now - t < windowMs);
+  return {
+    // Seconds until `key` may try again; undefined while it is under the limit.
+    retryAfter: (key: string): number | undefined => {
+      const now = Date.now();
+      const times = live(seen.get(key) ?? [], now);
+      const oldest = times[0];
+      return times.length < limit || oldest === undefined ? undefined : Math.ceil((oldest + windowMs - now) / 1000);
+    },
+    fail: (key: string) => {
+      const now = Date.now();
+      const times = [...live(seen.get(key) ?? [], now), now].slice(-limit);
+      seen.delete(key);
+      if (seen.size >= keys) for (const [k, ts] of seen) if (live(ts, now).length === 0) seen.delete(k);
+      const quietest = seen.size >= keys ? seen.keys().next() : undefined;
+      if (quietest && !quietest.done) seen.delete(quietest.value);
+      seen.set(key, times);
+    },
+    forgive: (key: string) => {
+      seen.get(key)?.pop();
+    },
+    clear: (key: string) => {
+      seen.delete(key);
+    },
+  };
+};
+const throttled = (seconds: number, body: unknown = { error: "too many failed attempts; try again later" }) =>
+  json(429, body, { "Retry-After": String(seconds) });
+// What an unknown name's password is checked against, so that a miss costs
+// the same argon2 as a wrong password and the timing does not tell them apart.
+let unknownNameHash: Promise<string> | undefined;
+const hashForUnknownName = () => (unknownNameHash ??= hashPassword(secret()));
 const secureContext = (origin: string) => {
   const u = new URL(origin);
   return u.protocol === "https:" || LOOPBACK.test(u.hostname);
@@ -559,6 +616,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return origins === undefined || origins.includes(origin) || isOwnOrigin(config, origin) ? origin : undefined;
   };
   const refused = () => json(400, { error: "unknown origin; list it under daemon.origins" });
+  const callerAddress = (req: Request, srv: Bun.Server<unknown>) => addressOf(req, srv, origins !== undefined);
+  // Login and setup-code failures share the per-address count.
+  const failedNames = failureWindow(NAME_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  const failedAddresses = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued once per empty database; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
@@ -575,13 +636,17 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     write.catch((e: unknown) => log.warn("setup code file not written", { file: setupFile, err: String(e) }));
   };
   setSetup(state.setup);
-  // The 403 for a code that does not match, counting the miss; undefined when it does.
-  const wrongCode = (raw: string): Response | undefined => {
+  // The refusal of a code that does not match, counting the miss (or a 429 for
+  // an address over its limit); undefined when it does.
+  const wrongCode = (raw: string, address: string): Response | undefined => {
+    const wait = failedAddresses.retryAfter(address);
+    if (wait !== undefined) return throttled(wait);
     if (!unclaimed()) return json(409, { error: "already claimed" });
     const expected = state.setup;
     const given = normalizeSetupCode(raw);
     if (expected && given.length === SETUP_CODE_LENGTH && timingSafeEqual(Buffer.from(given), Buffer.from(expected)))
       return undefined;
+    failedAddresses.fail(address);
     if (expected && ++state.misses >= CLAIM_MISSES) {
       const next = setupCode();
       setSetup(next);
@@ -724,10 +789,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   };
 
   const via =
-    (handler: (as: AuthorizationServer, req: Request, origin: string) => Promise<Response>) => (req: Request) => {
+    (handler: (as: AuthorizationServer, req: Request, origin: string, srv: Bun.Server<unknown>) => Promise<Response>) =>
+    (req: Request, srv: Bun.Server<unknown>) => {
       const origin = at(req);
       if (!origin) return refused();
-      return handler(server(origin).as, req, origin).catch(oauthError);
+      return handler(server(origin).as, req, origin, srv).catch(oauthError);
     };
 
   // A third-party authorization request, checked alike at each of its steps
@@ -1043,19 +1109,31 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       },
     },
     "/oauth/login": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin login refused" });
         const body = v.safeParse(Login, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "name and password expected" });
-        const user = take(getUserByName(db, body.output.name));
-        const ok = user?.passwordHash ? await verifyPassword(body.output.password, user.passwordHash) : false;
-        // Unknown names skip argon2; the sleep hides that and throttles guessing.
-        if (!user || !ok) {
-          log.warn("login refused", { name: body.output.name, known: user !== undefined });
-          return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
+        const name = body.output.name.toLowerCase().slice(0, NAME_KEY_MAX);
+        const address = callerAddress(req, srv);
+        const wait = Math.max(failedNames.retryAfter(name) ?? 0, failedAddresses.retryAfter(address) ?? 0);
+        if (wait > 0) {
+          // Debug: unlike refusals, throttled requests are not themselves limited.
+          log.debug("login throttled", { name: body.output.name, address });
+          return throttled(wait);
         }
+        failedNames.fail(name);
+        failedAddresses.fail(address);
+        const user = take(getUserByName(db, body.output.name));
+        const hash = user?.passwordHash || undefined;
+        const ok = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
+        if (!user || !hash || !ok) {
+          log.warn("login refused", { name: body.output.name, known: user !== undefined });
+          return json(401, { error: "wrong name or password" });
+        }
+        failedNames.clear(name);
+        failedAddresses.forgive(address);
         log.info("login", { "user.name": user.name, origin });
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
@@ -1078,23 +1156,23 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // database has no users; it is single use and dies with the process.
     // /check lets the page verify the code before asking for an account.
     "/oauth/claim/check": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(v.pick(Claim, ["token"]), await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token expected" });
-        return wrongCode(body.output.token) ?? new Response(null, { status: 204 });
+        return wrongCode(body.output.token, callerAddress(req, srv)) ?? new Response(null, { status: 204 });
       },
     },
     "/oauth/claim": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(Claim, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
-        const wrong = wrongCode(body.output.token);
+        const wrong = wrongCode(body.output.token, callerAddress(req, srv));
         if (wrong) return wrong;
         const user = take(
           createUser(db, {
