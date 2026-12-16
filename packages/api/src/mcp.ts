@@ -11,6 +11,7 @@ import { type AuthScope, type Op, ops, SCOPES, toolScopes } from "@skoop/contrac
 import { annotate, CIMD_SCOPES, type Db, getUser, scopesOf } from "@skoop/core";
 import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
+import { crossOrigin } from "./http";
 import { type Handlers, handlerOf, inputOf, names } from "./ops";
 import type { Caller } from "./oauth";
 import { describe, lift } from "@skoop/std/result";
@@ -125,23 +126,24 @@ export const mcpApi = (o: {
   const metadata = (path: "/mcp" | "/api" | "", scopes: readonly string[], name: string) => (req: Request) => {
     const origin = o.at(req);
     if (!origin) return Response.json({ error: "unknown origin; list it under daemon.origins" }, { status: 400 });
-    return Response.json(
-      {
-        resource: `${origin}${path}`,
-        authorization_servers: [origin],
-        scopes_supported: scopes,
-        bearer_methods_supported: ["header"],
-        resource_name: name,
-      },
-      { headers: { "Access-Control-Allow-Origin": "*" } },
-    );
+    return Response.json({
+      resource: `${origin}${path}`,
+      authorization_servers: [origin],
+      scopes_supported: scopes,
+      bearer_methods_supported: ["header"],
+      resource_name: name,
+    });
   };
   return {
     routes: {
-      "/mcp": { GET: serve, POST: serve, DELETE: serve },
-      "/.well-known/oauth-protected-resource": { GET: metadata("", CIMD_SCOPES, "Skoop") },
-      "/.well-known/oauth-protected-resource/mcp": { GET: metadata("/mcp", toolScopes, "Skoop MCP") },
-      "/.well-known/oauth-protected-resource/api": { GET: metadata("/api", apiScopes, "Skoop API") },
+      // The 401's challenge says where to get a token; the session headers are the transport's.
+      "/mcp": crossOrigin(
+        { GET: serve, POST: serve, DELETE: serve },
+        "WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version",
+      ),
+      "/.well-known/oauth-protected-resource": crossOrigin({ GET: metadata("", CIMD_SCOPES, "Skoop") }),
+      "/.well-known/oauth-protected-resource/mcp": crossOrigin({ GET: metadata("/mcp", toolScopes, "Skoop MCP") }),
+      "/.well-known/oauth-protected-resource/api": crossOrigin({ GET: metadata("/api", apiScopes, "Skoop API") }),
     },
   };
 };

@@ -330,6 +330,20 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   const rotated = await page({ grant_type: "refresh_token" }, cookies);
   expect(rotated.status).toBe(200);
   expect(flags(rotated, "skoop_rt")).not.toBe(flags(issued, "skoop_rt"));
+  // CORS opens the endpoint to other origins, not the jar.
+  const elsewhere = await fetch(`${origin}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "sec-fetch-site": "cross-site",
+      origin: "https://evil.example",
+      cookie: jar(rotated),
+    },
+    body: new URLSearchParams({ client_id: "skoop-web", grant_type: "refresh_token" }),
+  });
+  expect(elsewhere.status).toBe(400);
+  expect(elsewhere.headers.getSetCookie()).toEqual([]);
+  expect(elsewhere.headers.has("access-control-allow-credentials")).toBe(false);
   const swapped = await page(
     {
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -910,6 +924,41 @@ test("the token and revoke endpoints fetch no document for a client nobody autho
   });
   expect(revoke.status).toBe(401);
   expect(fetched.length).toBe(before);
+});
+
+test("CORS: token, revoke, jwks and discovery answer any origin, never with credentials", async () => {
+  const preflight = await fetch(`${at}/oauth/token`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://client.example",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(Object.fromEntries(preflight.headers)).toMatchObject({
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers":
+      "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id",
+    "access-control-max-age": "86400",
+  });
+  const cross = { origin: "https://client.example", "sec-fetch-site": "cross-site" };
+  const answers = [
+    preflight,
+    await tokenAt({ grant_type: "refresh_token", client_id: CIMD, refresh_token: "x" }),
+    await fetch(`${at}/oauth/revoke`, { method: "POST", headers: cross }),
+    await fetch(`${at}/oauth/jwks`, { headers: cross }),
+    await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: cross }),
+    await fetch(`${at}/.well-known/openid-configuration`, { headers: cross }),
+  ];
+  for (const res of answers) {
+    expect(res.headers.get("access-control-allow-origin"), res.url).toBe("*");
+    expect(res.headers.has("access-control-allow-credentials"), res.url).toBe(false);
+  }
+  expect((await fetch(`${at}/oauth/jwks`, { method: "OPTIONS" })).headers.get("access-control-allow-methods")).toBe(
+    "GET, OPTIONS",
+  );
 });
 
 test("discovery: client ID metadata documents, iss, and every grantable scope", async () => {

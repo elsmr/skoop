@@ -97,6 +97,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import type { R } from "@skoop/std/result";
+import { crossOrigin } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
@@ -855,7 +856,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // grants. So the page cannot leak what it never held, and <img>, <video>
     // and EventSource authenticate like any fetch. Every other caller gets
     // the RFC 6749 body.
-    "/oauth/token": {
+    "/oauth/token": crossOrigin({
       POST: via(async (as, req, origin) => {
         const resources = await resourcesIn(req);
         const raw = await requestFromVanilla(req);
@@ -904,22 +905,22 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           );
         return out;
       }),
-    },
-    "/oauth/revoke": {
+    }),
+    "/oauth/revoke": crossOrigin({
       POST: via(async (as, req) => responseToVanilla(await as.revoke(await requestFromVanilla(req)))),
-    },
-    "/oauth/jwks": { GET: via(async (as) => responseToVanilla(as.jwks())) },
+    }),
+    "/oauth/jwks": crossOrigin({ GET: via(async (as) => responseToVanilla(as.jwks())) }),
     "/oauth/userinfo": {
       GET: via(async (as, req) => responseToVanilla(await as.userInfo(await requestFromVanilla(req)))),
     },
-    "/.well-known/openid-configuration": {
+    "/.well-known/openid-configuration": crossOrigin({
       GET: via(async (as, _req, origin) =>
         server(origin).oidc
           ? responseToVanilla(as.openidConfiguration())
           : json(404, { error: "openid connect needs https or localhost" }),
       ),
-    },
-    "/.well-known/oauth-authorization-server": {
+    }),
+    "/.well-known/oauth-authorization-server": crossOrigin({
       GET: via(async (as, _req, issuer) => {
         return json(200, {
           issuer,
@@ -937,7 +938,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           authorization_response_iss_parameter_supported: true,
         });
       }),
-    },
+    }),
     // RFC 8628 for a TV. It asks here, shows `user_code`, and polls the token
     // endpoint; a person signed in on the web app enters the code below.
     // `verification_uri` is where the web app lives, not this TV's address.

@@ -51,6 +51,42 @@ export const passthrough = (ra: RA<Response>) =>
     r.headers.set("Access-Control-Allow-Origin", "*");
     return r;
   }, failure);
+// A route that browser-based MCP and OAuth clients call from their own
+// origins: each answer opened to any origin, and an OPTIONS preflight for the
+// route's methods. `expose` names response headers such a client must read.
+const CORS_REQUEST_HEADERS = "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id";
+export const crossOrigin = (
+  route: Partial<Record<string, Handler>>,
+  expose?: string,
+): Partial<Record<string, Handler>> => {
+  const open = (res: Response) => {
+    // `*` and never Allow-Credentials: a cross-origin request then carries no
+    // cookie of this site, so the web app's cookie flow stays same-origin.
+    res.headers.set("Access-Control-Allow-Origin", "*");
+    if (expose) res.headers.set("Access-Control-Expose-Headers", expose);
+    return res;
+  };
+  const methods = [...Object.keys(route), "OPTIONS"].join(", ");
+  const preflight: Handler = () =>
+    open(
+      new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Methods": methods,
+          "Access-Control-Allow-Headers": CORS_REQUEST_HEADERS,
+          "Access-Control-Max-Age": "86400",
+        },
+      }),
+    );
+  const wrap =
+    (h: Handler): Handler =>
+    async (req, server) =>
+      open(await h(req, server));
+  return {
+    ...Object.fromEntries(Object.entries(route).map(([m, h]) => [m, h && wrap(h)])),
+    OPTIONS: preflight,
+  };
+};
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 export const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 // A file with validators, like Express's sendFile: a matching If-None-Match
