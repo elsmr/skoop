@@ -22,7 +22,8 @@ const isSchema = (x: unknown): x is v.GenericSchema =>
   typeof x === "object" && x !== null && "kind" in x && x.kind === "schema";
 
 // Every schema @skoop/contract exports, as a client in another language
-// builds against it: query strings are text, bodies are as sent.
+// builds against it: bodies as sent, path and query values as what they mean
+// (api ops.ts reads them from the URL's text before validating).
 export const wireJsonSchema = () => ({
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: "https://raw.githubusercontent.com/elsmr/skoop/main/schema/wire.json",

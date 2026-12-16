@@ -14,7 +14,8 @@ const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: M
 const CLI: readonly AuthScope[] = ["torrents", "downloads:write", "follows:write", "library:read"];
 
 // What a client identified by its metadata document (an MCP client, say) may
-// be granted, before the user's role narrows it; also what /mcp advertises.
+// be granted, before the user's role narrows it. /mcp advertises only the
+// scopes its tools need: contract ops.ts `toolScopes`.
 export const CIMD_SCOPES: readonly AuthScope[] = SCOPES.filter((s) => s !== "torrents");
 
 export const scopesOf = (role: Role): readonly AuthScope[] => BY_ROLE[role];
