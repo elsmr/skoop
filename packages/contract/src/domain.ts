@@ -55,6 +55,16 @@ export const SCOPES = [
 ] as const;
 // `Scope` is taken by follows; this is the OAuth one.
 export type AuthScope = (typeof SCOPES)[number];
+// How the consent page puts the scopes a person can grant in front of them;
+// each such scope (all but `torrents`) is in exactly one group.
+export const SCOPE_GROUPS = [
+  { name: "library", scopes: ["library:read", "library:write"] },
+  { name: "downloads", scopes: ["downloads:write"] },
+  { name: "follows", scopes: ["follows:write"] },
+  { name: "watching", scopes: ["watch", "media:read"] },
+  { name: "account", scopes: ["account"] },
+  { name: "administration", scopes: ["users:read", "users:write", "settings:read", "settings:write"] },
+] as const satisfies readonly { name: string; scopes: readonly AuthScope[] }[];
 // Account names: what fits in a URL, a shell and a login field without quoting.
 export const USER_NAME = /^[\w.-]+$/;
 export const USER_NAME_MAX = 64;

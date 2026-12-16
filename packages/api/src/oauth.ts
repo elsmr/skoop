@@ -40,6 +40,7 @@ import {
   type DeviceAsk,
   type DeviceView,
   type OAuthStatus,
+  SCOPE_GROUPS,
   SCOPES,
 } from "@skoop/contract";
 import {
@@ -789,15 +790,20 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (asked instanceof Response) return asked;
         const role = new Set<string>(scopesOf(user.role));
         const redirect = new URL(asked.auth.redirectUri ?? "");
+        const scopes = asked.auth.scopes
+          .map((s) => s.name)
+          .filter(isScope)
+          .filter((s) => role.has(s));
         return json(200, {
           name: asked.auth.client.name,
           clientHost: new URL(asked.auth.client.id).host,
           redirectHost: redirect.host,
           loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
-          scopes: asked.auth.scopes
-            .map((s) => s.name)
-            .filter(isScope)
-            .filter((s) => role.has(s)),
+          scopes,
+          groups: SCOPE_GROUPS.map((g) => ({
+            name: g.name,
+            scopes: g.scopes.filter((s) => scopes.includes(s)),
+          })).filter((g) => g.scopes.length > 0),
         } satisfies ConsentView);
       }),
       POST: via(async (as, req, origin) => {
@@ -805,7 +811,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const user = sessionUser(req);
         if (!user) return json(401, { error: "sign in" });
         const body = v.safeParse(ConsentDecision, await req.json().catch(() => undefined));
-        if (!body.success) return json(400, { error: "request and approve expected" });
+        if (!body.success) return json(400, { error: "request, approve and, to approve, scopes expected" });
         const asked = await thirdPartyRequest(as, body.output.request, origin);
         if (asked instanceof Response) return asked;
         const { auth, resource } = asked;
@@ -815,6 +821,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           const denied = { error: "access_denied", ...(auth.state ? { state: auth.state } : {}), iss: origin };
           return json(200, { redirect: withParams(auth.redirectUri ?? "", denied) } satisfies ConsentRedirect);
         }
+        // The code carries these scopes; the token exchange narrows them to the role again.
+        const chosen = new Set<string>(body.output.scopes);
+        const role = new Set<string>(scopesOf(user.role));
+        auth.scopes = auth.scopes.filter((s) => chosen.has(s.name) && role.has(s.name));
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;
         auth.authTime = Math.floor(Date.now() / 1000);
@@ -822,7 +832,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         // The library issues the code without its resources; the client has
         // not seen it yet, so nothing can redeem it before they are set.
         take(setCodeResource(db, new URL(code).searchParams.get("code") ?? "", resource.join(" ")));
-        log.info("consent", fields);
+        log.info("consent", { ...fields, scope: scopeString(auth.scopes) });
         return json(200, { redirect: withParams(code, { iss: origin }) } satisfies ConsentRedirect);
       }),
     },

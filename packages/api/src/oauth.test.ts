@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CIMD_SCOPES,
   cliSecret,
   createUser,
   DEVICE_GRANT,
@@ -14,7 +15,7 @@ import {
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
-import { type DeviceAsk, SCOPES } from "@skoop/contract";
+import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
@@ -595,11 +596,18 @@ const signIn = async (name: string, role: "viewer" | "manager") => {
   });
   return res.headers.get("set-cookie")?.split(";")[0] ?? "";
 };
-const decide = (session: string, request: string, approve: boolean, headers: Record<string, string> = sameSite) =>
+// Approving ticks every scope unless `scopes` says otherwise; the server keeps what was asked for.
+const decide = (
+  session: string,
+  request: string,
+  approve: boolean,
+  headers: Record<string, string> = sameSite,
+  scopes: readonly string[] = SCOPES,
+) =>
   fetch(`${at}/oauth/consent`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: session, ...headers },
-    body: JSON.stringify({ request, approve }),
+    body: JSON.stringify(approve ? { request, approve, scopes } : { request, approve }),
   });
 const tokenAt = (fields: Record<string, string>, resources: string[] = []) => {
   const body = new URLSearchParams(fields);
@@ -656,6 +664,10 @@ test("third-party client: login, consent, then a code and a token for /mcp that 
     redirectHost: "127.0.0.1:43123",
     loopback: true,
     scopes: ["library:read", "downloads:write"],
+    groups: [
+      { name: "library", scopes: ["library:read"] },
+      { name: "downloads", scopes: ["downloads:write"] },
+    ],
   });
   expect((await fetch(`${at}/oauth/consent?${query}`)).status).toBe(401);
   expect((await decide(manager(), query, true, { "sec-fetch-site": "cross-site" })).status).toBe(403);
@@ -714,6 +726,38 @@ test("a viewer approving downloads:write gets a token without it", async () => {
   expect(view.scopes).toEqual(["library:read"]);
   const tokens: Tokens = await (await grantFor(sessions.viewer, query)).json();
   expect(tokens.scope).toBe("library:read");
+});
+
+test("consent grants only the scopes ticked, and of those only what was asked for and the role allows", async () => {
+  const query = cimdQuery({ scope: "library:read downloads:write torrents" });
+  const res = await decide(manager(), query, true, sameSite, ["downloads:write", "settings:write", "torrents"]);
+  const { redirect }: { redirect: string } = await res.json();
+  const back = new URL(redirect);
+  const tokens: Tokens = await (
+    await tokenAt(
+      {
+        grant_type: "authorization_code",
+        client_id: CIMD,
+        code: back.searchParams.get("code") ?? "",
+        redirect_uri: loopback,
+        code_verifier: verifier,
+      },
+      [MCP],
+    )
+  ).json();
+  expect(tokens.scope).toBe("downloads:write");
+  expect(claims(tokens.access_token).scope).toBe("downloads:write");
+  const unnamed = await fetch(`${at}/oauth/consent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: manager(), ...sameSite },
+    body: JSON.stringify({ request: query, approve: true }),
+  });
+  expect(unnamed.status).toBe(400);
+});
+
+test("every scope a person can grant is in exactly one consent group", () => {
+  const grouped: string[] = SCOPE_GROUPS.flatMap((g) => g.scopes);
+  expect(grouped.toSorted()).toEqual(CIMD_SCOPES.toSorted());
 });
 
 test("refused: a document that is not its URL's, an unlisted redirect_uri, a client_id that is not https", async () => {

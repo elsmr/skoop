@@ -1,11 +1,12 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
-import type { AuthScope, ConsentRedirect, ConsentView } from "@skoop/contract";
-import { Check, TriangleAlert } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import type { AuthScope, ConsentDecision, ConsentRedirect, ConsentView, SCOPE_GROUPS } from "@skoop/contract";
+import { ChevronDown, TriangleAlert } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { LOGIN } from "@/auth/session";
 import { Logo } from "@/shared/Logo";
 import { cap } from "@/shared/format";
 import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 
 // The authorization server's page for a third-party client, an MCP client
@@ -28,7 +29,25 @@ const PERMISSIONS: Record<AuthScope, () => string> = {
   "settings:write": msg.permission_settings_write,
   torrents: msg.permission_torrents,
 };
+type GroupName = (typeof SCOPE_GROUPS)[number]["name"];
+const GROUPS: Record<GroupName, () => string> = {
+  library: msg.library,
+  downloads: msg.downloads,
+  follows: msg.consent_group_follows,
+  watching: msg.consent_group_watching,
+  account: msg.consent_group_account,
+  administration: msg.consent_group_administration,
+};
 const isPermission = (s: unknown): s is AuthScope => typeof s === "string" && s in PERMISSIONS;
+const isGroup = (g: unknown): g is ConsentView["groups"][number] =>
+  typeof g === "object" &&
+  g !== null &&
+  "name" in g &&
+  typeof g.name === "string" &&
+  g.name in GROUPS &&
+  "scopes" in g &&
+  Array.isArray(g.scopes) &&
+  g.scopes.every(isPermission);
 
 const isView = (x: unknown): x is ConsentView =>
   typeof x === "object" &&
@@ -43,7 +62,10 @@ const isView = (x: unknown): x is ConsentView =>
   typeof x.loopback === "boolean" &&
   "scopes" in x &&
   Array.isArray(x.scopes) &&
-  x.scopes.every(isPermission);
+  x.scopes.every(isPermission) &&
+  "groups" in x &&
+  Array.isArray(x.groups) &&
+  x.groups.every(isGroup);
 const isRedirect = (x: unknown): x is ConsentRedirect =>
   typeof x === "object" && x !== null && "redirect" in x && typeof x.redirect === "string";
 // The daemon's errors, in either of its shapes: its own `error`, or an
@@ -72,10 +94,76 @@ const Row = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
+// One group of scopes: a checkbox for all of them (mixed when some are
+// ticked), a count, and a disclosure with a checkbox per scope.
+const Group = ({
+  name,
+  scopes,
+  chosen,
+  onChoose,
+}: {
+  name: GroupName;
+  scopes: AuthScope[];
+  chosen: ReadonlySet<AuthScope>;
+  onChoose: (scopes: AuthScope[], on: boolean) => void;
+}) => {
+  const [open, setOpen] = useState(true);
+  const list = useId();
+  const ticked = scopes.filter((s) => chosen.has(s)).length;
+  return (
+    <li className="rounded-lg border">
+      <div className="flex items-center gap-2 py-1 pr-1 pl-3">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1.5 font-medium">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 cursor-pointer accent-primary"
+            checked={ticked === scopes.length}
+            ref={(el) => {
+              if (el) el.indeterminate = ticked > 0 && ticked < scopes.length;
+            }}
+            onChange={(e) => onChoose(scopes, e.target.checked)}
+          />
+          {GROUPS[name]()}
+        </label>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {msg.consent_group_count({ ticked, total: scopes.length })}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-expanded={open}
+          aria-controls={list}
+          aria-label={msg.consent_group_details({ group: GROUPS[name]() })}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
+        </Button>
+      </div>
+      <ul id={list} hidden={!open} className="space-y-1 border-t px-3 py-2">
+        {scopes.map((s) => (
+          <li key={s}>
+            <label className="flex cursor-pointer items-start gap-2.5 py-1">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
+                checked={chosen.has(s)}
+                onChange={(e) => onChoose([s], e.target.checked)}
+              />
+              {PERMISSIONS[s]()}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+};
+
 export const Consent = () => {
   const [view, setView] = useState<ConsentView>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // Everything the page shows starts ticked.
+  const [chosen, setChosen] = useState<ReadonlySet<AuthScope>>(new Set());
   const request = location.search.slice(1);
 
   // The body of a 200; anything else is said on the page, or is a trip to /login.
@@ -88,8 +176,12 @@ export const Consent = () => {
   };
   const onView = useEffectEvent((a: Answer | undefined) => {
     const body = answered(a);
-    if (isView(body)) setView(body);
-    else if (body !== undefined) setError(msg.unexpected_answer({ status: 200 }));
+    if (!isView(body)) {
+      if (body !== undefined) setError(msg.unexpected_answer({ status: 200 }));
+      return;
+    }
+    setView(body);
+    setChosen(new Set(body.scopes));
   });
   useEffect(() => {
     const live = { current: true };
@@ -99,13 +191,22 @@ export const Consent = () => {
     };
   }, []);
 
+  const choose = (scopes: AuthScope[], on: boolean) => {
+    const next = new Set(chosen);
+    for (const s of scopes) {
+      if (on) next.add(s);
+      else next.delete(s);
+    }
+    setChosen(next);
+  };
   const decide = async (approve: boolean) => {
     setBusy(true);
+    const decision: ConsentDecision = approve ? { request, approve, scopes: [...chosen] } : { request, approve };
     const body = answered(
       await call("", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ request, approve }),
+        body: JSON.stringify(decision),
       }),
     );
     // Busy until the browser has left for the client.
@@ -142,13 +243,10 @@ export const Consent = () => {
             )}
             <div className="space-y-2">
               <h2 className="text-sm font-medium">{msg.consent_scopes()}</h2>
-              {view.scopes.length > 0 ? (
-                <ul className="space-y-1.5 text-sm">
-                  {view.scopes.map((s) => (
-                    <li key={s} className="flex gap-2">
-                      <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                      {PERMISSIONS[s]()}
-                    </li>
+              {view.groups.length > 0 ? (
+                <ul className="space-y-2 text-sm">
+                  {view.groups.map((g) => (
+                    <Group key={g.name} name={g.name} scopes={g.scopes} chosen={chosen} onChoose={choose} />
                   ))}
                 </ul>
               ) : (
@@ -156,7 +254,12 @@ export const Consent = () => {
               )}
             </div>
             <div className="flex gap-2">
-              <Button className="flex-1" loading={busy} onClick={() => void decide(true)}>
+              <Button
+                className="flex-1"
+                loading={busy}
+                disabled={view.scopes.length > 0 && chosen.size === 0}
+                onClick={() => void decide(true)}
+              >
                 {msg.approve()}
               </Button>
               <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
