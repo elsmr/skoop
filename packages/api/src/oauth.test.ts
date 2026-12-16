@@ -557,6 +557,11 @@ const documents: Record<string, Record<string, unknown>> = {
     client_id: "https://client.example/mcp.json",
     redirect_uris: ["http://127.0.0.1/callback"],
   },
+  "/client.example/one.json": {
+    client_id: "https://client.example/one.json",
+    client_name: "One Redirect",
+    redirect_uris: ["https://client.example/only"],
+  },
 };
 const docs = Bun.serve({
   port: 0,
@@ -812,6 +817,19 @@ test("refused: no PKCE, plain PKCE even on a plain-HTTP origin, no resource or o
   });
   expect(await status(cimdQuery({ resource: [MCP, `${at}/mcp/`] }))).toEqual({ status: 400, error: "invalid_target" });
   expect((await status(cimdQuery({ resource: [MCP.replace("localhost", "LOCALHOST")] }))).status).toBe(200);
+});
+
+test("no redirect_uri: refused at every step, even when the client registers exactly one", async () => {
+  const query = new URLSearchParams(cimdQuery({ client: "https://client.example/one.json" }));
+  query.delete("redirect_uri");
+  const refused = async (res: Response) => {
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request", error_description: "redirect_uri is required" });
+  };
+  await refused(await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual", headers: { cookie: manager() } }));
+  await refused(await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } }));
+  await refused(await decide(manager(), query.toString(), true));
+  await refused(await decide(manager(), query.toString(), false));
 });
 
 test("deny at consent: back to the client with access_denied and no code", async () => {

@@ -733,7 +733,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // A third-party authorization request, checked alike at each of its steps
   // (authorize, the consent page, the decision): the client's document and
   // redirect URI, S256 PKCE on every origin (the plain-HTTP exception is the
-  // web app's), and at least one of this server's resources.
+  // web app's), and at least one of this server's resources. The redirect URI
+  // must be named: left out, the library fills in a sole registered one and
+  // stores it with the code, then wants it back from a client that never sent
+  // it, so the code could not be redeemed.
   const thirdPartyRequest = async (
     as: AuthorizationServer,
     search: string,
@@ -742,6 +745,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     const params = new URLSearchParams(search);
     const twice = repeated(params);
     if (twice) return invalidRequest(`${twice} given more than once`);
+    if (!params.get("redirect_uri")) return invalidRequest("redirect_uri is required");
     await thirdParty(params.get("client_id") ?? "", origin, true);
     const auth = await as.validateAuthorizationRequest(new OAuthRequest({ query: Object.fromEntries(params) }));
     if (!auth.codeChallenge || auth.codeChallengeMethod !== "S256")
