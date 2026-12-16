@@ -27,6 +27,7 @@ import {
 } from "@jmondi/oauth2-server";
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
+  type AuthScope,
   Device,
   DeviceDecision,
   Login,
@@ -70,7 +71,6 @@ import {
   revokeCode,
   revokeFamily,
   revokeToken,
-  type AuthScope,
   scopesOf,
   secret,
   SETUP_CODE_LENGTH,

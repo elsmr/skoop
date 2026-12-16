@@ -384,7 +384,12 @@ export type PeerRequest = v.InferInput<typeof PeerRequest>;
 
 export const FollowRequest = v.object({
   imdbId: ImdbId,
-  scope: v.string(),
+  scope: v.pipe(
+    v.string(),
+    v.description(
+      "What to follow: `*` a movie, `all` every episode, `new` episodes airing from now, `from:S02` that season on, `S02` one season, `S02E05` one episode.",
+    ),
+  ),
   quality: v.optional(v.string()),
   client: v.optional(v.string()),
 });

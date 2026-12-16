@@ -18,7 +18,8 @@ import { channel } from "./sse";
 import type * as T from "@skoop/contract";
 import { downloadRoutes } from "./downloads";
 import { enrichRoutes } from "./enrich";
-import { followRoutes } from "./follows";
+import { followHandlers } from "./follows";
+import { type Handlers, opRoutes } from "./ops";
 import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
 import { itemsApi } from "./items";
@@ -133,6 +134,7 @@ export const api = ({
   const { cast, routes: castRoutes } = castApi(ctx, files, auth_.mediaToken);
   const web = webApp(webFiles, config);
   const otel = otelApi(ctx, otlp);
+  const handlers: Handlers = { ...followHandlers(ctx) };
   const routes = {
     ...web.routes,
     ...status.routes,
@@ -141,7 +143,7 @@ export const api = ({
     ...imageRoutes(ctx, pictures),
     ...items.routes,
     ...mediaRoutes(ctx, files),
-    ...followRoutes(ctx),
+    ...opRoutes(ctx, handlers),
     ...watchRoutes(ctx),
     ...userRoutes(ctx),
     ...settingsRoutes(ctx, version),

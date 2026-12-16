@@ -1,27 +1,9 @@
 import { writeFile } from "node:fs/promises";
-import type { Role } from "@skoop/contract";
+import { type AuthScope, type Role, SCOPES } from "@skoop/contract";
 import { attemptAsync, type RA } from "@skoop/std/result";
 
-// Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
-// them. Routes check a scope, never a role, so a token can carry less than
-// its user's role and a role change reaches every token at its next refresh.
-export const SCOPES = [
-  "library:read",
-  "media:read",
-  "account",
-  "watch",
-  "downloads:write",
-  "follows:write",
-  "library:write",
-  "users:read",
-  "users:write",
-  "settings:read",
-  "settings:write",
-  // Builtin torrent RPC between Skoop processes; no role grants it.
-  "torrents",
-] as const;
-// `Scope` is taken by follows; this is the OAuth one.
-export type AuthScope = (typeof SCOPES)[number];
+// Routes check a scope, never a role, so a token can carry less than its
+// user's role and a role change reaches every token at its next refresh.
 
 const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "watch"];
 const MANAGER: readonly AuthScope[] = [...VIEWER, "downloads:write", "follows:write", "library:write"];

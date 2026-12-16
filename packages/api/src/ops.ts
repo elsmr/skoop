@@ -1,0 +1,88 @@
+import type { BunRequest } from "bun";
+import { type Op, type Ops, ops, parse } from "@skoop/contract";
+import * as v from "valibot";
+import type { Ctx } from "./api";
+import type { Routes } from "./http";
+import type { Caller } from "./oauth";
+import { attempt, attemptAsync, lift, ok, okAsync, type R, type RA, ResultAsync } from "@skoop/std/result";
+
+type Part<O, K extends "params" | "query" | "body"> = O extends { [P in K]: infer S extends v.GenericSchema }
+  ? v.InferOutput<S>
+  : undefined;
+export type Input<O> = { params: Part<O, "params">; query: Part<O, "query">; body: Part<O, "body">; caller: Caller };
+export type Handler<O extends Op> = (input: Input<O>) => RA<v.InferOutput<O["output"]>>;
+// One handler per operation; api.ts checks none is missing.
+export type Handlers = { [K in keyof Ops]: Handler<Ops[K]> };
+// What the transports call a handler through. Method shorthand keeps the
+// input bivariant, so every typed handler fits without an assertion; the
+// input it gets has been through that operation's schemas.
+type Loose = { fn(input: Input<unknown> | Record<keyof Input<unknown>, unknown>): RA<unknown> }["fn"];
+
+export const names = Object.keys(ops).filter((k): k is keyof Ops => k in ops);
+export const handlerOf = (handlers: Handlers, name: keyof Ops): Loose => handlers[name];
+
+// Parts the operation does not declare are dropped, not refused: a client
+// may well send an empty body or an `access_token` in the query.
+const part = (schema: v.GenericSchema | undefined, raw: unknown): R<unknown> =>
+  schema === undefined ? ok(undefined) : parse("api", schema)(raw);
+export const inputOf = (
+  op: Op,
+  raw: { params?: unknown; query?: unknown; body?: unknown },
+  caller: Caller,
+): R<Record<keyof Input<unknown>, unknown>> =>
+  part(op.params, raw.params).andThen((params) =>
+    part(op.query, raw.query).andThen((query) =>
+      part(op.body, raw.body).map((body) => ({ params, query, body, caller })),
+    ),
+  );
+
+// A path or query value is text; this reads it as what its field holds. A
+// present flag (`?keepFiles`) is true. What does not read stays text, for
+// the schema to refuse with its own message.
+const kindOf = (s: unknown): unknown =>
+  typeof s === "object" && s !== null && "type" in s ? ("wrapped" in s ? kindOf(s.wrapped) : s.type) : undefined;
+const read = (kind: unknown, text: string): unknown => {
+  if (kind === "number") return text.trim() === "" ? text : Number(text);
+  if (kind === "boolean")
+    return text === "" || text === "true" || text === "1" ? true : text === "false" || text === "0" ? false : text;
+  return text;
+};
+const fromText = (fields: Op["params"], raw: Record<string, string>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(raw).map(([k, text]) => [k, read(kindOf(fields?.entries[k]), text)]));
+
+const decoded = (params: Record<string, string>): R<Record<string, string>> =>
+  attempt("api", () => Object.fromEntries(Object.entries(params).map(([k, x]) => [k, decodeURIComponent(x)])));
+const bodyOf = (op: Op, req: Request): RA<unknown> =>
+  op.body === undefined ? okAsync(undefined) : attemptAsync("api", req.json());
+
+const requestOf = (op: Op, req: BunRequest, caller: Caller) =>
+  ResultAsync.combine([lift(decoded(req.params)), bodyOf(op, req)]).andThen(([params, body]) =>
+    lift(
+      inputOf(
+        op,
+        {
+          params: fromText(op.params, params),
+          query: fromText(op.query, Object.fromEntries(new URL(req.url, "http://localhost").searchParams)),
+          body,
+        },
+        caller,
+      ),
+    ),
+  );
+
+// The HTTP side: every operation a route under its scope, grouped by path.
+export const opRoutes = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, handlers: Handlers): Routes =>
+  names.reduce<Routes>((routes, name) => {
+    const op: Op = ops[name];
+    const handler = handlerOf(handlers, name);
+    const methods = routes[op.path];
+    return {
+      ...routes,
+      [op.path]: {
+        ...(typeof methods === "object" ? methods : {}),
+        [op.method]: guard(op.scope, (req: BunRequest, _srv, caller) =>
+          respond(requestOf(op, req, caller).andThen(handler)),
+        ),
+      },
+    };
+  }, {});

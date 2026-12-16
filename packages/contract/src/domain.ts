@@ -30,6 +30,25 @@ export const bytes = v.pipe(v.number(), v.safeInteger());
 
 export const ROLES = ["viewer", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
+// Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
+// them (core auth.ts). Every API operation and MCP tool names the one it needs.
+export const SCOPES = [
+  "library:read",
+  "media:read",
+  "account",
+  "watch",
+  "downloads:write",
+  "follows:write",
+  "library:write",
+  "users:read",
+  "users:write",
+  "settings:read",
+  "settings:write",
+  // Builtin torrent RPC between Skoop processes; no role grants it.
+  "torrents",
+] as const;
+// `Scope` is taken by follows; this is the OAuth one.
+export type AuthScope = (typeof SCOPES)[number];
 // Account names: what fits in a URL, a shell and a login field without quoting.
 export const USER_NAME = /^[\w.-]+$/;
 export const USER_NAME_MAX = 64;
