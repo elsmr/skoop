@@ -634,6 +634,32 @@ test("device code: the same TV signing in again ends its earlier session", async
   expect((await refresh(after)).status).toBe(200);
 });
 
+test("device code: an address may have five sign-ins waiting; a sixth is told to slow down and prompts no one", async () => {
+  const prompts: DeviceAsk[] = [];
+  const fresh = oauth({ db, config: proxiedConfig, key, cliSecret: secret, onDevicePending: (d) => prompts.push(d) });
+  const srv = Bun.serve({ port: 0, routes: fresh.routes });
+  freshServers.push(srv);
+  const ask = (hops: string) =>
+    fetch(`http://localhost:${srv.port}/oauth/device_authorization`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-forwarded-host": "skoop.example.com",
+        "x-forwarded-proto": "https",
+        "x-forwarded-for": hops,
+      },
+      body: new URLSearchParams({ client_id: "skoop-tv", device_id: "spam", device_name: "Click here" }),
+    });
+  for (let i = 0; i < 5; i++) expect((await ask(`10.1.1.${i}, 198.51.100.7`)).status).toBe(200);
+  const sixth = await ask("10.1.1.99, 198.51.100.7");
+  expect(sixth.status).toBe(429);
+  expect((await sixth.json()).error).toBe("slow_down");
+  expect(retryAfter(sixth)).toBeGreaterThan(0);
+  expect(retryAfter(sixth)).toBeLessThanOrEqual(10 * 60);
+  expect(prompts.length).toBe(5);
+  expect((await ask("198.51.100.8")).status).toBe(200);
+});
+
 // ---- third-party clients: CIMD, consent, resource-bound tokens ---------------
 
 // The client's metadata documents, reached the way every provider is under

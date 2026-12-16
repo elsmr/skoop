@@ -523,6 +523,8 @@ const deviceOf = (body: Record<string, unknown>): Device | null => {
 };
 // A LAN full of strangers could otherwise fill the table; a household never has this many TVs waiting.
 const DEVICE_PENDING_MAX = 20;
+// Nor would one address fill most of it, each code a prompt to every signed-in person.
+const DEVICE_PENDING_PER_ADDRESS = 5;
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
@@ -620,6 +622,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // Login and setup-code failures share the per-address count.
   const failedNames = failureWindow(NAME_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
   const failedAddresses = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  // A code is pending at most DEVICE_TTL, so the codes an address asked for
+  // within it bound how many it has pending.
+  const deviceAsks = failureWindow(DEVICE_PENDING_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued once per empty database; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
@@ -1040,12 +1045,19 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // endpoint; a person signed in on the web app enters the code below.
     // `verification_uri` is where the web app lives, not this TV's address.
     "/oauth/device_authorization": {
-      POST: via(async (_as, req, origin) => {
+      POST: via(async (_as, req, origin, srv) => {
         const malformed = await formOnly(req);
         if (malformed) return malformed;
         const raw = await requestFromVanilla(req);
         noteClient(req, raw.body);
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
+        const address = callerAddress(req, srv);
+        const wait = deviceAsks.retryAfter(address);
+        if (wait !== undefined)
+          return throttled(wait, {
+            error: "slow_down",
+            error_description: `${DEVICE_PENDING_PER_ADDRESS} sign-ins are already waiting from this address`,
+          });
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
         if (take(pendingDeviceCodes(db)).length >= DEVICE_PENDING_MAX)
@@ -1055,6 +1067,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
         const device = deviceOf(raw.body);
         take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt, device }));
+        deviceAsks.fail(address);
         onDevicePending?.(deviceAsk(userCode, device));
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
