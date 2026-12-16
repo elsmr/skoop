@@ -479,6 +479,31 @@ test("without a token the api is closed, the page and health are not", async () 
   expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
 });
 
+test("casting needs a session token: a media-only one cannot start a cast and so mint itself a fresh one", async () => {
+  const swap = await globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token: bearer,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope: "media:read",
+    }),
+  });
+  const media: { access_token: string } = await swap.json();
+  const load = (token: string) =>
+    globalThis.fetch(url("/api/cast/nope/load"), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ path: "/media/tt0000001/movie/file?access_token=x" }),
+    });
+  expect((await load(media.access_token)).status).toBe(403);
+  expect((await load(await ownerTokenWith(url(""), "media:read"))).status).toBe(403);
+  // Past the guard, the session token only finds there is no such device.
+  expect((await load(bearer)).status).toBe(404);
+});
+
 test("protected-resource metadata: the origin's covers every grantable scope, /mcp's and /api's name themselves", async () => {
   const origin = url("");
   const meta = (path: string) =>
