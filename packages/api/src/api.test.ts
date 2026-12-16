@@ -780,3 +780,27 @@ test("find more peers and add peer are refused for a client that cannot, and a p
   }
   expect((await fetch(url("/api/downloads/4242/reannounce"), { method: "POST" })).status).toBe(404);
 });
+
+test("downloads lists the rows the snapshot carries, with the title and the quality its release claims", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021, ids: {} }));
+  const j = unwrap(
+    insertDownload(db, {
+      imdbId: "tt0000011",
+      episodeKey: null,
+      release: { indexer: "test", title: "Listed.2021.1080p.WEB-DL" },
+      client: "builtin",
+      clientId: "1".repeat(40),
+    }),
+  );
+  const res = await fetch(url("/api/downloads"));
+  expect(res.status).toBe(200);
+  const rows: { id: number }[] = await res.json();
+  const snapshot: { downloads: { id: number }[] } = await (await fetch(url("/api/status"))).json();
+  expect(rows).toEqual(snapshot.downloads);
+  expect(rows.find((r) => r.id === j.id)).toMatchObject({
+    state: "downloading",
+    item: { title: "Listed" },
+    quality: { resolution: "1080p" },
+    subs: [],
+  });
+});

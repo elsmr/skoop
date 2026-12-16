@@ -177,10 +177,13 @@
       "type": "object",
       "properties": {
         "season": {
-          "type": "string"
+          "type": "integer",
+          "minimum": 1
         },
         "episode": {
-          "type": "string"
+          "type": "integer",
+          "minimum": 1,
+          "description": "An episode of `season`."
         },
         "quality": {
           "type": "string",

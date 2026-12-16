@@ -1,5 +1,4 @@
-import type { BunRequest } from "bun";
-import { invalid, PrefsPatch, NewUser, UserPatch } from "@skoop/contract";
+import { invalid } from "@skoop/contract";
 import {
   CLIENTS,
   createUser,
@@ -14,8 +13,9 @@ import {
 } from "@skoop/core";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, idOf, me, missing } from "./http";
-import { attemptAsync, errAsync, fail, lift, okAsync, type RA, ResultAsync } from "@skoop/std/result";
+import { me, missing } from "./http";
+import type { Handlers } from "./ops";
+import { attemptAsync, errAsync, fail, lift, okAsync, type RA } from "@skoop/std/result";
 
 const userView = (u: User): T.UserView => ({
   id: u.id,
@@ -24,8 +24,21 @@ const userView = (u: User): T.UserView => ({
   createdAt: u.createdAt.toString(),
 });
 
-export const userRoutes = (ctx: Ctx) => {
-  const { db, guard, respond } = ctx;
+export const userHandlers = (
+  ctx: Ctx,
+): Pick<
+  Handlers,
+  | "me"
+  | "getPrefs"
+  | "updatePrefs"
+  | "listDevices"
+  | "revokeDevice"
+  | "listUsers"
+  | "createUser"
+  | "updateUser"
+  | "deleteUser"
+> => {
+  const { db } = ctx;
   const user = (id: number): RA<User> =>
     lift(getUser(db, id)).andThen((u) => (u ? okAsync(u) : errAsync(missing(`no user ${id}`))));
   // The install must keep someone who can manage it.
@@ -41,105 +54,65 @@ export const userRoutes = (ctx: Ctx) => {
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
   return {
     // Who the token belongs to; a TV shows it on its settings screen.
-    "/api/me": {
-      GET: guard("account", (_req, _srv, caller) =>
-        respond(
-          me(caller)
-            .andThen((id) => lift(getUser(db, id)))
-            .andThen((u) => (u ? okAsync({ name: u.name, role: u.role }) : errAsync(missing("no such user")))),
-        ),
-      ),
-    },
+    me: ({ caller }) =>
+      me(caller)
+        .andThen((id) => lift(getUser(db, id)))
+        .andThen((u) => (u ? okAsync({ name: u.name, role: u.role }) : errAsync(missing("no such user")))),
     // The signed-in user's own choices; a partial body changes only the keys it names.
-    "/api/me/prefs": {
-      GET: guard("account", (_req, _srv, caller) =>
-        respond(
-          me(caller)
-            .andThen((id) => lift(getUser(db, id)))
-            .map((u) => u?.prefs ?? {}),
+    getPrefs: ({ caller }) =>
+      me(caller)
+        .andThen((id) => lift(getUser(db, id)))
+        .map((u) => u?.prefs ?? {}),
+    updatePrefs: ({ caller, body: patch }) =>
+      me(caller).andThen((id) =>
+        lift(getUser(db, id)).andThen((u) =>
+          u
+            ? lift(updateUser(db, id, { prefs: { ...u.prefs, ...patch } })).map((r) => r.prefs)
+            : errAsync(fail("not-found", `no user ${id}`)),
         ),
       ),
-      PATCH: guard("account", (req: Request, _srv, caller) =>
-        respond(
-          ResultAsync.combine([me(caller), body(req, PrefsPatch)]).andThen(([id, patch]) =>
-            lift(getUser(db, id)).andThen((u) =>
-              u
-                ? lift(updateUser(db, id, { prefs: { ...u.prefs, ...patch } })).map((r) => r.prefs)
-                : errAsync(fail("not-found", `no user ${id}`)),
-            ),
-          ),
-        ),
-      ),
-    },
     // TVs signed in as this user. Revoking one takes effect at its next token
     // refresh, within auth.access_minutes.
-    "/api/me/devices": {
-      GET: guard("account", (_req, _srv, caller) =>
-        respond(
-          me(caller)
-            .andThen((id) => lift(listDeviceSessions(db, id, CLIENTS.tv.id)))
-            .map((rows) =>
-              rows.map((r): T.DeviceSessionView => ({
-                family: r.family,
-                device: r.device,
-                lastActive: r.lastActive.toString(),
-              })),
-            ),
+    listDevices: ({ caller }) =>
+      me(caller)
+        .andThen((id) => lift(listDeviceSessions(db, id, CLIENTS.tv.id)))
+        .map((rows) =>
+          rows.map((r): T.DeviceSessionView => ({
+            family: r.family,
+            device: r.device,
+            lastActive: r.lastActive.toString(),
+          })),
         ),
-      ),
-    },
-    "/api/me/devices/:family": {
-      DELETE: guard("account", (req: BunRequest<"/api/me/devices/:family">, _srv, caller) =>
-        respond(
-          me(caller)
-            .andThen((id) => lift(revokeOwnFamily(db, id, decodeURIComponent(req.params.family))))
-            .andThen((done) => (done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such device")))),
+    revokeDevice: ({ caller, params }) =>
+      me(caller)
+        .andThen((id) => lift(revokeOwnFamily(db, id, params.family)))
+        .andThen((done): RA<{ ok: true }> =>
+          done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such device")),
         ),
-      ),
-    },
-    "/api/users": {
-      GET: guard("users:read", () => respond(lift(listUsers(db)).map((all) => all.map(userView)))),
-      POST: guard("users:write", (req: Request) =>
-        respond(
-          body(req, NewUser).andThen((p) =>
-            attemptAsync("api", hashPassword(p.password))
-              .andThen((passwordHash) => lift(createUser(db, { name: p.name, role: p.role, passwordHash })))
-              .map(userView),
-          ),
-        ),
-      ),
-    },
-    "/api/users/:id": {
-      PATCH: guard("users:write", (req: BunRequest<"/api/users/:id">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(user)
-            .andThen((u) =>
-              body(req, UserPatch).andThen((p) =>
-                keepsAnOwner(u.id, p.role ?? u.role)
-                  .andThen(() => hashed(p.password))
-                  .andThen((passwordHash) =>
-                    lift(
-                      updateUser(db, u.id, {
-                        ...(p.name !== undefined && { name: p.name }),
-                        ...(p.role !== undefined && { role: p.role }),
-                        ...(passwordHash !== undefined && { passwordHash }),
-                      }),
-                    ),
-                  ),
+    listUsers: () => lift(listUsers(db)).map((all) => all.map(userView)),
+    createUser: ({ body: p }) =>
+      attemptAsync("api", hashPassword(p.password))
+        .andThen((passwordHash) => lift(createUser(db, { name: p.name, role: p.role, passwordHash })))
+        .map(userView),
+    updateUser: ({ params, body: p }) =>
+      user(params.id)
+        .andThen((u) =>
+          keepsAnOwner(u.id, p.role ?? u.role)
+            .andThen(() => hashed(p.password))
+            .andThen((passwordHash) =>
+              lift(
+                updateUser(db, u.id, {
+                  ...(p.name !== undefined && { name: p.name }),
+                  ...(p.role !== undefined && { role: p.role }),
+                  ...(passwordHash !== undefined && { passwordHash }),
+                }),
               ),
-            )
-            .map(userView),
-        ),
-      ),
-      DELETE: guard("users:write", (req: BunRequest<"/api/users/:id">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(user)
-            .andThen((u) => keepsAnOwner(u.id).andThen(() => lift(deleteUser(db, u.id))))
-            .map((deleted) => ({ deleted })),
-        ),
-      ),
-    },
+            ),
+        )
+        .map(userView),
+    deleteUser: ({ params }) =>
+      user(params.id)
+        .andThen((u) => keepsAnOwner(u.id).andThen(() => lift(deleteUser(db, u.id))))
+        .map((deleted) => ({ deleted })),
   };
 };

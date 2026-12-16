@@ -27,7 +27,7 @@ export const maskTokens = (body: Uint8Array<ArrayBuffer>, gzip: boolean): Uint8A
 // The web app's own telemetry goes through the daemon: a browser reaches no
 // collector itself, and the cookie keeps it to signed-in users. `relay` stays
 // out of `observe`, or every export would be a span and a log line of its own.
-export const otelApi = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, target: OtlpRelay | undefined) => {
+export const otelApi = ({ guard }: Pick<Ctx, "guard">, target: OtlpRelay | undefined) => {
   const forward = (signal: "traces" | "logs") =>
     guard("account", (req: Request) => {
       if (!target) return new Response(null, { status: 404 });
@@ -61,12 +61,8 @@ export const otelApi = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, targ
       );
     });
   return {
-    routes: {
-      "/api/telemetry": {
-        GET: guard("account", () =>
-          respond(okAsync({ export: target !== undefined, resource: target?.resource ?? {} })),
-        ),
-      },
+    handlers: {
+      telemetry: () => okAsync({ export: target !== undefined, resource: target?.resource ?? {} }),
     },
     relay: {
       "/otel/v1/traces": { POST: forward("traces") },

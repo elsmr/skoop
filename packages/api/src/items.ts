@@ -1,5 +1,4 @@
-import type { BunRequest } from "bun";
-import { CandidatesQuery, invalid, type MediaItem, SearchQuery } from "@skoop/contract";
+import type { MediaItem } from "@skoop/contract";
 import {
   log,
   type Images,
@@ -16,11 +15,11 @@ import { probeCache, scanner } from "./scan";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import type { Media } from "./media";
-import { imdbOf, query } from "./http";
-import { errAsync, lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
+import type { Handlers } from "./ops";
+import { lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
 
 export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probeCache>, pictures: Images) => {
-  const { pl, db, config, guard, respond, publish, sse, item, essential } = ctx;
+  const { pl, db, config, publish, sse, item, essential } = ctx;
   // The facts `download` plans from, laid out for a season grid.
   const itemDetail = (imdbId: MediaItem["imdbId"]): RA<T.ItemDetail> =>
     item(imdbId).andThen((i) =>
@@ -167,80 +166,40 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   return {
     library,
     pushLibrary,
-    routes: {
-      "/api/search": {
-        GET: guard("library:read", (req: Request) =>
-          respond(lift(query(req, SearchQuery)).andThen((p) => search(p.q, p.kind))),
-        ),
-      },
-      "/api/items/:imdb": {
-        GET: guard("library:read", (req: BunRequest<"/api/items/:imdb">) =>
-          respond(lift(imdbOf(req.params.imdb)).andThen(itemDetail)),
-        ),
-        DELETE: guard("library:write", (req: BunRequest<"/api/items/:imdb">) =>
-          respond(lift(imdbOf(req.params.imdb)).andThen(item).andThen(pl.deleteTitle).andTee(publish)),
-        ),
-      },
-      "/api/items/:imdb/files": {
-        GET: guard("library:read", (req: BunRequest<"/api/items/:imdb/files">) =>
-          respond(lift(imdbOf(req.params.imdb)).andThen(files.files)),
-        ),
-      },
-      "/api/items/:imdb/episodes/:key": {
-        DELETE: guard("library:write", (req: BunRequest<"/api/items/:imdb/episodes/:key">) =>
-          respond(
-            lift(imdbOf(req.params.imdb))
-              .andThen(item)
-              .andThen((i) =>
-                /^S\d+E\d+$/.test(req.params.key)
-                  ? pl.deleteEpisode(i, req.params.key)
-                  : errAsync(invalid(`episode key like S01E02 expected, got ${req.params.key}`)),
-              )
-              .andTee(publish),
-          ),
-        ),
-      },
-      "/api/items/:imdb/seasons/:n": {
-        DELETE: guard("library:write", (req: BunRequest<"/api/items/:imdb/seasons/:n">) =>
-          respond(
-            lift(imdbOf(req.params.imdb))
-              .andThen(item)
-              .andThen((i) =>
-                /^\d{1,3}$/.test(req.params.n)
-                  ? pl.deleteSeason(i, Number(req.params.n))
-                  : errAsync(invalid(`season number expected, got ${req.params.n}`)),
-              )
-              .andTee(publish),
-          ),
-        ),
-      },
-      "/api/items/:imdb/play": {
-        GET: guard("library:read", (req: BunRequest<"/api/items/:imdb/play">) =>
-          respond(lift(imdbOf(req.params.imdb)).andThen(item).andThen(pl.locate)),
-        ),
-      },
-      "/api/items/:imdb/candidates": {
-        GET: guard("library:read", (req: BunRequest<"/api/items/:imdb/candidates">) =>
-          respond(
-            lift(imdbOf(req.params.imdb)).andThen((id) =>
-              lift(query(req, CandidatesQuery)).andThen((p) => candidates(id, p)),
-            ),
-          ),
-        ),
-      },
-      "/api/library": {
-        GET: guard("library:read", () =>
-          respond(
-            library().andTee((rows) => {
-              refresh(rows);
-              if (!scanned.started) {
-                scanned.started = true;
-                void scan.run();
-              }
-            }),
-          ),
-        ),
-      },
-    },
+    handlers: {
+      searchTitles: ({ query }) => search(query.q, query.kind),
+      getTitle: ({ params }) => itemDetail(params.imdb),
+      deleteTitle: ({ params }) => item(params.imdb).andThen(pl.deleteTitle).andTee(publish),
+      listFiles: ({ params }) => files.files(params.imdb),
+      deleteEpisode: ({ params }) =>
+        item(params.imdb)
+          .andThen((i) => pl.deleteEpisode(i, params.key))
+          .andTee(publish),
+      deleteSeason: ({ params }) =>
+        item(params.imdb)
+          .andThen((i) => pl.deleteSeason(i, params.n))
+          .andTee(publish),
+      locate: ({ params }) => item(params.imdb).andThen(pl.locate),
+      findReleases: ({ params, query }) => candidates(params.imdb, query),
+      listLibrary: () =>
+        library().andTee((rows) => {
+          refresh(rows);
+          if (!scanned.started) {
+            scanned.started = true;
+            void scan.run();
+          }
+        }),
+    } satisfies Pick<
+      Handlers,
+      | "searchTitles"
+      | "getTitle"
+      | "deleteTitle"
+      | "listFiles"
+      | "deleteEpisode"
+      | "deleteSeason"
+      | "locate"
+      | "findReleases"
+      | "listLibrary"
+    >,
   };
 };

@@ -1,13 +1,5 @@
 import type { BunRequest } from "bun";
-import {
-  invalid,
-  isHookEvent,
-  type Download,
-  AddRequest,
-  PauseRequest,
-  PeerRequest,
-  SwapRequest,
-} from "@skoop/contract";
+import { invalid, isHookEvent, type Download } from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -20,10 +12,10 @@ import {
   listEvents,
   parseRelease,
 } from "@skoop/core";
-import type { Caller } from "./oauth";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, failures, idOf, missing, urlOf } from "./http";
+import { body, failures, missing, urlOf } from "./http";
+import type { Handlers } from "./ops";
 import { errAsync, type Failure, lift, okAsync, type RA } from "@skoop/std/result";
 
 export const rowsOf = (db: Db) => {
@@ -59,8 +51,21 @@ export const rowsOf = (db: Db) => {
   return rowOf;
 };
 
-export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
-  const { pl, db, guard, respond, publish, item, health } = ctx;
+export const downloadHandlers = (
+  ctx: Ctx,
+): Pick<
+  Handlers,
+  | "addDownload"
+  | "getDownload"
+  | "removeDownload"
+  | "pauseDownload"
+  | "swapRelease"
+  | "reannounce"
+  | "addPeer"
+  | "enrichDownload"
+  | "processAll"
+> => {
+  const { pl, db, publish, item } = ctx;
   const rowOf = rowsOf(db);
   const download = (id: number): RA<Download> =>
     lift(getDownload(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no download ${id}`))));
@@ -98,8 +103,61 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
   };
   const cannot = (d: T.Downloader, what: string) =>
     errAsync(invalid(`its client cannot ${what}`, "client_cannot", { client: d.name }));
-  const add = ({ imdbId, ...r }: AddRequest, c: Caller): RA<T.AddResult> =>
-    item(imdbId).andThen((i) => pl.request(i, { ...r, by: { via: c.client === CLIENTS.cli.id ? "cli" : "web" } }));
+  return {
+    addDownload: ({ body: { imdbId, ...r }, caller }) =>
+      item(imdbId)
+        .andThen((i) => pl.request(i, { ...r, by: { via: caller.client === CLIENTS.cli.id ? "cli" : "web" } }))
+        .andTee(publish),
+    getDownload: ({ params }) => downloadDetail(params.id),
+    removeDownload: ({ params, query }) =>
+      download(params.id)
+        .andThen((j) => pl.abandon(j, !query.keepFiles))
+        .andTee(publish),
+    pauseDownload: ({ params, body: p }) =>
+      download(params.id)
+        .andThen((j) =>
+          j.state !== "downloading"
+            ? errAsync(
+                invalid(`download ${j.id} is ${j.state}, not downloading`, "download_not_downloading", {
+                  id: j.id,
+                  state: j.state,
+                }),
+              )
+            : pl.pause(j, p.paused),
+        )
+        .andTee(publish),
+    swapRelease: ({ params, body: s }) =>
+      download(params.id)
+        .andThen((j) => pl.swap(j, { release: s.release, force: s.force, reason: "manual" }))
+        .andTee(publish),
+    reannounce: ({ params }) =>
+      download(params.id)
+        .andThen((j) =>
+          pl
+            .downloader(j.client)
+            .andThen((d) => (d.reannounce ? d.reannounce(j.clientId) : cannot(d, "find more peers"))),
+        )
+        .map(() => ({ reannounced: true })),
+    addPeer: ({ params, body: p }) =>
+      download(params.id)
+        .andThen((j) =>
+          pl
+            .downloader(j.client)
+            .andThen((d) => (d.addPeer ? d.addPeer(j.clientId, p.addr) : cannot(d, "be handed a peer"))),
+        )
+        .map((added) => ({ added })),
+    enrichDownload: ({ params }) =>
+      download(params.id)
+        .andThen((j) => lift(listEnrichments(db, { downloadId: j.id, state: "pending" })))
+        .andThen(pl.enrich)
+        .andTee(publish),
+    processAll: () => pl.processAll().andTee(publish),
+  };
+};
+
+// Hooks and the builtin engine's RPC are not JSON operations of the API.
+export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
+  const { pl, guard, respond, health } = ctx;
   // POST /hooks/<client>/<torrent-id>/<downloaded|seeded>: a nudge from a
   // client hook script. Nothing in it is trusted; the pipeline re-reads the
   // client over RPC.
@@ -135,102 +193,6 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
   };
   return {
     "/hooks/:client/:torrent/:event": { POST: hook },
-    "/api/downloads": {
-      POST: guard("downloads:write", (req: Request, _srv, caller) =>
-        respond(
-          body(req, AddRequest)
-            .andThen((r) => add(r, caller))
-            .andTee(publish),
-        ),
-      ),
-    },
-    "/api/downloads/:id": {
-      GET: guard("library:read", (req: BunRequest<"/api/downloads/:id">) =>
-        respond(lift(idOf(req.params.id)).andThen(downloadDetail)),
-      ),
-      DELETE: guard("downloads:write", (req: BunRequest<"/api/downloads/:id">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) => pl.abandon(j, !urlOf(req).searchParams.has("keepFiles")))
-            .andTee(publish),
-        ),
-      ),
-      PATCH: guard("downloads:write", (req: BunRequest<"/api/downloads/:id">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) =>
-              j.state !== "downloading"
-                ? errAsync(
-                    invalid(`download ${j.id} is ${j.state}, not downloading`, "download_not_downloading", {
-                      id: j.id,
-                      state: j.state,
-                    }),
-                  )
-                : body(req, PauseRequest).andThen((p) => pl.pause(j, p.paused)),
-            )
-            .andTee(publish),
-        ),
-      ),
-    },
-    "/api/downloads/:id/swap": {
-      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/swap">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) =>
-              body(req, SwapRequest).andThen((s) =>
-                pl.swap(j, { release: s.release, force: s.force, reason: "manual" }),
-              ),
-            )
-            .andTee(publish),
-        ),
-      ),
-    },
-    "/api/downloads/:id/reannounce": {
-      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/reannounce">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) =>
-              pl
-                .downloader(j.client)
-                .andThen((d) => (d.reannounce ? d.reannounce(j.clientId) : cannot(d, "find more peers"))),
-            )
-            .map(() => ({ reannounced: true })),
-        ),
-      ),
-    },
-    // `added` is false when the torrent already knew the peer.
-    "/api/downloads/:id/peers": {
-      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/peers">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) =>
-              body(req, PeerRequest).andThen((p) =>
-                pl
-                  .downloader(j.client)
-                  .andThen((d) => (d.addPeer ? d.addPeer(j.clientId, p.addr) : cannot(d, "be handed a peer"))),
-              ),
-            )
-            .map((added) => ({ added })),
-        ),
-      ),
-    },
-    "/api/downloads/:id/enrich": {
-      POST: guard("downloads:write", (req: BunRequest<"/api/downloads/:id/enrich">) =>
-        respond(
-          lift(idOf(req.params.id))
-            .andThen(download)
-            .andThen((j) => lift(listEnrichments(db, { downloadId: j.id, state: "pending" })))
-            .andThen(pl.enrich)
-            .andTee(publish),
-        ),
-      ),
-    },
-    "/api/process": { POST: guard("downloads:write", () => respond(pl.processAll().andTee(publish))) },
     // The builtin torrent engine lives in this process; other processes'
     // `builtin` adapter is a client of these three routes.
     "/api/client/torrents": {

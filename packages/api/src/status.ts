@@ -7,7 +7,7 @@ import { rowsOf } from "./downloads";
 import { lift, type R, type RA, ResultAsync } from "@skoop/std/result";
 
 export const statusApi = (ctx: Omit<Ctx, "publish">) => {
-  const { pl, db, config, guard, sse, respond, essential, health, version } = ctx;
+  const { pl, db, config, guard, sse, essential, health, version } = ctx;
   const rowOf = rowsOf(db);
   // A row starting or settling is the moment a run's numbers change; with
   // nobody watching there is nothing to push.
@@ -47,28 +47,30 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
         (r) => r.pending + r.waiting > 0 || r.updatedAt >= since,
       );
     });
-  const snapshot = (): RA<T.Snapshot> =>
+  const downloadRows = (): RA<T.DownloadRow[]> =>
     lift(listDownloads(db))
       .map(recentDownloads)
       .andThen(pl.views)
-      .andThen((rows) =>
-        ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
-          lift(runs(enrichments)).map((views) => ({
-            daemon: health(),
-            version,
-            seedRatio: config.handoff.seed_ratio,
-            players: pl.players,
-            languages: config.enrich.subtitles.languages,
-            sdh: config.enrich.subtitles.sdh,
-            enrichers: pl.enrichers.map((e) => e.name),
-            follows,
-            downloads: rows.map(rowOf),
-            indexing: indexing(enrichments),
-            pending: extras(enrichments),
-            runs: views,
-          })),
-        ),
-      );
+      .map((rows) => rows.map(rowOf));
+  const snapshot = (): RA<T.Snapshot> =>
+    downloadRows().andThen((rows) =>
+      ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
+        lift(runs(enrichments)).map((views) => ({
+          daemon: health(),
+          version,
+          seedRatio: config.handoff.seed_ratio,
+          players: pl.players,
+          languages: config.enrich.subtitles.languages,
+          sdh: config.enrich.subtitles.sdh,
+          enrichers: pl.enrichers.map((e) => e.name),
+          follows,
+          downloads: rows,
+          indexing: indexing(enrichments),
+          pending: extras(enrichments),
+          runs: views,
+        })),
+      ),
+    );
   // The run as the snapshot will show it, right after it was made.
   const runView = (id: number): RA<T.RunView | undefined> =>
     lift(listEnrichments(db)).andThen((rows) => lift(runs(rows)).map((rs) => rs.find((r) => r.id === id)));
@@ -84,9 +86,9 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
     publish,
     runView,
     close: () => clearInterval(tick),
+    handlers: { status: snapshot, listDownloads: downloadRows },
     routes: {
       "/health": () => Response.json(health()),
-      "/api/status": { GET: guard("library:read", () => respond(snapshot())) },
       "/events": guard(
         "library:read",
         (req: Request, server: Bun.Server<unknown>) => {

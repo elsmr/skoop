@@ -52,12 +52,7 @@ data class Candidates(
   val keep: Double,
 )
 
-@Serializable
-data class CandidatesQuery(
-  val season: String? = null,
-  val episode: String? = null,
-  val quality: String? = null,
-)
+@Serializable data class CandidatesQuery(val season: Int? = null, val episode: Int? = null, val quality: String? = null)
 
 @Serializable data class CastCaps(val codecs: List<String>, val hdr: Boolean, val direct: Boolean? = null)
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ImdbId, type MediaItem, parse, TRACEPARENT } from "@skoop/contract";
+import { FileKey, ImdbId, type MediaItem, parse, TRACEPARENT } from "@skoop/contract";
 import {
   activeTraceId,
   inSpanAsync,
@@ -51,7 +51,6 @@ export const passthrough = (ra: RA<Response>) =>
     r.headers.set("Access-Control-Allow-Origin", "*");
     return r;
   }, failure);
-export const Key = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 export const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 // A file with validators, like Express's sendFile: a matching If-None-Match
@@ -211,11 +210,10 @@ export const body = <V>(req: Request, schema: v.GenericSchema<unknown, V>): RA<V
   attemptAsync("api", req.json()).andThen(parse("api", schema));
 export const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V> =>
   parse("api", schema)(Object.fromEntries(urlOf(req).searchParams));
-export const idOf = (raw: string): R<number> => parse("api", v.pipe(v.string(), v.transform(Number), v.integer()))(raw);
 export const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw);
 
 export const target = (p: { imdb: string; key: string }) =>
-  ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);
+  ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", FileKey)(p.key))]);
 // Watch state belongs to a person; a token without one (the CLI's) has none.
 export const me = (c: Caller): RA<number> =>
   c.userId === undefined ? errAsync(fail("auth", "needs a signed-in user")) : okAsync(c.userId);

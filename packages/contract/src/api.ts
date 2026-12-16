@@ -41,8 +41,7 @@ export const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
 // A title's file: "movie", or the episode it holds.
 export const FileKey = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
 const nudge = v.pipe(v.number(), v.minValue(-600), v.maxValue(600));
-// A query string is text; these read a number out of it.
-const positiveText = v.pipe(v.string(), v.transform(Number), positive);
+// A query string is text; this reads a number out of it.
 const secondsText = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
 // W3C trace context, the only shape a URL may carry one in.
 export const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
@@ -187,8 +186,8 @@ const ProfileId = v.pipe(
 );
 // GET /api/items/:imdb/candidates
 export const CandidatesQuery = v.object({
-  season: v.optional(positiveText),
-  episode: v.optional(positiveText),
+  season: v.optional(positive),
+  episode: v.optional(v.pipe(positive, v.description("An episode of `season`."))),
   quality: v.optional(ProfileId),
 });
 export type CandidatesQuery = v.InferInput<typeof CandidatesQuery>;

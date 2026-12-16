@@ -7,9 +7,8 @@ import {
   type MediaStatus,
   type Session,
 } from "@skoop/cast";
-import type { BunRequest } from "bun";
 import { hostname } from "node:os";
-import { CastLoad, CastCommand, CastStyle } from "@skoop/contract";
+import { CastStyle } from "@skoop/contract";
 import {
   getItem,
   getSetting,
@@ -23,9 +22,10 @@ import {
   underTest,
 } from "@skoop/core";
 import type { Ctx } from "./api";
-import { body, imdbOf, missing } from "./http";
+import { imdbOf, missing } from "./http";
 import { IMAGES, STORED_NAME } from "./images";
 import type { Media } from "./media";
+import type { Handlers } from "./ops";
 import { errAsync, fail, fromSafe, lift, okAsync, type RA } from "@skoop/std/result";
 import type * as T from "@skoop/contract";
 
@@ -484,7 +484,7 @@ export const castApi = (
   files: Media,
   mediaToken: (issuer: string, caller: { userId?: number }) => Promise<string>,
 ) => {
-  const { db, config, guard, respond, sse } = ctx;
+  const { db, config, sse } = ctx;
   const cast = caster({
     base: (address) => ownOrigin(config, address),
     token: (origin, userId) => mediaToken(origin, { userId }),
@@ -525,28 +525,15 @@ export const castApi = (
   });
   return {
     cast,
-    routes: {
+    handlers: {
+      castState: () => {
+        cast.ask();
+        return okAsync(cast.state());
+      },
       // The TV fetches the stream itself, so the caller's media token rides in `path`.
-      "/api/cast": {
-        GET: guard("media:read", () => {
-          cast.ask();
-          return Response.json(cast.state());
-        }),
-      },
-      "/api/cast/:device/load": {
-        POST: guard("media:read", (req: BunRequest<"/api/cast/:device/load">, _srv, caller) =>
-          respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o, caller.userId))),
-        ),
-      },
-      "/api/cast/:device": {
-        POST: guard("media:read", (req: BunRequest<"/api/cast/:device">) =>
-          respond(
-            body(req, CastCommand).andThen((c) =>
-              c.type === "subtitles" ? cast.subtitles(req.params.device, c) : cast.command(req.params.device, c),
-            ),
-          ),
-        ),
-      },
-    },
+      castLoad: ({ params, body, caller }) => cast.load(params.device, body, caller.userId),
+      castCommand: ({ params, body: c }) =>
+        c.type === "subtitles" ? cast.subtitles(params.device, c) : cast.command(params.device, c),
+    } satisfies Pick<Handlers, "castState" | "castLoad" | "castCommand">,
   };
 };
