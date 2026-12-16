@@ -47,14 +47,15 @@ const ConnectedApps = () => {
               icon={<Blocks aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
               title={<span title={a.client}>{hostOf(a.client)}</span>}
               sub={
-                <>
+                <span className="whitespace-normal">
                   {[
                     msg.app_reaches({ what: list(a.resources.map((r) => RESOURCES[r]())) }),
                     msg.last_active({ when: ago(a.lastUsed) }),
                     msg.app_approved({ date: new Date(a.grantedAt).toLocaleDateString(getLocale()) }),
                   ].join(" · ")}
-                  <span className="block whitespace-normal">{list(a.scopes.map((s) => PERMISSIONS[s]()))}</span>
-                </>
+                  {/* A permission's own words carry commas, so they are not a list. */}
+                  <span className="block">{a.scopes.map((s) => PERMISSIONS[s]()).join(" · ")}</span>
+                </span>
               }
             >
               <Button size="sm" variant="outline" loading={busy === a.client} onClick={() => void revoke(a.client)}>
