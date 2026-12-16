@@ -323,6 +323,8 @@ data class Episode(
   val overview: String? = null,
 )
 
+@Serializable data class EpisodeDeleted(val removed: List<String>)
+
 @Serializable
 data class EpisodeStats(
   val aired: Int,
@@ -386,6 +388,8 @@ data class FollowRequest(
   val quality: String? = null,
   val client: String? = null,
 )
+
+@Serializable data class FollowResult(val follow: Follow, val downloads: List<Download>, val notes: List<String>)
 
 @Serializable data class FollowUpdate(val state: String, val skip: List<Int>? = null)
 
@@ -543,6 +547,8 @@ data class LibraryRow(
 @Serializable data class LibraryView(val movies: LibraryRoots, val series: LibraryRoots)
 
 @Serializable data class Login(val name: String, val password: String)
+
+@Serializable data class Me(val name: String, val role: String)
 
 @Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
 
@@ -773,6 +779,8 @@ data class SearchHit(
 @Serializable data class SearchOutcome(val indexer: String, val releases: Double, val error: String? = null)
 
 @Serializable data class SearchQuery(val q: String, val kind: String? = null)
+
+@Serializable data class SeasonDeleted(val removed: List<String>, val abandoned: Double, val skipped: Double)
 
 @Serializable
 data class Skip(

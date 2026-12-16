@@ -18,26 +18,32 @@
           "items": {
             "type": "integer",
             "minimum": 1
-          }
+          },
+          "description": "Only these seasons of a series."
         },
         "episode": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "With exactly one season in `seasons`, only this episode of it."
         },
         "replace": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Fetch again even what is on disk or downloading."
         },
         "quality": {
-          "type": "string"
+          "type": "string",
+          "description": "A quality profile id, one of get_title's `profiles.options`; the title's default when absent."
         },
         "client": {
           "type": "string"
         },
         "release": {
-          "type": "string"
+          "type": "string",
+          "description": "A candidate from find_releases: its `release.infoHash` in lower case, else its `release.title`."
         },
         "force": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Add `release` even when it leaves less than disk.min_free_gb free."
         },
         "stream": {
           "type": "boolean"
@@ -177,7 +183,8 @@
           "type": "string"
         },
         "quality": {
-          "type": "string"
+          "type": "string",
+          "description": "A quality profile id, one of get_title's `profiles.options`; the title's default when absent."
         }
       },
       "required": []
@@ -1424,6 +1431,20 @@
         "episode"
       ]
     },
+    "EpisodeDeleted": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "removed"
+      ]
+    },
     "EpisodeStats": {
       "type": "object",
       "properties": {
@@ -1534,6 +1555,10 @@
         "type",
         "payload"
       ]
+    },
+    "FileKey": {
+      "type": "string",
+      "pattern": "^(movie|S\\d{2}E\\d{2})$"
     },
     "Follow": {
       "type": "object",
@@ -1685,7 +1710,8 @@
           "$ref": "#/$defs/ImdbId"
         },
         "scope": {
-          "type": "string"
+          "type": "string",
+          "description": "What to follow: `*` a movie, `all` every episode, `new` episodes airing from now, `from:S02` that season on, `S02` one season, `S02E05` one episode."
         },
         "quality": {
           "type": "string"
@@ -1697,6 +1723,31 @@
       "required": [
         "imdbId",
         "scope"
+      ]
+    },
+    "FollowResult": {
+      "type": "object",
+      "properties": {
+        "follow": {
+          "$ref": "#/$defs/Follow"
+        },
+        "downloads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Download"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "follow",
+        "downloads",
+        "notes"
       ]
     },
     "FollowState": {
@@ -2417,6 +2468,26 @@
       "required": [
         "name",
         "password"
+      ]
+    },
+    "Me": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "viewer",
+            "manager",
+            "owner"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role"
       ]
     },
     "MediaFile": {
@@ -3590,6 +3661,28 @@
         "q"
       ]
     },
+    "SeasonDeleted": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abandoned": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "removed",
+        "abandoned",
+        "skipped"
+      ]
+    },
     "Skip": {
       "type": "object",
       "properties": {
@@ -3980,10 +4073,12 @@
       "type": "object",
       "properties": {
         "release": {
-          "type": "string"
+          "type": "string",
+          "description": "A candidate from find_releases: its `release.infoHash` in lower case, else its `release.title`."
         },
         "force": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Add `release` even when it leaves less than disk.min_free_gb free."
         }
       },
       "required": []
