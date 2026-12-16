@@ -42,12 +42,13 @@ export const inputOf = (
 const kindOf = (s: unknown): unknown =>
   typeof s === "object" && s !== null && "type" in s ? ("wrapped" in s ? kindOf(s.wrapped) : s.type) : undefined;
 const read = (kind: unknown, text: string): unknown => {
-  if (kind === "number") return text.trim() === "" ? text : Number(text);
+  // Number() alone would also take `0x1`, `1e2` and ` 5 `.
+  if (kind === "number") return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : text;
   if (kind === "boolean")
     return text === "" || text === "true" || text === "1" ? true : text === "false" || text === "0" ? false : text;
   return text;
 };
-const fromText = (fields: Op["params"], raw: Record<string, string>): Record<string, unknown> =>
+export const fromText = (fields: Op["params"], raw: Record<string, string>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(raw).map(([k, text]) => [k, read(kindOf(fields?.entries[k]), text)]));
 
 const decoded = (params: Record<string, string>): R<Record<string, string>> =>
