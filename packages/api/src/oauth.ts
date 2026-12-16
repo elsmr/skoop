@@ -383,11 +383,13 @@ const tokenRepo = (db: Db, clients: OAuthClientRepository, refreshTtl: Temporal.
   revoke: async (t) => take(revokeToken(db, t.accessToken)),
   revokeDescendantsOf: async (codeId) => take(revokeFamily(db, codeId)),
   // A revoked refresh token presented again is a replay: the whole family goes.
+  // RFC 6749 §5.2: a revoked grant is invalid_grant, which tells a client to
+  // sign in again; the library's own answer would be invalid_request.
   isRefreshTokenRevoked: async (t) => {
     const row = t.refreshToken ? take(getTokenByRefresh(db, t.refreshToken)) : undefined;
-    const revoked = row?.revokedAt != null;
-    if (revoked && row?.codeId) take(revokeFamily(db, row.codeId));
-    return revoked;
+    if (row?.revokedAt == null) return false;
+    if (row.codeId) take(revokeFamily(db, row.codeId));
+    throw OAuthException.invalidGrant("refresh token revoked");
   },
   getByRefreshToken: async (refreshId) => {
     const row = take(getTokenByRefresh(db, refreshId));

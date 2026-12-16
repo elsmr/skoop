@@ -1,4 +1,4 @@
-import type { DeviceSessionView, Role, UserPrefs, UserView } from "@skoop/contract";
+import type { AppGrantView, DeviceSessionView, Role, UserPrefs, UserView } from "@skoop/contract";
 import { call, json } from "@/api/http";
 
 // Owner only (users:*).
@@ -17,4 +17,6 @@ export const me = {
   devices: () => call<DeviceSessionView[]>("/api/me/devices"),
   revokeDevice: (family: string) =>
     call<unknown>(`/api/me/devices/${encodeURIComponent(family)}`, { method: "DELETE" }),
+  apps: () => call<AppGrantView[]>("/api/me/apps"),
+  revokeApp: (client: string) => call<unknown>(`/api/me/apps?${new URLSearchParams({ client })}`, { method: "DELETE" }),
 };

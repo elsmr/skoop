@@ -21,15 +21,29 @@ import {
   deleteSetting,
   putSetting,
 } from "@skoop/core";
-import type { Follow } from "@skoop/contract";
+import type { AppGrantView, Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
 import { ownerToken, ownerTokenWith } from "./fixtures/login";
 
 // Every provider answers 404 here, and the Cast discovery stays shut: the
-// daemon under test reaches nothing beyond this machine.
-const offline = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
+// daemon under test reaches nothing beyond this machine. The one document
+// served is a third-party client's (https://client.example/mcp.json).
+const APP = "https://client.example/mcp.json";
+const offline = Bun.serve({
+  port: 0,
+  fetch: (req) =>
+    new URL(req.url).pathname === "/client.example/mcp.json"
+      ? Response.json({
+          client_id: APP,
+          client_name: "Example MCP",
+          redirect_uris: ["http://127.0.0.1/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_method: "none",
+        })
+      : new Response(null, { status: 404 }),
+});
 process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
 
 // A real pipeline over an empty in-memory db and empty library roots, no
@@ -667,6 +681,127 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
   expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
+});
+
+// Signs `name` in on the login page and lets the third-party client at APP
+// reach /mcp as them: the login cookie and the client's tokens.
+const appGrant = async (name: string, password: string) => {
+  const origin = url("");
+  const sameSite = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+  const login = await globalThis.fetch(url("/oauth/login"), {
+    method: "POST",
+    headers: sameSite,
+    body: JSON.stringify({ name, password }),
+  });
+  const session = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const verifier = "w".repeat(43);
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: APP,
+    redirect_uri: "http://127.0.0.1:43123/callback",
+    scope: "library:read",
+    state: "s",
+    code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    resource: `${origin}/mcp`,
+  });
+  const decided = await globalThis.fetch(url("/oauth/consent"), {
+    method: "POST",
+    headers: { ...sameSite, cookie: session },
+    body: JSON.stringify({ request: q.toString(), approve: true, scopes: ["library:read"] }),
+  });
+  const { redirect }: { redirect: string } = await decided.json();
+  const issued = await globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: APP,
+      code: new URL(redirect).searchParams.get("code") ?? "",
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      code_verifier: verifier,
+      resource: `${origin}/mcp`,
+    }),
+  });
+  const tokens: { refresh_token: string } = await issued.json();
+  return { session, refresh: tokens.refresh_token };
+};
+const refreshApp = (refresh: string) =>
+  globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: APP, refresh_token: refresh }),
+  });
+
+test("connected apps: a third-party grant is listed for its user and the owner, and revoking it ends its refresh token", async () => {
+  const before = Temporal.Now.instant().round({ smallestUnit: "second", roundingMode: "floor" });
+  const { refresh } = await appGrant("owner", "correct horse");
+  const apps: AppGrantView[] = await (await fetch(url("/api/me/apps"))).json();
+  expect(apps).toEqual([
+    {
+      client: APP,
+      resources: ["mcp"],
+      scopes: ["library:read"],
+      grantedAt: expect.any(String),
+      lastUsed: expect.any(String),
+    },
+  ]);
+  expect(Temporal.Instant.compare(Temporal.Instant.from(apps[0]?.grantedAt ?? ""), before)).toBeGreaterThanOrEqual(0);
+  const users: { id: number; name: string }[] = await (await fetch(url("/api/users"))).json();
+  const owner = users.find((u) => u.name === "owner")?.id ?? 0;
+  expect(await (await fetch(url(`/api/users/${owner}/apps`))).json()).toEqual(apps);
+
+  // A refresh keeps the grant and moves its last use.
+  const next: { refresh_token: string } = await (await refreshApp(refresh)).json();
+  expect(next.refresh_token).toBeString();
+
+  const query = `?client=${encodeURIComponent(APP)}`;
+  expect((await fetch(url("/api/me/apps?client=skoop-web"), { method: "DELETE" })).status).toBe(404);
+  expect(await (await fetch(url(`/api/me/apps${query}`), { method: "DELETE" })).json()).toEqual({ ok: true });
+  expect(await (await fetch(url("/api/me/apps"))).json()).toEqual([]);
+  const refused = await refreshApp(next.refresh_token);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toBe("invalid_grant");
+  expect((await fetch(url(`/api/me/apps${query}`), { method: "DELETE" })).status).toBe(404);
+  expect((await fetch(url("/api/me/apps"), { method: "DELETE" })).status).toBe(400);
+
+  // The owner takes one away from someone else.
+  const kid: { id: number } = await (
+    await fetch(url("/api/users"), json("POST", { name: "appkid", role: "viewer", password: "long enough" }))
+  ).json();
+  const theirs = await appGrant("appkid", "long enough");
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps`))).json()).toHaveLength(1);
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps${query}`), { method: "DELETE" })).json()).toEqual({
+    ok: true,
+  });
+  expect((await refreshApp(theirs.refresh)).status).toBe(400);
+  expect((await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).status).toBe(200);
+});
+
+test("a new password signs the user out: their login sessions and every refresh token, a rename does not", async () => {
+  const kid: { id: number } = await (
+    await fetch(url("/api/users"), json("POST", { name: "pwkid", role: "viewer", password: "long enough" }))
+  ).json();
+  const { session, refresh } = await appGrant("pwkid", "long enough");
+  const signedIn = async () => {
+    const status: { user: unknown } = await (
+      await globalThis.fetch(url("/oauth/status"), { headers: { cookie: session } })
+    ).json();
+    return status.user;
+  };
+  expect(await signedIn()).toEqual({ name: "pwkid", role: "viewer" });
+
+  // A rename leaves them signed in.
+  expect((await fetch(url(`/api/users/${kid.id}`), json("PATCH", { name: "pwkid2" }))).status).toBe(200);
+  expect(await signedIn()).toEqual({ name: "pwkid2", role: "viewer" });
+
+  expect((await fetch(url(`/api/users/${kid.id}`), json("PATCH", { password: "another one" }))).status).toBe(200);
+  expect(await signedIn()).toBeNull();
+  const refused = await refreshApp(refresh);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toBe("invalid_grant");
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps`))).json()).toEqual([]);
+  expect((await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).status).toBe(200);
 });
 
 test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carries the server default", async () => {

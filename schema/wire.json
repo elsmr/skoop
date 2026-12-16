@@ -138,6 +138,68 @@
         "error"
       ]
     },
+    "AppGrantView": {
+      "type": "object",
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "mcp",
+              "api"
+            ],
+            "type": "string"
+          }
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "library:read",
+              "media:read",
+              "account",
+              "watch",
+              "downloads:write",
+              "follows:write",
+              "library:write",
+              "users:read",
+              "users:write",
+              "settings:read",
+              "settings:write",
+              "torrents"
+            ],
+            "type": "string"
+          }
+        },
+        "grantedAt": {
+          "type": "string"
+        },
+        "lastUsed": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "client",
+        "resources",
+        "scopes",
+        "grantedAt",
+        "lastUsed"
+      ]
+    },
+    "AppQuery": {
+      "type": "object",
+      "properties": {
+        "client": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "client"
+      ]
+    },
     "Candidates": {
       "type": "object",
       "properties": {

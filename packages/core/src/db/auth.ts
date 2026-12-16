@@ -1,6 +1,6 @@
-import { and, count, desc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Role, Device } from "@skoop/contract";
-import { secret } from "../auth";
+import { CLIENTS, secret } from "../auth";
 import type { Db } from "./index";
 import {
   type OAuthCode,
@@ -239,13 +239,16 @@ export const deleteDeviceCode = (db: Db, deviceCode: string): R<void> =>
 
 // A token refreshed within a family inherits the family's device; the grant
 // that opened the family stamps it afterwards (setTokenDevice). Its resources
-// come from the family too, and the first token's from the authorization code
-// (`codeId` is the raw code).
-export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt" | "device" | "resource">): R<void> =>
+// and grant time come from the family too, and the first token's resources
+// from the authorization code (`codeId` is the raw code).
+export const insertToken = (
+  db: Db,
+  t: Omit<OAuthToken, "revokedAt" | "createdAt" | "device" | "resource" | "grantedAt">,
+): R<void> =>
   attempt(SCOPE, () => {
     const family = t.codeId
       ? db
-          .select({ device: oauthTokens.device, resource: oauthTokens.resource })
+          .select({ device: oauthTokens.device, resource: oauthTokens.resource, grantedAt: oauthTokens.grantedAt })
           .from(oauthTokens)
           .where(eq(oauthTokens.codeId, t.codeId))
           .get()
@@ -259,7 +262,12 @@ export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt
             .get()
         : undefined;
     db.insert(oauthTokens)
-      .values({ ...t, device: family?.device ?? null, resource: family?.resource ?? code?.resource ?? null })
+      .values({
+        ...t,
+        device: family?.device ?? null,
+        resource: family?.resource ?? code?.resource ?? null,
+        grantedAt: family ? family.grantedAt : now(),
+      })
       .run();
   });
 
@@ -330,6 +338,104 @@ export const revokeDeviceFamilies = (
         ),
       )
       .run();
+  });
+
+// ---- third-party grants -----------------------------------------------------
+
+const FIRST_PARTY: readonly string[] = Object.values(CLIENTS).map((c) => c.id);
+
+// A client that is not one of Skoop's own, as this user granted it: every
+// family still redeemable, its access or its refresh token unexpired. The
+// rows not revoked are the tokens in force, refresh revoking the one before.
+export type AppGrant = {
+  clientId: string;
+  // RFC 8707 resource URIs and scopes, of every family together.
+  resource: string[];
+  scope: string[];
+  grantedAt: Temporal.Instant;
+  lastUsed: Temporal.Instant;
+};
+export const listAppGrants = (db: Db, userId: number): R<AppGrant[]> =>
+  attempt(SCOPE, () => {
+    const t = now();
+    const rows = db
+      .select()
+      .from(oauthTokens)
+      .where(
+        and(
+          eq(oauthTokens.userId, userId),
+          notInArray(oauthTokens.clientId, [...FIRST_PARTY]),
+          isNull(oauthTokens.revokedAt),
+          or(gt(oauthTokens.accessExpiresAt, t), gt(oauthTokens.refreshExpiresAt, t)),
+        ),
+      )
+      .orderBy(desc(oauthTokens.createdAt))
+      .all();
+    const words = (s: string | null) => (s ?? "").split(" ").filter(Boolean);
+    const grants = new Map<string, AppGrant>();
+    for (const r of rows) {
+      const granted = r.grantedAt ?? r.createdAt;
+      const g = grants.get(r.clientId);
+      grants.set(
+        r.clientId,
+        g
+          ? {
+              ...g,
+              resource: [...new Set([...g.resource, ...words(r.resource)])],
+              scope: [...new Set([...g.scope, ...words(r.scope)])],
+              grantedAt: Temporal.Instant.compare(granted, g.grantedAt) < 0 ? granted : g.grantedAt,
+            }
+          : {
+              clientId: r.clientId,
+              resource: words(r.resource),
+              scope: words(r.scope),
+              grantedAt: granted,
+              lastUsed: r.createdAt,
+            },
+      );
+    }
+    return [...grants.values()];
+  });
+
+// Ends every grant this user made to a third-party client: its token families,
+// and any code not yet redeemed, which would open a new one. An access token
+// already out stays good until it expires. False when there was nothing live.
+export const revokeAppGrants = (db: Db, userId: number, clientId: string): R<boolean> =>
+  attempt(SCOPE, () => {
+    if (FIRST_PARTY.includes(clientId)) return false;
+    const t = now();
+    db.update(oauthCodes)
+      .set({ revokedAt: t })
+      .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.clientId, clientId), isNull(oauthCodes.revokedAt)))
+      .run();
+    return (
+      db
+        .update(oauthTokens)
+        .set({ revokedAt: t })
+        .where(and(eq(oauthTokens.userId, userId), eq(oauthTokens.clientId, clientId), isNull(oauthTokens.revokedAt)))
+        .returning()
+        .all().length > 0
+    );
+  });
+
+// A new password signs the user out everywhere: login sessions, every token
+// family of every client, codes not yet redeemed and TV sign-ins approved but
+// not yet collected. Access tokens already out stay good until they expire.
+export const revokeUserAuth = (db: Db, userId: number): R<void> =>
+  attempt(SCOPE, () => {
+    const t = now();
+    db.$client.transaction(() => {
+      db.delete(sessions).where(eq(sessions.userId, userId)).run();
+      db.delete(oauthDeviceCodes).where(eq(oauthDeviceCodes.userId, userId)).run();
+      db.update(oauthCodes)
+        .set({ revokedAt: t })
+        .where(and(eq(oauthCodes.userId, userId), isNull(oauthCodes.revokedAt)))
+        .run();
+      db.update(oauthTokens)
+        .set({ revokedAt: t })
+        .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
+        .run();
+    })();
   });
 
 export const setRefresh = (db: Db, id: string, refreshId: string, refreshExpiresAt: Temporal.Instant): R<void> =>
