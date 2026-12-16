@@ -4,6 +4,7 @@ export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, daemonReason, isDaemonError } from "./adapters/daemon";
 export { underTest } from "./adapters/http";
+export { clientMetadata, isClientIdUrl, type ClientMetadata } from "./adapters/cimd";
 export {
   BACKDROPS as IMAGE_BACKDROPS,
   CACHE as IMAGE_CACHE,
