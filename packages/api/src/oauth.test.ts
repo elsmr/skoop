@@ -184,6 +184,7 @@ test("login: a success clears its name's count", async () => {
   expect((await wrong()).status).toBe(429);
 });
 
+// Thirty argon2 hashes at once take seconds on a busy machine, hence the timeouts.
 test("login and claim: thirty failures lock the address the proxy saw, whatever the caller put before it", async () => {
   const send = serveFresh();
   const from = (i: number) => `10.9.8.${i}, 198.51.100.1`;
@@ -194,7 +195,7 @@ test("login and claim: thirty failures lock the address the proxy saw, whatever 
   expect((await send("/oauth/login", { name: "someone", password: "x" }, from(99))).status).toBe(429);
   expect((await send("/oauth/claim/check", { token: "ABCD1234" }, from(99))).status).toBe(429);
   expect((await send("/oauth/login", { name: "someone", password: "x" }, "198.51.100.2")).status).toBe(401);
-});
+}, 60_000);
 
 test("login without a proxy: X-Forwarded-For is the caller's to write, so it is not their address", async () => {
   const send = serveFresh(config);
@@ -202,7 +203,7 @@ test("login without a proxy: X-Forwarded-For is the caller's to write, so it is 
     Array.from({ length: 31 }, (_, i) => send("/oauth/login", { name: `stranger-${i}`, password: "x" }, `10.0.0.${i}`)),
   );
   expect(misses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([...Array(30).fill(401), 429]);
-});
+}, 60_000);
 
 test("authorize without a session bounces to /login and back", async () => {
   const res = await fetch(authorizeUrl("library:read"), { redirect: "manual" });
