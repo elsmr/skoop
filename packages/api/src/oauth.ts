@@ -40,6 +40,9 @@ import {
   type DeviceAsk,
   type DeviceView,
   type OAuthStatus,
+  RESOURCES,
+  type Resource,
+  SCOPE_GROUPS,
   SCOPES,
 } from "@skoop/contract";
 import {
@@ -94,6 +97,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import type { R } from "@skoop/std/result";
+import { crossOrigin } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
@@ -126,9 +130,6 @@ const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
 const DEVICE_INTERVAL_S = 5;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
-// RFC 8707 resources on this server a token can be for: the HTTP API and the MCP endpoint.
-export type Resource = "api" | "mcp";
-const RESOURCES: readonly Resource[] = ["mcp", "api"];
 // The web app's page where a person approves a third-party client.
 const CONSENT_PATH = "/consent";
 // Third-party client documents held at once; a full cache just starts over.
@@ -482,26 +483,32 @@ const noteClient = (req: Request, body: Record<string, unknown>): string | undef
 };
 
 // RFC 8707 resources, compared after the URL parser has lowercased scheme
-// and host (the MCP spec asks servers to accept either case).
-const resourceUris = (origin: string) => RESOURCES.map((r) => `${origin}/${r}`);
-const canonical = (uri: string) => (URL.canParse(uri) ? new URL(uri).href : uri);
+// and host (the MCP spec asks servers to accept either case). The origin, as
+// the root protected-resource metadata names it, is written without the
+// slash the parser adds.
+const resourceUris = (origin: string) => [origin, ...RESOURCES.map((r) => `${origin}/${r}`)];
+const canonical = (uri: string) => {
+  if (!URL.canParse(uri)) return uri;
+  const u = new URL(uri);
+  return u.href === `${u.origin}/` ? u.origin : u.href;
+};
 const invalidTarget = (origin: string) =>
   json(400, {
     error: "invalid_target",
-    error_description: `resource must be one or both of ${resourceUris(origin).join(" and ")}`,
+    error_description: `resource must be one or more of ${resourceUris(origin).join(", ")}`,
   });
 // Object.fromEntries keeps one of a repeated field, and resources repeat.
 const resourcesIn = async (req: Request): Promise<string[]> =>
   (req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")
     ? new URLSearchParams(await req.clone().text()).getAll("resource").map(canonical)
     : [];
-// A token with an audience is good only where it names; one without is a
-// first-party client's, good for the API alone.
+// A token with an audience is good only where it names, the origin naming
+// every resource; one without is a first-party client's, good for the API alone.
 const audienceAccepts = (aud: unknown, cid: unknown, origin: string, resource: Resource) => {
   const named = typeof aud === "string" ? [aud] : Array.isArray(aud) ? aud : undefined;
   return named === undefined
     ? resource === "api" && typeof cid === "string" && KNOWN_CLIENTS.has(cid)
-    : named.includes(`${origin}/${resource}`);
+    : named.includes(origin) || named.includes(`${origin}/${resource}`);
 };
 // RFC 6749 §3.1: a parameter appears at most once (RFC 8707 lets `resource`
 // repeat). The library keeps the last of a repeated one and this file reads
@@ -518,6 +525,9 @@ const formOnly = async (req: Request): Promise<Response | undefined> => {
   const twice = repeated(new URLSearchParams(await req.clone().text())) ?? repeated(new URL(req.url).searchParams);
   return twice ? invalidRequest(`${twice} given more than once`) : undefined;
 };
+// What a grant reaches, for the consent page.
+const reachedBy = (resource: string[], origin: string): Resource[] =>
+  RESOURCES.filter((r) => resource.includes(origin) || resource.includes(`${origin}/${r}`));
 // The audience is the server's to set from the grant, never the client's to ask for.
 const CLIENT_AUDIENCE = new Set(["aud", "audience", "resource"]);
 const withoutAudience = (fields: Record<string, unknown>) =>
@@ -764,8 +774,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     if (row?.clientId !== clientId)
       return json(400, { error: "invalid_grant", error_description: "no such code or refresh token for this client" });
     const granted = (row.resource ?? "").split(" ").filter(Boolean);
+    // A grant for the origin may be narrowed to one of the resources under it.
+    const covered = (r: string) =>
+      granted.includes(r) || (granted.includes(origin) && resourceUris(origin).includes(r));
     // A third-party token without an audience would pass for a first-party one.
-    if (granted.length === 0 || asked.some((r) => !granted.includes(r))) return invalidTarget(origin);
+    if (granted.length === 0 || !asked.every(covered)) return invalidTarget(origin);
     return asked.length > 0 ? [...new Set(asked)] : granted;
   };
 
@@ -812,15 +825,21 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (asked instanceof Response) return asked;
         const role = new Set<string>(scopesOf(user.role));
         const redirect = new URL(asked.auth.redirectUri ?? "");
+        const scopes = asked.auth.scopes
+          .map((s) => s.name)
+          .filter(isScope)
+          .filter((s) => role.has(s));
         return json(200, {
           name: asked.auth.client.name,
           clientHost: new URL(asked.auth.client.id).host,
           redirectHost: redirect.host,
           loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
-          scopes: asked.auth.scopes
-            .map((s) => s.name)
-            .filter(isScope)
-            .filter((s) => role.has(s)),
+          scopes,
+          resources: reachedBy(asked.resource, origin),
+          groups: SCOPE_GROUPS.map((g) => ({
+            name: g.name,
+            scopes: g.scopes.filter((s) => scopes.includes(s)),
+          })).filter((g) => g.scopes.length > 0),
         } satisfies ConsentView);
       }),
       POST: via(async (as, req, origin) => {
@@ -838,6 +857,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           const denied = { error: "access_denied", ...(auth.state ? { state: auth.state } : {}), iss: origin };
           return json(200, { redirect: withParams(auth.redirectUri ?? "", denied) } satisfies ConsentRedirect);
         }
+        if (body.output.scopes === undefined) return json(400, { error: "an approval names the scopes it grants" });
+        // The code carries these scopes; the token exchange narrows them to the role again.
+        const chosen = new Set<string>(body.output.scopes);
+        const role = new Set<string>(scopesOf(user.role));
+        auth.scopes = auth.scopes.filter((s) => chosen.has(s.name) && role.has(s.name));
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;
         auth.authTime = Math.floor(Date.now() / 1000);
@@ -845,7 +869,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         // The library issues the code without its resources; the client has
         // not seen it yet, so nothing can redeem it before they are set.
         take(setCodeResource(db, new URL(code).searchParams.get("code") ?? "", resource.join(" ")));
-        log.info("consent", fields);
+        log.info("consent", { ...fields, scope: scopeString(auth.scopes) });
         return json(200, { redirect: withParams(code, { iss: origin }) } satisfies ConsentRedirect);
       }),
     },
@@ -855,7 +879,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // grants. So the page cannot leak what it never held, and <img>, <video>
     // and EventSource authenticate like any fetch. Every other caller gets
     // the RFC 6749 body.
-    "/oauth/token": {
+    "/oauth/token": crossOrigin({
       POST: via(async (as, req, origin) => {
         const malformed = await formOnly(req);
         if (malformed) return malformed;
@@ -906,24 +930,24 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           );
         return out;
       }),
-    },
-    "/oauth/revoke": {
+    }),
+    "/oauth/revoke": crossOrigin({
       POST: via(
         async (as, req) => (await formOnly(req)) ?? responseToVanilla(await as.revoke(await requestFromVanilla(req))),
       ),
-    },
-    "/oauth/jwks": { GET: via(async (as) => responseToVanilla(as.jwks())) },
+    }),
+    "/oauth/jwks": crossOrigin({ GET: via(async (as) => responseToVanilla(as.jwks())) }),
     "/oauth/userinfo": {
       GET: via(async (as, req) => responseToVanilla(await as.userInfo(await requestFromVanilla(req)))),
     },
-    "/.well-known/openid-configuration": {
+    "/.well-known/openid-configuration": crossOrigin({
       GET: via(async (as, _req, origin) =>
         server(origin).oidc
           ? responseToVanilla(as.openidConfiguration())
           : json(404, { error: "openid connect needs https or localhost" }),
       ),
-    },
-    "/.well-known/oauth-authorization-server": {
+    }),
+    "/.well-known/oauth-authorization-server": crossOrigin({
       GET: via(async (as, _req, issuer) => {
         return json(200, {
           issuer,
@@ -941,7 +965,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           authorization_response_iss_parameter_supported: true,
         });
       }),
-    },
+    }),
     // RFC 8628 for a TV. It asks here, shows `user_code`, and polls the token
     // endpoint; a person signed in on the web app enters the code below.
     // `verification_uri` is where the web app lives, not this TV's address.

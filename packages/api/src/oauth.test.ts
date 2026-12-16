@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CIMD_SCOPES,
   cliSecret,
   CLIENTS,
   createUser,
@@ -15,7 +16,7 @@ import {
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
-import { type DeviceAsk, SCOPES } from "@skoop/contract";
+import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
@@ -330,6 +331,20 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   const rotated = await page({ grant_type: "refresh_token" }, cookies);
   expect(rotated.status).toBe(200);
   expect(flags(rotated, "skoop_rt")).not.toBe(flags(issued, "skoop_rt"));
+  // CORS opens the endpoint to other origins, not the jar.
+  const elsewhere = await fetch(`${origin}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "sec-fetch-site": "cross-site",
+      origin: "https://evil.example",
+      cookie: jar(rotated),
+    },
+    body: new URLSearchParams({ client_id: "skoop-web", grant_type: "refresh_token" }),
+  });
+  expect(elsewhere.status).toBe(400);
+  expect(elsewhere.headers.getSetCookie()).toEqual([]);
+  expect(elsewhere.headers.has("access-control-allow-credentials")).toBe(false);
   const swapped = await page(
     {
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -596,11 +611,18 @@ const signIn = async (name: string, role: "viewer" | "manager") => {
   });
   return res.headers.get("set-cookie")?.split(";")[0] ?? "";
 };
-const decide = (session: string, request: string, approve: boolean, headers: Record<string, string> = sameSite) =>
+// Approving ticks every scope unless `scopes` says otherwise; the server keeps what was asked for.
+const decide = (
+  session: string,
+  request: string,
+  approve: boolean,
+  headers: Record<string, string> = sameSite,
+  scopes: readonly string[] = SCOPES,
+) =>
   fetch(`${at}/oauth/consent`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: session, ...headers },
-    body: JSON.stringify({ request, approve }),
+    body: JSON.stringify(approve ? { request, approve, scopes } : { request, approve }),
   });
 const tokenAt = (fields: Record<string, string>, resources: string[] = []) => {
   const body = new URLSearchParams(fields);
@@ -657,6 +679,11 @@ test("third-party client: login, consent, then a code and a token for /mcp that 
     redirectHost: "127.0.0.1:43123",
     loopback: true,
     scopes: ["library:read", "downloads:write"],
+    groups: [
+      { name: "library", scopes: ["library:read"] },
+      { name: "downloads", scopes: ["downloads:write"] },
+    ],
+    resources: ["mcp"],
   });
   expect((await fetch(`${at}/oauth/consent?${query}`)).status).toBe(401);
   expect((await decide(manager(), query, true, { "sec-fetch-site": "cross-site" })).status).toBe(403);
@@ -715,6 +742,38 @@ test("a viewer approving downloads:write gets a token without it", async () => {
   expect(view.scopes).toEqual(["library:read"]);
   const tokens: Tokens = await (await grantFor(sessions.viewer, query)).json();
   expect(tokens.scope).toBe("library:read");
+});
+
+test("consent grants only the scopes ticked, and of those only what was asked for and the role allows", async () => {
+  const query = cimdQuery({ scope: "library:read downloads:write torrents" });
+  const res = await decide(manager(), query, true, sameSite, ["downloads:write", "settings:write", "torrents"]);
+  const { redirect }: { redirect: string } = await res.json();
+  const back = new URL(redirect);
+  const tokens: Tokens = await (
+    await tokenAt(
+      {
+        grant_type: "authorization_code",
+        client_id: CIMD,
+        code: back.searchParams.get("code") ?? "",
+        redirect_uri: loopback,
+        code_verifier: verifier,
+      },
+      [MCP],
+    )
+  ).json();
+  expect(tokens.scope).toBe("downloads:write");
+  expect(claims(tokens.access_token).scope).toBe("downloads:write");
+  const unnamed = await fetch(`${at}/oauth/consent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: manager(), ...sameSite },
+    body: JSON.stringify({ request: query, approve: true }),
+  });
+  expect(unnamed.status).toBe(400);
+});
+
+test("every scope a person can grant is in exactly one consent group", () => {
+  const grouped: string[] = SCOPE_GROUPS.flatMap((g) => g.scopes);
+  expect(grouped.toSorted()).toEqual(CIMD_SCOPES.toSorted());
 });
 
 test("refused: a document that is not its URL's, an unlisted redirect_uri, a client_id that is not https", async () => {
@@ -866,6 +925,26 @@ test("the token endpoint takes a form only, so a JSON array client_id cannot ski
   expect(repeated.status).toBe(400);
 });
 
+test("resource=<origin>: consent says both, and the token is good on /mcp and /api", async () => {
+  const scope = "library:read";
+  const query = cimdQuery({ scope, resource: [`${at}/`] });
+  const view: { resources: string[] } = await (
+    await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } })
+  ).json();
+  expect(view.resources).toEqual(["mcp", "api"]);
+  const whole: Tokens = await (await grantFor(manager(), query, [])).json();
+  expect(claims(whole.access_token).aud).toEqual([at]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(whole.access_token) })).status).toBe(200);
+  expect((await fetch(MCP, { method: "POST", headers: bearer(whole.access_token) })).status).toBe(200);
+  // Asked at the token endpoint by its origin, or narrowed to one resource under it.
+  expect(claims((await (await grantFor(manager(), query, [at])).json()).access_token).aud).toEqual([at]);
+  const narrowed: Tokens = await (await grantFor(manager(), query, [MCP])).json();
+  expect(claims(narrowed.access_token).aud).toEqual([MCP]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(narrowed.access_token) })).status).toBe(401);
+  // An origin that is not this server's is still another server.
+  expect((await grantFor(manager(), query, ["http://localhost:1/"])).status).toBe(400);
+});
+
 test("the token and revoke endpoints fetch no document for a client nobody authorized", async () => {
   const before = fetched.length;
   const stranger = "https://client.example/never.json";
@@ -883,6 +962,41 @@ test("the token and revoke endpoints fetch no document for a client nobody autho
   });
   expect(revoke.status).toBe(401);
   expect(fetched.length).toBe(before);
+});
+
+test("CORS: token, revoke, jwks and discovery answer any origin, never with credentials", async () => {
+  const preflight = await fetch(`${at}/oauth/token`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://client.example",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(Object.fromEntries(preflight.headers)).toMatchObject({
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers":
+      "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id",
+    "access-control-max-age": "86400",
+  });
+  const cross = { origin: "https://client.example", "sec-fetch-site": "cross-site" };
+  const answers = [
+    preflight,
+    await tokenAt({ grant_type: "refresh_token", client_id: CIMD, refresh_token: "x" }),
+    await fetch(`${at}/oauth/revoke`, { method: "POST", headers: cross }),
+    await fetch(`${at}/oauth/jwks`, { headers: cross }),
+    await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: cross }),
+    await fetch(`${at}/.well-known/openid-configuration`, { headers: cross }),
+  ];
+  for (const res of answers) {
+    expect(res.headers.get("access-control-allow-origin"), res.url).toBe("*");
+    expect(res.headers.has("access-control-allow-credentials"), res.url).toBe(false);
+  }
+  expect((await fetch(`${at}/oauth/jwks`, { method: "OPTIONS" })).headers.get("access-control-allow-methods")).toBe(
+    "GET, OPTIONS",
+  );
 });
 
 test("discovery: client ID metadata documents, iss, and every grantable scope", async () => {
