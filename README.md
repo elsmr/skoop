@@ -253,8 +253,25 @@ Each origin is its own issuer, so you sign in once per address.
 ### HTTP API
 
 The web app talks to a JSON API on the same listener: `/api/status`, `/api/library`,
-`/api/items/<imdb>`, `/api/downloads`, `/api/follows`, and `/events` (SSE). Its shapes are valibot
-schemas in `packages/contract`.
+`/api/items/<imdb>`, `/api/downloads`, `/api/follows`, and `/events` (SSE). Every JSON route, its
+scope and its shapes are one table of valibot schemas, `packages/contract/src/ops.ts`;
+`schema/wire.json` is the same as JSON Schema.
+
+### MCP
+
+`/mcp` is a Model Context Protocol server (streamable HTTP, spec 2025-11-25). Add
+`https://<your Skoop>/mcp` to an MCP client and it finds everything else itself: the 401 names the
+protected-resource metadata, which names Skoop as the authorization server. The client is identified
+by its [client ID metadata document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/),
+signs in with PKCE, and you approve it on a consent page that shows its address, where the answer
+goes, and the permissions it asked for, each of which you can untick. Its tokens are bound to `/mcp`
+(or `/api`, or both when it asks for the origin) and never carry more than your role.
+
+The tools are the API's own operations: search titles, read a title, the library and downloads, find
+releases, add, pause, swap and remove downloads, follow and unfollow, delete titles, seasons and
+episodes. A client sees the tools your role allows; one whose token lacks a tool's scope is asked to
+come back for it. Settings → Devices lists connected apps and revokes them. Behind a reverse proxy
+the public address must be in `daemon.origins`, as for the web app.
 
 ## CLI reference
 

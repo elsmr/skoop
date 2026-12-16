@@ -138,8 +138,13 @@ index.ts                  the public surface cli and api import
 ```
 
 The daemon's whole HTTP surface — `/health`, `/hooks`, `/api`, `/events`, `/images`, the web app —
-is `@skoop/api`: one file of routes per resource (`downloads.ts`, `items.ts`, `settings.ts`, …),
-the plumbing they share in `http.ts`, and `api.ts` putting them together. `skoop daemon` only boots
+is `@skoop/api`. Every JSON route is a row of `packages/contract/src/ops.ts`: method, path, scope,
+valibot schemas for params, query, body and reply, a summary, and for some a `tool` with MCP
+annotations. `ops.ts` in `@skoop/api` turns the table into routes; the handlers live in one file per
+resource (`downloads.ts`, `items.ts`, `settings.ts`, …), typed by the table, so a handler that
+returns the wrong shape does not compile. `mcp.ts` serves the rows with a `tool` at `/mcp`, run by
+the same handlers. Streams, images, hooks and `/events` are hand-written routes. `oauth.ts` is the
+authorization server; `http.ts` holds the plumbing, and `api.ts` puts it together. `skoop daemon` only boots
 the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
 Errors are values (`neverthrow`, wrapped in `@skoop/std/result`); `throw` is a lint error.
