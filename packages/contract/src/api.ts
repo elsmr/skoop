@@ -518,12 +518,13 @@ export const ConsentView = v.object({
 });
 export type ConsentView = v.InferOutput<typeof ConsentView>;
 // POST /oauth/consent: the answer; `request` is the authorization request's
-// query string. An approval names the scopes the person ticked; the grant is
-// those that were also asked for and are in their role, never more.
-export const ConsentDecision = v.variant("approve", [
-  v.object({ request: v.string(), approve: v.literal(true), scopes: v.array(v.picklist(SCOPES)) }),
-  v.object({ request: v.string(), approve: v.literal(false) }),
-]);
+// query string. An approval must name the scopes the person ticked; the grant
+// is those that were also asked for and are in their role, never more.
+export const ConsentDecision = v.object({
+  request: v.string(),
+  approve: v.boolean(),
+  scopes: v.optional(v.array(v.picklist(SCOPES))),
+});
 export type ConsentDecision = v.InferInput<typeof ConsentDecision>;
 // Its reply: where the browser goes next, back to the client with a code or with access_denied.
 export const ConsentRedirect = v.object({ redirect: v.string() });

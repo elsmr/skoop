@@ -825,7 +825,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const user = sessionUser(req);
         if (!user) return json(401, { error: "sign in" });
         const body = v.safeParse(ConsentDecision, await req.json().catch(() => undefined));
-        if (!body.success) return json(400, { error: "request, approve and, to approve, scopes expected" });
+        if (!body.success) return json(400, { error: "request and approve expected" });
         const asked = await thirdPartyRequest(as, body.output.request, origin);
         if (asked instanceof Response) return asked;
         const { auth, resource } = asked;
@@ -835,6 +835,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           const denied = { error: "access_denied", ...(auth.state ? { state: auth.state } : {}), iss: origin };
           return json(200, { redirect: withParams(auth.redirectUri ?? "", denied) } satisfies ConsentRedirect);
         }
+        if (body.output.scopes === undefined) return json(400, { error: "an approval names the scopes it grants" });
         // The code carries these scopes; the token exchange narrows them to the role again.
         const chosen = new Set<string>(body.output.scopes);
         const role = new Set<string>(scopesOf(user.role));

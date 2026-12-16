@@ -668,6 +668,26 @@
         },
         "approve": {
           "type": "boolean"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "library:read",
+              "media:read",
+              "account",
+              "watch",
+              "downloads:write",
+              "follows:write",
+              "library:write",
+              "users:read",
+              "users:write",
+              "settings:read",
+              "settings:write",
+              "torrents"
+            ],
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -720,6 +740,59 @@
             ],
             "type": "string"
           }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "enum": [
+                  "library",
+                  "downloads",
+                  "follows",
+                  "watching",
+                  "account",
+                  "administration"
+                ],
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "library:read",
+                    "media:read",
+                    "account",
+                    "watch",
+                    "downloads:write",
+                    "follows:write",
+                    "library:write",
+                    "users:read",
+                    "users:write",
+                    "settings:read",
+                    "settings:write",
+                    "torrents"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "scopes"
+            ]
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "mcp",
+              "api"
+            ],
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -727,7 +800,9 @@
         "clientHost",
         "redirectHost",
         "loopback",
-        "scopes"
+        "scopes",
+        "groups",
+        "resources"
       ]
     },
     "CustomIndexerSchema": {
