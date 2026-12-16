@@ -4,6 +4,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   cliSecret,
+  CLIENTS,
   createUser,
   DEVICE_GRANT,
   hashPassword,
@@ -826,6 +827,43 @@ test("authenticate: api takes first-party and both-resource tokens, never an /mc
   // A code for both resources can still be redeemed for one of them.
   const narrowed: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [API])).json();
   expect(claims(narrowed.access_token).aud).toEqual([API]);
+});
+
+test("a repeated parameter is refused: a first-party client_id cannot carry a third-party client past consent", async () => {
+  // Someone opened the client's authorize URL once, so its document is cached.
+  await fetch(`${at}/oauth/authorize?${cimdQuery()}`, { headers: { cookie: manager() }, redirect: "manual" });
+  const smuggled = `client_id=${CLIENTS.web.id}&${cimdQuery()}`;
+  const res = await fetch(`${at}/oauth/authorize?${smuggled}`, { headers: { cookie: manager() }, redirect: "manual" });
+  expect(res.status).toBe(400);
+  expect(res.headers.get("location")).toBeNull();
+  expect((await decide(manager(), `?${smuggled}`, true)).status).toBe(400);
+});
+
+test("the token endpoint takes a form only, so a JSON array client_id cannot skip the audience", async () => {
+  const query = cimdQuery();
+  const approved = await decide(manager(), query, true);
+  const { redirect }: { redirect: string } = await approved.json();
+  const back = new URL(redirect);
+  const asJson = await fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      grant_type: "authorization_code",
+      client_id: [CIMD],
+      code: back.searchParams.get("code"),
+      redirect_uri: back.origin + back.pathname,
+      code_verifier: verifier,
+    }),
+  });
+  expect(asJson.status).toBe(400);
+  const twice = new URLSearchParams({ grant_type: "authorization_code", client_id: CLIENTS.web.id });
+  twice.append("client_id", CIMD);
+  const repeated = await fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: twice,
+  });
+  expect(repeated.status).toBe(400);
 });
 
 test("the token and revoke endpoints fetch no document for a client nobody authorized", async () => {

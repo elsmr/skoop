@@ -495,11 +495,28 @@ const resourcesIn = async (req: Request): Promise<string[]> =>
   (req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")
     ? new URLSearchParams(await req.clone().text()).getAll("resource").map(canonical)
     : [];
-// A token with an audience is good only where it names; one without, as the
-// first-party clients' are, is good for the API alone.
-const audienceAccepts = (aud: unknown, origin: string, resource: Resource) => {
+// A token with an audience is good only where it names; one without is a
+// first-party client's, good for the API alone.
+const audienceAccepts = (aud: unknown, cid: unknown, origin: string, resource: Resource) => {
   const named = typeof aud === "string" ? [aud] : Array.isArray(aud) ? aud : undefined;
-  return named === undefined ? resource === "api" : named.includes(`${origin}/${resource}`);
+  return named === undefined
+    ? resource === "api" && typeof cid === "string" && KNOWN_CLIENTS.has(cid)
+    : named.includes(`${origin}/${resource}`);
+};
+// RFC 6749 §3.1: a parameter appears at most once (RFC 8707 lets `resource`
+// repeat). The library keeps the last of a repeated one and this file reads
+// the first, so a request naming two clients is refused, not reconciled.
+const repeated = (params: URLSearchParams) =>
+  [...new Set(params.keys())].find((k) => k !== "resource" && params.getAll(k).length > 1);
+const invalidRequest = (description: string) => json(400, { error: "invalid_request", error_description: description });
+// The token-side endpoints take a form (RFC 6749 §4.1.3, RFC 7009 §2.1,
+// RFC 8628 §3.1). The library also reads JSON, where a field can be an array
+// this file sees as absent and the library as its first element.
+const formOnly = async (req: Request): Promise<Response | undefined> => {
+  if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
+    return invalidRequest("expected an application/x-www-form-urlencoded body");
+  const twice = repeated(new URLSearchParams(await req.clone().text())) ?? repeated(new URL(req.url).searchParams);
+  return twice ? invalidRequest(`${twice} given more than once`) : undefined;
 };
 // The audience is the server's to set from the grant, never the client's to ask for.
 const CLIENT_AUDIENCE = new Set(["aud", "audience", "resource"]);
@@ -644,7 +661,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       // session token, and one for the API (media is part of it).
       if (
         !payload ||
-        !audienceAccepts(payload.aud, issuer, "api") ||
+        !audienceAccepts(payload.aud, payload.cid, issuer, "api") ||
         typeof payload.scope !== "string" ||
         !hasScope(payload.scope, "media:read") ||
         !hasScope(payload.scope, "library:read") ||
@@ -713,6 +730,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     origin: string,
   ): Promise<{ auth: AuthorizationRequest; resource: string[] } | Response> => {
     const params = new URLSearchParams(search);
+    const twice = repeated(params);
+    if (twice) return invalidRequest(`${twice} given more than once`);
     await thirdParty(params.get("client_id") ?? "", origin, true);
     const auth = await as.validateAuthorizationRequest(new OAuthRequest({ query: Object.fromEntries(params) }));
     if (!auth.codeChallenge || auth.codeChallengeMethod !== "S256")
@@ -758,6 +777,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     "/oauth/authorize": {
       GET: via(async (as, req, origin) => {
         const url = new URL(req.url);
+        const twice = repeated(url.searchParams);
+        if (twice) return invalidRequest(`${twice} given more than once`);
         const user = sessionUser(req);
         const toLogin = () => {
           const back = new URL("/login", origin);
@@ -770,6 +791,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           return asked instanceof Response ? asked : Response.redirect(`${origin}${CONSENT_PATH}${url.search}`, 302);
         }
         const auth = await as.validateAuthorizationRequest(await requestFromVanilla(req));
+        // Only the web app is approved without asking.
+        if (auth.client.id !== CLIENTS.web.id) throw OAuthException.invalidClient();
         if (!user) return toLogin();
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;
@@ -834,6 +857,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // the RFC 6749 body.
     "/oauth/token": {
       POST: via(async (as, req, origin) => {
+        const malformed = await formOnly(req);
+        if (malformed) return malformed;
         const resources = await resourcesIn(req);
         const raw = await requestFromVanilla(req);
         const clientId = noteClient(req, raw.body);
@@ -883,7 +908,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       }),
     },
     "/oauth/revoke": {
-      POST: via(async (as, req) => responseToVanilla(await as.revoke(await requestFromVanilla(req)))),
+      POST: via(
+        async (as, req) => (await formOnly(req)) ?? responseToVanilla(await as.revoke(await requestFromVanilla(req))),
+      ),
     },
     "/oauth/jwks": { GET: via(async (as) => responseToVanilla(as.jwks())) },
     "/oauth/userinfo": {
@@ -920,6 +947,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // `verification_uri` is where the web app lives, not this TV's address.
     "/oauth/device_authorization": {
       POST: via(async (_as, req, origin) => {
+        const malformed = await formOnly(req);
+        if (malformed) return malformed;
         const raw = await requestFromVanilla(req);
         noteClient(req, raw.body);
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
@@ -1112,7 +1141,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     const verified = await verify(req, o.query === true, resource);
     if (verified instanceof Response) return verified;
     const { payload, origin } = verified;
-    if (!audienceAccepts(payload.aud, origin, resource))
+    if (!audienceAccepts(payload.aud, payload.cid, origin, resource))
       return unauthorized(`token is not for ${origin}/${resource}`, resource, origin);
     const sub = Number(payload.sub);
     const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
