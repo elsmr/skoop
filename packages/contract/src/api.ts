@@ -22,6 +22,7 @@ import {
   Resolution,
   ROLES,
   RunView,
+  RESOURCES,
   SCOPE_GROUPS,
   SCOPES,
   Scored,
@@ -504,7 +505,8 @@ export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
 // against. `loopback`: the answer goes to a port on this computer, which any
 // program running there could have opened. `scopes` are what the person's
 // role lets the client have; `groups` the same scopes as the page shows them
-// (SCOPE_GROUPS, empty groups left out).
+// (SCOPE_GROUPS, empty groups left out). `resources`: what of this server the
+// grant reaches; both when the client asked for the whole origin.
 export const ConsentView = v.object({
   name: v.string(),
   clientHost: v.string(),
@@ -512,6 +514,7 @@ export const ConsentView = v.object({
   loopback: v.boolean(),
   scopes: v.array(v.picklist(SCOPES)),
   groups: v.array(v.object({ name: v.picklist(SCOPE_GROUPS.map((g) => g.name)), scopes: v.array(v.picklist(SCOPES)) })),
+  resources: v.array(v.picklist(RESOURCES)),
 });
 export type ConsentView = v.InferOutput<typeof ConsentView>;
 // POST /oauth/consent: the answer; `request` is the authorization request's

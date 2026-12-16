@@ -40,6 +40,8 @@ import {
   type DeviceAsk,
   type DeviceView,
   type OAuthStatus,
+  RESOURCES,
+  type Resource,
   SCOPE_GROUPS,
   SCOPES,
 } from "@skoop/contract";
@@ -127,9 +129,6 @@ const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
 const DEVICE_INTERVAL_S = 5;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
-// RFC 8707 resources on this server a token can be for: the HTTP API and the MCP endpoint.
-export type Resource = "api" | "mcp";
-const RESOURCES: readonly Resource[] = ["mcp", "api"];
 // The web app's page where a person approves a third-party client.
 const CONSENT_PATH = "/consent";
 // Third-party client documents held at once; a full cache just starts over.
@@ -483,25 +482,35 @@ const noteClient = (req: Request, body: Record<string, unknown>): string | undef
 };
 
 // RFC 8707 resources, compared after the URL parser has lowercased scheme
-// and host (the MCP spec asks servers to accept either case).
-const resourceUris = (origin: string) => RESOURCES.map((r) => `${origin}/${r}`);
-const canonical = (uri: string) => (URL.canParse(uri) ? new URL(uri).href : uri);
+// and host (the MCP spec asks servers to accept either case). The origin, as
+// the root protected-resource metadata names it, is written without the
+// slash the parser adds.
+const resourceUris = (origin: string) => [origin, ...RESOURCES.map((r) => `${origin}/${r}`)];
+const canonical = (uri: string) => {
+  if (!URL.canParse(uri)) return uri;
+  const u = new URL(uri);
+  return u.href === `${u.origin}/` ? u.origin : u.href;
+};
 const invalidTarget = (origin: string) =>
   json(400, {
     error: "invalid_target",
-    error_description: `resource must be one or both of ${resourceUris(origin).join(" and ")}`,
+    error_description: `resource must be one or more of ${resourceUris(origin).join(", ")}`,
   });
 // Object.fromEntries keeps one of a repeated field, and resources repeat.
 const resourcesIn = async (req: Request): Promise<string[]> =>
   (req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")
     ? new URLSearchParams(await req.clone().text()).getAll("resource").map(canonical)
     : [];
-// A token with an audience is good only where it names; one without, as the
-// first-party clients' are, is good for the API alone.
+// A token with an audience is good only where it names, the origin naming
+// every resource; one without, as the first-party clients' are, is good for
+// the API alone.
 const audienceAccepts = (aud: unknown, origin: string, resource: Resource) => {
   const named = typeof aud === "string" ? [aud] : Array.isArray(aud) ? aud : undefined;
-  return named === undefined ? resource === "api" : named.includes(`${origin}/${resource}`);
+  return named === undefined ? resource === "api" : named.includes(origin) || named.includes(`${origin}/${resource}`);
 };
+// What a grant reaches, for the consent page.
+const reachedBy = (resource: string[], origin: string): Resource[] =>
+  RESOURCES.filter((r) => resource.includes(origin) || resource.includes(`${origin}/${r}`));
 // The audience is the server's to set from the grant, never the client's to ask for.
 const CLIENT_AUDIENCE = new Set(["aud", "audience", "resource"]);
 const withoutAudience = (fields: Record<string, unknown>) =>
@@ -746,8 +755,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     if (row?.clientId !== clientId)
       return json(400, { error: "invalid_grant", error_description: "no such code or refresh token for this client" });
     const granted = (row.resource ?? "").split(" ").filter(Boolean);
+    // A grant for the origin may be narrowed to one of the resources under it.
+    const covered = (r: string) =>
+      granted.includes(r) || (granted.includes(origin) && resourceUris(origin).includes(r));
     // A third-party token without an audience would pass for a first-party one.
-    if (granted.length === 0 || asked.some((r) => !granted.includes(r))) return invalidTarget(origin);
+    if (granted.length === 0 || !asked.every(covered)) return invalidTarget(origin);
     return asked.length > 0 ? [...new Set(asked)] : granted;
   };
 
@@ -800,6 +812,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           redirectHost: redirect.host,
           loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
           scopes,
+          resources: reachedBy(asked.resource, origin),
           groups: SCOPE_GROUPS.map((g) => ({
             name: g.name,
             scopes: g.scopes.filter((s) => scopes.includes(s)),

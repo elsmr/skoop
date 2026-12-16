@@ -668,6 +668,7 @@ test("third-party client: login, consent, then a code and a token for /mcp that 
       { name: "library", scopes: ["library:read"] },
       { name: "downloads", scopes: ["downloads:write"] },
     ],
+    resources: ["mcp"],
   });
   expect((await fetch(`${at}/oauth/consent?${query}`)).status).toBe(401);
   expect((await decide(manager(), query, true, { "sec-fetch-site": "cross-site" })).status).toBe(403);
@@ -870,6 +871,26 @@ test("authenticate: api takes first-party and both-resource tokens, never an /mc
   // A code for both resources can still be redeemed for one of them.
   const narrowed: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [API])).json();
   expect(claims(narrowed.access_token).aud).toEqual([API]);
+});
+
+test("resource=<origin>: consent says both, and the token is good on /mcp and /api", async () => {
+  const scope = "library:read";
+  const query = cimdQuery({ scope, resource: [`${at}/`] });
+  const view: { resources: string[] } = await (
+    await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } })
+  ).json();
+  expect(view.resources).toEqual(["mcp", "api"]);
+  const whole: Tokens = await (await grantFor(manager(), query, [])).json();
+  expect(claims(whole.access_token).aud).toEqual([at]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(whole.access_token) })).status).toBe(200);
+  expect((await fetch(MCP, { method: "POST", headers: bearer(whole.access_token) })).status).toBe(200);
+  // Asked at the token endpoint by its origin, or narrowed to one resource under it.
+  expect(claims((await (await grantFor(manager(), query, [at])).json()).access_token).aud).toEqual([at]);
+  const narrowed: Tokens = await (await grantFor(manager(), query, [MCP])).json();
+  expect(claims(narrowed.access_token).aud).toEqual([MCP]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(narrowed.access_token) })).status).toBe(401);
+  // An origin that is not this server's is still another server.
+  expect((await grantFor(manager(), query, ["http://localhost:1/"])).status).toBe(400);
 });
 
 test("the token and revoke endpoints fetch no document for a client nobody authorized", async () => {

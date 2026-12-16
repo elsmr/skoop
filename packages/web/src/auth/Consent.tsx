@@ -1,10 +1,10 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
-import type { AuthScope, ConsentDecision, ConsentRedirect, ConsentView, SCOPE_GROUPS } from "@skoop/contract";
+import type { AuthScope, ConsentDecision, ConsentRedirect, ConsentView, Resource, SCOPE_GROUPS } from "@skoop/contract";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import { LOGIN } from "@/auth/session";
 import { Logo } from "@/shared/Logo";
-import { cap } from "@/shared/format";
+import { cap, list } from "@/shared/format";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
@@ -29,6 +29,11 @@ const PERMISSIONS: Record<AuthScope, () => string> = {
   "settings:write": msg.permission_settings_write,
   torrents: msg.permission_torrents,
 };
+const RESOURCES: Record<Resource, () => string> = {
+  mcp: msg.consent_resource_mcp,
+  api: msg.consent_resource_api,
+};
+const isResource = (r: unknown): r is Resource => typeof r === "string" && r in RESOURCES;
 type GroupName = (typeof SCOPE_GROUPS)[number]["name"];
 const GROUPS: Record<GroupName, () => string> = {
   library: msg.library,
@@ -65,7 +70,10 @@ const isView = (x: unknown): x is ConsentView =>
   x.scopes.every(isPermission) &&
   "groups" in x &&
   Array.isArray(x.groups) &&
-  x.groups.every(isGroup);
+  x.groups.every(isGroup) &&
+  "resources" in x &&
+  Array.isArray(x.resources) &&
+  x.resources.every(isResource);
 const isRedirect = (x: unknown): x is ConsentRedirect =>
   typeof x === "object" && x !== null && "redirect" in x && typeof x.redirect === "string";
 // The daemon's errors, in either of its shapes: its own `error`, or an
@@ -108,7 +116,7 @@ const Group = ({
   onChoose: (scopes: AuthScope[], on: boolean) => void;
 }) => {
   const [open, setOpen] = useState(true);
-  const list = useId();
+  const items = useId();
   const ticked = scopes.filter((s) => chosen.has(s)).length;
   return (
     <li className="rounded-lg border">
@@ -132,14 +140,14 @@ const Group = ({
           variant="ghost"
           size="icon-sm"
           aria-expanded={open}
-          aria-controls={list}
+          aria-controls={items}
           aria-label={msg.consent_group_details({ group: GROUPS[name]() })}
           onClick={() => setOpen(!open)}
         >
           <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
         </Button>
       </div>
-      <ul id={list} hidden={!open} className="space-y-1 border-t px-3 py-2">
+      <ul id={items} hidden={!open} className="space-y-1 border-t px-3 py-2">
         {scopes.map((s) => (
           <li key={s}>
             <label className="flex cursor-pointer items-start gap-2.5 py-1">
@@ -234,6 +242,7 @@ export const Consent = () => {
             <dl className="divide-y rounded-lg border text-sm">
               <Row label={msg.consent_client_host()} value={view.clientHost} />
               <Row label={msg.consent_redirect_host()} value={view.redirectHost} />
+              <Row label={msg.consent_resources()} value={list(view.resources.map((r) => RESOURCES[r]()))} />
             </dl>
             {view.loopback && (
               <p className="flex gap-2 text-sm text-warning">

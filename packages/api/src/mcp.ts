@@ -8,7 +8,7 @@ import {
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import { type AuthScope, type Op, ops, SCOPES, toolScopes } from "@skoop/contract";
-import { annotate, type Db, getUser, scopesOf } from "@skoop/core";
+import { annotate, CIMD_SCOPES, type Db, getUser, scopesOf } from "@skoop/core";
 import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import { type Handlers, handlerOf, inputOf, names } from "./ops";
@@ -120,17 +120,18 @@ export const mcpApi = (o: {
       },
     });
   };
-  // RFC 9728 metadata, per origin: a self-hosted daemon has no one URL.
-  const metadata = (resource: "mcp" | "api", scopes: readonly string[]) => (req: Request) => {
+  // RFC 9728 metadata, per origin: a self-hosted daemon has no one URL. The
+  // origin's own document is for a token good for both /mcp and /api.
+  const metadata = (path: "/mcp" | "/api" | "", scopes: readonly string[], name: string) => (req: Request) => {
     const origin = o.at(req);
     if (!origin) return Response.json({ error: "unknown origin; list it under daemon.origins" }, { status: 400 });
     return Response.json(
       {
-        resource: `${origin}/${resource}`,
+        resource: `${origin}${path}`,
         authorization_servers: [origin],
         scopes_supported: scopes,
         bearer_methods_supported: ["header"],
-        resource_name: resource === "mcp" ? "Skoop MCP" : "Skoop API",
+        resource_name: name,
       },
       { headers: { "Access-Control-Allow-Origin": "*" } },
     );
@@ -138,8 +139,9 @@ export const mcpApi = (o: {
   return {
     routes: {
       "/mcp": { GET: serve, POST: serve, DELETE: serve },
-      "/.well-known/oauth-protected-resource/mcp": { GET: metadata("mcp", toolScopes) },
-      "/.well-known/oauth-protected-resource/api": { GET: metadata("api", apiScopes) },
+      "/.well-known/oauth-protected-resource": { GET: metadata("", CIMD_SCOPES, "Skoop") },
+      "/.well-known/oauth-protected-resource/mcp": { GET: metadata("/mcp", toolScopes, "Skoop MCP") },
+      "/.well-known/oauth-protected-resource/api": { GET: metadata("/api", apiScopes, "Skoop API") },
     },
   };
 };

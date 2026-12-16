@@ -5,6 +5,7 @@ import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
 import {
   boot,
+  CIMD_SCOPES,
   cliSecret,
   configureLog,
   ffprobe,
@@ -476,6 +477,21 @@ test("without a token the api is closed, the page and health are not", async () 
   expect((await anon(url("/api/client/torrents"))).status).toBe(401);
   // The owner has no `torrents` scope; that is the cli client's alone.
   expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
+});
+
+test("protected-resource metadata: the origin's covers every grantable scope, /mcp's and /api's name themselves", async () => {
+  const origin = url("");
+  const meta = (path: string) =>
+    globalThis.fetch(url(`/.well-known/oauth-protected-resource${path}`)).then((r) => r.json());
+  expect(await meta("")).toEqual({
+    resource: origin,
+    authorization_servers: [origin],
+    scopes_supported: [...CIMD_SCOPES],
+    bearer_methods_supported: ["header"],
+    resource_name: "Skoop",
+  });
+  expect(await meta("/mcp")).toMatchObject({ resource: `${origin}/mcp`, resource_name: "Skoop MCP" });
+  expect(await meta("/api")).toMatchObject({ resource: `${origin}/api`, resource_name: "Skoop API" });
 });
 
 const json = (method: string, body: unknown) => ({

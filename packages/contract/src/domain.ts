@@ -55,6 +55,10 @@ export const SCOPES = [
 ] as const;
 // `Scope` is taken by follows; this is the OAuth one.
 export type AuthScope = (typeof SCOPES)[number];
+// RFC 8707 resources under this server's origin a token can be for: the MCP
+// endpoint and the HTTP API. The origin itself stands for both.
+export const RESOURCES = ["mcp", "api"] as const;
+export type Resource = (typeof RESOURCES)[number];
 // How the consent page puts the scopes a person can grant in front of them;
 // each such scope (all but `torrents`) is in exactly one group.
 export const SCOPE_GROUPS = [
