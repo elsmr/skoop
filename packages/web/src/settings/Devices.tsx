@@ -1,16 +1,75 @@
-import { Tv } from "lucide-react";
+import { Blocks, Tv } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { Button } from "@/shared/ui/button";
 import { useFetched, useTasks } from "@/shared/hooks";
 import { List, ListRow } from "@/shared/ui/list";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { ago } from "@/shared/format";
+import { ago, list } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 import { ACTIVATE } from "@/routes";
 import { me } from "@/api/users";
+import { PERMISSIONS, RESOURCES } from "@/auth/Consent";
 
-// The TVs signed in as this user, each a token family the daemon can cut.
+// The client id is a URL the app chose; its host is what consent showed and
+// what the person can recognise, the app's own name being only its claim.
+const hostOf = (client: string) => (URL.canParse(client) ? new URL(client).host : client);
+
+// Apps outside Skoop (MCP clients) this user approved, each revoked as a whole.
+const ConnectedApps = () => {
+  const [rows, , reload] = useFetched(() => me.apps());
+  const [busy, run] = useTasks<string>();
+  const revoke = (client: string) => {
+    if (!confirm(msg.revoke_app_q({ host: hostOf(client) }))) return;
+    return run(
+      client,
+      () => me.revokeApp(client),
+      () => {
+        toast.success(msg.app_revoked());
+        reload();
+      },
+    );
+  };
+  return (
+    <>
+      <h3 className="border-t pt-6 text-base font-medium">{msg.connected_apps()}</h3>
+      <p className="text-sm text-muted-foreground">{msg.connected_apps_intro({ minutes: 15 })}</p>
+      {rows === undefined ? (
+        <Skeleton className="h-16" />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{msg.no_connected_apps()}</p>
+      ) : (
+        <List>
+          {rows.map((a) => (
+            <ListRow
+              key={a.client}
+              icon={<Blocks aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
+              title={<span title={a.client}>{hostOf(a.client)}</span>}
+              sub={
+                <>
+                  {[
+                    msg.app_reaches({ what: list(a.resources.map((r) => RESOURCES[r]())) }),
+                    msg.last_active({ when: ago(a.lastUsed) }),
+                    msg.app_approved({ date: new Date(a.grantedAt).toLocaleDateString(getLocale()) }),
+                  ].join(" · ")}
+                  <span className="block whitespace-normal">{list(a.scopes.map((s) => PERMISSIONS[s]()))}</span>
+                </>
+              }
+            >
+              <Button size="sm" variant="outline" loading={busy === a.client} onClick={() => void revoke(a.client)}>
+                {msg.revoke()}
+              </Button>
+            </ListRow>
+          ))}
+        </List>
+      )}
+    </>
+  );
+};
+
+// The TVs signed in as this user, each a token family the daemon can cut,
+// then the apps outside Skoop that may use the account.
 export const DevicesTab = () => {
   const [rows, , reload] = useFetched(() => me.devices());
   const [busy, run] = useTasks<string>();
@@ -51,6 +110,7 @@ export const DevicesTab = () => {
           <Tv aria-hidden className="size-4" /> {msg.sign_in_a_tv()}
         </Link>
       </Button>
+      <ConnectedApps />
     </div>
   );
 };

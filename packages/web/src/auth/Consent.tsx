@@ -15,7 +15,8 @@ import { m as msg } from "@/paraglide/messages";
 // daemon says where the browser goes next. Both calls need only the login
 // session: without one it is /login, then /oauth/authorize again.
 
-const PERMISSIONS: Record<AuthScope, () => string> = {
+// Also what Settings › Devices says a connected app may do and reaches.
+export const PERMISSIONS: Record<AuthScope, () => string> = {
   "library:read": msg.permission_library_read,
   "media:read": msg.permission_media_read,
   account: msg.permission_account,
@@ -29,7 +30,7 @@ const PERMISSIONS: Record<AuthScope, () => string> = {
   "settings:write": msg.permission_settings_write,
   torrents: msg.permission_torrents,
 };
-const RESOURCES: Record<Resource, () => string> = {
+export const RESOURCES: Record<Resource, () => string> = {
   mcp: msg.consent_resource_mcp,
   api: msg.consent_resource_api,
 };
