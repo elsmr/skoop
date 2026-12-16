@@ -87,6 +87,9 @@ export const crossOrigin = (
     OPTIONS: preflight,
   };
 };
+// RFC 9728: where a resource's metadata lives, the resource's path appended.
+export const metadataUrl = (origin: string, resource: "mcp" | "api") =>
+  `${origin}/.well-known/oauth-protected-resource/${resource}`;
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 export const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 // A file with validators, like Express's sendFile: a matching If-None-Match

@@ -7,11 +7,11 @@ import {
   McpServer,
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
-import { type AuthScope, type Op, ops, SCOPES, toolScopes } from "@skoop/contract";
+import { type AuthScope, type Op, ops, toolScopes } from "@skoop/contract";
 import { annotate, CIMD_SCOPES, type Db, getUser, scopesOf } from "@skoop/core";
 import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
-import { crossOrigin } from "./http";
+import { crossOrigin, metadataUrl } from "./http";
 import { type Handlers, handlerOf, inputOf, names } from "./ops";
 import type { Caller } from "./oauth";
 import { describe, lift } from "@skoop/std/result";
@@ -27,7 +27,6 @@ export const tools = names.flatMap((name) => {
   const op: Op = ops[name];
   return isTool(op) ? [{ name, op }] : [];
 });
-const apiScopes = SCOPES.filter((s) => s !== "torrents");
 
 const TARGETS = ["draft-2020-12", "draft-07", "openapi-3.0"] as const;
 // The SDK validates with the schema itself and advertises the JSON Schema
@@ -143,11 +142,7 @@ export const mcpApi = (o: {
       ),
       "/.well-known/oauth-protected-resource": crossOrigin({ GET: metadata("", CIMD_SCOPES, "Skoop") }),
       "/.well-known/oauth-protected-resource/mcp": crossOrigin({ GET: metadata("/mcp", toolScopes, "Skoop MCP") }),
-      "/.well-known/oauth-protected-resource/api": crossOrigin({ GET: metadata("/api", apiScopes, "Skoop API") }),
+      "/.well-known/oauth-protected-resource/api": crossOrigin({ GET: metadata("/api", CIMD_SCOPES, "Skoop API") }),
     },
   };
 };
-
-// RFC 9728: where a resource's metadata lives, the resource's path appended.
-export const metadataUrl = (origin: string, resource: "mcp" | "api") =>
-  `${origin}/.well-known/oauth-protected-resource/${resource}`;

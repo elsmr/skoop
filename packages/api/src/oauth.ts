@@ -97,7 +97,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import type { R } from "@skoop/std/result";
-import { crossOrigin } from "./http";
+import { crossOrigin, metadataUrl } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
@@ -1124,9 +1124,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
   // RFC 9728 §5.1: an MCP client learns from the 401 where to get a token for /mcp.
   const discovery = (resource: Resource, origin: string) =>
-    resource === "mcp"
-      ? `, resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${toolScopes.join(" ")}"`
-      : "";
+    resource === "mcp" ? `, resource_metadata="${metadataUrl(origin, "mcp")}", scope="${toolScopes.join(" ")}"` : "";
   const unauthorized = (msg: string, resource: Resource, origin: string) =>
     json(
       401,
