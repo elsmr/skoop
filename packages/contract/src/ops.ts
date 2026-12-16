@@ -24,6 +24,7 @@ import {
   FileKey,
   FollowCheck,
   FollowRequest,
+  FollowResult,
   FollowUpdate,
   HealthReport,
   IndexerPatch,
@@ -102,8 +103,6 @@ const Imdb = v.object({ imdb: ImdbId });
 const File = v.object({ imdb: ImdbId, key: FileKey });
 const Deletion = v.object({ deleted: v.boolean() });
 const Done = v.object({});
-
-export const FollowResult = v.object({ follow: Follow, downloads: v.array(Download), notes: v.array(v.string()) });
 
 export const ops = {
   listFollows: {
