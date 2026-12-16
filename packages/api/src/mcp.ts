@@ -53,7 +53,7 @@ const pick = (args: Record<string, unknown>, fields: ToolOp["params"]) =>
 
 const INSTRUCTIONS = `Skoop is a self-hosted media library that finds, downloads and organizes movies and series.
 Titles are identified by IMDb id (tt…): search_titles finds them, get_title shows seasons, episodes and quality profiles.
-To download: add_download picks the best release itself; find_releases first if the user wants to choose, then pass its releaseKey as \`release\`.
+To download: add_download picks the best release itself; find_releases first if the user wants to choose, then pass a candidate's \`release.infoHash\` in lower case, else its \`release.title\`, as \`release\`.
 follow keeps a series downloading as new episodes air. list_downloads and get_download show progress.`;
 
 export const mcpApi = (o: {
