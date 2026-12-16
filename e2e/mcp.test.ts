@@ -54,7 +54,8 @@ const mcpToken = async (user: { name: string; password: string }, scope: string)
   const consent = await fetch(`${d.url}/oauth/consent`, {
     method: "POST",
     headers: { ...sameOrigin, cookie },
-    body: JSON.stringify({ request: search, approve: true }),
+    // Everything asked for stays ticked; the role still narrows it.
+    body: JSON.stringify({ request: search, approve: true, scopes: scope.split(" ") }),
   });
   const { redirect }: { redirect: string } = await consent.json();
   const code = new URL(redirect).searchParams.get("code") ?? "";
