@@ -55,7 +55,7 @@ import {
   WatchReport,
   WatchState,
 } from "./api";
-import { type AuthScope, Check, Download, Enrichment, Follow, ImdbId, UserPrefs } from "./domain";
+import { type AuthScope, SCOPES, Check, Download, Enrichment, Follow, ImdbId, UserPrefs } from "./domain";
 import {
   ClientsView,
   LibraryOverlay,
@@ -716,3 +716,5 @@ export const ops = {
   },
 } as const satisfies Record<string, Op>;
 export type Ops = typeof ops;
+// What an MCP client asks for: every scope some tool needs, none it does not.
+export const toolScopes = SCOPES.filter((s) => Object.values(ops).some((op: Op) => op.tool && op.scope === s));

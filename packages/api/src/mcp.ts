@@ -7,7 +7,7 @@ import {
   McpServer,
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
-import { type AuthScope, type Op, ops, SCOPES } from "@skoop/contract";
+import { type AuthScope, type Op, ops, SCOPES, toolScopes } from "@skoop/contract";
 import { annotate, type Db, getUser, scopesOf } from "@skoop/core";
 import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
@@ -26,8 +26,6 @@ export const tools = names.flatMap((name) => {
   const op: Op = ops[name];
   return isTool(op) ? [{ name, op }] : [];
 });
-// Scopes a tool can need, for the protected-resource metadata.
-export const toolScopes = SCOPES.filter((s) => tools.some((t) => t.op.scope === s));
 const apiScopes = SCOPES.filter((s) => s !== "torrents");
 
 const TARGETS = ["draft-2020-12", "draft-07", "openapi-3.0"] as const;
@@ -64,7 +62,7 @@ export const mcpApi = (o: {
   authenticate: Authenticate;
   // The daemon's origin this request came through; undefined for a host that is not ours.
   at: (req: Request) => string | undefined;
-  localize: <V>(value: V) => V;
+  localize: (value: unknown) => unknown;
   version: string;
 }) => {
   // Listed: the tools this user's role could ever be granted. A tool the

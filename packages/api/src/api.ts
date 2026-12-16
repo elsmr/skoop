@@ -19,6 +19,7 @@ import type * as T from "@skoop/contract";
 import { downloadHandlers, downloadRoutes } from "./downloads";
 import { enrichHandlers } from "./enrich";
 import { followHandlers } from "./follows";
+import { mcpApi } from "./mcp";
 import { type Handlers, opRoutes } from "./ops";
 import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
@@ -146,6 +147,7 @@ export const api = ({
     ...castHandlers,
     ...otel.handlers,
   };
+  const mcp = mcpApi({ db, handlers, authenticate: auth_.authenticate, at: auth_.at, localize, version });
   const routes = {
     ...web.routes,
     ...status.routes,
@@ -185,7 +187,7 @@ export const api = ({
     })),
   );
   return {
-    routes: { ...observe({ ...compressed(routes), ...auth_.routes }), ...otel.relay },
+    routes: { ...observe({ ...compressed(routes), ...auth_.routes, ...mcp.routes }), ...otel.relay },
     fallback: observed("*", web.fallback),
     health,
     web: web.present,

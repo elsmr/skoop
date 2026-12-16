@@ -378,6 +378,17 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
       headers: { host: "skoop.example.com", "x-forwarded-proto": "https" },
     });
     expect((await protoOnly.json()).issuer).toBe("https://skoop.example.com");
+    const proxied = { "x-forwarded-host": "skoop.example.com", "x-forwarded-proto": "https" };
+    const as = await (await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: proxied })).json();
+    expect(as).toMatchObject({
+      issuer: "https://skoop.example.com",
+      authorization_endpoint: "https://skoop.example.com/oauth/authorize",
+      token_endpoint: "https://skoop.example.com/oauth/token",
+    });
+    const refused = await strict.authenticate(new Request(`${at}/mcp`, { headers: proxied }), "mcp");
+    expect(refused instanceof Response ? refused.headers.get("www-authenticate") : "").toContain(
+      'resource_metadata="https://skoop.example.com/.well-known/oauth-protected-resource/mcp"',
+    );
     const forged = { method: "POST", headers: { "x-forwarded-host": "evil.example" } };
     expect((await fetch(`${at}/oauth/login`, forged)).status).toBe(400);
   } finally {

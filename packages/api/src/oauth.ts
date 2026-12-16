@@ -29,6 +29,7 @@ import {
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
   type AuthScope,
+  toolScopes,
   ConsentDecision,
   type ConsentRedirect,
   type ConsentView,
@@ -1067,7 +1068,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // RFC 9728 §5.1: an MCP client learns from the 401 where to get a token for /mcp.
   const discovery = (resource: Resource, origin: string) =>
     resource === "mcp"
-      ? `, resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${CIMD_SCOPES.join(" ")}"`
+      ? `, resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${toolScopes.join(" ")}"`
       : "";
   const unauthorized = (msg: string, resource: Resource, origin: string) =>
     json(
@@ -1172,5 +1173,5 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // Asks still open, for a web app that opens after the TV asked.
   const pendingAsks = (): R<DeviceAsk[]> =>
     pendingDeviceCodes(db).map((cs) => cs.map((c) => deviceAsk(c.userCode, c.device)));
-  return { routes, guard, authenticate, mediaToken, pendingAsks, setupToken: () => state.setup };
+  return { routes, guard, authenticate, at, mediaToken, pendingAsks, setupToken: () => state.setup };
 };
