@@ -128,7 +128,7 @@ export const ops = {
     tool: {
       name: "follow",
       title: "Follow a title",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
   },
   checkFollows: {
