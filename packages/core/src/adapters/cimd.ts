@@ -3,7 +3,7 @@ import { BlockList } from "node:net";
 import * as v from "valibot";
 import { parse } from "@skoop/contract";
 import { attemptAsync, err, errAsync, fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
-import { request, underTest } from "./http";
+import { request, statusOf, underTest } from "./http";
 
 // OAuth Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document-03,
 // "CIMD" below): a client whose client_id is a URL serving its own registration.
@@ -180,7 +180,12 @@ export const clientMetadata = (id: string): RA<ClientMetadata> => {
         redirect: "manual",
         timeoutMs: TIMEOUT_MS,
         retries: 1,
-      }),
+      }).mapErr((f) =>
+        // A connection or TLS error can name addresses and ports behind the
+        // client's host, and its message reaches the consent page; the detail
+        // rides as the cause, which log.failure prints.
+        statusOf(f) === undefined ? fail(SCOPE, "could not fetch the client's metadata document", f.cause) : f,
+      ),
     )
     .andThen((res) => {
       if (res.status !== 200 || !JSON_TYPE.test(res.headers.get("content-type") ?? "")) {

@@ -76,6 +76,13 @@ test("a document is a 200 JSON body under 5 kB that names its own URL and a publ
   await refused(doc(id, { redirect_uris: [] }), "redirect_uris");
   await refused(doc(id, { redirect_uris: ["http://app.example/cb"] }), "loopback");
   await refused(doc(id, { grant_types: ["client_credentials"] }), "authorization code");
+  spyOn(globalThis, "fetch").mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.5:8443"));
+  expect(await clientMetadata(id)).toBeErr(
+    expect.objectContaining({
+      message: "could not fetch the client's metadata document",
+      cause: expect.objectContaining({ message: "connect ECONNREFUSED 10.0.0.5:8443" }),
+    }),
+  );
 
   serve(() => doc(id, { grant_types: ["authorization_code"] }, { "cache-control": "public, max-age=999999" }));
   const before = Date.now();
