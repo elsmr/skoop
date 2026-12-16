@@ -2,10 +2,19 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliSecret, DEVICE_GRANT, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
+import {
+  cliSecret,
+  createUser,
+  DEVICE_GRANT,
+  hashPassword,
+  openDb,
+  parseConfig,
+  signingKey,
+  updateUser,
+} from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { oauth } from "./oauth";
-import type { DeviceAsk } from "@skoop/contract";
+import { type DeviceAsk, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
@@ -502,4 +511,339 @@ test("device code: the same TV signing in again ends its earlier session", async
   const after = await signIn();
   expect((await refresh(before)).status).toBe(400);
   expect((await refresh(after)).status).toBe(200);
+});
+
+// ---- third-party clients: CIMD, consent, resource-bound tokens ---------------
+
+// The client's metadata documents, reached the way every provider is under
+// test: https://client.example/x → $SKOOP_E2E_UPSTREAM/client.example/x.
+const fetched: string[] = [];
+const documents: Record<string, Record<string, unknown>> = {
+  "/client.example/mcp.json": {
+    client_id: "https://client.example/mcp.json",
+    client_name: "Example MCP",
+    redirect_uris: ["http://127.0.0.1/callback", "https://client.example/cb"],
+    grant_types: ["authorization_code", "refresh_token"],
+    token_endpoint_auth_method: "none",
+  },
+  "/client.example/liar.json": {
+    client_id: "https://client.example/mcp.json",
+    redirect_uris: ["http://127.0.0.1/callback"],
+  },
+};
+const docs = Bun.serve({
+  port: 0,
+  fetch: (req) => {
+    const path = new URL(req.url).pathname;
+    fetched.push(path);
+    const doc = documents[path];
+    return doc ? Response.json(doc) : new Response("not found", { status: 404 });
+  },
+});
+process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${docs.port}`;
+const probe = (resource: "api" | "mcp") => async (req: Request) => {
+  const a = await o.authenticate(req, resource);
+  return a instanceof Response ? a : Response.json({ ...a.caller, scopes: a.scopes });
+};
+const third = Bun.serve({
+  port: 0,
+  routes: { ...o.routes, "/api/probe": probe("api"), "/mcp": { POST: probe("mcp") } },
+});
+const at = `http://localhost:${third.port}`;
+afterAll(async () => {
+  await third.stop(true);
+  await docs.stop(true);
+  delete process.env.SKOOP_E2E_UPSTREAM;
+});
+
+const CIMD = "https://client.example/mcp.json";
+const MCP = `${at}/mcp`;
+const API = `${at}/api`;
+const loopback = "http://127.0.0.1:43123/callback";
+const cimdQuery = (
+  ask: { client?: string; redirect?: string; scope?: string; resource?: string[]; pkce?: Record<string, string> } = {},
+) => {
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: ask.client ?? CIMD,
+    redirect_uri: ask.redirect ?? loopback,
+    scope: ask.scope ?? "library:read downloads:write torrents",
+    state: "s1",
+    ...(ask.pkce ?? { code_challenge: challenge, code_challenge_method: "S256" }),
+  });
+  for (const r of ask.resource ?? [MCP]) q.append("resource", r);
+  return q.toString();
+};
+const sameSite = { "sec-fetch-site": "same-origin" };
+const signIn = async (name: string, role: "viewer" | "manager") => {
+  unwrap(createUser(db, { name, role, passwordHash: await hashPassword("correct horse") }));
+  const res = await fetch(`${at}/oauth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...sameSite },
+    body: JSON.stringify({ name, password: "correct horse" }),
+  });
+  return res.headers.get("set-cookie")?.split(";")[0] ?? "";
+};
+const decide = (session: string, request: string, approve: boolean, headers: Record<string, string> = sameSite) =>
+  fetch(`${at}/oauth/consent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: session, ...headers },
+    body: JSON.stringify({ request, approve }),
+  });
+const tokenAt = (fields: Record<string, string>, resources: string[] = []) => {
+  const body = new URLSearchParams(fields);
+  for (const r of resources) body.append("resource", r);
+  return fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body,
+  });
+};
+const claims = (jwt: string): Record<string, unknown> =>
+  JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString());
+// Approves `query` for `session` and redeems the code: the tokens, or the failed response.
+const grantFor = async (session: string, query: string, resources: string[] = [MCP]) => {
+  const approved = await decide(session, query, true);
+  const { redirect }: { redirect: string } = await approved.json();
+  const back = new URL(redirect);
+  return tokenAt(
+    {
+      grant_type: "authorization_code",
+      client_id: CIMD,
+      code: back.searchParams.get("code") ?? "",
+      redirect_uri: back.origin + back.pathname,
+      code_verifier: verifier,
+    },
+    resources,
+  );
+};
+const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+const sessions: { manager?: string; viewer?: string } = {};
+const manager = () => sessions.manager ?? "";
+
+test("third-party client: login, consent, then a code and a token for /mcp that refresh keeps", async () => {
+  const query = cimdQuery();
+  const start = await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual" });
+  expect(start.status).toBe(302);
+  const login = new URL(start.headers.get("location") ?? "", at);
+  expect(login.pathname).toBe("/login");
+  // Nobody is signed in yet, so nothing was fetched on a stranger's say-so.
+  expect(fetched).toEqual([]);
+
+  sessions.manager = await signIn("mia", "manager");
+  const back = await fetch(`${at}${login.searchParams.get("return")}`, {
+    redirect: "manual",
+    headers: { cookie: manager() },
+  });
+  expect(back.status).toBe(302);
+  expect(back.headers.get("location")).toBe(`${at}/consent?${query}`);
+
+  const view = await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } });
+  expect(await view.json()).toEqual({
+    name: "Example MCP",
+    clientHost: "client.example",
+    redirectHost: "127.0.0.1:43123",
+    loopback: true,
+    scopes: ["library:read", "downloads:write"],
+  });
+  expect((await fetch(`${at}/oauth/consent?${query}`)).status).toBe(401);
+  expect((await decide(manager(), query, true, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+
+  const approved = await decide(manager(), query, true);
+  expect(approved.status).toBe(200);
+  const { redirect }: { redirect: string } = await approved.json();
+  const landing = new URL(redirect);
+  expect(landing.origin + landing.pathname).toBe(loopback);
+  expect(landing.searchParams.get("state")).toBe("s1");
+  expect(landing.searchParams.get("iss")).toBe(at);
+  const issued = await tokenAt(
+    {
+      grant_type: "authorization_code",
+      client_id: CIMD,
+      code: landing.searchParams.get("code") ?? "",
+      redirect_uri: loopback,
+      code_verifier: verifier,
+    },
+    [MCP],
+  );
+  expect(issued.status).toBe(200);
+  const tokens: Tokens = await issued.json();
+  expect(claims(tokens.access_token)).toMatchObject({ aud: [MCP], cid: CIMD, iss: at });
+  expect(tokens.scope.split(" ").toSorted()).toEqual(["downloads:write", "library:read"]);
+  expect(await (await fetch(MCP, { method: "POST", headers: bearer(tokens.access_token) })).json()).toEqual({
+    userId: expect.any(Number),
+    origin: at,
+    client: CIMD,
+    scopes: ["library:read", "downloads:write"],
+  });
+  // Fetched once, then held.
+  expect(fetched).toEqual(["/client.example/mcp.json"]);
+
+  const refreshed = await tokenAt({
+    grant_type: "refresh_token",
+    client_id: CIMD,
+    refresh_token: tokens.refresh_token,
+  });
+  expect(refreshed.status).toBe(200);
+  const next: Tokens = await refreshed.json();
+  expect(claims(next.access_token).aud).toEqual([MCP]);
+  const widened = await tokenAt({ grant_type: "refresh_token", client_id: CIMD, refresh_token: next.refresh_token }, [
+    API,
+  ]);
+  expect(widened.status).toBe(400);
+  expect((await widened.json()).error).toBe("invalid_target");
+});
+
+test("a viewer approving downloads:write gets a token without it", async () => {
+  sessions.viewer = await signIn("vic", "viewer");
+  const query = cimdQuery();
+  const view: { scopes: string[] } = await (
+    await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: sessions.viewer } })
+  ).json();
+  expect(view.scopes).toEqual(["library:read"]);
+  const tokens: Tokens = await (await grantFor(sessions.viewer, query)).json();
+  expect(tokens.scope).toBe("library:read");
+});
+
+test("refused: a document that is not its URL's, an unlisted redirect_uri, a client_id that is not https", async () => {
+  const refused = async (query: string, error: string, says: string) => {
+    const res = await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual", headers: { cookie: manager() } });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    const body: { error: string; error_description: string } = await res.json();
+    expect(body.error).toBe(error);
+    expect(body.error_description).toContain(says);
+  };
+  await refused(cimdQuery({ client: "https://client.example/liar.json" }), "invalid_client", "client_id");
+  await refused(cimdQuery({ redirect: "https://evil.example/cb" }), "invalid_client", "redirect_uri");
+  await refused(cimdQuery({ redirect: "http://localhost:43123/callback" }), "invalid_client", "redirect_uri");
+  await refused(cimdQuery({ client: "http://client.example/mcp.json" }), "invalid_client", "https");
+  // A loopback redirect matches on any port.
+  const anyPort = cimdQuery({ redirect: "http://127.0.0.1:9/callback" });
+  expect((await fetch(`${at}/oauth/consent?${anyPort}`, { headers: { cookie: manager() } })).status).toBe(200);
+});
+
+test("refused: no PKCE, plain PKCE even on a plain-HTTP origin, no resource or one elsewhere", async () => {
+  const status = async (query: string, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager(), ...headers } });
+    const body: { error?: string } = await res.json();
+    return { status: res.status, error: body.error };
+  };
+  expect(await status(cimdQuery({ pkce: {} }))).toEqual({ status: 400, error: "invalid_request" });
+  const plain = { code_challenge: verifier, code_challenge_method: "plain" };
+  const lan = { host: "192.168.1.7:5700" };
+  const onLan = cimdQuery({ pkce: plain, resource: ["http://192.168.1.7:5700/mcp"] });
+  expect(await status(onLan, lan)).toEqual({ status: 400, error: "invalid_request" });
+  expect((await status(cimdQuery({ resource: ["http://192.168.1.7:5700/mcp"] }), lan)).status).toBe(200);
+  expect(await status(cimdQuery({ resource: [] }))).toEqual({ status: 400, error: "invalid_target" });
+  expect(await status(cimdQuery({ resource: ["https://elsewhere.example/mcp"] }))).toEqual({
+    status: 400,
+    error: "invalid_target",
+  });
+  expect(await status(cimdQuery({ resource: [MCP, `${at}/mcp/`] }))).toEqual({ status: 400, error: "invalid_target" });
+  expect((await status(cimdQuery({ resource: [MCP.replace("localhost", "LOCALHOST")] }))).status).toBe(200);
+});
+
+test("deny at consent: back to the client with access_denied and no code", async () => {
+  const res = await decide(manager(), cimdQuery(), false);
+  const { redirect }: { redirect: string } = await res.json();
+  const back = new URL(redirect);
+  expect(back.origin + back.pathname).toBe(loopback);
+  expect(Object.fromEntries(back.searchParams)).toEqual({ error: "access_denied", state: "s1", iss: at });
+});
+
+test("authenticate: api takes first-party and both-resource tokens, never an /mcp-only one; mcp only its own", async () => {
+  const web = await fetch(
+    `${at}/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: "skoop-web",
+      redirect_uri: `${at}/callback`,
+      scope: "library:read media:read",
+      state: "w",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: MCP,
+      audience: MCP,
+    })}`,
+    { redirect: "manual", headers: { cookie: manager() } },
+  );
+  const webBack = new URL(web.headers.get("location") ?? "");
+  expect(webBack.searchParams.get("iss")).toBe(at);
+  const first: Tokens = await (
+    await tokenAt({
+      grant_type: "authorization_code",
+      client_id: "skoop-web",
+      code: webBack.searchParams.get("code") ?? "",
+      redirect_uri: `${at}/callback`,
+      code_verifier: verifier,
+      aud: MCP,
+      audience: MCP,
+      resource: MCP,
+    })
+  ).json();
+  // A first-party token has no audience, whatever the request asked for.
+  expect(claims(first.access_token).aud).toBeUndefined();
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(first.access_token) })).status).toBe(200);
+  const refusedMcp = await fetch(MCP, { method: "POST", headers: bearer(first.access_token) });
+  expect(refusedMcp.status).toBe(401);
+  expect(refusedMcp.headers.get("www-authenticate")).toContain(
+    `resource_metadata="${at}/.well-known/oauth-protected-resource/mcp"`,
+  );
+  expect(refusedMcp.headers.get("www-authenticate")).toContain('scope="library:read');
+  const anonymous = await fetch(MCP, { method: "POST" });
+  expect(anonymous.status).toBe(401);
+  expect(anonymous.headers.get("www-authenticate")).toContain("resource_metadata=");
+
+  const scope = "library:read media:read";
+  const both: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [])).json();
+  expect(claims(both.access_token).aud).toEqual([MCP, API]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(both.access_token) })).status).toBe(200);
+  expect((await fetch(MCP, { method: "POST", headers: bearer(both.access_token) })).status).toBe(200);
+
+  const mcpOnly: Tokens = await (await grantFor(manager(), cimdQuery({ scope }))).json();
+  const refusedApi = await fetch(`${at}/api/probe`, { headers: bearer(mcpOnly.access_token) });
+  expect(refusedApi.status).toBe(401);
+  expect(refusedApi.headers.get("www-authenticate")).not.toContain("resource_metadata");
+  // Nor can it be traded for a media token the API would take.
+  const swap = await tokenAt({
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+    client_id: "skoop-web",
+    subject_token: mcpOnly.access_token,
+    subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    scope: "media:read",
+  });
+  expect(swap.status).toBe(400);
+  // A code for both resources can still be redeemed for one of them.
+  const narrowed: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [API])).json();
+  expect(claims(narrowed.access_token).aud).toEqual([API]);
+});
+
+test("the token and revoke endpoints fetch no document for a client nobody authorized", async () => {
+  const before = fetched.length;
+  const stranger = "https://client.example/never.json";
+  const res = await tokenAt({
+    grant_type: "authorization_code",
+    client_id: stranger,
+    code: "x",
+    code_verifier: verifier,
+  });
+  expect((await res.json()).error).toBe("invalid_grant");
+  const revoke = await fetch(`${at}/oauth/revoke`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: stranger, token: "x" }),
+  });
+  expect(revoke.status).toBe(401);
+  expect(fetched.length).toBe(before);
+});
+
+test("discovery: client ID metadata documents, iss, and every grantable scope", async () => {
+  for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+    const meta = await (await fetch(`${at}${path}`)).json();
+    expect(meta).toMatchObject({
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+      code_challenge_methods_supported: ["S256"],
+    });
+    expect(meta.scopes_supported.toSorted()).toEqual(["openid", "profile", ...SCOPES].toSorted());
+  }
 });
