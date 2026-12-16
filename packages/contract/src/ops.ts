@@ -5,6 +5,8 @@ import * as v from "valibot";
 import {
   AddRequest,
   AddResult,
+  AppGrantView,
+  AppQuery,
   CandidatesQuery,
   CastCommand,
   CastLoad,
@@ -614,6 +616,22 @@ export const ops = {
     params: v.object({ family: v.string() }),
     output: v.object({ ok: v.literal(true) }),
   },
+  listApps: {
+    method: "GET",
+    path: "/api/me/apps",
+    scope: "account",
+    summary: "The apps outside Skoop this user let use their account, with what each reaches and may do.",
+    output: v.array(AppGrantView),
+  },
+  revokeApp: {
+    method: "DELETE",
+    path: "/api/me/apps",
+    scope: "account",
+    summary:
+      "Take an app's access away: its refresh tokens stop working at once, an access token it holds at its expiry.",
+    query: AppQuery,
+    output: v.object({ ok: v.literal(true) }),
+  },
   listUsers: {
     method: "GET",
     path: "/api/users",
@@ -645,6 +663,23 @@ export const ops = {
     summary: "Delete a user; the last owner cannot be.",
     params: Id,
     output: Deletion,
+  },
+  listUserApps: {
+    method: "GET",
+    path: "/api/users/:id/apps",
+    scope: "users:read",
+    summary: "The apps outside Skoop a user let use their account.",
+    params: Id,
+    output: v.array(AppGrantView),
+  },
+  revokeUserApp: {
+    method: "DELETE",
+    path: "/api/users/:id/apps",
+    scope: "users:write",
+    summary: "Take an app's access to a user's account away, as they could themselves.",
+    params: Id,
+    query: AppQuery,
+    output: v.object({ ok: v.literal(true) }),
   },
   watchState: {
     method: "GET",

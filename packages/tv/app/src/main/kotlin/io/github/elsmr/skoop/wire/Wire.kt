@@ -43,6 +43,17 @@ data class ApiErrorError(
 @Serializable data class ApiError(val error: ApiErrorError)
 
 @Serializable
+data class AppGrantView(
+  val client: String,
+  val resources: List<String>,
+  val scopes: List<String>,
+  val grantedAt: String,
+  val lastUsed: String,
+)
+
+@Serializable data class AppQuery(val client: String)
+
+@Serializable
 data class Candidates(
   val quality: String,
   val candidates: List<Scored>,

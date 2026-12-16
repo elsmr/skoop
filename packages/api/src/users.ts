@@ -1,11 +1,16 @@
-import { invalid } from "@skoop/contract";
+import { invalid, RESOURCES } from "@skoop/contract";
 import {
+  type AppGrant,
   CLIENTS,
   createUser,
   deleteUser,
   getUser,
   hashPassword,
+  isScope,
+  listAppGrants,
   listUsers,
+  revokeAppGrants,
+  revokeUserAuth,
   updateUser,
   type User,
   listDeviceSessions,
@@ -24,6 +29,20 @@ const userView = (u: User): T.UserView => ({
   createdAt: u.createdAt.toString(),
 });
 
+// A grant's resources were checked against this server's at the token
+// endpoint, so the path alone names one; the origin itself names them all.
+const reached = (uris: string[]): T.AppGrantView["resources"] => {
+  const paths = uris.map((u) => (URL.canParse(u) ? new URL(u).pathname : ""));
+  return RESOURCES.filter((r) => paths.includes("/") || paths.includes(`/${r}`));
+};
+const appView = (g: AppGrant): T.AppGrantView => ({
+  client: g.clientId,
+  resources: reached(g.resource),
+  scopes: g.scope.filter(isScope),
+  grantedAt: g.grantedAt.toString(),
+  lastUsed: g.lastUsed.toString(),
+});
+
 export const userHandlers = (
   ctx: Ctx,
 ): Pick<
@@ -33,6 +52,10 @@ export const userHandlers = (
   | "updatePrefs"
   | "listDevices"
   | "revokeDevice"
+  | "listApps"
+  | "revokeApp"
+  | "listUserApps"
+  | "revokeUserApp"
   | "listUsers"
   | "createUser"
   | "updateUser"
@@ -52,6 +75,13 @@ export const userHandlers = (
     });
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
+  const apps = (id: number) => lift(listAppGrants(db, id)).map((all) => all.map(appView));
+  // Refresh tokens stop at once; an access token is a JWT and lives out its
+  // auth.access_minutes.
+  const revokeApp = (id: number, client: string): RA<{ ok: true }> =>
+    lift(revokeAppGrants(db, id, client)).andThen((done): RA<{ ok: true }> =>
+      done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such app")),
+    );
   return {
     // Who the token belongs to; a TV shows it on its settings screen.
     me: ({ caller }) =>
@@ -89,6 +119,10 @@ export const userHandlers = (
         .andThen((done): RA<{ ok: true }> =>
           done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such device")),
         ),
+    listApps: ({ caller }) => me(caller).andThen(apps),
+    revokeApp: ({ caller, query }) => me(caller).andThen((id) => revokeApp(id, query.client)),
+    listUserApps: ({ params }) => user(params.id).andThen((u) => apps(u.id)),
+    revokeUserApp: ({ params, query }) => user(params.id).andThen((u) => revokeApp(u.id, query.client)),
     listUsers: () => lift(listUsers(db)).map((all) => all.map(userView)),
     createUser: ({ body: p }) =>
       attemptAsync("api", hashPassword(p.password))
@@ -106,6 +140,9 @@ export const userHandlers = (
                   ...(p.role !== undefined && { role: p.role }),
                   ...(passwordHash !== undefined && { passwordHash }),
                 }),
+              ).andThen((updated) =>
+                // Whoever held the old password is signed out everywhere, this browser included.
+                passwordHash === undefined ? okAsync(updated) : lift(revokeUserAuth(db, u.id)).map(() => updated),
               ),
             ),
         )

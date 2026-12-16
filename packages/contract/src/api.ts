@@ -501,6 +501,19 @@ export type DeviceAsk = v.InferOutput<typeof DeviceAsk>;
 // last token refresh (ISO instant); `family` is what DELETE takes.
 export const DeviceSessionView = v.object({ family: v.string(), device: v.nullable(Device), lastActive: v.string() });
 export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
+// GET /api/me/apps: one per third-party client this user granted access, all
+// its grants together. `client` is its client_id (the URL of its metadata
+// document), what DELETE takes; `resources` what of this server it reaches;
+// `lastUsed` its last token refresh (ISO instants, like `grantedAt`).
+export const AppGrantView = v.object({
+  client: v.string(),
+  resources: v.array(v.picklist(RESOURCES)),
+  scopes: v.array(v.picklist(SCOPES)),
+  grantedAt: v.string(),
+  lastUsed: v.string(),
+});
+export type AppGrantView = v.InferOutput<typeof AppGrantView>;
+export const AppQuery = v.object({ client: v.string() });
 // GET /oauth/consent?<authorization request>: a third-party client asking for
 // access. `name` is the client's own claim; `clientHost` (its client_id's) and
 // `redirectHost` (where the answer goes) are what the person can check it
