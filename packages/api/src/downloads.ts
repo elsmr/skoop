@@ -18,6 +18,16 @@ import { body, failures, missing, urlOf } from "./http";
 import type { Handlers } from "./ops";
 import { errAsync, type Failure, lift, okAsync, type RA } from "@skoop/std/result";
 
+// Recorded on download.requested. A client of our own other than the CLI is
+// a frontend; any other client reaches downloads only through /mcp, its
+// token being bound to that resource.
+const viaOf = (client: string | undefined): "cli" | "web" | "mcp" =>
+  client === CLIENTS.cli.id
+    ? "cli"
+    : client === undefined || Object.values(CLIENTS).some((c) => c.id === client)
+      ? "web"
+      : "mcp";
+
 export const rowsOf = (db: Db) => {
   // Why a download failed lives in its events, not on the row.
   const reasonOf = (j: Download): string | undefined => {
@@ -106,7 +116,7 @@ export const downloadHandlers = (
   return {
     addDownload: ({ body: { imdbId, ...r }, caller }) =>
       item(imdbId)
-        .andThen((i) => pl.request(i, { ...r, by: { via: caller.client === CLIENTS.cli.id ? "cli" : "web" } }))
+        .andThen((i) => pl.request(i, { ...r, by: { via: viaOf(caller.client) } }))
         .andTee(publish),
     getDownload: ({ params }) => downloadDetail(params.id),
     removeDownload: ({ params, query }) =>
