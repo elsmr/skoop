@@ -18,6 +18,7 @@ import downloadProgress from "../../drizzle/0010_download_progress.sql" with { t
 import followSkip from "../../drizzle/0011_follow_skip.sql" with { type: "text" };
 import libraryLists from "../../drizzle/0012_library_lists.sql" with { type: "text" };
 import oauthResource from "../../drizzle/0013_oauth_resource.sql" with { type: "text" };
+import oauthGrantedAt from "../../drizzle/0014_oauth_granted_at.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -58,6 +59,7 @@ export const migrations = [
   followSkip,
   libraryLists,
   oauthResource,
+  oauthGrantedAt,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:

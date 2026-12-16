@@ -23,6 +23,14 @@ import {
   listDeviceSessions,
   revokeOwnFamily,
   revokeDeviceFamilies,
+  listAppGrants,
+  revokeAppGrants,
+  revokeUserAuth,
+  revokeToken,
+  deleteUser,
+  getCode as codeOf,
+  setCodeResource,
+  type Db,
 } from "../index";
 
 test("auth tables and queries round-trip", () => {
@@ -188,4 +196,120 @@ test("signing a TV in again replaces only that user's earlier sessions from the 
   expect(families(u.id)).toEqual(["bedroom", "new"]);
   expect(families(other.id)).toEqual(["guest"]);
   expect(families(u.id, "skoop-web")).toEqual(["web"]);
+});
+
+const APP = "https://client.example/mcp.json";
+// Opens a family as the token endpoint does: a code, then its first token.
+const grant = (
+  db: Db,
+  id: string,
+  userId: number,
+  o: { clientId?: string; scope?: string; resource?: string } = {},
+) => {
+  const clientId = o.clientId ?? APP;
+  const t = Temporal.Now.instant().add({ hours: 720 });
+  insertCode(db, {
+    code: id,
+    clientId,
+    userId,
+    scope: o.scope ?? "library:read",
+    redirectUri: null,
+    codeChallenge: null,
+    codeChallengeMethod: null,
+    nonce: null,
+    authTime: null,
+    maxAge: null,
+    expiresAt: t,
+  })._unsafeUnwrap();
+  if (o.resource) setCodeResource(db, id, o.resource)._unsafeUnwrap();
+  insertToken(db, {
+    id,
+    refreshId: null,
+    clientId,
+    userId,
+    scope: o.scope ?? "library:read",
+    codeId: id,
+    accessExpiresAt: t,
+    refreshExpiresAt: null,
+  })._unsafeUnwrap();
+  setRefresh(db, id, `r-${id}`, t)._unsafeUnwrap();
+};
+
+test("a user's third-party grants: one per client across its families, first-party clients left out", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
+  const other = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
+  grant(db, "a", u.id, { resource: "http://h/mcp" });
+  grant(db, "b", u.id, { scope: "library:read watch", resource: "http://h/api" });
+  grant(db, "web", u.id, { clientId: "skoop-web" });
+  grant(db, "tv", u.id, { clientId: "skoop-tv" });
+  grant(db, "theirs", other.id);
+  // A refresh: the family's next token in force, the one before revoked.
+  const first = getTokenByRefresh(db, "r-a")._unsafeUnwrap();
+  insertToken(db, {
+    id: "a2",
+    refreshId: null,
+    clientId: APP,
+    userId: u.id,
+    scope: "library:read",
+    codeId: "a",
+    accessExpiresAt: Temporal.Now.instant().add({ hours: 1 }),
+    refreshExpiresAt: null,
+  })._unsafeUnwrap();
+  setRefresh(db, "a2", "r-a2", Temporal.Now.instant().add({ hours: 720 }))._unsafeUnwrap();
+  revokeToken(db, "a")._unsafeUnwrap();
+  const refreshed = getTokenByRefresh(db, "r-a2")._unsafeUnwrap();
+  expect(first?.grantedAt).toBeInstanceOf(Temporal.Instant);
+  expect(refreshed?.grantedAt).toEqual(first?.grantedAt ?? null);
+
+  const [app, ...rest] = listAppGrants(db, u.id)._unsafeUnwrap();
+  expect(rest).toEqual([]);
+  expect(app?.clientId).toBe(APP);
+  expect(app?.resource.toSorted()).toEqual(["http://h/api", "http://h/mcp"]);
+  expect(app?.scope.toSorted()).toEqual(["library:read", "watch"]);
+  expect(app?.grantedAt).toEqual(first?.grantedAt ?? undefined);
+  expect(app?.lastUsed).toEqual(refreshed?.createdAt);
+
+  expect(revokeAppGrants(db, u.id, "skoop-web")._unsafeUnwrap()).toBe(false);
+  expect(revokeAppGrants(db, other.id, APP)._unsafeUnwrap()).toBe(true);
+  expect(listAppGrants(db, u.id)._unsafeUnwrap()).toHaveLength(1);
+  expect(revokeAppGrants(db, u.id, APP)._unsafeUnwrap()).toBe(true);
+  expect(listAppGrants(db, u.id)._unsafeUnwrap()).toEqual([]);
+  expect(codeOf(db, "b")._unsafeUnwrap()?.revokedAt).not.toBeNull();
+  expect(revokeAppGrants(db, u.id, APP)._unsafeUnwrap()).toBe(false);
+  expect(listDeviceSessions(db, u.id, "skoop-tv")._unsafeUnwrap()).toHaveLength(1);
+});
+
+test("a new password ends every session, family and unredeemed code of that user and no one else's", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
+  const other = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
+  const day = Temporal.Duration.from({ days: 1 });
+  const mine = createSession(db, u.id, day)._unsafeUnwrap();
+  const theirs = createSession(db, other.id, day)._unsafeUnwrap();
+  grant(db, "web", u.id, { clientId: "skoop-web" });
+  grant(db, "tv", u.id, { clientId: "skoop-tv" });
+  grant(db, "app", u.id);
+  grant(db, "guest-web", other.id, { clientId: "skoop-web" });
+
+  revokeUserAuth(db, u.id)._unsafeUnwrap();
+
+  expect(getSession(db, mine)._unsafeUnwrap()).toBeUndefined();
+  expect(getSession(db, theirs)._unsafeUnwrap()?.user.name).toBe("guest");
+  for (const id of ["web", "tv", "app"]) {
+    expect(getTokenByRefresh(db, `r-${id}`)._unsafeUnwrap()?.revokedAt).not.toBeNull();
+    expect(codeOf(db, id)._unsafeUnwrap()?.revokedAt).not.toBeNull();
+  }
+  expect(getTokenByRefresh(db, "r-guest-web")._unsafeUnwrap()?.revokedAt).toBeNull();
+});
+
+test("deleting a user takes their sessions, codes and tokens with them", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
+  const raw = createSession(db, u.id, Temporal.Duration.from({ days: 1 }))._unsafeUnwrap();
+  grant(db, "app", u.id);
+  expect(deleteUser(db, u.id)._unsafeUnwrap()).toBe(true);
+  expect(getSession(db, raw)._unsafeUnwrap()).toBeUndefined();
+  expect(codeOf(db, "app")._unsafeUnwrap()).toBeUndefined();
+  expect(getTokenByRefresh(db, "r-app")._unsafeUnwrap()).toBeUndefined();
 });

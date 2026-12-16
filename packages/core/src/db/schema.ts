@@ -286,6 +286,9 @@ export const oauthTokens = sqliteTable(
     revokedAt: instant("revoked_at"),
     // Set on every token of a TV's family, so the family can be listed and named.
     device: json(Device)(),
+    // When the family's grant was made, copied along it: its first token is
+    // pruned a day after the first refresh. Null on families from before 0014.
+    grantedAt: instant("granted_at"),
     createdAt: instant("created_at").notNull().default(now),
   },
   (t) => [index("oauth_tokens_family").on(t.codeId)],
