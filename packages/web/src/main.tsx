@@ -4,15 +4,18 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { LOGIN, login, ready } from "./auth/session";
 import { startTelemetry } from "./telemetry";
+import { Consent } from "./auth/Consent";
 import { Login } from "./auth/Login";
+import { CONSENT } from "./routes";
 import { getLocale } from "./paraglide/runtime";
 
 const root = document.getElementById("root");
 document.documentElement.lang = getLocale();
 
-// /login and /claim are the authorization server's pages and render with no
-// token. When they finish they either return to the /oauth/authorize URL that
-// sent the user here, or start a fresh authorization for the home page.
+// /login, /claim and /consent are the authorization server's pages and render
+// with no token. Login and claim, when they finish, either return to the
+// /oauth/authorize URL that sent the user here or start a fresh authorization
+// for the home page; consent hands the browser to the third-party client.
 const onAuthPage = location.pathname === LOGIN || location.pathname === "/claim";
 const afterLogin = () => {
   const back = new URLSearchParams(location.search).get("return");
@@ -34,6 +37,7 @@ const render = (node: React.ReactNode) =>
   );
 
 if (onAuthPage) render(<Login onDone={afterLogin} />);
+else if (location.pathname === CONSENT) render(<Consent />);
 else
   void ready().then((path) => {
     if (location.pathname + location.search !== path) history.replaceState(null, "", path);

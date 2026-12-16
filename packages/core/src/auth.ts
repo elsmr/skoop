@@ -13,6 +13,10 @@ const BY_ROLE: Record<Role, readonly AuthScope[]> = { viewer: VIEWER, manager: M
 // `skoop library enrich` handing its run to the daemon and watching it.
 const CLI: readonly AuthScope[] = ["torrents", "downloads:write", "follows:write", "library:read"];
 
+// What a client identified by its metadata document (an MCP client, say) may
+// be granted, before the user's role narrows it; also what /mcp advertises.
+export const CIMD_SCOPES: readonly AuthScope[] = SCOPES.filter((s) => s !== "torrents");
+
 export const scopesOf = (role: Role): readonly AuthScope[] => BY_ROLE[role];
 export const isScope = (s: string): s is AuthScope => SCOPES.some((x) => x === s);
 // `granted` is a space-delimited scope string as carried in a token.

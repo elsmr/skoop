@@ -243,6 +243,9 @@ export const oauthCodes = sqliteTable("oauth_codes", {
   nonce: text(),
   authTime: integer("auth_time"),
   maxAge: integer("max_age"),
+  // RFC 8707: the resources the grant is for, space-separated like `scope`.
+  // Null for the first-party clients, whose tokens carry no audience.
+  resource: text(),
   expiresAt: instant("expires_at").notNull(),
   revokedAt: instant("revoked_at"),
 });
@@ -275,6 +278,8 @@ export const oauthTokens = sqliteTable(
     clientId: text("client_id").notNull(),
     userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
     scope: text().notNull(),
+    // The family's grant, copied from its authorization code: what refresh may give back.
+    resource: text(),
     codeId: text("code_id"),
     accessExpiresAt: instant("access_expires_at").notNull(),
     refreshExpiresAt: instant("refresh_expires_at"),

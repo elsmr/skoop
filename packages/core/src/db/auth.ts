@@ -89,7 +89,7 @@ export const deleteSession = (db: Db, raw: string): R<void> =>
 
 // ---- authorization codes ---------------------------------------------------
 
-export const insertCode = (db: Db, c: Omit<OAuthCode, "revokedAt">): R<void> =>
+export const insertCode = (db: Db, c: Omit<OAuthCode, "revokedAt" | "resource">): R<void> =>
   attempt(SCOPE, () => {
     db.insert(oauthCodes)
       .values({ ...c, code: digest(c.code) })
@@ -106,6 +106,27 @@ export const getCode = (db: Db, code: string): R<(OAuthCode & { user: User }) | 
       .get();
     return row ? { ...row.oauth_codes, user: row.users } : undefined;
   });
+
+// The authorization request's resources (RFC 8707), set once the code exists:
+// the library issues codes without them.
+export const setCodeResource = (db: Db, code: string, resource: string): R<void> =>
+  attempt(SCOPE, () => {
+    db.update(oauthCodes)
+      .set({ resource })
+      .where(eq(oauthCodes.code, digest(code)))
+      .run();
+  });
+
+// Whether any code or token was ever issued to this client and is still on record.
+export const hasGrant = (db: Db, clientId: string): R<boolean> =>
+  attempt(
+    SCOPE,
+    () =>
+      db.select({ id: oauthTokens.id }).from(oauthTokens).where(eq(oauthTokens.clientId, clientId)).get() !==
+        undefined ||
+      db.select({ code: oauthCodes.code }).from(oauthCodes).where(eq(oauthCodes.clientId, clientId)).get() !==
+        undefined,
+  );
 
 export const revokeCode = (db: Db, code: string): R<void> =>
   attempt(SCOPE, () => {
@@ -217,15 +238,28 @@ export const deleteDeviceCode = (db: Db, deviceCode: string): R<void> =>
 // ---- access / refresh tokens -----------------------------------------------
 
 // A token refreshed within a family inherits the family's device; the grant
-// that opened the family stamps it afterwards (setTokenDevice).
-export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt" | "device">): R<void> =>
+// that opened the family stamps it afterwards (setTokenDevice). Its resources
+// come from the family too, and the first token's from the authorization code
+// (`codeId` is the raw code).
+export const insertToken = (db: Db, t: Omit<OAuthToken, "revokedAt" | "createdAt" | "device" | "resource">): R<void> =>
   attempt(SCOPE, () => {
-    const device = t.codeId
-      ? db.select({ device: oauthTokens.device }).from(oauthTokens).where(eq(oauthTokens.codeId, t.codeId)).get()
-          ?.device
+    const family = t.codeId
+      ? db
+          .select({ device: oauthTokens.device, resource: oauthTokens.resource })
+          .from(oauthTokens)
+          .where(eq(oauthTokens.codeId, t.codeId))
+          .get()
       : undefined;
+    const code =
+      t.codeId && !family
+        ? db
+            .select({ resource: oauthCodes.resource })
+            .from(oauthCodes)
+            .where(eq(oauthCodes.code, digest(t.codeId)))
+            .get()
+        : undefined;
     db.insert(oauthTokens)
-      .values({ ...t, device: device ?? null })
+      .values({ ...t, device: family?.device ?? null, resource: family?.resource ?? code?.resource ?? null })
       .run();
   });
 

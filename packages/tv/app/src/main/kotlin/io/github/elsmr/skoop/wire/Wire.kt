@@ -161,6 +161,19 @@ data class ClientsRequest(
 
 @Serializable data class ClientsView(val source: String, val external: ClientsOverlay? = null)
 
+@Serializable data class ConsentDecision(val request: String, val approve: Boolean)
+
+@Serializable data class ConsentRedirect(val redirect: String)
+
+@Serializable
+data class ConsentView(
+  val name: String,
+  val clientHost: String,
+  val redirectHost: String,
+  val loopback: Boolean,
+  val scopes: List<String>,
+)
+
 @Serializable data class Cat(val movie: String? = null, val series: String? = null)
 
 @Serializable

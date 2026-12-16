@@ -117,6 +117,9 @@ export const playPath = (imdbId: string, key: string, o: PlayOpts = {}) => {
 export const ACTIVITY = "/activity";
 export const ADD = "/add";
 export const ACTIVATE = "/activate";
+// Where the daemon sends a third-party client's authorization request to be
+// approved (CONSENT_PATH in api/oauth.ts); rendered without the app's tokens.
+export const CONSENT = "/consent";
 export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
   const p = new URLSearchParams();
   if (o.q) p.set("q", o.q);

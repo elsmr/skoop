@@ -22,6 +22,7 @@ import {
   Resolution,
   ROLES,
   RunView,
+  SCOPES,
   Scored,
   SearchOutcome,
   Skip,
@@ -496,6 +497,26 @@ export type DeviceAsk = v.InferOutput<typeof DeviceAsk>;
 // last token refresh (ISO instant); `family` is what DELETE takes.
 export const DeviceSessionView = v.object({ family: v.string(), device: v.nullable(Device), lastActive: v.string() });
 export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
+// GET /oauth/consent?<authorization request>: a third-party client asking for
+// access. `name` is the client's own claim; `clientHost` (its client_id's) and
+// `redirectHost` (where the answer goes) are what the person can check it
+// against. `loopback`: the answer goes to a port on this computer, which any
+// program running there could have opened. `scopes` are what the person's
+// role lets the client have.
+export const ConsentView = v.object({
+  name: v.string(),
+  clientHost: v.string(),
+  redirectHost: v.string(),
+  loopback: v.boolean(),
+  scopes: v.array(v.picklist(SCOPES)),
+});
+export type ConsentView = v.InferOutput<typeof ConsentView>;
+// POST /oauth/consent: the answer; `request` is the authorization request's query string.
+export const ConsentDecision = v.object({ request: v.string(), approve: v.boolean() });
+export type ConsentDecision = v.InferInput<typeof ConsentDecision>;
+// Its reply: where the browser goes next, back to the client with a code or with access_denied.
+export const ConsentRedirect = v.object({ redirect: v.string() });
+export type ConsentRedirect = v.InferOutput<typeof ConsentRedirect>;
 // GET /oauth/status: what the login page needs before it renders.
 export const OAuthStatus = v.object({
   claimable: v.boolean(),
