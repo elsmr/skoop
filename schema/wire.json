@@ -1934,7 +1934,8 @@
     },
     "ImdbId": {
       "type": "string",
-      "pattern": "^tt\\d+$"
+      "pattern": "^tt\\d+$",
+      "description": "An IMDb id, like tt0111161."
     },
     "IndexerEntry": {
       "type": "object",

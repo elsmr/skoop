@@ -8,7 +8,13 @@ export const isKind = (s: string): s is Kind => KINDS.some((k) => k === s);
 
 export { isImdbId } from "./ids";
 export type ImdbId = Id;
-export const ImdbId = v.custom<Id>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
+// The regex is what JSON Schema shows; the custom check gives the type.
+export const ImdbId = v.pipe(
+  v.string(),
+  v.regex(/^tt\d+$/, "expected ttNNNNNNN"),
+  v.description("An IMDb id, like tt0111161."),
+  v.custom<Id>((x) => typeof x === "string" && isImdbId(x)),
+);
 
 // Days and moments stay the ISO strings the wire carries, so a client's types
 // are the contract's. Code that computes with one parses it there; instants
