@@ -88,6 +88,7 @@ import {
   secret,
   SETUP_CODE_LENGTH,
   isOwnOrigin,
+  isSpecialAddress,
   setupCode,
   setCodeResource,
   setRefresh,
@@ -182,9 +183,13 @@ export const originOf = (req: Request, forwarded: boolean): string => {
 // the last X-Forwarded-For hop, the one the nearest proxy saw; the hops before
 // it are the caller's to write. Behind a chain of proxies that hop is the next
 // proxy, whose callers then share one count: over-throttling, never a bypass.
-const addressOf = (req: Request, srv: Bun.Server<unknown>, forwarded: boolean): string => {
-  const hop = forwarded ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() : undefined;
-  return hop || srv.requestIP(req)?.address || "unknown";
+// The header is believed only from a peer on a loopback or private address,
+// where a proxy can be: a caller reaching the daemon from outside directly
+// would otherwise pick a fresh address per request.
+export const addressOf = (req: Request, peer: string | undefined, forwarded: boolean): string => {
+  const proxied = forwarded && peer !== undefined && isSpecialAddress(peer);
+  const hop = proxied ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() : undefined;
+  return hop || peer || "unknown";
 };
 // Failures per key over a sliding window, in memory. A failure is counted
 // before the work it guards, so parallel attempts cannot all slip under the
@@ -620,7 +625,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return origins === undefined || origins.includes(origin) || isOwnOrigin(config, origin) ? origin : undefined;
   };
   const refused = () => json(400, { error: "unknown origin; list it under daemon.origins" });
-  const callerAddress = (req: Request, srv: Bun.Server<unknown>) => addressOf(req, srv, origins !== undefined);
+  const callerAddress = (req: Request, srv: Bun.Server<unknown>) =>
+    addressOf(req, srv.requestIP(req)?.address, origins !== undefined);
   // Login and setup-code failures share the per-address count.
   const failedNames = failureWindow(NAME_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
   const failedAddresses = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
@@ -740,9 +746,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     const exchange = async ({ subjectToken, scopes: asked }: { subjectToken: string; scopes: OAuthScope[] }) => {
       const payload = await verifier.verify(subjectToken).catch(() => undefined);
       // A media-only token must not renew itself: the subject has to be a real
-      // session token, and one for the API (media is part of it).
+      // session token of a first-party client, which carries no audience. A
+      // third-party token would come out a 12-hour one that outlives revoking it.
       if (
         !payload ||
+        payload.aud !== undefined ||
         !audienceAccepts(payload.aud, payload.cid, issuer, "api") ||
         typeof payload.scope !== "string" ||
         !hasScope(payload.scope, "media:read") ||
@@ -881,8 +889,12 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           return asked instanceof Response ? asked : Response.redirect(`${origin}${CONSENT_PATH}${url.search}`, 302);
         }
         const auth = await as.validateAuthorizationRequest(await requestFromVanilla(req));
-        // Only the web app is approved without asking.
+        // Only the web app is approved without asking, and only on its own
+        // page: the library lets a loopback redirect take any port (RFC 8252
+        // §7.3), which would hand the code to any program on this machine.
         if (auth.client.id !== CLIENTS.web.id) throw OAuthException.invalidClient();
+        if (auth.redirectUri !== `${origin}/callback`)
+          throw OAuthException.invalidParameter("redirect_uri", "Must be this origin's /callback");
         if (!user) return toLogin();
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;

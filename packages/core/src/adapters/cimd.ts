@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { BlockList } from "node:net";
+import { BlockList, isIPv6 } from "node:net";
 import * as v from "valibot";
 import { parse } from "@skoop/contract";
 import { attemptAsync, err, errAsync, fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
@@ -67,6 +67,10 @@ const SPECIAL = (() => {
   return list;
 })();
 
+// Loopback, private and other special-use addresses: where a document is never
+// fetched from, and where a reverse proxy in front of the daemon may sit.
+export const isSpecialAddress = (ip: string) => SPECIAL.check(ip, isIPv6(ip) ? "ipv6" : "ipv4");
+
 // Every address the name resolves to must be public, so a name that also
 // points inside the network is refused. Under test the fake upstream is
 // loopback by design and every URL is rewritten to it.
@@ -74,7 +78,7 @@ const publicHost = (url: URL): RA<void> => {
   if (underTest()) return okAsync(undefined);
   return attemptAsync(SCOPE, lookup(url.hostname.replace(/^\[(.*)\]$/, "$1"), { all: true, verbatim: true })).andThen(
     (found) =>
-      found.length > 0 && found.every((a) => !SPECIAL.check(a.address, a.family === 6 ? "ipv6" : "ipv4"))
+      found.length > 0 && found.every((a) => !isSpecialAddress(a.address))
         ? ok(undefined)
         : err(fail(SCOPE, `${url.host} is a private or special-use address`)),
   );

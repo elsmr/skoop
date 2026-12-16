@@ -15,7 +15,7 @@ import {
   updateUser,
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
-import { failureWindow, oauth } from "./oauth";
+import { addressOf, failureWindow, oauth } from "./oauth";
 import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
@@ -100,6 +100,14 @@ test("login needs same-origin and the right password", async () => {
   ).toBe(403);
   expect((await post("/oauth/login", { name: "elias", password: "wrong" })).status).toBe(401);
   expect((await post("/oauth/login", { name: "elias", password: "correct horse" })).status).toBe(200);
+});
+
+test("addressOf: X-Forwarded-For counts only behind origins and from a peer where a proxy can be", () => {
+  const req = new Request("http://x/", { headers: { "x-forwarded-for": "spoofed, 198.51.100.7" } });
+  expect(addressOf(req, "127.0.0.1", true)).toBe("198.51.100.7");
+  expect(addressOf(req, "172.18.0.2", true)).toBe("198.51.100.7");
+  expect(addressOf(req, "8.8.8.8", true)).toBe("8.8.8.8");
+  expect(addressOf(req, "127.0.0.1", false)).toBe("127.0.0.1");
 });
 
 test("failureWindow: at its key limit it forgets the longest-quiet key; failures age out or are forgiven", async () => {
@@ -1147,4 +1155,44 @@ test("discovery: client ID metadata documents, iss, and every grantable scope", 
     });
     expect(meta.scopes_supported.toSorted()).toEqual(["openid", "profile", ...SCOPES].toSorted());
   }
+});
+
+test("the web app is approved without asking only at its own /callback, not at another loopback port", async () => {
+  const q = (redirect: string) =>
+    new URLSearchParams({
+      response_type: "code",
+      client_id: CLIENTS.web.id,
+      redirect_uri: redirect,
+      scope: "library:read users:write",
+      state: "s",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    });
+  const own = await fetch(`${at}/oauth/authorize?${q(`${at}/callback`)}`, {
+    headers: { cookie: manager() },
+    redirect: "manual",
+  });
+  expect(new URL(own.headers.get("location") ?? "").origin).toBe(at);
+  for (const elsewhere of ["http://localhost:1/callback", "http://127.0.0.1:43999/callback"]) {
+    const res = await fetch(`${at}/oauth/authorize?${q(elsewhere)}`, {
+      headers: { cookie: manager() },
+      redirect: "manual",
+    });
+    expect([400, 401], elsewhere).toContain(res.status);
+    expect(res.headers.get("location"), elsewhere).toBeNull();
+  }
+});
+
+test("a third-party token cannot be exchanged for a media token, even one for the whole origin", async () => {
+  const query = cimdQuery({ scope: "library:read media:read", resource: [`${at}/`] });
+  const whole: Tokens = await (await grantFor(manager(), query, [])).json();
+  expect(claims(whole.access_token).aud).toEqual([at]);
+  const exchanged = await tokenAt({
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+    client_id: CLIENTS.web.id,
+    subject_token: whole.access_token,
+    subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    scope: "media:read",
+  });
+  expect(exchanged.status).toBe(400);
 });
