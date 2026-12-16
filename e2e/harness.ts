@@ -271,6 +271,17 @@ export const fakes = () => {
           headers: { "content-type": "text/plain" },
         });
       }
+      // An MCP client's metadata document, for driving the consent page by hand:
+      // /oauth/authorize?client_id=https://mcp.example/client.json&redirect_uri=http://127.0.0.1:<any port>/callback&…
+      if (head === "client.json") {
+        return json({
+          client_id: "https://mcp.example/client.json",
+          client_name: "Fake MCP Client",
+          redirect_uris: ["http://127.0.0.1/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_method: "none",
+        });
+      }
       if (head === "poster" || head === "background") {
         return posterPng(rest[1] ?? "", head === "poster" ? "300x450" : "1280x720").then(
           (png) => new Response(Buffer.from(png), { headers: { "content-type": "image/png" } }),
