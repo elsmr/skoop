@@ -1,5 +1,5 @@
 import type { BunRequest } from "bun";
-import { type Op, type Ops, ops, parse } from "@skoop/contract";
+import { type AuthScope, type Op, type Ops, ops, parse } from "@skoop/contract";
 import * as v from "valibot";
 import type { Ctx } from "./api";
 import type { Routes } from "./http";
@@ -71,19 +71,25 @@ const requestOf = (op: Op, req: BunRequest, caller: Caller) =>
     ),
   );
 
+// Starting a cast mints the TV a fresh media token, so it takes a session
+// token, as the token exchange does: a media-only one must not renew itself.
+const ALSO_NEEDS: Partial<Record<keyof Ops, AuthScope>> = { castLoad: "library:read" };
+
 // The HTTP side: every operation a route under its scope, grouped by path.
 export const opRoutes = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, handlers: Handlers): Routes =>
   names.reduce<Routes>((routes, name) => {
     const op: Op = ops[name];
     const handler = handlerOf(handlers, name);
     const methods = routes[op.path];
+    const route = guard(op.scope, (req: BunRequest, _srv, caller) =>
+      respond(requestOf(op, req, caller).andThen(handler)),
+    );
+    const also = ALSO_NEEDS[name];
     return {
       ...routes,
       [op.path]: {
         ...(typeof methods === "object" ? methods : {}),
-        [op.method]: guard(op.scope, (req: BunRequest, _srv, caller) =>
-          respond(requestOf(op, req, caller).andThen(handler)),
-        ),
+        [op.method]: also ? guard(also, (req: BunRequest, srv: Bun.Server<unknown>) => route(req, srv)) : route,
       },
     };
   }, {});

@@ -113,6 +113,19 @@ export const target = (path: string): Target | undefined => {
 };
 export const pathOf = (t: Target) => `/media/${t.imdbId}/${t.key}/${t.hls ? "hls/master.m3u8" : "file"}?${t.query}`;
 
+// A session as anyone but the TV sees it: the path's token is the TV's (and
+// its caster's) media access, and the session goes out to every signed-in
+// client. The TV has the full URL from the load; the daemon keeps it for
+// subtitle tracks.
+export const redacted = (view: T.CastSession): T.CastSession => {
+  const at = view.path.indexOf("?");
+  if (at < 0) return view;
+  const query = new URLSearchParams(view.path.slice(at + 1));
+  query.delete("access_token");
+  const rest = query.toString();
+  return { ...view, path: `${view.path.slice(0, at)}${rest ? `?${rest}` : ""}` };
+};
+
 // The page picked audio and remux for its own browser; with the TV's
 // codecs known, original audio is kept where the TV decodes it, and a
 // picture it cannot decode is refused rather than shown black. A TV that
@@ -180,7 +193,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
         .filter((d) => d.video && d.until > now)
         .map(({ id, name, model, caps }) => ({ id, name, model, caps, subtitles: style.get(id) }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
-      sessions: [...live.values()].map((l) => l.view),
+      sessions: [...live.values()].map((l) => redacted(l.view)),
     };
   };
   const announce = () => publish(state());
@@ -414,7 +427,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       )
       .andThen(() => {
         const l = live.get(id);
-        return l ? okAsync(l.view) : errAsync(fail("cast", "the session ended while loading"));
+        return l ? okAsync(redacted(l.view)) : errAsync(fail("cast", "the session ended while loading"));
       });
   };
 
