@@ -15,9 +15,6 @@ import {
   transition,
   upsertItem,
 } from "./index";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LibraryOverlay, parse } from "@skoop/contract";
 import { getSetting, LIBRARY_KEY, putSetting } from "./settings";
@@ -155,13 +152,12 @@ test("drizzle/ is generated from schema.ts (bun run db:generate)", async () => {
   // Spawns drizzle-kit, whose cold start on a CI Windows runner alone can pass bun's 5 s default.
 }, 30_000);
 
-test("a library root saved as one folder reads back as a list of one", async () => {
-  const path = join(await mkdtemp(join(tmpdir(), "skoop-db-")), "skoop.db");
-  const old = unwrap(openDb(path));
-  unwrap(putSetting(old, LIBRARY_KEY, { movies: "/a/Movies", series: ["/b/Series"] }));
-  old.$client.run(`PRAGMA user_version = ${migrations.length - 1}`);
-  old.$client.close();
-  expect(getSetting(unwrap(openDb(path)), LIBRARY_KEY, LibraryOverlay)).toBeOk({
+test("a library root saved as one folder reads back as a list of one", () => {
+  const db = unwrap(openDb(":memory:"));
+  unwrap(putSetting(db, LIBRARY_KEY, { movies: "/a/Movies", series: ["/b/Series"] }));
+  // 0012_library_lists, over a value written before it.
+  for (const stmt of (migrations[12] ?? "").split("--> statement-breakpoint")) db.$client.run(stmt);
+  expect(getSetting(db, LIBRARY_KEY, LibraryOverlay)).toBeOk({
     movies: ["/a/Movies"],
     series: ["/b/Series"],
   });
