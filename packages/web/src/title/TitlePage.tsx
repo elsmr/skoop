@@ -21,6 +21,7 @@ import { defaultAudio, uniq } from "@/player/labels";
 import { defaultSub } from "@/player/subtitles";
 import type { PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
+import { ArrivalLine, arrivedShare, arrivingPlays } from "./Arrival";
 import { scopeWords } from "./AutoDialog";
 import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
 import { MoreMenu } from "./MoreMenu";
@@ -407,6 +408,12 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
                   remove={owned || active ? { active, run: () => void remove() } : undefined}
                 />
               </div>
+              {!nextEp && target?.downloading && (
+                <p className="mt-2.5 flex items-center gap-2 text-xs text-muted-foreground">
+                  <ArrivalLine share={arrivedShare(target)} ready className="relative w-16 rounded-full" />
+                  {arrivingPlays(arrivedShare(target))}
+                </p>
+              )}
               {links === undefined && owned && (
                 <div className="sr-only" aria-live="polite">
                   {msg.looking_up_players()}
