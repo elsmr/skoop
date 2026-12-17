@@ -268,6 +268,19 @@ export const oauthDeviceCodes = sqliteTable("oauth_device_codes", {
   createdAt: instant("created_at").notNull().default(now),
 });
 
+// RFC 7591: a client that registered itself at /oauth/register. Everything
+// but `id` is its own unverified claim. A row nobody ever got a code for is
+// pruned a day later, so `usedAt` is what keeps it.
+export const oauthClients = sqliteTable("oauth_clients", {
+  id: text().primaryKey(),
+  name: text(),
+  redirectUris: json(v.array(v.string()))("redirect_uris").notNull(),
+  clientUri: text("client_uri"),
+  logoUri: text("logo_uri"),
+  createdAt: instant("created_at").notNull().default(now),
+  usedAt: instant("used_at"),
+});
+
 // `codeId` is the token family: every token refreshed from one authorization
 // shares it, so a replayed refresh token revokes the whole line.
 export const oauthTokens = sqliteTable(
@@ -333,6 +346,7 @@ export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type OAuthToken = typeof oauthTokens.$inferSelect;
 export type OAuthDeviceCode = typeof oauthDeviceCodes.$inferSelect;
+export type OAuthClientRow = typeof oauthClients.$inferSelect;
 
 // Rows that leave the process are defined in @skoop/contract; each table must
 // read back exactly that shape.

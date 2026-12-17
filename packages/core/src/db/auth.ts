@@ -1,10 +1,12 @@
-import { and, count, desc, eq, gt, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Role, Device } from "@skoop/contract";
 import { CLIENTS, secret } from "../auth";
 import type { Db } from "./index";
 import {
+  type OAuthClientRow,
   type OAuthCode,
   type OAuthDeviceCode,
+  oauthClients,
   type OAuthToken,
   oauthCodes,
   oauthDeviceCodes,
@@ -340,6 +342,37 @@ export const revokeDeviceFamilies = (
       .run();
   });
 
+// ---- registered clients (RFC 7591) ------------------------------------------
+
+// Anyone may register, so each registration first drops the clients nobody
+// got a code for within a day, then is refused (false) at `max` rows: a flood
+// of registrations fills a bounded table, not the disk.
+export const registerClient = (
+  db: Db,
+  c: Pick<OAuthClientRow, "id" | "name" | "redirectUris" | "clientUri" | "logoUri">,
+  max: number,
+): R<boolean> =>
+  attempt(SCOPE, () =>
+    db.$client.transaction(() => {
+      const stale = later(now(), Temporal.Duration.from({ hours: -24 }));
+      db.delete(oauthClients)
+        .where(and(isNull(oauthClients.usedAt), lt(oauthClients.createdAt, stale)))
+        .run();
+      if ((db.select({ n: count() }).from(oauthClients).get()?.n ?? 0) >= max) return false;
+      db.insert(oauthClients).values(c).run();
+      return true;
+    })(),
+  );
+
+export const getRegisteredClient = (db: Db, id: string): R<OAuthClientRow | undefined> =>
+  attempt(SCOPE, () => db.select().from(oauthClients).where(eq(oauthClients.id, id)).get());
+
+// A code was issued to it: it is in use, and no longer pruned.
+export const markClientUsed = (db: Db, id: string): R<void> =>
+  attempt(SCOPE, () => {
+    db.update(oauthClients).set({ usedAt: now() }).where(eq(oauthClients.id, id)).run();
+  });
+
 // ---- third-party grants -----------------------------------------------------
 
 const FIRST_PARTY: readonly string[] = Object.values(CLIENTS).map((c) => c.id);
@@ -354,6 +387,8 @@ export type AppGrant = {
   scope: string[];
   grantedAt: Temporal.Instant;
   lastUsed: Temporal.Instant;
+  // A registered client's (RFC 7591), with the name it gave itself, if any.
+  registered?: { name: string | null };
 };
 export const listAppGrants = (db: Db, userId: number): R<AppGrant[]> =>
   attempt(SCOPE, () => {
@@ -394,7 +429,21 @@ export const listAppGrants = (db: Db, userId: number): R<AppGrant[]> =>
             },
       );
     }
-    return [...grants.values()];
+    const ids = [...grants.keys()];
+    const registered = new Map(
+      ids.length === 0
+        ? []
+        : db
+            .select({ id: oauthClients.id, name: oauthClients.name })
+            .from(oauthClients)
+            .where(inArray(oauthClients.id, ids))
+            .all()
+            .map((c) => [c.id, { name: c.name }]),
+    );
+    return [...grants.values()].map((g) => {
+      const r = registered.get(g.clientId);
+      return r ? { ...g, registered: r } : g;
+    });
   });
 
 // Ends every grant this user made to a third-party client: its token families,

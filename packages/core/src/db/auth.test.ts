@@ -30,6 +30,9 @@ import {
   deleteUser,
   getCode as codeOf,
   setCodeResource,
+  registerClient,
+  getRegisteredClient,
+  markClientUsed,
   type Db,
 } from "../index";
 
@@ -312,4 +315,24 @@ test("deleting a user takes their sessions, codes and tokens with them", () => {
   expect(getSession(db, raw)._unsafeUnwrap()).toBeUndefined();
   expect(codeOf(db, "app")._unsafeUnwrap()).toBeUndefined();
   expect(getTokenByRefresh(db, "r-app")._unsafeUnwrap()).toBeUndefined();
+});
+
+test("registered clients: a day-old one nobody used is pruned by the next registration, and the table has a cap", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const client = (id: string) => ({
+    id,
+    name: null,
+    redirectUris: ["http://127.0.0.1/cb"],
+    clientUri: null,
+    logoUri: null,
+  });
+  expect(registerClient(db, client("dcr_old"), 2)._unsafeUnwrap()).toBe(true);
+  expect(registerClient(db, client("dcr_used"), 2)._unsafeUnwrap()).toBe(true);
+  markClientUsed(db, "dcr_used")._unsafeUnwrap();
+  expect(registerClient(db, client("dcr_full"), 2)._unsafeUnwrap()).toBe(false);
+  db.$client.run("UPDATE oauth_clients SET created_at = created_at - 25 * 3600");
+  expect(registerClient(db, client("dcr_new"), 2)._unsafeUnwrap()).toBe(true);
+  expect(getRegisteredClient(db, "dcr_old")._unsafeUnwrap()).toBeUndefined();
+  expect(getRegisteredClient(db, "dcr_used")._unsafeUnwrap()?.usedAt).toBeInstanceOf(Temporal.Instant);
+  expect(getRegisteredClient(db, "dcr_new")._unsafeUnwrap()?.redirectUris).toEqual(["http://127.0.0.1/cb"]);
 });
