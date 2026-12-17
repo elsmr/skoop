@@ -60,6 +60,8 @@ const isView = (x: unknown): x is ConsentView =>
   x !== null &&
   "name" in x &&
   typeof x.name === "string" &&
+  "verified" in x &&
+  typeof x.verified === "boolean" &&
   "clientHost" in x &&
   typeof x.clientHost === "string" &&
   "redirectHost" in x &&
@@ -241,7 +243,11 @@ export const Consent = () => {
         {view && (
           <>
             <dl className="divide-y rounded-lg border text-sm">
-              <Row label={msg.consent_client_host()} value={view.clientHost} />
+              {view.verified ? (
+                <Row label={msg.consent_client_host()} value={view.clientHost} />
+              ) : (
+                <p className="px-3 py-2.5 text-muted-foreground">{msg.consent_unverified()}</p>
+              )}
               <Row label={msg.consent_redirect_host()} value={view.redirectHost} />
               <Row label={msg.consent_resources()} value={list(view.resources.map((r) => RESOURCES[r]()))} />
             </dl>

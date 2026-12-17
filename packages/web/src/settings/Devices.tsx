@@ -10,18 +10,22 @@ import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
 import { ACTIVATE } from "@/routes";
 import { me } from "@/api/users";
+import type { AppGrantView } from "@skoop/contract";
 import { PERMISSIONS, RESOURCES } from "@/auth/Consent";
 
-// The client id is a URL the app chose; its host is what consent showed and
-// what the person can recognise, the app's own name being only its claim.
-const hostOf = (client: string) => (URL.canParse(client) ? new URL(client).host : client);
+// A CIMD client's id is a URL the app chose; its host is what consent showed
+// and what the person can recognise, the app's own name being only its claim.
+// A registered app's id is opaque, so its claimed name is all there is to show.
+const labelOf = (a: AppGrantView) =>
+  a.verified || a.name === undefined ? (URL.canParse(a.client) ? new URL(a.client).host : a.client) : a.name;
 
 // Apps outside Skoop (MCP clients) this user approved, each revoked as a whole.
 const ConnectedApps = () => {
   const [rows, , reload] = useFetched(() => me.apps());
   const [busy, run] = useTasks<string>();
-  const revoke = (client: string) => {
-    if (!confirm(msg.revoke_app_q({ host: hostOf(client) }))) return;
+  const revoke = (a: AppGrantView) => {
+    const client = a.client;
+    if (!confirm(msg.revoke_app_q({ host: labelOf(a) }))) return;
     return run(
       client,
       () => me.revokeApp(client),
@@ -45,7 +49,7 @@ const ConnectedApps = () => {
             <ListRow
               key={a.client}
               icon={<Blocks aria-hidden className="size-5 shrink-0 text-muted-foreground" />}
-              title={<span title={a.client}>{hostOf(a.client)}</span>}
+              title={<span title={a.client}>{labelOf(a)}</span>}
               sub={
                 <span className="whitespace-normal">
                   {[
@@ -58,7 +62,7 @@ const ConnectedApps = () => {
                 </span>
               }
             >
-              <Button size="sm" variant="outline" loading={busy === a.client} onClick={() => void revoke(a.client)}>
+              <Button size="sm" variant="outline" loading={busy === a.client} onClick={() => void revoke(a)}>
                 {msg.revoke()}
               </Button>
             </ListRow>

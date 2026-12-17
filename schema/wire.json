@@ -144,6 +144,12 @@
         "client": {
           "type": "string"
         },
+        "name": {
+          "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
+        },
         "resources": {
           "type": "array",
           "items": {
@@ -183,6 +189,7 @@
       },
       "required": [
         "client",
+        "verified",
         "resources",
         "scopes",
         "grantedAt",
@@ -700,6 +707,102 @@
       ],
       "additionalProperties": false
     },
+    "ClientRegistration": {
+      "type": "object",
+      "properties": {
+        "redirect_uris": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "token_endpoint_auth_method": {
+          "anyOf": [
+            {
+              "const": "none"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "none"
+        },
+        "grant_types": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "authorization_code",
+                  "refresh_token"
+                ],
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [
+            "authorization_code",
+            "refresh_token"
+          ]
+        },
+        "response_types": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "const": "code"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [
+            "code"
+          ]
+        },
+        "client_name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "client_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logo_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "redirect_uris"
+      ]
+    },
     "ClientsOverlay": {
       "type": "object",
       "properties": {
@@ -839,6 +942,9 @@
         "name": {
           "type": "string"
         },
+        "verified": {
+          "type": "boolean"
+        },
         "clientHost": {
           "type": "string"
         },
@@ -924,6 +1030,7 @@
       },
       "required": [
         "name",
+        "verified",
         "clientHost",
         "redirectHost",
         "loopback",

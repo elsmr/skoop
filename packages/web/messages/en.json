@@ -685,6 +685,7 @@
   "consent_title": "{name} wants to use Skoop as you",
   "consent_lede": "An app outside Skoop is asking. Check where it comes from before you approve.",
   "consent_client_host": "App address",
+  "consent_unverified": "Unverified app — anyone can use this name",
   "consent_redirect_host": "Answer goes to",
   "consent_resources": "Reaches",
   "consent_resource_mcp": "MCP",

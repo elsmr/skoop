@@ -45,6 +45,8 @@ data class ApiErrorError(
 @Serializable
 data class AppGrantView(
   val client: String,
+  val name: String? = null,
+  val verified: Boolean,
   val resources: List<String>,
   val scopes: List<String>,
   val grantedAt: String,
@@ -171,6 +173,17 @@ data class Client(
 )
 
 @Serializable
+data class ClientRegistration(
+  val redirect_uris: List<String>,
+  val token_endpoint_auth_method: String? = null,
+  val grant_types: List<String>? = null,
+  val response_types: List<String>? = null,
+  val client_name: String? = null,
+  val client_uri: String? = null,
+  val logo_uri: String? = null,
+)
+
+@Serializable
 data class ClientsOverlay(
   val kind: String,
   val url: String,
@@ -199,6 +212,7 @@ data class ClientsRequest(
 @Serializable
 data class ConsentView(
   val name: String,
+  val verified: Boolean,
   val clientHost: String,
   val redirectHost: String,
   val loopback: Boolean,
