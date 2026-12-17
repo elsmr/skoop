@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.core.content.edit
 import io.github.elsmr.skoop.wire.Device
 import io.github.elsmr.skoop.wire.ItemDetail
+import io.github.elsmr.skoop.wire.LibraryPage
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.MediaFile
 import io.github.elsmr.skoop.wire.Snapshot
@@ -26,6 +27,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+
+// The most rows a page of a list holds (contract ids.ts PAGE_MAX).
+private const val PAGE_MAX = 500
 
 // What the daemon said, or why it did not.
 sealed interface Outcome<out T> {
@@ -292,7 +296,25 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
 
   // ---- what the screens read ---------------------------------------------
 
-  suspend fun library(): Outcome<List<LibraryRow>> = get("/api/library") { json.decodeFromString(it) }
+  // Every title, a page at a time. A daemon from before paging answers with the bare list.
+  suspend fun library(): Outcome<List<LibraryRow>> {
+    val all = mutableListOf<LibraryRow>()
+    do {
+      val page =
+        when (
+          val got =
+            get("/api/library?limit=$PAGE_MAX&offset=${all.size}") { body ->
+              if (body.trimStart().startsWith("[")) LibraryPage(json.decodeFromString<List<LibraryRow>>(body), 0)
+              else json.decodeFromString<LibraryPage>(body)
+            }
+        ) {
+          is Outcome.Err -> return got
+          is Outcome.Ok -> got.value
+        }
+      all += page.rows
+    } while (page.rows.isNotEmpty() && all.size < page.total)
+    return Outcome.Ok(all)
+  }
 
   suspend fun watch(): Outcome<WatchState> = get("/api/watch") { json.decodeFromString(it) }
 

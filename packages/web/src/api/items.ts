@@ -1,6 +1,6 @@
 import type { Candidates, Deleted, ItemDetail, MediaFile, PlayLink, SearchHit } from "@skoop/contract";
 import type { RA } from "@skoop/std/result";
-import { call } from "@/api/http";
+import { call, everyRow } from "@/api/http";
 
 // The detail the sheet asks for on open, started while the pointer rests on
 // a card. Consumed once: a second `get` after an action fetches fresh.
@@ -11,7 +11,7 @@ export const items = {
   search: (q: string, kind?: SearchHit["kind"]) => {
     const p = new URLSearchParams({ q });
     if (kind) p.set("kind", kind);
-    return call<SearchHit[]>(`/api/search?${p}`);
+    return everyRow<SearchHit>(`/api/search?${p}`);
   },
   prefetch: (imdbId: string) => {
     if (warm?.imdbId !== imdbId) warm = { imdbId, res: item(imdbId) };

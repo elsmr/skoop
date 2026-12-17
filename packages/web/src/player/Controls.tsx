@@ -259,6 +259,7 @@ export const Scrubber = ({
   file,
   time,
   buffered = 0,
+  available,
   duration,
   onScrub,
   onChange,
@@ -268,6 +269,9 @@ export const Scrubber = ({
   file: MediaFile;
   time: number;
   buffered?: number;
+  // Seconds of a file still downloading that can be played: a seek stops
+  // there, and the track past it is hatched. Undefined for a whole file.
+  available?: number;
   duration: number;
   onScrub: (on: boolean) => void;
   onChange: (t: number) => void;
@@ -276,7 +280,10 @@ export const Scrubber = ({
   const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
   const pct = (t: number) => `${duration ? (Math.min(t, duration) / duration) * 100 : 0}%`;
   return (
-    <div className="group relative" style={{ "--p": pct(time), "--b": pct(buffered) }}>
+    <div
+      className="group relative"
+      style={{ "--p": pct(time), "--b": pct(buffered), "--a": pct(available ?? duration) }}
+    >
       {hover && file.trickplay && duration > 0 && <Preview imdbId={imdbId} file={file} at={hover.at} x={hover.x} />}
       <input
         type="range"
@@ -285,7 +292,11 @@ export const Scrubber = ({
         step={1}
         value={Math.min(time, duration || time)}
         aria-label={msg.position()}
-        aria-valuetext={msg.time_of_duration({ time: clock(time), duration: clock(duration) })}
+        aria-valuetext={
+          available === undefined
+            ? msg.time_of_duration({ time: clock(time), duration: clock(duration) })
+            : msg.time_of_duration_downloaded({ time: clock(time), duration: clock(duration), front: clock(available) })
+        }
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -308,12 +319,27 @@ export const Scrubber = ({
         }}
         className="slider scrubber bare block w-full"
       />
+      {available !== undefined && available < duration && (
+        <div
+          aria-hidden
+          className="scrubber-pending pointer-events-none absolute top-1/2 right-0 left-(--a) -translate-y-1/2"
+        />
+      )}
       {hover && (
         <div
           aria-hidden
           className="pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-y-1/2 bg-white/70"
           style={{ left: hover.x - 1 }}
         />
+      )}
+      {hover && available !== undefined && hover.at > available && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-xs whitespace-nowrap text-white"
+          style={{ left: hover.x }}
+        >
+          {msg.not_downloaded_yet()}
+        </div>
       )}
       <div
         aria-hidden

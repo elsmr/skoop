@@ -18,6 +18,12 @@ export type Handlers = { [K in keyof Ops]: Handler<Ops[K]> };
 // input it gets has been through that operation's schemas.
 type Loose = { fn(input: Input<unknown> | Record<keyof Input<unknown>, unknown>): RA<unknown> }["fn"];
 
+// One page of a list operation's rows, and how many there are in all.
+export const pageOf = <T>(rows: T[], { limit, offset }: { limit: number; offset: number }) => ({
+  rows: rows.slice(offset, offset + limit),
+  total: rows.length,
+});
+
 export const names = Object.keys(ops).filter((k): k is keyof Ops => k in ops);
 export const handlerOf = (handlers: Handlers, name: keyof Ops): Loose => handlers[name];
 
@@ -76,14 +82,20 @@ const requestOf = (op: Op, req: BunRequest, caller: Caller) =>
 const ALSO_NEEDS: Partial<Record<keyof Ops, AuthScope>> = { castLoad: "library:read" };
 
 // The HTTP side: every operation a route under its scope, grouped by path.
+// Bun's idle timeout counts a handler at work as idle, so any operation that
+// waits on an indexer, a provider or a torrent client can lose its socket
+// mid-answer; which ones do depends on those, not on the operation. It is
+// lifted for every operation, once the caller is authenticated: the timer
+// still guards sockets before that, and a handler's own I/O has its timeouts.
 export const opRoutes = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, handlers: Handlers): Routes =>
   names.reduce<Routes>((routes, name) => {
     const op: Op = ops[name];
     const handler = handlerOf(handlers, name);
     const methods = routes[op.path];
-    const route = guard(op.scope, (req: BunRequest, _srv, caller) =>
-      respond(requestOf(op, req, caller).andThen(handler)),
-    );
+    const route = guard(op.scope, (req: BunRequest, srv: Bun.Server<unknown>, caller) => {
+      srv.timeout(req, 0);
+      return respond(requestOf(op, req, caller).andThen(handler));
+    });
     const also = ALSO_NEEDS[name];
     return {
       ...routes,

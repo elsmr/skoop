@@ -2,9 +2,14 @@
 // daemon's playlists carry — audio is switched by loading another playlist.
 import Hls from "hls.js/light";
 
-// Safari (and iOS) play HLS natively, which is also what AirPlay needs; the
-// rest go through hls.js on MediaSource. Either way the <video> owns seeking.
-export const native = () => document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
+// Apple's WebKit (Safari, iOS) plays HLS natively, which is also what AirPlay
+// needs; the rest go through hls.js on MediaSource. Chrome claims native HLS
+// too, but reads a growing (EVENT) playlist once: a file still downloading
+// would stop where it was when it started, and its end would count as the
+// episode's. Either way the <video> owns seeking.
+export const native = () =>
+  document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "" &&
+  (!Hls.isSupported() || "WebKitPlaybackTargetAvailabilityEvent" in window);
 
 // Buffer bounds match what the daemon can sustain: ffmpeg blocks on the pipe
 // while the page is not asking, and played media is dropped so a film does

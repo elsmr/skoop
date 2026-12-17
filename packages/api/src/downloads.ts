@@ -1,5 +1,6 @@
+import { basename } from "node:path";
 import type { BunRequest } from "bun";
-import { invalid, isHookEvent, type Download } from "@skoop/contract";
+import { DownloadRow, invalid, isHookEvent, parse, type Download, type Enrichment } from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -16,7 +17,8 @@ import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { body, failures, missing, urlOf } from "./http";
 import type { Handlers } from "./ops";
-import { errAsync, type Failure, lift, okAsync, type RA } from "@skoop/std/result";
+import * as v from "valibot";
+import { errAsync, type Failure, lift, okAsync, type R, type RA } from "@skoop/std/result";
 
 // Recorded on download.requested. A client of our own other than the CLI is
 // a frontend; any other client reaches downloads only through /mcp, its
@@ -27,6 +29,20 @@ const viaOf = (client: string | undefined): "cli" | "web" | "mcp" =>
     : client === undefined || Object.values(CLIENTS).some((c) => c.id === client)
       ? "web"
       : "mcp";
+
+// The subtitles enricher's rows, by outcome; a skipped file has nothing left to fetch.
+export const subsOf = (rows: Enrichment[]): T.SubsSummary =>
+  rows
+    .filter((e) => e.enricher === "subtitles")
+    .reduce(
+      (s, e) =>
+        e.state === "done" || e.state === "skipped"
+          ? { ...s, done: s.done + 1 }
+          : e.state === "pending"
+            ? { ...s, pending: s.pending + 1 }
+            : { ...s, failed: s.failed + 1 },
+      { done: 0, pending: 0, failed: 0 },
+    );
 
 export const rowsOf = (db: Db) => {
   // Why a download failed lives in its events, not on the row.
@@ -46,7 +62,8 @@ export const rowsOf = (db: Db) => {
     const r = last.payload.reason;
     return typeof r === "string" ? r : last.type;
   };
-  const rowOf = ({ download, item, torrent, subs, stream }: DownloadView): T.DownloadRow => {
+  // Everything known of a download, what its detail starts from.
+  const fullOf = ({ download, item, torrent, subs, stream }: DownloadView) => {
     const { resolution, source, codec, hdr } = parseRelease(download.release.title);
     return {
       ...download,
@@ -58,7 +75,23 @@ export const rowsOf = (db: Db) => {
       stream,
     };
   };
-  return rowOf;
+  // Rows are the full download cut to DownloadRow's schema, which leaves out
+  // the magnet, the title's detail and the files' folders.
+  const rowsFor = (views: DownloadView[]): R<T.DownloadRow[]> =>
+    parse(
+      "reply",
+      v.array(DownloadRow),
+    )(
+      views.map((view) => ({
+        ...fullOf(view),
+        torrent: view.torrent && {
+          ...view.torrent,
+          files: view.torrent.files.map((f) => ({ ...f, name: basename(f.path) })),
+        },
+        subs: subsOf(view.subs),
+      })),
+    );
+  return { fullOf, rowsFor };
 };
 
 export const downloadHandlers = (
@@ -76,7 +109,7 @@ export const downloadHandlers = (
   | "processAll"
 > => {
   const { pl, db, publish, item } = ctx;
-  const rowOf = rowsOf(db);
+  const { fullOf } = rowsOf(db);
   const download = (id: number): RA<Download> =>
     lift(getDownload(db, id)).andThen((j) => (j ? okAsync(j) : errAsync(missing(`no download ${id}`))));
   const downloadDetail = (id: number): RA<T.DownloadDetail> =>
@@ -86,7 +119,7 @@ export const downloadHandlers = (
         const [row] = rows;
         return row
           ? lift(listEvents(db, row.download.id)).andThen((events) =>
-              swarmOf(row.download, row.torrent).map((swarm) => ({ ...rowOf(row), events, ...swarm })),
+              swarmOf(row.download, row.torrent).map((swarm) => ({ ...fullOf(row), events, ...swarm })),
             )
           : errAsync(missing(`no download ${id}`));
       });
@@ -94,9 +127,9 @@ export const downloadHandlers = (
   // cannot say leaves them out of the detail.
   type SwarmDetail = Pick<T.DownloadDetail, "swarm" | "reannounce" | "addPeer">;
   const swarmOf = (j: Download, torrent: T.Torrent | undefined): RA<SwarmDetail> => {
-    const quiet = <V>(f: Failure, v: V) => {
+    const quiet = <V>(f: Failure, value: V) => {
       log.failure(f);
-      return okAsync(v);
+      return okAsync(value);
     };
     return torrent
       ? pl

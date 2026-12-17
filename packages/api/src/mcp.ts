@@ -105,9 +105,12 @@ export const mcpApi = (o: {
     return server;
   };
 
-  const serve = async (req: Request): Promise<Response> => {
+  const serve = async (req: Request, server: Bun.Server<unknown>): Promise<Response> => {
     const who = await o.authenticate(req, "mcp");
     if (who instanceof Response) return who;
+    // A tool call can outlast Bun's idle timeout (indexers, provider retries);
+    // only a caller with a valid token gets to hold the socket that long.
+    server.timeout(req, 0);
     const resource = new URL("/mcp", who.caller.origin);
     // Stateless: every request gets a server built for its own token.
     return createMcpHandler(() => serverFor(who.caller, who.scopes)).fetch(req, {

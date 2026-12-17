@@ -3,7 +3,7 @@ import { type Failure, parseJson } from "@skoop/std/result";
 import { backoff } from "@skoop/std/backoff";
 import { create } from "zustand";
 import { cast } from "@/api/cast";
-import { call } from "@/api/http";
+import { call, everyRow } from "@/api/http";
 import { login, session } from "@/auth/session";
 
 export type Live = {
@@ -31,7 +31,7 @@ export const connectLive = () => {
       (snapshot) => set({ snapshot, error: undefined }),
       (error) => set({ error }),
     );
-    void call<LibraryRow[]>("/api/library").map((library) => set({ library }));
+    void everyRow<LibraryRow>("/api/library").map((library) => set({ library }));
     void cast.state().map((state) => set({ cast: state }));
   };
   load();

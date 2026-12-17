@@ -1,7 +1,7 @@
 import { deleteFollow, getFollow, listFollows, parseScope, updateFollow } from "@skoop/core";
 import type { Ctx } from "./api";
 import { missing } from "./http";
-import type { Handlers } from "./ops";
+import { type Handlers, pageOf } from "./ops";
 import { errAsync, lift, okAsync, traverse } from "@skoop/std/result";
 
 export const followHandlers = (
@@ -11,7 +11,7 @@ export const followHandlers = (
   const followById = (id: number) =>
     lift(getFollow(db, id)).andThen((f) => (f ? okAsync(f) : errAsync(missing(`no follow ${id}`))));
   return {
-    listFollows: () => lift(listFollows(db)),
+    listFollows: ({ query }) => lift(listFollows(db)).map((rows) => pageOf(rows, query)),
     follow: ({ body: r }) =>
       lift(parseScope(r.scope))
         .andThen((scope) =>

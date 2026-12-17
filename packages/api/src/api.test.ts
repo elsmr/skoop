@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import {
   parseConfig,
   signingKey,
   trickplayPaths,
+  enqueue,
   insertDownload,
   upsertItem,
   CLIENTS_KEY,
@@ -31,10 +32,13 @@ import { ownerToken, ownerTokenWith } from "./fixtures/login";
 // daemon under test reaches nothing beyond this machine. The one document
 // served is a third-party client's (https://client.example/mcp.json).
 const APP = "https://client.example/mcp.json";
+// A title search for "slow…" answers after SLOW_MS, past a short idle timeout.
+const SLOW_MS = 6_000;
 const offline = Bun.serve({
   port: 0,
-  fetch: (req) =>
-    new URL(req.url).pathname === "/client.example/mcp.json"
+  fetch: async (req) => {
+    if (new URL(req.url).pathname.includes("search=slow")) await Bun.sleep(SLOW_MS);
+    return new URL(req.url).pathname === "/client.example/mcp.json"
       ? Response.json({
           client_id: APP,
           client_name: "Example MCP",
@@ -42,7 +46,8 @@ const offline = Bun.serve({
           grant_types: ["authorization_code", "refresh_token"],
           token_endpoint_auth_method: "none",
         })
-      : new Response(null, { status: 404 }),
+      : new Response(null, { status: 404 });
+  },
 });
 process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
 
@@ -241,7 +246,7 @@ test("unknown ids are 404", async () => {
 });
 
 test("library lists nothing for empty roots", async () => {
-  expect(await (await fetch(url("/api/library"))).json()).toEqual([]);
+  expect(await (await fetch(url("/api/library"))).json()).toEqual({ rows: [], total: 0 });
 });
 
 test("trickplay: geometry on the file, sheets served, gaps are 404", async () => {
@@ -685,10 +690,10 @@ test("users: create, change role, keep the last owner, delete", async () => {
 
 // Signs `name` in on the login page and lets the third-party client at APP
 // reach /mcp as them: the login cookie and the client's tokens.
-const appGrant = async (name: string, password: string) => {
-  const origin = url("");
+const appGrant = async (name: string, password: string, at = url) => {
+  const origin = at("");
   const sameSite = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
-  const login = await globalThis.fetch(url("/oauth/login"), {
+  const login = await globalThis.fetch(at("/oauth/login"), {
     method: "POST",
     headers: sameSite,
     body: JSON.stringify({ name, password }),
@@ -705,13 +710,13 @@ const appGrant = async (name: string, password: string) => {
     code_challenge_method: "S256",
     resource: `${origin}/mcp`,
   });
-  const decided = await globalThis.fetch(url("/oauth/consent"), {
+  const decided = await globalThis.fetch(at("/oauth/consent"), {
     method: "POST",
     headers: { ...sameSite, cookie: session },
     body: JSON.stringify({ request: q.toString(), approve: true, scopes: ["library:read"] }),
   });
   const { redirect }: { redirect: string } = await decided.json();
-  const issued = await globalThis.fetch(url("/oauth/token"), {
+  const issued = await globalThis.fetch(at("/oauth/token"), {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -723,8 +728,8 @@ const appGrant = async (name: string, password: string) => {
       resource: `${origin}/mcp`,
     }),
   });
-  const tokens: { refresh_token: string } = await issued.json();
-  return { session, refresh: tokens.refresh_token };
+  const tokens: { access_token: string; refresh_token: string } = await issued.json();
+  return { session, access: tokens.access_token, refresh: tokens.refresh_token };
 };
 const refreshApp = (refresh: string) =>
   globalThis.fetch(url("/oauth/token"), {
@@ -991,26 +996,162 @@ test("find more peers and add peer are refused for a client that cannot, and a p
   expect((await fetch(url("/api/downloads/4242/reannounce"), { method: "POST" })).status).toBe(404);
 });
 
-test("downloads lists the rows the snapshot carries, with the title and the quality its release claims", async () => {
-  unwrap(upsertItem(db, { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021, ids: {} }));
+test("downloads lists the rows the snapshot carries, lean: the title as a card shows it, subtitles counted, no magnet; the detail keeps all of it", async () => {
+  unwrap(
+    upsertItem(db, {
+      imdbId: "tt0000011",
+      kind: "movie",
+      title: "Listed",
+      year: 2021,
+      ids: { tmdb: 11 },
+      overview: "A long synopsis.",
+      cast: ["Someone"],
+    }),
+  );
+  const magnet = "magnet:?xt=urn:btih:" + "1".repeat(40) + "&tr=udp://tracker.example:1337";
   const j = unwrap(
     insertDownload(db, {
       imdbId: "tt0000011",
       episodeKey: null,
-      release: { indexer: "test", title: "Listed.2021.1080p.WEB-DL" },
+      release: { indexer: "test", title: "Listed.2021.1080p.WEB-DL", magnet, infoHash: "1".repeat(40) },
       client: "builtin",
       clientId: "1".repeat(40),
     }),
   );
+  unwrap(
+    enqueue(
+      db,
+      { kind: "import", label: "Listed", downloadId: j.id },
+      ["/lib/Listed.mkv", "/lib/Listed.extra.mkv"].map((path) => ({
+        downloadId: j.id,
+        enricher: "subtitles",
+        path,
+        originalName: path,
+        releaseName: "Listed.2021.1080p.WEB-DL",
+        imdbId: "tt0000011",
+        episodeKey: null,
+      })),
+    ),
+  );
   const res = await fetch(url("/api/downloads"));
   expect(res.status).toBe(200);
-  const rows: { id: number }[] = await res.json();
-  const snapshot: { downloads: { id: number }[] } = await (await fetch(url("/api/status"))).json();
-  expect(rows).toEqual(snapshot.downloads);
-  expect(rows.find((r) => r.id === j.id)).toMatchObject({
+  const page: { rows: Record<string, unknown>[]; total: number } = await res.json();
+  const snapshot: { downloads: Record<string, unknown>[] } = await (await fetch(url("/api/status"))).json();
+  expect(page.rows).toEqual(snapshot.downloads);
+  expect(page.total).toBe(page.rows.length);
+  const row = page.rows.find((r) => r.id === j.id);
+  expect(row).toMatchObject({
     state: "downloading",
-    item: { title: "Listed" },
+    item: { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021 },
+    release: { title: "Listed.2021.1080p.WEB-DL", infoHash: "1".repeat(40) },
     quality: { resolution: "1080p" },
-    subs: [],
+    subs: { done: 0, pending: 2, failed: 0 },
+  });
+  expect(row?.release).not.toHaveProperty("magnet");
+  expect(row?.item).not.toHaveProperty("overview");
+  expect(row?.item).not.toHaveProperty("cast");
+  expect(row?.item).not.toHaveProperty("ids");
+
+  const detail: Record<string, unknown> = await (await fetch(url(`/api/downloads/${j.id}`))).json();
+  expect(detail).toMatchObject({
+    item: { overview: "A long synopsis.", cast: ["Someone"], ids: { tmdb: 11 } },
+    release: { magnet },
+    subs: [
+      { enricher: "subtitles", state: "pending" },
+      { enricher: "subtitles", state: "pending" },
+    ],
+    events: expect.any(Array),
   });
 });
+
+test("downloads page with limit and offset out of a total, and take a state however old", async () => {
+  const all: { rows: { id: number }[]; total: number } = await (await fetch(url("/api/downloads?limit=500"))).json();
+  expect(all.total).toBeGreaterThanOrEqual(2);
+  const first: { rows: { id: number }[]; total: number } = await (await fetch(url("/api/downloads?limit=1"))).json();
+  const second: { rows: { id: number }[]; total: number } = await (
+    await fetch(url("/api/downloads?limit=1&offset=1"))
+  ).json();
+  expect(first).toEqual({ rows: all.rows.slice(0, 1), total: all.total });
+  expect(second).toEqual({ rows: all.rows.slice(1, 2), total: all.total });
+  const downloading: { rows: { state: string }[] } = await (
+    await fetch(url("/api/downloads?state=downloading"))
+  ).json();
+  expect(downloading.rows.length).toBeGreaterThan(0);
+  expect(downloading.rows.every((r) => r.state === "downloading")).toBe(true);
+  const done: { rows: unknown[]; total: number } = await (await fetch(url("/api/downloads?state=done"))).json();
+  expect(done).toEqual({ rows: [], total: 0 });
+  for (const bad of ["limit=0", "limit=501", "offset=-1", "state=lost"])
+    expect((await fetch(url(`/api/downloads?${bad}`))).status, bad).toBe(400);
+});
+
+test("library pages by folder name, each title as a card shows it", async () => {
+  const titles = ["Alpha", "Bravo", "Charlie"].map((title, i) => ({
+    imdbId: `tt000010${i}` as const,
+    title,
+    folder: join(root, "m", `${title} (2020) [imdbid-tt000010${i}]`),
+  }));
+  for (const t of titles) {
+    unwrap(
+      upsertItem(db, {
+        imdbId: t.imdbId,
+        kind: "movie",
+        title: t.title,
+        year: 2020,
+        ids: {},
+        overview: "Told at length.",
+        cast: ["Someone"],
+        ratings: { imdb: 7 },
+      }),
+    );
+    mkdirSync(t.folder, { recursive: true });
+  }
+  type Page = { rows: { imdbId: string; item?: Record<string, unknown> }[]; total: number };
+  const listed = async (q: string): Promise<Page> => (await fetch(url(`/api/library${q}`))).json();
+  const all = await listed("");
+  const ours = all.rows.filter((r) => titles.some((t) => t.imdbId === r.imdbId));
+  expect(ours.map((r) => r.item?.title)).toEqual(["Alpha", "Bravo", "Charlie"]);
+  expect(ours[0]?.item).toEqual({
+    imdbId: "tt0000100",
+    kind: "movie",
+    title: "Alpha",
+    year: 2020,
+    ratings: { imdb: 7 },
+  });
+  const at = all.rows.findIndex((r) => r.imdbId === "tt0000100");
+  const two = await listed(`?limit=2&offset=${at}`);
+  expect(two).toEqual({ rows: all.rows.slice(at, at + 2), total: all.total });
+  expect((await listed(`?offset=${all.total}`)).rows).toEqual([]);
+  expect((await fetch(url("/api/library?limit=501"))).status).toBe(400);
+  for (const t of titles) rmSync(t.folder, { recursive: true });
+});
+
+test("a tool call or API request slower than the idle timeout still gets its answer", async () => {
+  // Bun's default is 10 s and its timer ticks every few seconds; one second
+  // keeps the test short and the mechanism the same.
+  const strict = Bun.serve({ port: 0, idleTimeout: 1, routes: a.routes, fetch: a.fallback });
+  const at = (p: string) => `http://127.0.0.1:${strict.port}${p}`;
+  const { access } = await appGrant("owner", "correct horse", at);
+  const session = await ownerTokenWith(at(""), "library:read");
+  const [searched, called] = await Promise.all([
+    globalThis.fetch(at("/api/search?q=slow-api"), { headers: { authorization: `Bearer ${session}` } }),
+    globalThis.fetch(at("/mcp"), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${access}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_titles", arguments: { q: "slow-mcp" } },
+      }),
+    }),
+  ]);
+  expect(searched.status).toBe(200);
+  expect(called.status).toBe(200);
+  expect(await called.text()).toContain('"result"');
+  void strict.stop(true);
+}, 40_000);

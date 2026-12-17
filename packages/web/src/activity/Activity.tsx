@@ -25,7 +25,15 @@ import {
 import { ago, eta, left, list, mbs, percent, size, SOURCE } from "@/shared/format";
 import { counts, isActive, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
-import type { DownloadDetail, DownloadRow, ItemDetail, RunView, Snapshot, TorrentFile } from "@skoop/contract";
+import type {
+  DownloadDetail,
+  DownloadFile,
+  DownloadRow,
+  ItemDetail,
+  RunView,
+  Snapshot,
+  TorrentFile,
+} from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
@@ -185,20 +193,26 @@ const PeerInput = ({ j }: { j: DownloadRow }) => {
   );
 };
 
-const fileName = (f: TorrentFile) => f.key ?? f.path.split("/").at(-1) ?? f.path;
+const fileName = (f: { key?: string; name: string }) => f.key ?? f.name;
 const SWARM_POLL_MS = 3_000;
 
-// What a torrent is made of and who it talks to. Files ride on the snapshot;
-// peers and trackers are asked of the client, again every few seconds while
-// this is open (it unmounts with the sheet).
+// What a torrent is made of and who it talks to. Files ride on the snapshot
+// by name; the detail, asked for again every few seconds while this is open
+// (it unmounts with the sheet), adds the folders they sit in and the peers
+// and trackers its client reports.
 const Details = ({ j }: { j: DownloadRow }) => {
-  const [swarm, setSwarm] = useState<Pick<DownloadDetail, "swarm" | "reannounce" | "addPeer">>();
+  const [swarm, setSwarm] = useState<
+    Pick<DownloadDetail, "swarm" | "reannounce" | "addPeer"> & { files?: TorrentFile[] }
+  >();
   useEffect(() => {
     let live = true;
     const load = () =>
       void downloads
         .get(j.id)
-        .map((d) => live && setSwarm({ swarm: d.swarm, reannounce: d.reannounce, addPeer: d.addPeer }));
+        .map(
+          (d) =>
+            live && setSwarm({ swarm: d.swarm, reannounce: d.reannounce, addPeer: d.addPeer, files: d.torrent?.files }),
+        );
     load();
     const t = setInterval(load, SWARM_POLL_MS);
     return () => {
@@ -206,7 +220,11 @@ const Details = ({ j }: { j: DownloadRow }) => {
       clearInterval(t);
     };
   }, [j.id]);
-  const files = (j.torrent?.files ?? []).toSorted((a, b) => fileName(a).localeCompare(fileName(b)));
+  const files: (DownloadFile & { path?: string })[] = (
+    swarm?.files?.map((f) => ({ ...f, name: f.path.split("/").at(-1) ?? f.path })) ??
+    j.torrent?.files ??
+    []
+  ).toSorted((a, b) => fileName(a).localeCompare(fileName(b)));
   const peers = swarm?.swarm?.peers ?? [];
   const trackers = swarm?.swarm?.trackers ?? [];
   return (
@@ -220,8 +238,8 @@ const Details = ({ j }: { j: DownloadRow }) => {
             {files.map((f) => {
               const ratio = f.bytes > 0 ? f.doneBytes / f.bytes : 0;
               return (
-                <li key={f.path} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate" title={f.path}>
+                <li key={f.path ?? f.name} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate" title={f.path ?? f.name}>
                     {fileName(f)}
                   </span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">{size(f.bytes)}</span>

@@ -13,6 +13,8 @@ import { language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import { uniq } from "@/player/labels";
 import type { EpisodeView, WatchView, MediaFile } from "@skoop/contract";
+import { cn } from "@/shared/utils";
+import { ArrivalLine, arrivedShare, arrivingPlays } from "./Arrival";
 import { Facts } from "./Facts";
 import { PlayButton, type PlayOption } from "./play";
 import { AudioPick, type Picks, SubPick } from "./Tracks";
@@ -48,6 +50,8 @@ export const NextUp = ({
   const partway = mark && !mark.watched && mark.position > 0 ? mark : undefined;
   const first = play[0];
   const subs = uniq(file.subtitles.map((s) => language(s.lang) ?? s.title));
+  // Still downloading, yet offered: it plays now, and says how much is here.
+  const arriving = file.downloading ? arrivedShare(file, ep.progress) : undefined;
   const still = (
     <span className="relative block aspect-video w-full overflow-hidden rounded-lg bg-muted sm:w-64">
       {ep.still ? (
@@ -57,8 +61,9 @@ export const NextUp = ({
           {ep.key}
         </span>
       )}
+      {arriving !== undefined && <ArrivalLine share={arriving} ready className="h-1" />}
       {partway?.duration && (
-        <span className="absolute inset-x-0 bottom-0 h-1 bg-white/30">
+        <span className={cn("absolute inset-x-0 bottom-0 h-1", arriving === undefined && "bg-white/30")}>
           <span
             className="block h-full bg-primary"
             style={{ width: `${(100 * partway.position) / partway.duration}%` }}
@@ -100,6 +105,7 @@ export const NextUp = ({
             {ep.aired && <span>{date(ep.aired)}</span>}
             {ep.runtimeMin && <span>{runtime(ep.runtimeMin)}</span>}
             {ep.rating !== undefined && <span>★ {ep.rating.toFixed(1)}</span>}
+            {arriving !== undefined && <span>{arrivingPlays(arriving)}</span>}
           </div>
           {ep.overview && <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-foreground/85">{ep.overview}</p>}
           <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -1,4 +1,4 @@
-import type { MediaItem } from "@skoop/contract";
+import { type Enrichment, LibraryRow, type MediaItem, parse, SearchHit } from "@skoop/contract";
 import {
   log,
   type Images,
@@ -15,8 +15,13 @@ import { probeCache, scanner } from "./scan";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import type { Media } from "./media";
-import type { Handlers } from "./ops";
+import { subsOf } from "./downloads";
+import { type Handlers, pageOf } from "./ops";
+import * as v from "valibot";
 import { lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
+
+// A library row before it goes out: the title's whole item, for the refresh to judge.
+type FullRow = Omit<T.LibraryRow, "item"> & { item?: MediaItem };
 
 export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probeCache>, pictures: Images) => {
   const { pl, db, config, publish, sse, item, essential } = ctx;
@@ -49,10 +54,11 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
         };
       }),
     );
+  // Hits are cut to SearchHit's schema, which leaves out the cast.
   const search = (q: string, kind?: MediaItem["kind"]): RA<T.SearchHit[]> => {
     const { title } = splitQuery(q);
-    return ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).map(([items, held]) =>
-      items.map((i) => ({ ...i, inLibrary: held.has(i.imdbId) })),
+    return ResultAsync.combine([pl.meta.search(title, kind), libraryIds(pl.lib)]).andThen(([items, held]) =>
+      lift(parse("reply", v.array(SearchHit))(items.map((i) => ({ ...i, inLibrary: held.has(i.imdbId) })))),
     );
   };
   const candidates = (
@@ -88,7 +94,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   // once per daemon lifetime, in the background, the new listing announced
   // over SSE.
   const refreshed = new Set<MediaItem["imdbId"]>();
-  const refresh = (rows: T.LibraryRow[]) => {
+  const refresh = (rows: FullRow[]) => {
     const scored = config.metadata.omdb !== undefined || config.metadata.mdblist !== undefined;
     const incomplete = (i: MediaItem) =>
       i.poster === undefined ||
@@ -97,11 +103,11 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
       i.genres === undefined ||
       i.cast === undefined ||
       (scored && (i.ratings.rottenTomatoes === undefined || i.ratings.imdb === undefined));
-    const unanswered = (r: T.LibraryRow, i: MediaItem) => {
+    const unanswered = (r: FullRow, i: MediaItem) => {
       const missing = pl.meta.unanswered(r.imdbId, r.kind);
       return missing === undefined ? incomplete(i) : missing.length > 0;
     };
-    const stale = async (r: T.LibraryRow) =>
+    const stale = async (r: FullRow) =>
       r.item === undefined || unanswered(r, r.item) || !(await pictures.complete(r.item));
     void (async () => {
       const fresh = rows.filter((r) => !refreshed.has(r.imdbId));
@@ -117,33 +123,33 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   // Enrichment rows carry the title they belong to, so their state joins by
   // imdb id whether the file came through a download or a backfill.
   const enrichByTitle = () => {
-    const subs = new Map<string, T.SubsSummary>();
-    const waiting = new Map<string, number>();
-    for (const e of listEnrichments(db).unwrapOr([])) {
-      if (essential.has(e.enricher)) {
-        if (e.state === "pending" || e.state === "failed") waiting.set(e.imdbId, (waiting.get(e.imdbId) ?? 0) + 1);
-        continue;
-      }
-      if (e.enricher !== "subtitles") continue;
-      const s = subs.get(e.imdbId) ?? { done: 0, pending: 0, failed: 0 };
-      if (e.state === "done" || e.state === "skipped") s.done += 1;
-      else if (e.state === "pending") s.pending += 1;
-      else s.failed += 1;
-      subs.set(e.imdbId, s);
-    }
-    return { subs, waiting };
+    const byTitle = Map.groupBy(listEnrichments(db).unwrapOr([]), (e) => e.imdbId);
+    const waiting = (rows: Enrichment[]) =>
+      rows.filter((e) => essential.has(e.enricher) && (e.state === "pending" || e.state === "failed")).length;
+    return (imdbId: MediaItem["imdbId"]) => {
+      const rows = byTitle.get(imdbId) ?? [];
+      return {
+        indexing: waiting(rows) || undefined,
+        subs: rows.some((e) => e.enricher === "subtitles") ? subsOf(rows) : undefined,
+      };
+    };
   };
-  const library = (): RA<T.LibraryRow[]> =>
+  // By folder name, so a page is the same rows from one call to the next.
+  const fullLibrary = (): RA<FullRow[]> =>
     libraryEntries(pl.lib).map((entries) => {
-      const { subs, waiting } = enrichByTitle();
-      return entries.map((e) => ({
-        ...e,
-        indexing: waiting.get(e.imdbId),
-        item: getItem(db, e.imdbId).unwrapOr(undefined),
-        subs: subs.get(e.imdbId),
-        ...scan.get(e.imdbId),
-      }));
+      const enrichment = enrichByTitle();
+      return entries
+        .toSorted((a, b) => a.folder.localeCompare(b.folder))
+        .map((e) => ({
+          ...e,
+          ...enrichment(e.imdbId),
+          item: getItem(db, e.imdbId).unwrapOr(undefined),
+          ...scan.get(e.imdbId),
+        }));
     });
+  // Rows as they go out: each title cut to what a card shows.
+  const cardRows = (rows: FullRow[]): RA<T.LibraryRow[]> => lift(parse("reply", v.array(LibraryRow))(rows));
+  const library = (): RA<T.LibraryRow[]> => fullLibrary().andThen(cardRows);
   // Every publish lands here, most with the listing unchanged: only a
   // difference is worth sending the whole library to every client. With nobody
   // listening the last push is forgotten, as whoever connects next fetches it.
@@ -167,7 +173,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
     library,
     pushLibrary,
     handlers: {
-      searchTitles: ({ query }) => search(query.q, query.kind),
+      searchTitles: ({ query: { q, kind, ...page } }) => search(q, kind).map((hits) => pageOf(hits, page)),
       getTitle: ({ params }) => itemDetail(params.imdb),
       deleteTitle: ({ params }) => item(params.imdb).andThen(pl.deleteTitle).andTee(publish),
       listFiles: ({ params }) => files.files(params.imdb),
@@ -181,14 +187,19 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           .andTee(publish),
       locate: ({ params }) => item(params.imdb).andThen(pl.locate),
       findReleases: ({ params, query }) => candidates(params.imdb, query),
-      listLibrary: () =>
-        library().andTee((rows) => {
-          refresh(rows);
-          if (!scanned.started) {
-            scanned.started = true;
-            void scan.run();
-          }
-        }),
+      listLibrary: ({ query }) =>
+        fullLibrary()
+          .andTee((rows) => {
+            refresh(rows);
+            if (!scanned.started) {
+              scanned.started = true;
+              void scan.run();
+            }
+          })
+          .andThen((rows) => {
+            const { rows: page, total } = pageOf(rows, query);
+            return cardRows(page).map((cut) => ({ rows: cut, total }));
+          }),
     } satisfies Pick<
       Handlers,
       | "searchTitles"

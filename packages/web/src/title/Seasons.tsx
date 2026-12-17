@@ -22,11 +22,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { Progress } from "@/shared/ui/progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
 import { date, list, percent, runtime, some } from "@/shared/format";
 import { isActive, today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
+import { ArrivalLine, arrivingPlays } from "./Arrival";
 import { ChooseReleaseIcon } from "./ReleasePicker";
 import { PlayItem, type PlayOption } from "./play";
 import type { DownloadRow, Follow, ItemDetail, WatchView } from "@skoop/contract";
@@ -41,12 +42,14 @@ const aired = (e: Ep) => e.aired !== undefined && e.aired <= today();
 const coming = (e: Ep) => e.active && !(e.owned && (e.progress ?? 0) >= 1);
 // Complete in the client but not in the library yet: import has it.
 const processing = (e: Ep) => (e.progress ?? 0) >= 1;
+// No bytes yet (or no file list from the client): it is waiting, not busy.
+const waiting = (e: Ep) => !e.progress;
 const arrivingWords = (e: Ep) =>
-  e.progress === undefined
-    ? msg.state_downloading()
+  waiting(e)
+    ? msg.state_waiting()
     : processing(e)
       ? msg.processing()
-      : `${msg.state_downloading()} ${percent(e.progress)}`;
+      : `${msg.state_downloading()} ${percent(e.progress ?? 0)}`;
 
 // Whether a follow would bring the season back, read as plan/scope.ts reads its scope.
 const followCovers = (f: Follow, s: Season) => {
@@ -100,7 +103,19 @@ type Props = {
   onMarkSeason?: (season: number, watched: boolean) => void;
 };
 
-const Still = ({ e, dim, mark }: { e: Ep; dim: boolean; mark?: WatchView }) => (
+// The bottom edge is a small scrubber: what of the file is here (while it
+// downloads), and under the red where this user stopped.
+const Still = ({
+  e,
+  dim,
+  mark,
+  arriving,
+}: {
+  e: Ep;
+  dim: boolean;
+  mark?: WatchView;
+  arriving?: { share: number; ready: boolean };
+}) => (
   <span
     aria-hidden
     className={cn(
@@ -115,8 +130,9 @@ const Still = ({ e, dim, mark }: { e: Ep; dim: boolean; mark?: WatchView }) => (
         <Check className="size-3 text-white" strokeWidth={3} />
       </span>
     )}
+    {arriving && <ArrivalLine share={arriving.share} ready={arriving.ready} />}
     {mark && !mark.watched && mark.duration && (
-      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-white/30">
+      <span className={cn("absolute inset-x-0 bottom-0 h-0.5", !arriving && "bg-white/30")}>
         <span className="block h-full bg-primary" style={{ width: `${(100 * mark.position) / mark.duration}%` }} />
       </span>
     )}
@@ -153,32 +169,37 @@ const Row = ({
   const isAired = aired(e);
   const options = players?.(e.key) ?? [];
   const first = options[0];
+  // Offered for play: on disk, or downloading with its first seconds here. Such
+  // a row reads like any watchable one; only the hairline says it is not all here.
+  const plays = first !== undefined;
+  const arriving = coming(e) ? { share: e.progress ?? 0, ready: plays } : undefined;
+  const playsArriving = arriving?.ready ? arrivingPlays(arriving.share) : undefined;
   const facts = [runtime(e.runtimeMin), e.aired ? date(e.aired) : msg.tba()].filter(Boolean);
   const state = mark?.watched
     ? msg.state_watched()
     : e.owned
       ? msg.state_in_library()
       : e.active
-        ? arrivingWords(e)
+        ? (playsArriving ?? arrivingWords(e))
         : isAired
           ? msg.state_missing()
           : msg.state_not_aired_yet();
   return (
-    <li className={cn("group/ep py-2", !e.owned && "text-muted-foreground")}>
+    <li className={cn("group/ep py-2", !e.owned && !plays && "text-muted-foreground")}>
       <div className="flex items-center gap-3">
         {first ? (
-          <PlayStill o={first} label={`${first.label} ${e.key}`}>
-            <Still e={e} dim={false} mark={mark} />
+          <PlayStill o={first} label={`${first.label} ${e.key}`} hint={playsArriving}>
+            <Still e={e} dim={false} mark={mark} arriving={arriving} />
           </PlayStill>
         ) : (
-          <Still e={e} dim={!e.owned} mark={mark} />
+          <Still e={e} dim={!e.owned} mark={mark} arriving={arriving} />
         )}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2 text-sm">
             <span className="shrink-0 font-mono text-xs text-muted-foreground">
               E{String(e.episode).padStart(2, "0")}
             </span>
-            <span className={cn("min-w-0 truncate", e.owned ? "font-medium text-foreground" : "")}>
+            <span className={cn("min-w-0 truncate", (e.owned || plays) && "font-medium text-foreground")}>
               {e.title ?? <span className="text-muted-foreground">{msg.untitled()}</span>}
             </span>
             {isNext && (
@@ -200,20 +221,13 @@ const Row = ({
             ))}
           </div>
         </div>
-        {coming(e) ? (
-          e.progress === undefined || processing(e) ? (
-            <span
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 text-xs",
-                processing(e) ? "text-muted-foreground" : "text-primary",
-              )}
-            >
-              <Loader2 aria-hidden className="size-3.5 animate-spin" /> {arrivingWords(e)}
-            </span>
-          ) : (
-            <span aria-hidden className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-primary">
-              <Progress value={e.progress * 100} className="h-1 w-12 sm:w-16" />
-              {percent(e.progress)}
+        {arriving ? (
+          // Playable already: nothing to say beside the hairline. Otherwise a
+          // quiet word for how far along it is; only the import spins.
+          arriving.ready ? null : (
+            <span aria-hidden className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+              {processing(e) && <Loader2 className="size-3.5 animate-spin" />}
+              {waiting(e) || processing(e) ? arrivingWords(e) : percent(e.progress ?? 0)}
             </span>
           )
         ) : !e.owned && isAired ? (
@@ -275,8 +289,19 @@ const Row = ({
   );
 };
 
-// The still doubles as the play control for the preferred player.
-const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; children: React.ReactNode }) => {
+// The still doubles as the play control for the preferred player. `hint`, on
+// hover and keyboard focus, is for what the still alone does not say.
+const PlayStill = ({
+  o,
+  label,
+  hint,
+  children,
+}: {
+  o: PlayOption;
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) => {
   const cls = "relative shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring";
   const overlay = (
     <span
@@ -286,7 +311,7 @@ const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; child
       <Play className="size-5 fill-white text-white" />
     </span>
   );
-  return o.href ? (
+  const control = o.href ? (
     <a
       href={o.href}
       target={o.id === "custom" ? undefined : "_blank"}
@@ -302,6 +327,14 @@ const PlayStill = ({ o, label, children }: { o: PlayOption; label: string; child
       {children}
       {overlay}
     </button>
+  );
+  return hint ? (
+    <Tooltip>
+      <TooltipTrigger asChild>{control}</TooltipTrigger>
+      <TooltipContent side="bottom">{hint}</TooltipContent>
+    </Tooltip>
+  ) : (
+    control
   );
 };
 
@@ -363,16 +396,7 @@ export const Seasons = ({
         const have = s.episodes.filter((e) => e.owned).length;
         const missing = s.episodes.filter((e) => !e.owned && !e.active && aired(e)).length;
         const inFlight = s.episodes.filter((e) => e.active);
-        const measured = inFlight.flatMap((e) => e.progress ?? []);
-        const downloading =
-          inFlight.length > 0
-            ? [
-                msg.state_downloading(),
-                measured.length ? percent(measured.reduce((a, b) => a + b, 0) / measured.length) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : "";
+        const arriving = s.episodes.filter(coming).length;
         const isOpen = !closed.has(s.season);
         // Unwatched is the offer only once every episode on disk is watched.
         const allWatched =
@@ -391,15 +415,13 @@ export const Seasons = ({
                 />
                 <h3 className="shrink-0 font-medium">{msg.season_n({ n: s.season })}</h3>
                 <span className="truncate text-xs tabular-nums text-muted-foreground">
-                  {[`${have}/${s.episodes.length}`, missing ? msg.n_missing({ count: missing }) : ""]
+                  {[
+                    `${have}/${s.episodes.length}`,
+                    missing ? msg.n_missing({ count: missing }) : "",
+                    arriving ? msg.n_arriving({ count: arriving }) : "",
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
-                  {downloading && (
-                    <span className="text-primary">
-                      {" · "}
-                      {downloading}
-                    </span>
-                  )}
                 </span>
               </button>
               {missing > 1 && (

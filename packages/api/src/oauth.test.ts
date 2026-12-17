@@ -154,6 +154,8 @@ const serveFresh = (cfg = proxiedConfig) => {
 };
 const retryAfter = (res: Response) => Number(res.headers.get("retry-after"));
 
+// Each of these hashes passwords many times over, which takes seconds on a busy
+// machine; hence their timeouts.
 test("login: ten failures lock a name from any address, counted before argon2 so parallel guesses stop too", async () => {
   const send = serveFresh();
   unwrap(createUser(db, { name: "lena", role: "viewer", passwordHash: await hashPassword("correct horse") }));
@@ -172,7 +174,7 @@ test("login: ten failures lock a name from any address, counted before argon2 so
   }
   const right = await send("/oauth/login", { name: "LENA", password: "correct horse" }, "203.0.113.99");
   expect(right.status).toBe(429);
-});
+}, 60_000);
 
 test("login: a success clears its name's count", async () => {
   const send = serveFresh();
@@ -182,9 +184,8 @@ test("login: a success clears its name's count", async () => {
   expect((await send("/oauth/login", { name: "lou", password: "correct horse" }, "192.0.2.1")).status).toBe(200);
   for (let i = 0; i < 10; i++) expect((await wrong()).status).toBe(401);
   expect((await wrong()).status).toBe(429);
-});
+}, 60_000);
 
-// Thirty argon2 hashes at once take seconds on a busy machine, hence the timeouts.
 test("login and claim: thirty failures lock the address the proxy saw, whatever the caller put before it", async () => {
   const send = serveFresh();
   const from = (i: number) => `10.9.8.${i}, 198.51.100.1`;

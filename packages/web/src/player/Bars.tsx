@@ -71,6 +71,7 @@ export const BottomBar = ({
   file,
   time,
   buffered,
+  available,
   duration,
   onScrub,
   onTime,
@@ -96,6 +97,7 @@ export const BottomBar = ({
   file: MediaFile;
   time: number;
   buffered: number;
+  available?: number;
   duration: number;
   onScrub: (on: boolean) => void;
   onTime: (t: number) => void;
@@ -130,6 +132,7 @@ export const BottomBar = ({
         file={file}
         time={time}
         buffered={buffered}
+        available={available}
         duration={duration}
         onScrub={onScrub}
         onChange={onTime}

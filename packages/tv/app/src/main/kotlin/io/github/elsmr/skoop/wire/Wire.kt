@@ -65,6 +65,24 @@ data class Candidates(
 
 @Serializable data class CandidatesQuery(val season: Int? = null, val episode: Int? = null, val quality: String? = null)
 
+@Serializable data class Ratings(val imdb: Double? = null, val rottenTomatoes: Double? = null, val tmdb: Double? = null)
+
+@Serializable
+data class CardTitle(
+  val imdbId: String,
+  val kind: String,
+  val title: String,
+  val year: Int? = null,
+  val poster: String? = null,
+  val thumb: String? = null,
+  val backdrop: String? = null,
+  val runtimeMin: Int? = null,
+  val status: String? = null,
+  val ratings: Ratings? = null,
+  val genres: List<String>? = null,
+  val language: String? = null,
+)
+
 @Serializable data class CastCaps(val codecs: List<String>, val hdr: Boolean, val direct: Boolean? = null)
 
 @Serializable
@@ -261,16 +279,53 @@ data class DownloadDetail(
   val progressAt: String? = null,
   val createdAt: String,
   val updatedAt: String,
-  val item: MediaItem? = null,
-  val torrent: Torrent? = null,
-  val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
   val stream: Boolean? = null,
+  val item: MediaItem? = null,
+  val torrent: Torrent? = null,
+  val subs: List<Enrichment>,
   val events: List<Event>,
   val swarm: Swarm? = null,
   val reannounce: Boolean? = null,
   val addPeer: Boolean? = null,
+)
+
+@Serializable
+data class DownloadFile(
+  val key: String? = null,
+  val bytes: Double,
+  val doneBytes: Double,
+  val name: String,
+)
+
+@Serializable data class DownloadPage(val rows: List<DownloadRow>, val total: Int)
+
+@Serializable
+data class DownloadRowRelease(
+  val indexer: String,
+  val title: String,
+  val sizeBytes: Double? = null,
+  val seeders: Double? = null,
+  val url: String? = null,
+  val infoHash: String? = null,
+)
+
+@Serializable
+data class DownloadRowTorrent(
+  val clientId: String,
+  val name: String,
+  val hash: String,
+  val progress: Double,
+  val rateDown: Double? = null,
+  val sizeBytes: Double? = null,
+  val ratio: Double,
+  val downloaded: Boolean,
+  val seeded: Boolean,
+  val paused: Boolean? = null,
+  val queued: Boolean? = null,
+  val downloadDir: String,
+  val files: List<DownloadFile>,
 )
 
 @Serializable
@@ -279,7 +334,7 @@ data class DownloadRow(
   val imdbId: String,
   val episodeKey: String? = null,
   val state: String,
-  val release: Release,
+  val release: DownloadRowRelease,
   val client: String,
   val clientId: String,
   val paths: List<String>,
@@ -287,13 +342,15 @@ data class DownloadRow(
   val progressAt: String? = null,
   val createdAt: String,
   val updatedAt: String,
-  val item: MediaItem? = null,
-  val torrent: Torrent? = null,
-  val subs: List<Enrichment>,
   val reason: String? = null,
   val quality: Quality,
   val stream: Boolean? = null,
+  val item: CardTitle? = null,
+  val torrent: DownloadRowTorrent? = null,
+  val subs: SubsSummary,
 )
+
+@Serializable data class DownloadsQuery(val limit: Int? = null, val offset: Int? = null, val state: String? = null)
 
 @Serializable data class Enriched(val run: RunView? = null, val queued: Double, val skipped: List<Skipped>)
 
@@ -403,6 +460,8 @@ data class Follow(
 )
 
 @Serializable data class FollowCheck(val ids: List<Int>? = null)
+
+@Serializable data class FollowPage(val rows: List<Follow>, val total: Int)
 
 @Serializable
 data class FollowRequest(
@@ -551,6 +610,8 @@ data class LibraryEntry(
 
 @Serializable data class LibraryOverlay(val movies: List<String>? = null, val series: List<String>? = null)
 
+@Serializable data class LibraryPage(val rows: List<LibraryRow>, val total: Int)
+
 @Serializable data class LibraryRoots(val paths: List<String>, val source: String)
 
 @Serializable
@@ -559,7 +620,7 @@ data class LibraryRow(
   val kind: String,
   val folder: String,
   val addedAt: String? = null,
-  val item: MediaItem? = null,
+  val item: CardTitle? = null,
   val subs: SubsSummary? = null,
   val indexing: Double? = null,
   val media: MediaSummary? = null,
@@ -598,8 +659,6 @@ data class MediaFile(
 @Serializable data class MediaInfo(val duration: Double? = null, val streams: List<Stream>)
 
 @Serializable data class Ids(val tmdb: Double? = null, val tvdb: Double? = null, val tvmaze: Double? = null)
-
-@Serializable data class Ratings(val imdb: Double? = null, val rottenTomatoes: Double? = null, val tmdb: Double? = null)
 
 @Serializable
 data class Released(
@@ -648,6 +707,8 @@ data class MediaSummary(
 @Serializable data class User(val name: String, val role: String)
 
 @Serializable data class OAuthStatus(val claimable: Boolean, val user: User? = null)
+
+@Serializable data class PageQuery(val limit: Int? = null, val offset: Int? = null)
 
 @Serializable
 data class Parsed(
@@ -784,15 +845,12 @@ data class SearchHit(
   val title: String,
   val year: Int? = null,
   val runtimeMin: Int? = null,
-  val ids: Ids,
   val overview: String? = null,
-  val tagline: String? = null,
   val poster: String? = null,
   val backdrop: String? = null,
   val thumb: String? = null,
   val genres: List<String>? = null,
   val language: String? = null,
-  val cast: List<String>? = null,
   val ratings: Ratings? = null,
   val status: String? = null,
   val released: Released? = null,
@@ -801,7 +859,15 @@ data class SearchHit(
 
 @Serializable data class SearchOutcome(val indexer: String, val releases: Double, val error: String? = null)
 
-@Serializable data class SearchQuery(val q: String, val kind: String? = null)
+@Serializable data class SearchPage(val rows: List<SearchHit>, val total: Int)
+
+@Serializable
+data class SearchQuery(
+  val q: String,
+  val kind: String? = null,
+  val limit: Int? = null,
+  val offset: Int? = null,
+)
 
 @Serializable data class SeasonDeleted(val removed: List<String>, val abandoned: Double, val skipped: Double)
 

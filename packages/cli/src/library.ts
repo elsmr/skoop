@@ -1,4 +1,4 @@
-import { ImdbId, Kind } from "@skoop/contract";
+import { ImdbId, Kind, PAGE_MAX } from "@skoop/contract";
 import { listFollows } from "@skoop/core";
 import * as v from "valibot";
 import { enrich } from "./enrich";
@@ -6,6 +6,7 @@ import { import_ } from "./import";
 import { type Command, type Ctx, EXIT, fromDaemon, print } from "./main";
 import { organize } from "./organize";
 import { c, titled } from "./style";
+import { okAsync, type RA } from "@skoop/std/result";
 
 // What `/api/library` carries that a listing needs. Episode counts come from
 // the daemon's background scan and are missing until it has reached a title.
@@ -17,6 +18,14 @@ const Row = v.object({
   episodes: v.optional(v.object({ aired: v.number(), owned: v.number(), seasons: v.number() })),
 });
 type Row = v.InferOutput<typeof Row>;
+const Page = v.object({ rows: v.array(Row), total: v.number() });
+
+// The whole library, a page at a time.
+const everyTitle = (ctx: Ctx, got: Row[] = []): RA<Row[]> =>
+  fromDaemon(ctx, "library", `/api/library?limit=${PAGE_MAX}&offset=${got.length}`, Page).andThen((page) => {
+    const all = [...got, ...page.rows];
+    return page.rows.length > 0 && all.length < page.total ? everyTitle(ctx, all) : okAsync(all);
+  });
 
 const titleOf = (r: Row) => (r.item ? titled(r.item) : r.folder);
 
@@ -35,7 +44,7 @@ const ls: Command = {
   args: "[query]",
   examples: ["skoop library ls", "skoop library ls signal", "skoop library ls --json"],
   run: (ctx: Ctx) =>
-    fromDaemon(ctx, "library", "/api/library", v.array(Row)).map((rows) => {
+    everyTitle(ctx).map((rows) => {
       const q = ctx.positionals.join(" ").toLowerCase();
       const followed = new Set(
         listFollows(ctx.db, { state: "active" })
