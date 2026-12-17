@@ -31,10 +31,13 @@ import { ownerToken, ownerTokenWith } from "./fixtures/login";
 // daemon under test reaches nothing beyond this machine. The one document
 // served is a third-party client's (https://client.example/mcp.json).
 const APP = "https://client.example/mcp.json";
+// A title search for "slow…" answers after SLOW_MS, past a short idle timeout.
+const SLOW_MS = 6_000;
 const offline = Bun.serve({
   port: 0,
-  fetch: (req) =>
-    new URL(req.url).pathname === "/client.example/mcp.json"
+  fetch: async (req) => {
+    if (new URL(req.url).pathname.includes("search=slow")) await Bun.sleep(SLOW_MS);
+    return new URL(req.url).pathname === "/client.example/mcp.json"
       ? Response.json({
           client_id: APP,
           client_name: "Example MCP",
@@ -42,7 +45,8 @@ const offline = Bun.serve({
           grant_types: ["authorization_code", "refresh_token"],
           token_endpoint_auth_method: "none",
         })
-      : new Response(null, { status: 404 }),
+      : new Response(null, { status: 404 });
+  },
 });
 process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
 
@@ -685,10 +689,10 @@ test("users: create, change role, keep the last owner, delete", async () => {
 
 // Signs `name` in on the login page and lets the third-party client at APP
 // reach /mcp as them: the login cookie and the client's tokens.
-const appGrant = async (name: string, password: string) => {
-  const origin = url("");
+const appGrant = async (name: string, password: string, at = url) => {
+  const origin = at("");
   const sameSite = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
-  const login = await globalThis.fetch(url("/oauth/login"), {
+  const login = await globalThis.fetch(at("/oauth/login"), {
     method: "POST",
     headers: sameSite,
     body: JSON.stringify({ name, password }),
@@ -705,13 +709,13 @@ const appGrant = async (name: string, password: string) => {
     code_challenge_method: "S256",
     resource: `${origin}/mcp`,
   });
-  const decided = await globalThis.fetch(url("/oauth/consent"), {
+  const decided = await globalThis.fetch(at("/oauth/consent"), {
     method: "POST",
     headers: { ...sameSite, cookie: session },
     body: JSON.stringify({ request: q.toString(), approve: true, scopes: ["library:read"] }),
   });
   const { redirect }: { redirect: string } = await decided.json();
-  const issued = await globalThis.fetch(url("/oauth/token"), {
+  const issued = await globalThis.fetch(at("/oauth/token"), {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -723,8 +727,8 @@ const appGrant = async (name: string, password: string) => {
       resource: `${origin}/mcp`,
     }),
   });
-  const tokens: { refresh_token: string } = await issued.json();
-  return { session, refresh: tokens.refresh_token };
+  const tokens: { access_token: string; refresh_token: string } = await issued.json();
+  return { session, access: tokens.access_token, refresh: tokens.refresh_token };
 };
 const refreshApp = (refresh: string) =>
   globalThis.fetch(url("/oauth/token"), {
@@ -1014,3 +1018,34 @@ test("downloads lists the rows the snapshot carries, with the title and the qual
     subs: [],
   });
 });
+
+test("a tool call or API request slower than the idle timeout still gets its answer", async () => {
+  // Bun's default is 10 s and its timer ticks every few seconds; one second
+  // keeps the test short and the mechanism the same.
+  const strict = Bun.serve({ port: 0, idleTimeout: 1, routes: a.routes, fetch: a.fallback });
+  const at = (p: string) => `http://127.0.0.1:${strict.port}${p}`;
+  const { access } = await appGrant("owner", "correct horse", at);
+  const session = await ownerTokenWith(at(""), "library:read");
+  const [searched, called] = await Promise.all([
+    globalThis.fetch(at("/api/search?q=slow-api"), { headers: { authorization: `Bearer ${session}` } }),
+    globalThis.fetch(at("/mcp"), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${access}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_titles", arguments: { q: "slow-mcp" } },
+      }),
+    }),
+  ]);
+  expect(searched.status).toBe(200);
+  expect(called.status).toBe(200);
+  expect(await called.text()).toContain('"result"');
+  void strict.stop(true);
+}, 40_000);

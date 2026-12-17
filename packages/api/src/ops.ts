@@ -76,14 +76,20 @@ const requestOf = (op: Op, req: BunRequest, caller: Caller) =>
 const ALSO_NEEDS: Partial<Record<keyof Ops, AuthScope>> = { castLoad: "library:read" };
 
 // The HTTP side: every operation a route under its scope, grouped by path.
+// Bun's idle timeout counts a handler at work as idle, so any operation that
+// waits on an indexer, a provider or a torrent client can lose its socket
+// mid-answer; which ones do depends on those, not on the operation. It is
+// lifted for every operation, once the caller is authenticated: the timer
+// still guards sockets before that, and a handler's own I/O has its timeouts.
 export const opRoutes = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, handlers: Handlers): Routes =>
   names.reduce<Routes>((routes, name) => {
     const op: Op = ops[name];
     const handler = handlerOf(handlers, name);
     const methods = routes[op.path];
-    const route = guard(op.scope, (req: BunRequest, _srv, caller) =>
-      respond(requestOf(op, req, caller).andThen(handler)),
-    );
+    const route = guard(op.scope, (req: BunRequest, srv: Bun.Server<unknown>, caller) => {
+      srv.timeout(req, 0);
+      return respond(requestOf(op, req, caller).andThen(handler));
+    });
     const also = ALSO_NEEDS[name];
     return {
       ...routes,
