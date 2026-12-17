@@ -534,6 +534,8 @@
   "volume": "Volume",
   "position": "Position",
   "time_of_duration": "{time} of {duration}",
+  "time_of_duration_downloaded": "{time} of {duration}, downloaded to {front}",
+  "not_downloaded_yet": "Not downloaded yet",
   "forward_s": "Forward {s}s",
   "back_s": "Back {s}s",
   "forward_seconds": "Forward {s} seconds",

@@ -275,6 +275,11 @@
   inherits: true;
   initial-value: 0%;
 }
+@property --a {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
 .scrubber {
   transition:
     --p 250ms linear,
@@ -282,6 +287,21 @@
 }
 .scrubber:active {
   transition: --b 400ms ease-out;
+}
+/* The part of a file still downloading that cannot be played yet: hatched
+   over the empty track, the height of the track it covers, and moving with
+   the download front. */
+.scrubber-pending {
+  height: 4px;
+  border-radius: 0 9999px 9999px 0;
+  background: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.4) 0 1.5px, transparent 1.5px 4px);
+  transition:
+    left 400ms ease-out,
+    height 150ms;
+}
+.group:hover .scrubber-pending,
+.group:focus-within .scrubber-pending {
+  height: 6px;
 }
 .slider::-webkit-slider-runnable-track {
   height: var(--track);

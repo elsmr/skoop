@@ -663,6 +663,7 @@ export const Player = ({
             file={file}
             time={time}
             buffered={Math.max(buffered, available ?? 0)}
+            available={available}
             duration={duration}
             onScrub={scrub}
             onTime={setTime}
