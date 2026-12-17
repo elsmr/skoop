@@ -8,7 +8,13 @@ export const isKind = (s: string): s is Kind => KINDS.some((k) => k === s);
 
 export { isImdbId } from "./ids";
 export type ImdbId = Id;
-export const ImdbId = v.custom<Id>((x) => typeof x === "string" && isImdbId(x), "expected ttNNNNNNN");
+// The regex is what JSON Schema shows; the custom check gives the type.
+export const ImdbId = v.pipe(
+  v.string(),
+  v.regex(/^tt\d+$/, "expected ttNNNNNNN"),
+  v.description("An IMDb id, like tt0111161."),
+  v.custom<Id>((x) => typeof x === "string" && isImdbId(x)),
+);
 
 // Days and moments stay the ISO strings the wire carries, so a client's types
 // are the contract's. Code that computes with one parses it there; instants
@@ -30,6 +36,39 @@ export const bytes = v.pipe(v.number(), v.safeInteger());
 
 export const ROLES = ["viewer", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
+// Permissions are OAuth scopes (RFC 6749 §3.3); a role is a named bundle of
+// them (core auth.ts). Every API operation and MCP tool names the one it needs.
+export const SCOPES = [
+  "library:read",
+  "media:read",
+  "account",
+  "watch",
+  "downloads:write",
+  "follows:write",
+  "library:write",
+  "users:read",
+  "users:write",
+  "settings:read",
+  "settings:write",
+  // Builtin torrent RPC between Skoop processes; no role grants it.
+  "torrents",
+] as const;
+// `Scope` is taken by follows; this is the OAuth one.
+export type AuthScope = (typeof SCOPES)[number];
+// RFC 8707 resources under this server's origin a token can be for: the MCP
+// endpoint and the HTTP API. The origin itself stands for both.
+export const RESOURCES = ["mcp", "api"] as const;
+export type Resource = (typeof RESOURCES)[number];
+// How the consent page puts the scopes a person can grant in front of them;
+// each such scope (all but `torrents`) is in exactly one group.
+export const SCOPE_GROUPS = [
+  { name: "library", scopes: ["library:read", "library:write"] },
+  { name: "downloads", scopes: ["downloads:write"] },
+  { name: "follows", scopes: ["follows:write"] },
+  { name: "watching", scopes: ["watch", "media:read"] },
+  { name: "account", scopes: ["account"] },
+  { name: "administration", scopes: ["users:read", "users:write", "settings:read", "settings:write"] },
+] as const satisfies readonly { name: string; scopes: readonly AuthScope[] }[];
 // Account names: what fits in a URL, a shell and a login field without quoting.
 export const USER_NAME = /^[\w.-]+$/;
 export const USER_NAME_MAX = 64;

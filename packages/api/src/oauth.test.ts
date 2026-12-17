@@ -2,10 +2,21 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliSecret, DEVICE_GRANT, openDb, parseConfig, signingKey, updateUser } from "@skoop/core";
+import {
+  CIMD_SCOPES,
+  cliSecret,
+  CLIENTS,
+  createUser,
+  DEVICE_GRANT,
+  hashPassword,
+  openDb,
+  parseConfig,
+  signingKey,
+  updateUser,
+} from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
-import { oauth } from "./oauth";
-import type { DeviceAsk } from "@skoop/contract";
+import { addressOf, failureWindow, oauth } from "./oauth";
+import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
@@ -90,6 +101,109 @@ test("login needs same-origin and the right password", async () => {
   expect((await post("/oauth/login", { name: "elias", password: "wrong" })).status).toBe(401);
   expect((await post("/oauth/login", { name: "elias", password: "correct horse" })).status).toBe(200);
 });
+
+test("addressOf: X-Forwarded-For counts only behind origins and from a peer where a proxy can be", () => {
+  const req = new Request("http://x/", { headers: { "x-forwarded-for": "spoofed, 198.51.100.7" } });
+  expect(addressOf(req, "127.0.0.1", true)).toBe("198.51.100.7");
+  expect(addressOf(req, "172.18.0.2", true)).toBe("198.51.100.7");
+  expect(addressOf(req, "8.8.8.8", true)).toBe("8.8.8.8");
+  expect(addressOf(req, "127.0.0.1", false)).toBe("127.0.0.1");
+});
+
+test("failureWindow: at its key limit it forgets the longest-quiet key; failures age out or are forgiven", async () => {
+  const full = failureWindow(1, 60_000, 2);
+  for (const k of ["a", "b", "c"]) full.fail(k);
+  expect([full.retryAfter("a"), full.retryAfter("b"), full.retryAfter("c")]).toEqual([undefined, 60, 60]);
+  const brief = failureWindow(2, 20, 10);
+  brief.fail("x");
+  brief.fail("x");
+  expect(brief.retryAfter("x")).toBe(1);
+  brief.forgive("x");
+  expect(brief.retryAfter("x")).toBeUndefined();
+  brief.fail("x");
+  await Bun.sleep(30);
+  expect(brief.retryAfter("x")).toBeUndefined();
+});
+
+// Behind a proxy, so each test's callers can come from addresses of their own.
+const proxiedConfig = unwrap(
+  parseConfig({
+    library: { movies: join(root, "m"), series: join(root, "s") },
+    daemon: { origins: ["https://skoop.example.com"] },
+  }),
+);
+const freshServers: Bun.Server<unknown>[] = [];
+afterAll(() => Promise.all(freshServers.map((s) => s.stop(true))));
+const serveFresh = (cfg = proxiedConfig) => {
+  const fresh = oauth({ db, config: cfg, key, cliSecret: secret });
+  const srv = Bun.serve({ port: 0, routes: fresh.routes });
+  freshServers.push(srv);
+  // `hops` is X-Forwarded-For as the nearest proxy passes it on: the caller's own claims, then the address it saw.
+  return (path: string, body: unknown, hops?: string) =>
+    fetch(`http://localhost:${srv.port}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        "x-forwarded-host": "skoop.example.com",
+        "x-forwarded-proto": "https",
+        ...(hops ? { "x-forwarded-for": hops } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+};
+const retryAfter = (res: Response) => Number(res.headers.get("retry-after"));
+
+test("login: ten failures lock a name from any address, counted before argon2 so parallel guesses stop too", async () => {
+  const send = serveFresh();
+  unwrap(createUser(db, { name: "lena", role: "viewer", passwordHash: await hashPassword("correct horse") }));
+  const guesses = await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      send("/oauth/login", { name: "lena", password: `guess ${i}` }, `203.0.113.${i}`),
+    ),
+  );
+  expect(guesses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([
+    ...Array(10).fill(401),
+    ...Array(10).fill(429),
+  ]);
+  for (const r of guesses.filter((g) => g.status === 429)) {
+    expect(retryAfter(r)).toBeGreaterThan(0);
+    expect(retryAfter(r)).toBeLessThanOrEqual(15 * 60);
+  }
+  const right = await send("/oauth/login", { name: "LENA", password: "correct horse" }, "203.0.113.99");
+  expect(right.status).toBe(429);
+});
+
+test("login: a success clears its name's count", async () => {
+  const send = serveFresh();
+  unwrap(createUser(db, { name: "lou", role: "viewer", passwordHash: await hashPassword("correct horse") }));
+  const wrong = () => send("/oauth/login", { name: "lou", password: "wrong" }, "192.0.2.1");
+  for (let i = 0; i < 9; i++) expect((await wrong()).status).toBe(401);
+  expect((await send("/oauth/login", { name: "lou", password: "correct horse" }, "192.0.2.1")).status).toBe(200);
+  for (let i = 0; i < 10; i++) expect((await wrong()).status).toBe(401);
+  expect((await wrong()).status).toBe(429);
+});
+
+// Thirty argon2 hashes at once take seconds on a busy machine, hence the timeouts.
+test("login and claim: thirty failures lock the address the proxy saw, whatever the caller put before it", async () => {
+  const send = serveFresh();
+  const from = (i: number) => `10.9.8.${i}, 198.51.100.1`;
+  const misses = await Promise.all(
+    Array.from({ length: 31 }, (_, i) => send("/oauth/login", { name: `nobody-${i}`, password: "x" }, from(i))),
+  );
+  expect(misses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([...Array(30).fill(401), 429]);
+  expect((await send("/oauth/login", { name: "someone", password: "x" }, from(99))).status).toBe(429);
+  expect((await send("/oauth/claim/check", { token: "ABCD1234" }, from(99))).status).toBe(429);
+  expect((await send("/oauth/login", { name: "someone", password: "x" }, "198.51.100.2")).status).toBe(401);
+}, 60_000);
+
+test("login without a proxy: X-Forwarded-For is the caller's to write, so it is not their address", async () => {
+  const send = serveFresh(config);
+  const misses = await Promise.all(
+    Array.from({ length: 31 }, (_, i) => send("/oauth/login", { name: `stranger-${i}`, password: "x" }, `10.0.0.${i}`)),
+  );
+  expect(misses.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([...Array(30).fill(401), 429]);
+}, 60_000);
 
 test("authorize without a session bounces to /login and back", async () => {
   const res = await fetch(authorizeUrl("library:read"), { redirect: "manual" });
@@ -320,6 +434,20 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   const rotated = await page({ grant_type: "refresh_token" }, cookies);
   expect(rotated.status).toBe(200);
   expect(flags(rotated, "skoop_rt")).not.toBe(flags(issued, "skoop_rt"));
+  // CORS opens the endpoint to other origins, not the jar.
+  const elsewhere = await fetch(`${origin}/oauth/token`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "sec-fetch-site": "cross-site",
+      origin: "https://evil.example",
+      cookie: jar(rotated),
+    },
+    body: new URLSearchParams({ client_id: "skoop-web", grant_type: "refresh_token" }),
+  });
+  expect(elsewhere.status).toBe(400);
+  expect(elsewhere.headers.getSetCookie()).toEqual([]);
+  expect(elsewhere.headers.has("access-control-allow-credentials")).toBe(false);
   const swapped = await page(
     {
       grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -369,6 +497,17 @@ test("origins: unknown hosts refused, forwarded headers honoured and normalised"
       headers: { host: "skoop.example.com", "x-forwarded-proto": "https" },
     });
     expect((await protoOnly.json()).issuer).toBe("https://skoop.example.com");
+    const proxied = { "x-forwarded-host": "skoop.example.com", "x-forwarded-proto": "https" };
+    const as = await (await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: proxied })).json();
+    expect(as).toMatchObject({
+      issuer: "https://skoop.example.com",
+      authorization_endpoint: "https://skoop.example.com/oauth/authorize",
+      token_endpoint: "https://skoop.example.com/oauth/token",
+    });
+    const refused = await strict.authenticate(new Request(`${at}/mcp`, { headers: proxied }), "mcp");
+    expect(refused instanceof Response ? refused.headers.get("www-authenticate") : "").toContain(
+      'resource_metadata="https://skoop.example.com/.well-known/oauth-protected-resource/mcp"',
+    );
     const forged = { method: "POST", headers: { "x-forwarded-host": "evil.example" } };
     expect((await fetch(`${at}/oauth/login`, forged)).status).toBe(400);
   } finally {
@@ -502,4 +641,559 @@ test("device code: the same TV signing in again ends its earlier session", async
   const after = await signIn();
   expect((await refresh(before)).status).toBe(400);
   expect((await refresh(after)).status).toBe(200);
+});
+
+test("device code: an address may have five sign-ins waiting; a sixth is told to slow down and prompts no one", async () => {
+  const prompts: DeviceAsk[] = [];
+  const fresh = oauth({ db, config: proxiedConfig, key, cliSecret: secret, onDevicePending: (d) => prompts.push(d) });
+  const srv = Bun.serve({ port: 0, routes: fresh.routes });
+  freshServers.push(srv);
+  const ask = (hops: string) =>
+    fetch(`http://localhost:${srv.port}/oauth/device_authorization`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-forwarded-host": "skoop.example.com",
+        "x-forwarded-proto": "https",
+        "x-forwarded-for": hops,
+      },
+      body: new URLSearchParams({ client_id: "skoop-tv", device_id: "spam", device_name: "Click here" }),
+    });
+  for (let i = 0; i < 5; i++) expect((await ask(`10.1.1.${i}, 198.51.100.7`)).status).toBe(200);
+  const sixth = await ask("10.1.1.99, 198.51.100.7");
+  expect(sixth.status).toBe(429);
+  expect((await sixth.json()).error).toBe("slow_down");
+  expect(retryAfter(sixth)).toBeGreaterThan(0);
+  expect(retryAfter(sixth)).toBeLessThanOrEqual(10 * 60);
+  expect(prompts.length).toBe(5);
+  expect((await ask("198.51.100.8")).status).toBe(200);
+});
+
+// ---- third-party clients: CIMD, consent, resource-bound tokens ---------------
+
+// The client's metadata documents, reached the way every provider is under
+// test: https://client.example/x → $SKOOP_E2E_UPSTREAM/client.example/x.
+const fetched: string[] = [];
+const documents: Record<string, Record<string, unknown>> = {
+  "/client.example/mcp.json": {
+    client_id: "https://client.example/mcp.json",
+    client_name: "Example MCP",
+    redirect_uris: ["http://127.0.0.1/callback", "https://client.example/cb"],
+    grant_types: ["authorization_code", "refresh_token"],
+    token_endpoint_auth_method: "none",
+  },
+  "/client.example/liar.json": {
+    client_id: "https://client.example/mcp.json",
+    redirect_uris: ["http://127.0.0.1/callback"],
+  },
+  "/client.example/one.json": {
+    client_id: "https://client.example/one.json",
+    client_name: "One Redirect",
+    redirect_uris: ["https://client.example/only"],
+  },
+};
+const docs = Bun.serve({
+  port: 0,
+  fetch: (req) => {
+    const path = new URL(req.url).pathname;
+    fetched.push(path);
+    const doc = documents[path];
+    return doc ? Response.json(doc) : new Response("not found", { status: 404 });
+  },
+});
+process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${docs.port}`;
+const probe = (resource: "api" | "mcp") => async (req: Request) => {
+  const a = await o.authenticate(req, resource);
+  return a instanceof Response ? a : Response.json({ ...a.caller, scopes: a.scopes });
+};
+const third = Bun.serve({
+  port: 0,
+  routes: { ...o.routes, "/api/probe": probe("api"), "/mcp": { POST: probe("mcp") } },
+});
+const at = `http://localhost:${third.port}`;
+afterAll(async () => {
+  await third.stop(true);
+  await docs.stop(true);
+  delete process.env.SKOOP_E2E_UPSTREAM;
+});
+
+const CIMD = "https://client.example/mcp.json";
+const MCP = `${at}/mcp`;
+const API = `${at}/api`;
+const loopback = "http://127.0.0.1:43123/callback";
+const cimdQuery = (
+  ask: { client?: string; redirect?: string; scope?: string; resource?: string[]; pkce?: Record<string, string> } = {},
+) => {
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: ask.client ?? CIMD,
+    redirect_uri: ask.redirect ?? loopback,
+    scope: ask.scope ?? "library:read downloads:write torrents",
+    state: "s1",
+    ...(ask.pkce ?? { code_challenge: challenge, code_challenge_method: "S256" }),
+  });
+  for (const r of ask.resource ?? [MCP]) q.append("resource", r);
+  return q.toString();
+};
+const sameSite = { "sec-fetch-site": "same-origin" };
+const signIn = async (name: string, role: "viewer" | "manager") => {
+  unwrap(createUser(db, { name, role, passwordHash: await hashPassword("correct horse") }));
+  const res = await fetch(`${at}/oauth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...sameSite },
+    body: JSON.stringify({ name, password: "correct horse" }),
+  });
+  return res.headers.get("set-cookie")?.split(";")[0] ?? "";
+};
+// Approving ticks every scope unless `scopes` says otherwise; the server keeps what was asked for.
+const decide = (
+  session: string,
+  request: string,
+  approve: boolean,
+  headers: Record<string, string> = sameSite,
+  scopes: readonly string[] = SCOPES,
+) =>
+  fetch(`${at}/oauth/consent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: session, ...headers },
+    body: JSON.stringify(approve ? { request, approve, scopes } : { request, approve }),
+  });
+const tokenAt = (fields: Record<string, string>, resources: string[] = []) => {
+  const body = new URLSearchParams(fields);
+  for (const r of resources) body.append("resource", r);
+  return fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body,
+  });
+};
+const claims = (jwt: string): Record<string, unknown> =>
+  JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString());
+// Approves `query` for `session` and redeems the code: the tokens, or the failed response.
+const grantFor = async (session: string, query: string, resources: string[] = [MCP]) => {
+  const approved = await decide(session, query, true);
+  const { redirect }: { redirect: string } = await approved.json();
+  const back = new URL(redirect);
+  return tokenAt(
+    {
+      grant_type: "authorization_code",
+      client_id: CIMD,
+      code: back.searchParams.get("code") ?? "",
+      redirect_uri: back.origin + back.pathname,
+      code_verifier: verifier,
+    },
+    resources,
+  );
+};
+const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+const sessions: { manager?: string; viewer?: string } = {};
+const manager = () => sessions.manager ?? "";
+
+test("third-party client: login, consent, then a code and a token for /mcp that refresh keeps", async () => {
+  const query = cimdQuery();
+  const start = await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual" });
+  expect(start.status).toBe(302);
+  const login = new URL(start.headers.get("location") ?? "", at);
+  expect(login.pathname).toBe("/login");
+  // Nobody is signed in yet, so nothing was fetched on a stranger's say-so.
+  expect(fetched).toEqual([]);
+
+  sessions.manager = await signIn("mia", "manager");
+  const back = await fetch(`${at}${login.searchParams.get("return")}`, {
+    redirect: "manual",
+    headers: { cookie: manager() },
+  });
+  expect(back.status).toBe(302);
+  expect(back.headers.get("location")).toBe(`${at}/consent?${query}`);
+
+  const view = await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } });
+  expect(await view.json()).toEqual({
+    name: "Example MCP",
+    clientHost: "client.example",
+    redirectHost: "127.0.0.1:43123",
+    loopback: true,
+    scopes: ["library:read", "downloads:write"],
+    groups: [
+      { name: "library", scopes: ["library:read"] },
+      { name: "downloads", scopes: ["downloads:write"] },
+    ],
+    resources: ["mcp"],
+  });
+  expect((await fetch(`${at}/oauth/consent?${query}`)).status).toBe(401);
+  expect((await decide(manager(), query, true, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+
+  const approved = await decide(manager(), query, true);
+  expect(approved.status).toBe(200);
+  const { redirect }: { redirect: string } = await approved.json();
+  const landing = new URL(redirect);
+  expect(landing.origin + landing.pathname).toBe(loopback);
+  expect(landing.searchParams.get("state")).toBe("s1");
+  expect(landing.searchParams.get("iss")).toBe(at);
+  const issued = await tokenAt(
+    {
+      grant_type: "authorization_code",
+      client_id: CIMD,
+      code: landing.searchParams.get("code") ?? "",
+      redirect_uri: loopback,
+      code_verifier: verifier,
+    },
+    [MCP],
+  );
+  expect(issued.status).toBe(200);
+  const tokens: Tokens = await issued.json();
+  expect(claims(tokens.access_token)).toMatchObject({ aud: [MCP], cid: CIMD, iss: at });
+  expect(tokens.scope.split(" ").toSorted()).toEqual(["downloads:write", "library:read"]);
+  expect(await (await fetch(MCP, { method: "POST", headers: bearer(tokens.access_token) })).json()).toEqual({
+    userId: expect.any(Number),
+    origin: at,
+    client: CIMD,
+    scopes: ["library:read", "downloads:write"],
+  });
+  // Fetched once, then held.
+  expect(fetched).toEqual(["/client.example/mcp.json"]);
+
+  const refreshed = await tokenAt({
+    grant_type: "refresh_token",
+    client_id: CIMD,
+    refresh_token: tokens.refresh_token,
+  });
+  expect(refreshed.status).toBe(200);
+  const next: Tokens = await refreshed.json();
+  expect(claims(next.access_token).aud).toEqual([MCP]);
+  const widened = await tokenAt({ grant_type: "refresh_token", client_id: CIMD, refresh_token: next.refresh_token }, [
+    API,
+  ]);
+  expect(widened.status).toBe(400);
+  expect((await widened.json()).error).toBe("invalid_target");
+});
+
+test("a viewer approving downloads:write gets a token without it", async () => {
+  sessions.viewer = await signIn("vic", "viewer");
+  const query = cimdQuery();
+  const view: { scopes: string[] } = await (
+    await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: sessions.viewer } })
+  ).json();
+  expect(view.scopes).toEqual(["library:read"]);
+  const tokens: Tokens = await (await grantFor(sessions.viewer, query)).json();
+  expect(tokens.scope).toBe("library:read");
+});
+
+test("consent grants only the scopes ticked, and of those only what was asked for and the role allows", async () => {
+  const query = cimdQuery({ scope: "library:read downloads:write torrents" });
+  const res = await decide(manager(), query, true, sameSite, ["downloads:write", "settings:write", "torrents"]);
+  const { redirect }: { redirect: string } = await res.json();
+  const back = new URL(redirect);
+  const tokens: Tokens = await (
+    await tokenAt(
+      {
+        grant_type: "authorization_code",
+        client_id: CIMD,
+        code: back.searchParams.get("code") ?? "",
+        redirect_uri: loopback,
+        code_verifier: verifier,
+      },
+      [MCP],
+    )
+  ).json();
+  expect(tokens.scope).toBe("downloads:write");
+  expect(claims(tokens.access_token).scope).toBe("downloads:write");
+  const unnamed = await fetch(`${at}/oauth/consent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: manager(), ...sameSite },
+    body: JSON.stringify({ request: query, approve: true }),
+  });
+  expect(unnamed.status).toBe(400);
+});
+
+test("every scope a person can grant is in exactly one consent group", () => {
+  const grouped: string[] = SCOPE_GROUPS.flatMap((g) => g.scopes);
+  expect(grouped.toSorted()).toEqual(CIMD_SCOPES.toSorted());
+});
+
+test("refused: a document that is not its URL's, an unlisted redirect_uri, a client_id that is not https", async () => {
+  const refused = async (query: string, error: string, says: string) => {
+    const res = await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual", headers: { cookie: manager() } });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    const body: { error: string; error_description: string } = await res.json();
+    expect(body.error).toBe(error);
+    expect(body.error_description).toContain(says);
+  };
+  await refused(cimdQuery({ client: "https://client.example/liar.json" }), "invalid_client", "client_id");
+  await refused(cimdQuery({ redirect: "https://evil.example/cb" }), "invalid_client", "redirect_uri");
+  await refused(cimdQuery({ redirect: "http://localhost:43123/callback" }), "invalid_client", "redirect_uri");
+  await refused(cimdQuery({ client: "http://client.example/mcp.json" }), "invalid_client", "https");
+  // A loopback redirect matches on any port.
+  const anyPort = cimdQuery({ redirect: "http://127.0.0.1:9/callback" });
+  expect((await fetch(`${at}/oauth/consent?${anyPort}`, { headers: { cookie: manager() } })).status).toBe(200);
+});
+
+test("refused: no PKCE, plain PKCE even on a plain-HTTP origin, no resource or one elsewhere", async () => {
+  const status = async (query: string, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager(), ...headers } });
+    const body: { error?: string } = await res.json();
+    return { status: res.status, error: body.error };
+  };
+  expect(await status(cimdQuery({ pkce: {} }))).toEqual({ status: 400, error: "invalid_request" });
+  const plain = { code_challenge: verifier, code_challenge_method: "plain" };
+  const lan = { host: "192.168.1.7:5700" };
+  const onLan = cimdQuery({ pkce: plain, resource: ["http://192.168.1.7:5700/mcp"] });
+  expect(await status(onLan, lan)).toEqual({ status: 400, error: "invalid_request" });
+  expect((await status(cimdQuery({ resource: ["http://192.168.1.7:5700/mcp"] }), lan)).status).toBe(200);
+  expect(await status(cimdQuery({ resource: [] }))).toEqual({ status: 400, error: "invalid_target" });
+  expect(await status(cimdQuery({ resource: ["https://elsewhere.example/mcp"] }))).toEqual({
+    status: 400,
+    error: "invalid_target",
+  });
+  expect(await status(cimdQuery({ resource: [MCP, `${at}/mcp/`] }))).toEqual({ status: 400, error: "invalid_target" });
+  expect((await status(cimdQuery({ resource: [MCP.replace("localhost", "LOCALHOST")] }))).status).toBe(200);
+});
+
+test("no redirect_uri: refused at every step, even when the client registers exactly one", async () => {
+  const query = new URLSearchParams(cimdQuery({ client: "https://client.example/one.json" }));
+  query.delete("redirect_uri");
+  const refused = async (res: Response) => {
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request", error_description: "redirect_uri is required" });
+  };
+  await refused(await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual", headers: { cookie: manager() } }));
+  await refused(await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } }));
+  await refused(await decide(manager(), query.toString(), true));
+  await refused(await decide(manager(), query.toString(), false));
+});
+
+test("deny at consent: back to the client with access_denied and no code", async () => {
+  const res = await decide(manager(), cimdQuery(), false);
+  const { redirect }: { redirect: string } = await res.json();
+  const back = new URL(redirect);
+  expect(back.origin + back.pathname).toBe(loopback);
+  expect(Object.fromEntries(back.searchParams)).toEqual({ error: "access_denied", state: "s1", iss: at });
+});
+
+test("authenticate: api takes first-party and both-resource tokens, never an /mcp-only one; mcp only its own", async () => {
+  const web = await fetch(
+    `${at}/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: "skoop-web",
+      redirect_uri: `${at}/callback`,
+      scope: "library:read media:read",
+      state: "w",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: MCP,
+      audience: MCP,
+    })}`,
+    { redirect: "manual", headers: { cookie: manager() } },
+  );
+  const webBack = new URL(web.headers.get("location") ?? "");
+  expect(webBack.searchParams.get("iss")).toBe(at);
+  const first: Tokens = await (
+    await tokenAt({
+      grant_type: "authorization_code",
+      client_id: "skoop-web",
+      code: webBack.searchParams.get("code") ?? "",
+      redirect_uri: `${at}/callback`,
+      code_verifier: verifier,
+      aud: MCP,
+      audience: MCP,
+      resource: MCP,
+    })
+  ).json();
+  // A first-party token has no audience, whatever the request asked for.
+  expect(claims(first.access_token).aud).toBeUndefined();
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(first.access_token) })).status).toBe(200);
+  const refusedMcp = await fetch(MCP, { method: "POST", headers: bearer(first.access_token) });
+  expect(refusedMcp.status).toBe(401);
+  expect(refusedMcp.headers.get("www-authenticate")).toContain(
+    `resource_metadata="${at}/.well-known/oauth-protected-resource/mcp"`,
+  );
+  expect(refusedMcp.headers.get("www-authenticate")).toContain('scope="library:read');
+  const anonymous = await fetch(MCP, { method: "POST" });
+  expect(anonymous.status).toBe(401);
+  expect(anonymous.headers.get("www-authenticate")).toContain("resource_metadata=");
+
+  const scope = "library:read media:read";
+  const both: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [])).json();
+  expect(claims(both.access_token).aud).toEqual([MCP, API]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(both.access_token) })).status).toBe(200);
+  expect((await fetch(MCP, { method: "POST", headers: bearer(both.access_token) })).status).toBe(200);
+
+  const mcpOnly: Tokens = await (await grantFor(manager(), cimdQuery({ scope }))).json();
+  const refusedApi = await fetch(`${at}/api/probe`, { headers: bearer(mcpOnly.access_token) });
+  expect(refusedApi.status).toBe(401);
+  expect(refusedApi.headers.get("www-authenticate")).not.toContain("resource_metadata");
+  // Nor can it be traded for a media token the API would take.
+  const swap = await tokenAt({
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+    client_id: "skoop-web",
+    subject_token: mcpOnly.access_token,
+    subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    scope: "media:read",
+  });
+  expect(swap.status).toBe(400);
+  // A code for both resources can still be redeemed for one of them.
+  const narrowed: Tokens = await (await grantFor(manager(), cimdQuery({ scope, resource: [MCP, API] }), [API])).json();
+  expect(claims(narrowed.access_token).aud).toEqual([API]);
+});
+
+test("a repeated parameter is refused: a first-party client_id cannot carry a third-party client past consent", async () => {
+  // Someone opened the client's authorize URL once, so its document is cached.
+  await fetch(`${at}/oauth/authorize?${cimdQuery()}`, { headers: { cookie: manager() }, redirect: "manual" });
+  const smuggled = `client_id=${CLIENTS.web.id}&${cimdQuery()}`;
+  const res = await fetch(`${at}/oauth/authorize?${smuggled}`, { headers: { cookie: manager() }, redirect: "manual" });
+  expect(res.status).toBe(400);
+  expect(res.headers.get("location")).toBeNull();
+  expect((await decide(manager(), `?${smuggled}`, true)).status).toBe(400);
+});
+
+test("the token endpoint takes a form only, so a JSON array client_id cannot skip the audience", async () => {
+  const query = cimdQuery();
+  const approved = await decide(manager(), query, true);
+  const { redirect }: { redirect: string } = await approved.json();
+  const back = new URL(redirect);
+  const asJson = await fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      grant_type: "authorization_code",
+      client_id: [CIMD],
+      code: back.searchParams.get("code"),
+      redirect_uri: back.origin + back.pathname,
+      code_verifier: verifier,
+    }),
+  });
+  expect(asJson.status).toBe(400);
+  const twice = new URLSearchParams({ grant_type: "authorization_code", client_id: CLIENTS.web.id });
+  twice.append("client_id", CIMD);
+  const repeated = await fetch(`${at}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: twice,
+  });
+  expect(repeated.status).toBe(400);
+});
+
+test("resource=<origin>: consent says both, and the token is good on /mcp and /api", async () => {
+  const scope = "library:read";
+  const query = cimdQuery({ scope, resource: [`${at}/`] });
+  const view: { resources: string[] } = await (
+    await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } })
+  ).json();
+  expect(view.resources).toEqual(["mcp", "api"]);
+  const whole: Tokens = await (await grantFor(manager(), query, [])).json();
+  expect(claims(whole.access_token).aud).toEqual([at]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(whole.access_token) })).status).toBe(200);
+  expect((await fetch(MCP, { method: "POST", headers: bearer(whole.access_token) })).status).toBe(200);
+  // Asked at the token endpoint by its origin, or narrowed to one resource under it.
+  expect(claims((await (await grantFor(manager(), query, [at])).json()).access_token).aud).toEqual([at]);
+  const narrowed: Tokens = await (await grantFor(manager(), query, [MCP])).json();
+  expect(claims(narrowed.access_token).aud).toEqual([MCP]);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(narrowed.access_token) })).status).toBe(401);
+  // An origin that is not this server's is still another server.
+  expect((await grantFor(manager(), query, ["http://localhost:1/"])).status).toBe(400);
+});
+
+test("the token and revoke endpoints fetch no document for a client nobody authorized", async () => {
+  const before = fetched.length;
+  const stranger = "https://client.example/never.json";
+  const res = await tokenAt({
+    grant_type: "authorization_code",
+    client_id: stranger,
+    code: "x",
+    code_verifier: verifier,
+  });
+  expect((await res.json()).error).toBe("invalid_grant");
+  const revoke = await fetch(`${at}/oauth/revoke`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: stranger, token: "x" }),
+  });
+  expect(revoke.status).toBe(401);
+  expect(fetched.length).toBe(before);
+});
+
+test("CORS: token, revoke, jwks and discovery answer any origin, never with credentials", async () => {
+  const preflight = await fetch(`${at}/oauth/token`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://client.example",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(Object.fromEntries(preflight.headers)).toMatchObject({
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers":
+      "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id",
+    "access-control-max-age": "86400",
+  });
+  const cross = { origin: "https://client.example", "sec-fetch-site": "cross-site" };
+  const answers = [
+    preflight,
+    await tokenAt({ grant_type: "refresh_token", client_id: CIMD, refresh_token: "x" }),
+    await fetch(`${at}/oauth/revoke`, { method: "POST", headers: cross }),
+    await fetch(`${at}/oauth/jwks`, { headers: cross }),
+    await fetch(`${at}/.well-known/oauth-authorization-server`, { headers: cross }),
+    await fetch(`${at}/.well-known/openid-configuration`, { headers: cross }),
+  ];
+  for (const res of answers) {
+    expect(res.headers.get("access-control-allow-origin"), res.url).toBe("*");
+    expect(res.headers.has("access-control-allow-credentials"), res.url).toBe(false);
+  }
+  expect((await fetch(`${at}/oauth/jwks`, { method: "OPTIONS" })).headers.get("access-control-allow-methods")).toBe(
+    "GET, OPTIONS",
+  );
+});
+
+test("discovery: client ID metadata documents, iss, and every grantable scope", async () => {
+  for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+    const meta = await (await fetch(`${at}${path}`)).json();
+    expect(meta).toMatchObject({
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+      code_challenge_methods_supported: ["S256"],
+    });
+    expect(meta.scopes_supported.toSorted()).toEqual(["openid", "profile", ...SCOPES].toSorted());
+  }
+});
+
+test("the web app is approved without asking only at its own /callback, not at another loopback port", async () => {
+  const q = (redirect: string) =>
+    new URLSearchParams({
+      response_type: "code",
+      client_id: CLIENTS.web.id,
+      redirect_uri: redirect,
+      scope: "library:read users:write",
+      state: "s",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    });
+  const own = await fetch(`${at}/oauth/authorize?${q(`${at}/callback`)}`, {
+    headers: { cookie: manager() },
+    redirect: "manual",
+  });
+  expect(new URL(own.headers.get("location") ?? "").origin).toBe(at);
+  for (const elsewhere of ["http://localhost:1/callback", "http://127.0.0.1:43999/callback"]) {
+    const res = await fetch(`${at}/oauth/authorize?${q(elsewhere)}`, {
+      headers: { cookie: manager() },
+      redirect: "manual",
+    });
+    expect([400, 401], elsewhere).toContain(res.status);
+    expect(res.headers.get("location"), elsewhere).toBeNull();
+  }
+});
+
+test("a third-party token cannot be exchanged for a media token, even one for the whole origin", async () => {
+  const query = cimdQuery({ scope: "library:read media:read", resource: [`${at}/`] });
+  const whole: Tokens = await (await grantFor(manager(), query, [])).json();
+  expect(claims(whole.access_token).aud).toEqual([at]);
+  const exchanged = await tokenAt({
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+    client_id: CLIENTS.web.id,
+    subject_token: whole.access_token,
+    subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    scope: "media:read",
+  });
+  expect(exchanged.status).toBe(400);
 });

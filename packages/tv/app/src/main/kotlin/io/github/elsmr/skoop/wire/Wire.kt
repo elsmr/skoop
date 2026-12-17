@@ -43,6 +43,17 @@ data class ApiErrorError(
 @Serializable data class ApiError(val error: ApiErrorError)
 
 @Serializable
+data class AppGrantView(
+  val client: String,
+  val resources: List<String>,
+  val scopes: List<String>,
+  val grantedAt: String,
+  val lastUsed: String,
+)
+
+@Serializable data class AppQuery(val client: String)
+
+@Serializable
 data class Candidates(
   val quality: String,
   val candidates: List<Scored>,
@@ -52,12 +63,7 @@ data class Candidates(
   val keep: Double,
 )
 
-@Serializable
-data class CandidatesQuery(
-  val season: String? = null,
-  val episode: String? = null,
-  val quality: String? = null,
-)
+@Serializable data class CandidatesQuery(val season: Int? = null, val episode: Int? = null, val quality: String? = null)
 
 @Serializable data class CastCaps(val codecs: List<String>, val hdr: Boolean, val direct: Boolean? = null)
 
@@ -165,6 +171,23 @@ data class ClientsRequest(
 )
 
 @Serializable data class ClientsView(val source: String, val external: ClientsOverlay? = null)
+
+@Serializable data class ConsentDecision(val request: String, val approve: Boolean, val scopes: List<String>? = null)
+
+@Serializable data class ConsentRedirect(val redirect: String)
+
+@Serializable data class Group(val name: String, val scopes: List<String>)
+
+@Serializable
+data class ConsentView(
+  val name: String,
+  val clientHost: String,
+  val redirectHost: String,
+  val loopback: Boolean,
+  val scopes: List<String>,
+  val groups: List<Group>,
+  val resources: List<String>,
+)
 
 @Serializable data class Cat(val movie: String? = null, val series: String? = null)
 
@@ -323,6 +346,8 @@ data class Episode(
   val overview: String? = null,
 )
 
+@Serializable data class EpisodeDeleted(val removed: List<String>)
+
 @Serializable
 data class EpisodeStats(
   val aired: Int,
@@ -386,6 +411,8 @@ data class FollowRequest(
   val quality: String? = null,
   val client: String? = null,
 )
+
+@Serializable data class FollowResult(val follow: Follow, val downloads: List<Download>, val notes: List<String>)
 
 @Serializable data class FollowUpdate(val state: String, val skip: List<Int>? = null)
 
@@ -543,6 +570,8 @@ data class LibraryRow(
 @Serializable data class LibraryView(val movies: LibraryRoots, val series: LibraryRoots)
 
 @Serializable data class Login(val name: String, val password: String)
+
+@Serializable data class Me(val name: String, val role: String)
 
 @Serializable data class Trickplay(val interval: Double, val cols: Int, val rows: Int)
 
@@ -773,6 +802,8 @@ data class SearchHit(
 @Serializable data class SearchOutcome(val indexer: String, val releases: Double, val error: String? = null)
 
 @Serializable data class SearchQuery(val q: String, val kind: String? = null)
+
+@Serializable data class SeasonDeleted(val removed: List<String>, val abandoned: Double, val skipped: Double)
 
 @Serializable
 data class Skip(

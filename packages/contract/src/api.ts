@@ -22,6 +22,9 @@ import {
   Resolution,
   ROLES,
   RunView,
+  RESOURCES,
+  SCOPE_GROUPS,
+  SCOPES,
   Scored,
   SearchOutcome,
   Skip,
@@ -38,9 +41,10 @@ import { AbsolutePath, ClientsOverlay, IndexerEntry, IndexerSpec, Trackers } fro
 export const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
 // A subtitle track of a file: `s` for a sidecar, `e` for an embedded one, then its index.
 export const SubId = v.pipe(v.string(), v.regex(/^[se]\d+$/));
+// A title's file: "movie", or the episode it holds.
+export const FileKey = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
 const nudge = v.pipe(v.number(), v.minValue(-600), v.maxValue(600));
-// A query string is text; these read a number out of it.
-const positiveText = v.pipe(v.string(), v.transform(Number), positive);
+// A query string is text; this reads a number out of it.
 const secondsText = v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(0));
 // W3C trace context, the only shape a URL may carry one in.
 export const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
@@ -179,11 +183,15 @@ export type Enriched = v.InferOutput<typeof Enriched>;
 // GET /api/search
 export const SearchQuery = v.object({ q: v.pipe(v.string(), v.minLength(1)), kind: v.optional(Kind) });
 export type SearchQuery = v.InferInput<typeof SearchQuery>;
+const ProfileId = v.pipe(
+  v.string(),
+  v.description("A quality profile id, one of get_title's `profiles.options`; the title's default when absent."),
+);
 // GET /api/items/:imdb/candidates
 export const CandidatesQuery = v.object({
-  season: v.optional(positiveText),
-  episode: v.optional(positiveText),
-  quality: v.optional(v.string()),
+  season: v.optional(positive),
+  episode: v.optional(v.pipe(positive, v.description("An episode of `season`."))),
+  quality: v.optional(ProfileId),
 });
 export type CandidatesQuery = v.InferInput<typeof CandidatesQuery>;
 
@@ -276,6 +284,12 @@ export type MediaFile = v.InferOutput<typeof MediaFile>;
 // A title on several drives has a folder on each.
 export const Deleted = v.object({ folders: v.array(v.string()), abandoned: v.number() });
 export type Deleted = v.InferOutput<typeof Deleted>;
+// DELETE /api/items/:imdb/episodes/:key: every path removed.
+export const EpisodeDeleted = v.object({ removed: v.array(v.string()) });
+export type EpisodeDeleted = v.InferOutput<typeof EpisodeDeleted>;
+// DELETE /api/items/:imdb/seasons/:n: `abandoned` downloads, follows that now `skipped` it.
+export const SeasonDeleted = v.object({ removed: v.array(v.string()), abandoned: v.number(), skipped: v.number() });
+export type SeasonDeleted = v.InferOutput<typeof SeasonDeleted>;
 
 // `reason` is set when nothing is acceptable: why, in the pipeline's words
 // ("no indexers configured", "all 3 indexers failed: …"). `free` is the
@@ -334,17 +348,22 @@ export type LibraryRow = v.InferOutput<typeof LibraryRow>;
 
 // ---- downloads and follows -------------------------------------------------
 
+const ReleaseKey = v.pipe(
+  v.string(),
+  v.description("A candidate from find_releases: its `release.infoHash` in lower case, else its `release.title`."),
+);
+const Force = v.pipe(v.boolean(), v.description("Add `release` even when it leaves less than disk.min_free_gb free."));
 export const AddRequest = v.object({
   imdbId: ImdbId,
-  seasons: v.optional(v.array(positive)),
-  episode: v.optional(positive),
-  replace: v.optional(v.boolean()),
-  quality: v.optional(v.string()),
+  seasons: v.optional(v.pipe(v.array(positive), v.description("Only these seasons of a series."))),
+  episode: v.optional(
+    v.pipe(positive, v.description("With exactly one season in `seasons`, only this episode of it.")),
+  ),
+  replace: v.optional(v.pipe(v.boolean(), v.description("Fetch again even what is on disk or downloading."))),
+  quality: v.optional(ProfileId),
   client: v.optional(v.string()),
-  // `releaseKey` of a candidate: info hash, else title.
-  release: v.optional(v.string()),
-  // Add `release` even when it leaves less than disk.min_free_gb free.
-  force: v.optional(v.boolean()),
+  release: v.optional(ReleaseKey),
+  force: v.optional(Force),
   // To be played while it downloads: to a client that can, the release likeliest to.
   stream: v.optional(v.boolean()),
 });
@@ -358,9 +377,8 @@ export type AddResult = v.InferOutput<typeof AddResult>;
 // PATCH /api/downloads/:id
 export const PauseRequest = v.object({ paused: v.boolean() });
 export type PauseRequest = v.InferInput<typeof PauseRequest>;
-// POST /api/downloads/:id/swap: the `releaseKey` to swap to; without one, the best other release.
-// `force` as on AddRequest.
-export const SwapRequest = v.object({ release: v.optional(v.string()), force: v.optional(v.boolean()) });
+// POST /api/downloads/:id/swap: the release to swap to; without one, the best other release.
+export const SwapRequest = v.object({ release: v.optional(ReleaseKey), force: v.optional(Force) });
 export type SwapRequest = v.InferInput<typeof SwapRequest>;
 // An IP, not a name: clients connect to peers by address. IPv6 in brackets.
 const isPeerAddr = (s: string): boolean => {
@@ -384,7 +402,12 @@ export type PeerRequest = v.InferInput<typeof PeerRequest>;
 
 export const FollowRequest = v.object({
   imdbId: ImdbId,
-  scope: v.string(),
+  scope: v.pipe(
+    v.string(),
+    v.description(
+      "What to follow: `*` a movie, `all` every episode, `new` episodes airing from now, `from:S02` that season on, `S02` one season, `S02E05` one episode.",
+    ),
+  ),
   quality: v.optional(v.string()),
   client: v.optional(v.string()),
 });
@@ -392,6 +415,8 @@ export type FollowRequest = v.InferInput<typeof FollowRequest>;
 // POST /api/follows/check: the follows named, or every active one.
 export const FollowCheck = v.object({ ids: v.optional(v.array(positive)) });
 export type FollowCheck = v.InferInput<typeof FollowCheck>;
+// What checking a follow found and started.
+export const FollowResult = v.object({ follow: Follow, downloads: v.array(Download), notes: v.array(v.string()) });
 // PATCH /api/follows/:id; `skip: []` fetches deleted seasons again.
 export const FollowUpdate = v.object({ state: FollowState, skip: v.optional(v.array(int)) });
 export type FollowUpdate = v.InferInput<typeof FollowUpdate>;
@@ -437,6 +462,9 @@ export const PrefsPatch = v.partial(UserPrefs);
 export type PrefsPatch = v.InferInput<typeof PrefsPatch>;
 export const UserView = v.object({ id: v.number(), name: v.string(), role: v.picklist(ROLES), createdAt: v.string() });
 export type UserView = v.InferOutput<typeof UserView>;
+// GET /api/me: who the token belongs to.
+export const Me = v.pick(UserView, ["name", "role"]);
+export type Me = v.InferOutput<typeof Me>;
 export const NewUser = v.object({ name: UserName, role: v.picklist(ROLES), password: Password });
 export type NewUser = v.InferInput<typeof NewUser>;
 export const UserPatch = v.object({
@@ -473,6 +501,49 @@ export type DeviceAsk = v.InferOutput<typeof DeviceAsk>;
 // last token refresh (ISO instant); `family` is what DELETE takes.
 export const DeviceSessionView = v.object({ family: v.string(), device: v.nullable(Device), lastActive: v.string() });
 export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
+// GET /api/me/apps: one per third-party client this user granted access, all
+// its grants together. `client` is its client_id (the URL of its metadata
+// document), what DELETE takes; `resources` what of this server it reaches;
+// `lastUsed` its last token refresh (ISO instants, like `grantedAt`).
+export const AppGrantView = v.object({
+  client: v.string(),
+  resources: v.array(v.picklist(RESOURCES)),
+  scopes: v.array(v.picklist(SCOPES)),
+  grantedAt: v.string(),
+  lastUsed: v.string(),
+});
+export type AppGrantView = v.InferOutput<typeof AppGrantView>;
+export const AppQuery = v.object({ client: v.string() });
+// GET /oauth/consent?<authorization request>: a third-party client asking for
+// access. `name` is the client's own claim; `clientHost` (its client_id's) and
+// `redirectHost` (where the answer goes) are what the person can check it
+// against. `loopback`: the answer goes to a port on this computer, which any
+// program running there could have opened. `scopes` are what the person's
+// role lets the client have; `groups` the same scopes as the page shows them
+// (SCOPE_GROUPS, empty groups left out). `resources`: what of this server the
+// grant reaches; both when the client asked for the whole origin.
+export const ConsentView = v.object({
+  name: v.string(),
+  clientHost: v.string(),
+  redirectHost: v.string(),
+  loopback: v.boolean(),
+  scopes: v.array(v.picklist(SCOPES)),
+  groups: v.array(v.object({ name: v.picklist(SCOPE_GROUPS.map((g) => g.name)), scopes: v.array(v.picklist(SCOPES)) })),
+  resources: v.array(v.picklist(RESOURCES)),
+});
+export type ConsentView = v.InferOutput<typeof ConsentView>;
+// POST /oauth/consent: the answer; `request` is the authorization request's
+// query string. An approval must name the scopes the person ticked; the grant
+// is those that were also asked for and are in their role, never more.
+export const ConsentDecision = v.object({
+  request: v.string(),
+  approve: v.boolean(),
+  scopes: v.optional(v.array(v.picklist(SCOPES))),
+});
+export type ConsentDecision = v.InferInput<typeof ConsentDecision>;
+// Its reply: where the browser goes next, back to the client with a code or with access_denied.
+export const ConsentRedirect = v.object({ redirect: v.string() });
+export type ConsentRedirect = v.InferOutput<typeof ConsentRedirect>;
 // GET /oauth/status: what the login page needs before it renders.
 export const OAuthStatus = v.object({
   claimable: v.boolean(),

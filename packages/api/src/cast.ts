@@ -7,9 +7,8 @@ import {
   type MediaStatus,
   type Session,
 } from "@skoop/cast";
-import type { BunRequest } from "bun";
 import { hostname } from "node:os";
-import { CastLoad, CastCommand, CastStyle } from "@skoop/contract";
+import { CastStyle } from "@skoop/contract";
 import {
   getItem,
   getSetting,
@@ -23,9 +22,10 @@ import {
   underTest,
 } from "@skoop/core";
 import type { Ctx } from "./api";
-import { body, imdbOf, missing } from "./http";
+import { imdbOf, missing } from "./http";
 import { IMAGES, STORED_NAME } from "./images";
 import type { Media } from "./media";
+import type { Handlers } from "./ops";
 import { errAsync, fail, fromSafe, lift, okAsync, type RA } from "@skoop/std/result";
 import type * as T from "@skoop/contract";
 
@@ -113,6 +113,19 @@ export const target = (path: string): Target | undefined => {
 };
 export const pathOf = (t: Target) => `/media/${t.imdbId}/${t.key}/${t.hls ? "hls/master.m3u8" : "file"}?${t.query}`;
 
+// A session as anyone but the TV sees it: the path's token is the TV's (and
+// its caster's) media access, and the session goes out to every signed-in
+// client. The TV has the full URL from the load; the daemon keeps it for
+// subtitle tracks.
+export const redacted = (view: T.CastSession): T.CastSession => {
+  const at = view.path.indexOf("?");
+  if (at < 0) return view;
+  const query = new URLSearchParams(view.path.slice(at + 1));
+  query.delete("access_token");
+  const rest = query.toString();
+  return { ...view, path: `${view.path.slice(0, at)}${rest ? `?${rest}` : ""}` };
+};
+
 // The page picked audio and remux for its own browser; with the TV's
 // codecs known, original audio is kept where the TV decodes it, and a
 // picture it cannot decode is refused rather than shown black. A TV that
@@ -180,7 +193,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
         .filter((d) => d.video && d.until > now)
         .map(({ id, name, model, caps }) => ({ id, name, model, caps, subtitles: style.get(id) }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
-      sessions: [...live.values()].map((l) => l.view),
+      sessions: [...live.values()].map((l) => redacted(l.view)),
     };
   };
   const announce = () => publish(state());
@@ -414,7 +427,7 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
       )
       .andThen(() => {
         const l = live.get(id);
-        return l ? okAsync(l.view) : errAsync(fail("cast", "the session ended while loading"));
+        return l ? okAsync(redacted(l.view)) : errAsync(fail("cast", "the session ended while loading"));
       });
   };
 
@@ -484,7 +497,7 @@ export const castApi = (
   files: Media,
   mediaToken: (issuer: string, caller: { userId?: number }) => Promise<string>,
 ) => {
-  const { db, config, guard, respond, sse } = ctx;
+  const { db, config, sse } = ctx;
   const cast = caster({
     base: (address) => ownOrigin(config, address),
     token: (origin, userId) => mediaToken(origin, { userId }),
@@ -525,28 +538,15 @@ export const castApi = (
   });
   return {
     cast,
-    routes: {
+    handlers: {
+      castState: () => {
+        cast.ask();
+        return okAsync(cast.state());
+      },
       // The TV fetches the stream itself, so the caller's media token rides in `path`.
-      "/api/cast": {
-        GET: guard("media:read", () => {
-          cast.ask();
-          return Response.json(cast.state());
-        }),
-      },
-      "/api/cast/:device/load": {
-        POST: guard("media:read", (req: BunRequest<"/api/cast/:device/load">, _srv, caller) =>
-          respond(body(req, CastLoad).andThen((o) => cast.load(req.params.device, o, caller.userId))),
-        ),
-      },
-      "/api/cast/:device": {
-        POST: guard("media:read", (req: BunRequest<"/api/cast/:device">) =>
-          respond(
-            body(req, CastCommand).andThen((c) =>
-              c.type === "subtitles" ? cast.subtitles(req.params.device, c) : cast.command(req.params.device, c),
-            ),
-          ),
-        ),
-      },
-    },
+      castLoad: ({ params, body, caller }) => cast.load(params.device, body, caller.userId),
+      castCommand: ({ params, body: c }) =>
+        c.type === "subtitles" ? cast.subtitles(params.device, c) : cast.command(params.device, c),
+    } satisfies Pick<Handlers, "castState" | "castLoad" | "castCommand">,
   };
 };

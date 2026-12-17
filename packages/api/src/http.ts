@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ImdbId, type MediaItem, parse, TRACEPARENT } from "@skoop/contract";
+import { FileKey, ImdbId, type MediaItem, parse, TRACEPARENT } from "@skoop/contract";
 import {
   activeTraceId,
   inSpanAsync,
@@ -51,7 +51,45 @@ export const passthrough = (ra: RA<Response>) =>
     r.headers.set("Access-Control-Allow-Origin", "*");
     return r;
   }, failure);
-export const Key = v.pipe(v.string(), v.regex(/^(movie|S\d{2}E\d{2})$/));
+// A route that browser-based MCP and OAuth clients call from their own
+// origins: each answer opened to any origin, and an OPTIONS preflight for the
+// route's methods. `expose` names response headers such a client must read.
+const CORS_REQUEST_HEADERS = "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id";
+export const crossOrigin = (
+  route: Partial<Record<string, Handler>>,
+  expose?: string,
+): Partial<Record<string, Handler>> => {
+  const open = (res: Response) => {
+    // `*` and never Allow-Credentials: a cross-origin request then carries no
+    // cookie of this site, so the web app's cookie flow stays same-origin.
+    res.headers.set("Access-Control-Allow-Origin", "*");
+    if (expose) res.headers.set("Access-Control-Expose-Headers", expose);
+    return res;
+  };
+  const methods = [...Object.keys(route), "OPTIONS"].join(", ");
+  const preflight: Handler = () =>
+    open(
+      new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Methods": methods,
+          "Access-Control-Allow-Headers": CORS_REQUEST_HEADERS,
+          "Access-Control-Max-Age": "86400",
+        },
+      }),
+    );
+  const wrap =
+    (h: Handler): Handler =>
+    async (req, server) =>
+      open(await h(req, server));
+  return {
+    ...Object.fromEntries(Object.entries(route).map(([m, h]) => [m, h && wrap(h)])),
+    OPTIONS: preflight,
+  };
+};
+// RFC 9728: where a resource's metadata lives, the resource's path appended.
+export const metadataUrl = (origin: string, resource: "mcp" | "api") =>
+  `${origin}/.well-known/oauth-protected-resource/${resource}`;
 // HTTP/1.0 without Host leaves req.url a bare path; the base is never used otherwise.
 export const urlOf = (req: Request) => new URL(req.url, "http://localhost");
 // A file with validators, like Express's sendFile: a matching If-None-Match
@@ -211,11 +249,10 @@ export const body = <V>(req: Request, schema: v.GenericSchema<unknown, V>): RA<V
   attemptAsync("api", req.json()).andThen(parse("api", schema));
 export const query = <V>(req: Request, schema: v.GenericSchema<unknown, V>): R<V> =>
   parse("api", schema)(Object.fromEntries(urlOf(req).searchParams));
-export const idOf = (raw: string): R<number> => parse("api", v.pipe(v.string(), v.transform(Number), v.integer()))(raw);
 export const imdbOf = (raw: string): R<MediaItem["imdbId"]> => parse("api", ImdbId)(raw);
 
 export const target = (p: { imdb: string; key: string }) =>
-  ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", Key)(p.key))]);
+  ResultAsync.combine([lift(imdbOf(p.imdb)), lift(parse("api", FileKey)(p.key))]);
 // Watch state belongs to a person; a token without one (the CLI's) has none.
 export const me = (c: Caller): RA<number> =>
   c.userId === undefined ? errAsync(fail("auth", "needs a signed-in user")) : okAsync(c.userId);

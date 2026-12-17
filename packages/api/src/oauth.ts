@@ -3,6 +3,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import {
   AccessTokenVerifier,
   type AccessTokenPayload,
+  type AuthorizationRequest,
   AuthorizationServer,
   type AuthorizationServerOptions,
   CustomGrant,
@@ -27,6 +28,11 @@ import {
 } from "@jmondi/oauth2-server";
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
+  type AuthScope,
+  toolScopes,
+  ConsentDecision,
+  type ConsentRedirect,
+  type ConsentView,
   Device,
   DeviceDecision,
   Login,
@@ -34,8 +40,14 @@ import {
   type DeviceAsk,
   type DeviceView,
   type OAuthStatus,
+  RESOURCES,
+  type Resource,
+  SCOPE_GROUPS,
+  SCOPES,
 } from "@skoop/contract";
 import {
+  CIMD_SCOPES,
+  clientMetadata,
   CLIENTS,
   type Config,
   countUsers,
@@ -57,11 +69,13 @@ import {
   getTokenByRefresh,
   getUser,
   getUserByName,
+  hasGrant,
   hasScope,
   hashPassword,
   insertCode,
   insertDeviceCode,
   insertToken,
+  isClientIdUrl,
   isScope,
   normalizeSetupCode,
   pendingDeviceCodes,
@@ -70,12 +84,13 @@ import {
   revokeCode,
   revokeFamily,
   revokeToken,
-  type AuthScope,
   scopesOf,
   secret,
   SETUP_CODE_LENGTH,
   isOwnOrigin,
+  isSpecialAddress,
   setupCode,
+  setCodeResource,
   setRefresh,
   setTokenDevice,
   revokeDeviceFamilies,
@@ -83,6 +98,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import type { R } from "@skoop/std/result";
+import { crossOrigin, metadataUrl } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
@@ -115,6 +131,20 @@ const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
 const DEVICE_INTERVAL_S = 5;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+// The web app's page where a person approves a third-party client.
+const CONSENT_PATH = "/consent";
+// Third-party client documents held at once; a full cache just starts over.
+const DOCUMENTS_MAX = 100;
+// Failed logins per window: 10 per name gives someone who forgot their
+// password room to try, yet holds an online guesser to about a thousand a day
+// per account; 30 per address leaves room for a household behind one NAT.
+// The window is also the longest Retry-After.
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const NAME_FAILURES = 10;
+const ADDRESS_FAILURES = 30;
+const THROTTLED_KEYS = 10_000;
+// Login does not limit a name's length; a throttle key does.
+const NAME_KEY_MAX = 256;
 
 // The library's repository contract is exception-based (OAuthException maps
 // to the RFC 6749 error response), so this file is the one place that throws;
@@ -149,12 +179,69 @@ export const originOf = (req: Request, forwarded: boolean): string => {
   const proto = first("x-forwarded-proto") ?? url.protocol.replace(":", "");
   return URL.canParse(`${proto}://${host}`) ? new URL(`${proto}://${host}`).origin : "";
 };
+// The caller's address, for throttling. Behind a proxy (`origins` set) it is
+// the last X-Forwarded-For hop, the one the nearest proxy saw; the hops before
+// it are the caller's to write. Behind a chain of proxies that hop is the next
+// proxy, whose callers then share one count: over-throttling, never a bypass.
+// The header is believed only from a peer on a loopback or private address,
+// where a proxy can be: a caller reaching the daemon from outside directly
+// would otherwise pick a fresh address per request.
+export const addressOf = (req: Request, peer: string | undefined, forwarded: boolean): string => {
+  const proxied = forwarded && peer !== undefined && isSpecialAddress(peer);
+  const hop = proxied ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() : undefined;
+  return hop || peer || "unknown";
+};
+// Failures per key over a sliding window, in memory. A failure is counted
+// before the work it guards, so parallel attempts cannot all slip under the
+// limit; `forgive` takes back one that turned out to succeed. A full table
+// drops its expired keys, then its longest-quiet one, so memory stays at most
+// `keys` × `limit` timestamps.
+export const failureWindow = (limit: number, windowMs: number, keys: number) => {
+  const seen = new Map<string, number[]>();
+  const live = (times: number[], now: number) => times.filter((t) => now - t < windowMs);
+  return {
+    // Seconds until `key` may try again; undefined while it is under the limit.
+    retryAfter: (key: string): number | undefined => {
+      const now = Date.now();
+      const times = live(seen.get(key) ?? [], now);
+      const oldest = times[0];
+      return times.length < limit || oldest === undefined ? undefined : Math.ceil((oldest + windowMs - now) / 1000);
+    },
+    fail: (key: string) => {
+      const now = Date.now();
+      const times = [...live(seen.get(key) ?? [], now), now].slice(-limit);
+      seen.delete(key);
+      if (seen.size >= keys) for (const [k, ts] of seen) if (live(ts, now).length === 0) seen.delete(k);
+      const quietest = seen.size >= keys ? seen.keys().next() : undefined;
+      if (quietest && !quietest.done) seen.delete(quietest.value);
+      seen.set(key, times);
+    },
+    forgive: (key: string) => {
+      seen.get(key)?.pop();
+    },
+    clear: (key: string) => {
+      seen.delete(key);
+    },
+  };
+};
+const throttled = (seconds: number, body: unknown = { error: "too many failed attempts; try again later" }) =>
+  json(429, body, { "Retry-After": String(seconds) });
+// What an unknown name's password is checked against, so that a miss costs
+// the same argon2 as a wrong password and the timing does not tell them apart.
+let unknownNameHash: Promise<string> | undefined;
+const hashForUnknownName = () => (unknownNameHash ??= hashPassword(secret()));
 const secureContext = (origin: string) => {
   const u = new URL(origin);
   return u.protocol === "https:" || LOOPBACK.test(u.hostname);
 };
 
-const clientRepo = (origin: string, cliSecret: string): OAuthClientRepository => {
+// Anything but the three first-party ids is a client identified by its
+// metadata document, which `thirdParty` resolves.
+const clientRepo = (
+  origin: string,
+  cliSecret: string,
+  thirdParty: (id: string) => Promise<OAuthClient>,
+): OAuthClientRepository => {
   const web: OAuthClient = {
     id: CLIENTS.web.id,
     name: "skoop web",
@@ -183,32 +270,34 @@ const clientRepo = (origin: string, cliSecret: string): OAuthClientRepository =>
       if (id === web.id) return web;
       if (id === cli.id) return cli;
       if (id === tv.id) return tv;
-      throw OAuthException.invalidClient();
+      return thirdParty(id);
     },
     isClientValid: async (grant, client, clientSecret) => {
       if (!client.allowedGrants.includes(grant)) return false;
-      return client.id === cli.id ? clientSecret !== undefined && same(clientSecret, cliSecret) : true;
+      if (client.id === cli.id) return clientSecret !== undefined && same(clientSecret, cliSecret);
+      // CIMD §5: a public client that authenticates anyway is refused.
+      return KNOWN_CLIENTS.has(client.id) || clientSecret === undefined;
     },
   };
 };
 
-// Requested scopes are narrowed to what the user's role allows right now, so
-// a demotion shows up at the next refresh rather than the next login.
+// Requested scopes are narrowed to what the client may have and to what the
+// user's role allows right now, so a demotion shows up at the next refresh
+// rather than the next login.
 const scopeRepo = (db: Db): OAuthScopeRepository => ({
   getAllByIdentifiers: async (names) => scopeEntities(names.filter((n) => isScope(n) || OIDC_SCOPES.includes(n))),
   finalize: async (requested, grant, client, userId) => {
-    if (grant === "client_credentials") {
-      const allowed = new Set(client.scopes.map((s) => s.name));
-      return requested.filter((s) => allowed.has(s.name));
-    }
+    const offered = new Set(client.scopes.map((s) => s.name));
+    if (grant === "client_credentials") return requested.filter((s) => offered.has(s.name));
     if (grant === EXCHANGE) return requested.filter((s) => s.name === "media:read");
+    const asked = requested.filter((s) => offered.has(s.name));
     // /authorize validates before anyone is logged in; the code exchange
     // and every refresh come back here with the user.
-    if (userId === undefined) return requested;
+    if (userId === undefined) return asked;
     const user = take(getUser(db, Number(userId)));
     if (!user) throw OAuthException.accessDenied("unknown user");
     const allowed = new Set<string>([...scopesOf(user.role), ...OIDC_SCOPES]);
-    return requested.filter((s) => allowed.has(s.name));
+    return asked.filter((s) => allowed.has(s.name));
   },
 });
 
@@ -299,11 +388,13 @@ const tokenRepo = (db: Db, clients: OAuthClientRepository, refreshTtl: Temporal.
   revoke: async (t) => take(revokeToken(db, t.accessToken)),
   revokeDescendantsOf: async (codeId) => take(revokeFamily(db, codeId)),
   // A revoked refresh token presented again is a replay: the whole family goes.
+  // RFC 6749 §5.2: a revoked grant is invalid_grant, which tells a client to
+  // sign in again; the library's own answer would be invalid_request.
   isRefreshTokenRevoked: async (t) => {
     const row = t.refreshToken ? take(getTokenByRefresh(db, t.refreshToken)) : undefined;
-    const revoked = row?.revokedAt != null;
-    if (revoked && row?.codeId) take(revokeFamily(db, row.codeId));
-    return revoked;
+    if (row?.revokedAt == null) return false;
+    if (row.codeId) take(revokeFamily(db, row.codeId));
+    throw OAuthException.invalidGrant("refresh token revoked");
   },
   getByRefreshToken: async (refreshId) => {
     const row = take(getTokenByRefresh(db, refreshId));
@@ -439,20 +530,78 @@ const deviceOf = (body: Record<string, unknown>): Device | null => {
 };
 // A LAN full of strangers could otherwise fill the table; a household never has this many TVs waiting.
 const DEVICE_PENDING_MAX = 20;
+// Nor would one address fill most of it, each code a prompt to every signed-in person.
+const DEVICE_PENDING_PER_ADDRESS = 5;
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
 // Who asked for a token, before any user is known: the form's client_id or
 // Basic auth's user part (the CLI). Only ids this daemon issues are named.
 const KNOWN_CLIENTS: ReadonlySet<string> = new Set(Object.values(CLIENTS).map((c) => c.id));
-const noteClient = (req: Request, body: Record<string, unknown>) => {
+const noteClient = (req: Request, body: Record<string, unknown>): string | undefined => {
   const basic = /^Basic (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
   const id =
     typeof body.client_id === "string"
       ? body.client_id
       : basic && Buffer.from(basic, "base64").toString().split(":")[0];
   annotate({ "skoop.client": id && KNOWN_CLIENTS.has(id) ? id : "unknown" });
+  return id || undefined;
 };
+
+// RFC 8707 resources, compared after the URL parser has lowercased scheme
+// and host (the MCP spec asks servers to accept either case). The origin, as
+// the root protected-resource metadata names it, is written without the
+// slash the parser adds.
+const resourceUris = (origin: string) => [origin, ...RESOURCES.map((r) => `${origin}/${r}`)];
+const canonical = (uri: string) => {
+  if (!URL.canParse(uri)) return uri;
+  const u = new URL(uri);
+  return u.href === `${u.origin}/` ? u.origin : u.href;
+};
+const invalidTarget = (origin: string) =>
+  json(400, {
+    error: "invalid_target",
+    error_description: `resource must be one or more of ${resourceUris(origin).join(", ")}`,
+  });
+// Object.fromEntries keeps one of a repeated field, and resources repeat.
+const resourcesIn = async (req: Request): Promise<string[]> =>
+  (req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")
+    ? new URLSearchParams(await req.clone().text()).getAll("resource").map(canonical)
+    : [];
+// A token with an audience is good only where it names, the origin naming
+// every resource; one without is a first-party client's, good for the API alone.
+const audienceAccepts = (aud: unknown, cid: unknown, origin: string, resource: Resource) => {
+  const named = typeof aud === "string" ? [aud] : Array.isArray(aud) ? aud : undefined;
+  return named === undefined
+    ? resource === "api" && typeof cid === "string" && KNOWN_CLIENTS.has(cid)
+    : named.includes(origin) || named.includes(`${origin}/${resource}`);
+};
+// RFC 6749 §3.1: a parameter appears at most once (RFC 8707 lets `resource`
+// repeat). The library keeps the last of a repeated one and this file reads
+// the first, so a request naming two clients is refused, not reconciled.
+const repeated = (params: URLSearchParams) =>
+  [...new Set(params.keys())].find((k) => k !== "resource" && params.getAll(k).length > 1);
+const invalidRequest = (description: string) => json(400, { error: "invalid_request", error_description: description });
+// The token-side endpoints take a form (RFC 6749 §4.1.3, RFC 7009 §2.1,
+// RFC 8628 §3.1). The library also reads JSON, where a field can be an array
+// this file sees as absent and the library as its first element.
+const formOnly = async (req: Request): Promise<Response | undefined> => {
+  if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
+    return invalidRequest("expected an application/x-www-form-urlencoded body");
+  const twice = repeated(new URLSearchParams(await req.clone().text())) ?? repeated(new URL(req.url).searchParams);
+  return twice ? invalidRequest(`${twice} given more than once`) : undefined;
+};
+// What a grant reaches, for the consent page.
+const reachedBy = (resource: string[], origin: string): Resource[] =>
+  RESOURCES.filter((r) => resource.includes(origin) || resource.includes(`${origin}/${r}`));
+// The audience is the server's to set from the grant, never the client's to ask for.
+const CLIENT_AUDIENCE = new Set(["aud", "audience", "resource"]);
+const withoutAudience = (fields: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(fields).filter(([k]) => !CLIENT_AUDIENCE.has(k)));
+// RFC 9207: an authorization response names its issuer. Appended to the
+// string, so the client's own query comes back as it registered it.
+const withParams = (uri: string, params: Record<string, string>) =>
+  `${uri}${uri.includes("?") ? "&" : "?"}${new URLSearchParams(params)}`;
 
 export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevicePending }: OAuthDeps) => {
   const jwt = new JwtService({ key });
@@ -476,6 +625,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return origins === undefined || origins.includes(origin) || isOwnOrigin(config, origin) ? origin : undefined;
   };
   const refused = () => json(400, { error: "unknown origin; list it under daemon.origins" });
+  const callerAddress = (req: Request, srv: Bun.Server<unknown>) =>
+    addressOf(req, srv.requestIP(req)?.address, origins !== undefined);
+  // Login and setup-code failures share the per-address count.
+  const failedNames = failureWindow(NAME_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  const failedAddresses = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  // A code is pending at most DEVICE_TTL, so the codes an address asked for
+  // within it bound how many it has pending.
+  const deviceAsks = failureWindow(DEVICE_PENDING_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued once per empty database; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
@@ -492,13 +649,17 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     write.catch((e: unknown) => log.warn("setup code file not written", { file: setupFile, err: String(e) }));
   };
   setSetup(state.setup);
-  // The 403 for a code that does not match, counting the miss; undefined when it does.
-  const wrongCode = (raw: string): Response | undefined => {
+  // The refusal of a code that does not match, counting the miss (or a 429 for
+  // an address over its limit); undefined when it does.
+  const wrongCode = (raw: string, address: string): Response | undefined => {
+    const wait = failedAddresses.retryAfter(address);
+    if (wait !== undefined) return throttled(wait);
     if (!unclaimed()) return json(409, { error: "already claimed" });
     const expected = state.setup;
     const given = normalizeSetupCode(raw);
     if (expected && given.length === SETUP_CODE_LENGTH && timingSafeEqual(Buffer.from(given), Buffer.from(expected)))
       return undefined;
+    failedAddresses.fail(address);
     if (expected && ++state.misses >= CLAIM_MISSES) {
       const next = setupCode();
       setSetup(next);
@@ -507,6 +668,40 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       return json(403, { error: "setup code does not match; too many attempts, a new code is in the daemon's log" });
     }
     return json(403, { error: "setup code does not match" });
+  };
+
+  // Third-party clients by client_id, from their metadata documents. A
+  // document is fetched for a signed-in person starting an authorization, and
+  // otherwise only for a client that holds a code or token: the token and
+  // revoke endpoints answer anyone, and must not fetch every URL handed to them.
+  const documents = new Map<string, { client: OAuthClient; expiresAt: number }>();
+  const thirdParty = async (id: string, origin: string, unknown = false): Promise<OAuthClient> => {
+    const cached = documents.get(id);
+    if (cached && cached.expiresAt > Date.now()) return cached.client;
+    if (!isClientIdUrl(id))
+      throw OAuthException.invalidClient(
+        URL.canParse(id) ? "a client_id URL must be https, with a path, in normal form" : undefined,
+      );
+    // CIMD §10.1: a client_id on this server could be mistaken for one of its own resources.
+    if (new URL(id).origin === origin) throw OAuthException.invalidClient("a client_id cannot be on this server");
+    if (!unknown && !take(hasGrant(db, id))) throw OAuthException.invalidClient("start with an authorization request");
+    const doc = (await clientMetadata(id)).match(
+      (d) => d,
+      (f) => {
+        log.failure(f);
+        throw OAuthException.invalidClient(`client metadata document: ${f.message}`);
+      },
+    );
+    const client: OAuthClient = {
+      id,
+      name: doc.name ?? new URL(id).host,
+      redirectUris: doc.redirectUris,
+      allowedGrants: doc.grants,
+      scopes: scopeEntities(CIMD_SCOPES),
+    };
+    if (documents.size >= DOCUMENTS_MAX) documents.clear();
+    documents.set(id, { client, expiresAt: doc.expiresAt });
+    return client;
   };
 
   // One server per origin: the issuer is the origin, so tokens minted on
@@ -535,22 +730,28 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
             return u ? { sub, name: u.name, preferred_username: u.name, role: u.role } : { sub };
           },
           metadata: {
-            scopes_supported: [...OIDC_SCOPES, ...CLIENTS.web.scopes],
+            scopes_supported: [...OIDC_SCOPES, ...SCOPES],
             code_challenge_methods_supported: ["S256"],
             device_authorization_endpoint: `${issuer}/oauth/device_authorization`,
+            client_id_metadata_document_supported: true,
+            authorization_response_iss_parameter_supported: true,
           },
         },
       }),
     };
-    const clientsOf = clientRepo(issuer, cliPass);
+    const clientsOf = clientRepo(issuer, cliPass, (id) => thirdParty(id, issuer));
     const verifier = new AccessTokenVerifier(jwt, options);
     // A player trades its short access token for a long, media-only one to
     // put in stream URLs (<video> and HLS segment lists cannot send headers).
     const exchange = async ({ subjectToken, scopes: asked }: { subjectToken: string; scopes: OAuthScope[] }) => {
       const payload = await verifier.verify(subjectToken).catch(() => undefined);
-      // A media-only token must not renew itself: the subject has to be a real session token.
+      // A media-only token must not renew itself: the subject has to be a real
+      // session token of a first-party client, which carries no audience. A
+      // third-party token would come out a 12-hour one that outlives revoking it.
       if (
         !payload ||
+        payload.aud !== undefined ||
+        !audienceAccepts(payload.aud, payload.cid, issuer, "api") ||
         typeof payload.scope !== "string" ||
         !hasScope(payload.scope, "media:read") ||
         !hasScope(payload.scope, "library:read") ||
@@ -603,28 +804,162 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   };
 
   const via =
-    (handler: (as: AuthorizationServer, req: Request, origin: string) => Promise<Response>) => (req: Request) => {
+    (handler: (as: AuthorizationServer, req: Request, origin: string, srv: Bun.Server<unknown>) => Promise<Response>) =>
+    (req: Request, srv: Bun.Server<unknown>) => {
       const origin = at(req);
       if (!origin) return refused();
-      return handler(server(origin).as, req, origin).catch(oauthError);
+      return handler(server(origin).as, req, origin, srv).catch(oauthError);
     };
+
+  // A third-party authorization request, checked alike at each of its steps
+  // (authorize, the consent page, the decision): the client's document and
+  // redirect URI, S256 PKCE on every origin (the plain-HTTP exception is the
+  // web app's), and at least one of this server's resources. The redirect URI
+  // must be named: left out, the library fills in a sole registered one and
+  // stores it with the code, then wants it back from a client that never sent
+  // it, so the code could not be redeemed.
+  const thirdPartyRequest = async (
+    as: AuthorizationServer,
+    search: string,
+    origin: string,
+  ): Promise<{ auth: AuthorizationRequest; resource: string[] } | Response> => {
+    const params = new URLSearchParams(search);
+    const twice = repeated(params);
+    if (twice) return invalidRequest(`${twice} given more than once`);
+    if (!params.get("redirect_uri")) return invalidRequest("redirect_uri is required");
+    await thirdParty(params.get("client_id") ?? "", origin, true);
+    const auth = await as.validateAuthorizationRequest(new OAuthRequest({ query: Object.fromEntries(params) }));
+    if (!auth.codeChallenge || auth.codeChallengeMethod !== "S256")
+      throw OAuthException.invalidParameter("code_challenge_method", "Must be `S256`");
+    const asked = params.getAll("resource").map(canonical);
+    const known = resourceUris(origin);
+    return asked.length > 0 && asked.every((r) => known.includes(r))
+      ? { auth, resource: [...new Set(asked)] }
+      : invalidTarget(origin);
+  };
+  const redirectOf = (res: OAuthResponse) => responseToVanilla(res).headers.get("location") ?? "";
+
+  // The token's audience for a third-party client (RFC 8707 §2.2): the
+  // grant's resources, or the part of them the request names. A code or
+  // refresh token that is not this client's is refused here, before the
+  // client's document would be fetched for it.
+  const audienceOf = (
+    grant: unknown,
+    body: Record<string, unknown>,
+    clientId: string,
+    asked: string[],
+    origin: string,
+  ): string[] | Response => {
+    const row =
+      grant === "authorization_code" && typeof body.code === "string"
+        ? take(getCode(db, body.code))
+        : grant === "refresh_token" && typeof body.refresh_token === "string"
+          ? take(getTokenByRefresh(db, body.refresh_token))
+          : undefined;
+    if (row?.clientId !== clientId)
+      return json(400, { error: "invalid_grant", error_description: "no such code or refresh token for this client" });
+    const granted = (row.resource ?? "").split(" ").filter(Boolean);
+    // A grant for the origin may be narrowed to one of the resources under it.
+    const covered = (r: string) =>
+      granted.includes(r) || (granted.includes(origin) && resourceUris(origin).includes(r));
+    // A third-party token without an audience would pass for a first-party one.
+    if (granted.length === 0 || !asked.every(covered)) return invalidTarget(origin);
+    return asked.length > 0 ? [...new Set(asked)] : granted;
+  };
 
   const routes = {
     // GET: the SPA lands here from its PKCE start. A live login session turns
     // straight into a code; otherwise the login page takes over and returns.
+    // A third-party client goes to the consent page instead, and is looked up
+    // only once someone is signed in.
     "/oauth/authorize": {
       GET: via(async (as, req, origin) => {
-        const auth = await as.validateAuthorizationRequest(await requestFromVanilla(req));
+        const url = new URL(req.url);
+        const twice = repeated(url.searchParams);
+        if (twice) return invalidRequest(`${twice} given more than once`);
         const user = sessionUser(req);
-        if (!user) {
+        const toLogin = () => {
           const back = new URL("/login", origin);
-          back.searchParams.set("return", new URL(req.url).pathname + new URL(req.url).search);
+          back.searchParams.set("return", url.pathname + url.search);
           return Response.redirect(back.toString(), 302);
+        };
+        if (isClientIdUrl(url.searchParams.get("client_id") ?? "")) {
+          if (!user) return toLogin();
+          const asked = await thirdPartyRequest(as, url.search, origin);
+          return asked instanceof Response ? asked : Response.redirect(`${origin}${CONSENT_PATH}${url.search}`, 302);
         }
+        const auth = await as.validateAuthorizationRequest(await requestFromVanilla(req));
+        // Only the web app is approved without asking, and only on its own
+        // page: the library lets a loopback redirect take any port (RFC 8252
+        // §7.3), which would hand the code to any program on this machine.
+        if (auth.client.id !== CLIENTS.web.id) throw OAuthException.invalidClient();
+        if (auth.redirectUri !== `${origin}/callback`)
+          throw OAuthException.invalidParameter("redirect_uri", "Must be this origin's /callback");
+        if (!user) return toLogin();
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;
         auth.authTime = Math.floor(Date.now() / 1000);
-        return responseToVanilla(await as.completeAuthorizationRequest(auth));
+        const code = redirectOf(await as.completeAuthorizationRequest(auth));
+        return Response.redirect(withParams(code, { iss: origin }), 302);
+      }),
+    },
+    // The consent page's two calls. Both need the login session, the decision
+    // from this origin as at /oauth/device; the authorization request is
+    // checked again each time, so the page carries nothing the server trusts.
+    "/oauth/consent": {
+      GET: via(async (as, req, origin) => {
+        const user = sessionUser(req);
+        if (!user) return json(401, { error: "sign in" });
+        const asked = await thirdPartyRequest(as, new URL(req.url).search, origin);
+        if (asked instanceof Response) return asked;
+        const role = new Set<string>(scopesOf(user.role));
+        const redirect = new URL(asked.auth.redirectUri ?? "");
+        const scopes = asked.auth.scopes
+          .map((s) => s.name)
+          .filter(isScope)
+          .filter((s) => role.has(s));
+        return json(200, {
+          name: asked.auth.client.name,
+          clientHost: new URL(asked.auth.client.id).host,
+          redirectHost: redirect.host,
+          loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
+          scopes,
+          resources: reachedBy(asked.resource, origin),
+          groups: SCOPE_GROUPS.map((g) => ({
+            name: g.name,
+            scopes: g.scopes.filter((s) => scopes.includes(s)),
+          })).filter((g) => g.scopes.length > 0),
+        } satisfies ConsentView);
+      }),
+      POST: via(async (as, req, origin) => {
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin approval refused" });
+        const user = sessionUser(req);
+        if (!user) return json(401, { error: "sign in" });
+        const body = v.safeParse(ConsentDecision, await req.json().catch(() => undefined));
+        if (!body.success) return json(400, { error: "request and approve expected" });
+        const asked = await thirdPartyRequest(as, body.output.request, origin);
+        if (asked instanceof Response) return asked;
+        const { auth, resource } = asked;
+        const fields = { "user.name": user.name, client: auth.client.id };
+        if (!body.output.approve) {
+          log.info("consent declined", fields);
+          const denied = { error: "access_denied", ...(auth.state ? { state: auth.state } : {}), iss: origin };
+          return json(200, { redirect: withParams(auth.redirectUri ?? "", denied) } satisfies ConsentRedirect);
+        }
+        if (body.output.scopes === undefined) return json(400, { error: "an approval names the scopes it grants" });
+        // The code carries these scopes; the token exchange narrows them to the role again.
+        const chosen = new Set<string>(body.output.scopes);
+        const role = new Set<string>(scopesOf(user.role));
+        auth.scopes = auth.scopes.filter((s) => chosen.has(s.name) && role.has(s.name));
+        auth.user = asUser(user);
+        auth.isAuthorizationApproved = true;
+        auth.authTime = Math.floor(Date.now() / 1000);
+        const code = redirectOf(await as.completeAuthorizationRequest(auth));
+        // The library issues the code without its resources; the client has
+        // not seen it yet, so nothing can redeem it before they are set.
+        take(setCodeResource(db, new URL(code).searchParams.get("code") ?? "", resource.join(" ")));
+        log.info("consent", { ...fields, scope: scopeString(auth.scopes) });
+        return json(200, { redirect: withParams(code, { iss: origin }) } satisfies ConsentRedirect);
       }),
     },
     // From its own page the web app gets no tokens in the body: the access
@@ -633,19 +968,30 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // grants. So the page cannot leak what it never held, and <img>, <video>
     // and EventSource authenticate like any fetch. Every other caller gets
     // the RFC 6749 body.
-    "/oauth/token": {
+    "/oauth/token": crossOrigin({
       POST: via(async (as, req, origin) => {
+        const malformed = await formOnly(req);
+        if (malformed) return malformed;
+        const resources = await resourcesIn(req);
         const raw = await requestFromVanilla(req);
-        noteClient(req, raw.body);
+        const clientId = noteClient(req, raw.body);
         const grant: unknown = raw.body.grant_type;
+        // The library copies a request's `aud`/`audience` into the token; the
+        // only audience set here is a third-party grant's.
+        const aud =
+          clientId === undefined || KNOWN_CLIENTS.has(clientId)
+            ? undefined
+            : audienceOf(grant, raw.body, clientId, resources, origin);
+        if (aud instanceof Response) return aud;
         const fromPage = raw.body.client_id === CLIENTS.web.id && sameOrigin(req, origin);
         const jar = (field: string, cookie: string) =>
           fromPage && raw.body[field] === undefined ? { [field]: cookieOf(req, cookie) } : {};
         const oreq = new OAuthRequest({
           headers: raw.headers,
-          query: raw.query,
+          query: withoutAudience(raw.query),
           body: {
-            ...raw.body,
+            ...withoutAudience(raw.body),
+            ...(aud === undefined ? {} : { aud }),
             ...(grant === "refresh_token" ? jar("refresh_token", REFRESH_COOKIE) : {}),
             ...(grant === EXCHANGE ? jar("subject_token", ACCESS_COOKIE) : {}),
           },
@@ -673,22 +1019,24 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           );
         return out;
       }),
-    },
-    "/oauth/revoke": {
-      POST: via(async (as, req) => responseToVanilla(await as.revoke(await requestFromVanilla(req)))),
-    },
-    "/oauth/jwks": { GET: via(async (as) => responseToVanilla(as.jwks())) },
+    }),
+    "/oauth/revoke": crossOrigin({
+      POST: via(
+        async (as, req) => (await formOnly(req)) ?? responseToVanilla(await as.revoke(await requestFromVanilla(req))),
+      ),
+    }),
+    "/oauth/jwks": crossOrigin({ GET: via(async (as) => responseToVanilla(as.jwks())) }),
     "/oauth/userinfo": {
       GET: via(async (as, req) => responseToVanilla(await as.userInfo(await requestFromVanilla(req)))),
     },
-    "/.well-known/openid-configuration": {
+    "/.well-known/openid-configuration": crossOrigin({
       GET: via(async (as, _req, origin) =>
         server(origin).oidc
           ? responseToVanilla(as.openidConfiguration())
           : json(404, { error: "openid connect needs https or localhost" }),
       ),
-    },
-    "/.well-known/oauth-authorization-server": {
+    }),
+    "/.well-known/oauth-authorization-server": crossOrigin({
       GET: via(async (as, _req, issuer) => {
         return json(200, {
           issuer,
@@ -701,18 +1049,29 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           grant_types_supported: ["authorization_code", "refresh_token", "client_credentials", EXCHANGE, DEVICE_GRANT],
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
-          scopes_supported: [...CLIENTS.web.scopes, ...CLIENTS.cli.scopes],
+          scopes_supported: [...OIDC_SCOPES, ...SCOPES],
+          client_id_metadata_document_supported: true,
+          authorization_response_iss_parameter_supported: true,
         });
       }),
-    },
+    }),
     // RFC 8628 for a TV. It asks here, shows `user_code`, and polls the token
     // endpoint; a person signed in on the web app enters the code below.
     // `verification_uri` is where the web app lives, not this TV's address.
     "/oauth/device_authorization": {
-      POST: via(async (_as, req, origin) => {
+      POST: via(async (_as, req, origin, srv) => {
+        const malformed = await formOnly(req);
+        if (malformed) return malformed;
         const raw = await requestFromVanilla(req);
         noteClient(req, raw.body);
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
+        const address = callerAddress(req, srv);
+        const wait = deviceAsks.retryAfter(address);
+        if (wait !== undefined)
+          return throttled(wait, {
+            error: "slow_down",
+            error_description: `${DEVICE_PENDING_PER_ADDRESS} sign-ins are already waiting from this address`,
+          });
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
         if (take(pendingDeviceCodes(db)).length >= DEVICE_PENDING_MAX)
@@ -722,6 +1081,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const expiresAt = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(DEVICE_TTL).toInstant();
         const device = deviceOf(raw.body);
         take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt, device }));
+        deviceAsks.fail(address);
         onDevicePending?.(deviceAsk(userCode, device));
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
@@ -776,19 +1136,31 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       },
     },
     "/oauth/login": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin login refused" });
         const body = v.safeParse(Login, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "name and password expected" });
-        const user = take(getUserByName(db, body.output.name));
-        const ok = user?.passwordHash ? await verifyPassword(body.output.password, user.passwordHash) : false;
-        // Unknown names skip argon2; the sleep hides that and throttles guessing.
-        if (!user || !ok) {
-          log.warn("login refused", { name: body.output.name, known: user !== undefined });
-          return Bun.sleep(250).then(() => json(401, { error: "wrong name or password" }));
+        const name = body.output.name.toLowerCase().slice(0, NAME_KEY_MAX);
+        const address = callerAddress(req, srv);
+        const wait = Math.max(failedNames.retryAfter(name) ?? 0, failedAddresses.retryAfter(address) ?? 0);
+        if (wait > 0) {
+          // Debug: unlike refusals, throttled requests are not themselves limited.
+          log.debug("login throttled", { name: body.output.name, address });
+          return throttled(wait);
         }
+        failedNames.fail(name);
+        failedAddresses.fail(address);
+        const user = take(getUserByName(db, body.output.name));
+        const hash = user?.passwordHash || undefined;
+        const ok = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
+        if (!user || !hash || !ok) {
+          log.warn("login refused", { name: body.output.name, known: user !== undefined });
+          return json(401, { error: "wrong name or password" });
+        }
+        failedNames.clear(name);
+        failedAddresses.forgive(address);
         log.info("login", { "user.name": user.name, origin });
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
@@ -811,23 +1183,23 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // database has no users; it is single use and dies with the process.
     // /check lets the page verify the code before asking for an account.
     "/oauth/claim/check": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(v.pick(Claim, ["token"]), await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token expected" });
-        return wrongCode(body.output.token) ?? new Response(null, { status: 204 });
+        return wrongCode(body.output.token, callerAddress(req, srv)) ?? new Response(null, { status: 204 });
       },
     },
     "/oauth/claim": {
-      POST: async (req: Request) => {
+      POST: async (req: Request, srv: Bun.Server<unknown>) => {
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin claim refused" });
         const body = v.safeParse(Claim, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
-        const wrong = wrongCode(body.output.token);
+        const wrong = wrongCode(body.output.token, callerAddress(req, srv));
         if (wrong) return wrong;
         const user = take(
           createUser(db, {
@@ -855,15 +1227,29 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return q ? { raw: q, cookie: false } : undefined;
   };
   const challenge = (error: string, extra = "") => ({ "WWW-Authenticate": `Bearer error="${error}"${extra}` });
+  // RFC 9728 §5.1: an MCP client learns from the 401 where to get a token for /mcp.
+  const discovery = (resource: Resource, origin: string) =>
+    resource === "mcp" ? `, resource_metadata="${metadataUrl(origin, "mcp")}", scope="${toolScopes.join(" ")}"` : "";
+  const unauthorized = (msg: string, resource: Resource, origin: string) =>
+    json(
+      401,
+      { error: msg },
+      challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"${discovery(resource, origin)}`),
+    );
   const verify = async (
     req: Request,
     allowQuery: boolean,
+    resource: Resource,
   ): Promise<{ payload: AccessTokenPayload; origin: string } | Response> => {
     const origin = at(req);
     if (!origin) return refused();
     const cred = credential(req, allowQuery);
     if (!cred)
-      return json(401, { error: "sign in" }, challenge("invalid_token", ', error_description="no access token"'));
+      return json(
+        401,
+        { error: "sign in" },
+        challenge("invalid_token", `, error_description="no access token"${discovery(resource, origin)}`),
+      );
     // The browser attaches the cookie for any page on this site; only the
     // app's own page may change things with it. Lax already withholds it
     // cross-site; this covers same-site origins and older browsers.
@@ -872,13 +1258,45 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     try {
       return { payload: await server(origin).verifier.verify(cred.raw), origin };
     } catch (e) {
-      const msg = e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token";
-      return json(401, { error: msg }, challenge("invalid_token", `, error_description="${msg.replaceAll('"', "'")}"`));
+      return unauthorized(
+        e instanceof OAuthException ? (e.errorDescription ?? e.message) : "invalid token",
+        resource,
+        origin,
+      );
     }
   };
-  // The handler also gets who is calling; the CLI's client-credentials token
-  // has no subject, so per-user routes must refuse `undefined`. A handler
-  // that upgraded the request to a WebSocket returns nothing.
+  // Who is calling which of this server's resources, and with what scopes.
+  // The CLI's client-credentials token has no subject, so per-user routes
+  // must refuse `userId: undefined`; `user` is for withUser.
+  const authenticate = async (req: Request, resource: Resource, o: { query?: boolean } = {}) => {
+    const verified = await verify(req, o.query === true, resource);
+    if (verified instanceof Response) return verified;
+    const { payload, origin } = verified;
+    if (!audienceAccepts(payload.aud, payload.cid, origin, resource))
+      return unauthorized(`token is not for ${origin}/${resource}`, resource, origin);
+    const sub = Number(payload.sub);
+    const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
+    // Best-effort: a lookup that fails costs the trace a name, not the request.
+    const name =
+      userId === undefined
+        ? undefined
+        : getUser(db, userId)
+            .map((u) => u?.name)
+            .unwrapOr(undefined);
+    const user = {
+      ...(userId === undefined ? {} : { "user.id": userId }),
+      ...(name === undefined ? {} : { "user.name": name }),
+      ...(typeof payload.cid === "string" ? { "skoop.client": payload.cid } : {}),
+      ...(payload.via === "cast" ? { "skoop.via": "cast" as const } : {}),
+    };
+    annotate(user);
+    const client = typeof payload.cid === "string" ? payload.cid : undefined;
+    const caller: Caller = { userId, origin, client };
+    const scopes: AuthScope[] = typeof payload.scope === "string" ? payload.scope.split(" ").filter(isScope) : [];
+    return { caller, scopes, user };
+  };
+  // An API route that needs `scope`. A handler that upgraded the request to
+  // a WebSocket returns nothing.
   const guard =
     <Req extends Request, S extends Bun.Server<unknown>, Out extends Response | undefined = Response>(
       scope: AuthScope,
@@ -886,29 +1304,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       o: { query?: boolean } = {},
     ) =>
     async (req: Req, srv: S): Promise<Out | Response> => {
-      const verified = await verify(req, o.query === true);
-      if (verified instanceof Response) return verified;
-      const { payload, origin } = verified;
-      if (typeof payload.scope !== "string" || !hasScope(payload.scope, scope))
+      const a = await authenticate(req, "api", o);
+      if (a instanceof Response) return a;
+      if (!a.scopes.includes(scope))
         return json(403, { error: `needs scope ${scope}` }, challenge("insufficient_scope", `, scope="${scope}"`));
-      const sub = Number(payload.sub);
-      const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
-      // Best-effort: a lookup that fails costs the trace a name, not the request.
-      const name =
-        userId === undefined
-          ? undefined
-          : getUser(db, userId)
-              .map((u) => u?.name)
-              .unwrapOr(undefined);
-      const user = {
-        ...(userId === undefined ? {} : { "user.id": userId }),
-        ...(name === undefined ? {} : { "user.name": name }),
-        ...(typeof payload.cid === "string" ? { "skoop.client": payload.cid } : {}),
-        ...(payload.via === "cast" ? { "skoop.via": "cast" as const } : {}),
-      };
-      annotate(user);
-      const client = typeof payload.cid === "string" ? payload.cid : undefined;
-      return withUser(user, () => handler(req, srv, { userId, origin, client }));
+      return withUser(a.user, () => handler(req, srv, a.caller));
     };
 
   // A media-only token for another of the daemon's origins: what a TV gets
@@ -933,5 +1333,5 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // Asks still open, for a web app that opens after the TV asked.
   const pendingAsks = (): R<DeviceAsk[]> =>
     pendingDeviceCodes(db).map((cs) => cs.map((c) => deviceAsk(c.userCode, c.device)));
-  return { routes, guard, mediaToken, pendingAsks, setupToken: () => state.setup };
+  return { routes, guard, authenticate, at, mediaToken, pendingAsks, setupToken: () => state.setup };
 };

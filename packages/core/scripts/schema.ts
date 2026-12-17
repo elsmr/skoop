@@ -22,8 +22,8 @@ const isSchema = (x: unknown): x is v.GenericSchema =>
   typeof x === "object" && x !== null && "kind" in x && x.kind === "schema";
 
 // Every schema @skoop/contract exports, as a client in another language
-// builds against it: query strings are text, bodies are as sent. An ImdbId
-// is a custom check JSON Schema cannot express by itself.
+// builds against it: bodies as sent, path and query values as what they mean
+// (api ops.ts reads them from the URL's text before validating).
 export const wireJsonSchema = () => ({
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: "https://raw.githubusercontent.com/elsmr/skoop/main/schema/wire.json",
@@ -34,12 +34,7 @@ export const wireJsonSchema = () => ({
         .flatMap(([name, s]): [string, v.GenericSchema][] => (/^[A-Z]/.test(name) && isSchema(s) ? [[name, s]] : []))
         .toSorted(([a], [b]) => a.localeCompare(b)),
     ),
-    {
-      errorMode: "ignore",
-      typeMode: "input",
-      overrideSchema: ({ valibotSchema }) =>
-        valibotSchema === C.ImdbId ? { type: "string", pattern: "^tt\\d+$" } : undefined,
-    },
+    { errorMode: "ignore", typeMode: "input" },
   ),
 });
 

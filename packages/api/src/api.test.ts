@@ -5,6 +5,7 @@ import { brotliCompressSync } from "node:zlib";
 import { join } from "node:path";
 import {
   boot,
+  CIMD_SCOPES,
   cliSecret,
   configureLog,
   ffprobe,
@@ -20,15 +21,29 @@ import {
   deleteSetting,
   putSetting,
 } from "@skoop/core";
-import type { Follow } from "@skoop/contract";
+import type { AppGrantView, Follow } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
 import { ownerToken, ownerTokenWith } from "./fixtures/login";
 
 // Every provider answers 404 here, and the Cast discovery stays shut: the
-// daemon under test reaches nothing beyond this machine.
-const offline = Bun.serve({ port: 0, fetch: () => new Response(null, { status: 404 }) });
+// daemon under test reaches nothing beyond this machine. The one document
+// served is a third-party client's (https://client.example/mcp.json).
+const APP = "https://client.example/mcp.json";
+const offline = Bun.serve({
+  port: 0,
+  fetch: (req) =>
+    new URL(req.url).pathname === "/client.example/mcp.json"
+      ? Response.json({
+          client_id: APP,
+          client_name: "Example MCP",
+          redirect_uris: ["http://127.0.0.1/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_method: "none",
+        })
+      : new Response(null, { status: 404 }),
+});
 process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
 
 // A real pipeline over an empty in-memory db and empty library roots, no
@@ -478,6 +493,80 @@ test("without a token the api is closed, the page and health are not", async () 
   expect((await fetch(url("/api/client/torrents"))).status).toBe(403);
 });
 
+test("casting needs a session token: a media-only one cannot start a cast and so mint itself a fresh one", async () => {
+  const swap = await globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token: bearer,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope: "media:read",
+    }),
+  });
+  const media: { access_token: string } = await swap.json();
+  const load = (token: string) =>
+    globalThis.fetch(url("/api/cast/nope/load"), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ path: "/media/tt0000001/movie/file?access_token=x" }),
+    });
+  expect((await load(media.access_token)).status).toBe(403);
+  expect((await load(await ownerTokenWith(url(""), "media:read"))).status).toBe(403);
+  // Past the guard, the session token only finds there is no such device.
+  expect((await load(bearer)).status).toBe(404);
+});
+
+test("protected-resource metadata: the origin's covers every grantable scope, /mcp's and /api's name themselves", async () => {
+  const origin = url("");
+  const meta = (path: string) =>
+    globalThis.fetch(url(`/.well-known/oauth-protected-resource${path}`)).then((r) => r.json());
+  expect(await meta("")).toEqual({
+    resource: origin,
+    authorization_servers: [origin],
+    scopes_supported: [...CIMD_SCOPES],
+    bearer_methods_supported: ["header"],
+    resource_name: "Skoop",
+  });
+  expect(await meta("/mcp")).toMatchObject({ resource: `${origin}/mcp`, resource_name: "Skoop MCP" });
+  expect(await meta("/api")).toMatchObject({ resource: `${origin}/api`, resource_name: "Skoop API" });
+});
+
+test("CORS on /mcp: a 204 preflight, and a 401 a browser client can read the challenge of; never credentials", async () => {
+  const anon = globalThis.fetch;
+  const preflight = await anon(url("/mcp"), {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://client.example",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "authorization, mcp-protocol-version",
+    },
+  });
+  expect(preflight.status).toBe(204);
+  expect(Object.fromEntries(preflight.headers)).toMatchObject({
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+    "access-control-allow-headers":
+      "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id",
+    "access-control-max-age": "86400",
+  });
+  const refused = await anon(url("/mcp"), { method: "POST", headers: { origin: "https://client.example" } });
+  expect(refused.status).toBe(401);
+  expect(refused.headers.get("www-authenticate")).toContain("resource_metadata=");
+  expect(refused.headers.get("access-control-allow-origin")).toBe("*");
+  expect(refused.headers.get("access-control-expose-headers")).toBe(
+    "WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version",
+  );
+  const documents = await Promise.all(
+    ["", "/mcp", "/api"].map((p) => anon(url(`/.well-known/oauth-protected-resource${p}`))),
+  );
+  for (const res of [preflight, refused, ...documents]) {
+    expect(res.headers.get("access-control-allow-origin"), res.url).toBe("*");
+    expect(res.headers.has("access-control-allow-credentials"), res.url).toBe(false);
+  }
+});
+
 const json = (method: string, body: unknown) => ({
   method,
   headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
@@ -592,6 +681,127 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
   expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
+});
+
+// Signs `name` in on the login page and lets the third-party client at APP
+// reach /mcp as them: the login cookie and the client's tokens.
+const appGrant = async (name: string, password: string) => {
+  const origin = url("");
+  const sameSite = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+  const login = await globalThis.fetch(url("/oauth/login"), {
+    method: "POST",
+    headers: sameSite,
+    body: JSON.stringify({ name, password }),
+  });
+  const session = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const verifier = "w".repeat(43);
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: APP,
+    redirect_uri: "http://127.0.0.1:43123/callback",
+    scope: "library:read",
+    state: "s",
+    code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    resource: `${origin}/mcp`,
+  });
+  const decided = await globalThis.fetch(url("/oauth/consent"), {
+    method: "POST",
+    headers: { ...sameSite, cookie: session },
+    body: JSON.stringify({ request: q.toString(), approve: true, scopes: ["library:read"] }),
+  });
+  const { redirect }: { redirect: string } = await decided.json();
+  const issued = await globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: APP,
+      code: new URL(redirect).searchParams.get("code") ?? "",
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      code_verifier: verifier,
+      resource: `${origin}/mcp`,
+    }),
+  });
+  const tokens: { refresh_token: string } = await issued.json();
+  return { session, refresh: tokens.refresh_token };
+};
+const refreshApp = (refresh: string) =>
+  globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", client_id: APP, refresh_token: refresh }),
+  });
+
+test("connected apps: a third-party grant is listed for its user and the owner, and revoking it ends its refresh token", async () => {
+  const before = Temporal.Now.instant().round({ smallestUnit: "second", roundingMode: "floor" });
+  const { refresh } = await appGrant("owner", "correct horse");
+  const apps: AppGrantView[] = await (await fetch(url("/api/me/apps"))).json();
+  expect(apps).toEqual([
+    {
+      client: APP,
+      resources: ["mcp"],
+      scopes: ["library:read"],
+      grantedAt: expect.any(String),
+      lastUsed: expect.any(String),
+    },
+  ]);
+  expect(Temporal.Instant.compare(Temporal.Instant.from(apps[0]?.grantedAt ?? ""), before)).toBeGreaterThanOrEqual(0);
+  const users: { id: number; name: string }[] = await (await fetch(url("/api/users"))).json();
+  const owner = users.find((u) => u.name === "owner")?.id ?? 0;
+  expect(await (await fetch(url(`/api/users/${owner}/apps`))).json()).toEqual(apps);
+
+  // A refresh keeps the grant and moves its last use.
+  const next: { refresh_token: string } = await (await refreshApp(refresh)).json();
+  expect(next.refresh_token).toBeString();
+
+  const query = `?client=${encodeURIComponent(APP)}`;
+  expect((await fetch(url("/api/me/apps?client=skoop-web"), { method: "DELETE" })).status).toBe(404);
+  expect(await (await fetch(url(`/api/me/apps${query}`), { method: "DELETE" })).json()).toEqual({ ok: true });
+  expect(await (await fetch(url("/api/me/apps"))).json()).toEqual([]);
+  const refused = await refreshApp(next.refresh_token);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toBe("invalid_grant");
+  expect((await fetch(url(`/api/me/apps${query}`), { method: "DELETE" })).status).toBe(404);
+  expect((await fetch(url("/api/me/apps"), { method: "DELETE" })).status).toBe(400);
+
+  // The owner takes one away from someone else.
+  const kid: { id: number } = await (
+    await fetch(url("/api/users"), json("POST", { name: "appkid", role: "viewer", password: "long enough" }))
+  ).json();
+  const theirs = await appGrant("appkid", "long enough");
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps`))).json()).toHaveLength(1);
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps${query}`), { method: "DELETE" })).json()).toEqual({
+    ok: true,
+  });
+  expect((await refreshApp(theirs.refresh)).status).toBe(400);
+  expect((await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).status).toBe(200);
+});
+
+test("a new password signs the user out: their login sessions and every refresh token, a rename does not", async () => {
+  const kid: { id: number } = await (
+    await fetch(url("/api/users"), json("POST", { name: "pwkid", role: "viewer", password: "long enough" }))
+  ).json();
+  const { session, refresh } = await appGrant("pwkid", "long enough");
+  const signedIn = async () => {
+    const status: { user: unknown } = await (
+      await globalThis.fetch(url("/oauth/status"), { headers: { cookie: session } })
+    ).json();
+    return status.user;
+  };
+  expect(await signedIn()).toEqual({ name: "pwkid", role: "viewer" });
+
+  // A rename leaves them signed in.
+  expect((await fetch(url(`/api/users/${kid.id}`), json("PATCH", { name: "pwkid2" }))).status).toBe(200);
+  expect(await signedIn()).toEqual({ name: "pwkid2", role: "viewer" });
+
+  expect((await fetch(url(`/api/users/${kid.id}`), json("PATCH", { password: "another one" }))).status).toBe(200);
+  expect(await signedIn()).toBeNull();
+  const refused = await refreshApp(refresh);
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error).toBe("invalid_grant");
+  expect(await (await fetch(url(`/api/users/${kid.id}/apps`))).json()).toEqual([]);
+  expect((await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).status).toBe(200);
 });
 
 test("me/prefs: empty until set, a patch keeps the other keys, the snapshot carries the server default", async () => {
@@ -779,4 +989,28 @@ test("find more peers and add peer are refused for a client that cannot, and a p
     expect(await res.json()).toMatchObject({ error: { message: expect.stringContaining("ip:port") } });
   }
   expect((await fetch(url("/api/downloads/4242/reannounce"), { method: "POST" })).status).toBe(404);
+});
+
+test("downloads lists the rows the snapshot carries, with the title and the quality its release claims", async () => {
+  unwrap(upsertItem(db, { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021, ids: {} }));
+  const j = unwrap(
+    insertDownload(db, {
+      imdbId: "tt0000011",
+      episodeKey: null,
+      release: { indexer: "test", title: "Listed.2021.1080p.WEB-DL" },
+      client: "builtin",
+      clientId: "1".repeat(40),
+    }),
+  );
+  const res = await fetch(url("/api/downloads"));
+  expect(res.status).toBe(200);
+  const rows: { id: number }[] = await res.json();
+  const snapshot: { downloads: { id: number }[] } = await (await fetch(url("/api/status"))).json();
+  expect(rows).toEqual(snapshot.downloads);
+  expect(rows.find((r) => r.id === j.id)).toMatchObject({
+    state: "downloading",
+    item: { title: "Listed" },
+    quality: { resolution: "1080p" },
+    subs: [],
+  });
 });

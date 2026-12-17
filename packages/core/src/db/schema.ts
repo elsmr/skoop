@@ -243,6 +243,9 @@ export const oauthCodes = sqliteTable("oauth_codes", {
   nonce: text(),
   authTime: integer("auth_time"),
   maxAge: integer("max_age"),
+  // RFC 8707: the resources the grant is for, space-separated like `scope`.
+  // Null for the first-party clients, whose tokens carry no audience.
+  resource: text(),
   expiresAt: instant("expires_at").notNull(),
   revokedAt: instant("revoked_at"),
 });
@@ -275,12 +278,17 @@ export const oauthTokens = sqliteTable(
     clientId: text("client_id").notNull(),
     userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
     scope: text().notNull(),
+    // The family's grant, copied from its authorization code: what refresh may give back.
+    resource: text(),
     codeId: text("code_id"),
     accessExpiresAt: instant("access_expires_at").notNull(),
     refreshExpiresAt: instant("refresh_expires_at"),
     revokedAt: instant("revoked_at"),
     // Set on every token of a TV's family, so the family can be listed and named.
     device: json(Device)(),
+    // When the family's grant was made, copied along it: its first token is
+    // pruned a day after the first refresh. Null on families from before 0014.
+    grantedAt: instant("granted_at"),
     createdAt: instant("created_at").notNull().default(now),
   },
   (t) => [index("oauth_tokens_family").on(t.codeId)],

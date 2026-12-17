@@ -1,5 +1,4 @@
-import type { BunRequest } from "bun";
-import { type MediaItem, WatchReport, WatchMark, PlaybackEvent } from "@skoop/contract";
+import type { MediaItem } from "@skoop/contract";
 import {
   log,
   type Level,
@@ -17,7 +16,8 @@ import {
 } from "@skoop/core";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
-import { body, imdbOf, me, target } from "./http";
+import { me } from "./http";
+import type { Handlers } from "./ops";
 import { lift, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 const PLAYBACK_LEVEL: Record<T.PlaybackEvent["event"], Level> = {
@@ -29,8 +29,10 @@ const PLAYBACK_LEVEL: Record<T.PlaybackEvent["event"], Level> = {
   end: "info",
 };
 
-export const watchRoutes = (ctx: Ctx) => {
-  const { pl, db, guard, respond, item } = ctx;
+export const watchHandlers = (
+  ctx: Ctx,
+): Pick<Handlers, "watchState" | "markTitle" | "reportWatch" | "playbackEvent"> => {
+  const { pl, db, item } = ctx;
   const keysOnDisk = (imdbId: MediaItem["imdbId"], season?: number): RA<string[]> =>
     item(imdbId)
       .andThen((i) => filesOf(pl.lib, i))
@@ -66,51 +68,35 @@ export const watchRoutes = (ctx: Ctx) => {
       },
     );
   return {
-    "/api/watch": {
-      GET: guard("watch", (_req, _srv, caller) => respond(me(caller).andThen(watchState))),
-    },
-    "/api/watch/:imdb": {
-      PUT: guard("watch", (req: BunRequest<"/api/watch/:imdb">, _srv, caller) =>
-        respond(
-          ResultAsync.combine([me(caller), lift(imdbOf(req.params.imdb)), body(req, WatchMark)])
-            .andThen(([userId, id, m]) =>
-              "hidden" in m
-                ? lift(hideWatch(db, userId, id))
-                : keysOnDisk(id, m.season).andThen((keys) => lift(setWatched(db, userId, id, keys, m.watched))),
-            )
-            .map(() => ({})),
-        ),
-      ),
-    },
-    "/api/watch/:imdb/:key": {
-      PUT: guard("watch", (req: BunRequest<"/api/watch/:imdb/:key">, _srv, caller) =>
-        respond(
-          ResultAsync.combine([me(caller), target(req.params), body(req, WatchReport)])
-            .andThen(([userId, [id, key], r]) =>
-              "watched" in r
-                ? lift(setWatched(db, userId, id, [key], r.watched))
-                : lift(putProgress(db, userId, id, key, r.position, r.duration)),
-            )
-            .map(() => ({})),
-        ),
-      ),
-    },
-    "/api/playback/:imdb/:key": {
-      POST: guard("watch", (req: BunRequest<"/api/playback/:imdb/:key">) =>
-        respond(
-          ResultAsync.combine([target(req.params), body(req, PlaybackEvent)]).map(([[imdb, key], e]) => {
-            // Once per playback: a primary-key read, so the session reads as a title, not an id.
-            const title =
-              e.event === "start"
-                ? getItem(db, imdb)
-                    .map((i) => i?.title)
-                    .unwrapOr(undefined)
-                : undefined;
-            log[PLAYBACK_LEVEL[e.event]](`playback ${e.event}`, { imdb, key, title, ...e });
-            return {};
-          }),
-        ),
-      ),
+    watchState: ({ caller }) => me(caller).andThen(watchState),
+    markTitle: ({ caller, params, body: m }) =>
+      me(caller)
+        .andThen((userId) =>
+          "hidden" in m
+            ? lift(hideWatch(db, userId, params.imdb))
+            : keysOnDisk(params.imdb, m.season).andThen((keys) =>
+                lift(setWatched(db, userId, params.imdb, keys, m.watched)),
+              ),
+        )
+        .map(() => ({})),
+    reportWatch: ({ caller, params: { imdb, key }, body: r }) =>
+      me(caller)
+        .andThen((userId) =>
+          "watched" in r
+            ? lift(setWatched(db, userId, imdb, [key], r.watched))
+            : lift(putProgress(db, userId, imdb, key, r.position, r.duration)),
+        )
+        .map(() => ({})),
+    playbackEvent: ({ params: { imdb, key }, body: e }) => {
+      // Once per playback: a primary-key read, so the session reads as a title, not an id.
+      const title =
+        e.event === "start"
+          ? getItem(db, imdb)
+              .map((i) => i?.title)
+              .unwrapOr(undefined)
+          : undefined;
+      log[PLAYBACK_LEVEL[e.event]](`playback ${e.event}`, { imdb, key, title, ...e });
+      return okAsync({});
     },
   };
 };

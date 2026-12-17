@@ -16,19 +16,21 @@ import { oauth, type OAuthDeps } from "./oauth";
 import { probeCache } from "./scan";
 import { channel } from "./sse";
 import type * as T from "@skoop/contract";
-import { downloadRoutes } from "./downloads";
-import { enrichRoutes } from "./enrich";
-import { followRoutes } from "./follows";
+import { downloadHandlers, downloadRoutes } from "./downloads";
+import { enrichHandlers } from "./enrich";
+import { followHandlers } from "./follows";
+import { mcpApi } from "./mcp";
+import { type Handlers, opRoutes } from "./ops";
 import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
 import { itemsApi } from "./items";
 import { mediaRoutes } from "./streams";
 import { otelApi, type OtlpRelay } from "./otel";
 import { castApi } from "./cast";
-import { settingsRoutes } from "./settings";
+import { settingsHandlers } from "./settings";
 import { statusApi } from "./status";
-import { userRoutes } from "./users";
-import { watchRoutes } from "./watch";
+import { userHandlers } from "./users";
+import { watchHandlers } from "./watch";
 import { webApp } from "./web";
 import { errAsync, okAsync, type RA } from "@skoop/std/result";
 
@@ -130,23 +132,29 @@ export const api = ({
     publish,
   };
   const items = itemsApi(ctx, files, probes, pictures);
-  const { cast, routes: castRoutes } = castApi(ctx, files, auth_.mediaToken);
+  const { cast, handlers: castHandlers } = castApi(ctx, files, auth_.mediaToken);
   const web = webApp(webFiles, config);
   const otel = otelApi(ctx, otlp);
+  const handlers: Handlers = {
+    ...followHandlers(ctx),
+    ...status.handlers,
+    ...downloadHandlers(ctx),
+    ...enrichHandlers(ctx, status.runView, files),
+    ...items.handlers,
+    ...watchHandlers(ctx),
+    ...userHandlers(ctx),
+    ...settingsHandlers(ctx, version),
+    ...castHandlers,
+    ...otel.handlers,
+  };
+  const mcp = mcpApi({ db, handlers, authenticate: auth_.authenticate, at: auth_.at, localize, version });
   const routes = {
     ...web.routes,
     ...status.routes,
     ...downloadRoutes(ctx, afterHook),
-    ...enrichRoutes(ctx, status.runView, files),
     ...imageRoutes(ctx, pictures),
-    ...items.routes,
     ...mediaRoutes(ctx, files),
-    ...followRoutes(ctx),
-    ...watchRoutes(ctx),
-    ...userRoutes(ctx),
-    ...settingsRoutes(ctx, version),
-    ...castRoutes,
-    ...otel.routes,
+    ...opRoutes(ctx, handlers),
   };
   gauge("skoop.sse.clients", "Connected /events listeners", () => [{ value: sse.size() }]);
   gauge("skoop.streams.active", "ffmpeg processes serving viewers", () => [{ value: files.active() }]);
@@ -179,7 +187,7 @@ export const api = ({
     })),
   );
   return {
-    routes: { ...observe({ ...compressed(routes), ...auth_.routes }), ...otel.relay },
+    routes: { ...observe({ ...compressed(routes), ...auth_.routes, ...mcp.routes }), ...otel.relay },
     fallback: observed("*", web.fallback),
     health,
     web: web.present,
