@@ -3,12 +3,15 @@ import { isActive } from "@/library/model";
 import { brings } from "./play";
 
 type Season = ItemDetail["seasons"][number];
+// What these read of a download: the snapshot's rows carry more.
+type FileProgress = { key?: string; bytes: number; doneBytes: number };
+type Live = Pick<DownloadRow, "id" | "imdbId" | "episodeKey" | "state"> & { torrent?: { files: FileProgress[] } };
 
 // The title's episodes as the latest snapshot has them: `active` and `progress`
 // read off its downloads the way the daemon builds them for GET /api/items/:imdb,
 // so they move with every push instead of only when the detail is fetched.
 // Without a snapshot yet, the fetched detail is all there is.
-export const liveSeasons = (seasons: Season[], downloads: DownloadRow[] | undefined, imdbId: string): Season[] => {
+export const liveSeasons = (seasons: Season[], downloads: Live[] | undefined, imdbId: string): Season[] => {
   if (!downloads) return seasons;
   const mine = downloads.filter((j) => j.imdbId === imdbId);
   const here = new Map(
@@ -33,7 +36,9 @@ export const liveSeasons = (seasons: Season[], downloads: DownloadRow[] | undefi
 // file turning playable or complete. Undefined until both are known, so the
 // first answers do not count as a change.
 export const diskMoments = (
-  snap: Pick<Snapshot, "downloads" | "indexing"> | undefined,
+  snap:
+    | { downloads: Live[]; indexing: Pick<Snapshot["indexing"][number], "imdbId" | "episodeKey" | "name" | "state">[] }
+    | undefined,
   files: Pick<MediaFile, "key" | "downloading">[] | undefined,
   imdbId: string,
 ): string | undefined => {

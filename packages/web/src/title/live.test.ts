@@ -1,9 +1,8 @@
-/* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields live.ts reads */
 import { expect, test } from "bun:test";
-import type { DownloadRow, EpisodeView, ItemDetail, Snapshot } from "@skoop/contract";
+import type { DownloadRow, EpisodeView, ItemDetail } from "@skoop/contract";
 import { diskMoments, liveSeasons } from "./live";
 
-const ID = "tt0000013";
+const ID = "tt0000013" as const;
 const ep = (n: number, o: Partial<EpisodeView> = {}): EpisodeView => ({
   season: 1,
   episode: n,
@@ -13,23 +12,17 @@ const ep = (n: number, o: Partial<EpisodeView> = {}): EpisodeView => ({
   ...o,
 });
 const S1: ItemDetail["seasons"] = [{ season: 1, episodes: [ep(1, { owned: true }), ep(2), ep(3)] }];
-const file = (key: string | undefined, bytes: number, doneBytes: number) => ({
-  path: `${key}.mkv`,
-  key,
-  bytes,
-  doneBytes,
-});
+const file = (key: string | undefined, bytes: number, doneBytes: number) => ({ key, bytes, doneBytes });
 const pack = (
   files: ReturnType<typeof file>[],
-  o: { state?: DownloadRow["state"]; episodeKey?: string | null; id?: number; imdbId?: string } = {},
-) =>
-  ({
-    id: o.id ?? 1,
-    imdbId: o.imdbId ?? ID,
-    episodeKey: o.episodeKey === undefined ? "S01" : o.episodeKey,
-    state: o.state ?? "downloading",
-    torrent: { files },
-  }) as DownloadRow;
+  o: { state?: DownloadRow["state"]; episodeKey?: string | null; id?: number; imdbId?: `tt${string}` } = {},
+) => ({
+  id: o.id ?? 1,
+  imdbId: o.imdbId ?? ID,
+  episodeKey: o.episodeKey === undefined ? "S01" : o.episodeKey,
+  state: o.state ?? "downloading",
+  torrent: { files },
+});
 
 test("each episode's progress is its file's share on disk in the title's running download", () => {
   const [s] = liveSeasons(S1, [pack([file("S01E01", 100, 100), file("S01E02", 200, 50), file("S01E03", 0, 0)])], ID);
@@ -41,7 +34,7 @@ test("each episode's progress is its file's share on disk in the title's running
 });
 
 test("a download brings the episodes its key covers, and only of this title", () => {
-  const episodes = (j: DownloadRow) => liveSeasons(S1, [j], ID)[0]?.episodes.map((e) => e.active);
+  const episodes = (j: ReturnType<typeof pack>) => liveSeasons(S1, [j], ID)[0]?.episodes.map((e) => e.active);
   expect(episodes(pack([], { episodeKey: "S01E02" }))).toEqual([false, true, false]);
   expect(episodes(pack([], { episodeKey: null }))).toEqual([true, true, true]);
   expect(episodes(pack([], { episodeKey: "S02" }))).toEqual([false, false, false]);
@@ -59,7 +52,8 @@ test("without a snapshot the fetched episodes stand", () => {
   expect(liveSeasons(S1, undefined, ID)).toBe(S1);
 });
 
-const snap = (downloads: DownloadRow[], indexing: Snapshot["indexing"] = []) => ({ downloads, indexing });
+type Indexing = { imdbId: string; episodeKey: string | null; name: string; state: "pending" | "failed" };
+const snap = (downloads: ReturnType<typeof pack>[], indexing: Indexing[] = []) => ({ downloads, indexing });
 const ready = (key: string, isReady = true) => ({ key, downloading: { downloaded: 1, ready: isReady } });
 
 test("disk moments wait for both the snapshot and the files", () => {
@@ -68,14 +62,16 @@ test("disk moments wait for both the snapshot and the files", () => {
 });
 
 test("bytes arriving are not a disk moment; a file finishing, a state change or indexing are", () => {
-  const at = (done: number, o: Parameters<typeof pack>[1] = {}, indexing: Snapshot["indexing"] = []) =>
+  const at = (done: number, o: Parameters<typeof pack>[1] = {}, indexing: Indexing[] = []) =>
     diskMoments(snap([pack([file("S01E01", 100, 100), file("S01E02", 100, done)], o)], indexing), [], ID);
   expect(at(10)).toBe(at(90));
   expect(at(100)).not.toBe(at(90));
   expect(at(10, { state: "imported" })).not.toBe(at(10));
   const indexing = [{ imdbId: ID, episodeKey: "S01E02", name: "S01E02.mkv", state: "pending" as const }];
   expect(at(10, {}, indexing)).not.toBe(at(10));
-  expect(at(10, {}, [{ ...indexing[0], imdbId: "tt0000001" } as Snapshot["indexing"][number]])).toBe(at(10));
+  expect(at(10, {}, [{ imdbId: "tt0000001", episodeKey: "S01E02", name: "S01E02.mkv", state: "pending" }])).toBe(
+    at(10),
+  );
 });
 
 test("a listed file turning playable or complete is a disk moment", () => {

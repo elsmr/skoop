@@ -79,7 +79,7 @@ export const unreleased = (t: Title, day = today()) =>
 export const missingSubs = (t: Title) => t.subs !== undefined && t.subs.pending + t.subs.failed > 0;
 
 const ACTIVE = new Set(["downloading", "imported"]);
-export const isActive = (j: DownloadRow) => ACTIVE.has(j.state);
+export const isActive = (j: Pick<DownloadRow, "state">) => ACTIVE.has(j.state);
 const DAY = 86_400_000;
 // Row-derived fields are the same objects while the library listing is; downloads
 // and follows are reparsed from every snapshot, so those compare by value.
