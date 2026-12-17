@@ -299,20 +299,21 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   // Every title, a page at a time. A daemon from before paging answers with the bare list.
   suspend fun library(): Outcome<List<LibraryRow>> {
     val all = mutableListOf<LibraryRow>()
-    while (true) {
+    do {
       val page =
-        get("/api/library?limit=$PAGE_MAX&offset=${all.size}") { body ->
-          if (body.trimStart().startsWith("[")) LibraryPage(json.decodeFromString<List<LibraryRow>>(body), 0)
-          else json.decodeFromString<LibraryPage>(body)
+        when (
+          val got =
+            get("/api/library?limit=$PAGE_MAX&offset=${all.size}") { body ->
+              if (body.trimStart().startsWith("[")) LibraryPage(json.decodeFromString<List<LibraryRow>>(body), 0)
+              else json.decodeFromString<LibraryPage>(body)
+            }
+        ) {
+          is Outcome.Err -> return got
+          is Outcome.Ok -> got.value
         }
-      when (page) {
-        is Outcome.Err -> return page
-        is Outcome.Ok -> {
-          all += page.value.rows
-          if (page.value.rows.isEmpty() || all.size >= page.value.total) return Outcome.Ok(all)
-        }
-      }
-    }
+      all += page.rows
+    } while (page.rows.isNotEmpty() && all.size < page.total)
+    return Outcome.Ok(all)
   }
 
   suspend fun watch(): Outcome<WatchState> = get("/api/watch") { json.decodeFromString(it) }
