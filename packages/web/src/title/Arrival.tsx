@@ -13,10 +13,14 @@ export const arrivingPlays = (share: number) => msg.arriving_plays({ percent: pe
 
 // What of a file is on disk, drawn as the player draws its buffered range: a
 // hairline lit as far as the bytes go, brighter once the file plays. Sits along
-// the bottom edge of whatever positioned box holds it; tokens rather than white
-// so it reads on a still and on the bare placeholder, light or dark.
+// the bottom edge of whatever positioned box holds it, above the play overlay a
+// hover or focus brings; tokens rather than white so it reads on a still and on
+// the bare placeholder, light or dark.
 export const ArrivalLine = ({ share, ready, className }: { share: number; ready: boolean; className?: string }) => (
-  <span aria-hidden className={cn("absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-background/60", className)}>
+  <span
+    aria-hidden
+    className={cn("absolute inset-x-0 bottom-0 z-10 h-0.5 overflow-hidden bg-background/60", className)}
+  >
     <span className="absolute inset-0 bg-foreground/10" />
     <span
       className={cn(
