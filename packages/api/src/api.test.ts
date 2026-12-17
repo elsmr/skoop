@@ -745,6 +745,7 @@ test("connected apps: a third-party grant is listed for its user and the owner, 
   expect(apps).toEqual([
     {
       client: APP,
+      verified: true,
       resources: ["mcp"],
       scopes: ["library:read"],
       grantedAt: expect.any(String),

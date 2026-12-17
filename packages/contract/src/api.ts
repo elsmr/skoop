@@ -600,8 +600,12 @@ export type DeviceSessionView = v.InferOutput<typeof DeviceSessionView>;
 // its grants together. `client` is its client_id (the URL of its metadata
 // document), what DELETE takes; `resources` what of this server it reaches;
 // `lastUsed` its last token refresh (ISO instants, like `grantedAt`).
+// `verified`: the client_id is the app's own URL; a registered app's (RFC 7591)
+// is not, and `name` is then the one it gave itself.
 export const AppGrantView = v.object({
   client: v.string(),
+  name: v.optional(v.string()),
+  verified: v.boolean(),
   resources: v.array(v.picklist(RESOURCES)),
   scopes: v.array(v.picklist(SCOPES)),
   grantedAt: v.string(),
@@ -617,8 +621,11 @@ export const AppQuery = v.object({ client: v.string() });
 // role lets the client have; `groups` the same scopes as the page shows them
 // (SCOPE_GROUPS, empty groups left out). `resources`: what of this server the
 // grant reaches; both when the client asked for the whole origin.
+// `verified` false: the client registered itself (RFC 7591), so `name` is
+// anyone's to claim and `clientHost` is empty.
 export const ConsentView = v.object({
   name: v.string(),
+  verified: v.boolean(),
   clientHost: v.string(),
   redirectHost: v.string(),
   loopback: v.boolean(),
@@ -639,6 +646,58 @@ export type ConsentDecision = v.InferInput<typeof ConsentDecision>;
 // Its reply: where the browser goes next, back to the client with a code or with access_denied.
 export const ConsentRedirect = v.object({ redirect: v.string() });
 export type ConsentRedirect = v.InferOutput<typeof ConsentRedirect>;
+
+// Where a third-party client may have its answer sent (MCP 2025-11-25,
+// Communication Security): https, or http to this computer on any port (RFC
+// 8252 §7.3). RFC 6749 §3.1.2: never with a fragment.
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const isRedirectUri = (s: string): boolean => {
+  if (!URL.canParse(s) || s.includes("#")) return false;
+  const u = new URL(s);
+  return u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname));
+};
+const REGISTRABLE_GRANTS = ["authorization_code", "refresh_token"] as const;
+const httpsUrl = v.pipe(
+  v.string(),
+  v.check((s) => URL.canParse(s) && new URL(s).protocol === "https:", "must be an https URL"),
+);
+// POST /oauth/register (RFC 7591 §2): the metadata a public client registers
+// with. Unknown fields, `scope` among them, are dropped; null counts as absent.
+// Without grant_types a client gets refresh too, as a CIMD client does.
+export const ClientRegistration = v.object({
+  redirect_uris: v.pipe(
+    v.array(
+      v.pipe(
+        v.string(),
+        v.check(isRedirectUri, "each redirect URI must be https, or http on a loopback host, without a fragment"),
+      ),
+    ),
+    v.minLength(1, "at least one redirect URI is required"),
+    v.maxLength(10, "at most 10 redirect URIs"),
+  ),
+  token_endpoint_auth_method: v.nullish(
+    v.literal("none", "only public clients are supported: token_endpoint_auth_method must be none"),
+    "none",
+  ),
+  grant_types: v.nullish(
+    v.pipe(
+      v.array(v.picklist(REGISTRABLE_GRANTS, "grant_types may be authorization_code and refresh_token")),
+      v.check((g) => g.includes("authorization_code"), "the client must use the authorization code grant"),
+    ),
+    () => [...REGISTRABLE_GRANTS],
+  ),
+  response_types: v.nullish(
+    v.pipe(
+      v.array(v.literal("code", "response_types may only be code")),
+      v.minLength(1, "response_types must be code"),
+    ),
+    () => ["code" as const],
+  ),
+  client_name: v.nullish(v.pipe(v.string(), v.trim(), v.maxLength(100, "client_name is at most 100 characters"))),
+  client_uri: v.nullish(httpsUrl),
+  logo_uri: v.nullish(httpsUrl),
+});
+export type ClientRegistration = v.InferOutput<typeof ClientRegistration>;
 // GET /oauth/status: what the login page needs before it renders.
 export const OAuthStatus = v.object({
   claimable: v.boolean(),

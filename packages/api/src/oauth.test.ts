@@ -8,7 +8,9 @@ import {
   CLIENTS,
   createUser,
   DEVICE_GRANT,
+  getUserByName,
   hashPassword,
+  listAppGrants,
   openDb,
   parseConfig,
   signingKey,
@@ -810,6 +812,7 @@ test("third-party client: login, consent, then a code and a token for /mcp that 
   const view = await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } });
   expect(await view.json()).toEqual({
     name: "Example MCP",
+    verified: true,
     clientHost: "client.example",
     redirectHost: "127.0.0.1:43123",
     loopback: true,
@@ -1197,4 +1200,145 @@ test("a third-party token cannot be exchanged for a media token, even one for th
     scope: "media:read",
   });
   expect(exchanged.status).toBe(400);
+});
+
+const register = (body: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${at}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+const NOD = "http://127.0.0.1:53682/callback";
+
+test("a registered client: no secret, consent says unverified, then a code, a token for /mcp and a refresh", async () => {
+  const res = await register({
+    client_name: "  Nod  ",
+    redirect_uris: [NOD],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code"],
+    scope: "torrents",
+  });
+  expect(res.status).toBe(201);
+  expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  const registered: Record<string, unknown> = await res.json();
+  expect(registered).toEqual({
+    client_id: expect.stringMatching(/^dcr_[\w-]{22}$/),
+    client_id_issued_at: expect.any(Number),
+    redirect_uris: [NOD],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    client_name: "Nod",
+  });
+  const client = String(registered.client_id);
+  const before = fetched.length;
+
+  const query = cimdQuery({ client, redirect: NOD });
+  const start = await fetch(`${at}/oauth/authorize?${query}`, { redirect: "manual", headers: { cookie: manager() } });
+  expect(start.headers.get("location")).toBe(`${at}/consent?${query}`);
+  const view = await (await fetch(`${at}/oauth/consent?${query}`, { headers: { cookie: manager() } })).json();
+  expect(view).toMatchObject({
+    name: "Nod",
+    verified: false,
+    clientHost: "",
+    redirectHost: "127.0.0.1:53682",
+    loopback: true,
+    scopes: ["library:read", "downloads:write"],
+  });
+
+  const approved = await decide(manager(), query, true);
+  const back = new URL((await approved.json()).redirect);
+  expect(back.origin + back.pathname).toBe(NOD);
+  const issued = await tokenAt(
+    {
+      grant_type: "authorization_code",
+      client_id: client,
+      code: back.searchParams.get("code") ?? "",
+      redirect_uri: NOD,
+      code_verifier: verifier,
+    },
+    [MCP],
+  );
+  expect(issued.status).toBe(200);
+  const tokens: Tokens = await issued.json();
+  expect(claims(tokens.access_token)).toMatchObject({ aud: [MCP], cid: client, iss: at });
+  expect((await fetch(MCP, { method: "POST", headers: bearer(tokens.access_token) })).status).toBe(200);
+  expect((await fetch(`${at}/api/probe`, { headers: bearer(tokens.access_token) })).status).toBe(401);
+
+  const refreshed = await tokenAt({
+    grant_type: "refresh_token",
+    client_id: client,
+    refresh_token: tokens.refresh_token,
+  });
+  expect(refreshed.status).toBe(200);
+  expect(claims((await refreshed.json()).access_token)).toMatchObject({ aud: [MCP], cid: client });
+  // A secret it was never given is refused like any public client's.
+  const authenticated = await tokenAt({
+    grant_type: "refresh_token",
+    client_id: client,
+    client_secret: "guess",
+    refresh_token: tokens.refresh_token,
+  });
+  expect(authenticated.status).toBe(401);
+  expect(fetched.length).toBe(before);
+
+  const mia = unwrap(getUserByName(db, "mia"));
+  const app = unwrap(listAppGrants(db, mia?.id ?? 0)).find((g) => g.clientId === client);
+  expect(app?.registered).toEqual({ name: "Nod" });
+});
+
+test("registration refused: an http redirect off loopback, a fragment, a client secret, a body that is not metadata", async () => {
+  const refused = async (body: unknown, error: string, says: string) => {
+    const res = await register(body);
+    expect(res.status).toBe(400);
+    const answer: { error: string; error_description: string } = await res.json();
+    expect(answer.error).toBe(error);
+    expect(answer.error_description).toContain(says);
+  };
+  await refused({ redirect_uris: ["http://client.example/cb"] }, "invalid_redirect_uri", "redirect_uris");
+  await refused({ redirect_uris: ["https://client.example/cb#x"] }, "invalid_redirect_uri", "fragment");
+  await refused({ redirect_uris: [] }, "invalid_redirect_uri", "at least one");
+  await refused(
+    { redirect_uris: [NOD], token_endpoint_auth_method: "client_secret_basic" },
+    "invalid_client_metadata",
+    "token_endpoint_auth_method",
+  );
+  await refused(
+    { redirect_uris: [NOD], grant_types: ["client_credentials"] },
+    "invalid_client_metadata",
+    "grant_types",
+  );
+  await refused("redirect_uris", "invalid_client_metadata", "JSON object");
+});
+
+test("an unknown dcr_ client_id is invalid_client at authorize", async () => {
+  const res = await fetch(`${at}/oauth/authorize?${cimdQuery({ client: "dcr_nobodyregisteredthis", redirect: NOD })}`, {
+    redirect: "manual",
+    headers: { cookie: manager() },
+  });
+  expect(res.status).toBe(401);
+  expect((await res.json()).error).toBe("invalid_client");
+  const token = await tokenAt({
+    grant_type: "refresh_token",
+    client_id: "dcr_nobodyregisteredthis",
+    refresh_token: "x",
+  });
+  expect((await token.json()).error).toBe("invalid_grant");
+});
+
+test("registration: ten an hour per address, then 429 with Retry-After", async () => {
+  const send = serveFresh();
+  const body = { redirect_uris: [NOD] };
+  for (let i = 0; i < 10; i++) expect((await send("/oauth/register", body, "203.0.113.7")).status).toBe(201);
+  const over = await send("/oauth/register", body, "203.0.113.7");
+  expect(over.status).toBe(429);
+  expect(retryAfter(over)).toBeGreaterThan(3500);
+  expect((await send("/oauth/register", body, "203.0.113.8")).status).toBe(201);
+});
+
+test("discovery advertises the registration endpoint", async () => {
+  for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+    const meta = await (await fetch(`${at}${path}`)).json();
+    expect(meta.registration_endpoint).toBe(`${at}/oauth/register`);
+  }
 });

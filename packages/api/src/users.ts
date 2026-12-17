@@ -37,6 +37,8 @@ const reached = (uris: string[]): T.AppGrantView["resources"] => {
 };
 const appView = (g: AppGrant): T.AppGrantView => ({
   client: g.clientId,
+  ...(g.registered?.name ? { name: g.registered.name } : {}),
+  verified: g.registered === undefined,
   resources: reached(g.resource),
   scopes: g.scope.filter(isScope),
   grantedAt: g.grantedAt.toString(),

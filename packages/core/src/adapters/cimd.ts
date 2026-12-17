@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockList, isIPv6 } from "node:net";
 import * as v from "valibot";
-import { parse } from "@skoop/contract";
+import { isRedirectUri, parse } from "@skoop/contract";
 import { attemptAsync, err, errAsync, fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
 import { request, statusOf, underTest } from "./http";
 
@@ -109,14 +109,6 @@ const ttlSeconds = (cacheControl: string | null): number => {
   return Math.min(MAX_TTL_S, Math.max(MIN_TTL_S, asked));
 };
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-// MCP 2025-11-25, Communication Security: every redirect URI is https or loopback.
-const redirectable = (s: string) => {
-  if (!URL.canParse(s)) return false;
-  const u = new URL(s);
-  return u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK.has(u.hostname));
-};
-
 // Of RFC 7591's client metadata, what this server acts on or shows.
 const Document = v.object({
   client_id: v.string(),
@@ -132,7 +124,12 @@ const Document = v.object({
   client_uri: v.optional(v.pipe(v.string(), v.url())),
   logo_uri: v.optional(v.pipe(v.string(), v.url())),
   redirect_uris: v.pipe(
-    v.array(v.pipe(v.string(), v.check(redirectable, "redirect URIs must be https, or http on a loopback address"))),
+    v.array(
+      v.pipe(
+        v.string(),
+        v.check(isRedirectUri, "redirect URIs must be https, or http on a loopback address, without a fragment"),
+      ),
+    ),
     v.nonEmpty(),
   ),
   grant_types: v.optional(v.array(v.string())),

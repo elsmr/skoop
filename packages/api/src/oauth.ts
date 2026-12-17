@@ -29,6 +29,7 @@ import {
 import { handleVanillaError, requestFromVanilla, responseToVanilla } from "@jmondi/oauth2-server/vanilla";
 import {
   type AuthScope,
+  ClientRegistration,
   toolScopes,
   ConsentDecision,
   type ConsentRedirect,
@@ -65,6 +66,7 @@ import {
   log,
   getCode,
   getDeviceCodeByUserCode,
+  getRegisteredClient,
   getSession,
   getTokenByRefresh,
   getUser,
@@ -77,10 +79,12 @@ import {
   insertToken,
   isClientIdUrl,
   isScope,
+  markClientUsed,
   normalizeSetupCode,
   pendingDeviceCodes,
   pollDeviceCode,
   publicUrl,
+  registerClient,
   revokeCode,
   revokeFamily,
   revokeToken,
@@ -97,7 +101,7 @@ import {
   type User,
   verifyPassword,
 } from "@skoop/core";
-import type { R } from "@skoop/std/result";
+import { parseJson, type R } from "@skoop/std/result";
 import { crossOrigin, metadataUrl } from "./http";
 import * as v from "valibot";
 
@@ -135,6 +139,16 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 const CONSENT_PATH = "/consent";
 // Third-party client documents held at once; a full cache just starts over.
 const DOCUMENTS_MAX = 100;
+// RFC 7591: the client_id given to a client that registered itself, opaque
+// so it is never taken for a metadata document's URL. Anyone may register:
+// so many per address an hour, so many unused or in use at once.
+const REGISTERED_PREFIX = "dcr_";
+const REGISTRATIONS_PER_ADDRESS = 10;
+const REGISTRATION_WINDOW_MS = 60 * 60_000;
+const REGISTERED_MAX = 1000;
+const REGISTRATION_BYTES = 16 * 1024;
+const isRegistered = (id: string) => id.startsWith(REGISTERED_PREFIX);
+const isThirdParty = (id: string) => isClientIdUrl(id) || isRegistered(id);
 // Failed logins per window: 10 per name gives someone who forgot their
 // password room to try, yet holds an online guesser to about a thousand a day
 // per account; 30 per address leaves room for a household behind one NAT.
@@ -236,7 +250,7 @@ const secureContext = (origin: string) => {
 };
 
 // Anything but the three first-party ids is a client identified by its
-// metadata document, which `thirdParty` resolves.
+// metadata document or registered at /oauth/register, which `thirdParty` resolves.
 const clientRepo = (
   origin: string,
   cliSecret: string,
@@ -633,6 +647,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // A code is pending at most DEVICE_TTL, so the codes an address asked for
   // within it bound how many it has pending.
   const deviceAsks = failureWindow(DEVICE_PENDING_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
+  const registrations = failureWindow(REGISTRATIONS_PER_ADDRESS, REGISTRATION_WINDOW_MS, THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued once per empty database; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
@@ -670,12 +685,24 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return json(403, { error: "setup code does not match" });
   };
 
-  // Third-party clients by client_id, from their metadata documents. A
-  // document is fetched for a signed-in person starting an authorization, and
-  // otherwise only for a client that holds a code or token: the token and
-  // revoke endpoints answer anyone, and must not fetch every URL handed to them.
+  // Third-party clients by client_id: a registered one from its row, any
+  // other from its metadata document. A document is fetched for a signed-in
+  // person starting an authorization, and otherwise only for a client that
+  // holds a code or token: the token and revoke endpoints answer anyone, and
+  // must not fetch every URL handed to them.
   const documents = new Map<string, { client: OAuthClient; expiresAt: number }>();
   const thirdParty = async (id: string, origin: string, unknown = false): Promise<OAuthClient> => {
+    if (isRegistered(id)) {
+      const row = take(getRegisteredClient(db, id));
+      if (!row) throw OAuthException.invalidClient("no client is registered with that client_id");
+      return {
+        id,
+        name: row.name ?? new URL(row.redirectUris[0] ?? origin).host,
+        redirectUris: row.redirectUris,
+        allowedGrants: ["authorization_code", "refresh_token"],
+        scopes: scopeEntities(CIMD_SCOPES),
+      };
+    }
     const cached = documents.get(id);
     if (cached && cached.expiresAt > Date.now()) return cached.client;
     if (!isClientIdUrl(id))
@@ -733,6 +760,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
             scopes_supported: [...OIDC_SCOPES, ...SCOPES],
             code_challenge_methods_supported: ["S256"],
             device_authorization_endpoint: `${issuer}/oauth/device_authorization`,
+            registration_endpoint: `${issuer}/oauth/register`,
             client_id_metadata_document_supported: true,
             authorization_response_iss_parameter_supported: true,
           },
@@ -883,7 +911,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           back.searchParams.set("return", url.pathname + url.search);
           return Response.redirect(back.toString(), 302);
         };
-        if (isClientIdUrl(url.searchParams.get("client_id") ?? "")) {
+        if (isThirdParty(url.searchParams.get("client_id") ?? "")) {
           if (!user) return toLogin();
           const asked = await thirdPartyRequest(as, url.search, origin);
           return asked instanceof Response ? asked : Response.redirect(`${origin}${CONSENT_PATH}${url.search}`, 302);
@@ -918,9 +946,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           .map((s) => s.name)
           .filter(isScope)
           .filter((s) => role.has(s));
+        const verified = isClientIdUrl(asked.auth.client.id);
         return json(200, {
           name: asked.auth.client.name,
-          clientHost: new URL(asked.auth.client.id).host,
+          verified,
+          clientHost: verified ? new URL(asked.auth.client.id).host : "",
           redirectHost: redirect.host,
           loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
           scopes,
@@ -958,6 +988,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         // The library issues the code without its resources; the client has
         // not seen it yet, so nothing can redeem it before they are set.
         take(setCodeResource(db, new URL(code).searchParams.get("code") ?? "", resource.join(" ")));
+        if (isRegistered(auth.client.id)) take(markClientUsed(db, auth.client.id));
         log.info("consent", { ...fields, scope: scopeString(auth.scopes) });
         return json(200, { redirect: withParams(code, { iss: origin }) } satisfies ConsentRedirect);
       }),
@@ -1020,6 +1051,80 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         return out;
       }),
     }),
+    // RFC 7591: a public client, an MCP desktop app say, registers itself and
+    // is from then on a third-party client like a CIMD one, its consent page
+    // marked unverified. Every attempt counts toward the address's limit, so
+    // a refused body is no cheaper way to probe.
+    "/oauth/register": crossOrigin({
+      POST: via(async (_as, req, _origin, srv) => {
+        const address = callerAddress(req, srv);
+        const wait = registrations.retryAfter(address);
+        if (wait !== undefined)
+          return throttled(wait, {
+            error: "too_many_requests",
+            error_description: "too many registrations from this address; try again later",
+          });
+        registrations.fail(address);
+        const metadataError = (description: string, error = "invalid_client_metadata") =>
+          json(400, { error, error_description: description });
+        if (!(req.headers.get("content-type") ?? "").startsWith("application/json"))
+          return metadataError("expected an application/json body");
+        if (Number(req.headers.get("content-length") ?? 0) > REGISTRATION_BYTES)
+          return metadataError("the registration is over 16 kB");
+        const text = await req.text();
+        if (text.length > REGISTRATION_BYTES) return metadataError("the registration is over 16 kB");
+        const parsed = v.safeParse(ClientRegistration, parseJson(text).unwrapOr(undefined));
+        if (!parsed.success) {
+          const issue = parsed.issues[0];
+          const field = v.getDotPath(issue)?.split(".")[0];
+          return metadataError(
+            field ? `${field}: ${issue.message}` : "expected a JSON object of client metadata",
+            field === "redirect_uris" ? "invalid_redirect_uri" : "invalid_client_metadata",
+          );
+        }
+        const meta = parsed.output;
+        const id = `${REGISTERED_PREFIX}${secret(16)}`;
+        const name = meta.client_name || null;
+        const stored = take(
+          registerClient(
+            db,
+            {
+              id,
+              name,
+              redirectUris: meta.redirect_uris,
+              clientUri: meta.client_uri ?? null,
+              logoUri: meta.logo_uri ?? null,
+            },
+            REGISTERED_MAX,
+          ),
+        );
+        if (!stored) {
+          log.warn("client registration refused: the table is full", { address });
+          return json(
+            503,
+            { error: "temporarily_unavailable", error_description: "too many registered clients; try again later" },
+            { "Retry-After": String(REGISTRATION_WINDOW_MS / 1000) },
+          );
+        }
+        log.info("client registered", { client: id, name: name ?? "", address });
+        return json(
+          201,
+          {
+            client_id: id,
+            client_id_issued_at: Math.floor(Date.now() / 1000),
+            redirect_uris: meta.redirect_uris,
+            token_endpoint_auth_method: "none",
+            // Whatever it asked for, a registered client may refresh, as a CIMD one may.
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            ...(name ? { client_name: name } : {}),
+            ...(meta.client_uri ? { client_uri: meta.client_uri } : {}),
+            ...(meta.logo_uri ? { logo_uri: meta.logo_uri } : {}),
+          },
+          { "Cache-Control": "no-store" },
+        );
+      }),
+    }),
     "/oauth/revoke": crossOrigin({
       POST: via(
         async (as, req) => (await formOnly(req)) ?? responseToVanilla(await as.revoke(await requestFromVanilla(req))),
@@ -1044,6 +1149,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           token_endpoint: `${issuer}/oauth/token`,
           revocation_endpoint: `${issuer}/oauth/revoke`,
           device_authorization_endpoint: `${issuer}/oauth/device_authorization`,
+          registration_endpoint: `${issuer}/oauth/register`,
           jwks_uri: `${issuer}/oauth/jwks`,
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code", "refresh_token", "client_credentials", EXCHANGE, DEVICE_GRANT],
