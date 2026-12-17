@@ -1,5 +1,6 @@
 import type { ApiError as WireError } from "@skoop/contract";
-import { attemptAsync, err, fail, type Failure, parseJson, type R, type RA } from "@skoop/std/result";
+import { PAGE_MAX } from "@skoop/contract/ids";
+import { attemptAsync, err, fail, type Failure, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
 import { authFetch } from "@/auth/session";
 import { m as msg } from "@/paraglide/messages";
 
@@ -39,6 +40,18 @@ export const call = <T>(path: string, init?: Init): RA<T> =>
       return err(said ? worded(said) : fail("http", `${res.status} ${res.statusText}`));
     })
     .orTee((f) => console.debug("[api]", init?.method ?? "GET", path, f));
+
+// Every row of a list operation, asking for the next page until `total` is reached.
+export const everyRow = <T>(path: string): RA<T[]> => {
+  const from = (got: T[]): RA<T[]> =>
+    call<{ rows: T[]; total: number }>(
+      `${path}${path.includes("?") ? "&" : "?"}limit=${PAGE_MAX}&offset=${got.length}`,
+    ).andThen((page) => {
+      const all = [...got, ...page.rows];
+      return page.rows.length > 0 && all.length < page.total ? from(all) : okAsync(all);
+    });
+  return from([]);
+};
 
 export const json = (body: unknown, method = "POST"): Init => ({ method, body: JSON.stringify(body) });
 

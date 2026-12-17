@@ -166,7 +166,10 @@ fun TitleScreen(
     }
   }
 
-  val meta = detail?.item ?: row?.item
+  // The title's own item once its detail arrives (tagline, overview, cast); until
+  // then what its card showed.
+  val meta = detail?.item
+  val card = row?.item
   val title = meta?.title ?: row?.title ?: ""
   val year = meta?.year ?: row?.year
   val kind = meta?.kind ?: row?.kind ?: "movie"
@@ -209,7 +212,7 @@ fun TitleScreen(
 
   val list = rememberLazyListState()
   Box(Modifier.fillMaxSize()) {
-    meta?.backdrop?.let { Backdrop(daemon.url(it), list, Modifier.align(Alignment.TopEnd)) }
+    (meta?.backdrop ?: card?.backdrop)?.let { Backdrop(daemon.url(it), list, Modifier.align(Alignment.TopEnd)) }
     // One scrolling column: the remote walking down from the hero brings Next up, the seasons
     // and the episodes up in turn.
     LazyColumn(
@@ -231,7 +234,7 @@ fun TitleScreen(
             Poster(
               imdbId,
               title,
-              meta?.poster?.let(daemon::url),
+              (meta?.poster ?: card?.poster)?.let(daemon::url),
               Modifier.width(184.dp).border(1.dp, Palette.border, MaterialTheme.shapes.medium),
             )
             Spacer(Modifier.width(32.dp))
@@ -258,16 +261,16 @@ fun TitleScreen(
                 dots(
                   listOfNotNull(
                       stringResource(if (kind == "series") R.string.series else R.string.movie),
-                      meta?.status,
-                      runtime(meta?.runtimeMin),
-                      meta?.genres?.take(3)?.joinToString(", "),
+                      meta?.status ?: card?.status,
+                      runtime(meta?.runtimeMin ?: card?.runtimeMin),
+                      (meta?.genres ?: card?.genres)?.take(3)?.joinToString(", "),
                     )
                     .joinToString("  ·  ")
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.mutedForeground,
               )
-              RatingsRow(meta?.ratings, prefs.ratings)
+              RatingsRow(meta?.ratings ?: card?.ratings, prefs.ratings)
               if (meta?.tagline != null) {
                 Spacer(Modifier.height(14.dp))
                 Text(

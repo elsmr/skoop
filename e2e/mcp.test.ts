@@ -155,6 +155,12 @@ test("the owner's MCP client lists every tool, reads the library through them, a
   const detail = await call<{ events: { type: string; payload: unknown }[] }>(token, "get_download", { id });
   const requested = detail.structuredContent?.events.find((e) => e.type === "download.requested");
   expect(requested?.payload).toMatchObject({ via: "mcp" });
+  type Page = { rows: { id: number; state: string; release: Record<string, unknown> }[]; total: number };
+  const active = await call<Page>(token, "list_downloads", { state: "downloading", limit: 50 });
+  const row = active.structuredContent?.rows.find((r) => r.id === id);
+  expect(row?.state).toBe("downloading");
+  expect(row?.release).not.toHaveProperty("magnet");
+  expect(active.structuredContent?.total).toBe(active.structuredContent?.rows.length);
 });
 
 test("a viewer's MCP client lists only the read-only tools", async () => {

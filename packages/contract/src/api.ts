@@ -7,6 +7,7 @@ import {
   Device,
   DEVICE_NAME_MAX,
   Download,
+  DownloadState,
   Enrichment,
   Episode,
   Event,
@@ -19,6 +20,7 @@ import {
   MediaItem,
   Parsed,
   PASSWORD_MIN,
+  Release,
   Resolution,
   ROLES,
   RunView,
@@ -31,11 +33,13 @@ import {
   Skipped,
   Stream,
   Torrent,
+  TorrentFile,
   USER_NAME,
   USER_NAME_MAX,
   UserPrefs,
   Swarm,
 } from "./domain";
+import { PAGE_MAX } from "./ids";
 import { AbsolutePath, ClientsOverlay, IndexerEntry, IndexerSpec, Trackers } from "./settings";
 
 export const positive = v.pipe(v.number(), v.integer(), v.minValue(1));
@@ -81,23 +85,104 @@ export const Health = v.object({
 });
 export type Health = v.InferOutput<typeof Health>;
 
-// `reason` is the last failure/abandon event's explanation, for failed downloads.
+// The subtitles enricher's rows of a title or download, by outcome.
+export const SubsSummary = v.object({ done: v.number(), pending: v.number(), failed: v.number() });
+export type SubsSummary = v.InferOutput<typeof SubsSummary>;
+// What a card shows of a title, and all a list embeds of one; the rest
+// (overview, cast, release dates) is in the title's own reply.
+export const CardTitle = v.pick(MediaItem, [
+  "imdbId",
+  "kind",
+  "title",
+  "year",
+  "poster",
+  "thumb",
+  "backdrop",
+  "runtimeMin",
+  "status",
+  "ratings",
+  "genres",
+  "language",
+]);
+export type CardTitle = v.InferOutput<typeof CardTitle>;
+
+// Every list takes `limit` and `offset` and answers with one page of `rows`
+// and the `total` there are; a caller that wants them all asks for the next
+// page while `offset + rows.length < total`.
+const pageQuery = (limit: number) => ({
+  limit: v.optional(
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(1),
+      v.maxValue(PAGE_MAX),
+      v.description(`How many rows to return, at most ${PAGE_MAX}; ${limit} when absent.`),
+    ),
+    limit,
+  ),
+  offset: v.optional(
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(0),
+      v.description("How many rows to skip: the previous page's offset plus its rows, while short of `total`."),
+    ),
+    0,
+  ),
+});
+export const PageQuery = v.object(pageQuery(50));
+export type PageQuery = v.InferInput<typeof PageQuery>;
+const pageOf = <S extends v.GenericSchema>(row: S) => v.object({ rows: v.array(row), total: int });
+
+// What a row and the detail both add to a download's stored row. `reason` is
+// the last failure/abandon event's explanation, for failed downloads.
 // `quality` is what the release name claims; the file on disk may say otherwise.
 // `stream`: its client can play its files while they download.
-export const DownloadRow = v.object({
-  ...Download.entries,
-  item: v.optional(MediaItem),
-  torrent: v.optional(Torrent),
-  subs: v.array(Enrichment),
+const downloadFacts = {
   reason: v.optional(v.string()),
   quality: v.pick(Parsed, ["resolution", "source", "codec", "hdr"]),
   stream: v.optional(v.boolean()),
+};
+// A torrent's file in a list: its name without the folders, and the episode it holds.
+export const DownloadFile = v.object({
+  ...v.pick(TorrentFile, ["key", "bytes", "doneBytes"]).entries,
+  name: v.string(),
+});
+export type DownloadFile = v.InferOutput<typeof DownloadFile>;
+// A download as a list shows it; the magnet, the full paths of the torrent's
+// files and each enrichment are in its detail.
+export const DownloadRow = v.object({
+  ...Download.entries,
+  ...downloadFacts,
+  release: v.omit(Release, ["magnet"]),
+  item: v.optional(CardTitle),
+  torrent: v.optional(v.object({ ...Torrent.entries, files: v.array(DownloadFile) })),
+  subs: SubsSummary,
 });
 export type DownloadRow = v.InferOutput<typeof DownloadRow>;
+// GET /api/downloads: without `state`, what the activity view shows, as the snapshot carries it.
+export const DownloadsQuery = v.object({
+  ...pageQuery(50),
+  state: v.optional(
+    v.pipe(
+      DownloadState,
+      v.description(
+        "Only downloads in this state, however old: `downloading` for those in flight. Without it, those downloading or imported and any that settled in the last week.",
+      ),
+    ),
+  ),
+});
+export type DownloadsQuery = v.InferInput<typeof DownloadsQuery>;
+export const DownloadPage = pageOf(DownloadRow);
+export type DownloadPage = v.InferOutput<typeof DownloadPage>;
 // `swarm` only here, not in the snapshot: asking a client for peers is per torrent.
 // `reannounce` and `addPeer`: whether the torrent's client takes those requests.
 export const DownloadDetail = v.object({
-  ...DownloadRow.entries,
+  ...Download.entries,
+  ...downloadFacts,
+  item: v.optional(MediaItem),
+  torrent: v.optional(Torrent),
+  subs: v.array(Enrichment),
   events: v.array(Event),
   swarm: v.optional(Swarm),
   reannounce: v.optional(v.boolean()),
@@ -181,7 +266,11 @@ export type Enriched = v.InferOutput<typeof Enriched>;
 // ---- titles ----------------------------------------------------------------
 
 // GET /api/search
-export const SearchQuery = v.object({ q: v.pipe(v.string(), v.minLength(1)), kind: v.optional(Kind) });
+export const SearchQuery = v.object({
+  q: v.pipe(v.string(), v.minLength(1)),
+  kind: v.optional(Kind),
+  ...pageQuery(20),
+});
 export type SearchQuery = v.InferInput<typeof SearchQuery>;
 const ProfileId = v.pipe(
   v.string(),
@@ -195,8 +284,12 @@ export const CandidatesQuery = v.object({
 });
 export type CandidatesQuery = v.InferInput<typeof CandidatesQuery>;
 
-export const SearchHit = v.object({ ...MediaItem.entries, inLibrary: v.boolean() });
+// Enough to tell two titles of one name apart (year, kind, status, overview);
+// the cast is in the title's own reply.
+export const SearchHit = v.object({ ...v.omit(MediaItem, ["cast", "ids", "tagline"]).entries, inLibrary: v.boolean() });
 export type SearchHit = v.InferOutput<typeof SearchHit>;
+export const SearchPage = pageOf(SearchHit);
+export type SearchPage = v.InferOutput<typeof SearchPage>;
 
 // `progress`: the ratio of this episode's file in the download bringing it, once the client lists files.
 export const EpisodeView = v.object({
@@ -306,8 +399,6 @@ export const Candidates = v.object({
 });
 export type Candidates = v.InferOutput<typeof Candidates>;
 
-export const SubsSummary = v.object({ done: v.number(), pending: v.number(), failed: v.number() });
-export type SubsSummary = v.InferOutput<typeof SubsSummary>;
 // What the title's files add up to (scan.ts), filled in by the background scan.
 export const MediaSummary = v.object({
   files: int,
@@ -336,7 +427,7 @@ export const EpisodeStats = v.object({
 export type EpisodeStats = v.InferOutput<typeof EpisodeStats>;
 export const LibraryRow = v.object({
   ...LibraryEntry.entries,
-  item: v.optional(MediaItem),
+  item: v.optional(CardTitle),
   subs: v.optional(SubsSummary),
   // Files of the title still waiting on an essential enrichment.
   indexing: v.optional(v.number()),
@@ -345,6 +436,8 @@ export const LibraryRow = v.object({
   extras: v.optional(v.number()),
 });
 export type LibraryRow = v.InferOutput<typeof LibraryRow>;
+export const LibraryPage = pageOf(LibraryRow);
+export type LibraryPage = v.InferOutput<typeof LibraryPage>;
 
 // ---- downloads and follows -------------------------------------------------
 
@@ -418,6 +511,8 @@ export type FollowCheck = v.InferInput<typeof FollowCheck>;
 // What checking a follow found and started.
 export const FollowResult = v.object({ follow: Follow, downloads: v.array(Download), notes: v.array(v.string()) });
 // PATCH /api/follows/:id; `skip: []` fetches deleted seasons again.
+export const FollowPage = pageOf(Follow);
+export type FollowPage = v.InferOutput<typeof FollowPage>;
 export const FollowUpdate = v.object({ state: FollowState, skip: v.optional(v.array(int)) });
 export type FollowUpdate = v.InferInput<typeof FollowUpdate>;
 

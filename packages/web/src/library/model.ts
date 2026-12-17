@@ -1,4 +1,6 @@
 import type {
+  CardTitle,
+  DownloadFile,
   DownloadRow,
   EpisodeStats,
   Follow,
@@ -8,7 +10,6 @@ import type {
   MediaSummary,
   Snapshot,
   SubsSummary,
-  TorrentFile,
   WatchState,
 } from "@skoop/contract";
 import { type Hidden, isRecentFailure } from "@/activity/dismissed";
@@ -24,7 +25,7 @@ export type Title = {
   title: string;
   year?: number;
   poster?: string;
-  item?: MediaItem;
+  item?: CardTitle;
   onDisk: boolean;
   addedAt?: string;
   subs?: SubsSummary;
@@ -127,7 +128,7 @@ export const merge = (
       indexing: [],
     });
   }
-  const attach = (imdbId: string, item: MediaItem | undefined, kind: MediaItem["kind"]) => {
+  const attach = (imdbId: string, item: CardTitle | undefined, kind: MediaItem["kind"]) => {
     const hit = byId.get(imdbId);
     if (hit) return hit;
     const fresh: Title = {
@@ -177,7 +178,7 @@ export type CardStatus =
     }
   | { kind: "indexing"; ratio?: number; count: number };
 const STALL_MS = 120_000;
-const fileDone = (f: TorrentFile) => f.bytes > 0 && f.doneBytes >= f.bytes;
+const fileDone = (f: DownloadFile) => f.bytes > 0 && f.doneBytes >= f.bytes;
 const coming = (j: DownloadRow) => {
   if (j.episodeKey === null)
     return (

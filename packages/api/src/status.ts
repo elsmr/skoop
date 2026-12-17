@@ -4,11 +4,12 @@ import { log, listRuns, runViews, listEnrichments, listFollows, listDownloads } 
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { rowsOf } from "./downloads";
+import { type Handlers, pageOf } from "./ops";
 import { lift, type R, type RA, ResultAsync } from "@skoop/std/result";
 
 export const statusApi = (ctx: Omit<Ctx, "publish">) => {
   const { pl, db, config, guard, sse, essential, health, version } = ctx;
-  const rowOf = rowsOf(db);
+  const { rowsFor } = rowsOf(db);
   // A row starting or settling is the moment a run's numbers change; with
   // nobody watching there is nothing to push.
   const ping = () => sse.size() > 0 && publish();
@@ -47,30 +48,30 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
         (r) => r.pending + r.waiting > 0 || r.updatedAt >= since,
       );
     });
-  const downloadRows = (): RA<T.DownloadRow[]> =>
+  const rowsOfDownloads = (downloads: Download[]): RA<T.DownloadRow[]> =>
+    pl.views(downloads).andThen((views) => lift(rowsFor(views)));
+  const snapshot = (): RA<T.Snapshot> =>
     lift(listDownloads(db))
       .map(recentDownloads)
-      .andThen(pl.views)
-      .map((rows) => rows.map(rowOf));
-  const snapshot = (): RA<T.Snapshot> =>
-    downloadRows().andThen((rows) =>
-      ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
-        lift(runs(enrichments)).map((views) => ({
-          daemon: health(),
-          version,
-          seedRatio: config.handoff.seed_ratio,
-          players: pl.players,
-          languages: config.enrich.subtitles.languages,
-          sdh: config.enrich.subtitles.sdh,
-          enrichers: pl.enrichers.map((e) => e.name),
-          follows,
-          downloads: rows,
-          indexing: indexing(enrichments),
-          pending: extras(enrichments),
-          runs: views,
-        })),
-      ),
-    );
+      .andThen(rowsOfDownloads)
+      .andThen((rows) =>
+        ResultAsync.combine([lift(listFollows(db)), lift(listEnrichments(db))]).andThen(([follows, enrichments]) =>
+          lift(runs(enrichments)).map((views) => ({
+            daemon: health(),
+            version,
+            seedRatio: config.handoff.seed_ratio,
+            players: pl.players,
+            languages: config.enrich.subtitles.languages,
+            sdh: config.enrich.subtitles.sdh,
+            enrichers: pl.enrichers.map((e) => e.name),
+            follows,
+            downloads: rows,
+            indexing: indexing(enrichments),
+            pending: extras(enrichments),
+            runs: views,
+          })),
+        ),
+      );
   // The run as the snapshot will show it, right after it was made.
   const runView = (id: number): RA<T.RunView | undefined> =>
     lift(listEnrichments(db)).andThen((rows) => lift(runs(rows)).map((rs) => rs.find((r) => r.id === id)));
@@ -86,7 +87,17 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
     publish,
     runView,
     close: () => clearInterval(tick),
-    handlers: { status: snapshot, listDownloads: downloadRows },
+    handlers: {
+      status: snapshot,
+      // Only the page asks the clients and reads its events.
+      listDownloads: ({ query: { state, ...page } }) =>
+        lift(state === undefined ? listDownloads(db).map(recentDownloads) : listDownloads(db, [state])).andThen(
+          (downloads) => {
+            const { rows, total } = pageOf(downloads, page);
+            return rowsOfDownloads(rows).map((cut) => ({ rows: cut, total }));
+          },
+        ),
+    } satisfies Pick<Handlers, "status" | "listDownloads">,
     routes: {
       "/health": () => Response.json(health()),
       "/events": guard(

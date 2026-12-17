@@ -18,6 +18,12 @@ export type Handlers = { [K in keyof Ops]: Handler<Ops[K]> };
 // input it gets has been through that operation's schemas.
 type Loose = { fn(input: Input<unknown> | Record<keyof Input<unknown>, unknown>): RA<unknown> }["fn"];
 
+// One page of a list operation's rows, and how many there are in all.
+export const pageOf = <T>(rows: T[], { limit, offset }: { limit: number; offset: number }) => ({
+  rows: rows.slice(offset, offset + limit),
+  total: rows.length,
+});
+
 export const names = Object.keys(ops).filter((k): k is keyof Ops => k in ops);
 export const handlerOf = (handlers: Handlers, name: keyof Ops): Loose => handlers[name];
 

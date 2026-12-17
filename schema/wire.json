@@ -254,6 +254,71 @@
       },
       "required": []
     },
+    "CardTitle": {
+      "type": "object",
+      "properties": {
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "integer"
+        },
+        "poster": {
+          "type": "string"
+        },
+        "thumb": {
+          "type": "string"
+        },
+        "backdrop": {
+          "type": "string"
+        },
+        "runtimeMin": {
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "continuing",
+            "ended"
+          ],
+          "type": "string"
+        },
+        "ratings": {
+          "type": "object",
+          "properties": {
+            "imdb": {
+              "type": "number"
+            },
+            "rottenTomatoes": {
+              "type": "number"
+            },
+            "tmdb": {
+              "type": "number"
+            }
+          },
+          "required": []
+        },
+        "genres": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "imdbId",
+        "kind",
+        "title"
+      ]
+    },
     "CastCaps": {
       "type": "object",
       "properties": {
@@ -1226,18 +1291,6 @@
         "updatedAt": {
           "$ref": "#/$defs/Instant"
         },
-        "item": {
-          "$ref": "#/$defs/MediaItem"
-        },
-        "torrent": {
-          "$ref": "#/$defs/Torrent"
-        },
-        "subs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Enrichment"
-          }
-        },
         "reason": {
           "type": "string"
         },
@@ -1263,6 +1316,18 @@
         },
         "stream": {
           "type": "boolean"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "torrent": {
+          "$ref": "#/$defs/Torrent"
+        },
+        "subs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Enrichment"
+          }
         },
         "events": {
           "type": "array",
@@ -1293,9 +1358,49 @@
         "progressAt",
         "createdAt",
         "updatedAt",
-        "subs",
         "quality",
+        "subs",
         "events"
+      ]
+    },
+    "DownloadFile": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "number"
+        },
+        "doneBytes": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "doneBytes",
+        "name"
+      ]
+    },
+    "DownloadPage": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DownloadRow"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "total"
       ]
     },
     "DownloadRow": {
@@ -1321,7 +1426,31 @@
           "$ref": "#/$defs/DownloadState"
         },
         "release": {
-          "$ref": "#/$defs/Release"
+          "type": "object",
+          "properties": {
+            "indexer": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "sizeBytes": {
+              "type": "number"
+            },
+            "seeders": {
+              "type": "number"
+            },
+            "url": {
+              "type": "string"
+            },
+            "infoHash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "indexer",
+            "title"
+          ]
         },
         "client": {
           "type": "string"
@@ -1354,18 +1483,6 @@
         "updatedAt": {
           "$ref": "#/$defs/Instant"
         },
-        "item": {
-          "$ref": "#/$defs/MediaItem"
-        },
-        "torrent": {
-          "$ref": "#/$defs/Torrent"
-        },
-        "subs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Enrichment"
-          }
-        },
         "reason": {
           "type": "string"
         },
@@ -1391,6 +1508,70 @@
         },
         "stream": {
           "type": "boolean"
+        },
+        "item": {
+          "$ref": "#/$defs/CardTitle"
+        },
+        "torrent": {
+          "type": "object",
+          "properties": {
+            "clientId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            },
+            "progress": {
+              "type": "number"
+            },
+            "rateDown": {
+              "type": "number"
+            },
+            "sizeBytes": {
+              "type": "number"
+            },
+            "ratio": {
+              "type": "number"
+            },
+            "downloaded": {
+              "type": "boolean"
+            },
+            "seeded": {
+              "type": "boolean"
+            },
+            "paused": {
+              "type": "boolean"
+            },
+            "queued": {
+              "type": "boolean"
+            },
+            "downloadDir": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DownloadFile"
+              }
+            }
+          },
+          "required": [
+            "clientId",
+            "name",
+            "hash",
+            "progress",
+            "ratio",
+            "downloaded",
+            "seeded",
+            "downloadDir",
+            "files"
+          ]
+        },
+        "subs": {
+          "$ref": "#/$defs/SubsSummary"
         }
       },
       "required": [
@@ -1406,9 +1587,38 @@
         "progressAt",
         "createdAt",
         "updatedAt",
-        "subs",
-        "quality"
+        "quality",
+        "subs"
       ]
+    },
+    "DownloadsQuery": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "How many rows to return, at most 500; 50 when absent.",
+          "default": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many rows to skip: the previous page's offset plus its rows, while short of `total`.",
+          "default": 0
+        },
+        "state": {
+          "enum": [
+            "downloading",
+            "imported",
+            "done",
+            "failed"
+          ],
+          "type": "string",
+          "description": "Only downloads in this state, however old: `downloading` for those in flight. Without it, those downloading or imported and any that settled in the last week."
+        }
+      },
+      "required": []
     },
     "DownloadState": {
       "enum": [
@@ -1912,6 +2122,24 @@
         }
       },
       "required": []
+    },
+    "FollowPage": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Follow"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "total"
+      ]
     },
     "FollowRequest": {
       "type": "object",
@@ -2586,6 +2814,24 @@
       },
       "required": []
     },
+    "LibraryPage": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryRow"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "total"
+      ]
+    },
     "LibraryRoots": {
       "type": "object",
       "properties": {
@@ -2626,7 +2872,7 @@
           "type": "string"
         },
         "item": {
-          "$ref": "#/$defs/MediaItem"
+          "$ref": "#/$defs/CardTitle"
         },
         "subs": {
           "$ref": "#/$defs/SubsSummary"
@@ -3047,6 +3293,25 @@
         "claimable",
         "user"
       ]
+    },
+    "PageQuery": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "How many rows to return, at most 500; 50 when absent.",
+          "default": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many rows to skip: the previous page's offset plus its rows, while short of `total`.",
+          "default": 0
+        }
+      },
+      "required": []
     },
     "Parsed": {
       "type": "object",
@@ -3745,25 +4010,7 @@
         "runtimeMin": {
           "type": "integer"
         },
-        "ids": {
-          "type": "object",
-          "properties": {
-            "tmdb": {
-              "type": "number"
-            },
-            "tvdb": {
-              "type": "number"
-            },
-            "tvmaze": {
-              "type": "number"
-            }
-          },
-          "required": []
-        },
         "overview": {
-          "type": "string"
-        },
-        "tagline": {
           "type": "string"
         },
         "poster": {
@@ -3783,12 +4030,6 @@
         },
         "language": {
           "type": "string"
-        },
-        "cast": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "ratings": {
           "type": "object",
@@ -3835,7 +4076,6 @@
         "imdbId",
         "kind",
         "title",
-        "ids",
         "inLibrary"
       ]
     },
@@ -3857,6 +4097,24 @@
         "releases"
       ]
     },
+    "SearchPage": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchHit"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "total"
+      ]
+    },
     "SearchQuery": {
       "type": "object",
       "properties": {
@@ -3866,6 +4124,19 @@
         },
         "kind": {
           "$ref": "#/$defs/Kind"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "How many rows to return, at most 500; 20 when absent.",
+          "default": 20
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many rows to skip: the previous page's offset plus its rows, while short of `total`.",
+          "default": 0
         }
       },
       "required": [
