@@ -175,7 +175,7 @@ data class Client(
 @Serializable
 data class ClientRegistration(
   val redirect_uris: List<String>,
-  val token_endpoint_auth_method: String? = null,
+  val token_endpoint_auth_method: JsonElement? = null,
   val grant_types: List<String>? = null,
   val response_types: List<String>? = null,
   val client_name: String? = null,

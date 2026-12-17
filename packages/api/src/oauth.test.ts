@@ -1287,7 +1287,7 @@ test("a registered client: no secret, consent says unverified, then a code, a to
   expect(app?.registered).toEqual({ name: "Nod" });
 });
 
-test("registration refused: an http redirect off loopback, a fragment, a client secret, a body that is not metadata", async () => {
+test("registration refused: an http redirect off loopback, a fragment, a body that is not metadata", async () => {
   const refused = async (body: unknown, error: string, says: string) => {
     const res = await register(body);
     expect(res.status).toBe(400);
@@ -1299,16 +1299,25 @@ test("registration refused: an http redirect off loopback, a fragment, a client 
   await refused({ redirect_uris: ["https://client.example/cb#x"] }, "invalid_redirect_uri", "fragment");
   await refused({ redirect_uris: [] }, "invalid_redirect_uri", "at least one");
   await refused(
-    { redirect_uris: [NOD], token_endpoint_auth_method: "client_secret_basic" },
-    "invalid_client_metadata",
-    "token_endpoint_auth_method",
-  );
-  await refused(
     { redirect_uris: [NOD], grant_types: ["client_credentials"] },
     "invalid_client_metadata",
     "grant_types",
   );
   await refused("redirect_uris", "invalid_client_metadata", "JSON object");
+});
+
+test("registration answers a secret-based or link-carrying ask with a public client and only https links", async () => {
+  const res = await register({
+    redirect_uris: [NOD],
+    token_endpoint_auth_method: "client_secret_basic",
+    client_uri: "http://nod.local",
+    logo_uri: "https://nod.example/logo.png",
+  });
+  expect(res.status).toBe(201);
+  const answer: Record<string, unknown> = await res.json();
+  expect(answer).toMatchObject({ token_endpoint_auth_method: "none", logo_uri: "https://nod.example/logo.png" });
+  expect(answer.client_uri).toBeUndefined();
+  expect(answer.client_secret).toBeUndefined();
 });
 
 test("an unknown dcr_ client_id is invalid_client at authorize", async () => {

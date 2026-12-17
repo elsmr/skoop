@@ -663,7 +663,10 @@ const httpsUrl = v.pipe(
 );
 // POST /oauth/register (RFC 7591 §2): the metadata a public client registers
 // with. Unknown fields, `scope` among them, are dropped; null counts as absent.
-// Without grant_types a client gets refresh too, as a CIMD client does.
+// Without grant_types a client gets refresh too, as a CIMD client does. §3.2.1
+// lets the server answer with other values than asked: whatever auth method a
+// client asks for it is told `none`, and links that are not https are left out,
+// so a desktop app is not turned away for either.
 export const ClientRegistration = v.object({
   redirect_uris: v.pipe(
     v.array(
@@ -675,9 +678,9 @@ export const ClientRegistration = v.object({
     v.minLength(1, "at least one redirect URI is required"),
     v.maxLength(10, "at most 10 redirect URIs"),
   ),
-  token_endpoint_auth_method: v.nullish(
-    v.literal("none", "only public clients are supported: token_endpoint_auth_method must be none"),
-    "none",
+  token_endpoint_auth_method: v.pipe(
+    v.optional(v.unknown()),
+    v.transform((): "none" => "none"),
   ),
   grant_types: v.nullish(
     v.pipe(
@@ -694,8 +697,8 @@ export const ClientRegistration = v.object({
     () => ["code" as const],
   ),
   client_name: v.nullish(v.pipe(v.string(), v.trim(), v.maxLength(100, "client_name is at most 100 characters"))),
-  client_uri: v.nullish(httpsUrl),
-  logo_uri: v.nullish(httpsUrl),
+  client_uri: v.fallback(v.nullish(httpsUrl), undefined),
+  logo_uri: v.fallback(v.nullish(httpsUrl), undefined),
 });
 export type ClientRegistration = v.InferOutput<typeof ClientRegistration>;
 // GET /oauth/status: what the login page needs before it renders.

@@ -718,17 +718,7 @@
           "minItems": 1,
           "maxItems": 10
         },
-        "token_endpoint_auth_method": {
-          "anyOf": [
-            {
-              "const": "none"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": "none"
-        },
+        "token_endpoint_auth_method": {},
         "grant_types": {
           "anyOf": [
             {
