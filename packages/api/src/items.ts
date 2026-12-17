@@ -147,9 +147,9 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           ...scan.get(e.imdbId),
         }));
     });
-  // The listing as it goes out: each title cut to what a card shows.
-  const library = (): RA<T.LibraryRow[]> =>
-    fullLibrary().andThen((rows) => lift(parse("reply", v.array(LibraryRow))(rows)));
+  // Rows as they go out: each title cut to what a card shows.
+  const cardRows = (rows: FullRow[]): RA<T.LibraryRow[]> => lift(parse("reply", v.array(LibraryRow))(rows));
+  const library = (): RA<T.LibraryRow[]> => fullLibrary().andThen(cardRows);
   // Every publish lands here, most with the listing unchanged: only a
   // difference is worth sending the whole library to every client. With nobody
   // listening the last push is forgotten, as whoever connects next fetches it.
@@ -198,7 +198,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           })
           .andThen((rows) => {
             const { rows: page, total } = pageOf(rows, query);
-            return lift(parse("reply", v.array(LibraryRow))(page)).map((cut) => ({ rows: cut, total }));
+            return cardRows(page).map((cut) => ({ rows: cut, total }));
           }),
     } satisfies Pick<
       Handlers,
