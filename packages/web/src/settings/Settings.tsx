@@ -2,6 +2,7 @@ import {
   Captions,
   Download,
   FolderOpen,
+  Laptop,
   type LucideIcon,
   Play,
   Radio,
@@ -14,6 +15,7 @@ import {
 import { useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { can } from "@/auth/session";
+import { desktop } from "@/player/native";
 import { Eyebrow } from "@/shared/ui/eyebrow";
 import { Screen } from "@/shared/ui/screen";
 import { cn } from "@/shared/utils";
@@ -24,17 +26,19 @@ import { DownloadsTab } from "./Downloads";
 import { IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
 import { PlaybackTab } from "./Playback";
+import { ServerTab } from "./Server";
 import { SystemTab } from "./System";
 import { TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
 
-// /settings/<tab>. The first two are the viewer's (this screen and their
-// account); the rest change the daemon and show only to a session that may
-// (the owner).
+// /settings/<tab>. The first four are the viewer's (this screen, their
+// account, and in the desktop shell which server it uses); the rest change
+// the daemon and show only to a session that may (the owner).
 export const SETTINGS_TABS = [
   "general",
   "subtitles",
   "devices",
+  "server",
   "library",
   "downloads",
   "playback",
@@ -47,7 +51,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
 export const settingsPath = (tab: SettingsTab = "general") => (tab === "general" ? "/settings" : `/settings/${tab}`);
 
-type Entry = { id: SettingsTab; label: () => string; Icon: LucideIcon; scope?: string };
+type Entry = { id: SettingsTab; label: () => string; Icon: LucideIcon; scope?: string; shell?: boolean };
 const NAV: { group: () => string; entries: Entry[] }[] = [
   {
     group: msg.settings_group_viewing,
@@ -55,6 +59,7 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
       { id: "general", label: msg.general, Icon: SlidersHorizontal },
       { id: "subtitles", label: msg.subtitles, Icon: Captions },
       { id: "devices", label: msg.devices, Icon: Tv },
+      { id: "server", label: msg.server, Icon: Laptop, shell: true },
     ],
   },
   {
@@ -72,7 +77,7 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
 ];
 export const canSee = (tab: SettingsTab) => {
   const e = NAV.flatMap((g) => g.entries).find((x) => x.id === tab);
-  return e !== undefined && (e.scope === undefined || can(e.scope));
+  return e !== undefined && (e.scope === undefined || can(e.scope)) && (!e.shell || desktop() !== undefined);
 };
 
 type Props = { tab: string; onClose: () => void };
@@ -123,6 +128,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "general" && <GeneralTab />}
           {tab === "subtitles" && <SubtitlesTab />}
           {tab === "devices" && <DevicesTab />}
+          {tab === "server" && <ServerTab />}
           {tab === "library" && <LibraryTab />}
           {tab === "downloads" && <DownloadsTab />}
           {tab === "playback" && <PlaybackTab />}

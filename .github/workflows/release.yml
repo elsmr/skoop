@@ -1,9 +1,13 @@
 name: release
 # A merge to main that carries changesets (.changeset/*.md, from `bunx changeset`)
-# releases: `changeset version` bumps packages/cli/package.json and its
-# CHANGELOG.md, that commit goes to main, and the release v<version> is
-# published with every binary, the APK and the image. A merge without
-# changesets does nothing. Run by hand, `publish` off only builds.
+# releases each component they move: packaging/version.sh bumps the versions and
+# CHANGELOG.md files, that commit goes to main, and each moved component gets a
+# release of its own. The server (packages/cli) is server-v<version>: every
+# binary, SHA256SUMS, the Homebrew formula and the image, and its notes carry the
+# web app's, as a web bump re-releases the server that embeds it. The TV app is
+# tv-v<version> with the APK. Only server releases are the repository's latest.
+# A merge without changesets does nothing. Run by hand it builds one component
+# at a given version; `publish` off only builds.
 # Everything stays as private as the repository: the release, and the image on
 # ghcr.io, which inherits the repository's visibility.
 on:
@@ -11,8 +15,13 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      component:
+        description: "what to build"
+        type: choice
+        options: [server, tv]
+        required: true
       version:
-        description: "x.y.z — stamped into the binary; names the image tag and the release v<x.y.z>"
+        description: "x.y.z — stamped into the component; names its release <component>-v<x.y.z> (and the server's image tag)"
         required: true
       publish:
         description: "publish the release and push the image"
@@ -29,8 +38,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Each component's new version, empty when it did not move.
     outputs:
-      version: ${{ steps.v.outputs.version }}
+      server: ${{ steps.v.outputs.server }}
+      web: ${{ steps.v.outputs.web }}
+      desktop: ${{ steps.v.outputs.desktop }}
+      tv: ${{ steps.v.outputs.tv }}
       sha: ${{ steps.v.outputs.sha }}
       publish: ${{ steps.v.outputs.publish }}
     steps:
@@ -42,34 +55,31 @@ jobs:
       - id: v
         env:
           EVENT: ${{ github.event_name }}
+          INPUT_COMPONENT: ${{ inputs.component }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
           if [ "$EVENT" = workflow_dispatch ]; then
-            { echo "version=$INPUT_VERSION"; echo "sha=$GITHUB_SHA"; echo "publish=$INPUT_PUBLISH"; } >> "$GITHUB_OUTPUT"
+            { echo "$INPUT_COMPONENT=$INPUT_VERSION"; echo "sha=$GITHUB_SHA"; echo "publish=$INPUT_PUBLISH"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! ls .changeset/*.md > /dev/null 2>&1; then
-            echo "publish=skip" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          bunx changeset version
+          moved=$(packaging/version.sh)
+          [ -n "$moved" ] || exit 0
           # bun.lock records each workspace's version.
           bun install
-          v=$(bun -e 'console.log((await Bun.file("packages/cli/package.json").json()).version)')
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "dev: release $v"
+          git commit -m "dev: release $(printf '%s\n' "$moved" | sed 's/=/ /' | paste -sd ',' - | sed 's/,/, /g')"
           git push origin HEAD:main
-          { echo "version=$v"; echo "sha=$(git rev-parse HEAD)"; echo "publish=true"; } >> "$GITHUB_OUTPUT"
+          { echo "$moved"; echo "sha=$(git rev-parse HEAD)"; echo "publish=true"; } >> "$GITHUB_OUTPUT"
 
   # Each target's rqbit addon, built where it runs: release.sh embeds all five.
   # Ubuntu 22.04 links the Linux ones against glibc 2.35.
   addon:
     needs: version
-    if: needs.version.outputs.publish != 'skip'
+    if: needs.version.outputs.server != ''
     strategy:
       matrix:
         include:
@@ -100,12 +110,13 @@ jobs:
           path: packages/rqbit/rqbit.*.node
           if-no-files-found: error
 
-  # Signed with the release key so each published APK installs over the last one;
-  # the downloader URL .../releases/latest/download/skoop-tv.apk relies on the fixed name.
+  # Signed with the release key so each published APK installs over the last one.
   tv:
     needs: version
-    if: needs.version.outputs.publish != 'skip'
+    if: needs.version.outputs.tv != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,7 +130,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: stamp version
-        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.version }}"
+        run: bun -e 'const p="packages/tv/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.tv }}"
       - name: release key
         env:
           KEYSTORE: ${{ secrets.SKOOP_TV_KEYSTORE }}
@@ -139,12 +150,33 @@ jobs:
       - run: mv packages/tv/app/build/outputs/apk/release/app-release.apk skoop-tv.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: skoop-tv-${{ needs.version.outputs.version }}
+          name: skoop-tv-${{ needs.version.outputs.tv }}
           path: skoop-tv.apk
           if-no-files-found: error
+      # tv-latest is one release whose APK every TV release replaces: the Downloader URL
+      # .../releases/download/tv-latest/skoop-tv.apk relies on it and on the fixed name.
+      - name: release
+        if: needs.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.tv }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          set -eu
+          if gh release view "tv-v$V" > /dev/null 2>&1; then echo "tv-v$V exists; left as it is"; exit 0; fi
+          awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/tv/CHANGELOG.md > notes.md 2> /dev/null || true
+          [ -s notes.md ] || echo "Skoop TV $V" > notes.md
+          gh release create "tv-v$V" --target "$SHA" --title "Skoop TV $V" --notes-file notes.md --latest=false skoop-tv.apk
+          gh release view tv-latest > /dev/null 2>&1 ||
+            gh release create tv-latest --target "$SHA" --title "Skoop TV, newest" --latest=false \
+              --notes "The newest skoop-tv.apk, replaced by every tv-v* release."
+          gh release upload tv-latest skoop-tv.apk --clobber
+
+  # desktop goes here, not built yet: a job that runs `if: needs.version.outputs.desktop != ''`
+  # and publishes desktop-v<version> with --latest=false, as `tv` does.
 
   binaries:
-    needs: [version, addon, tv]
+    needs: [version, addon]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -161,41 +193,40 @@ jobs:
           pattern: rqbit-*
           path: packages/rqbit
           merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: skoop-tv-${{ needs.version.outputs.version }}
-          path: packages/cli/dist/tv
-      - run: packaging/release.sh "${{ needs.version.outputs.version }}"
+      - run: packaging/release.sh "${{ needs.version.outputs.server }}"
       - name: smoke
         run: |
           set -eu
           tar -xzf packages/cli/dist/release/skoop-linux-x64.tar.gz -C /tmp
-          test "$(/tmp/skoop --version)" = "${{ needs.version.outputs.version }}"
+          test "$(/tmp/skoop --version)" = "${{ needs.version.outputs.server }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: skoop-${{ needs.version.outputs.version }}
+          name: skoop-${{ needs.version.outputs.server }}
           path: packages/cli/dist/release/
       - name: release
         if: needs.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ needs.version.outputs.version }}
+          V: ${{ needs.version.outputs.server }}
+          WEB: ${{ needs.version.outputs.web }}
           SHA: ${{ needs.version.outputs.sha }}
         run: |
           set -eu
           # A manual rerun for a version already out only rebuilds and pushes the image.
-          if gh release view "v$V" > /dev/null 2>&1; then echo "v$V exists; left as it is"; exit 0; fi
-          awk -v v="$V" '/^## /{if(f)exit; f=($2==v); next} f' packages/cli/CHANGELOG.md > notes.md 2> /dev/null || true
+          if gh release view "server-v$V" > /dev/null 2>&1; then echo "server-v$V exists; left as it is"; exit 0; fi
+          section() { awk -v v="$2" '/^## /{if(f)exit; f=($2==v); next} f' "$1" 2> /dev/null || true; }
+          section packages/cli/CHANGELOG.md "$V" > notes.md
           [ -s notes.md ] || echo "Skoop $V" > notes.md
-          gh release create "v$V" --target "$SHA" --title "Skoop $V" --notes-file notes.md \
-            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip packages/cli/dist/release/SHA256SUMS packages/cli/dist/tv/skoop-tv.apk
+          if [ -n "$WEB" ]; then printf '\n## Web app %s\n' "$WEB" >> notes.md; section packages/web/CHANGELOG.md "$WEB" >> notes.md; fi
+          gh release create "server-v$V" --target "$SHA" --title "Skoop $V" --notes-file notes.md --latest \
+            packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip \
+            packages/cli/dist/release/SHA256SUMS packages/cli/dist/release/skoop.rb
 
   # Each platform builds on its own runner (no QEMU) and pushes by digest;
   # `manifest` then names the pair. The rqbit stage is the addon the `addon`
   # job already built, so no Rust compiles here. Layers cache per platform.
   image:
     needs: [version, addon]
-    if: needs.version.outputs.publish != 'skip'
     strategy:
       matrix:
         # README "Image variants" says which exist; intel and amd are amd64 only.
@@ -218,7 +249,7 @@ jobs:
         with:
           bun-version-file: package.json
       - name: stamp version
-        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.version }}"
+        run: bun -e 'const p="packages/cli/package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.server }}"
       - uses: actions/download-artifact@v4
         with:
           name: rqbit-${{ matrix.triple }}
@@ -277,7 +308,7 @@ jobs:
       - working-directory: ${{ runner.temp }}/digests
         env:
           IMAGE: ghcr.io/${{ github.repository }}
-          V: ${{ needs.version.outputs.version }}
+          V: ${{ needs.version.outputs.server }}
           SUFFIX: ${{ matrix.gpu != 'full' && format('-{0}', matrix.gpu) || '' }}
         run: |
           set --

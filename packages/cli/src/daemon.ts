@@ -29,6 +29,7 @@ import {
   subtitleProviders,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
+import { version as WEB_VERSION } from "@skoop/web/package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
 import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
@@ -151,6 +152,13 @@ export const daemon: Command = {
   description:
     "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active downloads at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
   subcommands: [install, uninstall, logs, onePass, hooks, unhook],
+  options: {
+    attached: {
+      type: "boolean",
+      default: false,
+      description: "stop when stdin closes: for an app that runs the daemon as its child",
+    },
+  },
   examples: ["skoop daemon", "skoop daemon install", "skoop daemon logs", "skoop daemon hooks"],
   run: (ctx) => launch(ctx, false),
 };
@@ -212,6 +220,7 @@ const start = (
     afterHook: echo,
     auth,
     version: VERSION,
+    webVersion: WEB_VERSION,
     serverId: id,
     // The web app loads its telemetry SDK only when this is set: debug, and exporting.
     otlp: log.enabled("debug") ? relayTarget() : undefined,
@@ -325,7 +334,10 @@ const start = (
       void pass("startup");
       return fromSafe(
         new Promise<number>((resolve) => {
+          const stopping = { done: false };
           const stop = (signal: string) => {
+            if (stopping.done) return;
+            stopping.done = true;
             log.info("stopping", { signal });
             clearInterval(timer);
             unwatch?.();
@@ -336,6 +348,11 @@ const start = (
           };
           process.once("SIGINT", () => stop("SIGINT"));
           process.once("SIGTERM", () => stop("SIGTERM"));
+          // A parent that dies without signalling (crash, kill -9) still closes the pipe.
+          if (ctx.flags.attached === true) {
+            process.stdin.once("end", () => stop("stdin closed"));
+            process.stdin.resume();
+          }
         }),
       );
     }),

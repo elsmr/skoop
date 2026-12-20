@@ -1,0 +1,9 @@
+{
+  "name": "@skoop/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "sidecar": "bun sidecar.ts",
+    "bundle": "bun sidecar.ts && bunx @tauri-apps/cli@2 build --config tauri.bundle.conf.json && bun appimage.ts"
+  }
+}

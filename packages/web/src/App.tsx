@@ -24,6 +24,7 @@ import { activeFilterCount, type Filters, type Sort, type Tab } from "@/library/
 import { playKey, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { PlayerLayer, usePlayerOver } from "@/player/PlayerLayer";
+import { offerDesktopUpdate } from "@/player/native";
 import { ACTIVITY, addPath, PLAY_ROUTE, playPath, SETTINGS, titlePath } from "@/routes";
 import type { DownloadRow } from "@skoop/contract";
 import { connectLive, useLive } from "@/api/status";
@@ -36,6 +37,7 @@ export const App = () => {
   const watch = useWatch((s) => s.watch);
   useEffect(connectLive, []);
   useEffect(loadMe, []);
+  useEffect(offerDesktopUpdate, []);
   usePrefsEffects();
   const { lib, libUrl, onLibrary, setLib, draft, setDraft } = useLibraryUrl();
   const { tab, f, sort, q } = lib;
@@ -112,7 +114,7 @@ export const App = () => {
     <TooltipProvider>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring macos:focus:left-(--toolbar-inset)"
       >
         {msg.skip_to_library()}
       </a>

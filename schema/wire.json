@@ -2344,6 +2344,9 @@
     "Health": {
       "type": "object",
       "properties": {
+        "apiLevel": {
+          "type": "integer"
+        },
         "pid": {
           "type": "number"
         },
@@ -2733,6 +2736,9 @@
         "version": {
           "type": "string"
         },
+        "webVersion": {
+          "type": "string"
+        },
         "pid": {
           "type": "number"
         },
@@ -2751,6 +2757,7 @@
       },
       "required": [
         "version",
+        "webVersion",
         "pid",
         "startedAt",
         "listen",

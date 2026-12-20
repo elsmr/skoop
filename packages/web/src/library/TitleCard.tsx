@@ -14,6 +14,7 @@ import { Button } from "@/shared/ui/button";
 import { Progress } from "@/shared/ui/progress";
 import { cn } from "@/shared/utils";
 import { clock } from "@/player/labels";
+import { nativeMenu } from "@/player/native";
 import { isFailure } from "@/activity/dismissed";
 import { cap, left, list, mbs, percent, runtime, years } from "@/shared/format";
 import {
@@ -190,6 +191,45 @@ export const TitleCard = memo(
         failed.length ? msg.n_failed({ count: failed.length }) : "",
       ].filter(Boolean),
     );
+    const actions =
+      target === undefined
+        ? []
+        : [
+            series &&
+              !seriesDone && {
+                id: "watched",
+                label: msg.mark_watched(),
+                Icon: Check,
+                run: () => void put(markWatch(t.imdbId, { watched: true })),
+              },
+            series &&
+              anyWatched && {
+                id: "unwatched",
+                label: msg.mark_unwatched(),
+                Icon: Undo2,
+                run: () => void put(markWatch(t.imdbId, { watched: false })),
+              },
+            !series &&
+              !row?.watched && {
+                id: "watched",
+                label: msg.mark_watched(),
+                Icon: Check,
+                run: () => void put(reportWatch(t.imdbId, target, { watched: true })),
+              },
+            !series &&
+              row && {
+                id: "unwatched",
+                label: row.watched ? msg.mark_unwatched() : msg.reset_progress(),
+                Icon: Undo2,
+                run: () => void put(reportWatch(t.imdbId, target, { watched: false })),
+              },
+            resume && {
+              id: "hide",
+              label: msg.hide(),
+              Icon: EyeOff,
+              run: () => void put(markWatch(t.imdbId, { hidden: true })),
+            },
+          ].filter((a) => a !== false && a !== undefined);
     const r = t.item?.ratings;
     const ratings = onPoster(show, r);
     return (
@@ -207,6 +247,7 @@ export const TitleCard = memo(
         onPointerLeave={cool}
         onFocus={warm}
         onBlur={cool}
+        onContextMenu={nativeMenu(actions)}
       >
         <Link
           href={titlePath(t.imdbId)}
@@ -350,31 +391,11 @@ export const TitleCard = memo(
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {series && !seriesDone && (
-                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { watched: true }))}>
-                    <Check aria-hidden className="size-4" /> {msg.mark_watched()}
+                {actions.map((a) => (
+                  <DropdownMenuItem key={a.id} onClick={a.run}>
+                    <a.Icon aria-hidden className="size-4" /> {a.label}
                   </DropdownMenuItem>
-                )}
-                {series && anyWatched && (
-                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { watched: false }))}>
-                    <Undo2 aria-hidden className="size-4" /> {msg.mark_unwatched()}
-                  </DropdownMenuItem>
-                )}
-                {!series && !row?.watched && (
-                  <DropdownMenuItem onClick={() => void put(reportWatch(t.imdbId, target, { watched: true }))}>
-                    <Check aria-hidden className="size-4" /> {msg.mark_watched()}
-                  </DropdownMenuItem>
-                )}
-                {!series && row && (
-                  <DropdownMenuItem onClick={() => void put(reportWatch(t.imdbId, target, { watched: false }))}>
-                    <Undo2 aria-hidden className="size-4" /> {row.watched ? msg.mark_unwatched() : msg.reset_progress()}
-                  </DropdownMenuItem>
-                )}
-                {resume && (
-                  <DropdownMenuItem onClick={() => void put(markWatch(t.imdbId, { hidden: true }))}>
-                    <EyeOff aria-hidden className="size-4" /> {msg.hide()}
-                  </DropdownMenuItem>
-                )}
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           </span>

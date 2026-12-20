@@ -150,16 +150,6 @@ export const GeneralTab = () => {
             </div>
           )}
         </Field>
-        {(prefs.player ?? "builtin") === "builtin" && (
-          <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
-            <Switch
-              id="pref-mini"
-              label={msg.mini_player_title()}
-              checked={prefs.miniPlayer ?? true}
-              onChange={(v) => setPrefs({ miniPlayer: v })}
-            />
-          </Field>
-        )}
       </Tier>
       <Tier label={msg.your_account()}>
         <LanguageTags label={msg.audio_languages()} value={audio} onChange={(v) => void setMe({ audio: v })} />

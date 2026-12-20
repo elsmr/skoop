@@ -3,7 +3,7 @@
 #   packaging/release.sh [version]  →  packages/cli/dist/release/{skoop-<os>-<arch>.tar.gz, skoop-windows-x64.zip, SHA256SUMS, skoop.rb}
 # The workflow runs exactly this; a local run produces the same files.
 # SKOOP_BASE_URL is where the formula fetches from; the default is the GitHub
-# release for the version, `file://…/dist/release` tests it offline.
+# release server-v<version>, `file://…/dist/release` tests it offline.
 # One host cross-compiles all five targets, embedding each one's rqbit addon:
 # packages/rqbit/rqbit.<os>-<arch>[-gnu].node must exist for every target
 # (`bun run build:rqbit <rust triple>`; the workflow builds each on its own
@@ -34,7 +34,7 @@ rm -r "$out/windows-x64"
 
 sha() { awk -v f="skoop-$1.tar.gz" '$2 == f { print $1 }' "$out/SHA256SUMS"; }
 sed -e "s|@VERSION@|$version|" \
-  -e "s|@BASE_URL@|${SKOOP_BASE_URL:-https://github.com/elsmr/skoop/releases/download/v$version}|" \
+  -e "s|@BASE_URL@|${SKOOP_BASE_URL:-https://github.com/elsmr/skoop/releases/download/server-v$version}|" \
   -e "s|@SHA_darwin_arm64@|$(sha darwin-arm64)|" -e "s|@SHA_darwin_x64@|$(sha darwin-x64)|" \
   -e "s|@SHA_linux_arm64@|$(sha linux-arm64)|" -e "s|@SHA_linux_x64@|$(sha linux-x64)|" \
   packaging/skoop.rb.in > "$out/skoop.rb"

@@ -53,6 +53,7 @@ export const SystemTab = () => {
   const warned = checks.filter((c) => c.ok === "warn").length;
   const rows: [string, string][] = [
     [msg.version(), instance.version],
+    [msg.web_version(), instance.webVersion],
     [msg.process(), msg.pid_up_since({ pid: instance.pid, since: ago(instance.startedAt) })],
     [msg.listening(), instance.listen],
     [msg.config(), instance.configFile],

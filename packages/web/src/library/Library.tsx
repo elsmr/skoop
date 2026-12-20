@@ -98,8 +98,8 @@ export const LibraryHeader = ({
   onActivity: () => void;
   onHelp: () => void;
 }) => (
-  <header className="sticky top-0 z-30 border-b bg-background/55 glass">
-    <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6">
+  <header data-tauri-drag-region="deep" className="sticky top-0 z-30 border-b bg-background/55 glass">
+    <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:px-6 macos:h-(--toolbar-h) macos:py-0 macos:ps-(--toolbar-inset)">
       <h1 className="text-2xl text-primary">
         <Link
           href={HOME}

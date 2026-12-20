@@ -88,8 +88,9 @@ The ones that bite agents most:
   adapter bypasses the fakes and reaches the internet from `dev:stack` and `e2e`.
 - Comments say why, not what. Tests are named for the behaviour.
 - Commits: `scope: what changed, as a sentence`; scopes are package names or `dev`, `db`, `docs`.
-- A PR that should ship carries a changeset (`bunx changeset`, package `skoop`); merging it
-  publishes a release. See "Releases" in `CONTRIBUTING.md`.
+- A PR that should ship carries a changeset (`bunx changeset`, each component it changes:
+  `skoop`, `@skoop/web`, `@skoop/desktop`, `@skoop/tv`); merging it publishes their releases.
+  See "Releases" in `CONTRIBUTING.md`.
 
 ## Where things are
 

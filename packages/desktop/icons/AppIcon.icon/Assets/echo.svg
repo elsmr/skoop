@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <g transform="translate(32 32) scale(0.68) translate(-29.5 -32) rotate(-12 32 32)">
+    <path transform="translate(-8 0)" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round" d="M18 12Q15 32 18 52Q36 46 52 34Q54 32 52 30Q36 18 18 12Z"/>
+  </g>
+</svg>

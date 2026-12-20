@@ -5,7 +5,7 @@ import { lastAired } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { Preparing } from "@/player/Overlays";
-import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
+import { useAudioLanguages, useLanguages } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { brings } from "@/title/play";
@@ -44,6 +44,7 @@ export const PlayerPage = ({
   onExpand,
   onDismiss,
   onPip,
+  onMinimize,
   onPlay,
   castTo,
 }: {
@@ -56,6 +57,7 @@ export const PlayerPage = ({
   onExpand?: () => void;
   onDismiss?: () => void;
   onPip?: (on: boolean) => void;
+  onMinimize: () => void;
   // Another file of the same title, from the credits of this one.
   onPlay: (file: MediaFile) => void;
   // From ?a= and ?s=, when the title page picked tracks.
@@ -69,7 +71,6 @@ export const PlayerPage = ({
 }) => {
   const languages = useLanguages();
   const audioLanguages = useAudioLanguages();
-  const keep = usePrefs((p) => p.miniPlayer ?? true);
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.
@@ -189,7 +190,7 @@ export const PlayerPage = ({
       onExpand={onExpand}
       onDismiss={onDismiss}
       onPip={onPip}
-      keep={keep}
+      onMinimize={onMinimize}
       nextUp={next}
       indexing={row}
       onIndex={onIndex}

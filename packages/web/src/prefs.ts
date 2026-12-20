@@ -71,8 +71,6 @@ export type Prefs = {
   theme: Theme;
   player?: string;
   customPlayer?: string;
-  // Leaving the player keeps it going in a corner (default); off, leaving stops it, TV included.
-  miniPlayer?: boolean;
   subtitles?: Partial<SubtitleStyle>;
   subtitlesHdr?: Partial<SubtitleStyle>;
 };
@@ -90,7 +88,6 @@ const read = (): Prefs =>
         theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
         player: typeof r.player === "string" ? r.player : undefined,
         customPlayer: typeof r.customPlayer === "string" ? r.customPlayer : undefined,
-        miniPlayer: typeof r.miniPlayer === "boolean" ? r.miniPlayer : undefined,
         subtitles: typeof r.subtitles === "object" && r.subtitles !== null ? subtitleStyle(r.subtitles) : undefined,
         subtitlesHdr:
           typeof r.subtitlesHdr === "object" && r.subtitlesHdr !== null ? subtitleStyle(r.subtitlesHdr) : undefined,

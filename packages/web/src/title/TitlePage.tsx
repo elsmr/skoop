@@ -287,9 +287,12 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
 
   return (
     <>
-      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4" tabIndex={-1}>
-        <BackButton label={seed?.back ? msg.add() : msg.library()} onClick={onClose} />
-
+      <div data-tauri-drag-region="deep" className="macos:px-(--toolbar-inset)">
+        <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6 sm:pt-4 macos:flex macos:h-(--toolbar-h) macos:items-center macos:pt-0">
+          <BackButton label={seed?.back ? msg.add() : msg.library()} onClick={onClose} />
+        </div>
+      </div>
+      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 sm:px-6" tabIndex={-1}>
         <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
           <div>
             <Poster

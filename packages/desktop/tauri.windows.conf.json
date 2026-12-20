@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["msi", "nsis"],
+    "resources": { "binaries/libmpv-2.dll": "libmpv-2.dll" }
+  }
+}
