@@ -8,8 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 // A daemon seen on the LAN. `url` is its address on this network, not the
-// advertised origin: a proxy hostname may not resolve from the TV.
-data class FoundDaemon(val name: String, val url: String)
+// advertised origin: a proxy hostname may not resolve from the TV. `id` is the
+// server's own; a daemon from before ids is keyed by its service name.
+data class FoundDaemon(val id: String, val name: String, val url: String)
 
 private const val SERVICE = "_skoop._tcp."
 
@@ -23,6 +24,10 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
   var resolving = false
   // Callbacks arrive on the framework's threads, not one of ours.
   val lock = Any()
+
+  // One server can be seen under two service names, e.g. its old instance
+  // label still cached beside the new one; it is listed once.
+  fun listed() = found.values.distinctBy { it.id }
 
   fun resolveNext() {
     val next =
@@ -44,11 +49,12 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
           if (host != null) {
             val txt = info.attributes.mapValues { it.value?.decodeToString() ?: "" }
             val name = txt["name"]?.takeIf { it.isNotBlank() } ?: info.serviceName
-            val d = FoundDaemon(name, "http://$host:${info.port}")
+            val id = txt["id"]?.takeIf { it.isNotBlank() } ?: info.serviceName
+            val d = FoundDaemon(id, name, "http://$host:${info.port}")
             trySend(
               synchronized(lock) {
                 found[info.serviceName] = d
-                found.values.toList()
+                listed()
               }
             )
           }
@@ -77,8 +83,7 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
       }
 
       override fun onServiceLost(info: NsdServiceInfo) {
-        synchronized(lock) { if (found.remove(info.serviceName) != null) found.values.toList() else null }
-          ?.let { trySend(it) }
+        synchronized(lock) { if (found.remove(info.serviceName) != null) listed() else null }?.let { trySend(it) }
       }
     }
   trySend(emptyList())
