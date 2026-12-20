@@ -24,6 +24,7 @@ import {
   pruneEvents,
   restartClocks,
   seconds,
+  serverId,
   signingKey,
   subtitleProviders,
 } from "@skoop/core";
@@ -32,8 +33,18 @@ import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
 import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
 import { type Command, type Ctx, EXIT } from "./main";
-import { install, logs, uninstall } from "./service";
-import { attempt, type Failure, fromSafe, okAsync, type RA, ResultAsync, settle } from "@skoop/std/result";
+import { health, install, logs, uninstall } from "./service";
+import {
+  attempt,
+  errAsync,
+  fail,
+  type Failure,
+  fromSafe,
+  okAsync,
+  type RA,
+  ResultAsync,
+  settle,
+} from "@skoop/std/result";
 import { relayTarget } from "./telemetry";
 
 // The web build, when there is one: always in the compiled binary; in a
@@ -95,14 +106,31 @@ const echoEvents = (db: Db, from: { id: number }) =>
     (f: Failure) => log.error("events", { scope: f.scope, err: f.message }),
   );
 
+// The listen address is the single-instance lock, but the engine's own port
+// would clash first, so a Skoop already holding it is asked before anything starts.
+const vacant = (ctx: Ctx): RA<void> =>
+  health(ctx).andThen((h) =>
+    h
+      ? errAsync(
+          fail(
+            "daemon",
+            `another Skoop server (pid ${h.pid}) is already running on ${ctx.config.daemon.listen}; stop it, or change daemon.listen`,
+          ),
+        )
+      : okAsync(undefined),
+  );
+
 const launch = (ctx: Ctx, once: boolean): RA<number> =>
-  ResultAsync.combine([
-    builtinEngine(ctx.config.clients.builtin, paths.dataDir),
-    signingKey(paths.signingKey),
-    cliSecret(paths.cliSecret),
-    webFiles,
-  ]).andThen(([eng, key, secret, files]) =>
-    start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files, once),
+  (once ? okAsync(undefined) : vacant(ctx)).andThen(() =>
+    ResultAsync.combine([
+      builtinEngine(ctx.config.clients.builtin, paths.dataDir),
+      signingKey(paths.signingKey),
+      cliSecret(paths.cliSecret),
+      serverId(paths.serverId),
+      webFiles,
+    ]).andThen(([eng, key, secret, id, files]) =>
+      start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, id, files, once),
+    ),
   );
 
 const onePass: Command = {
@@ -145,6 +173,7 @@ const start = (
   ctx: Ctx,
   eng: Engine | undefined,
   auth: ApiDeps["auth"],
+  id: string,
   web: ApiDeps["web"],
   once: boolean,
 ): RA<number> => {
@@ -183,6 +212,7 @@ const start = (
     afterHook: echo,
     auth,
     version: VERSION,
+    serverId: id,
     // The web app loads its telemetry SDK only when this is set: debug, and exporting.
     otlp: log.enabled("debug") ? relayTarget() : undefined,
   });
@@ -227,11 +257,10 @@ const start = (
         return new Response("internal error", { status: 500 });
       },
     }),
-  ).mapErr((f) =>
-    /EADDRINUSE/.test(String(f.cause))
-      ? { ...f, message: `already running: ${ctx.config.daemon.listen} is taken (or change daemon.listen)` }
-      : f,
-  );
+  ).mapErr((f) => ({
+    ...f,
+    message: `cannot listen on ${ctx.config.daemon.listen}: ${f.message} (change daemon.listen)`,
+  }));
 
   // A client saved from the web app later is watched from the next start;
   // hooks and the reconcile timer cover it until then.

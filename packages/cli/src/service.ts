@@ -2,8 +2,9 @@ import { realpathSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { hookUrl } from "@skoop/core";
-import type { Health } from "@skoop/contract";
+import { hookUrl, localUrl } from "@skoop/core";
+import { Health } from "@skoop/contract";
+import * as v from "valibot";
 import { CLAIM_MSG, claimBanner } from "./claim";
 import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT } from "./main";
@@ -141,7 +142,7 @@ const runAll = (cmds: string[][], tolerate = /bootout/): RA<void> =>
 export const health = (ctx: Ctx): RA<Health | undefined> =>
   attemptAsync(
     "service",
-    fetch(`http://${ctx.config.daemon.listen}/health`, {
+    fetch(`${localUrl(ctx.config.daemon.listen)}/health`, {
       headers: { "User-Agent": "skoop/0.1 (service)" },
       signal: AbortSignal.timeout(2000),
     }),
@@ -150,7 +151,7 @@ export const health = (ctx: Ctx): RA<Health | undefined> =>
       res.ok
         ? attemptAsync(
             "service",
-            res.json().then((h: Health) => h),
+            res.json().then((j: unknown) => (v.is(Health, j) ? j : undefined)),
           )
         : okAsync(undefined),
     )
