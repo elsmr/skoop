@@ -91,5 +91,8 @@ const rsaPem = async () => {
 };
 export const signingKey = (path: string): RA<string> => persisted(path, rsaPem);
 export const cliSecret = (path: string): RA<string> => persisted(path, async () => secret(32));
+// Hex, so a prefix of it can go in a DNS label.
+export const serverId = (path: string): RA<string> =>
+  persisted(path, async () => crypto.randomUUID().replaceAll("-", ""));
 export const readCliSecret = (path: string): RA<string> =>
   attemptAsync("auth", Bun.file(path).text()).map((s) => s.trim());

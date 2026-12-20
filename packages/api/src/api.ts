@@ -50,6 +50,8 @@ export type ApiDeps = {
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
   // Shown in Settings › System; the binary's package version.
   version?: string;
+  // Announced on the LAN with the advert; no advert without it.
+  serverId?: string;
   // Where the web app's telemetry is relayed; the web app exports nothing when absent.
   otlp?: OtlpRelay;
 };
@@ -68,6 +70,7 @@ export type Ctx = {
   essential: ReadonlySet<string>;
   health: (patch?: Partial<T.Health>) => T.Health;
   version: string;
+  serverId?: string;
 };
 
 // Every route names the scope it needs; unlisted ones (/health, hooks, the
@@ -84,6 +87,7 @@ export const api = ({
   afterHook,
   auth,
   version = "dev",
+  serverId,
   otlp,
 }: ApiDeps) => {
   const raw = channel(() =>
@@ -130,6 +134,7 @@ export const api = ({
     essential,
     health,
     version,
+    serverId,
     publish,
   };
   const items = itemsApi(ctx, files, probes, pictures);

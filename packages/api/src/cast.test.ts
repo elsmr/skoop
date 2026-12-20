@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import "@skoop/core/test";
-import { disowned, fit, patchOf, pathOf, redacted, target } from "./cast";
+import { parseConfig } from "@skoop/core";
+import { unwrap } from "@skoop/core/test";
+import { disowned, fit, patchOf, pathOf, redacted, skoopAdvert, skoopServer, target } from "./cast";
 import type { MediaFile, Stream } from "@skoop/contract";
 
 const stream = (index: number, codec: string, type: Stream["type"]): Stream => ({
@@ -104,4 +106,52 @@ test("redacted keeps the TV's media token out of the session everyone else sees"
   );
   expect(redacted({ ...view, path: "/media/tt0000001/movie/file" }).path).toBe("/media/tt0000001/movie/file");
   expect(redacted({ ...view, path: "" }).path).toBe("");
+});
+
+const ID = "1a2b3c4d5e6f";
+const advertFor = (daemon: Record<string, unknown>) =>
+  skoopAdvert(unwrap(parseConfig({ library: { movies: "/m", series: "/s" }, daemon })), ID, "1.2.3", "nas.example.lan");
+
+test("a daemon only loopback reaches is not announced", () => {
+  expect(advertFor({ listen: "127.0.0.1:5700" })).toBeUndefined();
+  expect(advertFor({ listen: "localhost:5700" })).toBeUndefined();
+  expect(advertFor({ listen: "[::1]:5700" })).toBeUndefined();
+  expect(advertFor({ listen: "127.0.0.1:5700", origins: ["https://skoop.example"] })).toBeUndefined();
+});
+
+test("a daemon on the LAN is announced, with its proxy's url when one fronts it", () => {
+  expect(advertFor({ listen: "0.0.0.0:5700" })).toBeDefined();
+  expect(advertFor({ listen: "[::]:5700" })).toBeDefined();
+  expect(advertFor({ listen: "192.168.1.10:5700" })).toBeDefined();
+  expect(advertFor({ listen: "0.0.0.0:5700", origins: ["https://skoop.example"] })?.txt.url).toBe(
+    "https://skoop.example",
+  );
+  expect(advertFor({ listen: "0.0.0.0:5700", origins: ["http://localhost:5700"] })?.txt).not.toHaveProperty("url");
+});
+
+test("the instance is the short hostname and the id's head, the TXT names the server", () => {
+  expect(advertFor({ listen: "0.0.0.0:5710" })).toEqual({
+    service: "_skoop._tcp.local",
+    instance: "nas-1a2b3c",
+    port: 5710,
+    txt: { id: ID, name: "nas", version: "1.2.3" },
+  });
+});
+
+test("a server reads back by its TXT name, else its instance label", () => {
+  const s = { instance: "nas-1a2b3c._skoop._tcp.local", host: "nas-1a2b3c.local", address: "192.168.1.10", port: 5700 };
+  expect(skoopServer({ ...s, txt: { id: ID, name: "Living room", version: "1.2.3" }, ttl: 120 })).toEqual({
+    id: ID,
+    name: "Living room",
+    host: "nas-1a2b3c.local",
+    address: "192.168.1.10",
+    port: 5700,
+    version: "1.2.3",
+  });
+  expect(skoopServer({ ...s, txt: {}, ttl: 120 })).toEqual({
+    name: "nas-1a2b3c",
+    host: "nas-1a2b3c.local",
+    address: "192.168.1.10",
+    port: 5700,
+  });
 });

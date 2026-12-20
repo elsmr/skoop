@@ -495,6 +495,8 @@ export const resolvePaths = (
     db: join(data, "skoop.db"),
     // RSA key the daemon signs tokens with; created on first start.
     signingKey: join(data, "oauth.pem"),
+    // This server's id on the network, kept across restarts and address changes.
+    serverId: join(data, "server.id"),
     // client_secret of the `skoop-cli` OAuth client, shared with CLI processes on this machine.
     cliSecret: join(data, "cli.secret"),
     // The daemon's current setup code while the install has no owner; gone once claimed.
