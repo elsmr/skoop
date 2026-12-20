@@ -167,6 +167,19 @@ test("organize: the ready series is ticked, the movie joins once its title is pi
   expect(cspViolations).toEqual([]);
 });
 
+test("organize: a viewer opening its URL lands on Settings › General", async () => {
+  const viewer = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await viewer.goto(`${d.url}/login`);
+  await viewer.getByLabel("Name").fill("kid");
+  await viewer.getByLabel("Password").fill("long enough");
+  await viewer.getByRole("button", { name: "Sign in" }).click();
+  await viewer.waitForURL(`${d.url}/`);
+  await viewer.goto(`${d.url}/settings/library/organize`);
+  await viewer.waitForURL(`${d.url}/settings`);
+  await visible(viewer.getByRole("heading", { name: "General" }));
+  await viewer.close();
+});
+
 test("player mounts and streams the file; nothing trips the page's CSP", async () => {
   const media = page.waitForResponse((r) => r.url().includes(`/media/${MOVIE.imdb_id}/movie/`) && r.ok());
   await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);

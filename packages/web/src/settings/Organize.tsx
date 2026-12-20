@@ -2,6 +2,8 @@ import type { MediaItem, OrganizeProgress, OrganizeProposal, OrganizeResult } fr
 import { ArrowRight, ChevronDown, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useLocation } from "wouter";
+import { can } from "@/auth/session";
 import { organize } from "@/api/settings";
 import { useLive } from "@/api/status";
 import { useFetched } from "@/shared/hooks";
@@ -13,6 +15,7 @@ import { Screen } from "@/shared/ui/screen";
 import { type Status, StatusIcon } from "@/shared/ui/status";
 import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
+import { settingsPath } from "./Settings";
 
 const ALREADY = "already organized";
 
@@ -135,7 +138,7 @@ const Summary = ({ result }: { result: OrganizeResult }) => {
   );
 };
 
-export const OrganizePage = ({ onClose }: { onClose: () => void }) => {
+const Review = ({ onClose }: { onClose: () => void }) => {
   const [proposals, , reload] = useFetched(() => organize.plan());
   // What the user changed; a ready entry is in by default, one needing a choice once it has a pick.
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
@@ -337,4 +340,14 @@ export const OrganizePage = ({ onClose }: { onClose: () => void }) => {
       )}
     </Screen>
   );
+};
+
+// Like a settings tab the session may not see, a session that may not change the library lands on General.
+export const OrganizePage = ({ onClose }: { onClose: () => void }) => {
+  const [, navigate] = useLocation();
+  const allowed = can("library:write");
+  useEffect(() => {
+    if (!allowed) navigate(settingsPath(), { replace: true });
+  }, [allowed, navigate]);
+  return allowed ? <Review onClose={onClose} /> : null;
 };
