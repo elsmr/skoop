@@ -48,7 +48,8 @@ process.env.OTEL_RESOURCE_ATTRIBUTES = [process.env.OTEL_RESOURCE_ATTRIBUTES, `s
   .join(",");
 // The harness reads SKOOP_BIN and the OTEL_* variables at import time, hence the dynamic import.
 process.env.SKOOP_BIN ??= `bun ${MAIN}`;
-const { daemon, EXTRAS, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until } = await import("./harness");
+const { daemon, EXTRAS, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, UNTAGGED, until, writeUntagged } =
+  await import("./harness");
 process.on("exit", removeTempDirs);
 const { lanAddresses } = await import("@skoop/core");
 
@@ -128,7 +129,9 @@ if (guest.id === undefined) console.error(`add ${GUEST.name}: ${JSON.stringify(g
 // title would not match its release anyway: vocabulary/match.ts norm() keeps
 // "cartographer s" as two words while release names drop the apostrophe.)
 const catalogueOnly = new Set(["The Cartographer's Daughter", "Bramble Street"]);
-const movies = EXTRAS.filter((m) => m.type === "movie" && !catalogueOnly.has(m.name));
+const movies = EXTRAS.filter(
+  (m) => m.type === "movie" && !catalogueOnly.has(m.name) && !UNTAGGED.some((u) => u.imdb_id === m.imdb_id),
+);
 const meridian = { imdb_id: "tt0000012", name: "The Long Meridian", year: "2023" };
 // A season pack: three episodes done, the fourth from a throttled peer, two at 0% forever.
 const tidewater = { imdb_id: "tt0000013", name: "Tidewater Hollow", year: "2019" };
@@ -167,6 +170,7 @@ for (const s of [SHOW, meridian, tidewater]) {
   if (r.code !== 0) console.error(`get ${s.name}: ${r.stderr.trim()}`);
 }
 await skoop(h, "follow", SHOW.imdb_id, "--season", "1");
+await writeUntagged(h, seed.sample);
 
 // A TV signs in with a code someone types on /activate; here every waiting code is approved
 // as the owner. The event the daemon publishes carries only part of the code, hence the database.

@@ -60,6 +60,40 @@ export const TWINS = [
   { imdb_id: "tt0000003", type: "movie", name: "Northern Lights", year: "2010", runtime: "90 min" },
   { imdb_id: "tt0000004", type: "movie", name: "Northern Lights", year: "2019", runtime: "100 min" },
 ];
+// In the library untagged, under messy release names, for organize to match
+// (writeUntagged). The movie's folder carries no year, so it could be either
+// Glass Orchard. Never downloaded.
+export const UNTAGGED = [
+  {
+    imdb_id: "tt0000014",
+    type: "movie",
+    name: "Glass Orchard",
+    year: "2016",
+    runtime: "101 min",
+    imdbRating: "7.0",
+    genres: ["Drama"],
+  },
+  {
+    imdb_id: "tt0000015",
+    type: "movie",
+    name: "Glass Orchard",
+    year: "1987",
+    runtime: "93 min",
+    imdbRating: "6.4",
+    genres: ["Drama"],
+  },
+  {
+    imdb_id: "tt0000016",
+    type: "series",
+    name: "Saltmarsh",
+    year: "2015–2016",
+    runtime: "40 min",
+    status: "Ended",
+    imdbRating: "7.7",
+    genres: ["Crime"],
+    videos: [1, 2].map((e) => ({ season: 1, episode: e, name: `Episode ${e}`, released: daysAgo(3000 - e * 7) })),
+  },
+];
 // The rest of the dev library (e2e/dev.ts decides which are downloaded, stalled,
 // followed or left for Add to find; AGENTS.md has the table). No test names these.
 export const EXTRAS = [
@@ -167,6 +201,7 @@ export const EXTRAS = [
       released: daysAgo(900 - e * 7),
     })),
   },
+  ...UNTAGGED,
 ].map((m) => ({ ...m, poster: poster(m.imdb_id) }));
 const CATALOGUE = [MOVIE, SHOW, ...TWINS, ...EXTRAS];
 
@@ -373,6 +408,23 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
     };
   };
   return { seed, seedPack, sample, port, stop: () => session.stop() };
+};
+
+// UNTAGGED as a library filled by hand holds it: release names, a sample beside
+// the feature, an nfo. Returns the two folders.
+export const writeUntagged = async (h: Pick<Home, "movies" | "series">, video: Uint8Array) => {
+  const movie = join(h.movies, "Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP");
+  const series = join(h.series, "Saltmarsh.S01.720p.HDTV.x264-GRP");
+  await Promise.all([mkdir(join(movie, "Sample"), { recursive: true }), mkdir(series, { recursive: true })]);
+  await Promise.all([
+    writeFile(join(movie, "glass.orchard.1080p.web-dl.h264-grp.mkv"), video),
+    writeFile(join(movie, "Sample", "glass.orchard.sample.mkv"), video),
+    writeFile(join(movie, "Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP.nfo"), "release notes\n"),
+    writeFile(join(series, "saltmarsh.s01e01.720p.hdtv.x264-grp.mkv"), video),
+    writeFile(join(series, "saltmarsh.s01e02.720p.hdtv.x264-grp.mkv"), video),
+    writeFile(join(series, "saltmarsh.s01e01.sample.mkv"), video),
+  ]);
+  return { movie, series };
 };
 
 const freePort = () => {

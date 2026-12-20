@@ -45,11 +45,12 @@ What the seeded library contains, and why each item is there:
 | The Cartographer's Daughter | in the fake catalogue only — what Add finds |
 | Bramble Street | in the fake catalogue only, with an S01 pack whose E01 comes from the throttled peer — what Play now in Add starts |
 | Northern Lights (2010) and (2019) | same title twice — the disambiguation path |
+| Glass Orchard (2016) and (1987), Saltmarsh S01 | untagged release folders in the library roots (a sample, an nfo): what organize matches; the movie's folder has no year, so it needs a pick |
 
 Every title also gets an English subtitle from the fake SubDL (`/subtitle/<imdb>.EN.srt`, one cue
 naming itself); Tidewater's episodes get theirs while still downloading, staged in `$SKOOP_HOME/staging`.
 
-All fictional. Ids `tt0000001`–`tt0000013` sit below any real IMDb id. Add to `EXTRAS` in
+All fictional. Ids `tt0000001`–`tt0000016` sit below any real IMDb id. Add to `EXTRAS` in
 `e2e/harness.ts` when a state is missing; existing tests name only `MOVIE`, `SHOW`, `TWINS`.
 
 ## Next to other agents
