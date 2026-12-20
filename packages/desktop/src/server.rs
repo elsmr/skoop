@@ -288,6 +288,7 @@ impl Sidecar {
             .args(["daemon", "--attached"])
             .env_clear()
             .envs(inherited())
+            .envs(path().map(|p| ("PATH", p)))
             .env("SKOOP_CONFIG_DIR", &dirs.config)
             .env("SKOOP_DATA_DIR", &dirs.data)
             .env("SKOOP_DAEMON__LISTEN", format!("{host}:{port}"))
@@ -376,6 +377,13 @@ fn downloads(data: &Path) -> Result<PathBuf, String> {
         });
     }
     Ok(dir)
+}
+
+// The bundles put ffmpeg and ffprobe beside the app; the daemon looks for them on PATH.
+fn path() -> Option<std::ffi::OsString> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&rest))).ok()
 }
 
 // $SKOOP_BIN, else bundled beside this executable, else whatever is on PATH.

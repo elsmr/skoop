@@ -25,6 +25,7 @@
         "libmpv-macos/libuchardet.dylib",
         "libmpv-macos/libxml2.dylib"
       ],
+      "files": { "MacOS/ffmpeg": "binaries/ffmpeg", "MacOS/ffprobe": "binaries/ffprobe" },
       "signingIdentity": "-",
       "hardenedRuntime": false
     }

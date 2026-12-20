@@ -1,6 +1,10 @@
 {
   "bundle": {
     "targets": ["msi", "nsis"],
-    "resources": { "binaries/libmpv-2.dll": "libmpv-2.dll" }
+    "resources": {
+      "binaries/libmpv-2.dll": "libmpv-2.dll",
+      "binaries/ffmpeg.exe": "ffmpeg.exe",
+      "binaries/ffprobe.exe": "ffprobe.exe"
+    }
   }
 }

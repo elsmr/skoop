@@ -1,0 +1,80 @@
+name: deps-ffmpeg
+# Builds packages/desktop/ffmpeg.sh for each target and publishes the archives,
+# with BtbN's Windows LGPL build mirrored beside them, as the release
+# deps-ffmpeg-<version> that packages/desktop/ffmpeg.ts downloads by sha256.
+# A published release is never changed: its archives are pinned. A new build
+# goes out under a new version in ffmpeg.sh, or after deleting the release.
+on:
+  push:
+    paths:
+      - packages/desktop/ffmpeg.sh
+      - .github/workflows/deps-ffmpeg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # The same as ffmpeg.ts's x86_64-pc-windows-msvc entry.
+  WINDOWS_RELEASE: autobuild-2026-12-20-12-53
+  WINDOWS_ARCHIVE: ffmpeg-n9.1-55-g7b14643730-win64-lgpl-9.1.zip
+  WINDOWS_SHA256: 73d47bd4e22331c0512db0c772e449aec9c623d70dbc94fe8fc4981cabe5204c
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: packages/desktop/ffmpeg
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('packages/desktop/ffmpeg.sh') }}
+      - if: runner.os == 'macOS'
+        run: brew install meson ninja pkgconf nasm
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake meson ninja-build nasm clang pkg-config
+      - name: build
+        run: |
+          dist=$(packages/desktop/ffmpeg.sh)
+          ver=$(sed -n 's/^ver=//p' packages/desktop/ffmpeg.sh)
+          name=ffmpeg-$ver-${{ matrix.target }}.tar.xz
+          "$dist/ffmpeg" -hide_banner -version
+          tar cJf "$name" -C "$dist" .
+          shasum -a 256 "$name" | tee "$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffmpeg-*.tar.xz*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: mirror the Windows build
+        run: |
+          gh release download "$WINDOWS_RELEASE" -R BtbN/FFmpeg-Builds -p "$WINDOWS_ARCHIVE" -D out
+          echo "$WINDOWS_SHA256  $WINDOWS_ARCHIVE" | tee "out/$WINDOWS_ARCHIVE.sha256" | (cd out && sha256sum -c -)
+      - name: release
+        run: |
+          tag=deps-ffmpeg-$(sed -n 's/^ver=//p' packages/desktop/ffmpeg.sh)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag exists; its archives are pinned, so it stays as it is"
+            exit 0
+          fi
+          gh release create "$tag" out/* --latest=false --title "$tag" \
+            --notes "LGPL ffmpeg and ffprobe for the desktop app. Built by packages/desktop/ffmpeg.sh at ${{ github.sha }}; each archive holds that script, the licences and SOURCES.md. Windows: BtbN/FFmpeg-Builds $WINDOWS_RELEASE, unchanged."
+          sha256sum out/*.tar.xz out/*.zip
