@@ -129,3 +129,5 @@ export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
 };
 export const SETTINGS = "/settings";
 export const ORGANIZE = "/settings/library/organize";
+// The desktop app's first run: where the library lives (settings/YourMedia.tsx).
+export const WELCOME = "/welcome";

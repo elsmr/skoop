@@ -6,13 +6,14 @@ import { useLocation, useRoute, useSearch } from "wouter";
 import { ActivatePage } from "@/auth/Activate";
 import { AddPage } from "@/add/Add";
 import { OrganizePage } from "@/settings/Organize";
+import { YourMediaPage } from "@/settings/YourMedia";
 import { Settings, settingsPath } from "@/settings/Settings";
 import { asSeed, seedOf } from "@/title/seed";
 import { TitlePage } from "@/title/TitlePage";
 import type { Tab } from "@/library/filters";
 import type { Title } from "@/library/model";
 import type { PlayerOver } from "@/player/PlayerLayer";
-import { ACTIVATE, ADD, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE } from "@/routes";
+import { ACTIVATE, ADD, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, WELCOME } from "@/routes";
 
 // A full page over the library. The library stays mounted underneath (its
 // scroll survives, and the card is there for the poster to return to) but
@@ -55,13 +56,15 @@ export const useOverlay = (playerOver: PlayerOver) => {
   const add = path === ADD;
   const activate = path === ACTIVATE;
   const organize = path === ORGANIZE;
+  const welcome = path === WELCOME;
   return {
     titleId,
     add,
     activate,
     settings,
     organize,
-    open: titleId !== undefined || add || activate || onSettings || organize,
+    welcome,
+    open: titleId !== undefined || add || activate || onSettings || organize || welcome,
   };
 };
 
@@ -75,7 +78,7 @@ type Props = {
 };
 
 export const Overlays = ({
-  overlay: { titleId, add, activate, settings, organize },
+  overlay: { titleId, add, activate, settings, organize, welcome },
   titles,
   libUrl,
   covered,
@@ -117,6 +120,11 @@ export const Overlays = ({
       {settings !== undefined && (
         <Page key="settings">
           <Settings tab={settings} onClose={close} />
+        </Page>
+      )}
+      {welcome && (
+        <Page key="welcome">
+          <YourMediaPage />
         </Page>
       )}
       {organize && (

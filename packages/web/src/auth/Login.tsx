@@ -1,4 +1,4 @@
-import { attemptAsync, parseJson } from "@skoop/std/result";
+import { attemptAsync, okAsync, parseJson } from "@skoop/std/result";
 import type { OAuthStatus } from "@skoop/contract";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -11,6 +11,8 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
+import { desktop, type FoundServer, foundServers, shell, shellServer } from "@/player/native";
+import { WELCOME } from "@/routes";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -111,6 +113,35 @@ const WhereElse = () => {
   );
 };
 
+// On the desktop app's own fresh server, other servers it found on the
+// network and the connect page, kept out of the way.
+const Elsewhere = () => {
+  const [found, setFound] = useState<FoundServer[]>([]);
+  const [local, setLocal] = useState(false);
+  useEffect(() => {
+    void shellServer()
+      .andThen((s) => {
+        setLocal(s?.local === true);
+        return s?.local ? foundServers() : okAsync([]);
+      })
+      .map(setFound);
+  }, []);
+  if (!local) return null;
+  const link = "transition-colors outline-none hover:text-foreground focus-visible:text-foreground";
+  return (
+    <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground/60">
+      {found.map((s) => (
+        <button key={s.url} type="button" className={link} onClick={() => void shell("switch_server", { url: s.url })}>
+          {msg.connect_to_instead({ name: s.name })}
+        </button>
+      ))}
+      <button type="button" className={link} onClick={() => void shell("switch_server")}>
+        {msg.connect_by_address()}
+      </button>
+    </div>
+  );
+};
+
 type Step = "code" | "account";
 const slide = {
   initial: (dir: number) => ({ x: dir * 48, opacity: 0 }),
@@ -125,14 +156,18 @@ const field = "h-11 text-base md:text-base";
 // Checking feels like something happened even when the daemon answers instantly.
 const CHECK_MS = 1000;
 
-export const Login = ({ onDone }: { onDone: () => void }) => {
+// `next`: where to go once signed in, when not where the user came from.
+export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
+  // The desktop app opens its own fresh server with the setup code in the
+  // URL; app and server ship together, so only the account is asked for.
+  const [welcome] = useState(() => desktop() !== undefined && new URLSearchParams(location.search).has("token"));
   const [status, setStatus] = useState<OAuthStatus>();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState(normalizeCode(new URLSearchParams(location.search).get("token") ?? ""));
   const [verdict, setVerdict] = useState<Verdict>("typing");
   const [shakes, setShakes] = useState(0);
-  const [step, setStep] = useState<Step>("code");
+  const [step, setStep] = useState<Step>(welcome ? "account" : "code");
   const [dir, setDir] = useState(1);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -169,7 +204,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const onStatus = useEffectEvent((s: OAuthStatus) => {
     setStatus(s);
     if (s.user !== null && !s.claimable) onDone();
-    else if (s.claimable && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
+    else if (s.claimable && !welcome && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
   });
   useEffect(() => {
     const live = { current: true };
@@ -221,14 +256,26 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       ? await post("/oauth/claim", { token: code, name, password })
       : await post("/oauth/login", { name, password });
     setBusy(false);
-    if (!err) return onDone();
+    if (!err) return onDone(claim && welcome ? WELCOME : undefined);
     // The code was accepted a moment ago; if it is refused now it rotated under us.
     if (claim && err.status === 403) back();
     setError(cap(err.message));
   };
 
-  const heading = claim ? (step === "code" ? msg.claim_this_skoop() : msg.create_owner_account()) : msg.welcome_back();
-  const lede = claim ? (step === "code" ? msg.claim_lede() : msg.owner_lede()) : msg.sign_in_lede();
+  const heading = claim
+    ? step === "code"
+      ? msg.claim_this_skoop()
+      : welcome
+        ? msg.create_your_account()
+        : msg.create_owner_account()
+    : msg.welcome_back();
+  const lede = claim
+    ? step === "code"
+      ? msg.claim_lede()
+      : welcome
+        ? msg.create_your_account_lede()
+        : msg.owner_lede()
+    : msg.sign_in_lede();
 
   const codeStep = (
     <>
@@ -279,7 +326,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       </m.div>
       <m.div variants={rise} transition={row(2)}>
         <Button type="submit" size="lg" className="h-11 w-full text-base" loading={busy}>
-          {claim ? msg.create_owner_account_button() : msg.sign_in()}
+          {claim ? (welcome ? msg.create_account() : msg.create_owner_account_button()) : msg.sign_in()}
         </Button>
       </m.div>
     </>
@@ -334,6 +381,11 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
           </p>
         )}
       </m.form>
+      {claim && welcome && step === "account" && (
+        <div className="absolute inset-x-0 bottom-6">
+          <Elsewhere />
+        </div>
+      )}
     </main>
   );
 };

@@ -887,5 +887,19 @@
   "organize_applied": "{count} organized",
   "organize_failed": "{count} failed",
   "organize_skipped": "{count} skipped",
-  "organize_again": "Look again"
+  "organize_again": "Look again",
+  "create_your_account": "Create your account",
+  "create_your_account_lede": "You sign in with it here and on your other devices.",
+  "create_account": "Create account",
+  "connect_to_instead": "Connect to {name} instead",
+  "connect_by_address": "Connect by address",
+  "your_media": "Your media",
+  "your_media_lede": "Where Skoop keeps your movies and series. Settings › Library changes it later.",
+  "start_fresh": "Start fresh",
+  "start_fresh_hint": "New folders: {movies} and {series}",
+  "i_have_media": "I have media",
+  "i_have_media_hint": "The folders that already hold movies or series, one per drive. Skoop organizes them next.",
+  "add_folders": "Add folders…",
+  "kind_of_folder": "What {path} holds",
+  "imports_copied": "Another drive: imports are copied, not linked."
 }

@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { attemptAsync } from "@skoop/std/result";
+import { attemptAsync, type RA } from "@skoop/std/result";
 import type { MediaFile } from "@skoop/contract";
 import { m as msg } from "@/paraglide/messages";
 
@@ -36,6 +36,54 @@ const tooOld = () => (window.skoopDesktop?.ipc ?? 0) < DESKTOP_IPC;
 // The desktop shell's IPC; undefined in a browser, and in a shell too old for
 // this page, which then behaves as a browser.
 export const desktop = () => (typeof window === "undefined" || tooOld() ? undefined : window.__TAURI__);
+
+// One of the shell's other commands; resolves to undefined in a browser.
+export const shell = (cmd: string, args: Record<string, unknown> = {}): RA<unknown> =>
+  attemptAsync("desktop", Promise.resolve(desktop()?.core?.invoke?.(cmd, args)));
+
+const record = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null ? { ...v } : undefined;
+
+// The server the shell shows; `fresh` (the built-in server only) is where a
+// new library goes.
+export type ShellServer = { local: boolean; url: string; fresh?: { movies: string; series: string } };
+
+export const shellServer = (): RA<ShellServer | undefined> =>
+  shell("server_info").map((v) => {
+    const o = record(v);
+    if (typeof o?.url !== "string") return undefined;
+    const f = record(o.fresh);
+    const fresh =
+      typeof f?.movies === "string" && typeof f.series === "string"
+        ? { movies: f.movies, series: f.series }
+        : undefined;
+    return { local: o.mode === "this-computer", url: o.url, fresh };
+  });
+
+// A Skoop server the built-in one's network search found.
+export type FoundServer = { name: string; url: string };
+
+export const foundServers = (): RA<FoundServer[]> =>
+  shell("servers").map((v) =>
+    (Array.isArray(v) ? v : []).flatMap((x): FoundServer[] => {
+      const s = record(x);
+      if (typeof s?.name !== "string" || typeof s.address !== "string" || typeof s.port !== "number") return [];
+      const host = s.address.includes(":") ? `[${s.address}]` : s.address;
+      return [{ name: s.name, url: typeof s.url === "string" ? s.url : `http://${host}:${s.port}` }];
+    }),
+  );
+
+// Library roots read from folders picked in the shell's native picker.
+export type PickedRoot = { path: string; kind: "movies" | "series"; copies: boolean };
+
+export const pickFolders = (): RA<PickedRoot[]> =>
+  shell("pick_folders").map((v) =>
+    (Array.isArray(v) ? v : []).flatMap((x): PickedRoot[] => {
+      const r = record(x);
+      if (typeof r?.path !== "string" || (r.kind !== "movies" && r.kind !== "series")) return [];
+      return [{ path: r.path, kind: r.kind, copies: r.copies === true }];
+    }),
+  );
 
 const DESKTOP_RELEASES = "https://github.com/elsmr/skoop/releases?q=desktop-v&expanded=true";
 const DESKTOP_UPDATE_OFFERED = "skoop.desktop-update-offered";

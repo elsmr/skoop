@@ -55,7 +55,7 @@ export const quality = {
 
 export const roots = {
   get: () => call<LibraryView>("/api/settings/library"),
-  set: (patch: Partial<Record<"movies" | "series", string>>) =>
+  set: (patch: Partial<Record<"movies" | "series", string[]>>) =>
     call<LibraryView>("/api/settings/library", json(patch, "PUT")),
   dirs: (path: string) => call<DirsView>(`/api/settings/library/dirs?path=${encodeURIComponent(path)}`),
 };
