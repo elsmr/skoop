@@ -358,14 +358,14 @@ const Raw = v.strictObject({
         mode: v.optional(
           doc(
             v.picklist(["auto", "off", ...HWACCEL_KINDS]),
-            "auto tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
+            "auto tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda (Windows), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
           ),
           "auto",
         ),
         device: v.optional(
           doc(
             v.string(),
-            "With an explicit mode: the render node (vaapi, qsv: /dev/dri/renderD128) or adapter index (cuda: 0). auto tries every node it finds.",
+            "With an explicit mode: the render node (vaapi, qsv on Linux: /dev/dri/renderD128) or adapter index (cuda, d3d11va, qsv on Windows: 0). auto tries every node it finds.",
           ),
         ),
       }),

@@ -51,14 +51,19 @@ const drmNodes = (): Promise<string[]> =>
 
 // Each candidate in turn until one opens; every failure is kept with the
 // reason, so doctor can say what to install rather than that it failed.
-const tryAll = (xs: Candidate[], ffmpeg: string, rejected: Detected["rejected"] = []): RA<Detected> => {
+const tryAll = (
+  xs: Candidate[],
+  ffmpeg: string,
+  platform: NodeJS.Platform,
+  rejected: Detected["rejected"] = [],
+): RA<Detected> => {
   const [c, ...rest] = xs;
   if (!c) return okAsync({ rejected });
-  if (c.problem) return tryAll(rest, ffmpeg, [...rejected, { candidate: c, problem: c.problem }]);
+  if (c.problem) return tryAll(rest, ffmpeg, platform, [...rejected, { candidate: c, problem: c.problem }]);
   return run([ffmpeg, ...probeArgs(c)]).andThen(({ stderr, code }) =>
     code === 0
       ? okAsync({ active: { kind: c.kind, device: c.device, driver: driverOf(stderr) }, rejected })
-      : tryAll(rest, ffmpeg, [...rejected, { candidate: c, problem: hint(c, stderr) }]),
+      : tryAll(rest, ffmpeg, platform, [...rejected, { candidate: c, problem: hint(c, stderr, platform) }]),
   );
 };
 
@@ -86,6 +91,7 @@ export const hwaccel = (cfg: HwaccelConfig, ffmpeg: string | undefined, platform
               drmNodes: nodes,
             }),
             ffmpeg,
+            platform,
           ),
         ),
       );

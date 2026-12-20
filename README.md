@@ -436,10 +436,12 @@ enabled = true                         # off by default; ~1 MB and a minute or t
                                        # PAL). One audio-only decode per file, ~30 s of one core for a feature.
 
 [hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
-# mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;
-                                       # off | cuda | vaapi | qsv | videotoolbox to force one. Anything that fails runs in
-                                       # software and `doctor` says what to install, mount or chmod
-# device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv) or adapter index (cuda)
+# mode = "auto"                        # tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda
+                                       # (Windows), keeps the first that opens; off | cuda | vaapi | qsv | videotoolbox |
+                                       # d3d11va to force one. Anything that fails runs in software and `doctor` says why
+                                       # (on Linux, what to install, mount or chmod)
+# device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv on Linux) or adapter index (cuda,
+                                       # d3d11va, qsv on Windows)
 ```
 
 ## Running as a service, logs and telemetry
