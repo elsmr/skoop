@@ -128,3 +128,4 @@ export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
   return ADD + (s ? `?${s}` : "");
 };
 export const SETTINGS = "/settings";
+export const ORGANIZE = "/settings/library/organize";

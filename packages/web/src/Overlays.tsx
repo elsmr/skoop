@@ -5,13 +5,14 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useLocation, useRoute, useSearch } from "wouter";
 import { ActivatePage } from "@/auth/Activate";
 import { AddPage } from "@/add/Add";
-import { Settings } from "@/settings/Settings";
+import { OrganizePage } from "@/settings/Organize";
+import { Settings, settingsPath } from "@/settings/Settings";
 import { asSeed, seedOf } from "@/title/seed";
 import { TitlePage } from "@/title/TitlePage";
 import type { Tab } from "@/library/filters";
 import type { Title } from "@/library/model";
 import type { PlayerOver } from "@/player/PlayerLayer";
-import { ACTIVATE, ADD, PLAY_ROUTE, playPath, TITLE_ROUTE } from "@/routes";
+import { ACTIVATE, ADD, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE } from "@/routes";
 
 // A full page over the library. The library stays mounted underneath (its
 // scroll survives, and the card is there for the poster to return to) but
@@ -53,7 +54,15 @@ export const useOverlay = (playerOver: PlayerOver) => {
   const settings = onSettings ? (settingsRoute?.tab ?? "general") : undefined;
   const add = path === ADD;
   const activate = path === ACTIVATE;
-  return { titleId, add, activate, settings, open: titleId !== undefined || add || activate || onSettings };
+  const organize = path === ORGANIZE;
+  return {
+    titleId,
+    add,
+    activate,
+    settings,
+    organize,
+    open: titleId !== undefined || add || activate || onSettings || organize,
+  };
 };
 
 type Props = {
@@ -65,7 +74,12 @@ type Props = {
   covered: boolean;
 };
 
-export const Overlays = ({ overlay: { titleId, add, activate, settings }, titles, libUrl, covered }: Props) => {
+export const Overlays = ({
+  overlay: { titleId, add, activate, settings, organize },
+  titles,
+  libUrl,
+  covered,
+}: Props) => {
   const [, navigate] = useLocation();
   const params = new URLSearchParams(useSearch());
   const close = () => navigate(libUrl);
@@ -103,6 +117,11 @@ export const Overlays = ({ overlay: { titleId, add, activate, settings }, titles
       {settings !== undefined && (
         <Page key="settings">
           <Settings tab={settings} onClose={close} />
+        </Page>
+      )}
+      {organize && (
+        <Page key="organize">
+          <OrganizePage onClose={() => navigate(settingsPath("library"))} />
         </Page>
       )}
     </AnimatePresence>

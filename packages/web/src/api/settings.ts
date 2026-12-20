@@ -6,12 +6,16 @@ import type {
   IndexerSpec,
   IndexerView,
   LibraryView,
+  OrganizeProposal,
+  OrganizeRequest,
+  OrganizeResult,
   PlaybackView,
   QualityOverlay,
   QualityView,
   TrackersView,
 } from "@skoop/contract";
 import { call, json } from "@/api/http";
+import { m as msg } from "@/paraglide/messages";
 
 // Owner only (settings:*); `can()` in auth says whether to show them.
 export const indexers = {
@@ -54,6 +58,15 @@ export const roots = {
   set: (patch: Partial<Record<"movies" | "series", string>>) =>
     call<LibraryView>("/api/settings/library", json(patch, "PUT")),
   dirs: (path: string) => call<DirsView>(`/api/settings/library/dirs?path=${encodeURIComponent(path)}`),
+};
+
+export const organize = {
+  plan: () => call<OrganizeProposal[]>("/api/library/organize"),
+  // 409: another apply is running, from this or another client.
+  apply: (entries: OrganizeRequest["entries"]) =>
+    call<OrganizeResult>("/api/library/organize", json({ entries })).mapErr((f) =>
+      f.scope === "busy" ? { ...f, message: msg.organize_busy() } : f,
+    ),
 };
 
 export const health = (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`);

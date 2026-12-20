@@ -1,4 +1,4 @@
-import type { CastState, DeviceAsk, LibraryRow, Snapshot } from "@skoop/contract";
+import type { CastState, DeviceAsk, LibraryRow, OrganizeProgress, Snapshot } from "@skoop/contract";
 import { type Failure, parseJson } from "@skoop/std/result";
 import { backoff } from "@skoop/std/backoff";
 import { create } from "zustand";
@@ -12,6 +12,8 @@ export type Live = {
   cast?: CastState;
   // The last TV that asked to sign in; a prompt, not state, so it is never re-fetched.
   device?: DeviceAsk;
+  // The latest step of an organize apply, from whichever client started it.
+  organize?: OrganizeProgress;
   connected: boolean;
   error?: Failure;
 };
@@ -75,6 +77,9 @@ export const connectLive = () => {
     );
     next.addEventListener("device", (e: MessageEvent<string>) =>
       parseJson<DeviceAsk>(e.data).map((device) => set({ device })),
+    );
+    next.addEventListener("organize", (e: MessageEvent<string>) =>
+      parseJson<OrganizeProgress>(e.data).map((organize) => set({ organize })),
     );
     // Only a lasting outage is worth an icon.
     next.addEventListener("error", () => {

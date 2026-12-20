@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until } from "./harness";
+import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until, writeUntagged } from "./harness";
 
 const fake = fakes();
 const seed = await seeder();
@@ -137,6 +137,33 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.getByRole("textbox", { name: "Password" }).fill("long enough");
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await visible(page.getByRole("combobox", { name: "Role of kid" }));
+  expect(cspViolations).toEqual([]);
+});
+
+test("organize: the ready series is ticked, the movie joins once its title is picked, and both reach the library", async () => {
+  await writeUntagged(h, new Uint8Array(4096).fill(0xa5));
+  await page.goto(`${d.url}/settings/library`);
+  await page.getByRole("link", { name: "Review…" }).click();
+  const series = page.getByRole("checkbox", { name: "Saltmarsh (2015)" });
+  const movie = page.getByRole("checkbox", { name: "Glass Orchard" });
+  await visible(series);
+  expect(await series.isChecked()).toBe(true);
+  expect(await movie.isChecked()).toBe(false);
+  await page.getByRole("radio", { name: "Glass Orchard (2016)" }).check();
+  expect(await movie.isChecked()).toBe(true);
+
+  await page.route(
+    `${d.url}/api/library/organize`,
+    (r) => r.fulfill({ status: 409, json: { error: { scope: "busy", message: "busy" } } }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Organize 2 folders" }).click();
+  await visible(page.getByText("Skoop is already organizing the library.", { exact: false }));
+
+  await page.getByRole("button", { name: "Organize 2 folders" }).click();
+  await visible(page.getByText("2 organized · 0 failed · 0 skipped"));
+  const library = await d.api<{ rows: { imdbId: string }[] }>("/api/library");
+  expect(library.rows.map((r) => r.imdbId)).toEqual(expect.arrayContaining(["tt0000014", "tt0000016"]));
   expect(cspViolations).toEqual([]);
 });
 

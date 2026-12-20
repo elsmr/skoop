@@ -841,5 +841,44 @@
   "err_last_owner": "The last owner cannot be removed or demoted.",
   "err_trackers_from_config": "Trackers come from config.toml; edit them there.",
   "err_indexer_from_config": "'{name}' comes from config.toml; edit it there.",
-  "err_download_not_downloading": "Download {id} is {state}, not downloading."
+  "err_download_not_downloading": "Download {id} is {state}, not downloading.",
+  "organize": "Organize existing files",
+  "organize_hint": "Matches what sits in the library folders to titles and renames it into the layout Skoop uses. Nothing moves until you review it and apply.",
+  "organize_open": "Review…",
+  "organize_matching": "Matching folders…",
+  "organize_nothing": "Nothing to organize: every folder is already in Skoop's layout.",
+  "organize_already": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "{count} folder is already organized.", "n=other": "{count} folders are already organized." }
+    }
+  ],
+  "organize_ready": "Ready",
+  "organize_choose": "Needs a choice",
+  "organize_choose_hint": "Not sure which title these are. Pick one to include it.",
+  "organize_guess": "Read as “{guess}”",
+  "organize_conflicts": "Will be skipped",
+  "organize_conflicts_hint": "The library already holds a different file where these would go. They are left where they are.",
+  "organize_other": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "{count} item not organized", "n=other": "{count} items not organized" }
+    }
+  ],
+  "organize_warning": "Files are moved and renamed. Jellyfin and Plex find them again after a library rescan; apps that track files by path lose their place. There is no undo.",
+  "organize_apply": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "Organize {count} folder", "n=other": "Organize {count} folders" }
+    }
+  ],
+  "organize_progress": "Organizing {done} of {total}",
+  "organize_busy": "Skoop is already organizing the library. Try again once it has finished.",
+  "organize_applied": "{count} organized",
+  "organize_failed": "{count} failed",
+  "organize_skipped": "{count} skipped",
+  "organize_again": "Look again"
 }
