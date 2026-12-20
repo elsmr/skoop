@@ -25,6 +25,7 @@ export const servers: Command = {
                   s.host,
                   `${s.address}:${s.port}`,
                   s.version ?? "",
+                  s.api === undefined ? "" : `api ${s.api}`,
                   c.dim(s.id ?? ""),
                   s.url ? c.dim(s.url) : "",
                 ]

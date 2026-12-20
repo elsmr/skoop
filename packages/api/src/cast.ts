@@ -10,7 +10,7 @@ import {
   type Session,
 } from "@skoop/cast";
 import { hostname } from "node:os";
-import { CastStyle } from "@skoop/contract";
+import { API_LEVEL, CastStyle } from "@skoop/contract";
 import {
   type Config,
   getItem,
@@ -523,11 +523,11 @@ export const skoopAdvert = (
     service: SKOOP_SERVICE,
     instance: `${short}-${id.slice(0, 6)}`,
     port: listenPort(config),
-    txt: { id, name: short, version, ...(fronted ? { url: front } : {}) },
+    txt: { id, name: short, version, api: String(API_LEVEL), ...(fronted ? { url: front } : {}) },
   };
 };
 
-// A server's advert read back. One from before ids has none.
+// A server's advert read back. One from before ids has neither id nor api.
 export type Server = {
   id?: string;
   name: string;
@@ -535,6 +535,7 @@ export type Server = {
   address: string;
   port: number;
   version?: string;
+  api?: number;
   url?: string;
 };
 export const skoopServer = ({ instance, host, address, port, txt }: Service): Server => ({
@@ -544,6 +545,7 @@ export const skoopServer = ({ instance, host, address, port, txt }: Service): Se
   address,
   port,
   ...(txt.version ? { version: txt.version } : {}),
+  ...(txt.api && /^\d+$/.test(txt.api) ? { api: Number(txt.api) } : {}),
   ...(txt.url ? { url: txt.url } : {}),
 });
 

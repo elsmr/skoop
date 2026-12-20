@@ -3,7 +3,7 @@ import "@skoop/core/test";
 import { parseConfig } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { disowned, fit, patchOf, pathOf, redacted, skoopAdvert, skoopServer, target } from "./cast";
-import type { MediaFile, Stream } from "@skoop/contract";
+import { API_LEVEL, type MediaFile, type Stream } from "@skoop/contract";
 
 const stream = (index: number, codec: string, type: Stream["type"]): Stream => ({
   index,
@@ -129,26 +129,27 @@ test("a daemon on the LAN is announced, with its proxy's url when one fronts it"
   expect(advertFor({ listen: "0.0.0.0:5700", origins: ["http://localhost:5700"] })?.txt).not.toHaveProperty("url");
 });
 
-test("the instance is the short hostname and the id's head, the TXT names the server", () => {
+test("the instance is the short hostname and the id's head, the TXT names the server and its API level", () => {
   expect(advertFor({ listen: "0.0.0.0:5710" })).toEqual({
     service: "_skoop._tcp.local",
     instance: "nas-1a2b3c",
     port: 5710,
-    txt: { id: ID, name: "nas", version: "1.2.3" },
+    txt: { id: ID, name: "nas", version: "1.2.3", api: String(API_LEVEL) },
   });
 });
 
 test("a server reads back by its TXT name, else its instance label", () => {
   const s = { instance: "nas-1a2b3c._skoop._tcp.local", host: "nas-1a2b3c.local", address: "192.168.1.10", port: 5700 };
-  expect(skoopServer({ ...s, txt: { id: ID, name: "Living room", version: "1.2.3" }, ttl: 120 })).toEqual({
+  expect(skoopServer({ ...s, txt: { id: ID, name: "Living room", version: "1.2.3", api: "3" }, ttl: 120 })).toEqual({
     id: ID,
     name: "Living room",
     host: "nas-1a2b3c.local",
     address: "192.168.1.10",
     port: 5700,
     version: "1.2.3",
+    api: 3,
   });
-  expect(skoopServer({ ...s, txt: {}, ttl: 120 })).toEqual({
+  expect(skoopServer({ ...s, txt: { api: "next" }, ttl: 120 })).toEqual({
     name: "nas-1a2b3c",
     host: "nas-1a2b3c.local",
     address: "192.168.1.10",
