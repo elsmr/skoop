@@ -40,6 +40,10 @@ import {
   Me,
   MediaFile,
   NewUser,
+  OrganizeProposal,
+  OrganizeQuery,
+  OrganizeRequest,
+  OrganizeResult,
   PageQuery,
   PauseRequest,
   PeerRequest,
@@ -445,6 +449,24 @@ export const ops = {
       title: "List the library",
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
+  },
+  planOrganize: {
+    method: "GET",
+    path: "/api/library/organize",
+    scope: "library:write",
+    summary:
+      "What organizing the library roots would do, moving nothing: every top-level folder or loose file in each root (or only `kind`'s, or one `root`), matched against the metadata providers, with the moves into the naming layout, the candidates when the match is not confident, and conflicts with files already in the library.",
+    query: OrganizeQuery,
+    output: v.array(OrganizeProposal),
+  },
+  applyOrganize: {
+    method: "POST",
+    path: "/api/library/organize",
+    scope: "library:write",
+    summary:
+      "Organize the accepted entries: each is planned again, pinned to the title chosen for it if any, and moved within its own root when the match is confident. Progress is sent on /events as `organize`; conflicts are left alone.",
+    body: OrganizeRequest,
+    output: OrganizeResult,
   },
   listIndexers: {
     method: "GET",

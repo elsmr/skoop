@@ -25,6 +25,7 @@ import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
 import { itemsApi } from "./items";
 import { mediaRoutes } from "./streams";
+import { organizeHandlers } from "./organize";
 import { otelApi, type OtlpRelay } from "./otel";
 import { castApi } from "./cast";
 import { settingsHandlers } from "./settings";
@@ -141,6 +142,7 @@ export const api = ({
     ...downloadHandlers(ctx),
     ...enrichHandlers(ctx, status.runView, files),
     ...items.handlers,
+    ...organizeHandlers(ctx),
     ...watchHandlers(ctx),
     ...userHandlers(ctx),
     ...settingsHandlers(ctx, version),
