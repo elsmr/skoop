@@ -375,6 +375,10 @@ if (import.meta.main) {
   };
   process.on("uncaughtException", crash("uncaught exception"));
   process.on("unhandledRejection", crash("unhandled rejection"));
+  // On Windows, Bun can let the process end with code 0 while a native addon's
+  // promise is still pending (rqbit starting its session on a first run). Every
+  // way out goes through exit(), so this timer never keeps a finished command up.
+  setInterval(() => {}, 2 ** 31 - 1);
   void run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
     const code = exitCode(f);
     (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
