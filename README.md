@@ -160,7 +160,8 @@ can race safely. A season pack doesn't wait for the whole torrent: each episode 
 indexed as soon as its file is complete.
 
 Files are hardlinked into the library (copied across drives or on FAT/exFAT), and the torrent is
-removed at the seed ratio. A download is refused when it would leave less than `disk.min_free_gb`
+removed at the seed ratio. The built-in engine downloads a title bound for another drive into that
+drive's hidden `.skoop-downloads` folder, so it is hardlinked there too (`clients.builtin.per_drive`). A download is refused when it would leave less than `disk.min_free_gb`
 free. When a kind lists several folders, a title is read from all of them, and a download goes
 where there is room, preferring the drive that already holds the title, then one it can hardlink
 to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
@@ -390,6 +391,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # [clients.builtin]
 # download_dir = "/srv/media/downloads"  # on the library's disk so imports hardlink; listen_port = 6881 pins the peer port
 # trackers = ["udp://tracker.example:1337/announce"]   # added to every public torrent, never to a private one
+# per_drive = false                      # download everything to download_dir, copying imports to other drives
 
 # [playback]
 # stream_while_downloading = true      # Play now, and Play on a title still downloading (always through the built-in

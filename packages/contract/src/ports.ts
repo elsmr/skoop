@@ -49,7 +49,8 @@ export type TorrentReader = {
 
 export type Downloader = {
   name: string;
-  add(release: Release, opts: { seedRatio: number }): RA<string>;
+  // `dir` instead of the client's own download dir; only builtin is told one.
+  add(release: Release, opts: { seedRatio: number; dir?: string }): RA<string>;
   list(): RA<Torrent[]>;
   remove(clientId: string, deleteData: boolean): RA<void>;
   // Absent where the process cannot reach the client's transfer state (the CLI's half of builtin).

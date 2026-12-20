@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hardlinks, pickRoot, type RootFacts } from "./disk";
+import { downloadDirFor, hardlinks, PER_DRIVE, perDriveDir, pickRoot, type RootFacts } from "./disk";
 import "../test";
 
 const GB = 1e9;
@@ -57,5 +57,21 @@ test("hardlinks: within one filesystem yes, into a missing folder no, no probe l
   await mkdir(join(root, "lib"));
   expect(await hardlinks(join(root, "dl"), join(root, "lib"))).toBeOk(true);
   expect(await hardlinks(join(root, "dl"), join(root, "missing"))).toBeOk(false);
+  expect(await readdir(join(root, "lib"))).toEqual([]);
+});
+
+test("perDriveDir: the engine's own dir when the import hardlinks from it, the root's folder when it would copy, unless the root cannot hardlink at all", () => {
+  expect(perDriveDir("/dl", at("/same", { costless: true }), true)).toBe("/dl");
+  expect(perDriveDir("/dl", at("/other"), true)).toBe(join("/other", PER_DRIVE));
+  expect(perDriveDir("/dl", at("/exfat"), false)).toBe("/dl");
+  expect(perDriveDir("/dl", undefined, true)).toBe("/dl");
+});
+
+test("downloadDirFor: off reads nothing and keeps the engine's dir; on, a root on its filesystem keeps it too", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  await mkdir(join(root, "dl"));
+  await mkdir(join(root, "lib"));
+  expect(await downloadDirFor(false, "/dl", ["/unreadable"], [], GB, 0)).toBeOk("/dl");
+  expect(await downloadDirFor(true, join(root, "dl"), [join(root, "lib")], [], GB, 0)).toBeOk(join(root, "dl"));
   expect(await readdir(join(root, "lib"))).toEqual([]);
 });

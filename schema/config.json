@@ -891,6 +891,10 @@
               "type": "string",
               "description": "Where the daemon's own torrent engine writes downloads. Default: ~/Downloads ($SKOOP_HOME/downloads in Docker). Put it on the library's filesystem for hardlink handoff."
             },
+            "per_drive": {
+              "type": "boolean",
+              "description": "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true."
+            },
             "listen_port": {
               "type": "number",
               "description": "TCP/uTP port for incoming peers. Unset: picked at random once and kept in the data dir; UPnP/NAT-PMP asks the router to forward it."

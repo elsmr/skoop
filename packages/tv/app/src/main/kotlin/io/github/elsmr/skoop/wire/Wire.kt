@@ -269,6 +269,7 @@ data class Download(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
 )
@@ -293,6 +294,7 @@ data class DownloadDetail(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
   val reason: String? = null,
@@ -356,6 +358,7 @@ data class DownloadRow(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
   val reason: String? = null,

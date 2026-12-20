@@ -195,6 +195,32 @@ else {
     expect(await eng.remove(pack.infoHash, true)).toBeOk();
   }, 30_000);
 
+  test("dir: a pack lands in its own folder under the dir it was given, which the torrent reports", async () => {
+    const files = [
+      { path: "a.bin", data: new Uint8Array(PIECE).fill(1) },
+      { path: "b.bin", data: new Uint8Array(1_000).fill(2) },
+    ];
+    const pack = torrentFor("elsewhere", files);
+    await mkdir(join(seedDir, "elsewhere"));
+    await Promise.all(files.map((f) => writeFile(join(seedDir, "elsewhere", f.path), f.data)));
+    await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(pack.bytes), { overwrite: true }));
+    const dir = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const magnet = `magnet:?xt=urn:btih:${pack.infoHash}&x.pe=127.0.0.1:${seedPort}`;
+    expect(await eng.add({ indexer: "test", title: "elsewhere", magnet }, { seedRatio: 0, dir })).toBeOk(pack.infoHash);
+
+    const deadline = Date.now() + 20_000;
+    const done = async (): Promise<Torrent | undefined> => {
+      const t = unwrap(await eng.list()).find((x) => x.clientId === pack.infoHash);
+      if (t?.downloaded || Date.now() > deadline) return t;
+      await Bun.sleep(200);
+      return done();
+    };
+    expect(await done()).toMatchObject({ downloaded: true, downloadDir: dir });
+    expect(await Bun.file(join(dir, "elsewhere", "b.bin")).bytes()).toEqual(files[1]?.data ?? new Uint8Array());
+    expect(await Bun.file(join(leechDir, "elsewhere", "b.bin")).exists()).toBe(false);
+    expect(await eng.remove(pack.infoHash, true)).toBeOk();
+  }, 30_000);
+
   test("open: a file reads by path while the torrent downloads; a read no peer can serve waits until close", async () => {
     const have = new Uint8Array(3 * PIECE).map((_, i) => i % 251);
     const files = [

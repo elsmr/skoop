@@ -44,7 +44,7 @@ import {
 import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
-import { freeBytes, gb, pickRoot, rootFacts } from "../plan/disk";
+import { downloadDirFor, freeBytes, gb, pickRoot, rootFacts } from "../plan/disk";
 import {
   allRoots,
   filesOf,
@@ -334,12 +334,23 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     );
 
   const keep = config.disk.min_free_gb * 1e9;
-  // Free bytes in the download dir once what is still downloading has
+  // Where `d` downloads `bytes` of `w`: undefined for its own dir, else the
+  // builtin engine's folder on the drive the import will hardlink into.
+  const downloadTo = (d: Downloader, w: Want, bytes: number): RA<string | undefined> => {
+    const on = d.name === "builtin" && config.clients.builtin.per_drive && strategy === "hardlink";
+    return d
+      .downloadDir()
+      .andThen((base) =>
+        (on ? foldersOf(lib, w.item) : okAsync([]))
+          .andThen((held) => downloadDirFor(on, base, rootsOf(lib, w.item.kind), held, bytes, keep))
+          .map((dir) => (dir === base ? undefined : dir)),
+      );
+  };
+  // Free bytes where the download goes once what is still downloading has
   // arrived. Undefined when the disk cannot say, and then everything fits:
   // there is no better information.
-  const room = (d: Downloader): RA<number | undefined> =>
-    d
-      .downloadDir()
+  const room = (d: Downloader, dir: string | undefined): RA<number | undefined> =>
+    (dir === undefined ? d.downloadDir() : okAsync(dir))
       .andThen(freeBytes)
       .andThen((free) => (free === undefined ? okAsync(undefined) : lift(inFlightBytes()).map((n) => free - n)));
   // `keep` also leaves room for the copy fallback when the library sits on
@@ -347,32 +358,40 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // of anything better.
   const fits = (free: number | undefined, s: Scored) => free === undefined || free - (s.release.sizeBytes ?? 0) >= keep;
 
-  // The best acceptable release that fits, and the better ones passed over for space.
-  const diskGate = (d: Downloader, scored: Scored[]): RA<{ chosen: Scored; passed: Scored[] } | { reason: string }> =>
-    room(d).map((free) => {
-      const acceptable = scored.filter((s) => !s.rejected);
-      const i = acceptable.findIndex((s) => fits(free, s));
-      const chosen = i < 0 ? undefined : acceptable[i];
-      return chosen
-        ? { chosen, passed: acceptable.slice(0, i) }
-        : { reason: `no release fits: ${gb(free ?? 0)} free, ${gb(keep)} kept free` };
-    });
+  // The best acceptable release that fits, the better ones passed over for
+  // space, and where it goes (see `downloadTo`), decided for the best one.
+  const diskGate = (
+    d: Downloader,
+    w: Want,
+    scored: Scored[],
+  ): RA<{ chosen: Scored; passed: Scored[]; dir?: string } | { reason: string }> => {
+    const acceptable = scored.filter((s) => !s.rejected);
+    return downloadTo(d, w, acceptable[0]?.release.sizeBytes ?? 0).andThen((dir) =>
+      room(d, dir).map((free) => {
+        const i = acceptable.findIndex((s) => fits(free, s));
+        const chosen = i < 0 ? undefined : acceptable[i];
+        return chosen
+          ? { chosen, passed: acceptable.slice(0, i), dir }
+          : { reason: `no release fits: ${gb(free ?? 0)} free, ${gb(keep)} kept free` };
+      }),
+    );
+  };
 
   // A span per download: one `download` can add a season's worth, and each download's later
   // traces are found by the id this span carries.
-  const add = (w: Want, chosen: Scored, clientName?: string): RA<Download> =>
+  const add = (w: Want, chosen: Scored, clientName?: string, dir?: string): RA<Download> =>
     inSpan(
       "add download",
       { attributes: { "skoop.imdb": w.item.imdbId, "skoop.key": wantKey(w) ?? "movie", "skoop.title": w.item.title } },
       (span) =>
-        addDownload(w, chosen, clientName).andTee((download) => span.setAttributes(downloadAttributes(download))),
+        addDownload(w, chosen, clientName, dir).andTee((download) => span.setAttributes(downloadAttributes(download))),
     );
   // Two grabs of one torrent at once both reach the client, which hands back
   // the torrent it already has; the second row then names the first download,
   // and the torrent stays with it.
-  const addDownload = (w: Want, chosen: Scored, clientName?: string): RA<Download> =>
+  const addDownload = (w: Want, chosen: Scored, clientName?: string, dir?: string): RA<Download> =>
     downloader(clientName).andThen((d) =>
-      d.add(chosen.release, { seedRatio: config.handoff.seed_ratio }).andThen((clientId) =>
+      d.add(chosen.release, { seedRatio: config.handoff.seed_ratio, dir }).andThen((clientId) =>
         upsertItem(db, w.item)
           .andThen(() =>
             insertDownload(db, {
@@ -381,6 +400,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               release: chosen.release,
               client: d.name,
               clientId,
+              downloadDir: dir,
             }).orElse((f) => {
               const held = active()
                 .unwrapOr([])
@@ -630,19 +650,22 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           });
         return downloader(o.client).andThen((d): RA<Grabbed> => {
           if (!picked)
-            return diskGate(d, o.stream ? streamFirst(scored) : scored).andThen((g) =>
+            return diskGate(d, w, o.stream ? streamFirst(scored) : scored).andThen((g) =>
               "reason" in g
                 ? okAsync({ reason: `${what}: ${g.reason}`, code: "no_space" as const })
-                : addChosen(w, o, g.chosen, passedNote(what, g.passed)),
+                : addChosen(w, o, g.chosen, passedNote(what, g.passed), g.dir),
             );
-          if (o.force) return addChosen(w, o, picked);
-          return room(d).andThen((free) =>
-            fits(free, picked)
-              ? addChosen(w, o, picked)
-              : okAsync({
-                  reason: `${what}: needs ${gb(picked.release.sizeBytes ?? 0)}, ${gb(free ?? 0)} free, ${gb(keep)} kept free`,
-                  code: "no_space" as const,
-                }),
+          return downloadTo(d, w, picked.release.sizeBytes ?? 0).andThen((dir) =>
+            o.force
+              ? addChosen(w, o, picked, undefined, dir)
+              : room(d, dir).andThen((free) =>
+                  fits(free, picked)
+                    ? addChosen(w, o, picked, undefined, dir)
+                    : okAsync({
+                        reason: `${what}: needs ${gb(picked.release.sizeBytes ?? 0)}, ${gb(free ?? 0)} free, ${gb(keep)} kept free`,
+                        code: "no_space" as const,
+                      }),
+                ),
           );
         });
       });
@@ -653,7 +676,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     return best && `${what}: ${best.release.title} (${gb(best.release.sizeBytes ?? 0)}) skipped, not enough space`;
   };
 
-  const addChosen = (w: Want, o: GrabOptions, chosen: Scored, note?: string): RA<Grabbed> => {
+  const addChosen = (w: Want, o: GrabOptions, chosen: Scored, note?: string, dir?: string): RA<Grabbed> => {
     const what = wantKey(w) ?? "movie";
     // A torrent still in flight is that download's; adding it again would
     // only hand the client back the torrent it has.
@@ -661,7 +684,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .unwrapOr([])
       .find((x) => releaseKey(x.release) === releaseKey(chosen.release));
     if (held) return okAsync({ reason: `${what}: ${chosen.release.title} is already download ${held.id}` });
-    return add(w, chosen, o.client)
+    return add(w, chosen, o.client, dir)
       .andThen((download) =>
         emit(db, "download.requested", o.quality ? { ...o.by, quality: o.quality } : o.by, download.id).map(() =>
           note ? { download, note } : { download },
@@ -1546,6 +1569,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     episodeProgress,
     diskGate,
     room,
+    downloadTo,
     keep,
     existing,
     facts,

@@ -1,4 +1,4 @@
-import { link, rm, stat, statfs } from "node:fs/promises";
+import { link, mkdir, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import type { Strategy } from "./import";
 import { isWithin } from "./library";
@@ -105,3 +105,35 @@ export const rootFacts = (
       ),
     ),
   );
+
+// Inside the root so Skoop still writes nowhere else; a dotfolder, so the
+// library and organize pass over it.
+export const PER_DRIVE = ".skoop-downloads";
+
+// Where the built-in engine downloads a torrent bound for `root`: its own
+// dir, unless an import from there would copy and `root`'s filesystem can
+// hardlink at all; then a folder on that filesystem, so the import hardlinks.
+export const perDriveDir = (base: string, root: RootFacts | undefined, links: boolean): string =>
+  root && !root.costless && links ? join(root.root, PER_DRIVE) : base;
+
+// perDriveDir for the root an import of `bytes` would pick today, made so
+// its free space can be read. `on` is clients.builtin.per_drive with the
+// hardlink strategy; off, nothing is read.
+export const downloadDirFor = (
+  on: boolean,
+  base: string,
+  roots: string[],
+  held: string[],
+  bytes: number,
+  keep: number,
+): RA<string> => {
+  if (!on) return okAsync(base);
+  return rootFacts(roots, base, "hardlink", held, [])
+    .map((facts) => facts.find((f) => f.root === pickRoot(facts, bytes, keep)))
+    .andThen((root) =>
+      (root && !root.costless ? linksWithin(root.root) : okAsync(false)).map((links) => perDriveDir(base, root, links)),
+    )
+    .andThen((dir) =>
+      dir === base ? okAsync(dir) : attemptAsync("disk", mkdir(dir, { recursive: true })).map(() => dir),
+    );
+};

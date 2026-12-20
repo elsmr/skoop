@@ -21,6 +21,12 @@ const builtin = v.strictObject({
       "Where the daemon's own torrent engine writes downloads. Default: ~/Downloads ($SKOOP_HOME/downloads in Docker). Put it on the library's filesystem for hardlink handoff.",
     ),
   ),
+  per_drive: v.optional(
+    doc(
+      v.boolean(),
+      "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true.",
+    ),
+  ),
   listen_port: v.optional(
     doc(
       v.number(),
@@ -399,6 +405,7 @@ export const ConfigSchema = v.pipe(
       builtin: {
         ...c.clients.builtin,
         download_dir: c.clients.builtin?.download_dir ?? paths.downloads,
+        per_drive: c.clients.builtin?.per_drive ?? true,
       },
     },
   })),
