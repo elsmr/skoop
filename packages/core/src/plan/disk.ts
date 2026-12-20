@@ -1,5 +1,5 @@
-import { link, mkdir, rm, stat, statfs } from "node:fs/promises";
-import { join } from "node:path";
+import { link, rm, stat, statfs } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { Strategy } from "./import";
 import { isWithin } from "./library";
 import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
@@ -116,9 +116,8 @@ export const PER_DRIVE = ".skoop-downloads";
 export const perDriveDir = (base: string, root: RootFacts | undefined, links: boolean): string =>
   root && !root.costless && links ? join(root.root, PER_DRIVE) : base;
 
-// perDriveDir for the root an import of `bytes` would pick today, made so
-// its free space can be read. `on` is clients.builtin.per_drive with the
-// hardlink strategy; off, nothing is read.
+// perDriveDir for the root an import of `bytes` would pick today. `on` is
+// clients.builtin.per_drive with the hardlink strategy; off, nothing is read.
 export const downloadDirFor = (
   on: boolean,
   base: string,
@@ -132,8 +131,10 @@ export const downloadDirFor = (
     .map((facts) => facts.find((f) => f.root === pickRoot(facts, bytes, keep)))
     .andThen((root) =>
       (root && !root.costless ? linksWithin(root.root) : okAsync(false)).map((links) => perDriveDir(base, root, links)),
-    )
-    .andThen((dir) =>
-      dir === base ? okAsync(dir) : attemptAsync("disk", mkdir(dir, { recursive: true })).map(() => dir),
     );
 };
+
+// freeBytes of where a download goes. The engine makes a per-drive folder
+// only when a torrent goes there; until then its root answers.
+export const freeAt = (dir: string): RA<number | undefined> =>
+  isDirectory(dir).andThen((is) => freeBytes(is ? dir : dirname(dir)));

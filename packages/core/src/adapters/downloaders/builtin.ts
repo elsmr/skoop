@@ -278,11 +278,9 @@ export const engine = (
       // re-add after restart and a hardlinked import both rely on.
       const start = (key: string, source: string, release: Release, { seedRatio, dir }: AddOpts): Promise<number> => {
         entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
-        const attempt = session.addTorrent(source, {
-          overwrite: true,
-          initialPeers: peersOf(release.magnet),
-          baseFolder: dir,
-        });
+        const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true })).then(() =>
+          session.addTorrent(source, { overwrite: true, initialPeers: peersOf(release.magnet), baseFolder: dir }),
+        );
         const timer = setTimeout(() => {
           settled(key, undefined);
           log.warn("builtin: no metadata yet; the next pass adds it again", { torrent: key, ms: attemptMs });

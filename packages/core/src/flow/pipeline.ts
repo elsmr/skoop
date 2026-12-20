@@ -44,7 +44,7 @@ import {
 import type { Want } from "../plan/wants";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
-import { downloadDirFor, freeBytes, gb, pickRoot, rootFacts } from "../plan/disk";
+import { downloadDirFor, freeAt, gb, pickRoot, rootFacts } from "../plan/disk";
 import {
   allRoots,
   filesOf,
@@ -351,7 +351,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // there is no better information.
   const room = (d: Downloader, dir: string | undefined): RA<number | undefined> =>
     (dir === undefined ? d.downloadDir() : okAsync(dir))
-      .andThen(freeBytes)
+      .andThen(freeAt)
       .andThen((free) => (free === undefined ? okAsync(undefined) : lift(inFlightBytes()).map((n) => free - n)));
   // `keep` also leaves room for the copy fallback when the library sits on
   // another filesystem. A release of unknown size counts as nothing, for want

@@ -195,7 +195,7 @@ else {
     expect(await eng.remove(pack.infoHash, true)).toBeOk();
   }, 30_000);
 
-  test("dir: a pack lands in its own folder under the dir it was given, which the torrent reports", async () => {
+  test("dir: a pack lands in its own folder under the dir it was given, made on add, which the torrent reports", async () => {
     const files = [
       { path: "a.bin", data: new Uint8Array(PIECE).fill(1) },
       { path: "b.bin", data: new Uint8Array(1_000).fill(2) },
@@ -204,7 +204,7 @@ else {
     await mkdir(join(seedDir, "elsewhere"));
     await Promise.all(files.map((f) => writeFile(join(seedDir, "elsewhere", f.path), f.data)));
     await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(pack.bytes), { overwrite: true }));
-    const dir = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const dir = join(await mkdtemp(join(tmpdir(), "skoop-drive-")), ".skoop-downloads");
     const magnet = `magnet:?xt=urn:btih:${pack.infoHash}&x.pe=127.0.0.1:${seedPort}`;
     expect(await eng.add({ indexer: "test", title: "elsewhere", magnet }, { seedRatio: 0, dir })).toBeOk(pack.infoHash);
 

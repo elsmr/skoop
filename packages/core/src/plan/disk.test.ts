@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadDirFor, hardlinks, PER_DRIVE, perDriveDir, pickRoot, type RootFacts } from "./disk";
-import "../test";
+import { downloadDirFor, freeAt, hardlinks, PER_DRIVE, perDriveDir, pickRoot, type RootFacts } from "./disk";
+import { unwrap } from "../test";
 
 const GB = 1e9;
 const at = (root: string, f: Partial<RootFacts> = {}): RootFacts => ({
@@ -74,4 +74,10 @@ test("downloadDirFor: off reads nothing and keeps the engine's dir; on, a root o
   expect(await downloadDirFor(false, "/dl", ["/unreadable"], [], GB, 0)).toBeOk("/dl");
   expect(await downloadDirFor(true, join(root, "dl"), [join(root, "lib")], [], GB, 0)).toBeOk(join(root, "dl"));
   expect(await readdir(join(root, "lib"))).toEqual([]);
+});
+
+test("freeAt: a per-drive folder not made yet reads its root's free space and is not made by asking", async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  expect(unwrap(await freeAt(join(root, PER_DRIVE)))).toBeGreaterThan(0);
+  expect(await readdir(root)).toEqual([]);
 });
