@@ -35,6 +35,9 @@ for (const appimage of new Bun.Glob(`${bundle}/*.AppImage`).scanSync()) {
   await $`head -c ${offset} ${appimage} > runtime && ${appimage} --appimage-extract > /dev/null`.cwd(work);
   await $`install -m 755 ${dir}/binaries/skoop-${triple} squashfs-root/usr/bin/skoop`.cwd(work);
   await $`install -m 755 ${dir}/binaries/ffmpeg ${dir}/binaries/ffprobe squashfs-root/usr/bin/`.cwd(work);
+  await $`install -D -m 644 ${dir}/binaries/THIRD-PARTY-NOTICES.txt squashfs-root/usr/lib/Skoop/THIRD-PARTY-NOTICES.txt`.cwd(
+    work,
+  );
   await $`${tool} --runtime-file runtime squashfs-root ${appimage}`
     .cwd(work)
     .env({ ...process.env, ARCH: arch, APPIMAGE_EXTRACT_AND_RUN: "1" });

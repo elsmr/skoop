@@ -517,6 +517,23 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
 }
 
+// The licences of what the bundle ships beside the app; ffmpeg.ts writes the file.
+fn open_licences(app: &AppHandle) {
+    let file = match app.path().resource_dir() {
+        Ok(dir) => dir.join("THIRD-PARTY-NOTICES.txt"),
+        Err(e) => return eprintln!("licences: {e}"),
+    };
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(windows)]
+    let opener = "notepad";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    if let Err(e) = std::process::Command::new(opener).arg(&file).spawn() {
+        eprintln!("licences: {}: {e}", file.display());
+    }
+}
+
 // The web app's own settings page, on whichever server the window shows.
 fn open_settings(app: &AppHandle) {
     let base = app
@@ -619,11 +636,16 @@ fn main() {
             let menu = Menu::default(app)?;
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
             let switch = MenuItem::with_id(app, "switch", "Switch Server…", true, Some("CmdOrCtrl+Shift+S"))?;
+            let licences = MenuItem::with_id(app, "licences", "Open Source Licences", true, None::<&str>)?;
             // Where macOS users look for them: the app menu, after About.
             #[cfg(target_os = "macos")]
             if let Some(tauri::menu::MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
-                app_menu.insert_items(&[&settings, &switch, &PredefinedMenuItem::separator(app)?], 2)?;
+                let separator = PredefinedMenuItem::separator(app)?;
+                app_menu.insert_items(&[&licences, &separator, &settings, &switch], 1)?;
                 return Ok(menu);
+            }
+            if let Some(tauri::menu::MenuItemKind::Submenu(help)) = menu.get(tauri::menu::HELP_SUBMENU_ID) {
+                help.append(&licences)?;
             }
             menu.append(&Submenu::with_items(app, "Server", true, &[&settings, &switch])?)?;
             Ok(menu)
@@ -631,6 +653,7 @@ fn main() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "switch" => show_connect(app),
             "settings" => open_settings(app),
+            "licences" => open_licences(app),
             id => {
                 if let Some(choice) = id.strip_prefix("ctx:") {
                     answer_context_menu(app, Some(choice.to_string()));

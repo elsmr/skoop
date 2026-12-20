@@ -47,13 +47,13 @@ cd "$work"
 # Build output goes to stderr; stdout is only the dist directory.
 exec 3>&1 1>&2
 
-fetch() { # name url sha256 licence-file...
-  name=$1 url=$2 sum=$3
-  shift 3
+fetch() { # name licence url sha256 licence-file...
+  name=$1 licence=$2 url=$3 sum=$4
+  shift 4
   curl -fsSL -o src.tar "$url"
   echo "$sum  src.tar" | sha256 -c -
   mkdir src && tar xf src.tar -C src --strip-components=1 && rm src.tar
-  echo "- $name: $url (sha256 $sum)" >> "$dist/SOURCES.md"
+  echo "- $name, $licence: $url (sha256 $sum)" >> "$dist/SOURCES.md"
   for f in "$@"; do cp "src/$f" "$dist/licenses/$name-$(basename "$f")"; done
 }
 cmake_install() { # cmake options...
@@ -103,42 +103,43 @@ case $cpu in
   *) aom_asm= ;;
 esac
 
-printf '# Sources\n\nffmpeg and ffprobe %s, built by ffmpeg.sh (beside this file) from:\n\n' "$ver" > "$dist/SOURCES.md"
+printf '%s\n' "ffmpeg and ffprobe $ver, LGPL-2.1-or-later, built by packages/desktop/ffmpeg.sh" \
+  "(https://github.com/elsmr/skoop; a copy is in each deps-ffmpeg release archive) from:" "" > "$dist/SOURCES.md"
 cp "$dir/ffmpeg.sh" "$dist/"
 
-fetch zlib https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz \
+fetch zlib Zlib https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz \
   4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c LICENSE
 (cd src && CHOST=$cross ./configure --prefix="$deps" --static && make -j"$jobs" install)
 rm -rf src
 
-fetch dav1d https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz \
+fetch dav1d BSD-2-Clause https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz \
   ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e COPYING
 meson setup src/out src --prefix="$deps" --libdir=lib --buildtype=release --default-library=static \
   -Denable_tools=false -Denable_tests=false ${cross:+--cross-file=$work/cross.txt}
 ninja -C src/out install
 rm -rf src
 
-fetch libwebp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz \
+fetch libwebp BSD-3-Clause https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz \
   e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564 COPYING PATENTS
 cmake_install -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
   -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
   -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
 
 # Encoder only: dav1d decodes.
-fetch libaom https://storage.googleapis.com/aom-releases/libaom-3.15.3.tar.gz \
+fetch libaom BSD-2-Clause https://storage.googleapis.com/aom-releases/libaom-3.15.3.tar.gz \
   12c01dc731ed7b5a999e28120b45bf58a002ba3435a4ba2cfbc1e084a27c9c04 LICENSE PATENTS
 cmake_install -DENABLE_DOCS=OFF -DENABLE_EXAMPLES=OFF -DENABLE_TESTS=OFF -DENABLE_TOOLS=OFF \
   -DCONFIG_AV1_DECODER=0 $aom_asm
 
 # kissfft, bundled with it, so it needs no FFT library (fftw3 would be GPL).
-fetch chromaprint https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-1.6.2.tar.gz \
+fetch chromaprint "LGPL-2.1-or-later (kissfft: BSD-3-Clause)" https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-1.6.2.tar.gz \
   d54ada62c16b2db396d3251ec54fc7a58909c163131a1cfcf7fa6407dbc14360 LICENSE.md src/3rdparty/kissfft/COPYING
 cmake_install -DFFT_LIB=kissfft -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF
 
 if [ "$os" != Darwin ]; then
   # Headers only, MIT, the notice at the top of each; the driver is loaded at
   # run time. 12.1 needs driver 530+.
-  fetch nv-codec-headers https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.1.14.0.tar.gz \
+  fetch nv-codec-headers MIT https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.1.14.0.tar.gz \
     2fefaa227d2a3b4170797796425a59d1dd2ed5fd231db9b4244468ba327acd0b include/ffnvcodec/dynlink_loader.h
   make -C src PREFIX="$deps" install
   rm -rf src
@@ -148,8 +149,11 @@ fi
 # is off so the result does not depend on what the build host has installed.
 # chromaprint is C++ and uses libm, and its pkg-config file says neither. Without
 # autodetect, configure takes iconv to be libc's; macOS's is in libiconv.
-fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$ver.tar.xz" \
-  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 COPYING.LGPLv2.1 LICENSE.md
+# LGPLv3 and the GPLv3 it builds on are for the notices: the macOS libmpv's
+# FFmpeg is --enable-version3 (libmpv-macos.ts).
+fetch ffmpeg LGPL-2.1-or-later "https://ffmpeg.org/releases/ffmpeg-$ver.tar.xz" \
+  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 \
+  COPYING.LGPLv2.1 COPYING.LGPLv3 COPYING.GPLv3 LICENSE.md
 # shellcheck disable=SC2086 # $platform is a list of flags
 (cd src && ./configure --prefix="$deps" --pkg-config-flags=--static \
   --extra-cflags="-I$deps/include $cflags" --extra-ldflags="-L$deps/lib" --extra-libs="$libs" \

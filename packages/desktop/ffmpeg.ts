@@ -2,6 +2,9 @@
 // binaries/: this target's archive from the release deps-ffmpeg-<version>
 // (ffmpeg.sh's output, built by .github/workflows/deps-ffmpeg.yml), or, for a
 // macOS or Linux target without a pinned archive, a local ffmpeg.sh build.
+// Also binaries/THIRD-PARTY-NOTICES.txt, which the app's Open Source Licences
+// item opens: notices.txt, then ffmpeg's sources and the licence texts its
+// archive carries.
 import { $ } from "bun";
 
 const VERSION = "9.1";
@@ -41,4 +44,12 @@ const from = async (): Promise<string> => {
 
 const bin = await from();
 await $`mkdir -p ${dir}/binaries && cp ${bin}/ffmpeg${exe} ${bin}/ffprobe${exe} ${dir}/binaries/`;
+const licences = Array.from(new Bun.Glob("*").scanSync(`${bin}/licenses`)).toSorted();
+const texts = await Promise.all(
+  licences.map(async (f) => `\n\n==== ${f} ====\n\n${await Bun.file(`${bin}/licenses/${f}`).text()}`),
+);
+await Bun.write(
+  `${dir}/binaries/THIRD-PARTY-NOTICES.txt`,
+  [await Bun.file(`${dir}/notices.txt`).text(), await Bun.file(`${bin}/SOURCES.md`).text(), ...texts].join(""),
+);
 console.log(`${dir}/binaries/ffmpeg${exe}`);
