@@ -8,7 +8,7 @@ mod video_macos;
 mod video_windows;
 
 use mpv::Mpv;
-use server::Sidecar;
+use server::{Dirs, Sidecar};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -179,8 +179,11 @@ async fn connect(
     mode: String,
     url: String,
 ) -> Result<(), String> {
+    let handle = app.clone();
     let (base, sidecar) = tauri::async_runtime::spawn_blocking(move || match mode.as_str() {
-        "this-computer" => Sidecar::start().map(|s| (s.url.clone(), Some(s))),
+        "this-computer" => Dirs::of(&handle)
+            .and_then(Sidecar::start)
+            .map(|s| (s.url.clone(), Some(s))),
         _ => normalize(&url).and_then(|base| {
             ureq::get(format!("{base}/health"))
                 .call()
