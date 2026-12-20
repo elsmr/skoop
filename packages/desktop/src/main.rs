@@ -229,6 +229,10 @@ async fn connect(
         if this_computer && let Err(e) = tray(&handle) {
             eprintln!("tray: {e}");
         }
+        // Start at login launches the built-in server, which the user just left.
+        if !this_computer && let Err(e) = handle.autolaunch().disable() {
+            eprintln!("start at login: {e}");
+        }
         Ok::<_, String>((base, code))
     })
     .await

@@ -179,13 +179,19 @@ fn downloads(data: &Path) -> Result<PathBuf, String> {
     }
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // Best-effort: a backup of partial downloads is a waste, not a failure.
+    // In the background, as tmutil can take seconds.
     #[cfg(target_os = "macos")]
-    let _ = Command::new("tmutil")
-        .arg("addexclusion")
-        .arg(&dir)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    {
+        let dir = dir.clone();
+        std::thread::spawn(move || {
+            Command::new("tmutil")
+                .arg("addexclusion")
+                .arg(dir)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        });
+    }
     Ok(dir)
 }
 
