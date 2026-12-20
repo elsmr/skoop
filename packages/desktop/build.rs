@@ -28,6 +28,10 @@ fn main() {
         "server_info",
         "switch_server",
         "context_menu",
+        "needs_setup",
+        "setup",
+        "inspect_folder",
+        "servers",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri build");

@@ -8,7 +8,8 @@ mod video_macos;
 mod video_windows;
 
 use mpv::Mpv;
-use server::{Dirs, Settings, Sidecar};
+use server::{Dirs, Folder, Settings, Sidecar};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -184,15 +185,48 @@ fn normalize(base: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
+// The connect page's first run: no config.toml yet, so the library is asked for.
+#[tauri::command]
+fn needs_setup(app: AppHandle) -> Result<bool, String> {
+    Dirs::of(&app).map(|dirs| !dirs.configured())
+}
+
+// Existing media as the library; empty for a kind starts it fresh.
+#[tauri::command]
+fn setup(app: AppHandle, movies: Vec<PathBuf>, series: Vec<PathBuf>) -> Result<(), String> {
+    let dirs = Dirs::of(&app)?;
+    if dirs.configured() {
+        return Err("Skoop on this computer is already set up".into());
+    }
+    dirs.write_config(&movies, &series)
+}
+
+#[tauri::command]
+fn inspect_folder(app: AppHandle, path: PathBuf) -> Result<Folder, String> {
+    Dirs::of(&app).and_then(|dirs| server::inspect(&dirs, &path))
+}
+
+// Takes a couple of seconds: it listens for answers on the network.
+#[tauri::command]
+async fn servers(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Dirs::of(&app).and_then(|dirs| server::servers(&dirs))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // Starts the built-in server or checks the remote one, lets that origin call
 // the player commands, and points the window at it. The web app signs in
-// with its own cookies, as in any browser.
+// with its own cookies, as in any browser. `next` is the page to land on,
+// after claiming when the install has no owner yet.
 #[tauri::command]
 async fn connect(
     app: AppHandle,
     window: WebviewWindow,
     mode: String,
     url: String,
+    next: Option<String>,
 ) -> Result<(), String> {
     let handle = app.clone();
     let this_computer = mode == "this-computer";
@@ -237,11 +271,19 @@ async fn connect(
     })
     .await
     .map_err(|e| e.to_string())??;
+    // A path on that server, never another origin.
+    let next = next
+        .filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.contains('\\'))
+        .unwrap_or_else(|| "/".into());
     let landing = match code {
         // An unclaimed install: the claim page takes the code from the URL.
-        Some(code) => format!("{base}/claim?token={code}"),
-        None => format!("{base}/"),
-    };
+        Some(code) => Url::parse_with_params(
+            &format!("{base}/claim"),
+            [("token", code.as_str()), ("next", next.as_str())],
+        ),
+        None => Url::parse(&base).and_then(|b| b.join(&next)),
+    }
+    .map_err(|e| e.to_string())?;
     // Re-adding the same server's capability is refused; it is already there.
     let _ = app.add_capability(
         CapabilityBuilder::new(format!("server {base}"))
@@ -258,9 +300,7 @@ async fn connect(
             .permission("core:event:allow-listen")
             .permission("core:event:allow-unlisten"),
     );
-    window
-        .navigate(Url::parse(&landing).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    window.navigate(landing).map_err(|e| e.to_string())
 }
 
 const TRAY: &str = "tray";
@@ -441,7 +481,7 @@ fn toggle_lan(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
             drop(old);
         })
         .await;
-        if let Err(e) = connect(app, window, "this-computer".into(), String::new()).await {
+        if let Err(e) = connect(app, window, "this-computer".into(), String::new(), None).await {
             eprintln!("connect: {e}");
         }
     });
@@ -551,6 +591,7 @@ fn main() {
         // First, so a second launch exits before it sets anything up.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .args(["--server=builtin", "--hidden"])
@@ -647,7 +688,7 @@ fn main() {
                     }
                     let (app, window) = (app.handle().clone(), window.clone());
                     tauri::async_runtime::spawn(async move {
-                        let connected = connect(app.clone(), window, mode, url).await;
+                        let connected = connect(app.clone(), window, mode, url, None).await;
                         if let Err(e) = &connected {
                             eprintln!("connect: {e}");
                         }
@@ -722,7 +763,11 @@ fn main() {
             server_info,
             switch_server,
             context_menu,
-            connect
+            connect,
+            needs_setup,
+            setup,
+            inspect_folder,
+            servers
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
