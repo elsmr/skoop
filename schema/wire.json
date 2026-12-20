@@ -1310,6 +1310,16 @@
             }
           ]
         },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "$ref": "#/$defs/Instant"
         },
@@ -1328,6 +1338,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt"
       ]
@@ -1376,6 +1387,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -1453,6 +1474,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt",
         "quality",
@@ -1574,6 +1596,16 @@
             }
           ]
         },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "$ref": "#/$defs/Instant"
         },
@@ -1682,6 +1714,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt",
         "quality",

@@ -252,6 +252,10 @@ pub struct AddTorrentOptions {
     /// Sub-folder within session's default output folder. Will error if "output_folder" if also set.
     /// By default, multi-torrent files are downloaded to a sub-folder.
     pub sub_folder: Option<String>,
+    // skoop: the session's default output folder for this torrent alone, so a
+    // download can land on the filesystem of the library it will be hardlinked
+    // into while a multi-file torrent still gets its own sub-folder.
+    pub base_folder: Option<String>,
     /// Peer connection options, timeouts etc. If not set, session's defaults will be used.
     pub peer_opts: Option<PeerConnectionOptions>,
 
@@ -1117,10 +1121,14 @@ impl Session {
         )?;
 
         let output_folder = match (opts.output_folder, opts.sub_folder) {
-            (None, None) => self.output_folder.join(
-                self.get_default_subfolder_for_torrent(&metadata.info, name.as_deref())?
-                    .unwrap_or_default(),
-            ),
+            (None, None) => opts
+                .base_folder
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.output_folder.clone())
+                .join(
+                    self.get_default_subfolder_for_torrent(&metadata.info, name.as_deref())?
+                        .unwrap_or_default(),
+                ),
             (Some(o), None) => PathBuf::from(o),
             (Some(_), Some(_)) => {
                 bail!("you can't provide both output_folder and sub_folder")

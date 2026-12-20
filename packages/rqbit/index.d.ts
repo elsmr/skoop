@@ -45,6 +45,8 @@ export declare function initTracing(): void;
 
 export interface RqbitAddTorrentOptions {
   outputFolder?: string;
+  /** Instead of the session's download folder; a torrent of two or more files still gets its own folder inside. */
+  baseFolder?: string;
   overwrite?: boolean;
   paused?: boolean;
   initialPeers?: Array<string>;

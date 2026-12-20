@@ -254,7 +254,7 @@ const grab = (pl: Pipeline, ctx: Ctx, want: Want): RA<Download[]> =>
       return searched((found) =>
         pl
           .downloader(flag(ctx, "client"))
-          .andThen((d) => pl.diskGate(d, found.scored))
+          .andThen((d) => pl.diskGate(d, want, found.scored))
           .andThen((g) => ("reason" in g ? errAsync(fail("disk", g.reason)) : okAsync(g.chosen)))
           .map((s) => {
             console.error(`would add: ${s.release.title}  ${c.dim(`score ${s.score}`)}`);

@@ -104,6 +104,7 @@ impl RqbitSession {
 
         let rqbit_options = librqbit::AddTorrentOptions {
             output_folder: options.output_folder.clone(),
+            base_folder: options.base_folder.clone(),
             overwrite: options.overwrite.unwrap_or(true),
             paused: options.paused.unwrap_or(false),
             initial_peers,
@@ -135,6 +136,7 @@ impl RqbitSession {
 
         let rqbit_options = librqbit::AddTorrentOptions {
             output_folder: options.output_folder.clone(),
+            base_folder: options.base_folder.clone(),
             overwrite: options.overwrite.unwrap_or(true),
             paused: options.paused.unwrap_or(false),
             initial_peers,

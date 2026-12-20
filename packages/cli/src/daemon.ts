@@ -172,7 +172,9 @@ const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
     settle(
       downloads
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
-        .map((j) => eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
+        .map((j) =>
+          eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio, dir: j.downloadDir ?? undefined }),
+        ),
       log.failure,
     ),
   );
