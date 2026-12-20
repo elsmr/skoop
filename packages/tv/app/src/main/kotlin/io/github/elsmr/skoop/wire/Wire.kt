@@ -722,56 +722,56 @@ data class MediaSummary(
 
 @Serializable data class OAuthStatus(val claimable: Boolean, val user: User? = null)
 
+@Serializable data class OrganizeAccepted(val path: String, val imdbId: String? = null)
+
+@Serializable
+data class OrganizeApplied(
+  val path: String,
+  val item: MediaItem? = null,
+  val moves: List<OrganizeAppliedMove>,
+  val swept: Boolean,
+)
+
+@Serializable data class OrganizeAppliedMove(val src: String, val dst: String, val strategy: String)
+
+@Serializable data class OrganizeEntry(val root: String, val kind: String, val path: String, val files: List<String>)
+
+@Serializable data class OrganizeFailed(val path: String, val failure: String)
+
+@Serializable data class OrganizeMatch(val score: Double, val reasons: List<String>)
+
+@Serializable data class OrganizeMove(val src: String, val dst: String)
+
 @Serializable data class OrganizeProgress(val done: Int, val total: Int, val path: String, val failure: String? = null)
-
-@Serializable data class Entry(val root: String, val kind: String, val path: String, val files: List<String>)
-
-@Serializable data class Best(val score: Double, val reasons: List<String>)
-
-@Serializable data class Move(val src: String, val dst: String)
-
-@Serializable data class OrganizeProposalSkipped(val file: String, val reason: String)
 
 @Serializable
 data class OrganizeProposal(
-  val entry: Entry,
+  val entry: OrganizeEntry,
   val guess: String,
   val item: MediaItem? = null,
   val candidates: List<MediaItem>,
-  val best: Best? = null,
-  val moves: List<Move>,
-  val conflicts: List<Move>,
-  val skipped: List<OrganizeProposalSkipped>,
+  val best: OrganizeMatch? = null,
+  val moves: List<OrganizeMove>,
+  val conflicts: List<OrganizeMove>,
+  val skipped: List<OrganizeSkippedFile>,
   val verified: Boolean,
   val note: String? = null,
 )
 
 @Serializable data class OrganizeQuery(val kind: String? = null, val root: String? = null)
 
-@Serializable data class OrganizeRequestEntry(val path: String, val imdbId: String? = null)
-
-@Serializable data class OrganizeRequest(val entries: List<OrganizeRequestEntry>)
-
-@Serializable data class AppliedMove(val src: String, val dst: String, val strategy: String)
-
-@Serializable
-data class Applied(
-  val path: String,
-  val item: MediaItem? = null,
-  val moves: List<AppliedMove>,
-  val swept: Boolean,
-)
-
-@Serializable data class Failed(val path: String, val failure: String)
-
-@Serializable data class OrganizeResultSkipped(val path: String, val reason: String)
+@Serializable data class OrganizeRequest(val entries: List<OrganizeAccepted>)
 
 @Serializable
 data class OrganizeResult(
-  val applied: List<Applied>,
-  val failed: List<Failed>,
-  val skipped: List<OrganizeResultSkipped>,
+  val applied: List<OrganizeApplied>,
+  val failed: List<OrganizeFailed>,
+  val skipped: List<OrganizeSkipped>,
 )
+
+@Serializable data class OrganizeSkipped(val path: String, val reason: String)
+
+@Serializable data class OrganizeSkippedFile(val file: String, val reason: String)
 
 @Serializable data class PageQuery(val limit: Int? = null, val offset: Int? = null)
 

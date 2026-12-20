@@ -866,50 +866,53 @@ export const OrganizeQuery = v.object({
   root: v.optional(v.pipe(v.string(), v.description("One library root, as configured."))),
 });
 export type OrganizeQuery = v.InferInput<typeof OrganizeQuery>;
-const Move = v.object({ src: v.string(), dst: v.string() });
+export const OrganizeMove = v.object({ src: v.string(), dst: v.string() });
+export const OrganizeEntry = v.object({ root: v.string(), kind: Kind, path: v.string(), files: v.array(v.string()) });
+export const OrganizeMatch = v.object({ score: v.number(), reasons: v.array(v.string()) });
+export const OrganizeSkippedFile = v.object({ file: v.string(), reason: v.string() });
 // One top-level folder or loose file in a library root and what organizing
 // would do with it. `verified` is a confident match that apply takes as is;
 // `note` says why there is nothing to do or why it needs a person:
 // "already organized", "no media" (a leftover folder apply removes), "no
 // confident match", "different file already in library", "metadata lookup failed".
 export const OrganizeProposal = v.object({
-  entry: v.object({ root: v.string(), kind: Kind, path: v.string(), files: v.array(v.string()) }),
+  entry: OrganizeEntry,
   // The title and year read from the name.
   guess: v.string(),
   item: v.optional(MediaItem),
   candidates: v.array(MediaItem),
-  best: v.optional(v.object({ score: v.number(), reasons: v.array(v.string()) })),
-  moves: v.array(Move),
+  // How well the best candidate matched the guess.
+  best: v.optional(OrganizeMatch),
+  moves: v.array(OrganizeMove),
   // Its destination holds a different file; apply leaves these alone.
-  conflicts: v.array(Move),
-  skipped: v.array(v.object({ file: v.string(), reason: v.string() })),
+  conflicts: v.array(OrganizeMove),
+  skipped: v.array(OrganizeSkippedFile),
   verified: v.boolean(),
   note: v.optional(v.string()),
 });
 export type OrganizeProposal = v.InferOutput<typeof OrganizeProposal>;
 // The entries a person accepted, by path as the plan gave it, each optionally
 // with the title they chose for it. They are planned again before anything moves.
-export const OrganizeRequest = v.object({
-  entries: v.pipe(v.array(v.object({ path: v.string(), imdbId: v.optional(ImdbId) })), v.minLength(1)),
-});
+export const OrganizeAccepted = v.object({ path: v.string(), imdbId: v.optional(ImdbId) });
+export const OrganizeRequest = v.object({ entries: v.pipe(v.array(OrganizeAccepted), v.minLength(1)) });
 export type OrganizeRequest = v.InferInput<typeof OrganizeRequest>;
+export const OrganizeAppliedMove = v.object({
+  ...OrganizeMove.entries,
+  strategy: v.picklist(["hardlink", "copy", "move", "dedupe", "repaired", "exists", "dropped", "replaced"]),
+});
+export const OrganizeApplied = v.object({
+  path: v.string(),
+  item: v.optional(MediaItem),
+  moves: v.array(OrganizeAppliedMove),
+  // Its old folder was removed.
+  swept: v.boolean(),
+});
+export const OrganizeFailed = v.object({ path: v.string(), failure: v.string() });
+export const OrganizeSkipped = v.object({ path: v.string(), reason: v.string() });
 export const OrganizeResult = v.object({
-  applied: v.array(
-    v.object({
-      path: v.string(),
-      item: v.optional(MediaItem),
-      moves: v.array(
-        v.object({
-          ...Move.entries,
-          strategy: v.picklist(["hardlink", "copy", "move", "dedupe", "repaired", "exists", "dropped", "replaced"]),
-        }),
-      ),
-      // Its old folder was removed.
-      swept: v.boolean(),
-    }),
-  ),
-  failed: v.array(v.object({ path: v.string(), failure: v.string() })),
-  skipped: v.array(v.object({ path: v.string(), reason: v.string() })),
+  applied: v.array(OrganizeApplied),
+  failed: v.array(OrganizeFailed),
+  skipped: v.array(OrganizeSkipped),
 });
 export type OrganizeResult = v.InferOutput<typeof OrganizeResult>;
 // Sent as each accepted entry starts, and again if it fails; `done` entries came before it.
