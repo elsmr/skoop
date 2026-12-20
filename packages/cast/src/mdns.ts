@@ -22,8 +22,8 @@ const label = (s: string) => Uint8Array.from([s.length, ...new TextEncoder().enc
 const fqdn = (n: string) => Uint8Array.from([...n.split(".").flatMap((l) => [...label(l)]), 0]);
 const u16 = (n: number) => [n >> 8, n & 0xff];
 const u32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
-export const query = (): Uint8Array =>
-  Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...fqdn(SERVICE), ...u16(TYPE.PTR), 0, 1]);
+export const query = (service = SERVICE): Uint8Array =>
+  Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...fqdn(service), ...u16(TYPE.PTR), 0, 1]);
 
 // What this daemon says about itself when asked (RFC 6763). Uncompressed;
 // a resolver has to accept that and the whole answer still fits one packet.
@@ -127,9 +127,21 @@ const readTxt = (data: Uint8Array, at = 0): Record<string, string> => {
   return eq > 0 ? { [kv.slice(0, eq)]: kv.slice(eq + 1), ...rest } : rest;
 };
 
+// An instance of a DNS-SD service, as one response describes it.
+export type Service = {
+  // e.g. "nas-1a2b3c._skoop._tcp.local"
+  instance: string;
+  // The SRV target, e.g. "nas-1a2b3c.local".
+  host: string;
+  address: string;
+  port: number;
+  txt: Record<string, string>;
+  ttl: number;
+};
+
 // One response names an instance (PTR), where it listens (SRV → A) and what
-// it is (TXT). Anything short of all four is not a device we can use.
-export const parseResponse = (b: Uint8Array): Found[] => {
+// it is (TXT). Anything short of all four is not an instance we can use.
+export const parseServices = (b: Uint8Array, service: string): Service[] => {
   if (b.length < 12) return [];
   const dv = view(b);
   if ((dv.getUint16(2) & 0x8000) === 0) return [];
@@ -140,7 +152,7 @@ export const parseResponse = (b: Uint8Array): Found[] => {
   }, 12);
   const records = readRecords(b, afterQuestions, (counts[1] ?? 0) + (counts[2] ?? 0) + (counts[3] ?? 0));
   const instances = records
-    .filter((r) => r.type === TYPE.PTR && r.name === SERVICE)
+    .filter((r) => r.type === TYPE.PTR && r.name.toLowerCase() === service.toLowerCase())
     .flatMap((r) => {
       const n = readName(b, r.at);
       return n ? [{ instance: n[0], ttl: r.ttl }] : [];
@@ -152,31 +164,42 @@ export const parseResponse = (b: Uint8Array): Found[] => {
     const port = view(srv.data).getUint16(4);
     const target = readName(b, srv.at + 6);
     const a = target && records.find((r) => r.type === TYPE.A && r.name === target[0] && r.data.length === 4);
-    const t = readTxt(txt.data);
-    if (!a || !t.id) return [];
-    return [
-      {
-        id: t.id,
-        name: t.fn ?? instance,
-        host: Array.from(a.data).join("."),
-        port,
-        model: t.md ?? "",
-        video: (Number(t.ca ?? 0) & 1) === 1,
-        ...(t.st === "1" && t.rs ? { running: t.rs } : {}),
-        ttl,
-      },
-    ];
+    if (!target || !a) return [];
+    return [{ instance, host: target[0], address: Array.from(a.data).join("."), port, txt: readTxt(txt.data), ttl }];
   });
 };
 
+const castDevice = ({ instance, address, port, txt: t, ttl }: Service): Found[] =>
+  t.id
+    ? [
+        {
+          id: t.id,
+          name: t.fn ?? instance,
+          host: address,
+          port,
+          model: t.md ?? "",
+          video: (Number(t.ca ?? 0) & 1) === 1,
+          ...(t.st === "1" && t.rs ? { running: t.rs } : {}),
+          ttl,
+        },
+      ]
+    : [];
+
+export const parseResponse = (b: Uint8Array): Found[] => parseServices(b, SERVICE).flatMap(castDevice);
+
 export type Discovery = { ask: () => void; close: () => void };
 
-// Joins the mDNS group and reports every device seen, with its TTL, on each
-// response; the caller decides when one is stale. `ask` sends a query;
-// devices also announce themselves unasked, which this hears too. With an
-// `advert` the same socket answers for this daemon: announced on join,
+// Joins the mDNS group and reports every instance of `service` seen, with its
+// TTL, on each response; the caller decides when one is stale. `ask` sends a
+// query; instances also announce themselves unasked, which this hears too.
+// With an `advert` the same socket answers for this daemon: announced on join,
 // on every query for it, and withdrawn (TTL 0) on close.
-export const discover = (onFound: (d: Found) => void, onError: (e: Error) => void, advert?: Advert): Discovery => {
+export const browse = (
+  service: string,
+  onFound: (s: Service) => void,
+  onError: (e: Error) => void,
+  advert?: Advert,
+): Discovery => {
   const socket: Socket = createSocket({ type: "udp4", reuseAddr: true });
   // A send on a socket that never bound, or closed already, throws rather than calling back.
   const live = { joined: false, closed: false };
@@ -188,9 +211,9 @@ export const discover = (onFound: (d: Found) => void, onError: (e: Error) => voi
       onError(e instanceof Error ? e : new Error(String(e)));
     }
   };
-  const ask = () => send(query());
+  const ask = () => send(query(service));
   socket.on("message", (msg: Buffer) => {
-    parseResponse(msg).forEach(onFound);
+    parseServices(msg, service).forEach(onFound);
     if (advert && asksFor(msg, advert)) send(answer(advert));
   });
   socket.on("error", onError);
@@ -222,3 +245,7 @@ export const discover = (onFound: (d: Found) => void, onError: (e: Error) => voi
     },
   };
 };
+
+// Cast devices on the network.
+export const discover = (onFound: (d: Found) => void, onError: (e: Error) => void, advert?: Advert): Discovery =>
+  browse(SERVICE, (s) => castDevice(s).forEach(onFound), onError, advert);

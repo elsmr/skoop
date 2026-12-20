@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { answer, asksFor, parseResponse, query } from "./mdns";
+import { answer, asksFor, parseResponse, parseServices, query } from "./mdns";
 
 // A Google TV Streamer answering the PTR query: PTR, TXT, SRV and A records, with name compression.
 const STREAMER =
@@ -81,4 +81,19 @@ test("the answer decodes as a PTR, SRV, TXT and A for the instance", () => {
   expect(Buffer.from(b).toString("latin1")).toContain("url=https://skoop.example");
   expect(b.subarray(b.length - 4)).toEqual(Uint8Array.from([192, 168, 1, 10]));
   expect(new DataView(answer(ADVERT, 0).buffer).getUint32(12 + "_skoop._tcp.local".length + 2 + 4)).toBe(0);
+});
+
+test("reads an advert back as an instance of its service, and not of another", () => {
+  expect(parseServices(answer(ADVERT), "_skoop._tcp.local")).toEqual([
+    {
+      instance: "nas._skoop._tcp.local",
+      host: "nas.local",
+      address: "192.168.1.10",
+      port: 7788,
+      txt: { url: "https://skoop.example" },
+      ttl: 120,
+    },
+  ]);
+  expect(parseServices(answer(ADVERT), "_googlecast._tcp.local")).toEqual([]);
+  expect(parseResponse(answer(ADVERT))).toEqual([]);
 });
