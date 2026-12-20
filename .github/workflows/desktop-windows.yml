@@ -5,7 +5,8 @@ name: desktop-windows
 # A smoke test until the release's desktop job (D-8) does the same.
 on:
   push:
-    branches: [tauri-windows]
+    branches: [desktop-server]
+  workflow_dispatch:
 
 jobs:
   smoke:
