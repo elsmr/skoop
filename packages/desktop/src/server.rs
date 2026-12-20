@@ -115,8 +115,10 @@ impl Sidecar {
 }
 
 impl Drop for Sidecar {
-    // SIGTERM first so the daemon closes its database and torrent session.
+    // Asked to stop first, by EOF on its stdin (it is --attached) and on Unix
+    // SIGTERM, so the daemon closes its database and torrent session.
     fn drop(&mut self) {
+        drop(self.child.stdin.take());
         #[cfg(unix)]
         unsafe {
             libc::kill(self.child.id() as i32, libc::SIGTERM);
