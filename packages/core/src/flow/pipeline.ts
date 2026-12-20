@@ -80,6 +80,7 @@ import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { parseScope, releasableAt, type Scope, scopeText, skipSeason } from "../plan/scope";
 import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy, videosOf } from "../plan/import";
+import { type ApplyProgress, apply, type Outcome, placed, type Proposal } from "../plan/organize";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
 import { extOf, isSubtitle, isVideo, subtitleSuffix } from "../vocabulary/parse";
@@ -416,6 +417,23 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       adapters.players.map((p) => p.refresh(paths)),
       log.failure,
     ).map(() => undefined);
+
+  // Players learn about the new locations; a player being down does not undo the moves.
+  const organize = (how: Strategy, proposals: Proposal[], onProgress?: ApplyProgress): RA<Outcome[]> =>
+    apply(how, proposals, onProgress)
+      .andThrough((outcomes) => {
+        const paths = outcomes.flatMap((o) => placed(o).map((a) => a.dst));
+        return paths.length ? refreshPlayers(paths) : okAsync(undefined);
+      })
+      .andTee((outcomes) => {
+        for (const o of outcomes)
+          emit(db, "organize.applied", {
+            entry: o.proposal.entry.path,
+            moved: placed(o).length,
+            swept: o.swept,
+            failure: o.failure,
+          });
+      });
 
   // Whoever hosts the pipeline (the daemon) watches every run, including
   // the ones imports start on their own.
@@ -1535,6 +1553,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     onHook,
     processAll,
     refreshPlayers,
+    organize,
     players: adapters.players.map((p) => p.name),
     enrich,
     planEnrich,

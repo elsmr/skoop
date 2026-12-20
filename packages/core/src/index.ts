@@ -111,7 +111,17 @@ export {
   type MediaFile,
   type Sidecar,
 } from "./plan/library";
-export { CONFLICT, NO_MEDIA, apply, proposeAll, scan, type Proposal, type Resolution } from "./plan/organize";
+export {
+  CONFLICT,
+  NO_MEDIA,
+  applicable,
+  placed,
+  proposeAll,
+  scanLibrary,
+  type Outcome,
+  type Proposal,
+  type Resolution,
+} from "./plan/organize";
 export {
   dayOf,
   isStale,
