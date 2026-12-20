@@ -3,6 +3,7 @@
 // its embedded code by file offset; patched, it segfaults and linuxdeploy's own
 // ldd on it fails). So Tauri bundles a stub in its place, and the real binary
 // goes in afterwards, repacked with the runtime the AppImage already has.
+// ffmpeg.ts's ffmpeg and ffprobe go in beside it; the .deb depends on the distro's.
 import { $ } from "bun";
 
 if (process.platform !== "linux") process.exit(0);
@@ -33,6 +34,10 @@ for (const appimage of new Bun.Glob(`${bundle}/*.AppImage`).scanSync()) {
   const offset = (await $`${appimage} --appimage-offset`.text()).trim();
   await $`head -c ${offset} ${appimage} > runtime && ${appimage} --appimage-extract > /dev/null`.cwd(work);
   await $`install -m 755 ${dir}/binaries/skoop-${triple} squashfs-root/usr/bin/skoop`.cwd(work);
+  await $`install -m 755 ${dir}/binaries/ffmpeg ${dir}/binaries/ffprobe squashfs-root/usr/bin/`.cwd(work);
+  await $`install -D -m 644 ${dir}/binaries/THIRD-PARTY-NOTICES.txt squashfs-root/usr/lib/Skoop/THIRD-PARTY-NOTICES.txt`.cwd(
+    work,
+  );
   await $`${tool} --runtime-file runtime squashfs-root ${appimage}`
     .cwd(work)
     .env({ ...process.env, ARCH: arch, APPIMAGE_EXTRACT_AND_RUN: "1" });

@@ -1,0 +1,57 @@
+Skoop: third-party software
+===========================
+
+Skoop ships these libraries and programs beside the app, each under its own
+licence. The GNU licences (LGPL 2.1, LGPL 3 and the GPL 3 it builds on) and
+the licences of ffmpeg and its libraries are reproduced at the end of this
+file; the others are in the sources named below. You may replace any of them
+with your own build: the sources and build recipes are named below, and
+Skoop's own build scripts are in https://github.com/elsmr/skoop under
+packages/desktop/.
+
+libmpv (video playback)
+-----------------------
+
+macOS app: libmpv from media-kit/libmpv-darwin-build v0.7.3, "video-full"
+flavour, unchanged except for removed rpaths
+(https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.7.3/libmpv-libs_v0.7.3_macos-arm64-video-full.tar.gz;
+fetched by packages/desktop/libmpv-macos.ts). Build recipe and pinned
+sources: https://github.com/media-kit/libmpv-darwin-build/tree/v0.7.3
+(packages.lock.nix). The dynamic libraries in Contents/Frameworks:
+
+- mpv 0.36.0, LGPL-2.1-or-later (built with -Dgpl=false)
+- FFmpeg 6.0, LGPL-3.0-or-later (built with --enable-version3)
+- dav1d 1.2.1, BSD-2-Clause
+- libass 0.17.1, ISC
+- FreeType 2.13.2, FreeType License (FTL)
+- FriBidi 1.0.13, LGPL-2.1-or-later
+- HarfBuzz 8.1.1, MIT ("Old MIT")
+- libpng 1.6.40, libpng License
+- libxml2 2.11.5, MIT
+- Mbed TLS 3.4.1, Apache-2.0
+- uchardet 0.0.8, MPL-1.1 / GPL-2.0-or-later / LGPL-2.1-or-later (used under LGPL-2.1-or-later)
+
+Windows app: libmpv-2.dll from mpv's own LGPL build of v0.42.0
+(https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip;
+fetched by .github/workflows/desktop-windows.yml), LGPL-2.1-or-later. It
+links FFmpeg git-2026-11-04-baa68e6, LGPL-3.0-or-later (--enable-version3),
+and the libraries of BtbN/FFmpeg-Builds' LGPL variant statically. Build
+recipe: https://github.com/mpv-player/mpv/tree/v0.42.0/ci and
+https://github.com/BtbN/FFmpeg-Builds.
+
+Linux AppImage: libmpv built by packages/desktop/libmpv-linux.sh from:
+
+- mpv 0.42.0, LGPL-2.1-or-later: https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz
+- FFmpeg 9.0.3, LGPL-2.1-or-later: https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz
+- libplacebo 7.387.0, LGPL-2.1-or-later: https://code.videolan.org/videolan/libplacebo (tag v7.387.0)
+- dav1d 1.5.5, BSD-2-Clause: https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+
+plus the Ubuntu 22.04 libraries the AppImage carries for it (libass,
+GnuTLS, LuaJIT and their dependencies), whose sources are Ubuntu's source
+packages of the same versions.
+
+The Linux .deb ships neither libmpv nor ffmpeg: it uses the distribution's.
+
+ffmpeg and ffprobe (media processing)
+-------------------------------------
+

@@ -1,0 +1,76 @@
+name: deps-ffmpeg
+# Builds packages/desktop/ffmpeg.sh for each target (Windows cross-compiled on
+# Linux) and publishes the archives as the release deps-ffmpeg-<version> that
+# packages/desktop/ffmpeg.ts downloads by sha256.
+# A published release is never changed: its archives are pinned. A new build
+# goes out under a new version in ffmpeg.sh, or after deleting the release.
+on:
+  push:
+    paths:
+      - packages/desktop/ffmpeg.sh
+      - .github/workflows/deps-ffmpeg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          # Windows: cross-compiled with the mingw-w64 of the Ubuntu it was proved on.
+          - { os: ubuntu-24.04, target: x86_64-pc-windows-msvc, cross: x86_64-w64-mingw32 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: packages/desktop/ffmpeg
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('packages/desktop/ffmpeg.sh') }}
+      - if: runner.os == 'macOS'
+        run: brew install meson ninja pkgconf nasm
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake meson ninja-build nasm clang pkg-config ${{ matrix.cross && 'mingw-w64' || '' }}
+      - name: build
+        run: |
+          dist=$(packages/desktop/ffmpeg.sh ${{ matrix.cross }})
+          ver=$(sed -n 's/^ver=//p' packages/desktop/ffmpeg.sh)
+          name=ffmpeg-$ver-${{ matrix.target }}
+          if [ -n "${{ matrix.cross }}" ]; then
+            (cd "$dist" && zip -qr "$OLDPWD/$name.zip" .) && name=$name.zip
+          else
+            "$dist/ffmpeg" -hide_banner -version
+            tar cJf "$name.tar.xz" -C "$dist" . && name=$name.tar.xz
+          fi
+          shasum -a 256 "$name" | tee "$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffmpeg-*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: release
+        run: |
+          tag=deps-ffmpeg-$(sed -n 's/^ver=//p' packages/desktop/ffmpeg.sh)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag exists; its archives are pinned, so it stays as it is"
+            exit 0
+          fi
+          gh release create "$tag" out/* --latest=false --title "$tag" \
+            --notes "LGPL ffmpeg and ffprobe for the desktop app. Built by packages/desktop/ffmpeg.sh at ${{ github.sha }}; each archive holds that script, the licences and SOURCES.md."
+          sha256sum out/*.tar.xz out/*.zip

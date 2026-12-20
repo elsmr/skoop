@@ -2,7 +2,10 @@
   "bundle": {
     "targets": ["deb"],
     "linux": {
-      "deb": { "depends": ["libmpv2", "libayatana-appindicator3-1"] }
+      "deb": {
+        "depends": ["libmpv2", "libayatana-appindicator3-1", "ffmpeg"],
+        "files": { "/usr/lib/Skoop/THIRD-PARTY-NOTICES.txt": "binaries/THIRD-PARTY-NOTICES.txt" }
+      }
     }
   }
 }

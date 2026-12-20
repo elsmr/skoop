@@ -25,6 +25,11 @@
         "libmpv-macos/libuchardet.dylib",
         "libmpv-macos/libxml2.dylib"
       ],
+      "files": {
+        "MacOS/ffmpeg": "binaries/ffmpeg",
+        "MacOS/ffprobe": "binaries/ffprobe",
+        "Resources/THIRD-PARTY-NOTICES.txt": "binaries/THIRD-PARTY-NOTICES.txt"
+      },
       "signingIdentity": "-",
       "hardenedRuntime": false
     }
