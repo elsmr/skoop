@@ -1,5 +1,6 @@
 import { homedir, networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import * as v from "valibot";
 import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSchema } from "@skoop/contract";
 import { enrichSchemas } from "./adapters/enrichers";
@@ -461,12 +462,33 @@ export const localUrl = (listen: string) => {
 
 export type Config = v.InferOutput<typeof ConfigSchema>;
 
-const xdg = (envVar: string, fallback: string) => process.env[envVar] ?? join(homedir(), fallback);
-
-export const paths = (() => {
-  const home = process.env.SKOOP_HOME;
-  const config = home ?? join(xdg("XDG_CONFIG_HOME", ".config"), "skoop");
-  const data = home ?? join(xdg("XDG_DATA_HOME", ".local/share"), "skoop");
+// Linux keeps XDG. macOS and Windows use their native dirs, except where an
+// install from before that already has a dir at the XDG spot: files are never
+// moved, so each of config and data stays wherever it already is.
+export const resolvePaths = (
+  platform: NodeJS.Platform,
+  env: Record<string, string | undefined>,
+  home: string,
+  exists: (dir: string) => boolean,
+) => {
+  const { join } = platform === "win32" ? win32 : posix;
+  const xdg = {
+    config: join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "skoop"),
+    data: join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "skoop"),
+  };
+  const appSupport = join(home, "Library", "Application Support", "skoop");
+  const native =
+    platform === "darwin"
+      ? { config: appSupport, data: appSupport }
+      : platform === "win32"
+        ? {
+            config: join(env.APPDATA ?? join(home, "AppData", "Roaming"), "skoop"),
+            data: join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "skoop"),
+          }
+        : xdg;
+  const standard = (kind: "config" | "data") => (exists(xdg[kind]) ? xdg[kind] : native[kind]);
+  const config = env.SKOOP_CONFIG_DIR ?? env.SKOOP_HOME ?? standard("config");
+  const data = env.SKOOP_DATA_DIR ?? env.SKOOP_HOME ?? standard("data");
   return {
     configFile: join(config, "config.toml"),
     dataDir: data,
@@ -480,9 +502,11 @@ export const paths = (() => {
     // Subtitles fetched for files still downloading, until their import.
     staging: join(data, "staging"),
     // Same convention as Transmission/qBittorrent; under SKOOP_HOME (Docker) ~ is not persisted.
-    downloads: home ? join(home, "downloads") : join(homedir(), "Downloads"),
+    downloads: env.SKOOP_HOME ? join(env.SKOOP_HOME, "downloads") : join(home, "Downloads"),
   };
-})();
+};
+
+export const paths = resolvePaths(process.platform, process.env, homedir(), existsSync);
 
 const ENV_PREFIX = "SKOOP_";
 
@@ -503,7 +527,13 @@ const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): 
 };
 
 // Process-level knobs that share the prefix but are not config.
-const NOT_CONFIG = new Set(["SKOOP_HOME", "SKOOP_E2E_UPSTREAM", "SKOOP_E2E_FREE_GB"]);
+const NOT_CONFIG = new Set([
+  "SKOOP_HOME",
+  "SKOOP_CONFIG_DIR",
+  "SKOOP_DATA_DIR",
+  "SKOOP_E2E_UPSTREAM",
+  "SKOOP_E2E_FREE_GB",
+]);
 const isSet = (e: [string, string | undefined]): e is [string, string] =>
   e[0].startsWith(ENV_PREFIX) && !NOT_CONFIG.has(e[0]) && e[1] !== undefined;
 

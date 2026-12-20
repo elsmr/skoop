@@ -308,8 +308,12 @@ codes: `0` ok · `1` failure · `2` usage · `3` a choice is needed.
 
 ## Configuration reference
 
-`~/.config/skoop/config.toml`, `$SKOOP_HOME/config.toml`, or `config.toml` in `CONFIG_DIR` in
-Docker. Any key can also be set as `SKOOP_<SECTION>__<KEY>=value`. The library, downloads, indexers
+`config.toml` in the config dir: `~/.config/skoop` on Linux (`$XDG_CONFIG_HOME`),
+`~/Library/Application Support/skoop` on macOS, `%APPDATA%\skoop` on Windows, or `CONFIG_DIR` in
+Docker. The database and keys live in the data dir: `~/.local/share/skoop` on Linux
+(`$XDG_DATA_HOME`), the same Application Support folder on macOS, `%LOCALAPPDATA%\skoop` on Windows.
+A macOS or Windows install that already has `~/.config/skoop` or `~/.local/share/skoop` keeps using
+it. `SKOOP_CONFIG_DIR` and `SKOOP_DATA_DIR` set either dir, `SKOOP_HOME` both. Any key can also be set as `SKOOP_<SECTION>__<KEY>=value`. The library, downloads, indexers
 and trackers are editable under Settings in the web app too.
 
 `init` writes a fully commented file starting with a `#:schema` line, which gives Taplo-based

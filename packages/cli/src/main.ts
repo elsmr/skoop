@@ -109,7 +109,10 @@ export const usage = (message: string, code: number = EXIT.usage): Failure => ({
 });
 
 const globalOptions: Record<string, Option> = {
-  config: { type: "string", description: "config file (default: XDG or $SKOOP_HOME)" },
+  config: {
+    type: "string",
+    description: "config file (default: the platform config dir, $SKOOP_CONFIG_DIR or $SKOOP_HOME)",
+  },
   json: { type: "boolean", default: false, description: "machine-readable output" },
   verbose: { type: "boolean", short: "v", default: false, description: "debug logging to stderr" },
   help: { type: "boolean", short: "h", default: false, description: "show help" },
