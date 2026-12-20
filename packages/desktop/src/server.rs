@@ -1,5 +1,6 @@
 //! The integrated server: the regular `skoop` binary run as a child of the app,
-//! in the app's own platform dirs, listening on loopback only.
+//! in the app's own platform dirs, listening on loopback unless TVs on the
+//! network are allowed in.
 
 use std::fs::{self, File};
 use std::net::TcpListener;
@@ -52,6 +53,35 @@ impl Dirs {
     }
 }
 
+// The shell's own choices, beside desktop.port.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    // Listen on every interface, so TVs and other devices find the server.
+    pub lan: bool,
+    pub told_still_running: bool,
+}
+
+impl Settings {
+    fn file(dirs: &Dirs) -> PathBuf {
+        dirs.data.join("desktop.json")
+    }
+
+    pub fn load(dirs: &Dirs) -> Self {
+        fs::read(Settings::file(dirs))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, dirs: &Dirs) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&dirs.data)
+            .and_then(|_| fs::write(Settings::file(dirs), json))
+            .map_err(|e| format!("desktop.json: {e}"))
+    }
+}
+
 impl Sidecar {
     pub fn start(dirs: Dirs) -> Result<Self, String> {
         for dir in [&dirs.config, &dirs.data, &dirs.log] {
@@ -59,7 +89,12 @@ impl Sidecar {
         }
         let downloads = downloads(&dirs.data)?;
         let log = File::create(dirs.daemon_log()).map_err(|e| format!("daemon.log: {e}"))?;
-        let port = port(&dirs.data)?;
+        let host = if Settings::load(&dirs).lan {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let port = port(&dirs.data, host)?;
         let bin = binary();
         // The daemon reads every SKOOP_* variable as config and refuses unknown
         // keys, so none of ours or the shell's reach it; the e2e fakes may.
@@ -72,7 +107,7 @@ impl Sidecar {
             .env("SKOOP_CONFIG_DIR", &dirs.config)
             .env("SKOOP_DATA_DIR", &dirs.data)
             .env("SKOOP_CLIENTS__BUILTIN__DOWNLOAD_DIR", &downloads)
-            .env("SKOOP_DAEMON__LISTEN", format!("127.0.0.1:{port}"))
+            .env("SKOOP_DAEMON__LISTEN", format!("{host}:{port}"))
             // Held open for the daemon's lifetime; when this process dies, so does the pipe, and the daemon stops.
             .stdin(Stdio::piped())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
@@ -170,19 +205,23 @@ fn binary() -> PathBuf {
 
 // The same port every launch when it is free: the server's address is the
 // token issuer and the keychain account, so a new one means signing in again.
-// Racy by nature: another process may take it before the daemon binds it.
-fn port(home: &Path) -> Result<u16, String> {
+// Otherwise the first free of 5700, 5710 … 5790, Skoop's usual port, before
+// any port at all. Racy by nature: another process may take it
+// before the daemon binds it.
+fn port(home: &Path, host: &str) -> Result<u16, String> {
     let file = home.join("desktop.port");
     let last = fs::read_to_string(&file)
         .ok()
         .and_then(|s| s.trim().parse::<u16>().ok());
     let free = |p: u16| {
-        TcpListener::bind(("127.0.0.1", p))
+        TcpListener::bind((host, p))
             .and_then(|l| l.local_addr())
             .map(|a| a.port())
     };
     let port = last
-        .and_then(|p| free(p).ok())
+        .into_iter()
+        .chain((5700..=5790).step_by(10))
+        .find_map(|p| free(p).ok())
         .map_or_else(|| free(0).map_err(|e| format!("no free port: {e}")), Ok)?;
     let _ = fs::write(&file, port.to_string());
     Ok(port)

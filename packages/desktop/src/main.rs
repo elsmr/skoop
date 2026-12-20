@@ -8,11 +8,14 @@ mod video_macos;
 mod video_windows;
 
 use mpv::Mpv;
-use server::{Dirs, Sidecar};
+use server::{Dirs, Settings, Sidecar};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 
 // Where the shell's own pages are served from (the connect page).
 #[cfg(windows)]
@@ -31,6 +34,18 @@ struct Server(Mutex<Option<Connection>>);
 struct Connection {
     url: String,
     sidecar: Option<Sidecar>,
+}
+
+// One connect at a time: at launch a --server argument and the connect page's
+// own reconnect both ask, and the second must not start another server.
+#[derive(Default)]
+struct Connecting(Mutex<()>);
+
+fn builtin(app: &AppHandle) -> bool {
+    app.state::<Server>()
+        .0
+        .lock()
+        .is_ok_and(|s| s.as_ref().is_some_and(|c| c.sidecar.is_some()))
 }
 
 #[derive(serde::Serialize)]
@@ -180,28 +195,49 @@ async fn connect(
     url: String,
 ) -> Result<(), String> {
     let handle = app.clone();
-    let (base, sidecar) = tauri::async_runtime::spawn_blocking(move || match mode.as_str() {
-        "this-computer" => Dirs::of(&handle)
-            .and_then(Sidecar::start)
-            .map(|s| (s.url.clone(), Some(s))),
-        _ => normalize(&url).and_then(|base| {
-            ureq::get(format!("{base}/health"))
-                .call()
-                .map(|_| (base.clone(), None))
-                .map_err(|e| format!("{base}: {e}"))
-        }),
+    let this_computer = mode == "this-computer";
+    let (base, code) = tauri::async_runtime::spawn_blocking(move || {
+        let connecting = handle.state::<Connecting>();
+        let _one = connecting.0.lock().map_err(|e| e.to_string())?;
+        let server = handle.state::<Server>();
+        let running = server
+            .0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .and_then(|c| Some((c.url.clone(), c.sidecar.as_ref()?.setup_code())))
+            .filter(|_| this_computer);
+        if let Some(running) = running {
+            return Ok(running);
+        }
+        let (base, sidecar) = match mode.as_str() {
+            "this-computer" => Dirs::of(&handle)
+                .and_then(Sidecar::start)
+                .map(|s| (s.url.clone(), Some(s))),
+            _ => normalize(&url).and_then(|base| {
+                ureq::get(format!("{base}/health"))
+                    .call()
+                    .map(|_| (base.clone(), None))
+                    .map_err(|e| format!("{base}: {e}"))
+            }),
+        }?;
+        let code = sidecar.as_ref().and_then(Sidecar::setup_code);
+        *server.0.lock().map_err(|e| e.to_string())? = Some(Connection {
+            url: base.clone(),
+            sidecar,
+        });
+        if this_computer && let Err(e) = tray(&handle) {
+            eprintln!("tray: {e}");
+        }
+        Ok::<_, String>((base, code))
     })
     .await
     .map_err(|e| e.to_string())??;
-    let landing = match sidecar.as_ref().and_then(Sidecar::setup_code) {
+    let landing = match code {
         // An unclaimed install: the claim page takes the code from the URL.
         Some(code) => format!("{base}/claim?token={code}"),
         None => format!("{base}/"),
     };
-    *app.state::<Server>().0.lock().map_err(|e| e.to_string())? = Some(Connection {
-        url: base.clone(),
-        sidecar,
-    });
     // Re-adding the same server's capability is refused; it is already there.
     let _ = app.add_capability(
         CapabilityBuilder::new(format!("server {base}"))
@@ -221,6 +257,203 @@ async fn connect(
     window
         .navigate(Url::parse(&landing).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
+}
+
+const TRAY: &str = "tray";
+
+// With the built-in server the app lives in the tray: the window comes and
+// goes, the server stays.
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    if app.tray_by_id(TRAY).is_some() || !tray_shown() {
+        return Ok(());
+    }
+    let lan = Dirs::of(app).is_ok_and(|dirs| Settings::load(&dirs).lan);
+    let login = app.autolaunch().is_enabled().unwrap_or(false);
+    let lan = CheckMenuItem::with_id(
+        app,
+        "lan",
+        "Allow TVs on this network",
+        true,
+        lan,
+        None::<&str>,
+    )?;
+    let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "open", "Open Skoop", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &lan,
+            &login,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "quit", "Quit Skoop", true, None::<&str>)?,
+        ],
+    )?;
+    let builder = TrayIconBuilder::with_id(TRAY)
+        .tooltip("Skoop")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "lan" => toggle_lan(app, &lan),
+            "login" => toggle_login(app, &login),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                }
+            ) {
+                show_window(tray.app_handle());
+            }
+        });
+    // macOS tints a template like the menu bar's other items; a monochrome
+    // icon elsewhere would vanish on one of light or dark taskbars.
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(tauri::image::Image::from_bytes(include_bytes!(
+        "../icons/tray-template.png"
+    ))?);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(tauri::image::Image::from_bytes(include_bytes!(
+        "../icons/tray.png"
+    ))?);
+    builder.build(app).map(|_| ())
+}
+
+// The icons are rendered from the SVGs beside them, the template as an 18 pt
+// glyph in the 22 pt menu bar at 2x:
+//   bunx @resvg/resvg-js-cli --fit-width 44 tray-template.svg tray-template.png
+//   bunx @resvg/resvg-js-cli --fit-width 32 tray.svg tray.png
+
+// Stock GNOME hosts no status notifiers: an icon would be created and never
+// shown, so the window must not hide into it.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> bool {
+    std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.DBus",
+            "--object-path",
+            "/org/freedesktop/DBus",
+            "--method",
+            "org.freedesktop.DBus.NameHasOwner",
+            "org.kde.StatusNotifierWatcher",
+        ])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("true"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_shown() -> bool {
+    true
+}
+
+fn show_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn hide_window(app: &AppHandle) {
+    // Nobody is watching any more. Off the main thread, as mpv may wait on a frame.
+    if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
+        let mpv = mpv.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || mpv.set("pause", "yes"));
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    // No Dock icon while only the menu bar one is left.
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+// Once per install, the first time closing the window leaves the server running.
+fn tell_still_running(app: &AppHandle) {
+    let Ok(dirs) = Dirs::of(app) else { return };
+    let settings = Settings::load(&dirs);
+    if settings.told_still_running {
+        return;
+    }
+    let place = if cfg!(target_os = "macos") {
+        "menu bar"
+    } else {
+        "system tray"
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title("Skoop is still running")
+        .body(format!(
+            "Your library stays available. Open or quit Skoop from its icon in the {place}."
+        ))
+        .show();
+    let _ = Settings {
+        told_still_running: true,
+        ..settings
+    }
+    .save(&dirs);
+}
+
+fn toggle_lan(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
+    let Ok(dirs) = Dirs::of(app) else { return };
+    let settings = Settings::load(&dirs);
+    let lan = !settings.lan;
+    let saved = Settings { lan, ..settings }.save(&dirs);
+    let _ = item.set_checked(Settings::load(&dirs).lan);
+    if let Err(e) = saved {
+        eprintln!("lan: {e}");
+        return;
+    }
+    // The listen address is fixed at start: restart the server, and the window with it.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        let stopping = app.clone();
+        // Off the main thread: stopping waits for the daemon to exit.
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let old = stopping
+                .state::<Server>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|mut s| s.take());
+            drop(old);
+        })
+        .await;
+        if let Err(e) = connect(app, window, "this-computer".into(), String::new()).await {
+            eprintln!("connect: {e}");
+        }
+    });
+}
+
+fn toggle_login(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
+    let autostart = app.autolaunch();
+    let toggled = if autostart.is_enabled().unwrap_or(false) {
+        autostart.disable()
+    } else {
+        autostart.enable()
+    };
+    if let Err(e) = toggled {
+        eprintln!("start at login: {e}");
+    }
+    let _ = item.set_checked(autostart.is_enabled().unwrap_or(false));
 }
 
 // Output follows the file: PQ to an EDR layer for PQ/HLG video, SDR otherwise.
@@ -263,6 +496,7 @@ fn show_connect(app: &AppHandle) {
     if let Ok(mut server) = app.state::<Server>().0.lock() {
         *server = None;
     }
+    app.remove_tray_by_id(TRAY);
     if let (Some(window), Ok(url)) = (
         app.get_webview_window("main"),
         Url::parse(&format!("{LOCAL}/index.html?switch")),
@@ -306,7 +540,18 @@ const STATS: &[&str] = &[
 fn main() {
     let context = tauri::generate_context!();
     let version = context.package_info().version.to_string();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Start at login: the built-in server, without the window.
+    let hidden = args.iter().any(|a| a == "--hidden");
     tauri::Builder::default()
+        // First, so a second launch exits before it sets anything up.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args(["--server=builtin", "--hidden"])
+                .build(),
+        )
         // Every page, the server's included, learns it is in the desktop shell
         // and on which OS, so it can leave room for the window controls, and
         // which IPC level and version the shell has.
@@ -323,6 +568,7 @@ fn main() {
                 .build(),
         )
         .manage(Server::default())
+        .manage(Connecting::default())
         .manage(ContextMenu::default())
         .menu(|app| {
             let menu = Menu::default(app)?;
@@ -346,7 +592,7 @@ fn main() {
                 }
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let window = app.get_webview_window("main").ok_or("no main window")?;
             #[cfg(target_os = "macos")]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
@@ -383,17 +629,27 @@ fn main() {
             video_linux::attach(&window, mpv.handle())?;
             // `--server=builtin` or `--server=<url>` skips the connect page;
             // any other argument is a file for the player test page.
-            match std::env::args().nth(1) {
+            // `--hidden` keeps the window closed while the built-in server runs.
+            match args.iter().find(|a| *a != "--hidden").cloned() {
                 Some(arg) if arg.starts_with("--server=") => {
                     let target = arg.trim_start_matches("--server=").to_string();
                     let (mode, url) = match target.as_str() {
                         "builtin" => ("this-computer".to_string(), String::new()),
                         _ => ("server".to_string(), target),
                     };
+                    let hidden = hidden && mode == "this-computer";
+                    if hidden {
+                        hide_window(app.handle());
+                    }
                     let (app, window) = (app.handle().clone(), window.clone());
                     tauri::async_runtime::spawn(async move {
-                        if let Err(e) = connect(app, window, mode, url).await {
+                        let connected = connect(app.clone(), window, mode, url).await;
+                        if let Err(e) = &connected {
                             eprintln!("connect: {e}");
+                        }
+                        // Nowhere else to reach it from.
+                        if hidden && (connected.is_err() || app.tray_by_id(TRAY).is_none()) {
+                            show_window(&app);
                         }
                     });
                 }
@@ -464,10 +720,22 @@ fn main() {
             context_menu,
             connect
         ])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                // Otherwise closing the window quits, as without a tray there
+                // would be no way back to it.
+                if builtin(app) && app.tray_by_id(TRAY).is_some() {
+                    api.prevent_close();
+                    hide_window(app);
+                    tell_still_running(app);
+                }
+            }
+        })
         .build(context)
         .expect("tauri app")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
+        .run(|app, event| match event {
+            RunEvent::Exit => {
                 if let Ok(mut server) = app.state::<Server>().0.lock() {
                     *server = None;
                 }
@@ -475,5 +743,9 @@ fn main() {
                 // the core; skipping teardown altogether avoids that dance.
                 std::process::exit(0);
             }
+            // Opening the app again from Finder or the Dock.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_window(app),
+            _ => {}
         });
 }
