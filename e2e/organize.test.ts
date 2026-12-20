@@ -69,11 +69,17 @@ test("organize over the API: plan, pin the ambiguous movie, apply; the library l
     ?.pipeTo(new WritableStream({ write: (c) => void (heard.text += new TextDecoder().decode(c)) }))
     .catch(() => undefined);
   const outsider = join(h.dir, "config.toml");
-  const result = await d.api<Result>("/api/library/organize", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ entries: [{ path: series }, { path: movie, imdbId: pick?.imdbId }, { path: outsider }] }),
-  });
+  const apply = () =>
+    fetch(`${d.url}/api/library/organize`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${d.bearer()}`, "content-type": "application/json" },
+      body: JSON.stringify({ entries: [{ path: series }, { path: movie, imdbId: pick?.imdbId }, { path: outsider }] }),
+    }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const [first, second] = await Promise.all([apply(), apply()]);
+  const [done, refused] = first?.status === 200 ? [first, second] : [second, first];
+  expect(refused).toMatchObject({ status: 409, body: { error: { message: expect.stringContaining("already") } } });
+  expect(done?.status).toBe(200);
+  const result: Result = done?.body;
   const progress = await until(async () => {
     const n = heard.text.match(/event: organize\n/g)?.length ?? 0;
     return n >= 2 ? n : undefined;

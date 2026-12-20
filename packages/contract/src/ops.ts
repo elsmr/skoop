@@ -464,7 +464,7 @@ export const ops = {
     path: "/api/library/organize",
     scope: "library:write",
     summary:
-      "Organize the accepted entries: each is planned again, pinned to the title chosen for it if any, and moved within its own root when the match is confident. Progress is sent on /events as `organize`; conflicts are left alone.",
+      "Organize the accepted entries: each is planned again, pinned to the title chosen for it if any, and moved within its own root when the match is confident. Progress is sent on /events as `organize`; conflicts are left alone. One apply runs at a time: another while it does is refused with 409.",
     body: OrganizeRequest,
     output: OrganizeResult,
   },

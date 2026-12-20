@@ -2,6 +2,7 @@ import { invalid } from "@skoop/contract";
 import type * as T from "@skoop/contract";
 import { allRoots, applicable, type Proposal, proposeAll, scanLibrary, templatesFrom } from "@skoop/core";
 import type { Ctx } from "./api";
+import { busy } from "./http";
 import type { Handlers } from "./ops";
 import { errAsync, okAsync, type RA, traverse } from "@skoop/std/result";
 
@@ -16,6 +17,11 @@ const reasonOf = (p: Proposal) => p.note ?? (p.skipped.map((s) => s.reason).join
 export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "applyOrganize"> => {
   const { pl, config, sse, publish } = ctx;
   const templates = templatesFrom(config.naming);
+  // Two applies over the same roots would each move what the other planned.
+  const applying = { now: false };
+  const release = () => {
+    applying.now = false;
+  };
   return {
     planOrganize: ({ query }) =>
       query.root !== undefined && !allRoots(pl.lib).includes(query.root)
@@ -32,6 +38,8 @@ export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "app
     // Only paths a fresh scan finds are touched, so a request names entries
     // and never a source or a destination.
     applyOrganize: ({ body }) => {
+      if (applying.now) return errAsync(busy("organize is already applying; try again when it has finished"));
+      applying.now = true;
       const pins = new Map(body.entries.map((e) => [e.path, e.imdbId]));
       return scanLibrary(pl.lib)
         .map((scanned) => scanned.flatMap((s) => s.entries).filter((e) => pins.has(e.path)))
@@ -79,7 +87,9 @@ export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "app
                 })),
             );
           }),
-        );
+        )
+        .andTee(release)
+        .orTee(release);
     },
   };
 };
