@@ -1,10 +1,14 @@
 import { configJsonSchema, WIRE_JSON, WIRE_KT, wireJsonSchema, wireKotlin } from "../scripts/schema";
 import { expect, test } from "bun:test";
 import { buildAdapters } from "./adapters";
-import { applyEnv, parseConfig, paths, resolvePaths } from "./config";
+import { applyEnv, LIBRARY_DEFAULTS, parseConfig, paths, resolvePaths } from "./config";
 import { unwrap } from "./test";
 
 const minimal = { library: { movies: "/m", series: "/s" } };
+
+test("a config without [library] has the default roots, which the web app may replace", () => {
+  expect(unwrap(parseConfig({ clients: { builtin: { download_dir: "/d" } } })).library).toEqual(LIBRARY_DEFAULTS);
+});
 
 test("defaults fill in", () => {
   const c = unwrap(parseConfig(minimal));

@@ -43,7 +43,15 @@
         "series"
       ],
       "additionalProperties": false,
-      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to."
+      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+      "default": {
+        "movies": [
+          "/media/Movies"
+        ],
+        "series": [
+          "/media/Series"
+        ]
+      }
     },
     "handoff": {
       "type": "object",
@@ -1270,8 +1278,6 @@
       "default": {}
     }
   },
-  "required": [
-    "library"
-  ],
+  "required": [],
   "additionalProperties": false
 }

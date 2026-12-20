@@ -66,12 +66,17 @@ const roots = (text: string) =>
   );
 
 const Raw = v.strictObject({
-  library: doc(
-    v.strictObject({
-      movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
-      series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
-    }),
-    "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to.",
+  // Absent reads as the defaults, which leaves the roots to the web app (the
+  // desktop app writes no [library]).
+  library: v.optional(
+    doc(
+      v.strictObject({
+        movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
+        series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
+      }),
+      "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+    ),
+    LIBRARY_DEFAULTS,
   ),
   handoff: v.optional(
     doc(
