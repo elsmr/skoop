@@ -669,7 +669,7 @@
   "devices": "Devices",
   "server": "Server",
   "on_this_computer": "On this computer",
-  "on_this_computer_hint": "skoop runs inside the app; the library stays on this computer.",
+  "on_this_computer_hint": "Skoop runs inside the app; the library stays on this computer.",
   "connected_to": "Connected to {url}",
   "desktop_too_old": "This desktop app ({version}) is too old for this server",
   "desktop_too_old_hint": "It works as a browser until you update it: no mpv playback, no native menus.",
