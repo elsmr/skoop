@@ -46,8 +46,7 @@
         flex: 1;
       }
       button,
-      input,
-      select {
+      input {
         font: inherit;
         border-radius: 8px;
         border: 1px solid #333;
@@ -66,8 +65,10 @@
         display: grid;
         gap: 2px;
       }
-      .path {
-        overflow-wrap: anywhere;
+      #starting {
+        position: fixed;
+        inset: 50% 0 auto;
+        text-align: center;
       }
       .muted {
         color: #999;
@@ -87,7 +88,8 @@
   </head>
   <body>
     <div data-tauri-drag-region style="position: fixed; inset: 0 0 auto 0; height: 40px"></div>
-    <main>
+    <p id="starting" class="muted">Starting Skoop…</p>
+    <main hidden>
       <h1>Skoop</h1>
       <section>
         <div class="row">
@@ -98,27 +100,7 @@
         <p id="found-note" class="muted"></p>
       </section>
       <section>
-        <button id="here" class="primary">Set up Skoop on this computer</button>
-        <div id="first" hidden>
-          <section>
-            <p class="muted">Skoop runs inside the app; your library stays on this computer.</p>
-            <div class="row">
-              <button id="fresh">Start fresh</button>
-              <button id="have">I have media</button>
-            </div>
-            <p id="fresh-note" class="muted">Movies and series go in your Videos folder, under Skoop.</p>
-            <div id="media" hidden>
-              <section>
-                <p class="muted">Add each folder that holds movies or series, one per drive.</p>
-                <ul id="roots"></ul>
-                <div class="row">
-                  <button id="add">Add a folder…</button>
-                  <button id="continue" class="primary" disabled>Continue</button>
-                </div>
-              </section>
-            </div>
-          </section>
-        </div>
+        <button id="here" class="primary">Skoop on this computer</button>
       </section>
       <section>
         <h2>Connect by address</h2>
@@ -139,26 +121,29 @@
         return node;
       };
       const KEY = "skoop.connection";
-      // packages/web/src/routes.ts ORGANIZE
-      const ORGANIZE = "/settings/library/organize";
       const stored = JSON.parse(localStorage.getItem(KEY) ?? "null");
-      // Folders picked under "I have media": { path, kind: "movies" | "series", copies }.
-      const state = { roots: [] };
+      const query = new URLSearchParams(location.search);
 
-      const busy = (on) => document.querySelectorAll("button, input, select").forEach((x) => (x.disabled = on));
-      const connect = async (mode, url = "", next) => {
-        $("error").textContent = mode === "this-computer" ? "Starting Skoop…" : "Connecting…";
+      // The page shows only when asked for (Switch Server…) or when connecting fails.
+      const show = () => {
+        $("starting").hidden = true;
+        document.querySelector("main").hidden = false;
+      };
+      const busy = (on) => document.querySelectorAll("button, input").forEach((x) => (x.disabled = on));
+      const connect = async (mode, url = "", auto = false) => {
+        $("starting").textContent = mode === "this-computer" ? "Starting Skoop…" : "Connecting…";
         $("error").style.color = "#999";
+        $("error").textContent = $("starting").textContent;
         busy(true);
         try {
           localStorage.setItem(KEY, JSON.stringify({ mode, url }));
           // On success the shell navigates the window to the server.
-          await invoke("connect", { mode, url, next });
+          await invoke("connect", { mode, url, auto });
         } catch (e) {
           $("error").style.color = "";
           $("error").textContent = String(e);
           busy(false);
-          renderRoots();
+          show();
         }
       };
 
@@ -188,89 +173,19 @@
         );
       };
 
-      const renderRoots = () => {
-        $("roots").replaceChildren(
-          ...state.roots.map((root) => {
-            const kind = el(
-              "select",
-              {
-                onchange: (e) =>
-                  (state.roots = state.roots.map((r) => (r === root ? { ...r, kind: e.target.value } : r))),
-              },
-              el("option", { value: "movies", textContent: "Movies" }),
-              el("option", { value: "series", textContent: "Series" }),
-            );
-            kind.value = root.kind;
-            const remove = el("button", {
-              textContent: "Remove",
-              onclick: () => {
-                state.roots = state.roots.filter((r) => r !== root);
-                renderRoots();
-              },
-            });
-            return el(
-              "li",
-              {},
-              el("div", { className: "row" }, el("span", { className: "path", textContent: root.path }), kind, remove),
-              ...(root.copies
-                ? [el("p", { className: "muted", textContent: "Another drive: imports are copied, not linked." })]
-                : []),
-            );
-          }),
-        );
-        $("continue").disabled = state.roots.length === 0;
-      };
-
-      const addFolders = async () => {
-        $("error").textContent = "";
-        const picked = await invoke("plugin:dialog|open", { options: { directory: true, multiple: true } });
-        for (const path of [picked ?? []].flat()) {
-          const folder = await invoke("inspect_folder", { path }).catch((e) => {
-            $("error").textContent = String(e);
-            return { roots: [] };
-          });
-          const fresh = folder.roots.filter((r) => !state.roots.some((x) => x.path === r.path));
-          state.roots = [...state.roots, ...fresh.map((r) => ({ ...r, copies: folder.copies }))];
-        }
-        renderRoots();
-      };
-
-      const withMedia = async () => {
-        $("error").textContent = "";
-        const of = (kind) => state.roots.filter((r) => r.kind === kind).map((r) => r.path);
-        try {
-          await invoke("setup", { movies: of("movies"), series: of("series") });
-        } catch (e) {
-          $("error").textContent = String(e);
-          return;
-        }
-        await connect("this-computer", "", ORGANIZE);
-      };
-
-      $("here").onclick = async () => {
-        if (await invoke("needs_setup").catch(() => false)) $("first").hidden = false;
-        else await connect("this-computer");
-      };
-      $("fresh").onclick = () => connect("this-computer");
-      $("have").onclick = () => {
-        $("media").hidden = false;
-        $("fresh-note").hidden = true;
-        if (state.roots.length === 0) void addFolders();
-      };
-      $("add").onclick = addFolders;
-      $("continue").onclick = withMedia;
+      $("here").onclick = () => connect("this-computer");
       $("refresh").onclick = find;
       const byAddress = () => connect("server", $("url").value.trim());
       $("go").onclick = byAddress;
       $("url").onkeydown = (e) => e.key === "Enter" && byAddress();
       $("url").value = stored?.mode === "server" ? (stored.url ?? "") : "";
-      invoke("needs_setup")
-        .then((first) => !first && ($("here").textContent = "Skoop on this computer"))
-        .catch(() => {});
-      void find();
-      // Straight back to the last server, unless the user asked to switch.
-      if (stored && !new URLSearchParams(location.search).has("switch"))
-        void connect(stored.mode === "server" ? "server" : "this-computer", stored.url ?? "");
+      if (query.has("switch")) {
+        show();
+        void find();
+      } else if (query.get("connect")) void connect("server", query.get("connect"));
+      // The built-in server unless the last one was another; nothing at all when
+      // the app was launched with a server.
+      else void connect(stored?.mode === "server" ? "server" : "this-computer", stored?.url ?? "", true);
     </script>
   </body>
 </html>

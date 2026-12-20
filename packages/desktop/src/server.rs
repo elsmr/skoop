@@ -59,67 +59,29 @@ impl Dirs {
         self.log.join("daemon.log")
     }
 
-    fn config_file(&self) -> PathBuf {
-        self.config.join("config.toml")
+    // Where Start fresh puts the library: <Videos>/Skoop/{Movies,Series}.
+    pub fn fresh_library(&self) -> (PathBuf, PathBuf) {
+        (self.library.join("Movies"), self.library.join("Series"))
     }
 
-    pub fn configured(&self) -> bool {
-        self.config_file().is_file()
-    }
-
-    // The first config.toml: the library, and downloads hidden in the data dir.
-    // Written here rather than by `skoop init --yes`, which writes neither and
-    // runs doctor over the network. A kind with no folder starts fresh.
-    pub fn write_config(&self, movies: &[PathBuf], series: &[PathBuf]) -> Result<(), String> {
-        let or_fresh = |picked: &[PathBuf], kind: &str| match picked {
-            [] => vec![self.library.join(kind)],
-            _ => picked.to_vec(),
-        };
-        let (movies, series) = (or_fresh(movies, "Movies"), or_fresh(series, "Series"));
-        let roots: Vec<&PathBuf> = movies.iter().chain(&series).collect();
-        if let Some(relative) = roots.iter().find(|p| !p.is_absolute()) {
-            return Err(format!("{}: not an absolute path", relative.display()));
+    // The first config.toml holds only the download dir, hidden in the data
+    // dir; with no [library] the web app sets the roots and can change them.
+    // Written here rather than by `skoop init --yes`, which writes a library
+    // and runs doctor over the network.
+    fn write_config(&self) -> Result<(), String> {
+        let file = self.config.join("config.toml");
+        if file.is_file() {
+            return Ok(());
         }
-        // Same rule as the daemon's: a title in an inner root would be read twice.
-        let nested = roots.iter().enumerate().find_map(|(i, a)| {
-            roots
-                .iter()
-                .enumerate()
-                .find(|(j, b)| i != *j && a.starts_with(b))
-                .map(|(_, b)| (a, b))
-        });
-        if let Some((inner, outer)) = nested {
-            return Err(format!(
-                "{} is inside {}: each library folder needs its own",
-                inner.display(),
-                outer.display()
-            ));
-        }
-        for root in &roots {
-            fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        }
-        // JSON strings and arrays of them are valid TOML.
-        let list = |paths: &[PathBuf]| {
-            serde_json::to_string(
-                &paths
-                    .iter()
-                    .map(|p| p.to_string_lossy())
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let download_dir = serde_json::to_string(&self.data.join("downloads").to_string_lossy());
+        // A JSON string is a valid TOML string.
+        let download_dir = serde_json::to_string(&self.data.join("downloads").to_string_lossy())
+            .map_err(|e| e.to_string())?;
         let toml = format!(
             "#:schema https://raw.githubusercontent.com/elsmr/skoop/main/schema/config.json\n\
              # Skoop configuration, written by the Skoop app; the schema above names every other key.\n\n\
-             [library]\nmovies = {}\nseries = {}\n\n[clients.builtin]\ndownload_dir = {}\n",
-            list(&movies).map_err(|e| e.to_string())?,
-            list(&series).map_err(|e| e.to_string())?,
-            download_dir.map_err(|e| e.to_string())?,
+             [clients.builtin]\ndownload_dir = {download_dir}\n"
         );
-        let file = self.config_file();
-        fs::create_dir_all(&self.config)
-            .and_then(|_| fs::write(&file, toml))
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+        fs::write(&file, toml).map_err(|e| format!("{}: {e}", file.display()))?;
         // It will hold API keys and passwords, as `skoop init`'s does.
         #[cfg(unix)]
         {
@@ -134,17 +96,12 @@ impl Dirs {
 // (packages/cli/src/init.ts guessIn): Movies and TV/Series subfolders become
 // roots of their own; otherwise the folder is one, its kind from its name.
 #[derive(serde::Serialize)]
-pub struct Folder {
-    roots: Vec<Root>,
-    // On another volume than downloads, so imports copy instead of hardlink.
-    copies: bool,
-}
-
-#[derive(serde::Serialize)]
 pub struct Root {
     path: PathBuf,
     // "movies" | "series"
     kind: &'static str,
+    // On another volume than downloads, so imports copy instead of hardlink.
+    copies: bool,
 }
 
 fn kind_of(name: &str) -> Option<&'static str> {
@@ -155,7 +112,8 @@ fn kind_of(name: &str) -> Option<&'static str> {
     }
 }
 
-pub fn inspect(dirs: &Dirs, dir: &Path) -> Result<Folder, String> {
+pub fn inspect(dirs: &Dirs, dir: &Path) -> Result<Vec<Root>, String> {
+    let copies = !same_volume(dir, &dirs.data);
     let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let subfolders: Vec<Root> = entries
         .filter_map(Result::ok)
@@ -164,25 +122,22 @@ pub fn inspect(dirs: &Dirs, dir: &Path) -> Result<Folder, String> {
             kind_of(&e.file_name().to_string_lossy()).map(|kind| Root {
                 path: e.path(),
                 kind,
+                copies,
             })
         })
         .collect();
-    let roots = if subfolders.is_empty() {
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default();
-        vec![Root {
-            path: dir.to_path_buf(),
-            kind: kind_of(&name).unwrap_or("movies"),
-        }]
-    } else {
-        subfolders
-    };
-    Ok(Folder {
-        roots,
-        copies: !same_volume(dir, &dirs.data),
-    })
+    if !subfolders.is_empty() {
+        return Ok(subfolders);
+    }
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    Ok(vec![Root {
+        path: dir.to_path_buf(),
+        kind: kind_of(&name).unwrap_or("movies"),
+        copies,
+    }])
 }
 
 // The nearest existing ancestor stands in for a dir not created yet.
@@ -273,9 +228,7 @@ impl Sidecar {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         downloads(&dirs.data)?;
-        if !dirs.configured() {
-            dirs.write_config(&[], &[])?;
-        }
+        dirs.write_config()?;
         let log = File::create(dirs.daemon_log()).map_err(|e| format!("daemon.log: {e}"))?;
         let host = if Settings::load(&dirs).lan {
             "0.0.0.0"
@@ -436,9 +389,9 @@ mod tests {
             fs::create_dir_all(home.join(dir)).unwrap();
         }
         let kinds = |dir: &str| {
-            let folder = inspect(&dirs, &home.join(dir)).unwrap();
-            assert!(!folder.copies);
-            let mut roots: Vec<_> = folder.roots.into_iter().map(|r| (r.path, r.kind)).collect();
+            let found = inspect(&dirs, &home.join(dir)).unwrap();
+            assert!(found.iter().all(|r| !r.copies));
+            let mut roots: Vec<_> = found.into_iter().map(|r| (r.path, r.kind)).collect();
             roots.sort();
             roots
         };
@@ -451,23 +404,6 @@ mod tests {
         );
         assert_eq!(kinds("Series"), [(home.join("Series"), "series")]);
         assert_eq!(kinds("Films"), [(home.join("Films"), "movies")]);
-        let _ = fs::remove_dir_all(home);
-    }
-
-    #[test]
-    fn the_first_config_starts_a_missing_kind_fresh_and_refuses_nested_roots() {
-        let home = temp("config");
-        let dirs = Dirs::in_home(home.join("app"), home.join("Videos/Skoop"));
-        let nested = dirs.write_config(&[home.join("Videos")], &[]);
-        assert!(nested.is_err_and(|e| e.contains("is inside")));
-        assert!(!dirs.configured());
-        dirs.write_config(&[home.join("Films")], &[]).unwrap();
-        let toml = fs::read_to_string(dirs.config_file()).unwrap();
-        let json = |path: &str| serde_json::json!(home.join(path));
-        assert!(toml.contains(&format!("movies = [{}]", json("Films"))));
-        assert!(toml.contains(&format!("series = [{}]", json("Videos/Skoop/Series"))));
-        assert!(toml.contains(&format!("download_dir = {}", json("app/downloads"))));
-        assert!(home.join("Videos/Skoop/Series").is_dir());
         let _ = fs::remove_dir_all(home);
     }
 

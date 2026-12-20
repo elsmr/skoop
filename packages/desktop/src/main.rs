@@ -8,7 +8,7 @@ mod video_macos;
 mod video_windows;
 
 use mpv::Mpv;
-use server::{Dirs, Folder, Settings, Sidecar};
+use server::{Dirs, Root, Settings, Sidecar};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::CapabilityBuilder;
@@ -54,19 +54,31 @@ struct ServerInfo {
     // "this-computer": the built-in server; "server": one the user connected to.
     mode: &'static str,
     url: String,
+    // With the built-in server: where a fresh library goes.
+    fresh: Option<FreshLibrary>,
+}
+
+#[derive(serde::Serialize)]
+struct FreshLibrary {
+    movies: PathBuf,
+    series: PathBuf,
 }
 
 #[tauri::command]
-fn server_info(server: State<'_, Server>) -> Option<ServerInfo> {
+fn server_info(app: AppHandle) -> Option<ServerInfo> {
+    let server = app.state::<Server>();
     let server = server.0.lock().ok()?;
     let c = server.as_ref()?;
+    let local = c.sidecar.is_some();
+    let fresh = Dirs::of(&app)
+        .ok()
+        .filter(|_| local)
+        .map(|dirs| dirs.fresh_library())
+        .map(|(movies, series)| FreshLibrary { movies, series });
     Some(ServerInfo {
-        mode: if c.sidecar.is_some() {
-            "this-computer"
-        } else {
-            "server"
-        },
+        mode: if local { "this-computer" } else { "server" },
         url: c.url.clone(),
+        fresh,
     })
 }
 
@@ -147,10 +159,15 @@ async fn context_menu(
         .map_err(|e| e.to_string())
 }
 
+// To the connect page, or with `url` (a server the built-in one's first run
+// found on the network) straight to that server.
 #[tauri::command]
-fn switch_server(app: AppHandle) {
+fn switch_server(app: AppHandle, url: Option<String>) {
+    let url = url.filter(|_| builtin(&app));
     // After this call returns, so the page's promise settles before it unloads.
-    let _ = app.clone().run_on_main_thread(move || show_connect(&app));
+    let _ = app
+        .clone()
+        .run_on_main_thread(move || show_connect(&app, url.as_deref()));
 }
 
 // Async so they run off the main thread: mpv calls can wait on its core,
@@ -185,25 +202,28 @@ fn normalize(base: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
-// The connect page's first run: no config.toml yet, so the library is asked for.
+// Folders of existing media, chosen in the native picker and read as library
+// roots; empty when the picker is cancelled.
 #[tauri::command]
-fn needs_setup(app: AppHandle) -> Result<bool, String> {
-    Dirs::of(&app).map(|dirs| !dirs.configured())
-}
-
-// Existing media as the library; empty for a kind starts it fresh.
-#[tauri::command]
-fn setup(app: AppHandle, movies: Vec<PathBuf>, series: Vec<PathBuf>) -> Result<(), String> {
-    let dirs = Dirs::of(&app)?;
-    if dirs.configured() {
-        return Err("Skoop on this computer is already set up".into());
-    }
-    dirs.write_config(&movies, &series)
-}
-
-#[tauri::command]
-fn inspect_folder(app: AppHandle, path: PathBuf) -> Result<Folder, String> {
-    Dirs::of(&app).and_then(|dirs| server::inspect(&dirs, &path))
+async fn pick_folders(app: AppHandle, window: WebviewWindow) -> Result<Vec<Root>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dirs = Dirs::of(&app)?;
+        let picked = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .blocking_pick_folders()
+            .unwrap_or_default();
+        picked
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .map(|dir| server::inspect(&dirs, &dir))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|found| found.into_iter().flatten().collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // Takes a couple of seconds: it listens for answers on the network.
@@ -216,18 +236,25 @@ async fn servers(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
     .map_err(|e| e.to_string())?
 }
 
+// Launched with a server or a file to play: the connect page's own automatic
+// connect stands aside.
+struct Launched(bool);
+
 // Starts the built-in server or checks the remote one, lets that origin call
 // the player commands, and points the window at it. The web app signs in
-// with its own cookies, as in any browser. `next` is the page to land on,
-// after claiming when the install has no owner yet.
+// with its own cookies, as in any browser. `auto` is the connect page's own
+// connect at launch, as opposed to one the user asked for.
 #[tauri::command]
 async fn connect(
     app: AppHandle,
     window: WebviewWindow,
     mode: String,
     url: String,
-    next: Option<String>,
+    auto: Option<bool>,
 ) -> Result<(), String> {
+    if auto == Some(true) && app.state::<Launched>().0 {
+        return Ok(());
+    }
     let handle = app.clone();
     let this_computer = mode == "this-computer";
     let (base, code) = tauri::async_runtime::spawn_blocking(move || {
@@ -271,36 +298,38 @@ async fn connect(
     })
     .await
     .map_err(|e| e.to_string())??;
-    // A path on that server, never another origin.
-    let next = next
-        .filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.contains('\\'))
-        .unwrap_or_else(|| "/".into());
     let landing = match code {
         // An unclaimed install: the claim page takes the code from the URL.
-        Some(code) => Url::parse_with_params(
-            &format!("{base}/claim"),
-            [("token", code.as_str()), ("next", next.as_str())],
-        ),
-        None => Url::parse(&base).and_then(|b| b.join(&next)),
-    }
-    .map_err(|e| e.to_string())?;
+        Some(code) => format!("{base}/claim?token={code}"),
+        None => format!("{base}/"),
+    };
+    let capability = CapabilityBuilder::new(format!("server {base}"))
+        .remote(format!("{base}/*"))
+        .window("main")
+        .permission("allow-mpv-command")
+        .permission("allow-mpv-set")
+        .permission("allow-mpv-get")
+        .permission("allow-server-info")
+        .permission("allow-switch-server")
+        .permission("allow-context-menu")
+        .permission("core:window:allow-start-dragging")
+        .permission("core:window:allow-internal-toggle-maximize")
+        .permission("core:event:allow-listen")
+        .permission("core:event:allow-unlisten");
+    // The built-in server's first run asks for media and offers servers found
+    // on the network instead.
+    let capability = if this_computer {
+        capability
+            .permission("allow-pick-folders")
+            .permission("allow-servers")
+    } else {
+        capability
+    };
     // Re-adding the same server's capability is refused; it is already there.
-    let _ = app.add_capability(
-        CapabilityBuilder::new(format!("server {base}"))
-            .remote(format!("{base}/*"))
-            .window("main")
-            .permission("allow-mpv-command")
-            .permission("allow-mpv-set")
-            .permission("allow-mpv-get")
-            .permission("allow-server-info")
-            .permission("allow-switch-server")
-            .permission("allow-context-menu")
-            .permission("core:window:allow-start-dragging")
-            .permission("core:window:allow-internal-toggle-maximize")
-            .permission("core:event:allow-listen")
-            .permission("core:event:allow-unlisten"),
-    );
-    window.navigate(landing).map_err(|e| e.to_string())
+    let _ = app.add_capability(capability);
+    window
+        .navigate(Url::parse(&landing).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
 }
 
 const TRAY: &str = "tray";
@@ -533,7 +562,7 @@ fn open_settings(app: &AppHandle) {
     }
 }
 
-fn show_connect(app: &AppHandle) {
+fn show_connect(app: &AppHandle, server: Option<&str>) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
     }
@@ -541,10 +570,13 @@ fn show_connect(app: &AppHandle) {
         *server = None;
     }
     app.remove_tray_by_id(TRAY);
-    if let (Some(window), Ok(url)) = (
-        app.get_webview_window("main"),
-        Url::parse(&format!("{LOCAL}/index.html?switch")),
-    ) {
+    let page = match server {
+        Some(server) => {
+            Url::parse_with_params(&format!("{LOCAL}/index.html"), [("connect", server)])
+        }
+        None => Url::parse(&format!("{LOCAL}/index.html?switch")),
+    };
+    if let (Some(window), Ok(url)) = (app.get_webview_window("main"), page) {
         let _ = window.navigate(url);
     }
 }
@@ -614,6 +646,7 @@ fn main() {
         )
         .manage(Server::default())
         .manage(Connecting::default())
+        .manage(Launched(args.iter().any(|a| a != "--hidden")))
         .manage(ContextMenu::default())
         .menu(|app| {
             let menu = Menu::default(app)?;
@@ -629,7 +662,7 @@ fn main() {
             Ok(menu)
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "switch" => show_connect(app),
+            "switch" => show_connect(app, None),
             "settings" => open_settings(app),
             id => {
                 if let Some(choice) = id.strip_prefix("ctx:") {
@@ -691,6 +724,7 @@ fn main() {
                         let connected = connect(app.clone(), window, mode, url, None).await;
                         if let Err(e) = &connected {
                             eprintln!("connect: {e}");
+                            show_connect(&app, None);
                         }
                         // Nowhere else to reach it from.
                         if hidden && (connected.is_err() || app.tray_by_id(TRAY).is_none()) {
@@ -764,9 +798,7 @@ fn main() {
             switch_server,
             context_menu,
             connect,
-            needs_setup,
-            setup,
-            inspect_folder,
+            pick_folders,
             servers
         ])
         .on_window_event(|window, event| {
