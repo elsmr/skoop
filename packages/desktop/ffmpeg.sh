@@ -1,29 +1,40 @@
 #!/bin/sh
-# Builds the LGPL ffmpeg and ffprobe the macOS app and the AppImage ship, into
-# ffmpeg/<hash of this file>/, and prints the directory to archive: the two
-# binaries, every licence, this script and the sources it built from. The
-# release's `deps-ffmpeg-<version>` archives are this directory, from CI
+# Builds the LGPL ffmpeg and ffprobe the app ships, into
+# ffmpeg/<hash of this file>[-<target>]/, and prints the directory to archive:
+# the two binaries, every licence, this script and the sources it built from.
+# The release's `deps-ffmpeg-<version>` archives are this directory, from CI
 # (.github/workflows/deps-ffmpeg.yml); ffmpeg.ts falls back to running it.
 #
-# Static against the libraries it builds; only the OS's own stay dynamic
-# (libSystem, libc++, libiconv and frameworks; glibc and libstdc++). The
-# external libraries are what the server asks ffmpeg for beyond its own codecs:
-# libwebp and libaom for image variants (core adapters/images.ts), chromaprint
-# for intro detection (enrichers/skips.ts), dav1d to decode AV1 for trickplay,
-# VideoToolbox (macOS) and NVDEC (Linux) for hwaccel. NVDEC loads the driver
-# at run time; VA-API and QSV would link libva, which is not on every system,
-# so Linux has no Intel/AMD hwaccel.
+#   ./ffmpeg.sh                       # for this macOS or Linux machine
+#   ./ffmpeg.sh x86_64-w64-mingw32    # for Windows, from Linux with mingw-w64
 #
-# Needs: a C/C++ toolchain, cmake, meson, ninja, pkg-config, curl; nasm on
-# x86_64; clang on Linux (NVDEC's CUDA filters are built with it).
+# Static against the libraries it builds; only the OS's own stay dynamic
+# (libSystem, libc++, libiconv and frameworks; glibc and libstdc++; Windows
+# system DLLs). The external libraries are what the server asks ffmpeg for
+# beyond its own codecs: libwebp and libaom for image variants (core
+# adapters/images.ts), chromaprint for intro detection (enrichers/skips.ts),
+# dav1d to decode AV1 for trickplay, VideoToolbox (macOS) and NVDEC (Linux,
+# Windows) for hwaccel, and D3D11VA/DXVA2 on Windows. NVDEC loads the driver at
+# run time; VA-API and QSV would link libva, which is not on every system, so
+# Linux has no Intel/AMD hwaccel.
+#
+# Needs: a C/C++ toolchain, cmake, meson, ninja, pkg-config, curl; nasm for
+# x86_64; clang on Linux (NVDEC's CUDA filters are built with it); mingw-w64
+# for Windows.
 set -eu
 
 ver=9.1
+cross=${1:-}
 dir=$(cd "$(dirname "$0")" && pwd)
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-out="$dir/ffmpeg/$(sha256 "$0" | cut -c1-12)"
+out="$dir/ffmpeg/$(sha256 "$0" | cut -c1-12)${cross:+-$cross}"
 dist="$out/dist"
-if [ -x "$dist/ffprobe" ]; then
+case $cross in
+  "") os=$(uname -s) cpu=$(uname -m) exe= ;;
+  x86_64-w64-mingw32) os=Windows cpu=x86_64 exe=.exe ;;
+  *) echo "ffmpeg.sh: cannot build for $cross" >&2 && exit 1 ;;
+esac
+if [ -x "$dist/ffprobe$exe" ]; then
   echo "$dist"
   exit 0
 fi
@@ -47,7 +58,7 @@ fetch() { # name url sha256 licence-file...
 }
 cmake_install() { # cmake options...
   cmake -S src -B src/out -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
-    -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF "$@"
+    -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF ${cross:+-DCMAKE_TOOLCHAIN_FILE=$work/cross.cmake} "$@"
   cmake --build src/out -j"$jobs"
   cmake --install src/out
   rm -rf src
@@ -55,20 +66,39 @@ cmake_install() { # cmake options...
 
 # Only what this script installed; never a library from the build host.
 export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
-case $(uname -s) in
+nvdec="--enable-ffnvcodec --enable-nvdec --enable-cuda-llvm"
+cflags=
+case $os in
   Darwin)
     jobs=$(sysctl -n hw.ncpu)
     export MACOSX_DEPLOYMENT_TARGET=11.0
     libs="-lc++ -liconv"
-    platform="--enable-videotoolbox"
+    platform="--enable-pthreads --enable-iconv --enable-videotoolbox"
+    ;;
+  Windows)
+    jobs=$(nproc)
+    # -static takes libstdc++, libgcc and winpthread in too. mingw has no iconv.
+    libs="-static -lstdc++"
+    # chromaprint.h declares its functions dllimport unless told they are static.
+    cflags=-DCHROMAPRINT_NODLL
+    # pkg-config, not configure's default of $cross-pkg-config: PKG_CONFIG_LIBDIR
+    # already confines it to what this script built.
+    platform="--target-os=mingw32 --arch=x86_64 --cross-prefix=$cross- --pkg-config=pkg-config
+      --enable-w32threads --enable-d3d11va --enable-dxva2 $nvdec"
+    printf '%s\n' "set(CMAKE_SYSTEM_NAME Windows)" "set(CMAKE_SYSTEM_PROCESSOR x86_64)" \
+      "set(CMAKE_C_COMPILER $cross-gcc)" "set(CMAKE_CXX_COMPILER $cross-g++)" \
+      "set(CMAKE_RC_COMPILER $cross-windres)" > "$work/cross.cmake"
+    printf '%s\n' "[binaries]" "c = '$cross-gcc'" "cpp = '$cross-g++'" "ar = '$cross-ar'" \
+      "strip = '$cross-strip'" "windres = '$cross-windres'" "[host_machine]" "system = 'windows'" \
+      "cpu_family = 'x86_64'" "cpu = 'x86_64'" "endian = 'little'" > "$work/cross.txt"
     ;;
   *)
     jobs=$(nproc)
     libs="-lstdc++ -lm"
-    platform="--enable-ffnvcodec --enable-nvdec --enable-cuda-llvm"
+    platform="--enable-pthreads --enable-iconv $nvdec"
     ;;
 esac
-case $(uname -m) in
+case $cpu in
   x86_64) aom_asm=-DENABLE_NASM=ON ;;
   *) aom_asm= ;;
 esac
@@ -78,13 +108,13 @@ cp "$dir/ffmpeg.sh" "$dist/"
 
 fetch zlib https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz \
   4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c LICENSE
-(cd src && ./configure --prefix="$deps" --static && make -j"$jobs" install)
+(cd src && CHOST=$cross ./configure --prefix="$deps" --static && make -j"$jobs" install)
 rm -rf src
 
 fetch dav1d https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz \
   ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e COPYING
 meson setup src/out src --prefix="$deps" --libdir=lib --buildtype=release --default-library=static \
-  -Denable_tools=false -Denable_tests=false
+  -Denable_tools=false -Denable_tests=false ${cross:+--cross-file=$work/cross.txt}
 ninja -C src/out install
 rm -rf src
 
@@ -105,7 +135,7 @@ fetch chromaprint https://github.com/acoustid/chromaprint/releases/download/v1.6
   d54ada62c16b2db396d3251ec54fc7a58909c163131a1cfcf7fa6407dbc14360 LICENSE.md src/3rdparty/kissfft/COPYING
 cmake_install -DFFT_LIB=kissfft -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF
 
-if [ "$(uname -s)" != Darwin ]; then
+if [ "$os" != Darwin ]; then
   # Headers only, MIT, the notice at the top of each; the driver is loaded at
   # run time. 12.1 needs driver 530+.
   fetch nv-codec-headers https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.1.14.0.tar.gz \
@@ -122,15 +152,14 @@ fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$ver.tar.xz" \
   1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 COPYING.LGPLv2.1 LICENSE.md
 # shellcheck disable=SC2086 # $platform is a list of flags
 (cd src && ./configure --prefix="$deps" --pkg-config-flags=--static \
-  --extra-cflags="-I$deps/include" --extra-ldflags="-L$deps/lib" --extra-libs="$libs" \
-  --disable-autodetect --disable-doc --disable-ffplay --disable-debug \
-  --enable-pthreads --enable-zlib --enable-iconv \
+  --extra-cflags="-I$deps/include $cflags" --extra-ldflags="-L$deps/lib" --extra-libs="$libs" \
+  --disable-autodetect --disable-doc --disable-ffplay --disable-debug --enable-zlib \
   --enable-libdav1d --enable-libwebp --enable-libaom --disable-decoder=libaom_av1 --enable-chromaprint \
   $platform)
 grep -q 'FFMPEG_LICENSE "LGPL version 2.1 or later"' src/config.h
 make -C src -j"$jobs"
-src/ffmpeg -hide_banner -L | grep -q 'GNU Lesser General Public'
-cp src/ffmpeg src/ffprobe "$dist/"
+[ -n "$cross" ] || src/ffmpeg -hide_banner -L | grep -q 'GNU Lesser General Public'
+cp "src/ffmpeg$exe" "src/ffprobe$exe" "$dist/"
 rm -rf src "$deps"
 
 echo "$dist" >&3

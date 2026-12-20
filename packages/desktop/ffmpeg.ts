@@ -1,46 +1,42 @@
 // The LGPL ffmpeg and ffprobe the app bundles beside its server, put in
 // binaries/: this target's archive from the release deps-ffmpeg-<version>
-// (ffmpeg.sh's output, built by .github/workflows/deps-ffmpeg.yml; on Windows
-// BtbN's LGPL build, mirrored there because BtbN prunes its dated releases),
-// or, for a target without a pinned archive, a local ffmpeg.sh build.
+// (ffmpeg.sh's output, built by .github/workflows/deps-ffmpeg.yml), or, for a
+// macOS or Linux target without a pinned archive, a local ffmpeg.sh build.
 import { $ } from "bun";
 
 const VERSION = "9.1";
 const RELEASE = `https://github.com/elsmr/skoop/releases/download/deps-ffmpeg-${VERSION}`;
-// By rust target triple. Archives of ffmpeg.sh are ffmpeg-<version>-<triple>.tar.xz.
-const ARCHIVES: Record<string, { name: string; sha256: string }> = {
-  "x86_64-pc-windows-msvc": {
-    name: "ffmpeg-n9.1-55-g7b14643730-win64-lgpl-9.1.zip",
-    sha256: "73d47bd4e22331c0512db0c772e449aec9c623d70dbc94fe8fc4981cabe5204c",
-  },
-};
+// sha256 of ffmpeg-<version>-<rust target triple>.<tar.xz, or zip for Windows>.
+const ARCHIVES: Record<string, string> = {};
 
 const dir = import.meta.dir;
 const triple = (await $`rustc -vV`.text()).match(/^host: (.+)$/m)?.[1] ?? "";
-const exe = process.platform === "win32" ? ".exe" : "";
-const archive = ARCHIVES[triple];
+const windows = process.platform === "win32";
+const exe = windows ? ".exe" : "";
+// zip: what Windows opens without extra tools.
+const name = `ffmpeg-${VERSION}-${triple}.${windows ? "zip" : "tar.xz"}`;
+const sha256 = ARCHIVES[triple];
 
 const from = async (): Promise<string> => {
-  if (!archive) {
-    if (process.platform === "win32") {
-      console.error(`ffmpeg: no archive pinned for ${triple}`);
+  if (!sha256) {
+    if (windows) {
+      console.error(`ffmpeg: no archive pinned for ${triple}; run deps-ffmpeg and pin ${name}`);
       process.exit(1);
     }
     return (await $`${dir}/ffmpeg.sh`.text()).trim();
   }
-  const res = await fetch(`${RELEASE}/${archive.name}`);
+  const res = await fetch(`${RELEASE}/${name}`);
   const body = await res.arrayBuffer();
   const got = new Bun.CryptoHasher("sha256").update(body).digest("hex");
-  if (!res.ok || got !== archive.sha256) {
-    console.error(`ffmpeg: ${archive.name}: HTTP ${res.status}, sha256 ${got}, expected ${archive.sha256}`);
+  if (!res.ok || got !== sha256) {
+    console.error(`ffmpeg: ${name}: HTTP ${res.status}, sha256 ${got}, expected ${sha256}`);
     process.exit(1);
   }
   const work = `${dir}/target/ffmpeg-${VERSION}`;
   await $`rm -rf ${work} && mkdir -p ${work}`;
-  await Bun.write(`${work}/${archive.name}`, body);
-  await $`tar xf ${archive.name}`.cwd(work);
-  // BtbN's zip holds <name>/bin/ffmpeg.exe; ffmpeg.sh's archive the binaries at its root.
-  return archive.name.endsWith(".zip") ? `${work}/${archive.name.slice(0, -4)}/bin` : work;
+  await Bun.write(`${work}/${name}`, body);
+  await $`tar xf ${name}`.cwd(work);
+  return work;
 };
 
 const bin = await from();
