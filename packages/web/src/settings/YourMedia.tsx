@@ -1,10 +1,12 @@
 import { FolderPlus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { roots } from "@/api/settings";
-import { type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
-import { ORGANIZE } from "@/routes";
+import { okAsync } from "@skoop/std/result";
+import { can } from "@/auth/session";
+import { desktop, type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
+import { ORGANIZE, WELCOME } from "@/routes";
 import { Button } from "@/shared/ui/button";
 import { Select } from "@/shared/ui/select";
 import { useTask } from "@/shared/hooks";
@@ -162,4 +164,25 @@ export const YourMediaPage = () => {
     if (fresh === null) navigate("/", { replace: true });
   }, [fresh, navigate]);
   return fresh ? <Steps fresh={fresh} /> : null;
+};
+
+const OFFERED = "skoop.your-media-offered";
+
+// The step again for an owner on the built-in server whose library is still
+// at the defaults (the app closed before it was answered). Once per launch:
+// sessionStorage lasts as long as the app's window.
+export const useOfferYourMedia = () => {
+  const [path, navigate] = useLocation();
+  const offer = useEffectEvent(() => {
+    if (!desktop() || !can("settings:write") || path === WELCOME || sessionStorage.getItem(OFFERED)) return;
+    sessionStorage.setItem(OFFERED, "1");
+    void shellServer()
+      .andThen((s) =>
+        s?.local && s.fresh
+          ? roots.get().map((v) => v.movies.source === "default" && v.series.source === "default")
+          : okAsync(false),
+      )
+      .map((unset) => unset && navigate(WELCOME));
+  });
+  useEffect(() => offer(), []);
 };

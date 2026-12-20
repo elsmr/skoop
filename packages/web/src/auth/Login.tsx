@@ -113,20 +113,16 @@ const WhereElse = () => {
   );
 };
 
-// On the desktop app's own fresh server, other servers it found on the
-// network and the connect page, kept out of the way.
+// On the desktop app's own fresh server, when the network has other Skoop
+// servers: those, and the connect page, kept out of the way.
 const Elsewhere = () => {
   const [found, setFound] = useState<FoundServer[]>([]);
-  const [local, setLocal] = useState(false);
   useEffect(() => {
     void shellServer()
-      .andThen((s) => {
-        setLocal(s?.local === true);
-        return s?.local ? foundServers() : okAsync([]);
-      })
+      .andThen((s) => (s?.local ? foundServers() : okAsync([])))
       .map(setFound);
   }, []);
-  if (!local) return null;
+  if (found.length === 0) return null;
   const link = "transition-colors outline-none hover:text-foreground focus-visible:text-foreground";
   return (
     <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground/60">
