@@ -100,6 +100,20 @@ jobs:
           # The daemon is --attached: it stops when the app's end of its stdin closes.
           Start-Sleep 5
           if (Get-Process skoop -ErrorAction SilentlyContinue) { throw "the server outlived the app" }
+      # TEMPORARY (00-windows-sidecar): fresh first starts used to exit 0 about one in three.
+      - name: first starts of the installed server
+        run: |
+          $skoop = "$env:LOCALAPPDATA\Skoop\skoop.exe"
+          $down = 0
+          foreach ($i in 1..8) {
+            $dir = "$env:RUNNER_TEMP\first-$i"
+            $env:SKOOP_HOME = $dir
+            $env:SKOOP_DAEMON__LISTEN = "127.0.0.1:$(5800 + $i)"
+            $p = Start-Process $skoop daemon -PassThru -NoNewWindow -RedirectStandardOutput "$dir.out" -RedirectStandardError "$dir.err"
+            Start-Sleep 8
+            if ($p.HasExited) { $down++; "#$i exited $($p.ExitCode)"; Get-Content "$dir.out", "$dir.err" } else { "#$i up"; Stop-Process $p.Id }
+          }
+          if ($down) { throw "$down of 8 first starts exited" }
       - if: always()
         run: cargo clippy --release -- -D warnings
       - if: always()
