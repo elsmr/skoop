@@ -892,8 +892,6 @@
   "create_your_account_lede": "You sign in with it here and on your other devices.",
   "create_account": "Create account",
   "account_not_created": "The account could not be created. Try again.",
-  "connect_to_instead": "Connect to {name} instead",
-  "connect_by_address": "Connect by address",
   "your_media": "Your media",
   "your_media_lede": "Where Skoop keeps your movies and series. Settings › Library changes it later.",
   "start_fresh": "Start fresh",

@@ -4,7 +4,7 @@
   "identifier": "dev.skoop.desktop",
   "version": "./package.json",
   "build": {
-    "frontendDist": "ui"
+    "frontendDist": ["ui/index.html", "dev/player-test.html"]
   },
   "app": {
     "macOSPrivateApi": true,

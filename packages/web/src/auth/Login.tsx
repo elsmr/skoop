@@ -1,4 +1,4 @@
-import { attemptAsync, okAsync, parseJson } from "@skoop/std/result";
+import { attemptAsync, parseJson } from "@skoop/std/result";
 import type { OAuthStatus } from "@skoop/contract";
 import { Check, CircleHelp, Loader2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -11,7 +11,7 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
-import { desktop, type FoundServer, foundServers, shell, shellServer } from "@/player/native";
+import { desktop, shellServer } from "@/player/native";
 import { WELCOME } from "@/routes";
 
 // The authorization server's login page. It sets the daemon's session
@@ -110,31 +110,6 @@ const WhereElse = () => {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  );
-};
-
-// On the desktop app's own fresh server, when the network has other Skoop
-// servers: those, and the connect page, kept out of the way.
-const Elsewhere = () => {
-  const [found, setFound] = useState<FoundServer[]>([]);
-  useEffect(() => {
-    void shellServer()
-      .andThen((s) => (s?.local ? foundServers() : okAsync([])))
-      .map(setFound);
-  }, []);
-  if (found.length === 0) return null;
-  const link = "transition-colors outline-none hover:text-foreground focus-visible:text-foreground";
-  return (
-    <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground/60">
-      {found.map((s) => (
-        <button key={s.url} type="button" className={link} onClick={() => void shell("switch_server", { url: s.url })}>
-          {msg.connect_to_instead({ name: s.name })}
-        </button>
-      ))}
-      <button type="button" className={link} onClick={() => void shell("switch_server")}>
-        {msg.connect_by_address()}
-      </button>
-    </div>
   );
 };
 
@@ -387,11 +362,6 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
           </p>
         )}
       </m.form>
-      {claim && welcome && step === "account" && (
-        <div className="absolute inset-x-0 bottom-6">
-          <Elsewhere />
-        </div>
-      )}
     </main>
   );
 };

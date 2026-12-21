@@ -66,19 +66,6 @@ export const shellServer = (): RA<ShellServer | undefined> =>
     return { local: o.mode === "this-computer", url: o.url, fresh, setupCode };
   });
 
-// A Skoop server the built-in one's network search found.
-export type FoundServer = { name: string; url: string };
-
-export const foundServers = (): RA<FoundServer[]> =>
-  shell("servers").map((v) =>
-    (Array.isArray(v) ? v : []).flatMap((x): FoundServer[] => {
-      const s = record(x);
-      if (typeof s?.name !== "string" || typeof s.address !== "string" || typeof s.port !== "number") return [];
-      const host = s.address.includes(":") ? `[${s.address}]` : s.address;
-      return [{ name: s.name, url: typeof s.url === "string" ? s.url : `http://${host}:${s.port}` }];
-    }),
-  );
-
 // Library roots read from folders picked in the shell's native picker.
 export type PickedRoot = { path: string; kind: "movies" | "series"; copies: boolean };
 

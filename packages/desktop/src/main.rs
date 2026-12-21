@@ -163,15 +163,10 @@ async fn context_menu(
         .map_err(|e| e.to_string())
 }
 
-// To the connect page, or with `url` (a server the built-in one's first run
-// found on the network) straight to that server.
 #[tauri::command]
-fn switch_server(app: AppHandle, url: Option<String>) {
-    let url = url.filter(|_| builtin(&app));
+fn switch_server(app: AppHandle) {
     // After this call returns, so the page's promise settles before it unloads.
-    let _ = app
-        .clone()
-        .run_on_main_thread(move || show_connect(&app, url.as_deref()));
+    let _ = app.clone().run_on_main_thread(move || show_connect(&app));
 }
 
 // Async so they run off the main thread: mpv calls can wait on its core,
@@ -320,12 +315,9 @@ async fn connect(
         .permission("core:window:allow-internal-toggle-maximize")
         .permission("core:event:allow-listen")
         .permission("core:event:allow-unlisten");
-    // The built-in server's first run asks for media and offers servers found
-    // on the network instead.
+    // The built-in server's first run asks for media.
     let capability = if this_computer {
-        capability
-            .permission("allow-pick-folders")
-            .permission("allow-servers")
+        capability.permission("allow-pick-folders")
     } else {
         capability
     };
@@ -583,7 +575,7 @@ fn open_settings(app: &AppHandle) {
     }
 }
 
-fn show_connect(app: &AppHandle, server: Option<&str>) {
+fn show_connect(app: &AppHandle) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
     }
@@ -591,13 +583,10 @@ fn show_connect(app: &AppHandle, server: Option<&str>) {
         *server = None;
     }
     app.remove_tray_by_id(TRAY);
-    let page = match server {
-        Some(server) => {
-            Url::parse_with_params(&format!("{LOCAL}/index.html"), [("connect", server)])
-        }
-        None => Url::parse(&format!("{LOCAL}/index.html?switch")),
-    };
-    if let (Some(window), Ok(url)) = (app.get_webview_window("main"), page) {
+    if let (Some(window), Ok(url)) = (
+        app.get_webview_window("main"),
+        Url::parse(&format!("{LOCAL}/index.html?switch")),
+    ) {
         let _ = window.navigate(url);
     }
 }
@@ -640,6 +629,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Start at login: the built-in server, without the window.
     let hidden = args.iter().any(|a| a == "--hidden");
+    // In a debug build, any other argument is a file for the player test page.
+    let launch = args
+        .iter()
+        .find(|a| *a != "--hidden")
+        .filter(|a| a.starts_with("--server=") || cfg!(debug_assertions))
+        .cloned();
     tauri::Builder::default()
         // First, so a second launch exits before it sets anything up.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
@@ -667,7 +662,7 @@ fn main() {
         )
         .manage(Server::default())
         .manage(Connecting::default())
-        .manage(Launched(args.iter().any(|a| a != "--hidden")))
+        .manage(Launched(launch.is_some()))
         .manage(ContextMenu::default())
         .menu(|app| {
             let menu = Menu::default(app)?;
@@ -688,7 +683,7 @@ fn main() {
             Ok(menu)
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "switch" => show_connect(app, None),
+            "switch" => show_connect(app),
             "settings" => open_settings(app),
             "licences" => open_licences(app),
             id => {
@@ -733,9 +728,8 @@ fn main() {
             #[cfg(target_os = "linux")]
             video_linux::attach(&window, mpv.handle())?;
             // `--server=builtin` or `--server=<url>` skips the connect page;
-            // any other argument is a file for the player test page.
             // `--hidden` keeps the window closed while the built-in server runs.
-            match args.iter().find(|a| *a != "--hidden").cloned() {
+            match launch.clone() {
                 Some(arg) if arg.starts_with("--server=") => {
                     let target = arg.trim_start_matches("--server=").to_string();
                     let (mode, url) = match target.as_str() {
@@ -751,7 +745,7 @@ fn main() {
                         let connected = connect(app.clone(), window, mode, url, None).await;
                         if let Err(e) = &connected {
                             eprintln!("connect: {e}");
-                            show_connect(&app, None);
+                            show_connect(&app);
                         }
                         // Nowhere else to reach it from.
                         if hidden && (connected.is_err() || app.tray_by_id(TRAY).is_none()) {
@@ -759,11 +753,13 @@ fn main() {
                         }
                     });
                 }
+                // The page is not in the bundle (tauri.bundle.conf.json).
+                #[cfg(debug_assertions)]
                 Some(file) => {
                     mpv.command(&["loadfile".into(), file])?;
                     window.navigate(Url::parse(&format!("{LOCAL}/player-test.html"))?)?;
                 }
-                None => {}
+                _ => {}
             }
             let mpv = Arc::new(mpv);
             for name in OBSERVED {
