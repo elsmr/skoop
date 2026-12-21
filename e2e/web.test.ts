@@ -32,29 +32,57 @@ afterAll(async () => {
   removeTempDirs();
 });
 
-test("desktop: the app's own fresh server opens on Create your account, with no claim wording from the first paint", async () => {
+// A page as packages/desktop shows it: the shell's init script and IPC, with
+// server_info naming `window.shellCode` as the built-in server's current code.
+// Every text the page shows is recorded in `window.seen`.
+const asDesktop = async (url: string) => {
   const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  // What packages/desktop's init script and IPC give the page, recording every text the page shows.
   await shell.addInitScript(() => {
     const seen: string[] = [];
-    Object.assign(window, {
-      seen,
-      skoopDesktop: { ipc: 1, version: "e2e" },
-      __TAURI__: { core: { invoke: async () => null } },
-    });
+    const invoke = async (cmd: string) =>
+      cmd === "server_info"
+        ? { mode: "this-computer", url: location.origin, setup_code: Reflect.get(window, "shellCode") }
+        : null;
+    Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
     new MutationObserver(() => {
       const text = document.body?.innerText ?? "";
       if (text !== seen.at(-1)) seen.push(text);
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const p = await shell.newPage();
-  await p.goto(`${d.url}/claim?token=${d.setupCode}`);
+  await p.goto(url);
+  const seen = async () => {
+    const texts: unknown = await p.evaluate(() => Reflect.get(window, "seen"));
+    return Array.isArray(texts) ? texts.map(String) : [];
+  };
+  return { shell, p, seen };
+};
+const claimWording = /claim|setup code|owner/i;
+
+test("desktop: the app's own fresh server opens on Create your account, with no claim wording from the first paint", async () => {
+  const { shell, p, seen } = await asDesktop(`${d.url}/claim?token=${d.setupCode}`);
   await visible(p.getByRole("button", { name: "Create account" }));
-  const seen: unknown = await p.evaluate(() => Reflect.get(window, "seen"));
+  const texts = await seen();
   await shell.close();
-  const texts = Array.isArray(seen) ? seen.map(String) : [];
   expect(texts.find((t) => t.trim() !== "")).toContain("Create your account");
-  expect(texts.filter((t) => /claim|setup code|owner/i.test(t))).toEqual([]);
+  expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
+});
+
+test("desktop: a refused code is retried with the shell's current one, and never brings up the code step", async () => {
+  const own = await daemon(await home(fake.url));
+  const { shell, p, seen } = await asDesktop(`${own.url}/claim?token=00000000`);
+  await p.getByLabel("Name").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.evaluate(() => Object.assign(window, { shellCode: "11111111" }));
+  await p.getByRole("button", { name: "Create account" }).click();
+  await visible(p.getByRole("alert").filter({ hasText: "The account could not be created. Try again." }));
+  const texts = await seen();
+  await p.evaluate((code) => Object.assign(window, { shellCode: code }), own.setupCode);
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.waitForURL(/\/welcome$/);
+  await shell.close();
+  await own.stop();
+  expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
 });
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {

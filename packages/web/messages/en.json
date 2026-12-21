@@ -891,6 +891,7 @@
   "create_your_account": "Create your account",
   "create_your_account_lede": "You sign in with it here and on your other devices.",
   "create_account": "Create account",
+  "account_not_created": "The account could not be created. Try again.",
   "connect_to_instead": "Connect to {name} instead",
   "connect_by_address": "Connect by address",
   "your_media": "Your media",

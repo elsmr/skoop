@@ -45,8 +45,13 @@ const record = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null ? { ...v } : undefined;
 
 // The server the shell shows; `fresh` (the built-in server only) is where a
-// new library goes.
-export type ShellServer = { local: boolean; url: string; fresh?: { movies: string; series: string } };
+// new library goes, `setupCode` its current code while it has no account.
+export type ShellServer = {
+  local: boolean;
+  url: string;
+  fresh?: { movies: string; series: string };
+  setupCode?: string;
+};
 
 export const shellServer = (): RA<ShellServer | undefined> =>
   shell("server_info").map((v) => {
@@ -57,7 +62,8 @@ export const shellServer = (): RA<ShellServer | undefined> =>
       typeof f?.movies === "string" && typeof f.series === "string"
         ? { movies: f.movies, series: f.series }
         : undefined;
-    return { local: o.mode === "this-computer", url: o.url, fresh };
+    const setupCode = typeof o.setup_code === "string" ? o.setup_code : undefined;
+    return { local: o.mode === "this-computer", url: o.url, fresh, setupCode };
   });
 
 // A Skoop server the built-in one's network search found.

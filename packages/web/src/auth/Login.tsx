@@ -248,11 +248,21 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
     e.preventDefault();
     if (claim && step === "code") return;
     setBusy(true);
-    const err = claim
-      ? await post("/oauth/claim", { token: code, name, password })
-      : await post("/oauth/login", { name, password });
+    const claimWith = (token: string) => post("/oauth/claim", { token, name, password });
+    const first = claim ? await claimWith(code) : await post("/oauth/login", { name, password });
+    // The shell's code may have rotated since it opened this page; the shell
+    // reads the current one, and that is tried once.
+    const current =
+      first?.status === 403 && claim && welcome
+        ? await shellServer()
+            .map((s) => s?.setupCode)
+            .unwrapOr(undefined)
+        : undefined;
+    const err = current ? await claimWith(current) : first;
     setBusy(false);
     if (!err) return onDone(claim && welcome ? WELCOME : undefined);
+    // The desktop app's own server never asks for its code; the button retries.
+    if (welcome && err.status === 403) return setError(msg.account_not_created());
     // The code was accepted a moment ago; if it is refused now it rotated under us.
     if (claim && err.status === 403) back();
     setError(cap(err.message));

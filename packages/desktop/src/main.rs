@@ -56,6 +56,9 @@ struct ServerInfo {
     url: String,
     // With the built-in server: where a fresh library goes.
     fresh: Option<FreshLibrary>,
+    // With the built-in server while it has no account: its current setup
+    // code, which may have rotated since the window opened on it.
+    setup_code: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -79,6 +82,7 @@ fn server_info(app: AppHandle) -> Option<ServerInfo> {
         mode: if local { "this-computer" } else { "server" },
         url: c.url.clone(),
         fresh,
+        setup_code: c.sidecar.as_ref().and_then(Sidecar::setup_code),
     })
 }
 
