@@ -166,7 +166,7 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 // --json` lists them, but for this app's own.
 pub fn servers(dirs: &Dirs) -> Result<Vec<serde_json::Value>, String> {
     let own = fs::read_to_string(dirs.data.join("server.id")).unwrap_or_default();
-    let out = Command::new(binary())
+    let out = skoop(&binary())
         .args(["servers", "--json", "--timeout", "2"])
         .env_clear()
         .envs(inherited())
@@ -237,7 +237,7 @@ impl Sidecar {
         };
         let port = port(&dirs.data, host)?;
         let bin = binary();
-        let child = Command::new(&bin)
+        let child = skoop(&bin)
             .args(["daemon", "--attached"])
             .env_clear()
             .envs(inherited())
@@ -337,6 +337,21 @@ fn path() -> Option<std::ffi::OsString> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let rest = std::env::var_os("PATH").unwrap_or_default();
     std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&rest))).ok()
+}
+
+// skoop is a console program: as a child of this GUI app on Windows it would
+// open a console window of its own. Its stdio redirects still apply.
+fn skoop(bin: &Path) -> Command {
+    let cmd = Command::new(bin);
+    #[cfg(windows)]
+    let cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut cmd = cmd;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    };
+    cmd
 }
 
 // $SKOOP_BIN, else bundled beside this executable, else whatever is on PATH.

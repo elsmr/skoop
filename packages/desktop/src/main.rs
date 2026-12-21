@@ -1,3 +1,5 @@
+// No console window beside the app on Windows; debug builds keep it for their output.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod mpv;
 mod server;
 #[cfg(target_os = "linux")]
