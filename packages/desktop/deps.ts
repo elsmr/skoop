@@ -2,7 +2,9 @@
 // its server, put in binaries/ (lib/ in binaries/lib/): this target's archive
 // from the release deps-<release> (deps.sh's output, built by
 // .github/workflows/deps.yml), or, for a macOS or Linux target without a pinned
-// archive, a local deps.sh build.
+// archive, a local deps.sh build (for a Windows target, from another host:
+// `deps.sh x86_64-w64-mingw32`, which needs mingw-w64 unless already built).
+// `bun deps.ts [triple]`: this host's target, or another's.
 // Also binaries/THIRD-PARTY-NOTICES.txt, which the app's Open Source Licences
 // item opens: notices.txt, then the archive's SOURCES.md and every licence it carries.
 import { $ } from "bun";
@@ -14,19 +16,20 @@ const RELEASE = `https://github.com/elsmr/skoop/releases/download/deps-${release
 // sha256 of deps-<release>-<rust target triple>.<tar.xz, or zip for Windows>.
 const ARCHIVES: Record<string, string> = {};
 
-const triple = (await $`rustc -vV`.text()).match(/^host: (.+)$/m)?.[1] ?? "";
-const windows = process.platform === "win32";
+const host = (await $`rustc -vV`.text()).match(/^host: (.+)$/m)?.[1] ?? "";
+const triple = process.argv[2] ?? host;
+const windows = triple.includes("windows");
 // zip: what Windows opens without extra tools.
 const name = `deps-${release}-${triple}.${windows ? "zip" : "tar.xz"}`;
 const sha256 = ARCHIVES[triple];
 
 const from = async (): Promise<string> => {
   if (!sha256) {
-    if (windows) {
+    if (process.platform === "win32" || (triple !== host && !windows)) {
       console.error(`deps: no archive pinned for ${triple}; run the deps workflow and pin ${name}`);
       process.exit(1);
     }
-    return (await $`${dir}/deps.sh`.text()).trim();
+    return (await $`${dir}/deps.sh ${windows ? ["x86_64-w64-mingw32"] : []}`.text()).trim();
   }
   const res = await fetch(`${RELEASE}/${name}`);
   const body = await res.arrayBuffer();
