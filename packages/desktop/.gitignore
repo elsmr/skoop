@@ -1,6 +1,4 @@
 target
 gen
 binaries
-libmpv-macos
-libmpv
-ffmpeg
+deps

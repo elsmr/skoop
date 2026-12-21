@@ -1,29 +1,16 @@
 {
-  "build": {
-    "beforeBuildCommand": "bun libmpv-macos.ts"
-  },
   "bundle": {
     "icon": ["icons/icon.icns", "icons/AppIcon.icon", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
     "macOS": {
       "frameworks": [
-        "libmpv-macos/libass.dylib",
-        "libmpv-macos/libavcodec.dylib",
-        "libmpv-macos/libavfilter.dylib",
-        "libmpv-macos/libavformat.dylib",
-        "libmpv-macos/libavutil.dylib",
-        "libmpv-macos/libdav1d.dylib",
-        "libmpv-macos/libfreetype.dylib",
-        "libmpv-macos/libfribidi.dylib",
-        "libmpv-macos/libharfbuzz.dylib",
-        "libmpv-macos/libmbedcrypto.dylib",
-        "libmpv-macos/libmbedtls.dylib",
-        "libmpv-macos/libmbedx509.dylib",
-        "libmpv-macos/libmpv.dylib",
-        "libmpv-macos/libpng16.dylib",
-        "libmpv-macos/libswresample.dylib",
-        "libmpv-macos/libswscale.dylib",
-        "libmpv-macos/libuchardet.dylib",
-        "libmpv-macos/libxml2.dylib"
+        "binaries/lib/libavcodec.63.dylib",
+        "binaries/lib/libavdevice.63.dylib",
+        "binaries/lib/libavfilter.12.dylib",
+        "binaries/lib/libavformat.63.dylib",
+        "binaries/lib/libavutil.61.dylib",
+        "binaries/lib/libmpv.2.dylib",
+        "binaries/lib/libswresample.7.dylib",
+        "binaries/lib/libswscale.10.dylib"
       ],
       "files": {
         "MacOS/ffmpeg": "binaries/ffmpeg",

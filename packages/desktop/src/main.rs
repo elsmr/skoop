@@ -546,7 +546,7 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
     let _ = app.run_on_main_thread(move || video_macos::set_hdr(hdr));
 }
 
-// The licences of what the bundle ships beside the app; ffmpeg.ts writes the file.
+// The licences of what the bundle ships beside the app; deps.ts writes the file.
 fn open_licences(app: &AppHandle) {
     let file = match app.path().resource_dir() {
         Ok(dir) => dir.join("THIRD-PARTY-NOTICES.txt"),
@@ -710,7 +710,7 @@ fn main() {
                 ("target-colorspace-hint", "auto"),
             ];
             // No "osc": libmpv's profile already turns it off, and builds without
-            // Lua (the macOS bundle's mpv 0.36) reject it as an unknown option.
+            // Lua (deps.sh's) reject it as an unknown option.
             options.extend([
                 ("keep-open", "yes"),
                 ("idle", "yes"),
