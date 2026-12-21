@@ -27,17 +27,6 @@ jobs:
           workspaces: |
             packages/desktop
             packages/rqbit
-      # mpv's own LGPL build, FFmpeg linked into the one DLL; tauri.windows.conf.json
-      # installs it beside the exe, where the loader finds it.
-      - name: libmpv
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.42.0 -R mpv-player/mpv -p libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip -O libmpv.zip
-          if ((Get-FileHash libmpv.zip).Hash -ne "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce") { throw "libmpv.zip: unexpected sha256" }
-          Expand-Archive libmpv.zip libmpv
-          New-Item -ItemType Directory -Force binaries | Out-Null
-          Copy-Item libmpv/libmpv-2.dll binaries/
       - run: bun install --frozen-lockfile
         working-directory: .
       # The server sidecar embeds this host's torrent addon.

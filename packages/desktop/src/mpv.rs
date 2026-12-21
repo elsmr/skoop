@@ -8,7 +8,7 @@ pub struct Handle {
     _private: [u8; 0],
 }
 
-// Windows links mpv's own libmpv-2.dll by name, so no import library is needed;
+// Windows links libmpv-2.dll (deps.sh) by name, so no import library is needed;
 // elsewhere build.rs links libmpv.
 #[cfg_attr(windows, link(name = "libmpv-2", kind = "raw-dylib"))]
 unsafe extern "C" {

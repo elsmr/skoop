@@ -11,8 +11,7 @@ on:
 
 jobs:
   smoke:
-    # arm64, the only arch libmpv-macos.ts fetches. Each macOS image ships a single
-    # Xcode major; macos-26's default is 26.x.
+    # Each macOS image ships a single Xcode major; macos-26's default is 26.x.
     runs-on: macos-26
     defaults:
       run:
@@ -28,6 +27,12 @@ jobs:
           workspaces: |
             packages/desktop
             packages/rqbit
+      # deps.ts builds deps.sh while no archive is pinned for this target.
+      - uses: actions/cache@v4
+        with:
+          path: packages/desktop/deps
+          key: deps-aarch64-apple-darwin-${{ hashFiles('packages/desktop/deps.sh') }}
+      - run: brew install meson ninja pkgconf nasm
       - name: xcode
         run: |
           xcodebuild -version
