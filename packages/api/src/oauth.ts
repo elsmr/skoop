@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { unlink, writeFile } from "node:fs/promises";
+import { rmSync, writeFileSync } from "node:fs";
 import {
   AccessTokenVerifier,
   type AccessTokenPayload,
@@ -101,7 +101,7 @@ import {
   type User,
   verifyPassword,
 } from "@skoop/core";
-import { parseJson, type R } from "@skoop/std/result";
+import { attempt, parseJson, type R } from "@skoop/std/result";
 import { crossOrigin, metadataUrl } from "./http";
 import * as v from "valibot";
 
@@ -653,15 +653,18 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
   const state = { setup: take(countUsers(db)) === 0 ? setupCode() : undefined, misses: 0 };
   const CLAIM_MISSES = 5;
-  // The file lets `skoop claim` show the code without reading this log. The
-  // CLI may also create the owner straight in the database, so the database,
-  // not `state.setup`, says whether the install is still claimable.
+  // The file lets `skoop claim` show the code without reading this log, and
+  // the desktop app read it once /health answers. Written synchronously, so
+  // no response (a 403 that rotated it included) is served before it is
+  // current. The CLI may also create the owner straight in the database, so
+  // the database, not `state.setup`, says whether the install is still claimable.
   const unclaimed = () => take(countUsers(db)) === 0;
   const setSetup = (code: string | undefined) => {
     state.setup = code;
     if (!setupFile) return;
-    const write = code ? writeFile(setupFile, `${code}\n`, { mode: 0o600 }) : unlink(setupFile).catch(() => {});
-    write.catch((e: unknown) => log.warn("setup code file not written", { file: setupFile, err: String(e) }));
+    attempt("setup code", () =>
+      code ? writeFileSync(setupFile, `${code}\n`, { mode: 0o600 }) : rmSync(setupFile, { force: true }),
+    ).mapErr((f) => log.warn("setup code file not written", { file: setupFile, err: f.message }));
   };
   setSetup(state.setup);
   // The refusal of a code that does not match, counting the miss (or a 429 for
