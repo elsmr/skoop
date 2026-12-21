@@ -2,16 +2,16 @@ import { Captions, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
 import {
+  IconButton,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
-import { cn } from "@/shared/utils";
+  cn,
+} from "@skoop/ui";
 import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import type { useSubtitles } from "@/player/useSubtitles";
@@ -131,21 +131,20 @@ export const SubtitleMenu = ({
     <DropdownMenu onOpenChange={(open) => !open && setNav({ page: "tracks", dir: 1 })}>
       <Tip label={msg.subtitles()} keys={["c"]}>
         <DropdownMenuTrigger asChild>
-          <Button
-            size="icon-sm"
-            variant="ghost"
+          <IconButton
+            size="sm"
             className={cn(className, subs.sub !== undefined && "underline decoration-2 underline-offset-4")}
-            aria-label={msg.subtitles()}
+            label={msg.subtitles()}
           >
             <Captions className="size-5" />
-          </Button>
+          </IconButton>
         </DropdownMenuTrigger>
       </Tip>
       <DropdownMenuContent ref={content} align="end" className="w-64 max-h-80 overflow-y-auto">
         <div
           key={page}
           className={cn(
-            "animate-in fade-in-0 duration-150",
+            "animate-in fade-in-0 duration-(--duration-fast)",
             nav.dir > 0 ? "slide-in-from-right-2" : "slide-in-from-left-2",
           )}
         >
@@ -172,15 +171,19 @@ export const SubtitleMenu = ({
               <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual - OFFSET_STEP))}>
                 <Minus />
                 {msg.show_earlier()}
-                <span className="ml-auto pl-4 text-xs text-muted-foreground">−{Math.round(OFFSET_STEP * 1000)} ms</span>
+                <span className="ml-auto pl-4 text-2xs text-muted-foreground">
+                  −{Math.round(OFFSET_STEP * 1000)} ms
+                </span>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={(e) => (e.preventDefault(), subs.setManual(subs.manual + OFFSET_STEP))}>
                 <Plus />
                 {msg.show_later()}
-                <span className="ml-auto pl-4 text-xs text-muted-foreground">+{Math.round(OFFSET_STEP * 1000)} ms</span>
+                <span className="ml-auto pl-4 text-2xs text-muted-foreground">
+                  +{Math.round(OFFSET_STEP * 1000)} ms
+                </span>
               </DropdownMenuItem>
               {(subs.auto !== 0 || subs.rate !== 1) && (
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                <DropdownMenuLabel className="text-2xs font-normal text-muted-foreground">
                   {[
                     subs.rate !== 1 ? rateLabel(subs.rate) : undefined,
                     subs.manual !== 0

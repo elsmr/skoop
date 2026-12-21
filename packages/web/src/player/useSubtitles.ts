@@ -1,5 +1,5 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { toast, useMedia } from "@skoop/ui";
 import { paint } from "@skoop/subtitles";
 import { type Active, cues, defaultSub, offersAll, preferred } from "@/player/subtitles";
 import type { MediaFile } from "@skoop/contract";
@@ -8,15 +8,6 @@ import { nudge } from "@/api/streams";
 // Whether the screen shows HDR right now (the OS's view; an external SDR
 // monitor or HDR switched off both read as false).
 const HDR_SCREEN = "(dynamic-range: high)";
-const useHdrScreen = () =>
-  useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia(HDR_SCREEN);
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(HDR_SCREEN).matches,
-  );
 
 // Which track is on, which are offered, and the boxes the cues are drawn in:
 // text into `overlay`, PGS onto `canvas`.
@@ -45,7 +36,7 @@ export const useSubtitles = (
   const engine = useRef<ReturnType<typeof cues>>(undefined);
   const active = useRef<Active[]>([]);
   // Subtitles get their HDR style only when the picture is HDR and so is the screen.
-  const hdr = useHdrScreen() && file.video?.hdr !== undefined;
+  const hdr = useMedia(HDR_SCREEN) && file.video?.hdr !== undefined;
   // A nudge on top of what the daemon measured lives with the file, so a
   // drifting track is fixed once for everyone; edits made here show at once.
   const [nudged, setNudged] = useState<Record<string, number>>({});

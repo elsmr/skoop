@@ -1,4 +1,4 @@
-import { Badge } from "@/shared/ui/badge";
+import { Badge, cn } from "@skoop/ui";
 import { some } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { asText, audioLabel, channels, codecName, uniq } from "@/player/labels";
@@ -28,10 +28,14 @@ const HDR: Record<NonNullable<Stream["hdr"]>, string> = {
 const bestAudio = (f: MediaFile) => f.audio.toSorted((a, b) => (b.channels ?? 0) - (a.channels ?? 0))[0];
 
 // One format chip: a boxed short word (4K, HDR, CC). The tooltip carries the
-// technical reading.
+// technical reading, and so does the text a screen reader gets: many skip a
+// list item's name.
 const Chip = ({ tip, children }: { tip: string; children: React.ReactNode }) => (
-  <Badge asChild variant="tag" tip={tip}>
-    <li>{children}</li>
+  <Badge asChild variant="tag" tip={tip} aria-label={undefined}>
+    <li>
+      <span aria-hidden>{children}</span>
+      <span className="sr-only">{tip}</span>
+    </li>
   </Badge>
 );
 
@@ -50,12 +54,12 @@ const Audio = ({ a }: { a: Stream }) => (
 );
 
 // What the file plays like, as the chips streaming services show.
-export const Facts = ({ f, subs }: { f: MediaFile; subs: string[] }) => {
+export const Facts = ({ f, subs, className }: { f: MediaFile; subs: string[]; className?: string }) => {
   const v = f.video;
   const res = resolution(v);
   const a = bestAudio(f);
   return (
-    <ul className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label={msg.your_copy()}>
+    <ul className={cn("flex flex-wrap items-center gap-x-1.5 gap-y-1.5", className)} aria-label={msg.your_copy()}>
       {v && res && (
         <Chip tip={uniq([v.width && v.height ? `${v.width}×${v.height}` : res, codecName(v.codec)]).join(" · ")}>
           {res === "4K" ? "4K" : res === "SD" ? "SD" : "HD"}

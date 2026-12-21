@@ -7,5 +7,7 @@ declare module "react" {
     "--p"?: string;
     "--b"?: string;
     "--a"?: string;
+    // A title's colour, sampled from its art (shared/art.ts); the spill and the card glow mix it.
+    "--art"?: string;
   }
 }

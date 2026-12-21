@@ -3,7 +3,7 @@ import { type Db, getAnswers, getItem, upsertItem } from "../db";
 import type { Answers } from "../db/schema";
 import { log } from "../log";
 import type { Episode, ImdbId, Kind, MediaItem, Metadata } from "@skoop/contract";
-import { fromSafe, okAsync, type RA, settle } from "@skoop/std/result";
+import { fromSafe, ok, okAsync, type RA, settle } from "@skoop/std/result";
 
 // Later providers only fill gaps; the first provider that knows the item
 // decides its identity.
@@ -20,6 +20,7 @@ export const merge = (a: MediaItem, b: MediaItem): MediaItem => ({
   genres: a.genres?.length ? a.genres : b.genres,
   language: a.language ?? b.language,
   cast: a.cast?.length ? a.cast : b.cast,
+  directors: a.directors?.length ? a.directors : b.directors,
   status: a.status ?? b.status,
   released: a.released || b.released ? { ...b.released, ...a.released } : undefined,
   ids: { ...b.ids, ...a.ids },
@@ -53,8 +54,11 @@ export const metadataService = (providers: Metadata[]) => {
     ).map((rs) => {
       const at = Temporal.Now.instant().toString();
       const found = rs.flatMap((r) => (r.answer?.item ? [r.answer.item] : []));
+      const item = found.length ? found.reduce(merge) : undefined;
       return {
-        item: found.length ? found.reduce(merge) : undefined,
+        // A movie nobody credits a director for keeps `[]`, so the row reads
+        // as asked and is not read again for them.
+        item: item?.kind === "movie" ? { ...item, directors: item.directors ?? [] } : item,
         answered: Object.fromEntries(
           rs.flatMap((r) => (r.answer ? [[r.name, { at, found: r.answer.item !== undefined }]] : [])),
         ),
@@ -123,10 +127,17 @@ export const cached = (db: Db, meta: ReturnType<typeof metadataService>, images?
       getItem(db, imdbId).asyncAndThen((hit) => (hit ? okAsync(hit) : fresh(imdbId, kind))),
     fresh,
     // Providers for `kind` that have not answered for the stored row, which
-    // asking again could change; undefined when the row does not say.
+    // asking again could change; undefined when the row does not say. A movie
+    // stored before directors were read has been asked by none of them.
     unanswered: (imdbId: ImdbId, kind: Kind): string[] | undefined =>
-      getAnswers(db, imdbId)
-        .map((a) => (a === undefined ? undefined : meta.names(kind).filter((n) => !(n in a))))
+      getItem(db, imdbId)
+        .andThen((i) =>
+          i?.kind === "movie" && i.directors === undefined
+            ? ok(meta.names(kind))
+            : getAnswers(db, imdbId).map((a) =>
+                a === undefined ? undefined : meta.names(kind).filter((n) => !(n in a)),
+              ),
+        )
         .unwrapOr(undefined),
   };
 };

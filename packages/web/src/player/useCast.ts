@@ -1,6 +1,6 @@
 import { type RA } from "@skoop/std/result";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import type { CastDevice, CastSession, CastState, CastSubtitles } from "@skoop/contract";
 import { cast } from "@/api/cast";
 

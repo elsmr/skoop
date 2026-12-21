@@ -1,18 +1,23 @@
-import { ChevronDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Segmented, segmentClass } from "@/shared/ui/segmented";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import { cn } from "@/shared/utils";
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  Segmented,
+  Slider,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { percent } from "@/shared/format";
 import { presetOf, presetStyle, SUBTITLE_OPTIONS, type SubtitleStyle } from "@/prefs";
 
 // One row of the subtitle style form: its name, then the control at the right edge.
-const StyleRow = ({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) => (
+const StyleRow = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex items-center justify-between gap-3">
-    <label htmlFor={htmlFor} className="text-xs text-muted-foreground">
-      {label}
-    </label>
+    <span className="text-meta text-muted-foreground">{label}</span>
     {children}
   </div>
 );
@@ -23,14 +28,13 @@ const CustomSwatch = ({ value, on, onChange }: { value: string; on: boolean; onC
   <label
     aria-label={msg.custom_colour()}
     className={cn(
-      segmentClass("sm"),
-      "cursor-pointer has-focus-visible:ring-1 has-focus-visible:ring-ring",
-      on && "bg-background shadow-sm",
+      "flex min-w-9 cursor-pointer items-center justify-center rounded-full px-3 py-1 has-focus-visible:ring-2 has-focus-visible:ring-ring",
+      on && "bg-foreground",
     )}
   >
     <span
-      className="size-4 rounded-full border border-black/20"
-      style={{ background: on ? value : "conic-gradient(#f87171, #facc15, #4ade80, #60a5fa, #c084fc, #f87171)" }}
+      className="size-4 rounded-full border border-scrim/20"
+      style={{ background: on ? value : "conic-gradient(#f87171, #facc15, #4ade80, #60a5fa, #c084fc, #f87171)" }} // token-exempt: the any-colour swatch, a user choice
     />
     <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="sr-only" />
   </label>
@@ -62,37 +66,24 @@ export const SubtitleStyleForm = ({
           className="subtitles sub-preview flex h-44 items-end justify-center rounded-md pb-5"
           data-hdr={range === "hdr" ? "" : undefined}
         >
-          <div aria-hidden className="relative z-10">
+          <div aria-hidden className="relative z-(--z-raised)">
             {msg.subtitle_sample()}
           </div>
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
-            <div
-              role="radiogroup"
-              aria-label={msg.picture()}
-              className="absolute right-2 top-2 grid grid-cols-2 gap-0.5 rounded-md bg-black/40 p-0.5 text-white backdrop-blur-sm"
-            >
-              {(
-                [
-                  ["sdr", "SDR"],
-                  ["hdr", "HDR"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={range === id}
-                  onClick={() => setRange(id)}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-[11px] font-medium text-white/80 outline-none transition-colors hover:text-white focus-visible:ring-1 focus-visible:ring-white",
-                    range === id && "bg-white/90 text-black hover:text-black",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="absolute right-2 top-2">
+              <Segmented
+                size="sm"
+                tone="picture"
+                label={msg.picture()}
+                value={range}
+                options={[
+                  { value: "sdr", label: "SDR" },
+                  { value: "hdr", label: "HDR" },
+                ]}
+                onChange={setRange}
+              />
             </div>
           </TooltipTrigger>
           <TooltipContent side="left" className="max-w-56">
@@ -107,19 +98,11 @@ export const SubtitleStyleForm = ({
         options={SUBTITLE_OPTIONS.preset}
         onChange={(v) => onChange(range, presetStyle(v, range === "hdr"))}
       />
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls="pref-sub-custom"
-        disabled={preset === undefined}
-        onClick={() => setCustomise((v) => !v)}
-        className="flex items-center gap-1 pt-2 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:hover:text-muted-foreground"
-      >
-        <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-180")} />
-        {preset === undefined ? msg.custom() : msg.customise()}
-      </button>
-      {open && (
-        <div id="pref-sub-custom" className="space-y-3 pt-1">
+      <Disclosure open={open} onOpenChange={setCustomise}>
+        <DisclosureTrigger disabled={preset === undefined} className="mt-2 disabled:opacity-100">
+          {preset === undefined ? msg.custom() : msg.customise()}
+        </DisclosureTrigger>
+        <DisclosureContent className="space-y-3 pt-1">
           <StyleRow label={msg.size()}>
             <Segmented
               size="sm"
@@ -162,21 +145,23 @@ export const SubtitleStyleForm = ({
               onChange={(v) => set("background", v)}
             />
           </StyleRow>
-          <StyleRow label={msg.brightness()} htmlFor="pref-sub-opacity">
-            <input
-              id="pref-sub-opacity"
-              type="range"
-              min={50}
-              max={100}
-              step={5}
-              value={Math.round(value.opacity * 100)}
-              onChange={(e) => set("opacity", Number(e.target.value) / 100)}
-              className="ml-auto w-40 accent-foreground"
+          <StyleRow label={msg.brightness()}>
+            <Slider
+              label={msg.brightness()}
+              min={0.5}
+              max={1}
+              step={0.05}
+              value={value.opacity}
+              onValueChange={(v) => set("opacity", v)}
+              valueText={percent}
+              className="ml-auto w-40"
             />
-            <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{percent(value.opacity)}</span>
+            <span className="w-10 text-right text-meta tabular-nums text-muted-foreground">
+              {percent(value.opacity)}
+            </span>
           </StyleRow>
-        </div>
-      )}
+        </DisclosureContent>
+      </Disclosure>
     </fieldset>
   );
 };

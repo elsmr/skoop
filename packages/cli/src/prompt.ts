@@ -23,10 +23,8 @@ export const choice = (message: string, candidates: unknown[], json: boolean): F
 export type Opt<T> = Parameters<typeof p.select<T>>[0]["options"][number];
 
 // clack resolves to its cancel symbol instead of rejecting.
-const answered = <T>(v: T | symbol): v is T => !p.isCancel(v);
-
-const answer = <T>(promise: Promise<T | symbol>): RA<T> =>
-  fromSafe(promise).andThen((v) => (answered(v) ? ok(v) : err(fail("prompt", "cancelled"))));
+const answer = <T>(promise: Promise<T | typeof p.CANCEL_SYMBOL>): RA<T> =>
+  fromSafe(promise).andThen((v) => (p.isCancel(v) ? err(fail("prompt", "cancelled")) : ok(v)));
 
 export const pick = <T>(message: string, options: Opt<T>[], initialValue?: T): RA<T> =>
   answer(p.select<T>({ message, options, ...(initialValue === undefined ? {} : { initialValue }) }));

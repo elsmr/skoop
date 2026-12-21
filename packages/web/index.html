@@ -6,17 +6,17 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="description" content="Skoop: your library, playing anywhere." />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f9f6f2" />
     <title>Skoop</title>
     <link rel="icon" href="./src/logo.svg" />
     <script>
       // Same rule as src/prefs.ts, run before styles load so the first frame has the right theme.
       try {
         var t = JSON.parse(localStorage.getItem("skoop.prefs") || "{}").theme;
-        var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        var dark = t !== "light" && (t !== "system" || matchMedia("(prefers-color-scheme: dark)").matches);
         if (dark) {
           document.documentElement.classList.add("dark");
-          document.querySelector('meta[name="theme-color"]').content = "#040404";
+          document.querySelector('meta[name="theme-color"]').content = "#110c0b";
         }
       } catch (e) {}
     </script>

@@ -1,10 +1,10 @@
-import { ChevronDown, Loader2, Monitor, RotateCcw } from "lucide-react";
+import { ChevronDown, Monitor, RotateCcw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import type { MediaItem, MediaFile } from "@skoop/contract";
 import { Poster } from "@/shared/Poster";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
+import { Button, IconButton, DUR, EASE, Spinner } from "@skoop/ui";
 import { Dots, PlayPause, Scrubber, TimeField } from "@/player/Controls";
 import { clock } from "@/player/labels";
 import { PlayOnMenu } from "@/player/Menus";
@@ -17,12 +17,10 @@ import { m as msg } from "@/paraglide/messages";
 // Skip icons drawn as a number in a circle-arrow, the way TV remotes label them.
 const Skip = ({ by, onClick, className }: { by: number; onClick: () => void; className?: string }) => (
   <Tip label={by > 0 ? msg.forward_s({ s: by }) : msg.back_s({ s: -by })} keys={[by > 0 ? "l" : "j"]}>
-    <Button
-      size="icon"
-      variant="ghost"
+    <IconButton
       className={className}
       onClick={onClick}
-      aria-label={by > 0 ? msg.forward_seconds({ s: by }) : msg.back_seconds({ s: -by })}
+      label={by > 0 ? msg.forward_seconds({ s: by }) : msg.back_seconds({ s: -by })}
     >
       <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
         <path
@@ -35,7 +33,7 @@ const Skip = ({ by, onClick, className }: { by: number; onClick: () => void; cla
           {Math.abs(by)}
         </text>
       </svg>
-    </Button>
+    </IconButton>
   </Tip>
 );
 
@@ -92,14 +90,14 @@ export const Remote = ({
   }[cast.phase];
   return (
     // A phone on its side has no room for the poster; the rest fits without scrolling.
-    <div className="flex h-full flex-col items-center gap-8 overflow-y-auto px-6 py-16 animate-in fade-in-0 duration-300 [&>*]:shrink-0 justify-center-safe [@media(max-height:480px)]:gap-4 [@media(max-height:480px)]:py-6">
+    <div className="flex h-full flex-col items-center gap-8 overflow-y-auto px-6 py-16 animate-in fade-in-0 duration-(--duration-slow) [&>*]:shrink-0 justify-center-safe [@media(max-height:480px)]:gap-4 [@media(max-height:480px)]:py-6">
       <div className="w-36 sm:w-44 [@media(max-height:480px)]:hidden">
-        <Poster imdbId={imdbId} title={title} src={item?.poster} className="shadow-2xl shadow-black/70" />
+        <Poster imdbId={imdbId} title={title} src={item?.poster} className="shadow-float shadow-scrim/70" />
       </div>
-      <div className="max-w-xl text-center">
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">{title}</h1>
+      <div className="max-w-144 text-center">
+        <h1 className="text-display-sm leading-tight font-semibold text-balance">{title}</h1>
         {label && (
-          <p className="mt-1 text-white/70">
+          <p className="mt-1 text-scrim-foreground/70">
             <Dots text={label} />
           </p>
         )}
@@ -112,16 +110,16 @@ export const Remote = ({
               <button
                 type="button"
                 aria-label={msg.play_on_menu()}
-                className="flex h-8 items-center gap-2 rounded-md px-3 text-sm text-white/60 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-1 focus-visible:ring-white/60"
+                className="flex h-8 items-center gap-2 rounded-md px-3 text-meta text-scrim-foreground/60 outline-none hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:ring-1 focus-visible:ring-scrim-foreground/60"
               >
-                {busy && <Loader2 className="size-4 animate-spin" />}
+                {busy && <Spinner />}
                 <AnimatePresence mode="wait" initial={false}>
                   <m.span
                     key={status}
                     initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    transition={{ duration: DUR.fast, ease: EASE.out }}
                     aria-live="polite"
                   >
                     {status}
@@ -132,9 +130,11 @@ export const Remote = ({
             }
           />
         </div>
-        {idle && cast.session?.reason && <p className="mt-1 text-sm text-white/50">{cast.session.reason}</p>}
+        {idle && cast.session?.reason && (
+          <p className="mt-1 text-meta text-scrim-foreground/50">{cast.session.reason}</p>
+        )}
       </div>
-      <div className="w-full max-w-xl space-y-3">
+      <div className="w-full max-w-144 space-y-3">
         <Scrubber
           imdbId={imdbId}
           file={file}
@@ -144,9 +144,9 @@ export const Remote = ({
           onChange={onTime}
           onSeek={onSeek}
         />
-        <div className="flex items-center justify-between text-xs tabular-nums text-white/70">
+        <div className="flex items-center justify-between text-meta tabular-nums text-scrim-foreground/70">
           <TimeField time={time} onSeek={onSeek} />
-          <span className="text-white/50">{clock(duration)}</span>
+          <span className="text-scrim-foreground/50">{clock(duration)}</span>
         </div>
         {idle ? (
           <div className="flex justify-center gap-2 pt-2">
@@ -163,15 +163,9 @@ export const Remote = ({
           <div className="flex items-center justify-center gap-4 pt-2">
             <Skip by={-10} onClick={() => onSkip(-10)} className={className} />
             <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
-              <Button
-                size="icon"
-                variant="ghost"
-                className={className}
-                onClick={onToggle}
-                aria-label={paused ? msg.play() : msg.pause()}
-              >
+              <IconButton className={className} onClick={onToggle} label={paused ? msg.play() : msg.pause()}>
                 <PlayPause paused={paused} className="size-9" />
-              </Button>
+              </IconButton>
             </Tip>
             <Skip by={10} onClick={() => onSkip(10)} className={className} />
           </div>

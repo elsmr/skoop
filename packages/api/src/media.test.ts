@@ -217,7 +217,13 @@ test("media: a file still downloading asks for more peers on its first sight, an
     const d = downloading(
       () => okAsync(undefined),
       () => okAsync({ duration, streams: [] }),
-      { open: () => okAsync(head), reannounce: () => okAsync(void asked.n++) },
+      {
+        open: () => okAsync(head),
+        reannounce: () => {
+          asked.n++;
+          return okAsync(undefined);
+        },
+      },
     );
     unwrap(await d.files());
     await d.settle();

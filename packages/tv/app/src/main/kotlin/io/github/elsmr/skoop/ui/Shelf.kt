@@ -188,7 +188,7 @@ private fun ShelfRow(
   Column(
     modifier
       .onFocusChanged { active = it.hasFocus }
-      .drawWithContent { translate(top = shift.toPx()) { this@drawWithContent.drawContent() } }
+      .drawWithContent { translate(top = shift.toPx()) { this@drawWithContent.drawContent() } },
   ) {
     Text(
       s.title,

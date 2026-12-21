@@ -1,10 +1,12 @@
 import {
   type Filters,
+  isDecade,
   isResolution,
   isRuntime,
   isShowStatus,
   isSize,
   isSort,
+  isWatch,
   NO_FILTERS,
   type Sort,
   type Tab,
@@ -13,8 +15,9 @@ import {
 export type LibraryState = { tab: Tab; f: Filters; sort: Sort; q: string };
 
 const TABS: Tab[] = ["all", "movie", "series"];
-const TAB_PATH: Record<Tab, string> = { all: "/", movie: "/movies", series: "/series" };
+const TAB_PATH: Record<Tab, string> = { all: "/library", movie: "/movies", series: "/series" };
 
+// The shelf a path shows; Home is not one.
 export const tabOf = (path: string): Tab | undefined => TABS.find((t) => TAB_PATH[t] === path);
 
 const year = (v: string | null) => {
@@ -27,6 +30,7 @@ const score = (v: string | null, max: number) => {
 };
 
 const size = (v: string | null) => (isSize(v) ? v : undefined);
+const watch = (v: string | null) => (isWatch(v) ? v : undefined);
 
 export const parseLibrary = (path: string, search: string): LibraryState => {
   const p = new URLSearchParams(search);
@@ -42,6 +46,11 @@ export const parseLibrary = (path: string, search: string): LibraryState => {
       rt: score(p.get("rt"), 100),
       runtime: p.getAll("runtime").filter(isRuntime),
       genres: p.getAll("genre"),
+      noGenres: p.getAll("nogenre"),
+      decades: p.getAll("decade").filter(isDecade),
+      cast: p.get("cast") || undefined,
+      director: p.get("director") || undefined,
+      watch: watch(p.get("watch")),
       language: p.get("lang") ?? undefined,
       status: p.getAll("status").filter(isShowStatus),
       missing: p.has("missing"),
@@ -75,6 +84,11 @@ export const libraryPath = ({ tab, f, sort, q }: LibraryState) => {
   if (f.rt !== undefined) p.set("rt", String(f.rt));
   for (const r of f.runtime) p.append("runtime", r);
   for (const g of f.genres) p.append("genre", g);
+  for (const g of f.noGenres) p.append("nogenre", g);
+  for (const d of f.decades) p.append("decade", d);
+  if (f.cast) p.set("cast", f.cast);
+  if (f.director) p.set("director", f.director);
+  if (f.watch) p.set("watch", f.watch);
   if (f.language) p.set("lang", f.language);
   for (const s of f.status) p.append("status", s);
   for (const k of [
@@ -96,7 +110,8 @@ export const libraryPath = ({ tab, f, sort, q }: LibraryState) => {
   return TAB_PATH[tab] + (s ? `?${s}` : "");
 };
 
-export const HOME = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "" });
+export const HOME = "/";
+export const LIBRARY = libraryPath({ tab: "all", f: NO_FILTERS, sort: "title", q: "" });
 export const TITLE_ROUTE = "/title/:imdbId";
 export const PLAY_ROUTE = "/title/:imdbId/play/:key";
 export const titlePath = (imdbId: string) => `/title/${imdbId}`;
@@ -120,11 +135,4 @@ export const ACTIVATE = "/activate";
 // Where the daemon sends a third-party client's authorization request to be
 // approved (CONSENT_PATH in api/oauth.ts); rendered without the app's tokens.
 export const CONSENT = "/consent";
-export const addPath = (o: { q?: string; kind?: Tab } = {}) => {
-  const p = new URLSearchParams();
-  if (o.q) p.set("q", o.q);
-  if (o.kind && o.kind !== "all") p.set("kind", o.kind);
-  const s = p.toString();
-  return ADD + (s ? `?${s}` : "");
-};
 export const SETTINGS = "/settings";

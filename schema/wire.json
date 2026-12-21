@@ -318,6 +318,18 @@
         },
         "language": {
           "type": "string"
+        },
+        "cast": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "directors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -3216,6 +3228,12 @@
           "type": "string"
         },
         "cast": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "directors": {
           "type": "array",
           "items": {
             "type": "string"

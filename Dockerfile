@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # package.json's packageManager; CI fails when this default drifts from it.
-ARG BUN_VERSION=1.4.5
+ARG BUN_VERSION=1.5.0
 # The torrent engine's addon (packages/rqbit), named as packages/rqbit/index.js
 # requires it. Built natively per target platform like ffmpeg below, so the
 # cdylib links against that platform's glibc without a cross toolchain.

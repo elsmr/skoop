@@ -1,11 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Button } from "@/shared/ui/button";
+import { Button, Heading, List, Skeleton, StatusIcon } from "@skoop/ui";
 import { useTask } from "@/shared/hooks";
-import { Eyebrow } from "@/shared/ui/eyebrow";
-import { List } from "@/shared/ui/list";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { StatusIcon } from "@/shared/ui/status";
 import { ago, cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import type { Check, HealthReport } from "@skoop/contract";
@@ -25,7 +21,7 @@ const Tally = ({ checks }: { checks: Check[] }) => {
   const failed = checks.filter((c) => c.ok === false).length;
   const warned = checks.filter((c) => c.ok === "warn").length;
   return (
-    <span className="ml-2 font-normal normal-case tracking-normal">
+    <span className="ml-2 font-normal normal-case tracking-[normal]">
       {failed ? <span className="text-destructive">{msg.n_failed({ count: failed })}</span> : null}
       {failed && warned ? ", " : null}
       {warned ? <span className="text-warning">{msg.n_warned({ count: warned })}</span> : null}
@@ -60,18 +56,18 @@ export const SystemTab = () => {
   ];
   return (
     <div className="space-y-6">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border p-3 text-meta">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted-foreground">{k}</dt>
-            <dd className="truncate font-mono text-xs leading-5" title={v}>
+            <dd className="truncate font-mono text-meta leading-5" title={v}>
               {v}
             </dd>
           </div>
         ))}
       </dl>
       <div className="flex items-center justify-between gap-3">
-        <div className="text-sm text-muted-foreground" role="status">
+        <div className="text-body text-muted-foreground" role="status">
           {failed ? (
             <span className="text-destructive">{msg.n_failed({ count: failed })}</span>
           ) : report.remote ? (
@@ -87,19 +83,19 @@ export const SystemTab = () => {
       </div>
       {groups.map(([group, xs]) => (
         <section key={group} aria-label={group}>
-          <Eyebrow className="mb-1.5">
+          <Heading as="h3" variant="eyebrow" className="mb-1.5">
             {cap(group)}
             <Tally checks={xs} />
-          </Eyebrow>
+          </Heading>
           <List>
             {(xs ?? []).map((c, i) => (
-              <li key={`${c.name}-${i}`} className="flex items-start gap-3 px-3 py-2 text-sm">
+              <li key={`${c.name}-${i}`} className="flex items-start gap-3 px-3 py-2 text-body">
                 <Mark ok={c.ok} />
                 <span className="w-24 shrink-0 font-medium">{c.name}</span>
                 <span className="min-w-0 flex-1 break-words text-muted-foreground">
                   {c.detail}
                   {c.required && c.ok === false ? (
-                    <span className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] text-destructive">
+                    <span className="ml-2 rounded-sm bg-destructive/10 px-1.5 py-0.5 text-2xs text-destructive">
                       {msg.needed_for_downloads()}
                     </span>
                   ) : null}

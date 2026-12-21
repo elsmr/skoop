@@ -1,10 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
+import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { Locked } from "@/shared/ui/field";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import type { LibraryView } from "@skoop/contract";
@@ -41,7 +38,7 @@ export const LibraryTab = () => {
     );
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-sm">
+      <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-body">
         {KEYS.map((k) => {
           const locked = lockedBy(k, view[k].source);
           const paths = draft(k);
@@ -62,15 +59,14 @@ export const LibraryTab = () => {
                         readOnly={locked !== undefined}
                       />
                       {!locked && paths.length > 1 && (
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
+                        <IconButton
+                          size="sm"
                           className="text-muted-foreground hover:text-destructive"
-                          aria-label={msg.remove_name({ name: path || label })}
+                          label={msg.remove_name({ name: path || label })}
                           onClick={() => edit(k, paths.toSpliced(i, 1))}
                         >
                           <Trash2 className="size-4" />
-                        </Button>
+                        </IconButton>
                       )}
                     </div>
                   ))}
@@ -88,7 +84,7 @@ export const LibraryTab = () => {
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">{msg.library_folders_hint()}</p>
+      <p className="text-2xs text-muted-foreground">{msg.library_folders_hint()}</p>
       {KEYS.some((k) => !lockedBy(k, view[k].source)) && (
         <div className="flex justify-end">
           <Button

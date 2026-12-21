@@ -1,19 +1,34 @@
-import { ChevronDown, Play } from "lucide-react";
+import { Check, Download, List as ListIcon, Play, Plus, RotateCcw, Rss } from "lucide-react";
+import { Fragment } from "react";
 import { PlayIcon } from "@/shared/Marks";
-import { Button } from "@/shared/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
-import { cn } from "@/shared/utils";
-import { cap } from "@/shared/format";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  SplitButton,
+  SplitButtonTrigger,
+  cn,
+  toast,
+} from "@skoop/ui";
+import { cap, shortKey, size } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
-import { clock } from "@/player/labels";
+import { stalledWords } from "@/library/card";
 import { today } from "@/library/model";
-import { toast } from "sonner";
-import type { WatchView, CastState, PlayLink, AddRequest, AddResult, DownloadRow, ItemDetail } from "@skoop/contract";
+import type { CastState, PlayLink, AddRequest, AddResult, DownloadRow, ItemDetail, MediaItem } from "@skoop/contract";
+import { clock } from "@/player/labels";
 import { playPath } from "@/routes";
 import { mediaUrl } from "@/api/streams";
 import { useLive } from "@/api/status";
 import { s00 } from "./AutoDialog";
 import type { Pick } from "./ReleasePicker";
+import type { heroActions, Lead } from "./actions";
+import { MoreMenu } from "./MoreMenu";
 
 // Play now: the movie, or the picked episode, else a series' first aired
 // episode not on disk (in the picked season). That episode is asked for; the
@@ -136,80 +151,206 @@ export const playOptions = (o: {
   return all.toSorted((a, b) => Number(b.id === pref) - Number(a.id === pref));
 };
 
-// A primary action with a menu of alternatives at its right edge.
-export const Split = ({
-  main,
-  menu,
-  variant = "default",
-  label,
-  hint,
+// The hero's buttons and the lead of its ⋯ menu, as `heroActions` decided them.
+export const HeroActions = ({
+  actions: { primary, secondary, lead },
+  kind,
+  play,
+  partway,
+  next,
+  busy,
+  ready,
+  profiles,
+  profile,
+  onProfile,
+  file,
+  active,
+  on,
+  more,
 }: {
-  main: React.ReactNode;
-  menu?: React.ReactNode;
-  variant?: "default" | "secondary";
-  label: string;
-  // Short text on the menu half, for when the menu's current choice should show.
-  hint?: string;
-}) => (
-  <div className="flex">
-    {main}
-    {menu && (
+  actions: ReturnType<typeof heroActions>;
+  kind: MediaItem["kind"];
+  play: PlayOption[];
+  // Where the user left off in what the play button opens.
+  partway?: { position: number };
+  // The episode the play button opens.
+  next?: string;
+  busy?: string;
+  ready: boolean;
+  profiles?: ItemDetail["profiles"];
+  profile?: string;
+  onProfile: (id: string) => void;
+  file?: { href: string; size: number };
+  active: boolean;
+  on: {
+    add: () => void;
+    playNow: () => void;
+    notify: () => void;
+    follow: () => void;
+    unfollow: () => void;
+    watched: () => void;
+    restart: () => void;
+    choose: () => void;
+  };
+  more: Omit<React.ComponentProps<typeof MoreMenu>, "lead">;
+}) => {
+  const first = play[0];
+  const lg = "px-5 text-body";
+  // Picking a quality keeps the menu open: the download is the next click.
+  const profileMenu = (
+    <>
+      <DropdownMenuLabel>{msg.quality_profile()}</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={profile} onValueChange={onProfile}>
+        {profiles?.options.map((o) => (
+          <DropdownMenuRadioItem key={o.id} value={o.id} onSelect={(e) => e.preventDefault()}>
+            {o.label}
+            {o.id === profiles.default && (
+              <span className="ml-auto text-meta text-muted-foreground">{msg.default_profile()}</span>
+            )}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
+  );
+  const addButton = (variant: "default" | "secondary") => (
+    <SplitButton>
+      <Button
+        size="lg"
+        variant={variant}
+        className={lg}
+        disabled={busy !== undefined || !ready}
+        loading={busy === "add"}
+        icon={<Plus />}
+        onClick={on.add}
+      >
+        {kind === "movie" ? msg.title_add_to_library() : msg.download_missing()}
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            size="sm"
+          <SplitButtonTrigger
+            size="lg"
             variant={variant}
-            className={cn(
-              "rounded-l-none px-2",
-              variant === "default" ? "border-l border-primary-foreground/20" : "border-l border-background/30",
-            )}
-            aria-label={label}
-          >
-            {hint && <span className="hidden max-w-28 truncate text-xs font-normal opacity-80 sm:inline">{hint}</span>}
-            <ChevronDown className="size-4" />
-          </Button>
+            label={msg.quality_profile()}
+            hint={profiles?.options.find((o) => o.id === profile)?.label ?? profile}
+          />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-56">
-          {menu}
+          {profileMenu}
         </DropdownMenuContent>
       </DropdownMenu>
-    )}
-  </div>
-);
-
-// Play with the preferred player; the menu at its edge names every other way.
-export const PlayButton = ({ play, partway }: { play: PlayOption[]; partway?: WatchView }) => {
-  const first = play[0];
-  if (!first) return null;
-  // The button says where only when it isn't ours; the menu names every option.
-  const label = first.id === "builtin" ? (partway ? msg.resume() : msg.play()) : first.label;
+    </SplitButton>
+  );
+  const items: Record<Lead, React.ReactNode> = {
+    players: (
+      <Fragment key="players">
+        {play.slice(1).map((o) => (
+          <PlayItem key={o.id} o={o} />
+        ))}
+      </Fragment>
+    ),
+    restart: (
+      <DropdownMenuItem key="restart" onClick={on.restart}>
+        <RotateCcw className="size-4" /> {msg.from_the_beginning()}
+      </DropdownMenuItem>
+    ),
+    missing: (
+      <Fragment key="missing">
+        <DropdownMenuItem disabled={busy !== undefined} onClick={on.add}>
+          <Download className="size-4" /> {msg.download_missing()}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {profileMenu}
+      </Fragment>
+    ),
+    choose: (
+      <DropdownMenuItem key="choose" disabled={active} onClick={on.choose}>
+        <ListIcon className="size-4" /> {msg.choose_release()}
+      </DropdownMenuItem>
+    ),
+    file: file && (
+      <DropdownMenuItem key="file" asChild>
+        <a href={file.href}>
+          <Download className="size-4" /> {msg.download_file()}
+          <span className="ml-auto tabular-nums text-muted-foreground">{size(file.size)}</span>
+        </a>
+      </DropdownMenuItem>
+    ),
+  };
   return (
-    <Split
-      label={msg.choose_a_player()}
-      main={
+    <>
+      {primary === "play" && first ? (
         <Button
-          size="sm"
+          size="lg"
           asChild={first.href !== undefined}
-          className={cn(play.length > 1 && "rounded-r-none")}
-          onClick={first.run}
+          className={cn(lg, "max-sm:w-full")}
+          onClick={first.href ? undefined : first.run}
         >
           {first.href ? (
             <a href={first.href} target={first.id === "custom" ? undefined : "_blank"} rel="noreferrer">
-              <Play className="size-4 fill-current" /> {label}
+              <Play className="size-4 fill-current" /> {first.label}
             </a>
           ) : (
             <>
-              <Play className="size-4 fill-current" /> {label}
+              <Play className="size-4 fill-current" />
+              {first.id !== "builtin"
+                ? first.label
+                : next
+                  ? (partway ? msg.title_resume_key : msg.title_play_key)({ key: shortKey(next) })
+                  : partway
+                    ? msg.resume()
+                    : msg.play()}
               {partway && first.id === "builtin" && (
-                <span className="text-xs font-normal opacity-70">
-                  {msg.from_time({ time: clock(partway.position) })}
-                </span>
+                <span className="font-normal">{msg.from_time({ time: clock(partway.position) })}</span>
               )}
             </>
           )}
         </Button>
-      }
-      menu={play.length > 1 ? play.map((o) => <PlayItem key={o.id} o={o} />) : undefined}
-    />
+      ) : primary === "downloading" || primary === "waiting" ? (
+        <Button size="lg" disabled className={cn(lg, "max-sm:w-full")}>
+          {primary === "waiting" ? stalledWords() : msg.downloading()}
+        </Button>
+      ) : primary === "play-now" ? (
+        <Button
+          size="lg"
+          className={cn(lg, "max-sm:w-full")}
+          disabled={busy !== undefined || !ready}
+          loading={busy === "play"}
+          icon={<Play className="fill-current" />}
+          onClick={on.playNow}
+        >
+          {msg.play_now()}
+        </Button>
+      ) : primary === "add" ? (
+        addButton("default")
+      ) : primary === "notify" ? (
+        <Button size="lg" className={lg} icon={<Rss />} onClick={on.notify}>
+          {msg.download_when_available()}
+        </Button>
+      ) : undefined}
+      {secondary === "follow" || secondary === "following" ? (
+        <Button
+          size="lg"
+          variant="secondary"
+          className={lg}
+          icon={secondary === "following" ? <Check /> : <Plus />}
+          onClick={secondary === "following" ? on.unfollow : on.follow}
+        >
+          {secondary === "following" ? msg.title_following() : msg.title_follow()}
+        </Button>
+      ) : secondary === "watched" || secondary === "mark-watched" ? (
+        <Button
+          size="lg"
+          variant="secondary"
+          className={lg}
+          icon={secondary === "watched" ? <Check /> : undefined}
+          onClick={on.watched}
+        >
+          {secondary === "watched" ? msg.state_watched() : msg.mark_watched()}
+        </Button>
+      ) : secondary === "add" ? (
+        addButton("secondary")
+      ) : undefined}
+      <MoreMenu lead={lead.length > 0 ? lead.map((l) => items[l]) : undefined} {...more} />
+    </>
   );
 };

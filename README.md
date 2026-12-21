@@ -518,7 +518,7 @@ agents.
 
    ```sh
    brew install openjdk@17 android-commandlinetools
-   sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools
+   sdkmanager "platforms;android-37.2" "build-tools;36.0.0" platform-tools
    ```
 
    `run.sh` defaults `JAVA_HOME` and `ANDROID_HOME` to Homebrew's paths; set both elsewhere.

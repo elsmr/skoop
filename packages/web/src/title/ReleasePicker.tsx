@@ -1,16 +1,25 @@
-import { ChevronDown, List as ListIcon, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { can } from "@/auth/session";
 import { settingsPath } from "@/settings/Settings";
-import { Badge } from "@/shared/ui/badge";
-import { Button } from "@/shared/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
-import { List } from "@/shared/ui/list";
-import { Select } from "@/shared/ui/select";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import { cn } from "@/shared/utils";
+import {
+  Badge,
+  Button,
+  IconButton,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  List,
+  Select,
+  Skeleton,
+  cn,
+} from "@skoop/ui";
 import { size } from "@/shared/format";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
@@ -36,7 +45,7 @@ const NoCandidates = ({ c }: { c: Candidates }) => {
     msg.ask_owner_for_indexer()
   );
   return (
-    <div role="status" className="space-y-1.5 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+    <div role="status" className="space-y-1.5 rounded-lg border border-dashed p-3 text-meta text-muted-foreground">
       <div className="text-foreground">{c.reason ?? msg.nothing_found()}</div>
       {noIndexers && (
         <div>
@@ -85,7 +94,7 @@ const Candidate = ({ s, c, onPick, onPlay, busy, current }: { s: Scored; c: Cand
     <li className={cn("flex items-center gap-3 px-3 py-2", s.rejected && "opacity-60")}>
       <span className="w-8 shrink-0 text-right font-medium tabular-nums">{s.rejected ? "✗" : s.score}</span>
       <div className="min-w-0 flex-1">
-        <div className="truncate font-mono text-[11px]">{s.release.title}</div>
+        <div className="truncate font-mono text-2xs">{s.release.title}</div>
         {asking ? (
           <div role="alert" className="text-destructive">
             {msg.needs_download_anyway({
@@ -116,15 +125,16 @@ const Candidate = ({ s, c, onPick, onPlay, busy, current }: { s: Scored; c: Cand
             </Badge>
           )}
           {onPlay && fits && (
-            <Button
-              size="icon-xs"
+            <IconButton
+              size="xs"
               variant="outline"
-              aria-label={msg.play_now()}
+              label={msg.play_now()}
               disabled={busy !== undefined}
               loading={busy === PLAY + key}
-              icon={<Play />}
               onClick={() => onPlay(key)}
-            />
+            >
+              <Play />
+            </IconButton>
           )}
           <Button
             size="xs"
@@ -148,7 +158,7 @@ const CandidateList = ({ c, ...rest }: { c: Candidates } & ListProps) => {
   const out = c.candidates.filter((s) => s.rejected).slice(0, 25);
   if (c.candidates.length === 0) return <NoCandidates c={c} />;
   return (
-    <div className="space-y-2 text-xs">
+    <div className="space-y-2 text-meta">
       {ok.length > 0 ? (
         <List>
           {ok.map((s) => (
@@ -159,17 +169,16 @@ const CandidateList = ({ c, ...rest }: { c: Candidates } & ListProps) => {
         <NoCandidates c={c} />
       )}
       {out.length > 0 && (
-        <details className="group">
-          <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-muted-foreground hover:text-foreground">
-            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
-            {msg.n_outside_this_profile({ count: out.length })}
-          </summary>
-          <List className="mt-1">
-            {out.map((s) => (
-              <Candidate key={releaseKey(s.release)} s={s} c={c} {...rest} />
-            ))}
-          </List>
-        </details>
+        <Disclosure>
+          <DisclosureTrigger className="py-1">{msg.n_outside_this_profile({ count: out.length })}</DisclosureTrigger>
+          <DisclosureContent>
+            <List className="mt-1">
+              {out.map((s) => (
+                <Candidate key={releaseKey(s.release)} s={s} c={c} {...rest} />
+              ))}
+            </List>
+          </DisclosureContent>
+        </Disclosure>
       )}
     </div>
   );
@@ -237,10 +246,11 @@ export const ReleasePicker = ({
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
+        closeLabel={msg.close()}
         className={cn(
-          "max-h-[85dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(42rem,calc(100%-2rem))] sm:p-6",
+          "max-h-[85dvh] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(var(--container-2xl),calc(100%-var(--space-2xl)))] sm:p-6",
           // A bottom sheet on phones: thumbs reach it, and the list gets the width.
-          "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:border-x-0 max-sm:border-b-0 max-sm:data-[state=open]:slide-in-from-bottom-1/2",
+          "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[max(var(--space-md),env(safe-area-inset-bottom))] max-sm:border-x-0 max-sm:border-b-0 max-sm:data-[state=open]:slide-in-from-bottom-1/2",
         )}
       >
         <DialogHeader className="pr-6 text-left">
@@ -251,7 +261,7 @@ export const ReleasePicker = ({
             {what && ` · ${what}`}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
           {pickSeason && (
             <Select
               size="sm"
@@ -310,7 +320,7 @@ export const ReleasePicker = ({
               }
             />
           ) : shown?.error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-destructive">
               {shown.error}
             </p>
           ) : (
@@ -321,29 +331,3 @@ export const ReleasePicker = ({
     </Dialog>
   );
 };
-
-// The way into the picker where a row has no room for words.
-export const ChooseReleaseIcon = ({
-  label,
-  loading,
-  onClick,
-}: {
-  label: string;
-  loading?: boolean;
-  onClick: () => void;
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        className="relative shrink-0"
-        aria-label={label}
-        loading={loading}
-        icon={<ListIcon />}
-        onClick={onClick}
-      />
-    </TooltipTrigger>
-    <TooltipContent>{msg.choose_release()}</TooltipContent>
-  </Tooltip>
-);

@@ -35,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -54,6 +53,7 @@ import io.github.elsmr.skoop.ui.Hero
 import io.github.elsmr.skoop.ui.HeroZoom
 import io.github.elsmr.skoop.ui.HomeScreen
 import io.github.elsmr.skoop.ui.LocalDaemon
+import io.github.elsmr.skoop.ui.Palette
 import io.github.elsmr.skoop.ui.PlayerScreen
 import io.github.elsmr.skoop.ui.SkoopTheme
 import io.github.elsmr.skoop.ui.TitleScreen
@@ -237,8 +237,8 @@ class MainActivity : ComponentActivity() {
                     Box(
                       Modifier.drawWithContent {
                         drawContent()
-                        drawRect(Color.Black, alpha = veil)
-                      }
+                        drawRect(Palette.scrim, alpha = veil)
+                      },
                     ) {
                       PlayerScreen(
                         daemon,

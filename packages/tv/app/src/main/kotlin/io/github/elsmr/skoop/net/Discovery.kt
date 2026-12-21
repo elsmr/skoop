@@ -49,7 +49,7 @@ fun discoverDaemons(context: Context): Flow<List<FoundDaemon>> = callbackFlow {
               synchronized(lock) {
                 found[info.serviceName] = d
                 found.values.toList()
-              }
+              },
             )
           }
           synchronized(lock) { resolving = false }

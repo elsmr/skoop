@@ -1,14 +1,19 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { Reorder } from "motion/react";
-import { type ReactNode, useRef, useState } from "react";
-import { ImdbSquare, RATING_SOURCES, RtMark, TmdbMark } from "@/shared/Marks";
-import { Eyebrow } from "@/shared/ui/eyebrow";
-import { Field } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { Segmented } from "@/shared/ui/segmented";
-import { Select } from "@/shared/ui/select";
-import { Switch } from "@/shared/ui/switch";
-import { cn } from "@/shared/utils";
+import type { ReactNode } from "react";
+import { RATING_SOURCES } from "@/shared/Marks";
+import {
+  Field,
+  Heading,
+  Input,
+  RatingMark,
+  Segmented,
+  Select,
+  Sortable,
+  SortableItem,
+  SortableMove,
+  Switch,
+  cn,
+} from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { cap } from "@/shared/format";
 import { browserLanguages } from "@/shared/languages";
@@ -32,69 +37,73 @@ import { useLive } from "@/api/status";
 // the account, so a choice made on the phone is not looked for on the laptop.
 const Tier = ({ label, children }: { label: string; children: ReactNode }) => (
   <section aria-label={label} className="space-y-6">
-    <Eyebrow>{label}</Eyebrow>
+    <Heading as="h3" variant="eyebrow">
+      {label}
+    </Heading>
     {children}
   </section>
 );
 
 const RATINGS: Record<RatingSource, { label: string; mark: ReactNode }> = {
-  imdb: { label: "IMDb", mark: <ImdbSquare className="h-3.5" /> },
-  rottenTomatoes: { label: "Rotten Tomatoes", mark: <RtMark className="h-3.5" /> },
-  tmdb: { label: "TMDB", mark: <TmdbMark className="h-3.5" /> },
+  imdb: { label: "IMDb", mark: <RatingMark source="imdb" className="h-3.5" /> },
+  rottenTomatoes: { label: "Rotten Tomatoes", mark: <RatingMark source="rottenTomatoes" className="h-3.5" /> },
+  tmdb: { label: "TMDB", mark: <RatingMark source="tmdb" className="h-3.5" /> },
 };
 
-// One bar: the sources that are on, in the order posters and title pages use
-// them, then the ones that are off, greyed at the tail. Drag reorders what is
-// on; a click flips a source. The order is held here during a drag and saved
-// once on drop, since every save is a request.
+// The sources that are on, in the order posters and title pages use them,
+// then the ones that are off. Only what is on is put in order.
 const RatingsOrder = () => {
   const me = useMe((s) => s.me);
   const on = me?.ratings ?? RATING_SOURCES;
-  const settled = [...on, ...RATING_SOURCES.filter((s) => !on.includes(s))];
-  const [dragging, setDragging] = useState<RatingSource[]>();
-  // The browser fires a click after a drag that ends over the same button.
-  const dragged = useRef(false);
-  const order = dragging ?? settled;
-  const posterSlots = Math.min(2, on.length);
+  const off = RATING_SOURCES.filter((s) => !on.includes(s));
+  const row = (id: RatingSource, active: boolean, moves?: ReactNode) => (
+    <>
+      {RATINGS[id].mark}
+      <span className={cn("flex-1", !active && "text-muted-foreground")}>{RATINGS[id].label}</span>
+      {moves}
+      <Switch
+        label={msg.rating_show({ name: RATINGS[id].label })}
+        checked={active}
+        disabled={me === undefined}
+        onChange={(v) => void setMe({ ratings: v ? [...on, id] : on.filter((s) => s !== id) })}
+      />
+    </>
+  );
   return (
     <fieldset>
-      <legend className="mb-2 text-sm">{msg.ratings()}</legend>
-      <Reorder.Group axis="x" values={order} onReorder={setDragging} className="flex gap-1 rounded-lg bg-muted p-1">
-        {order.map((id, i) => {
-          const active = on.includes(id);
-          return (
-            <Reorder.Item
+      <legend className="mb-2 text-body">{msg.ratings()}</legend>
+      <Sortable
+        label={msg.ratings()}
+        values={on}
+        onValuesChange={(ratings) => void setMe({ ratings })}
+        announce={(id, position, count) => msg.rating_position({ name: RATINGS[id].label, position, count })}
+      >
+        {(id) => (
+          <SortableItem value={id}>
+            {row(
+              id,
+              true,
+              <>
+                <SortableMove direction="back" label={msg.rating_move_up({ name: RATINGS[id].label })} />
+                <SortableMove direction="forward" label={msg.rating_move_down({ name: RATINGS[id].label })} />
+              </>,
+            )}
+          </SortableItem>
+        )}
+      </Sortable>
+      {off.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-1">
+          {off.map((id) => (
+            <li
               key={id}
-              value={id}
-              dragListener={active}
-              onDragStart={() => (dragged.current = true)}
-              onDragEnd={() => {
-                if (dragging) void setMe({ ratings: dragging.filter((s) => on.includes(s)) });
-                setDragging(undefined);
-              }}
-              className={cn("flex flex-1", i === posterSlots - 1 && posterSlots < order.length && "mr-2 border-r pr-2")}
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-body [&>svg]:grayscale [&>svg]:opacity-50"
             >
-              <button
-                type="button"
-                aria-pressed={active}
-                disabled={me === undefined}
-                onClick={() => {
-                  if (dragged.current) return void (dragged.current = false);
-                  void setMe({ ratings: active ? on.filter((s) => s !== id) : [...on, id] });
-                }}
-                className={cn(
-                  "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-                  active && "cursor-grab bg-background text-foreground shadow-sm active:cursor-grabbing",
-                  !active && "[&_svg]:grayscale [&_svg]:opacity-50",
-                )}
-              >
-                {RATINGS[id].mark} {RATINGS[id].label}
-              </button>
-            </Reorder.Item>
-          );
-        })}
-      </Reorder.Group>
-      <p className="mt-1.5 text-xs text-muted-foreground">{msg.ratings_hint()}</p>
+              {row(id, false)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1.5 text-2xs text-muted-foreground">{msg.ratings_hint()}</p>
     </fieldset>
   );
 };
@@ -113,7 +122,7 @@ export const GeneralTab = () => {
     <div className="space-y-8">
       <Tier label={msg.this_screen()}>
         <fieldset>
-          <legend className="mb-2 text-sm">{msg.theme()}</legend>
+          <legend className="mb-2 text-body">{msg.theme()}</legend>
           <Segmented
             label={msg.theme()}
             value={prefs.theme}
@@ -143,7 +152,7 @@ export const GeneralTab = () => {
                 value={prefs.customPlayer ?? ""}
                 onChange={(e) => setPrefs({ customPlayer: e.target.value })}
               />
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-2xs text-muted-foreground">
                 {msg.url_template_hint()} <code>{"{url}"}</code>, e.g. <code>vlc://{"{url}"}</code>,{" "}
                 <code>iina://weblink?url={"{url}"}</code>, <code>mpv://{"{url}"}</code>.
               </p>
@@ -151,15 +160,40 @@ export const GeneralTab = () => {
           )}
         </Field>
         {(prefs.player ?? "builtin") === "builtin" && (
-          <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
-            <Switch
-              id="pref-mini"
-              label={msg.mini_player_title()}
-              checked={prefs.miniPlayer ?? true}
-              onChange={(v) => setPrefs({ miniPlayer: v })}
-            />
-          </Field>
+          <>
+            <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
+              <Switch
+                id="pref-mini"
+                label={msg.mini_player_title()}
+                checked={prefs.miniPlayer ?? true}
+                onChange={(v) => setPrefs({ miniPlayer: v })}
+              />
+            </Field>
+            <Field inline label={msg.pip_auto_title()} hint={msg.pip_auto_hint()} htmlFor="pref-auto-pip">
+              <Switch
+                id="pref-auto-pip"
+                label={msg.pip_auto_title()}
+                checked={prefs.autoPip ?? false}
+                onChange={(v) => setPrefs({ autoPip: v })}
+              />
+            </Field>
+          </>
         )}
+      </Tier>
+      <Tier label={msg.home()}>
+        <Field
+          inline
+          label={msg.foundation_spotlight()}
+          hint={msg.foundation_spotlight_hint()}
+          htmlFor="pref-spotlight"
+        >
+          <Switch
+            id="pref-spotlight"
+            label={msg.foundation_spotlight()}
+            checked={prefs.spotlight}
+            onChange={(v) => setPrefs({ spotlight: v })}
+          />
+        </Field>
       </Tier>
       <Tier label={msg.your_account()}>
         <LanguageTags label={msg.audio_languages()} value={audio} onChange={(v) => void setMe({ audio: v })} />

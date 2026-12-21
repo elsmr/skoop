@@ -1,0 +1,99 @@
+/* Inter, latin subset (fontsource 5.3.2). © The Inter Project Authors, SIL Open Font License 1.1.
+   Other scripts fall through to the system font by unicode-range. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@skoop/ui/inter.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Translucent surfaces blur what is behind them. Pairs with a tint such
+   as bg-popover/95 or bg-black/65; the tint carries the theme. */
+@utility glass {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+}
+
+/* Buttons and badges: a 20px blur turns a 24–44px backdrop into one flat colour. */
+@utility glass-sm {
+  -webkit-backdrop-filter: blur(var(--glass-blur-sm)) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur-sm)) saturate(1.6);
+}
+
+/* The header once the page scrolls under it: the one glass over content. Opaque where blur is unwanted or missing. */
+@utility glass-header {
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur-header)) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur-header)) saturate(1.4);
+  box-shadow: 0 1px 0 var(--border); /* token-exempt: a hairline */
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--background);
+    backdrop-filter: none;
+  }
+  @supports not (backdrop-filter: blur(1px)) {
+    background: var(--background);
+  }
+}
+
+/* Film grain over a hero's art: one static noise tile, never animated. The element positions it. */
+:root {
+  --grain-opacity: 0.22;
+  --grain-blend: multiply;
+  /* How much of the art's colour (--art) spills onto the page around it. */
+  --spill: 30%;
+}
+.dark {
+  --grain-opacity: 0.5;
+  --grain-blend: soft-light;
+  --spill: 38%;
+}
+@utility grain {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: var(--grain-blend);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+/* Loading shimmer: one soft band crossing a muted block. */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.shimmer {
+  @apply relative overflow-hidden bg-muted;
+}
+.shimmer::after {
+  content: "";
+  @apply absolute inset-0;
+  background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
+  animation: shimmer var(--duration-shimmer) var(--ease-in-out) infinite;
+}
+
+/* Reduced motion: every tw-animate entrance and exit (menus, dialogs, tooltips,
+   popovers, sheets) fades in place. The utilities set these variables per
+   element, so only !important outranks them. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    --tw-enter-scale: 1 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-rotate: 0 !important;
+  }
+}

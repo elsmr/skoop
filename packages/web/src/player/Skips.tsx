@@ -1,8 +1,7 @@
 import { Play, SkipForward } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
-import { cn } from "@/shared/utils";
+import { Button, cn } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import type { Skip } from "@skoop/contract";
 
@@ -23,6 +22,9 @@ export const SkipIntro = ({ onSkip, className }: { onSkip: () => void; className
     </Button>
   </Tip>
 );
+
+// The clock counts whole seconds; the fill glides across each one.
+const TICK = 1000;
 
 // Netflix's pair in the credits: Next episode fills as its clock runs, which
 // only runs while playing, so pausing holds it; `seconds` undefined is a plain
@@ -51,7 +53,7 @@ export const NextUp = ({
   useEffect(() => {
     if (left === undefined || paused) return;
     if (left <= 0) return onZero();
-    const t = setTimeout(() => setLeft(left - 1), 1000);
+    const t = setTimeout(() => setLeft(left - 1), TICK);
     return () => clearTimeout(t);
   }, [left, paused]);
   // Aimed at the next tick while running, so the fill is full when the clock reaches zero.
@@ -72,13 +74,13 @@ export const NextUp = ({
           size="sm"
           autoFocus
           onClick={onPlay}
-          className="relative overflow-hidden border border-white/10 bg-white/20 text-white glass-sm hover:bg-white/30"
+          className="relative overflow-hidden border border-scrim-foreground/10 bg-scrim-foreground/20 text-scrim-foreground glass-sm hover:bg-scrim-foreground/30"
         >
           {fill !== undefined && (
             <span
               aria-hidden
-              className="absolute inset-y-0 left-0 bg-white/20 transition-[width] duration-1000 ease-linear"
-              style={{ width: `${Math.min(1, fill) * 100}%` }}
+              className="absolute inset-y-0 left-0 bg-scrim-foreground/20 transition-[width] ease-linear"
+              style={{ width: `${Math.min(1, fill) * 100}%`, transitionDuration: `${TICK}ms` }}
             />
           )}
           <Play className="relative size-4 fill-current" /> <span className="relative">{msg.next_episode()}</span>
@@ -87,13 +89,13 @@ export const NextUp = ({
           size="sm"
           variant="ghost"
           onClick={onCancel}
-          className="h-7 px-2 text-xs text-white/60 hover:bg-white/10 hover:text-white"
+          className="h-7 px-2 text-meta text-scrim-foreground/60 hover:bg-scrim-foreground/10 hover:text-scrim-foreground"
         >
           {dismiss}
         </Button>
       </div>
       {seasonLeft > 0 && seasonLeft <= 3 && (
-        <div className="pl-0.5 text-[11px] text-white/60 [text-shadow:0_1px_2px_rgb(0_0_0/60%)]">
+        <div className="pl-0.5 text-2xs text-scrim-foreground/60 [text-shadow:var(--text-shadow-art)]">
           {msg.n_left_in_season({ count: seasonLeft })}
         </div>
       )}

@@ -38,6 +38,7 @@ data class SubtitleStyle(
   val background: Backdrop,
 )
 
+// Literal colours: the viewer's text on their picture, shared with style.ts, not the UI's palette.
 // style.ts: never pure white by default, and dimmer still for an HDR picture on an
 // HDR screen, where SDR white sits far above the picture's average level and glares.
 val DEFAULT_SUBTITLES = SubtitleStyle(1f, Color(0xFFE6E6E6), 1f, Edge.Shadow, Backdrop.None)
@@ -54,7 +55,7 @@ val SUBTITLE_PRESETS: List<Pair<String, (SubtitleStyle) -> SubtitleStyle>> =
 
 fun presetStyle(name: String, hdr: Boolean): SubtitleStyle =
   (SUBTITLE_PRESETS.firstOrNull { it.first == name }?.second ?: { it })(
-    if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES
+    if (hdr) DEFAULT_SUBTITLES_HDR else DEFAULT_SUBTITLES,
   )
 
 fun presetOf(style: SubtitleStyle, hdr: Boolean): String? =

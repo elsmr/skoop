@@ -4,7 +4,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -23,24 +22,28 @@ import androidx.tv.material3.darkColorScheme
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Daemon
 
-// The web app's dark palette (packages/web/src/index.css, oklch → sRGB).
+// The dark theme of packages/ui/tokens, which the web shares.
 // Crimson is the one brand colour; green/blue/amber are states.
 object Palette {
-  val background = Color.Black
-  val foreground = Color(0xFFFAFAFA)
-  val card = Color(0xFF0D0D0D)
-  val primary = Color(0xFFC2152F)
-  val muted = Color(0xFF1B1B1B)
-  val mutedForeground = Color(0xFF8F8F8F)
-  val accent = Color(0xFF1F1F1F)
-  val destructive = Color(0xFFF45249)
-  val ring = Color(0xFFFC425D)
-  val success = Color(0xFF22C373)
-  val info = Color(0xFF0088F2)
-  val warning = Color(0xFFF3B01D)
-  val border = Color.White.copy(alpha = 0.10f)
+  val background = Tokens.Dark.background
+  val foreground = Tokens.Dark.foreground
+  val card = Tokens.Dark.card
+  val primary = Tokens.Dark.primary
+  val brand = Tokens.Dark.brand
+  val muted = Tokens.Dark.muted
+  val mutedForeground = Tokens.Dark.mutedForeground
+  val accent = Tokens.Dark.accent
+  val destructive = Tokens.Dark.destructive
+  val ring = Tokens.Dark.ring
+  val success = Tokens.Dark.success
+  val info = Tokens.Dark.info
+  val warning = Tokens.Dark.warning
+  val border = Tokens.Dark.border
+  // The player's chrome over the picture, whatever the theme.
+  val scrim = Tokens.Dark.scrim
+  val scrimForeground = Tokens.Dark.scrimForeground
   // Below mutedForeground, so a separator never reads as part of the words around it.
-  val faint = Color(0xFF5A5A5A)
+  val faint = Tokens.Dark.faint
 }
 
 // Every "·" in the text as a bullet in the faint colour: the middle dot all but vanishes
@@ -81,13 +84,12 @@ private val type =
       base.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, lineHeight = 16.sp),
   )
 
-// --radius: 0.625rem; sm/md/lg/xl step by 2px as the web does.
 private val shapes =
   Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(Tokens.Radius.sm),
+    small = RoundedCornerShape(Tokens.Radius.md),
+    medium = RoundedCornerShape(Tokens.Radius.lg),
+    large = RoundedCornerShape(Tokens.Radius.xl),
     extraLarge = RoundedCornerShape(20.dp),
   )
 

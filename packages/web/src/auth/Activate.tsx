@@ -1,15 +1,11 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
 import { Check, Tv } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { toast } from "sonner";
+import { toast, Button, Field, Input, Screen } from "@skoop/ui";
 import { Link, useLocation } from "wouter";
 import { login } from "@/auth/session";
 import { CODE_LENGTH, CodeCells, CodeInput, normalizeCode, type Verdict } from "@/auth/CodeInput";
 import { settingsPath } from "@/settings/Settings";
-import { Button } from "@/shared/ui/button";
-import { Field } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { Screen } from "@/shared/ui/screen";
 import { m as msg } from "@/paraglide/messages";
 import { ACTIVATE } from "@/routes";
 import type { DeviceView } from "@skoop/contract";
@@ -118,7 +114,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
     <Screen back={msg.library()} onClose={onClose} title={msg.sign_in_a_tv_title()} className="max-w-md pt-10">
       {step.kind === "typing" && (
         <div className="space-y-6">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             {initial && normalizeCode(initial).length < CODE_LENGTH ? msg.finish_code_from_tv() : msg.activate_intro()}
           </p>
           <CodeInput
@@ -129,7 +125,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
             label={msg.code_from_the_tv()}
             onSubmit={() => (start(), void look(code))}
           />
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             <Link href={settingsPath("devices")} className="underline underline-offset-2">
               {msg.tvs_signed_in_as_you()}
             </Link>
@@ -143,7 +139,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
             <Tv aria-hidden className="size-6 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <div className="truncate font-medium">{step.device.device?.name ?? step.device.client}</div>
-              <div className="truncate text-sm text-muted-foreground">
+              <div className="truncate text-meta text-muted-foreground">
                 {step.device.device?.model ?? step.device.client}
               </div>
             </div>
@@ -159,8 +155,8 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               />
             </Field>
           )}
-          <p className="text-sm text-muted-foreground">{msg.sign_this_tv_in()}</p>
-          <p className="text-sm text-muted-foreground">{msg.only_your_own_tv()}</p>
+          <p className="text-body text-muted-foreground">{msg.sign_this_tv_in()}</p>
+          <p className="text-body text-muted-foreground">{msg.only_your_own_tv()}</p>
           <div className="flex gap-2">
             <Button className="flex-1" loading={busy} onClick={() => void decide(true)}>
               {msg.sign_in()}
@@ -174,7 +170,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
       {step.kind === "done" && (
         <div className="space-y-4 text-center">
           <Check aria-hidden className="mx-auto size-8 text-primary" />
-          <p className="text-sm">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
+          <p className="text-body">{step.approved ? msg.tv_signed_in() : msg.tv_declined()}</p>
           <div className="flex justify-center gap-2">
             {step.approved && (
               <Button asChild>
@@ -190,7 +186,7 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-4 text-sm text-destructive">
+        <p role="alert" className="mt-4 text-body text-destructive">
           {error}
         </p>
       )}
@@ -210,7 +206,7 @@ export const useDeviceSignIn = () => {
     toast(msg.tv_wants_to_sign_in({ name: d.device?.name ?? msg.a_tv() }), {
       id: `device-${d.code}`,
       description: d.device?.model,
-      duration: 60_000,
+      duration: 60_000, // token-exempt: how long the toast stays, not motion
       action: { label: msg.sign_in(), onClick: () => navigate(to) },
     });
   });

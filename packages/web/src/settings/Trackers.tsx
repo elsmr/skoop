@@ -1,11 +1,7 @@
 import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
+import { toast, Button, Locked, EmptyState, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { Locked } from "@/shared/ui/field";
 import { m as msg } from "@/paraglide/messages";
-import { Empty } from "@/shared/ui/list";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { trackers } from "@/api/settings";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
@@ -33,7 +29,7 @@ export const TrackersTab = () => {
   const locked = view.source === "config";
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{msg.trackers_intro()}</p>
+      <p className="text-body text-muted-foreground">{msg.trackers_intro()}</p>
       <textarea
         aria-label={msg.tracker_announce_urls()}
         value={text}
@@ -42,10 +38,10 @@ export const TrackersTab = () => {
         spellCheck={false}
         rows={Math.max(8, list.length + 2)}
         placeholder={"udp://tracker.example:1337/announce\nudp://tracker2.example:80/announce"}
-        className="w-full resize-y rounded-md border bg-input/30 px-3 py-2 font-mono text-xs leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:text-muted-foreground"
+        className="w-full resize-y rounded-md border bg-input/30 px-3 py-2 font-mono text-meta leading-5 pointer-coarse:text-field text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-3">
-        <div className="text-xs text-muted-foreground">
+        <div className="text-2xs text-muted-foreground">
           {bad.length ? (
             <span className="text-destructive">
               {msg.n_not_announce_url({ count: bad.length, first: bad[0] ?? "" })}
@@ -67,7 +63,7 @@ export const TrackersTab = () => {
         )}
       </div>
       {list.length === 0 && !locked && (
-        <Empty>
+        <EmptyState>
           {msg.trackers_list_kept_at()}{" "}
           <a
             href="https://github.com/ngosang/trackerslist"
@@ -78,7 +74,7 @@ export const TrackersTab = () => {
             ngosang/trackerslist
           </a>{" "}
           {msg.trackers_paste_above()}
-        </Empty>
+        </EmptyState>
       )}
     </div>
   );

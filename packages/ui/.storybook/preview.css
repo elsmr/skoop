@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../src/tokens.css";
+@import "../src/styles.css";
+@source "../src";
+@source "../stories";
+
+body {
+  @apply bg-background text-foreground antialiased;
+}

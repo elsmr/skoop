@@ -1,14 +1,21 @@
 import { FlaskConical } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/shared/ui/button";
+import {
+  Button,
+  Checkbox,
+  Field,
+  Input,
+  Select,
+  StatusIcon,
+  cn,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@skoop/ui";
 import { useTasks } from "@/shared/hooks";
-import { Field } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { Select } from "@/shared/ui/select";
-import { StatusIcon } from "@/shared/ui/status";
-import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/shared/ui/sheet";
 import type { Check, IndexerSpec, IndexerView } from "@skoop/contract";
 import { indexers } from "@/api/settings";
 
@@ -103,7 +110,7 @@ const problem = (d: Draft): string | undefined => {
 
 export const CheckMark = ({ check }: { check?: Check }) =>
   check && (
-    <span className={cn("flex items-center gap-1 text-xs", check.ok === true ? "text-success" : "text-destructive")}>
+    <span className={cn("flex items-center gap-1 text-meta", check.ok === true ? "text-success" : "text-destructive")}>
       <StatusIcon status={check.ok === true ? "ok" : "bad"} className="size-3.5 text-current" /> {check.detail}
     </span>
   );
@@ -140,13 +147,13 @@ export const IndexerEditor = ({
         value={String(d[k])}
         placeholder={placeholder}
         onChange={(e) => setText(k, e.target.value)}
-        className="font-mono text-xs"
+        className="font-mono text-meta"
       />
     </Field>
   );
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent closeLabel={msg.close()} className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>{initial.isNew ? msg.add_indexer() : msg.edit_name({ name: initial.name })}</SheetTitle>
           <SheetDescription>
@@ -201,15 +208,13 @@ export const IndexerEditor = ({
                   </Select>
                 </Field>
                 <Field label={msg.searched_for()}>
-                  <div className="flex h-9 items-center gap-4 text-sm">
-                    <label className="flex items-center gap-1.5">
-                      <input type="checkbox" checked={d.movie} onChange={(e) => set("movie", e.target.checked)} />
+                  <div className="flex h-9 items-center gap-4 text-body">
+                    <Checkbox checked={d.movie} onCheckedChange={(on) => set("movie", on === true)}>
                       {msg.movies()}
-                    </label>
-                    <label className="flex items-center gap-1.5">
-                      <input type="checkbox" checked={d.series} onChange={(e) => set("series", e.target.checked)} />
+                    </Checkbox>
+                    <Checkbox checked={d.series} onCheckedChange={(on) => set("series", on === true)}>
                       {msg.series()}
-                    </label>
+                    </Checkbox>
                   </div>
                 </Field>
               </div>
@@ -218,7 +223,7 @@ export const IndexerEditor = ({
                 {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "208")}
               </div>
               <fieldset className="space-y-3 rounded-lg border p-3">
-                <legend className="px-1 text-xs text-muted-foreground">
+                <legend className="px-1 text-2xs text-muted-foreground">
                   {d.format === "json" ? msg.ix_fields_json() : msg.ix_fields_rss()}
                 </legend>
                 {d.format === "json" && text("items", msg.items(), msg.ix_items_hint(), "results")}
@@ -251,7 +256,7 @@ export const IndexerEditor = ({
             </>
           )}
           <div className="flex items-center justify-between gap-3 pt-2">
-            <div className="min-w-0 text-xs">
+            <div className="min-w-0 text-meta">
               {bad ? <span className="text-muted-foreground">{bad}</span> : <CheckMark check={check} />}
             </div>
             <div className="flex shrink-0 gap-2">

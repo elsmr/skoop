@@ -224,7 +224,7 @@ fun TitleScreen(
         Column(
           Modifier.padding(horizontal = Inset)
             .onSizeChanged { heroSize = it.toSize() }
-            .bringIntoViewResponder(wholeHero)
+            .bringIntoViewResponder(wholeHero),
         ) {
           // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
           // already says the title once. -ml-2 there; the pill's own padding here.
@@ -265,7 +265,7 @@ fun TitleScreen(
                       runtime(meta?.runtimeMin ?: card?.runtimeMin),
                       (meta?.genres ?: card?.genres)?.take(3)?.joinToString(", "),
                     )
-                    .joinToString("  ·  ")
+                    .joinToString("  ·  "),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.mutedForeground,
@@ -513,18 +513,21 @@ private fun Still(
         Modifier.align(Alignment.TopEnd)
           .padding(6.dp)
           .size(20.dp)
-          .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+          .background(Palette.scrim.copy(alpha = 0.6f), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(Lucide.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+        Icon(Lucide.Check, contentDescription = null, tint = Palette.scrimForeground, modifier = Modifier.size(13.dp))
       }
     if (badge != null)
       Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-        Text(badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+        Text(badge, style = MaterialTheme.typography.labelSmall, color = Palette.scrimForeground, maxLines = 1)
       }
     if (progress != null)
       Box(
-        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))
+        Modifier.align(Alignment.BottomStart)
+          .fillMaxWidth()
+          .height(3.dp)
+          .background(Palette.scrimForeground.copy(alpha = 0.3f)),
       ) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Palette.primary))
       }
@@ -541,7 +544,7 @@ private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modi
       val y = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else size.height
       translationY = -y * 0.4f
       alpha = (1f - y / size.height).coerceIn(0f, 1f)
-    }
+    },
   ) {
     AsyncImage(
       model = src,
@@ -556,9 +559,9 @@ private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modi
             0f to Palette.background,
             0.45f to Palette.background.copy(alpha = 0.8f),
             1f to Palette.background.copy(alpha = 0.25f),
-          )
+          ),
         )
-        .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.background))
+        .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.background)),
     )
   }
 }
@@ -578,7 +581,7 @@ private fun NextUp(e: EpisodeView, url: (String) -> String, modifier: Modifier =
       ),
     border =
       ClickableSurfaceDefaults.border(
-        border = Border(BorderStroke(1.dp, Palette.border), shape = MaterialTheme.shapes.medium)
+        border = Border(BorderStroke(1.dp, Palette.border), shape = MaterialTheme.shapes.medium),
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     modifier = modifier.fillMaxWidth(),

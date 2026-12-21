@@ -1,11 +1,6 @@
 import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
+import { toast, Button, Field, Locked, Select, Skeleton, Input } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { Field, Locked } from "@/shared/ui/field";
-import { Select } from "@/shared/ui/select";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { Input } from "@/shared/ui/input";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import { QualitySection } from "./Quality";
@@ -82,7 +77,7 @@ export const DownloadsTab = () => {
               readOnly={locked}
               placeholder={PORT[draft.kind]}
               onChange={(e) => set({ url: e.target.value })}
-              className="font-mono text-xs"
+              className="font-mono text-meta"
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
@@ -124,7 +119,7 @@ export const DownloadsTab = () => {
           </Button>
         </div>
       )}
-      <h3 className="border-t pt-6 text-base font-medium">{msg.quality()}</h3>
+      <h3 className="border-t pt-6 text-body font-medium">{msg.quality()}</h3>
       <QualitySection />
     </div>
   );

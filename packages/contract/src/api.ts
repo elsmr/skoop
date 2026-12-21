@@ -89,7 +89,8 @@ export type Health = v.InferOutput<typeof Health>;
 export const SubsSummary = v.object({ done: v.number(), pending: v.number(), failed: v.number() });
 export type SubsSummary = v.InferOutput<typeof SubsSummary>;
 // What a card shows of a title, and all a list embeds of one; the rest
-// (overview, cast, release dates) is in the title's own reply.
+// (overview, release dates) is in the title's own reply. The names are here so
+// a list can be filtered by who is in it or directed it.
 export const CardTitle = v.pick(MediaItem, [
   "imdbId",
   "kind",
@@ -103,6 +104,8 @@ export const CardTitle = v.pick(MediaItem, [
   "ratings",
   "genres",
   "language",
+  "cast",
+  "directors",
 ]);
 export type CardTitle = v.InferOutput<typeof CardTitle>;
 
@@ -285,8 +288,11 @@ export const CandidatesQuery = v.object({
 export type CandidatesQuery = v.InferInput<typeof CandidatesQuery>;
 
 // Enough to tell two titles of one name apart (year, kind, status, overview);
-// the cast is in the title's own reply.
-export const SearchHit = v.object({ ...v.omit(MediaItem, ["cast", "ids", "tagline"]).entries, inLibrary: v.boolean() });
+// the cast and directors are in the title's own reply.
+export const SearchHit = v.object({
+  ...v.omit(MediaItem, ["cast", "directors", "ids", "tagline"]).entries,
+  inLibrary: v.boolean(),
+});
 export type SearchHit = v.InferOutput<typeof SearchHit>;
 export const SearchPage = pageOf(SearchHit);
 export type SearchPage = v.InferOutput<typeof SearchPage>;

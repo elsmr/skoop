@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { NO_FILTERS } from "./library/filters";
-import { libraryPath, parseLibrary, playPath } from "./routes";
+import { HOME, LIBRARY, libraryPath, parseLibrary, playPath, tabOf } from "./routes";
 
 test("library state round-trips through the URL", () => {
   const s = {
@@ -32,8 +32,41 @@ test("library state round-trips through the URL", () => {
   expect(parseLibrary(u.pathname, u.search.slice(1))).toEqual(s);
 });
 
+test("the shelf's own filters round-trip under the names other pages link with", () => {
+  const s = {
+    tab: "all" as const,
+    f: {
+      ...NO_FILTERS,
+      genres: ["Thriller"],
+      noGenres: ["Horror", "Science Fiction"],
+      decades: ["2010s", "2020s"],
+      cast: "Mara Lind",
+      director: "Jonas Veld",
+      watch: "unwatched" as const,
+    },
+    sort: "title" as const,
+    q: "",
+  };
+  const url = libraryPath(s);
+  expect(url).toBe(
+    "/library?genre=Thriller&nogenre=Horror&nogenre=Science+Fiction&decade=2010s&decade=2020s&cast=Mara+Lind&director=Jonas+Veld&watch=unwatched",
+  );
+  const u = new URL(url, "http://x");
+  expect(parseLibrary(u.pathname, u.search.slice(1))).toEqual(s);
+  expect(parseLibrary("/movies", "decade=2020&decade=20s&watch=later&cast=&director=").f).toEqual({
+    ...NO_FILTERS,
+    language: undefined,
+    imdb: undefined,
+    rt: undefined,
+    size: undefined,
+    cast: undefined,
+    director: undefined,
+    watch: undefined,
+  });
+});
+
 test("defaults produce a bare path and unknown values fall back", () => {
-  expect(libraryPath(parseLibrary("/", ""))).toBe("/");
+  expect(libraryPath(parseLibrary("/library", ""))).toBe("/library");
   expect(parseLibrary("/series", "sort=bogus&from=1800&imdb=11&runtime=epic").sort).toBe("title");
   expect(parseLibrary("/series", "sort=bogus&from=1800&imdb=11&runtime=epic&res=8k&size=huge").f).toEqual({
     ...NO_FILTERS,
@@ -41,8 +74,17 @@ test("defaults produce a bare path and unknown values fall back", () => {
     imdb: undefined,
     rt: undefined,
     size: undefined,
+    cast: undefined,
+    director: undefined,
+    watch: undefined,
   });
   expect(parseLibrary("/nope", "").tab).toBe("all");
+});
+
+test("home is no shelf; the library, movies and series are", () => {
+  expect(tabOf(HOME)).toBeUndefined();
+  expect(LIBRARY).toBe("/library");
+  expect([LIBRARY, "/movies", "/series"].map(tabOf)).toEqual(["all", "movie", "series"]);
 });
 
 test("play path: whole seconds, 0 meaning from the beginning, absent meaning resume", () => {

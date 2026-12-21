@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { left, size } from "./format";
+import { left, shortKey, size } from "./format";
 
 test("left: seconds, minutes, then hours and minutes", () => {
   expect(left(40)).toBe("40s");
@@ -19,4 +19,11 @@ test("size: bytes in the unit that keeps the number readable", () => {
   expect(size(1_440_000_000)).toBe("1.4 GB");
   expect(size(2.5e12)).toBe("2.5 TB");
   expect(size(4e15)).toBe("4,000 TB");
+});
+
+test("shortKey: an episode as the TV writes it, anything else as is", () => {
+  expect(shortKey("S01E03")).toBe("S1:E3");
+  expect(shortKey("S12E104")).toBe("S12:E104");
+  expect(shortKey("S01")).toBe("S01");
+  expect(shortKey("movie")).toBe("movie");
 });

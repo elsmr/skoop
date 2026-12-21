@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import type { RA } from "@skoop/std/result";
+import { m as msg } from "@/paraglide/messages";
 
 // Calls to the daemon the UI waits on, several on one page: `busy` is the
 // key of the one running, a failure is a toast, and `onOk` gets the data.
@@ -16,6 +17,26 @@ export const useTasks = <K extends string | number>() => {
     );
   };
   return [busy, run] as const;
+};
+
+// A change that can be taken back: a toast says what it did and offers Undo.
+// Toasts sit in a polite live region and never take focus. `after` runs once
+// the change, or its undoing, has landed.
+export const undoable = async (
+  said: string,
+  run: () => RA<() => RA<unknown>>,
+  { after = () => {}, description }: { after?: () => void; description?: string } = {},
+) => {
+  const failed = (f: { message: string }) => toast.error(f.message);
+  await run().match(
+    (undo) =>
+      toast(said, {
+        description,
+        action: { label: msg.a11y14b_undo(), onClick: () => void undo().orTee(failed).then(after) },
+      }),
+    failed,
+  );
+  after();
 };
 
 // One such call: `busy` while it runs.

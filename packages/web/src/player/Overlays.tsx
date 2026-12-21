@@ -1,8 +1,7 @@
-import { Download, FastForward, Loader2, Play, RotateCcw, Rewind, Tv, Volume2, VolumeX } from "lucide-react";
+import { Download, FastForward, Play, RotateCcw, Rewind, Tv, Volume2, VolumeX } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { Button } from "@/shared/ui/button";
-import { cn } from "@/shared/utils";
+import { Button, Spinner, cn, DUR, EASE } from "@skoop/ui";
 import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { PlayPause } from "@/player/Controls";
@@ -25,8 +24,8 @@ export const Preparing = ({
   unlisted?: boolean;
 }) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-    <Loader2 className="size-8 animate-spin text-white/70" />
-    <p className="text-white/80">
+    <Spinner size="2xl" className="text-scrim-foreground/70" />
+    <p className="text-scrim-foreground/80">
       {unlisted
         ? msg.fetching_metadata()
         : downloading !== undefined
@@ -35,7 +34,7 @@ export const Preparing = ({
             ? msg.preparing_for_playback()
             : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
     </p>
-    <p className="max-w-md text-balance text-sm text-white/50">
+    <p className="max-w-md text-balance text-meta text-scrim-foreground/50">
       {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
     </p>
   </div>
@@ -55,7 +54,7 @@ export const Unplayable = ({
   onRetry?: () => void;
 }) => (
   <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-    <p className="max-w-md text-balance text-white/80">{reason}</p>
+    <p className="max-w-md text-balance text-scrim-foreground/80">{reason}</p>
     <div className="flex flex-wrap justify-center gap-2">
       {onRetry && (
         <Button variant="secondary" size="sm" icon={<RotateCcw />} onClick={onRetry}>
@@ -92,9 +91,13 @@ export const BigPlay = ({ time, onPlay }: { time: number; onPlay: () => void }) 
 // `downloading` (0–1): the file is still downloading, and the wait may be for it.
 export const Buffering = ({ downloading }: { downloading?: number }) => (
   <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3">
-    <Loader2 className="size-10 animate-spin text-white/70" />
+    <Spinner
+      size="3xl"
+      label={downloading === undefined ? msg.loading() : undefined}
+      className="text-scrim-foreground/70"
+    />
     {downloading !== undefined && (
-      <p className="text-sm text-white/70">
+      <p className="text-meta text-scrim-foreground/70">
         {msg.state_downloading()} · {percent(downloading)}
       </p>
     )}
@@ -103,7 +106,7 @@ export const Buffering = ({ downloading }: { downloading?: number }) => (
 
 // AirPlay or the browser's Chromecast has the picture.
 export const OnTv = ({ connected }: { connected: boolean }) => (
-  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
+  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-scrim-foreground/80">
     <Tv className="size-10" />
     <p>{connected ? msg.playing_on_tv() : msg.connecting()}</p>
   </div>
@@ -121,12 +124,13 @@ export const FlashBubble = ({ flash }: { flash?: Flash }) => {
           initial={skipping ? { opacity: 0 } : { opacity: 0.9, scale: 0.8 }}
           animate={skipping ? { opacity: 1 } : { opacity: 0, scale: 1.4 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: skipping ? 0.15 : 0.7, ease: "easeOut" }}
+          transition={{ duration: skipping ? DUR.fast : DUR.flash, ease: EASE.out }}
           className={cn(
-            "pointer-events-none absolute top-1/2 flex size-20 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full border border-white/10 bg-black/40 text-white glass",
-            flash.icon === "back" ? "left-[12%]" : flash.icon === "fwd" ? "right-[12%]" : "left-1/2 -translate-x-1/2",
+            "pointer-events-none absolute top-1/2 flex size-20 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full border border-scrim-foreground/10 bg-scrim/40 text-scrim-foreground glass",
+            flash.icon === "back" ? "left-3/25" : flash.icon === "fwd" ? "right-3/25" : "left-1/2 -translate-x-1/2",
           )}
           aria-hidden
+          data-flash
         >
           {(flash.icon === "play" || flash.icon === "pause") && (
             <PlayPause paused={flash.icon === "play"} from={flash.icon !== "play"} className="size-8" />
@@ -135,7 +139,7 @@ export const FlashBubble = ({ flash }: { flash?: Flash }) => {
           {flash.icon === "back" && <Rewind className="size-8 fill-current" />}
           {flash.icon === "vol" && <Volume2 className="size-8" />}
           {flash.icon === "mute" && <VolumeX className="size-8" />}
-          {flash.text && <span className="text-xs font-medium tabular-nums">{flash.text}</span>}
+          {flash.text && <span className="text-2xs font-medium tabular-nums">{flash.text}</span>}
         </m.div>
       )}
     </AnimatePresence>

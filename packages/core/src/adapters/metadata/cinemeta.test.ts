@@ -58,3 +58,18 @@ test("a show asked for as a movie is Cinemeta's stub: not found under that kind,
   expect(show).toMatchObject({ imdbId: "tt0944947", kind: "series", title: "Game of Thrones", year: 2011 });
   expect(calls).toEqual(["/meta/movie/tt0944947.json", "/meta/series/tt0944947.json"]);
 });
+
+test("cinemeta's cast and a movie's director become the item's cast, top eight, and directors", async () => {
+  const cast = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+  serve({ meta: { imdb_id: "tt0000001", type: "movie", name: "Harbor Lights", cast, director: ["Ines Varga"] } });
+  expect((await cinemeta.get("tt0000001", "movie"))._unsafeUnwrap()).toMatchObject({
+    cast: cast.slice(0, 8),
+    directors: ["Ines Varga"],
+  });
+  serve({
+    meta: { imdb_id: "tt0000002", type: "series", name: "Quiet Signal", cast: [], director: ["Season Nine Director"] },
+  });
+  const show = (await cinemeta.get("tt0000002", "series"))._unsafeUnwrap();
+  expect(show?.cast).toBeUndefined();
+  expect(show?.directors).toBeUndefined();
+});

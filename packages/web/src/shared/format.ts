@@ -4,6 +4,9 @@ import { getLocale } from "@/paraglide/runtime";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// S01E03 as a person reads it, the way the TV writes it: S1:E3. Anything else, a season pack's S01 included, as is.
+export const shortKey = (key: string) => key.replace(/^S0*(\d+)E0*(\d+)$/, "S$1:E$2");
+
 // "2008–2013" for a show that ended, "2008–" while it runs; a bare year otherwise.
 export const years = (item: Pick<MediaItem, "kind" | "year" | "status">, lastAired?: string) => {
   if (item.year === undefined || item.kind !== "series") return item.year;

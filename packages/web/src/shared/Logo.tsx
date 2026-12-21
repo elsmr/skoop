@@ -35,8 +35,8 @@ export function Logo(props: ComponentProps<typeof m.svg>) {
     <m.svg
       ref={scope}
       viewBox="0 0 64 64"
-      fill="#ba0329"
-      stroke="#ba0329"
+      fill="var(--brand)"
+      stroke="var(--brand)"
       strokeWidth={10}
       strokeLinejoin="round"
       onHoverStart={() => play(peek())}
@@ -44,8 +44,8 @@ export function Logo(props: ComponentProps<typeof m.svg>) {
       {...props}
     >
       <mask id={id}>
-        <path fill="#fff" stroke="#fff" d={SCOOP} />
-        <g stroke="none" fill="#000">
+        <path fill="#fff" stroke="#fff" d={SCOOP} /* token-exempt: mask luminance, white shows */ />
+        <g stroke="none" fill="#000" /* token-exempt: mask luminance, black hides */>
           <path className="eye-l" d={closed(EYES.l)} />
           <path className="eye-r" d={closed(EYES.r)} />
         </g>

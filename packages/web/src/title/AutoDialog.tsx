@@ -1,9 +1,16 @@
 import { Check, Rss } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/shared/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
-import { Select } from "@/shared/ui/select";
-import { cn } from "@/shared/utils";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Select,
+  cn,
+} from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 
 export const s00 = (n: number) => `S${String(n).padStart(2, "0")}`;
@@ -67,7 +74,7 @@ export const AutoDialog = ({
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent closeLabel={msg.close()} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{msg.auto_download()}</DialogTitle>
           <DialogDescription>{msg.auto_download_description()}</DialogDescription>
@@ -86,13 +93,13 @@ export const AutoDialog = ({
                 {scope === c.scope && <Check className="size-3" />}
               </span>
               <span className="min-w-0">
-                <span className="block text-sm">{c.title}</span>
-                <span className="block text-xs text-muted-foreground">{c.hint}</span>
+                <span className="block text-body">{c.title}</span>
+                <span className="block text-2xs text-muted-foreground">{c.hint}</span>
               </span>
             </button>
           ))}
           {seasons.length > 1 && (
-            <div className="flex items-center gap-2 pl-1 pt-1 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 pl-1 pt-1 text-2xs text-muted-foreground">
               {msg.season_for_last_two()}
               <Select
                 size="sm"

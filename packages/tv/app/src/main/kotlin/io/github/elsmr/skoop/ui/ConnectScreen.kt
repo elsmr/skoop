@@ -181,7 +181,7 @@ private fun FindStep(busy: String?, error: String?, onPick: (String) -> Unit, on
     Text(
       stringResource(
         if (found.isEmpty() && !searched) R.string.looking_for_skoop
-        else if (found.isEmpty()) R.string.none_found_on_network else R.string.found_on_network
+        else if (found.isEmpty()) R.string.none_found_on_network else R.string.found_on_network,
       ),
       style = MaterialTheme.typography.titleLarge,
     )
@@ -236,7 +236,7 @@ private fun DaemonRow(d: FoundDaemon, busy: Boolean, onClick: () -> Unit, modifi
           androidx.tv.material3.Border(
             androidx.compose.foundation.BorderStroke(1.dp, Palette.border),
             shape = MaterialTheme.shapes.medium,
-          )
+          ),
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     modifier = modifier.widthIn(max = 520.dp).fillMaxWidth(),
@@ -338,7 +338,7 @@ fun CodeCells(code: String, modifier: Modifier = Modifier) {
         Box(
           Modifier.padding(horizontal = 6.dp)
             .size(width = 14.dp, height = 4.dp)
-            .background(Palette.mutedForeground.copy(alpha = 0.5f), MaterialTheme.shapes.extraSmall)
+            .background(Palette.mutedForeground.copy(alpha = 0.5f), MaterialTheme.shapes.extraSmall),
         )
       Box(
         Modifier.padding(horizontal = 3.dp)
@@ -470,7 +470,7 @@ fun Spinner(modifier: Modifier = Modifier) {
       targetValue = 360f,
       animationSpec =
         androidx.compose.animation.core.infiniteRepeatable(
-          androidx.compose.animation.core.tween<Float>(900, easing = androidx.compose.animation.core.LinearEasing)
+          androidx.compose.animation.core.tween<Float>(900, easing = androidx.compose.animation.core.LinearEasing),
         ),
       label = "a",
     )
@@ -481,8 +481,10 @@ fun Spinner(modifier: Modifier = Modifier) {
       .graphicsLayer { rotationZ = a }
       .border(
         3.dp,
-        androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f))),
+        androidx.compose.ui.graphics.Brush.sweepGradient(
+          listOf(Color.Transparent, Palette.foreground.copy(alpha = 0.8f)),
+        ),
         androidx.compose.foundation.shape.CircleShape,
-      )
+      ),
   )
 }

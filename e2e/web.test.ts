@@ -47,7 +47,7 @@ test("claim: the daemon's code creates the owner in the browser and signs it in"
 });
 
 test("sign out clears the cookies; the login page signs back in", async () => {
-  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Your account" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login$/);
   expect(await skoopCookies()).toEqual([]);
@@ -68,25 +68,25 @@ test("library wall shows the imported title", async () => {
     return files.length > 0 && files.every((f) => f.indexed) ? true : undefined;
   }, 60_000);
   expect(indexed).toBe(true);
-  await page.goto(d.url);
-  await visible(page.getByRole("link", { name: /^Harbor Lights, 2017, Movie, In library/ }));
+  await page.goto(new URL("/library", d.url).href);
+  await visible(page.getByRole("link", { name: /^Harbor Lights 2017\b.*, Movie, In library/ }));
 });
 
-test("⌘K hands off to Add; a picked result offers its releases by profile and Download adds a download", async () => {
+test("⌘K finds a catalogue title; its page offers releases by profile and Download adds a download", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);
   await visible(page.getByRole("button", { name: "Search" }));
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder(/Search your library/).fill("northern");
-  await page.getByRole("option", { name: /^Add “northern”/ }).click();
-  await page.waitForURL(/\/add\?q=northern$/);
+  await page.getByRole("combobox").fill("northern");
 
-  const result = page.getByRole("link", { name: /Northern Lights \(2010\)/ });
+  const result = page.getByRole("option", { name: /^Northern Lights\s*2010\b/ });
   await result.click();
-  // Add animates out over the title page; until it has, its hits' Download buttons are on the page too.
+  await page.waitForURL(/\/title\/tt\d+$/);
+  // Search animates out over the title page; until it has, its rows' buttons are on the page too.
   await result.waitFor({ state: "detached" });
   // The picker follows the profile: the x264 release fits config's default (hd), not compact (x265 only).
-  await page.getByRole("button", { name: "Choose release", exact: true }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Choose release" }).click();
   const picker = page.getByRole("dialog");
   await visible(picker.getByText("1 of 1 acceptable"));
   await picker.getByRole("combobox", { name: "Quality profile" }).selectOption({ label: "Compact 1080p, x265" });
@@ -94,12 +94,12 @@ test("⌘K hands off to Add; a picked result offers its releases by profile and 
   await page.keyboard.press("Escape");
 
   const added = page.waitForResponse((r) => r.url().endsWith("/api/downloads") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await page.getByRole("button", { name: "Add to library", exact: true }).click();
   expect((await added).ok()).toBe(true);
   await visible(page.getByRole("button", { name: "Downloading", exact: true }));
 
-  await page.goto(d.url);
-  await visible(page.getByRole("link", { name: /^Northern Lights, 2010, Movie, Downloading/ }));
+  await page.goto(new URL("/library", d.url).href);
+  await visible(page.getByRole("link", { name: /^Northern Lights\b.*\b2010, Movie, Downloading/ }));
 });
 
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
@@ -124,14 +124,14 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
     return c.outcomes.length === 1 ? true : undefined;
   }, 10_000);
 
-  await page.getByRole("link", { name: "System" }).click();
+  await page.getByRole("tab", { name: "System" }).click();
   await visible(page.getByRole("status").filter({ hasText: /Local checks pass|failed/ }));
   // Indexers are only asked for on demand.
   expect(await page.getByText("fake", { exact: true }).count()).toBe(0);
   await page.getByRole("button", { name: "Check services" }).click();
   await visible(page.getByText("fake", { exact: true }));
 
-  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByRole("tab", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByLabel("Name").fill("kid");
   await page.getByRole("textbox", { name: "Password" }).fill("long enough");
@@ -217,7 +217,7 @@ test("delete season: the season menu asks first, then the episodes on disk go", 
   await page.goto(`${d.url}/title/${SHOW.imdb_id}`);
   await page.getByRole("button", { name: "More for season 1" }).click();
   await page.getByRole("menuitem", { name: "Delete season" }).click();
-  const confirm = page.getByRole("dialog", { name: "Delete season 1?" });
+  const confirm = page.getByRole("alertdialog", { name: "Delete season 1?" });
   await visible(confirm.getByText("Its 3 episodes on disk are deleted."));
   await confirm.getByRole("button", { name: "Delete" }).click();
   await visible(page.getByText("Deleted Season 1"));

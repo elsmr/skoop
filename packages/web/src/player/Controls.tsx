@@ -1,14 +1,12 @@
 import { Volume1, Volume2, VolumeX } from "lucide-react";
 import * as m from "motion/react-m";
-import { HoverCard } from "radix-ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger, IconButton, cn, snappy } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { Fragment, useState } from "react";
 import type { MediaItem, MediaFile } from "@skoop/contract";
 import { Ratings } from "@/shared/Marks";
 import { Poster } from "@/shared/Poster";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
-import { cn } from "@/shared/utils";
 import { percent, runtime, years } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { unclock } from "@skoop/subtitles";
@@ -18,10 +16,11 @@ import { Preview } from "@/player/Preview";
 // Play is a triangle drawn as two quads so it morphs into the two bars of pause.
 const PLAY = ["M6 4 L13 8.125 L13 15.875 L6 20 Z", "M13 8.125 L20 12 L20 12 L13 15.875 Z"];
 const PAUSE = ["M6 4 L10 4 L10 20 L6 20 Z", "M14 4 L18 4 L18 20 L14 20 Z"];
-const morph = { type: "spring", stiffness: 500, damping: 34 } as const;
+const morph = snappy();
 
 // The picture is the subject: chrome over it sits back until pointed at.
-export const CONTROL = "text-white/70 hover:bg-white/10 hover:text-white focus-visible:text-white";
+export const CONTROL =
+  "text-scrim-foreground/70 hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:text-scrim-foreground";
 
 export const PlayPause = ({ paused, from, className }: { paused: boolean; from?: boolean; className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
@@ -41,7 +40,7 @@ export const Dots = ({ text }: { text: string }) => (
   <>
     {text.split("·").map((part, i) => (
       <Fragment key={i}>
-        {i > 0 && <span className="text-white/35">•</span>}
+        {i > 0 && <span className="text-scrim-foreground/35">•</span>}
         {part}
       </Fragment>
     ))}
@@ -67,7 +66,7 @@ export const TimeField = ({
         onClick={() => setDraft(clock(time))}
         aria-label={msg.position_click_to_jump({ time: clock(time) })}
         className={cn(
-          "rounded px-1 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-1 focus-visible:ring-white/60",
+          "rounded-sm px-1 outline-none hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:ring-1 focus-visible:ring-scrim-foreground/60",
           className,
         )}
       >
@@ -95,7 +94,7 @@ export const TimeField = ({
         if (e.key === "Escape") setDraft(undefined);
       }}
       className={cn(
-        "rounded bg-white/10 px-1 text-white outline-none ring-1 ring-white/40 focus:ring-white/70",
+        "rounded-sm bg-scrim-foreground/10 px-1 text-scrim-foreground outline-none ring-1 ring-scrim-foreground/40 focus:ring-scrim-foreground/70",
         at === undefined && "ring-destructive focus:ring-destructive",
         className,
       )}
@@ -131,64 +130,60 @@ export const TitleInfo = ({
   return (
     <div className="min-w-0 flex-1">
       {item ? (
-        <HoverCard.Root openDelay={300} closeDelay={150}>
-          <HoverCard.Trigger asChild>
+        <HoverCard openDelay={300} closeDelay={150}>
+          <HoverCardTrigger asChild>
             <div
               // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so keyboard users can open the hover card
               tabIndex={0}
-              className="max-w-full w-fit cursor-default rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+              className="max-w-full w-fit cursor-default rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-scrim-foreground/60"
             >
               {heading}
             </div>
-          </HoverCard.Trigger>
-          <HoverCard.Portal>
-            <HoverCard.Content
-              side="bottom"
-              align="start"
-              sideOffset={10}
-              collisionPadding={12}
-              onMouseMove={onWake}
-              className="dark z-50 flex w-[26rem] origin-(--radix-hover-card-content-transform-origin) gap-5 overflow-hidden rounded-xl border border-white/10 bg-black/55 p-5 text-white shadow-2xl shadow-black/50 glass animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
-            >
-              <div className="w-28 shrink-0">
-                <Poster
-                  imdbId={item.imdbId}
-                  title={item.title}
-                  src={item.poster}
-                  className="shadow-xl shadow-black/60 ring-1 ring-white/10"
-                />
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col">
-                {meta && meta.length > 0 && (
-                  <div className="text-[11px] font-medium tracking-[0.18em] text-white/50 uppercase">
-                    {meta.join(" · ")}
-                  </div>
-                )}
-                <div className="mt-1.5 text-xl leading-tight font-semibold tracking-tight text-balance">
-                  {item.title}
+          </HoverCardTrigger>
+          <HoverCardContent
+            side="bottom"
+            align="start"
+            sideOffset={10}
+            collisionPadding={12}
+            onMouseMove={onWake}
+            className="dark flex w-104 gap-5 overflow-hidden rounded-xl border border-scrim-foreground/10 bg-scrim/55 p-5 text-scrim-foreground shadow-float shadow-scrim/50 glass slide-in-from-top-2 duration-(--duration-base) data-[state=open]:zoom-in-95"
+          >
+            <div className="w-28 shrink-0">
+              <Poster
+                imdbId={item.imdbId}
+                title={item.title}
+                src={item.poster}
+                className="shadow-float shadow-scrim/60 ring-1 ring-scrim-foreground/10"
+              />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {meta && meta.length > 0 && (
+                <div className="text-2xs font-medium tracking-eyebrow text-scrim-foreground/50 uppercase">
+                  {meta.join(" · ")}
                 </div>
-                {item.genres && item.genres.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {item.genres.slice(0, 4).map((g) => (
-                      <span
-                        key={g}
-                        className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-white/70"
-                      >
-                        {g}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <Ratings item={item} className="mt-auto pt-4" />
-              </div>
-            </HoverCard.Content>
-          </HoverCard.Portal>
-        </HoverCard.Root>
+              )}
+              <div className="mt-1.5 text-title leading-tight font-semibold text-balance">{item.title}</div>
+              {item.genres && item.genres.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {item.genres.slice(0, 4).map((g) => (
+                    <span
+                      key={g}
+                      className="rounded-full border border-scrim-foreground/15 px-2 py-0.5 text-2xs text-scrim-foreground/70"
+                    >
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <Ratings item={item} className="mt-auto pt-4" />
+            </div>
+          </HoverCardContent>
+        </HoverCard>
       ) : (
         heading
       )}
       {label && (
-        <div className="truncate text-sm text-white/70">
+        <div className="truncate text-meta text-scrim-foreground/70">
           <Dots text={label} />
         </div>
       )}
@@ -214,13 +209,7 @@ export const Volume = ({
   return (
     <div className="group/vol flex items-center">
       <Tip label={muted ? msg.unmute() : msg.mute()} keys={["m"]}>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className={className}
-          onClick={onMute}
-          aria-label={muted ? msg.unmute() : msg.mute()}
-        >
+        <IconButton size="sm" className={className} onClick={onMute} label={muted ? msg.unmute() : msg.mute()}>
           {level === 0 ? (
             <VolumeX className="size-5" />
           ) : level < 0.5 ? (
@@ -228,7 +217,7 @@ export const Volume = ({
           ) : (
             <Volume2 className="size-5" />
           )}
-        </Button>
+        </IconButton>
       </Tip>
       <input
         type="range"
@@ -242,7 +231,7 @@ export const Volume = ({
         onKeyDown={(e) => e.stopPropagation()}
         style={{ "--p": `${level * 100}%` }}
         className={cn(
-          "slider w-0 opacity-0 transition-[width,opacity,margin] duration-200",
+          "slider w-0 opacity-0 transition-[width,opacity,margin] duration-(--duration-base)",
           "group-hover/vol:ml-1 group-hover/vol:w-20 group-hover/vol:opacity-100",
           "group-focus-within/vol:ml-1 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100",
         )}
@@ -328,14 +317,14 @@ export const Scrubber = ({
       {hover && (
         <div
           aria-hidden
-          className="pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-y-1/2 bg-white/70"
-          style={{ left: hover.x - 1 }}
+          className="pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-1/2 bg-scrim-foreground/70"
+          style={{ left: hover.x }}
         />
       )}
       {hover && available !== undefined && hover.at > available && (
         <div
           aria-hidden
-          className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-xs whitespace-nowrap text-white"
+          className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-sm bg-scrim/80 px-2 py-1 text-meta whitespace-nowrap text-scrim-foreground"
           style={{ left: hover.x }}
         >
           {msg.not_downloaded_yet()}
@@ -343,7 +332,7 @@ export const Scrubber = ({
       )}
       <div
         aria-hidden
-        className="pointer-events-none absolute top-1/2 left-(--p) size-3.5 -translate-1/2 scale-0 rounded-full bg-white shadow-[0_0_4px_rgb(0_0_0/0.4)] transition-transform duration-150 group-hover:scale-100 group-focus-within:scale-100"
+        className="pointer-events-none absolute top-1/2 left-(--p) size-3.5 -translate-1/2 scale-0 rounded-full bg-scrim-foreground shadow-knob transition-transform duration-(--duration-fast) group-hover:scale-100 group-focus-within:scale-100"
       />
     </div>
   );

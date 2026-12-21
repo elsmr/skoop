@@ -1,9 +1,7 @@
-import { Command as CommandPrimitive } from "cmdk";
+import { CommandPrimitive, Popover, PopoverAnchor, PopoverContent, CommandItem, CommandList } from "@skoop/ui";
 import { Folder, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Popover } from "radix-ui";
 import { m as msg } from "@/paraglide/messages";
-import { CommandItem, CommandList } from "@/shared/ui/command";
 import { roots } from "@/api/settings";
 
 // An absolute folder path, with the daemon's matching folders offered as it
@@ -44,8 +42,8 @@ export const PathInput = ({
   const open = focused && !readOnly && dirs.length > 0;
   return (
     <CommandPrimitive shouldFilter={false} loop className="min-w-0 flex-1">
-      <Popover.Root open={open}>
-        <Popover.Anchor asChild>
+      <Popover open={open}>
+        <PopoverAnchor asChild>
           <CommandPrimitive.Input
             aria-label={label}
             value={value}
@@ -56,37 +54,35 @@ export const PathInput = ({
             placeholder={placeholder}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-xs shadow-xs outline-none placeholder:text-muted-foreground read-only:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
+            className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-meta shadow-sm pointer-coarse:text-field outline-none placeholder:text-muted-foreground read-only:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
           />
-        </Popover.Anchor>
-        <Popover.Portal>
-          <Popover.Content
-            side="bottom"
-            align="start"
-            sideOffset={4}
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            onCloseAutoFocus={(e) => e.preventDefault()}
-            className="z-50 w-(--radix-popover-trigger-width) min-w-64 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-          >
-            <CommandList>
-              {dirs.map((d) => (
-                <CommandItem
-                  key={d}
-                  value={d}
-                  // Trailing slash: the next listing is this folder's children.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onSelect={() => onChange(`${d}/`)}
-                  className="font-mono text-xs"
-                >
-                  <Folder /> {d}
-                </CommandItem>
-              ))}
-            </CommandList>
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+        </PopoverAnchor>
+        <PopoverContent
+          side="bottom"
+          align="start"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          sideOffset={4}
+          className="w-(--radix-popover-trigger-width) min-w-64 p-1"
+        >
+          <CommandList>
+            {dirs.map((d) => (
+              <CommandItem
+                key={d}
+                value={d}
+                // Trailing slash: the next listing is this folder's children.
+                onMouseDown={(e) => e.preventDefault()}
+                onSelect={() => onChange(`${d}/`)}
+                className="font-mono text-meta"
+              >
+                <Folder /> {d}
+              </CommandItem>
+            ))}
+          </CommandList>
+        </PopoverContent>
+      </Popover>
       {!readOnly && absolute && !exists && (
-        <p className="mt-1 flex items-center gap-1 text-xs text-warning">
+        <p className="mt-1 flex items-center gap-1 text-2xs text-warning">
           <TriangleAlert className="size-3" /> {msg.path_will_be_created()}
         </p>
       )}

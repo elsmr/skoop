@@ -1,108 +1,166 @@
-import { present } from "@skoop/std/result";
-import { Download, Pause, Play, RotateCcw, Rss } from "lucide-react";
+import { useIsPresent, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  toast,
+  Button,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  Rating,
+  Skeleton,
+  useEscape,
+  DUR,
+  EASE,
+  snappy,
+  cn,
+  ProgressLine,
+} from "@skoop/ui";
 import { useLocation } from "wouter";
 import { useShallow } from "zustand/react/shallow";
-import { useAudioLanguages, useLanguages, useMe, usePrefs } from "@/prefs";
-import { Ratings } from "@/shared/Marks";
-import { Poster, posterId } from "@/shared/Poster";
-import { Button } from "@/shared/ui/button";
-import { useFetched, useTasks } from "@/shared/hooks";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { BackButton, useEscape } from "@/shared/ui/screen";
-import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/shared/ui/dropdown-menu";
-import { cap, date, lastAired, list, runtime, size, some, years } from "@/shared/format";
+import { can } from "@/auth/session";
+import { usePrefs } from "@/prefs";
+import { useArtColour } from "@/shared/art";
+import { posterId } from "@/shared/Poster";
+import { Row } from "@/shared/row";
+import { undoable, useFetched, useTasks } from "@/shared/hooks";
+import { cap, date, list, percent, runtime, size } from "@/shared/format";
 import { language } from "@/shared/languages";
-import { isActive, today } from "@/library/model";
-import { defaultAudio, uniq } from "@/player/labels";
-import { defaultSub } from "@/player/subtitles";
+import { decadeOf } from "@/library/filters";
+import { cardStatus, hues, isActive, type Title, today } from "@/library/model";
+import { taken, TitleCard } from "@/library/TitleCard";
+import { uniq } from "@/player/labels";
 import type { PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
-import { ArrivalLine, arrivedShare, arrivingPlays } from "./Arrival";
-import { scopeWords } from "./AutoDialog";
+import { AutoDialog, scopeWords } from "./AutoDialog";
+import { alike, bandOf, strongest } from "./connections";
 import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
-import { MoreMenu } from "./MoreMenu";
+import { heroActions } from "./actions";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
-import { NextUp } from "./NextUp";
-import { openPlayNow, PlayButton, type PlayOption, playNow, playOptions, Split } from "./play";
+import { Conn } from "./Peek";
+import { removeTitle } from "./MoreMenu";
+import { HeroActions, openPlayNow, type PlayOption, playNow, playOptions } from "./play";
 import { reportAdd } from "./report";
 import { Seasons } from "./Seasons";
 import { useTitle } from "./useTitle";
 import type { Seed } from "./seed";
-import { AudioPick, type Picks, SubPick } from "./Tracks";
-import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
+import { refreshWatch, useWatch, markWatch, markUndoable, reportWatch } from "@/api/watch";
 import { useLive } from "@/api/status";
-import { items } from "@/api/items";
 import { downloads } from "@/api/downloads";
-import { follows } from "@/api/follows";
+import { follows, unfollowLater } from "@/api/follows";
 import { playback as playbackSetting } from "@/api/settings";
 import { mediaUrl } from "@/api/streams";
+
+// Reduced motion keeps only short crossfades.
+const REDUCED = { duration: DUR.fast };
 
 type Props = {
   imdbId: ImdbId;
   seed?: Seed;
-  // The library card is already on screen, so the poster can fly from it.
+  // The card is on screen, so its art can grow into the hero.
   fromCard?: boolean;
+  // Where that card's art is now, when it is on screen to shrink back into.
+  cardArt?: () => Landing | undefined;
   // The library's subtitle tally for this title, when it is in the library.
   subs?: SubsSummary;
+  // Every title in the library, for what this one shares with them.
+  titles: Title[];
+  // The app's nav, which stays over the hero.
+  nav?: ReactNode;
   // With a cast device in `o.on`, the player opens as that TV's remote.
   onPlay: (file: MediaFile, o?: PlayOpts) => void;
   onClose: () => void;
 };
 
-const Row = ({ label, children }: { label: string; children: React.ReactNode }) =>
-  children ? (
-    <div className="text-sm leading-snug">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words">{children}</dd>
-    </div>
-  ) : null;
+export type Landing = { left: number; top: number; width: number; height: number; borderRadius: string };
 
-const enter = {
-  initial: { opacity: 0, y: 6 },
-  animate: { opacity: 1, y: 0 },
-} as const;
+// Whether the element still shows `margin` px of itself below the top of the
+// viewport; the page scrolls inside a fixed layer, which the viewport clips.
+const useInView = (ref: RefObject<Element | null>, margin: number) => {
+  const [seen, setSeen] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setSeen(e?.isIntersecting ?? true), {
+      rootMargin: `-${margin}px 0px 0px 0px`,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref, margin]);
+  return seen;
+};
 
-export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Props) => {
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <>
+    <dt className="text-faint">{label}</dt>
+    <dd className="min-w-0 text-foreground/75">{children}</dd>
+  </>
+);
+
+const Sep = () => <span className="text-faint">, </span>;
+
+export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, onPlay, onClose }: Props) => {
   const [, navigate] = useLocation();
   const snap = useLive((l) => l.snapshot);
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   const { player, customPlayer } = usePrefs(useShallow((p) => ({ player: p.player, customPlayer: p.customPlayer })));
-  // Rating sources to show; unset = all.
-  const ratings = useMe((s) => s.me?.ratings);
-  const languages = useLanguages();
-  const audioLanguages = useAudioLanguages();
-  // Latched: a card that mounts later (library loading under a direct load)
-  // must not take the shared poster over and hide this one.
-  const [shared] = useState(fromCard);
   const { detail, links, files, reload: load, reloadFiles } = useTitle(imdbId);
   const [busy, run] = useTasks<string>();
   const [profile, setProfile] = useState<string | undefined>(undefined);
-  // Tracks chosen on this page, for the file they were chosen on.
-  const [picked, setPicked] = useState<({ key: string } & Picks) | undefined>(undefined);
   // The want the release picker is open on; unset while closed.
   const [choosing, setChoosing] = useState<{ season?: number; episode?: number }>();
+  const [following, setFollowing] = useState(false);
   const [playback] = useFetched(() => playbackSetting.get());
   const streams = playback?.streamWhileDownloading === true;
+  const manage = can("downloads:write");
+  const canFollow = can("follows:write");
 
+  const reduce = useReducedMotion();
+  const h1 = useRef<HTMLHeadingElement>(null);
+  const hero = useRef<HTMLElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const atTop = useInView(top, 0);
+  const heroShows = useInView(hero, 120);
+  // Latched both ways: a card that mounts later (the library loading under a
+  // direct load) must not take the art over, and a hero once scrolled away
+  // closes with a plain fade rather than flying in from above. Reduced motion
+  // crossfades both ways.
+  const [morph, setMorph] = useState(fromCard === true && !reduce);
+  if (morph && !heroShows) setMorph(false);
+  // The hero is the only art in flight both ways: it grows out of the card,
+  // and on close, even mid-open, shrinks back into it over Home, unclipped,
+  // while the rest of the page fades. The card's art stays hidden (index.css,
+  // [data-fly]) while the hero is in flight; closing, the page then fades off it.
+  const present = useIsPresent();
+  const [grown, setGrown] = useState(false);
+  const [home, setHome] = useState<Landing | false>();
+  const [flown, setFlown] = useState(false);
+  if (!present && home === undefined) setHome((morph && cardArt?.()) || false);
+  useEffect(() => h1.current?.focus({ preventScroll: true }), []);
   useEscape(onClose);
 
   const item = detail?.item;
+  const self = titles.find((t) => t.imdbId === imdbId);
+  const card = self?.item;
   const kind = item?.kind ?? seed?.kind ?? "movie";
   const title = item?.title ?? seed?.title ?? "";
-  const year = item ? years(item, lastAired(detail)) : seed?.year;
+  const year = item?.year ?? seed?.year;
+  const art = item?.backdrop ?? seed?.art ?? card?.backdrop ?? card?.thumb;
+  const spill = useArtColour(art);
+  const [artLoaded, setArtLoaded] = useState(false);
   const jobs: DownloadRow[] = (snap?.downloads ?? []).filter((j) => j.imdbId === imdbId);
-  const followed: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId);
+  // A follow whose unfollow waits on its toast (follows.ts unfollowLater) already reads as gone.
+  const [leaving, setLeaving] = useState<number>();
+  const followed: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId && f.id !== leaving);
   const follow = followed.find((f) => f.state !== "done") ?? followed[0];
   const active = jobs.some(isActive);
+  const status = self && cardStatus(self);
+  const stalled = status?.kind === "download" && status.hold === "stalled";
   const owned = detail?.owned ?? false;
   const chosenProfile = profile ?? detail?.profiles.default;
-  const profileLabel = detail?.profiles.options.find((o) => o.id === chosenProfile)?.label ?? chosenProfile;
   // Aired, not on disk, not on its way: what "Download missing" would fetch.
   const missing =
     detail?.seasons
@@ -128,14 +186,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     playable?.find((f) => f.key === watch?.next[imdbId]) ??
     (playable ?? []).toSorted((a, b) => a.key.localeCompare(b.key))[0];
   const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
-  const chosen: Picks = picked && picked.key === target?.key ? { audio: picked.audio, sub: picked.sub } : {};
-  const picks = target
-    ? {
-        audio: chosen.audio ?? defaultAudio(target, audioLanguages),
-        sub: chosen.sub === undefined ? defaultSub(target, languages) : (chosen.sub ?? undefined),
-      }
-    : undefined;
-  const pick = (p: Picks) => target && setPicked({ key: target.key, ...chosen, ...p });
   const play = playOptions({
     player,
     customPlayer,
@@ -143,27 +193,28 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
     devices: cast?.devices ?? [],
     file: target ? { imdbId, key: target.key } : undefined,
     partway: partway !== undefined,
-    open: (castTo) => target && onPlay(target, { on: castTo, ...chosen }),
+    open: (castTo) => target && onPlay(target, { on: castTo }),
   });
-  const mark = async (key: string, watched: boolean) => {
-    await reportWatch(imdbId, key, { watched }).orTee((f) => toast.error(f.message));
-    refreshWatch();
-  };
+  const marked = (name: string, watched: boolean) =>
+    watched ? msg.a11y14b_marked_watched({ name }) : msg.a11y14b_marked_unwatched({ name });
+  const mark = (key: string, watched: boolean) =>
+    undoable(
+      marked(key === "movie" ? title : key, watched),
+      () => markUndoable(imdbId, () => reportWatch(imdbId, key, { watched })),
+      { after: refreshWatch },
+    );
   // Every file on disk, or one season's; the daemon picks the keys.
-  const markAll = async (watched: boolean, season?: number) => {
-    await markWatch(imdbId, { watched, season }).orTee((f) => toast.error(f.message));
-    refreshWatch();
-  };
+  const markAll = (watched: boolean, season?: number) =>
+    undoable(
+      marked(season === undefined ? title : msg.season_n({ n: season }), watched),
+      () => markUndoable(imdbId, () => markWatch(imdbId, { watched, season })),
+      { after: refreshWatch },
+    );
   const watchedKeys = new Set(marks.filter((r) => r.watched).map((r) => r.key));
   // Unwatched is the offer only once nothing is left to watch.
   const allWatched = (files?.length ?? 0) > 0 && (files ?? []).every((f) => watchedKeys.has(f.key));
   const first = play[0];
-  // Series play from the Next up card; the header keeps Play only when there
-  // is no file to build that card from.
-  const nextEp =
-    kind === "series" && target
-      ? detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === target.key)
-      : undefined;
+  const nextKey = kind === "series" ? target?.key : undefined;
   const episodePlay = (key: string): PlayOption[] => {
     const f = playable?.find((x) => x.key === key);
     return f
@@ -177,13 +228,6 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
           open: (castTo) => onPlay(f, { on: castTo }),
         })
       : [];
-  };
-  const removeEpisode = async (key: string) => {
-    await items.removeEpisode(imdbId, key).match(
-      (d) => toast(msg.deleted({ name: key }), { description: msg.files_count({ count: d.removed.length }) }),
-      (f) => toast.error(f.message),
-    );
-    load();
   };
   const notOut =
     kind === "movie" &&
@@ -215,63 +259,58 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
   };
 
   const remove = async () => {
-    await items.remove(imdbId).match(
-      (d) =>
-        toast(msg.deleted({ name: title }), {
-          description: uniq([
-            d.folders.length ? msg.folder_removed({ count: d.folders.length }) : msg.no_folder(),
-            d.abandoned ? msg.downloads_stopped({ count: d.abandoned }) : undefined,
-          ]).join(" · "),
-        }),
-      (f) => toast.error(f.message),
-    );
+    await removeTitle(imdbId, title);
     load();
   };
 
-  const startAuto = async (scope: string) => {
-    await follows.add({ imdbId, scope }).match(
-      () => toast.success(msg.auto_download_on(), { description: cap(scopeWords(scope)) }),
-      (f) => toast.error(f.message),
-    );
-  };
+  const startAuto = (scope: string) =>
+    undoable(msg.auto_download_on(), () => follows.add({ imdbId, scope }).map((f) => () => follows.remove(f.id)), {
+      description: cap(scopeWords(scope)),
+    });
   const setAuto = async (state: Follow["state"]) => {
     if (!follow) return;
     await follows.set(follow.id, state).orTee((f) => toast.error(f.message));
   };
-  const stopAuto = async () => {
+  const stopAuto = () => {
     if (!follow) return;
-    await follows.remove(follow.id).match(
-      () => toast(msg.auto_download_off()),
-      (f) => toast.error(f.message),
-    );
+    setLeaving(follow.id);
+    const later = unfollowLater(follow.id, (f) => {
+      toast.error(f.message);
+      setLeaving(undefined);
+    });
+    toast(msg.auto_download_off(), {
+      action: {
+        label: msg.a11y14b_undo(),
+        onClick: () => {
+          later.undo();
+          setLeaving(undefined);
+        },
+      },
+      onAutoClose: later.closed,
+      onDismiss: later.closed,
+    });
   };
 
-  // Picking a quality keeps the menu open: the download is the next click.
-  const profileMenu = (
-    <>
-      <DropdownMenuLabel>{msg.quality_profile()}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={chosenProfile} onValueChange={setProfile}>
-        {detail?.profiles.options.map((o) => (
-          <DropdownMenuRadioItem key={o.id} value={o.id} onSelect={(e) => e.preventDefault()}>
-            {o.label}
-            {o.id === detail.profiles.default && (
-              <span className="ml-auto text-xs text-muted-foreground">{msg.default_profile()}</span>
-            )}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    </>
-  );
-  const secondary = first ? "secondary" : "default";
-  const grabLabel = kind === "movie" ? (active ? msg.downloading() : msg.download()) : msg.download_missing();
-  const grab = (kind === "movie" && !owned && !notOut) || (kind === "series" && missing > 0);
+  const catalogue = detail !== undefined && !owned && !active && (files?.length ?? 0) === 0;
+  const actions = heroActions({
+    kind,
+    owned,
+    active,
+    stalled,
+    missing,
+    notOut,
+    streams,
+    first: first?.id,
+    ways: play.length,
+    partway: partway !== undefined,
+    file: target !== undefined,
+    follow: follow?.state,
+    watched: watch === undefined ? undefined : allWatched,
+    canDownload: manage,
+    canFollow,
+  });
+
   const subLangs = target ? uniq(target.subtitles.map((s) => language(s.lang) ?? s.title)) : [];
-  // The first day it was out anywhere.
-  const released = present([
-    item?.released?.theatrical,
-    item?.released?.digital,
-    item?.released?.physical,
-  ]).toSorted()[0];
   const lines =
     owned && files?.length
       ? health({
@@ -285,261 +324,354 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
         })
       : undefined;
 
+  // What this title shares with the rest of the library.
+  const people = item ?? card;
+  const genres = item?.genres ?? card?.genres ?? [];
+  const imdb = item?.ratings?.imdb ?? card?.ratings?.imdb;
+  const band = bandOf(imdb);
+  const seasons = detail?.seasons.filter((s) => s.season > 0).length;
+  const strong = self && people ? strongest(titles, { ...people, imdbId }) : undefined;
+  const also = self && people ? alike(titles, { ...people, imdbId }, new Set(strong?.titles.map((t) => t.imdbId))) : [];
+  const conn = { titles, self: imdbId };
+  const remaining = partway?.duration ? partway.duration - partway.position : undefined;
+  const state = partway?.duration ? (
+    <>
+      <ProgressLine value={partway.position / partway.duration} className="mr-2.5 inline-block w-44 align-middle" />
+      {[
+        msg.percent_watched({ percent: percent(partway.position / partway.duration) }),
+        remaining !== undefined && remaining > 60
+          ? msg.title_left({ time: runtime(Math.round(remaining / 60)) ?? "" })
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </>
+  ) : notOut && follow ? (
+    msg.not_out_yet({ date: follow.releasableAt ? date(follow.releasableAt) : "" })
+  ) : catalogue ? (
+    [
+      manage ? msg.title_not_in_library() : msg.a11y_not_in_library_viewer(),
+      actions.primary === "play-now" ? msg.title_play_now_streams() : "",
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  ) : undefined;
+  const [h1a, h2a] = hues(imdbId);
+  // Until the detail lands there may be a story; once it has, only if it has one.
+  const story = !item || Boolean(item.tagline || item.overview);
+
   return (
     <>
-      <main id="main" className="mx-auto max-w-5xl px-4 pb-16 pt-3 sm:px-6 sm:pt-4" tabIndex={-1}>
-        <BackButton label={seed?.back ? msg.add() : msg.library()} onClick={onClose} />
-
-        <div className="mt-4 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-5 gap-y-8 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-8 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
-          <div>
-            <Poster
-              imdbId={imdbId}
-              title={title}
-              src={item?.poster ?? seed?.poster}
-              pending={!item && !seed}
-              layoutId={shared ? posterId(imdbId) : undefined}
-              className="shadow-xl shadow-black/20"
+      {title && <title>{msg.a11y_page_title({ page: title })}</title>}
+      <div ref={top} aria-hidden className="h-px" />
+      {nav && (
+        <div
+          data-top={atTop || undefined}
+          className="contents [&>header]:-mb-14 [&>header]:glass-header sm:[&>header]:-mb-18 data-top:[&>header]:bg-transparent! data-top:[&>header]:shadow-none! data-top:[&>header]:[backdrop-filter:none]! data-top:[&>header]:[-webkit-backdrop-filter:none]!"
+        >
+          {nav}
+        </div>
+      )}
+      <main id="main" className="-mt-px pb-16" tabIndex={-1}>
+        <header
+          ref={hero}
+          style={{ "--art": spill }}
+          className="relative flex flex-col md:h-[min(42vw,--spacing(135))] md:min-h-100 md:justify-end"
+        >
+          {home && <div aria-hidden className="aspect-video md:hidden" />}
+          <m.div
+            layoutId={morph ? posterId(imdbId) : undefined}
+            layoutCrossfade={false}
+            data-fly={(present ? morph && !grown : home && !flown) || undefined}
+            // Back over in the page's own fade delay (Overlays), so the card shows
+            // as the page starts fading off it.
+            transition={reduce ? REDUCED : present ? snappy(DUR.page) : { duration: DUR.base, ease: EASE.emphDec }}
+            initial={morph ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            onLayoutAnimationStart={() => present && taken()}
+            onLayoutAnimationComplete={() => (present ? setGrown(true) : setFlown(true))}
+            className="relative aspect-video w-full overflow-hidden md:absolute md:inset-0 md:aspect-auto"
+            style={{
+              backgroundImage: `linear-gradient(160deg, oklch(0.35 0.06 ${h1a}), oklch(0.18 0.04 ${h2a}))`, // token-exempt: placeholder art, its hues drawn from the title
+              ...(home && {
+                position: "fixed",
+                left: home.left,
+                top: home.top,
+                width: home.width,
+                height: home.height,
+                borderRadius: home.borderRadius,
+              }),
+            }}
+          >
+            {art && (
+              <m.img
+                layout
+                src={art}
+                alt=""
+                decoding="async"
+                onLoad={() => setArtLoaded(true)}
+                initial={false}
+                animate={{ opacity: artLoaded ? 1 : 0 }}
+                transition={{ duration: DUR.slow, ease: EASE.out }}
+                className="absolute inset-0 size-full object-cover"
+              />
+            )}
+            {/* A card has no scrim; the art lands as the card shows it. */}
+            <m.div
+              aria-hidden
+              initial={false}
+              animate={{ opacity: home ? 0 : 1 }}
+              transition={{ duration: DUR.base, ease: EASE.std }}
+              className="title-hero-scrim grain absolute inset-0"
             />
-          </div>
-          <div className="contents min-w-0 md:block md:col-start-2 md:row-span-2">
-            <m.div {...enter} transition={{ duration: 0.3, delay: 0.1 }} className="min-w-0">
-              <h1 className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">
-                {title} {year && <span className="font-normal text-muted-foreground">({year})</span>}
-              </h1>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span>{kind === "series" ? msg.series() : msg.movie()}</span>
-                {item?.runtimeMin && (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span>{runtime(item.runtimeMin)}</span>
-                  </>
-                )}
-                {item?.genres && item.genres.length > 0 && (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span>{list(item.genres)}</span>
-                  </>
-                )}
-              </div>
-              {item && <Ratings item={item} show={ratings} className="mt-3" />}
-
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                {!nextEp && <PlayButton play={play} partway={partway} />}
-                {!nextEp && partway && first?.id === "builtin" && target && (
-                  <Button size="sm" variant="ghost" onClick={() => onPlay(target, { at: 0, ...chosen })}>
-                    <RotateCcw className="size-4" /> {msg.from_the_beginning()}
-                  </Button>
-                )}
-
-                {grab && streams && (
-                  <Button
-                    size="sm"
-                    variant={secondary}
-                    disabled={busy !== undefined || !detail}
-                    loading={busy === "play"}
-                    icon={<Play />}
-                    onClick={() => startPlayNow()}
-                  >
-                    {msg.play_now()}
-                  </Button>
-                )}
-                {grab && (
-                  <Split
-                    label={msg.quality_profile()}
-                    hint={profileLabel}
-                    variant={secondary}
-                    main={
-                      <Button
-                        size="sm"
-                        variant={secondary}
-                        className="rounded-r-none"
-                        disabled={busy !== undefined || (kind === "movie" && active)}
-                        loading={busy === "add"}
-                        icon={<Download />}
-                        onClick={() => void add({})}
-                      >
-                        {grabLabel}
-                      </Button>
-                    }
-                    menu={profileMenu}
-                  />
-                )}
-                {grab && kind === "movie" && (
-                  <Button size="sm" variant="ghost" disabled={active} onClick={() => setChoosing({})}>
-                    {msg.choose_release()}
-                  </Button>
-                )}
-
-                {kind === "movie" && !follow && !owned && notOut && (
-                  <Button size="sm" variant={first ? "secondary" : "default"} onClick={() => void startAuto("*")}>
-                    <Rss className="size-4" /> {msg.download_when_available()}
-                  </Button>
-                )}
-
-                <MoreMenu
-                  kind={kind}
-                  title={title}
-                  seasons={detail?.seasons.map((s) => s.season) ?? []}
-                  watched={
-                    owned && watch !== undefined
-                      ? {
-                          all: allWatched,
-                          toggle: () => void (kind === "movie" ? mark("movie", !allWatched) : markAll(!allWatched)),
-                        }
-                      : undefined
+          </m.div>
+          {/* The art's colour, around the title and on down the page. */}
+          <m.div
+            aria-hidden
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: DUR.press, ease: EASE.std } }}
+            transition={{ duration: DUR.page, ease: EASE.out }}
+            className="title-spill pointer-events-none absolute inset-x-0 top-1/3 -bottom-80"
+          />
+          <m.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, transition: { duration: DUR.press, ease: EASE.std } }}
+            transition={reduce ? REDUCED : { duration: DUR.page, ease: EASE.emphDec, delay: DUR.press }}
+            className="relative w-full max-w-180 px-4 pb-5 max-md:-mt-6 sm:px-6 lg:px-14 md:pb-8"
+          >
+            <h1 ref={h1} tabIndex={-1} className="text-display-sm font-semibold outline-none md:text-display">
+              {title}
+            </h1>
+            <div className="mt-2 mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-foreground/80">
+              {year !== undefined && (
+                <Conn c={{ kind: "decade", value: decadeOf(year) }} {...conn}>
+                  {year}
+                </Conn>
+              )}
+              {kind === "movie"
+                ? item?.runtimeMin !== undefined && <span>{runtime(item.runtimeMin)}</span>
+                : seasons !== undefined && seasons > 0 && <span>{msg.n_seasons({ count: seasons })}</span>}
+              {genres.length > 0 && (
+                <span>
+                  {genres.map((g, i) => (
+                    <span key={g}>
+                      {i > 0 && <Sep />}
+                      <Conn c={{ kind: "genre", value: g }} {...conn}>
+                        {g}
+                      </Conn>
+                    </span>
+                  ))}
+                </span>
+              )}
+              {imdb !== undefined && (
+                <Rating
+                  source="imdb"
+                  className="font-normal"
+                  value={
+                    band !== undefined ? (
+                      <Conn c={{ kind: "imdb", value: String(band) }} {...conn}>
+                        {imdb.toFixed(1)}
+                      </Conn>
+                    ) : (
+                      imdb.toFixed(1)
+                    )
                   }
-                  replace={
-                    kind === "movie" && owned
-                      ? {
-                          run: () => setChoosing({}),
-                          file: target && {
-                            href: mediaUrl.file(imdbId, target.key, { download: true }),
-                            size: target.size,
-                          },
-                        }
-                      : undefined
-                  }
-                  follow={follow}
-                  onFollow={
-                    !follow && (kind === "series" || (!owned && !notOut)) ? (scope) => void startAuto(scope) : undefined
-                  }
-                  onSetFollow={(state) => void setAuto(state)}
-                  onStopFollow={() => void stopAuto()}
-                  remove={owned || active ? { active, run: () => void remove() } : undefined}
                 />
+              )}
+              {target && <Facts f={target} subs={subLangs} />}
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <HeroActions
+                actions={actions}
+                kind={kind}
+                play={play}
+                partway={partway}
+                next={nextKey}
+                busy={busy}
+                ready={detail !== undefined}
+                profiles={detail?.profiles}
+                profile={chosenProfile}
+                onProfile={setProfile}
+                file={target && { href: mediaUrl.file(imdbId, target.key, { download: true }), size: target.size }}
+                active={active}
+                on={{
+                  add: () => void add({}),
+                  playNow: () => startPlayNow(),
+                  notify: () => void startAuto("*"),
+                  follow: () => (follow?.state === "paused" ? void setAuto("active") : setFollowing(true)),
+                  unfollow: stopAuto,
+                  watched: () => void mark("movie", !allWatched),
+                  restart: () => target && onPlay(target, { at: 0 }),
+                  choose: () => setChoosing({}),
+                }}
+                more={{
+                  kind,
+                  title,
+                  seasons: detail?.seasons.map((s) => s.season) ?? [],
+                  watched:
+                    kind === "series" && owned && watch !== undefined
+                      ? { all: allWatched, toggle: () => void markAll(!allWatched) }
+                      : undefined,
+                  follow: canFollow ? follow : undefined,
+                  onFollow:
+                    canFollow && !follow && kind === "movie" && !owned && !notOut
+                      ? (scope) => void startAuto(scope)
+                      : undefined,
+                  onSetFollow: (s) => void setAuto(s),
+                  onStopFollow: stopAuto,
+                  remove: manage && (owned || active) ? { active, run: () => void remove() } : undefined,
+                }}
+              />
+            </div>
+            {state && <p className="mt-3.5 text-meta text-muted-foreground">{state}</p>}
+            {links === undefined && owned && (
+              <div className="sr-only" aria-live="polite">
+                {msg.looking_up_players()}
               </div>
-              {!nextEp && target?.downloading && (
-                <p className="mt-2.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <ArrivalLine share={arrivedShare(target)} ready className="relative w-16 rounded-full" />
-                  {arrivingPlays(arrivedShare(target))}
-                </p>
-              )}
-              {links === undefined && owned && (
-                <div className="sr-only" aria-live="polite">
-                  {msg.looking_up_players()}
-                </div>
-              )}
-              {follow && (
-                <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
-                  {follow.state === "active" ? (
-                    <Rss className="size-3.5 text-success" />
-                  ) : (
-                    <Pause className="size-3.5" />
-                  )}
-                  {follow.state === "active"
-                    ? msg.auto_downloading({ scope: scopeWords(follow.scope) })
-                    : follow.state === "paused"
-                      ? msg.auto_download_paused({ scope: scopeWords(follow.scope) })
-                      : msg.auto_download_finished()}
-                </p>
-              )}
-              {notOut && follow && (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {msg.not_out_yet({ date: follow.releasableAt ? date(follow.releasableAt) : "" })}
-                </p>
-              )}
-              {kind === "movie" && target && <Facts f={target} subs={subLangs} />}
-            </m.div>
+            )}
+          </m.div>
+        </header>
 
-            <div className="col-span-2 md:mt-8">
-              <m.div {...enter} transition={{ duration: 0.3, delay: 0.18 }} className="space-y-6">
-                {nextEp && target && picks && (
-                  <NextUp
-                    imdbId={imdbId}
-                    ep={nextEp}
-                    file={target}
-                    play={play}
-                    mark={marks.find((r) => r.key === target.key)}
-                    languages={languages}
-                    picks={picks}
-                    onPick={pick}
-                    onRestart={() => onPlay(target, { at: 0, ...chosen })}
-                    onMark={watch ? (w) => void mark(target.key, w) : undefined}
-                    onDelete={() => void removeEpisode(target.key)}
-                  />
-                )}
+        <m.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: DUR.press, ease: EASE.std } }}
+          transition={reduce ? REDUCED : { duration: DUR.slow, ease: EASE.std, delay: DUR.press }}
+        >
+          <section
+            className={cn(
+              "grid items-start gap-x-16 gap-y-5 px-4 pt-2 pb-3 sm:px-6 lg:px-14",
+              story && "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]",
+            )}
+          >
+            {story && (
+              <div className="max-w-155">
                 {item ? (
-                  (item.tagline || item.overview) && (
-                    <div className="max-w-prose space-y-2">
-                      {item.tagline && <p className="text-base font-medium">{item.tagline}</p>}
-                      {item.overview && (
-                        <p className="text-[15px] leading-relaxed text-foreground/85">{item.overview}</p>
-                      )}
-                    </div>
-                  )
+                  <>
+                    {item.tagline && (
+                      <p className="mb-3 font-serif text-title leading-snug text-foreground/85 italic">
+                        “{item.tagline}”
+                      </p>
+                    )}
+                    {item.overview && <p className="text-body leading-relaxed text-foreground/90">{item.overview}</p>}
+                  </>
                 ) : (
                   <Skeleton className="h-20" />
                 )}
-              </m.div>
-
-              {kind === "series" && (
-                <m.div {...enter} transition={{ duration: 0.3, delay: 0.22 }} className="mt-8">
-                  {detail ? (
-                    <Seasons
-                      imdbId={imdbId}
-                      seasons={detail.seasons}
-                      downloads={jobs}
-                      follows={followed}
-                      busy={busy}
-                      onAdd={(r, key) => void add(r, key)}
-                      onChoose={setChoosing}
-                      onChanged={load}
-                      marks={marks}
-                      onMark={(key, watched) => void mark(key, watched)}
-                      onMarkSeason={(season, watched) => void markAll(watched, season)}
-                      players={episodePlay}
-                      next={nextEp?.key}
-                    />
-                  ) : (
-                    <div className="space-y-3">
-                      {Array.from({ length: 4 }, (_, i) => (
-                        <Skeleton key={i} className="h-14" />
-                      ))}
-                    </div>
-                  )}
-                </m.div>
+              </div>
+            )}
+            <dl className="grid w-max max-w-full grid-cols-[--spacing(22)_auto] gap-x-4 gap-y-2.5 text-meta">
+              {people?.cast && people.cast.length > 0 && (
+                <Fact label={msg.title_starring()}>
+                  {people.cast.slice(0, 4).map((n, i) => (
+                    <span key={n}>
+                      {i > 0 && <Sep />}
+                      <Conn c={{ kind: "cast", value: n }} count side="right" {...conn}>
+                        {n}
+                      </Conn>
+                    </span>
+                  ))}
+                </Fact>
               )}
+              {people?.directors && people.directors.length > 0 && (
+                <Fact label={msg.title_director({ count: people.directors.length })}>
+                  {people.directors.map((n, i) => (
+                    <span key={n}>
+                      {i > 0 && <Sep />}
+                      <Conn c={{ kind: "director", value: n }} count side="right" {...conn}>
+                        {n}
+                      </Conn>
+                    </span>
+                  ))}
+                </Fact>
+              )}
+              {people?.language && (
+                <Fact label={msg.language()}>
+                  <Conn c={{ kind: "lang", value: people.language }} side="right" {...conn}>
+                    {language(people.language) ?? people.language}
+                  </Conn>
+                </Fact>
+              )}
+            </dl>
+          </section>
 
-              {lines && (
-                <m.div {...enter} transition={{ duration: 0.3, delay: 0.26 }} className="mt-10">
-                  <Health lines={lines} />
-                </m.div>
+          {kind === "series" && (
+            <div className="px-4 pt-7 pb-2 sm:px-6 md:px-9">
+              {detail ? (
+                <Seasons
+                  imdbId={imdbId}
+                  seasons={detail.seasons}
+                  downloads={jobs}
+                  follows={followed}
+                  busy={busy}
+                  onAdd={(r, key) => void add(r, key)}
+                  onChoose={setChoosing}
+                  onChanged={load}
+                  marks={marks}
+                  onMark={(key, watched) => void mark(key, watched)}
+                  onMarkSeason={(season, watched) => void markAll(watched, season)}
+                  players={episodePlay}
+                  next={nextKey}
+                  catalogue={catalogue}
+                />
+              ) : (
+                <div className="space-y-3 md:px-3">
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <Skeleton key={i} className="h-24" />
+                  ))}
+                </div>
               )}
             </div>
-          </div>
+          )}
 
-          <m.dl
-            {...enter}
-            transition={{ duration: 0.3, delay: 0.18 }}
-            className="col-span-2 grid grid-cols-2 gap-4 sm:grid-cols-3 md:col-span-1 md:col-start-1 md:grid-cols-1 md:gap-3"
-          >
-            <Row label={msg.cast()}>{item?.cast && some(item.cast, 6)}</Row>
-            <Row label={msg.language()}>{language(item?.language)}</Row>
-            {kind === "movie" && <Row label={msg.released()}>{released && date(released)}</Row>}
-            {kind === "movie" && target && picks && (
-              <>
-                {target.audio.length > 0 && (
-                  <Row label={msg.audio()}>
-                    <AudioPick file={target} audio={picks.audio} onPick={(audio) => pick({ audio })} />
-                  </Row>
-                )}
-                {target.subtitles.length > 0 && (
-                  <Row label={msg.subtitles()}>
-                    <SubPick
-                      file={target}
-                      languages={languages}
-                      sub={picks.sub}
-                      onPick={(sub) => pick({ sub: sub ?? null })}
-                    />
-                  </Row>
-                )}
-                <Row label={msg.file()}>
-                  {uniq([target.container.toUpperCase(), size(target.size) || undefined]).join(" · ")}
+          {(strong || also.length > 0) && (
+            <div className="space-y-2 px-4 pt-7 sm:px-6 lg:px-14">
+              {strong && (
+                <Row
+                  title={
+                    strong.link.kind === "director"
+                      ? msg.title_more_from({ name: strong.link.value })
+                      : msg.title_more_with({ name: strong.link.value })
+                  }
+                >
+                  {strong.titles.map((t) => (
+                    <TitleCard key={t.imdbId} t={t} caption="always" />
+                  ))}
                 </Row>
-              </>
-            )}
-          </m.dl>
-        </div>
+              )}
+              {also.length > 0 && (
+                <Row title={msg.title_also({ genres: list(genres.slice(0, 2)) })}>
+                  {also.map((t) => (
+                    <TitleCard key={t.imdbId} t={t} caption="always" />
+                  ))}
+                </Row>
+              )}
+            </div>
+          )}
+
+          {manage && owned && (files?.length ?? 0) > 0 && (
+            <Disclosure className="mx-4 mt-5 border-t pt-4 sm:mx-6 md:mx-12">
+              <DisclosureTrigger className="text-body font-medium">{msg.title_about_copy()}</DisclosureTrigger>
+              <DisclosureContent className="space-y-6 pt-4">
+                {kind === "movie" && target && (
+                  <dl className="grid grid-cols-[--spacing(35)_minmax(0,1fr)] gap-x-3.5 gap-y-2 text-meta">
+                    <Fact label={msg.file()}>
+                      {uniq([target.container.toUpperCase(), size(target.size) || undefined]).join(" · ")}
+                    </Fact>
+                  </dl>
+                )}
+                {lines && <Health lines={lines} />}
+                {kind === "movie" && (
+                  <Button size="sm" variant="secondary" disabled={active} onClick={() => setChoosing({})}>
+                    {msg.title_choose_version()}
+                  </Button>
+                )}
+              </DisclosureContent>
+            </Disclosure>
+          )}
+        </m.div>
       </main>
       {choosing && detail && (
         <ReleasePicker
@@ -562,6 +694,17 @@ export const TitlePage = ({ imdbId, seed, fromCard, subs, onPlay, onClose }: Pro
           }
           onPlay={streams ? startPlayNow : undefined}
           onClose={() => setChoosing(undefined)}
+        />
+      )}
+      {kind === "series" && canFollow && (
+        <AutoDialog
+          open={following}
+          onOpenChange={setFollowing}
+          seasons={detail?.seasons.map((s) => s.season) ?? []}
+          onPick={(scope) => {
+            setFollowing(false);
+            void startAuto(scope);
+          }}
         />
       )}
     </>

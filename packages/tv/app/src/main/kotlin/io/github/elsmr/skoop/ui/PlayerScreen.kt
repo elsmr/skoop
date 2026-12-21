@@ -812,7 +812,7 @@ fun PlayerScreen(
     animateFloatAsState(if (shown || paused) 1f else 0f, tween(300, easing = LinearOutSlowInEasing), label = "bar")
   // Counted per composable: during a player-to-player transition the outgoing screen must not clear it.
   Box(
-    Modifier.fillMaxSize().keepScreenOn().background(Color.Black).onPreviewKeyEvent { e ->
+    Modifier.fillMaxSize().keepScreenOn().background(Palette.scrim).onPreviewKeyEvent { e ->
       if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
       val code = e.nativeKeyEvent.keyCode
       val media =
@@ -923,7 +923,7 @@ fun PlayerScreen(
           }
         }
       }
-    }
+    },
   ) {
     // PlayerSurface itself takes whatever size it is given; the video's own
     // ratio letterboxes it, as <video> does in the browser.
@@ -939,7 +939,7 @@ fun PlayerScreen(
         surfaceType = SURFACE_TYPE_SURFACE_VIEW,
         modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp),
       )
-      if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Color.Black))
+      if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Palette.scrim))
     }
 
     SubtitleOverlay(active, subStyle, raised = shown || paused)
@@ -955,16 +955,16 @@ fun PlayerScreen(
         Text(
           dots(
             if (ratio == null) stringResource(R.string.preparing_for_playback)
-            else stringResource(R.string.preparing_for_playback_progress, "${Math.round(ratio * 100)}%")
+            else stringResource(R.string.preparing_for_playback_progress, "${Math.round(ratio * 100)}%"),
           ),
           style = MaterialTheme.typography.bodyMedium,
-          color = Color.White.copy(alpha = 0.8f),
+          color = Palette.scrimForeground.copy(alpha = 0.8f),
         )
         Spacer(Modifier.height(12.dp))
         Text(
           stringResource(R.string.preparing_hint),
           style = MaterialTheme.typography.bodySmall,
-          color = Color.White.copy(alpha = 0.5f),
+          color = Palette.scrimForeground.copy(alpha = 0.5f),
           textAlign = TextAlign.Center,
         )
       }
@@ -974,10 +974,10 @@ fun PlayerScreen(
         Text(
           stringResource(R.string.cannot_play_this),
           style = MaterialTheme.typography.titleLarge,
-          color = Color.White,
+          color = Palette.scrimForeground,
         )
         Spacer(Modifier.height(6.dp))
-        Text(error!!, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+        Text(error!!, style = MaterialTheme.typography.bodyMedium, color = Palette.scrimForeground.copy(alpha = 0.7f))
         Spacer(Modifier.height(16.dp))
         SkoopButton(
           stringResource(R.string.back),
@@ -993,11 +993,11 @@ fun PlayerScreen(
         Modifier.align(Alignment.Center)
           .size(80.dp)
           .clip(CircleShape)
-          .background(Color.Black.copy(alpha = 0.4f))
-          .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+          .background(Palette.scrim.copy(alpha = 0.4f))
+          .border(1.dp, Palette.scrimForeground.copy(alpha = 0.1f), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(PlayFilled, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+        Icon(PlayFilled, contentDescription = null, tint = Palette.scrimForeground, modifier = Modifier.size(40.dp))
       }
     }
 
@@ -1008,7 +1008,7 @@ fun PlayerScreen(
       Modifier.align(Alignment.TopStart)
         .graphicsLayer { alpha = bar }
         .fillMaxWidth()
-        .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent))
+        .background(Brush.verticalGradient(0f to Palette.scrim.copy(alpha = 0.7f), 1f to Color.Transparent))
         .padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp),
       verticalAlignment = Alignment.Top,
     ) {
@@ -1016,7 +1016,7 @@ fun PlayerScreen(
         Text(
           title,
           style = MaterialTheme.typography.titleLarge,
-          color = Color.White,
+          color = Palette.scrimForeground,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -1024,7 +1024,7 @@ fun PlayerScreen(
           Text(
             dots(episodeName(key)),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.7f),
+            color = Palette.scrimForeground.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -1075,9 +1075,9 @@ fun PlayerScreen(
     Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = bar }) {
       Column(
         Modifier.fillMaxWidth()
-          .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)))
+          .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.scrim.copy(alpha = 0.8f)))
           .padding(start = PageX, end = PageX, top = 48.dp, bottom = 14.dp)
-          .graphicsLayer { chromeDrift(bar, TransformOrigin(0.5f, 1f), 1) }
+          .graphicsLayer { chromeDrift(bar, TransformOrigin(0.5f, 1f), 1) },
       ) {
         Scrubber(
           position = scrub ?: position,
@@ -1120,12 +1120,12 @@ fun PlayerScreen(
           Text(
             "${clock(scrub ?: position)}",
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Default),
-            color = Color.White.copy(alpha = 0.7f),
+            color = Palette.scrimForeground.copy(alpha = 0.7f),
           )
           Text(
             " / ${clock(duration)}",
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.5f),
+            color = Palette.scrimForeground.copy(alpha = 0.5f),
           )
           Spacer(Modifier.weight(1f))
           // Menus.tsx: the audio and subtitle menus open from the web's icon buttons.
@@ -1240,7 +1240,7 @@ private fun BoxScope.FlashBubble(flash: Flash?, on: Boolean) {
         "back" -> Alignment.CenterStart
         "fwd" -> Alignment.CenterEnd
         else -> Alignment.Center
-      }
+      },
     ),
     enter = EnterTransition.None,
     exit = fadeOut(tween(150)),
@@ -1262,8 +1262,8 @@ private fun BoxScope.FlashBubble(flash: Flash?, on: Boolean) {
           }
           .size(80.dp)
           .clip(CircleShape)
-          .background(Color.Black.copy(alpha = 0.4f))
-          .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+          .background(Palette.scrim.copy(alpha = 0.4f))
+          .border(1.dp, Palette.scrimForeground.copy(alpha = 0.1f), CircleShape),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
       ) {
@@ -1275,14 +1275,14 @@ private fun BoxScope.FlashBubble(flash: Flash?, on: Boolean) {
             else -> PlayFilled
           },
           contentDescription = null,
-          tint = Color.White,
+          tint = Palette.scrimForeground,
           modifier = Modifier.size(32.dp),
         )
         if (side)
           Text(
             (if (f.skipped > 0) "+" else "\u2212") + "${Math.round(Math.abs(f.skipped))}s",
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
+            color = Palette.scrimForeground,
           )
       }
     }
@@ -1382,7 +1382,7 @@ private fun Scrubber(
         }
         else -> false
       }
-    }
+    },
   ) {
     // Track, thumb and fill read their animations while drawing or placing, so the
     // tweens cost redraws, not recompositions, under a playing film.
@@ -1391,13 +1391,15 @@ private fun Scrubber(
         val h = track.dp.toPx()
         val top = (size.height - h) / 2
         val r = CornerRadius(h / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
+        drawRoundRect(Palette.scrimForeground.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
         // Controls.tsx --b: what is already fetched, a shade lighter than the track.
         clipRect(right = size.width * ahead) {
-          drawRoundRect(Color.White.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
+          drawRoundRect(Palette.scrimForeground.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
         }
-        clipRect(right = size.width * frac) { drawRoundRect(Color.White, Offset(0f, top), Size(size.width, h), r) }
-      }
+        clipRect(right = size.width * frac) {
+          drawRoundRect(Palette.scrimForeground, Offset(0f, top), Size(size.width, h), r)
+        }
+      },
     )
     Box(
       Modifier.align(Alignment.CenterStart)
@@ -1408,7 +1410,7 @@ private fun Scrubber(
           scaleY = thumb
         }
         .clip(CircleShape)
-        .background(Color.White)
+        .background(Palette.scrimForeground),
     )
     // The sheet cell is taller than this 28 dp box; unbounded, it keeps its shape and hangs above the track.
     if (scrubbing && sheetFor != null)
@@ -1445,7 +1447,7 @@ private fun Preview(
     androidx.compose.foundation.Canvas(
       Modifier.size(160.dp, (160 * ch / cw.toFloat()).dp)
         .clip(MaterialTheme.shapes.extraSmall)
-        .border(1.dp, Color.White.copy(alpha = 0.3f), MaterialTheme.shapes.extraSmall)
+        .border(1.dp, Palette.scrimForeground.copy(alpha = 0.3f), MaterialTheme.shapes.extraSmall),
     ) {
       drawImage(
         s.asImageBitmap(),
@@ -1459,7 +1461,7 @@ private fun Preview(
 
 // The web's `controls` buttons: ghost white/70, white on a white/10 surface when
 // focused, with the player's 2px white/60 ring.
-private val Ring = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.6f)), shape = CircleShape)
+private val Ring = Border(BorderStroke(2.dp, Palette.scrimForeground.copy(alpha = 0.6f)), shape = CircleShape)
 
 @Composable
 private fun IconChip(
@@ -1474,10 +1476,10 @@ private fun IconChip(
     shape = ClickableSurfaceDefaults.shape(CircleShape),
     colors =
       ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent,
-        focusedContainerColor = Color.White.copy(alpha = 0.1f),
-        contentColor = if (selected) Color.White else Color.White.copy(alpha = 0.7f),
-        focusedContentColor = Color.White,
+        containerColor = if (selected) Palette.scrimForeground.copy(alpha = 0.1f) else Color.Transparent,
+        focusedContainerColor = Palette.scrimForeground.copy(alpha = 0.1f),
+        contentColor = if (selected) Palette.scrimForeground else Palette.scrimForeground.copy(alpha = 0.7f),
+        focusedContentColor = Palette.scrimForeground,
       ),
     border = ClickableSurfaceDefaults.border(focusedBorder = Ring),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
@@ -1507,19 +1509,20 @@ private fun GlassChip(
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
         focusedContainerColor = Color.Transparent,
-        contentColor = Color.White,
-        focusedContentColor = Color.White,
+        contentColor = Palette.scrimForeground,
+        focusedContentColor = Palette.scrimForeground,
       ),
     border =
       ClickableSurfaceDefaults.border(
-        border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small),
+        border =
+          Border(BorderStroke(1.dp, Palette.scrimForeground.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small),
         focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small),
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
   ) {
     Row(
-      Modifier.background(Color.Black.copy(alpha = if (focused) 0.65f else 0.4f))
+      Modifier.background(Palette.scrim.copy(alpha = if (focused) 0.65f else 0.4f))
         .padding(horizontal = 12.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1598,7 +1601,7 @@ private fun NextUp(
       Text(
         pluralStringResource(R.plurals.n_left_in_season, seasonLeft, seasonLeft),
         style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = 0.6f),
+        color = Palette.scrimForeground.copy(alpha = 0.6f),
         modifier = Modifier.padding(start = 2.dp),
       )
     }
@@ -1625,13 +1628,14 @@ private fun CreditsButton(
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
         focusedContainerColor = Color.Transparent,
-        contentColor = Color.White.copy(alpha = if (primary) 1f else 0.6f),
-        focusedContentColor = Color.White,
+        contentColor = Palette.scrimForeground.copy(alpha = if (primary) 1f else 0.6f),
+        focusedContentColor = Palette.scrimForeground,
       ),
     border =
       ClickableSurfaceDefaults.border(
         border =
-          if (primary) Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small)
+          if (primary)
+            Border(BorderStroke(1.dp, Palette.scrimForeground.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small)
           else Border.None,
         focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small),
       ),
@@ -1641,9 +1645,10 @@ private fun CreditsButton(
     // Skips.tsx NextUp: bg-white/20, white/30 when hovered, the clock filling white/20; Watch credits is a ghost.
     val glass = if (primary) (if (focused) 0.3f else 0.2f) else if (focused) 0.1f else 0f
     Row(
-      Modifier.background(Color.White.copy(alpha = glass))
+      Modifier.background(Palette.scrimForeground.copy(alpha = glass))
         .drawBehind {
-          if (fill != null) drawRect(Color.White.copy(alpha = 0.2f), size = size.copy(width = size.width * fill))
+          if (fill != null)
+            drawRect(Palette.scrimForeground.copy(alpha = 0.2f), size = size.copy(width = size.width * fill))
         }
         .padding(horizontal = if (primary) 12.dp else 10.dp, vertical = if (primary) 8.dp else 6.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -1834,7 +1839,7 @@ private fun subtitleRows(
         listOfNotNull(
           if (!all && offered.size < file.subtitles.size)
             MenuRow.Action(stringResource(R.string.all_languages, file.subtitles.size), run = onShowAll)
-          else null
+          else null,
         ) +
         listOf(MenuRow.Separator, MenuRow.Link(stringResource(R.string.style), presetName) { go("style") }) +
         listOfNotNull(if (sub != null) MenuRow.Link(stringResource(R.string.timing), timing) { go("offset") } else null)
@@ -1942,7 +1947,7 @@ private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifie
       .clip(MaterialTheme.shapes.small)
       .background(Palette.card.copy(alpha = 0.8f))
       .border(1.dp, Palette.border, MaterialTheme.shapes.small)
-      .padding(4.dp)
+      .padding(4.dp),
   ) {
     rows.forEachIndexed { i, row ->
       val focus = if (i == target) Modifier.focusRequester(first) else Modifier
@@ -2034,7 +2039,7 @@ private fun MenuItem(
     colors =
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
-        focusedContainerColor = Accent,
+        focusedContainerColor = Palette.accent,
         contentColor = Palette.foreground,
         focusedContentColor = Palette.foreground,
         disabledContainerColor = Color.Transparent,
@@ -2054,7 +2059,10 @@ private fun MenuItem(
 @Composable
 private fun Swatch(color: Color) =
   Box(
-    Modifier.size(12.dp).clip(CircleShape).background(color).border(1.dp, Color.Black.copy(alpha = 0.2f), CircleShape)
+    Modifier.size(12.dp)
+      .clip(CircleShape)
+      .background(color)
+      .border(1.dp, Palette.scrim.copy(alpha = 0.2f), CircleShape),
   )
 
 // lucide chevrons, plus and minus (24-unit grid, 2-unit stroke).

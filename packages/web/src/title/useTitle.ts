@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import type { ItemDetail, MediaFile, PlayLink } from "@skoop/contract";
 import { items } from "@/api/items";
 import { useLive } from "@/api/status";

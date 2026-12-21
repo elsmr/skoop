@@ -1,12 +1,18 @@
 import { FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/shared/ui/badge";
-import { Button } from "@/shared/ui/button";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  IconButton,
+  Locked,
+  EmptyState,
+  List,
+  ListRow,
+  Skeleton,
+  Switch,
+} from "@skoop/ui";
 import { useFetched, useTasks } from "@/shared/hooks";
-import { Locked } from "@/shared/ui/field";
-import { Empty, List, ListRow } from "@/shared/ui/list";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { Switch } from "@/shared/ui/switch";
 import { m as msg } from "@/paraglide/messages";
 import { BLANK, CheckMark, type Draft, draftOf, IndexerEditor } from "./IndexerEditor";
 import type { IndexerView } from "@skoop/contract";
@@ -26,7 +32,6 @@ export const IndexersTab = () => {
       (check) => replace({ ...x, check }),
     );
   const remove = (x: IndexerView) => {
-    if (!confirm(msg.remove_indexer_q({ name: x.name }))) return;
     void run(
       x.name,
       () => indexers.remove(x.name),
@@ -36,7 +41,7 @@ export const IndexersTab = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{msg.ix_intro()}</p>
+        <p className="text-body text-muted-foreground">{msg.ix_intro()}</p>
         <Button size="sm" icon={<Plus />} onClick={() => setEditing({ ...BLANK, isNew: true })}>
           {msg.add()}
         </Button>
@@ -44,9 +49,9 @@ export const IndexersTab = () => {
       {!list ? (
         <Skeleton className="h-24" />
       ) : list.length === 0 ? (
-        <Empty>
+        <EmptyState>
           {msg.ix_empty()} <code>[indexers.custom.*]</code> {msg.table_in_config_toml()}
-        </Empty>
+        </EmptyState>
       ) : (
         <List>
           {list.map((x) => (
@@ -60,15 +65,15 @@ export const IndexersTab = () => {
               }
               sub={x.check ? <CheckMark check={x.check} /> : <span className="font-mono">{x.spec.url}</span>}
             >
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={msg.test_name({ name: x.name })}
+              <IconButton
+                size="sm"
+                label={msg.test_name({ name: x.name })}
                 disabled={busy !== undefined}
                 loading={busy === x.name}
-                icon={<FlaskConical />}
                 onClick={() => void test(x)}
-              />
+              >
+                <FlaskConical />
+              </IconButton>
               {x.source === "config" ? (
                 <Locked
                   tip={msg.set_in_config_toml()}
@@ -77,24 +82,29 @@ export const IndexersTab = () => {
                 />
               ) : (
                 <>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={msg.edit_name({ name: x.name })}
+                  <IconButton
+                    size="sm"
+                    label={msg.edit_name({ name: x.name })}
                     onClick={() => setEditing({ ...draftOf(x), isNew: false })}
                   >
                     <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive"
-                    aria-label={msg.remove_name({ name: x.name })}
-                    disabled={busy !== undefined}
-                    onClick={() => remove(x)}
+                  </IconButton>
+                  <ConfirmDialog
+                    icon={<Trash2 />}
+                    title={msg.remove_indexer_q({ name: x.name })}
+                    cancel={msg.cancel()}
+                    confirm={msg.remove()}
+                    onConfirm={() => remove(x)}
                   >
-                    <Trash2 className="size-4" />
-                  </Button>
+                    <IconButton
+                      size="sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      label={msg.remove_name({ name: x.name })}
+                      disabled={busy !== undefined}
+                    >
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  </ConfirmDialog>
                   <Switch
                     checked={x.enabled}
                     disabled={busy !== undefined}

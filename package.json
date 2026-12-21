@@ -1,7 +1,7 @@
 {
   "name": "skoop-workspace",
   "private": true,
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -12,13 +12,16 @@
     "build": "bun run build:web && bun run --cwd packages/cli build",
     "schema": "bun run --cwd packages/core schema",
     "test": "bun test packages",
-    "e2e": "bun run build && bun test --timeout 60000 e2e",
+    "e2e": "bun run build && bun test --timeout 60000 --path-ignore-patterns='packages/**'",
+    "e2e:affected": "bun scripts/affected.ts e2e",
     "e2e:docker": "e2e/run.sh",
     "bench": "bun bench/index.ts",
-    "typecheck": "bunx tsc --noEmit -p packages/std && bunx tsc --noEmit -p packages/contract && bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bun run --cwd packages/web typecheck && bunx tsc --noEmit -p packages/receiver",
+    "typecheck": "bunx tsc --noEmit -p packages/std && bunx tsc --noEmit -p packages/ui && bunx tsc --noEmit -p packages/contract && bunx tsc --noEmit -p packages/core && bunx tsc --noEmit -p packages/subtitles && bunx tsc --noEmit -p packages/cast && bunx tsc --noEmit -p packages/api && bunx tsc --noEmit -p packages/cli && bun run --cwd packages/web typecheck && bunx tsc --noEmit -p packages/receiver",
     "lint": "oxlint",
     "fmt": "oxfmt packages lint e2e bench",
-    "check": "oxlint && oxfmt --check packages lint e2e bench && bun run typecheck && bun run test",
+    "check": "oxlint && oxfmt --check packages lint e2e bench && bun run tokens:check && bun run typecheck && bun run test",
+    "check:affected": "bun scripts/affected.ts check",
+    "tokens:check": "bun scripts/tokens-check.ts",
     "build:web": "bun run --cwd packages/web build",
     "build:rqbit": "bun run --cwd packages/rqbit build",
     "dev:web": "bun run --cwd packages/web dev",
@@ -27,12 +30,12 @@
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
-    "@types/bun": "^1.4.5",
-    "bun-types": "^1.4.5",
+    "@types/bun": "^1.5.0",
+    "bun-types": "^1.5.0",
     "mitata": "^1.0.34",
-    "oxfmt": "^0.67.0",
-    "oxlint": "^1.82.0",
-    "oxlint-tsgolint": "^7.0.2002",
-    "typescript": "^7.0.2"
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2"
   }
 }

@@ -1,5 +1,5 @@
 import * as m from "motion/react-m";
-import { cn } from "@/shared/utils";
+import { cn, DUR } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 
 // The setup code: 8 Crockford base32 symbols, shown as ABCD-EFGH. Mirrors
@@ -36,14 +36,13 @@ export const CodeCells = ({
           {i === CODE_LENGTH / 2 && <span className="mx-0.5 h-1 w-3 rounded-full bg-muted-foreground/50" />}
           <span
             className={cn(
-              "grid place-items-center rounded-xl border-2 font-bold tabular-nums transition-[border-color,box-shadow,background-color,color] duration-200",
-              small ? "h-10 w-8 text-lg" : "h-14 w-12 text-2xl",
+              "grid place-items-center rounded-xl border-2 font-bold tabular-nums transition-[border-color,box-shadow,background-color,color] duration-(--duration-base)",
+              small ? "h-10 w-8 text-title" : "h-14 w-12 text-display-sm",
               value[i] ? "border-foreground/25 bg-background text-foreground" : "border-border bg-muted/40",
               busy && "animate-pulse text-muted-foreground",
               verdict === "ok" && "border-success text-success",
               verdict === "bad" && "border-destructive/70",
-              i === active &&
-                "group-focus-within:border-ring group-focus-within:shadow-[0_0_0_3px_oklch(from_var(--ring)_l_c_h_/_10%),0_0_12px_1px_oklch(from_var(--ring)_l_c_h_/_18%)]",
+              i === active && "group-focus-within:border-ring group-focus-within:shadow-focus",
             )}
           >
             {value[i] ?? ""}
@@ -77,7 +76,7 @@ export const CodeInput = ({
     <m.div
       key={shakes}
       animate={verdict === "bad" ? { x: [0, -10, 10, -7, 7, -3, 0] } : { x: 0 }}
-      transition={{ duration: 0.45 }}
+      transition={{ duration: DUR.page }}
       className="group relative"
     >
       <CodeCells value={value} active={active} verdict={verdict} />

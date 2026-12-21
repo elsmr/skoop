@@ -389,7 +389,7 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
       val source =
         okhttp3.sse.EventSources.createFactory(
-            http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+            http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
           )
           .newEventSource(
             req,

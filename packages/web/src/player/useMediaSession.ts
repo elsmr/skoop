@@ -1,11 +1,15 @@
 import { attempt } from "@skoop/std/result";
 import { useEffect, useEffectEvent } from "react";
+import { pipReason, type PipReason } from "@/player/pip";
 
 type Actions = {
   toggle: () => void;
   skip: (by: number) => void;
   seek: (t: number) => void;
   next?: () => void;
+  // Always registered: with no handler, a browser may float the video on a
+  // tab switch by itself.
+  pip: (reason: PipReason) => void;
 };
 
 // What the OS shows for this playback (Now Playing, lock screen, the
@@ -26,6 +30,7 @@ export const useMediaSession = (o: {
   const onSkip = useEffectEvent((by: number) => o.actions.skip(by));
   const onSeek = useEffectEvent((t: number) => o.actions.seek(t));
   const onNext = useEffectEvent(() => o.actions.next?.());
+  const onPip = useEffectEvent((reason: PipReason) => o.actions.pip(reason));
   const hasNext = o.actions.next !== undefined;
   useEffect(() => {
     const ms = navigator.mediaSession;
@@ -49,8 +54,12 @@ export const useMediaSession = (o: {
     ];
     // A browser that lacks an action throws on it; the rest still register.
     for (const [action, h] of handlers) attempt("media-session", () => ms.setActionHandler(action, h));
+    attempt("media-session", () =>
+      ms.setActionHandler("enterpictureinpicture", (d) => onPip(pipReason(d.enterPictureInPictureReason))),
+    );
     return () => {
       for (const [action] of handlers) attempt("media-session", () => ms.setActionHandler(action, null));
+      attempt("media-session", () => ms.setActionHandler("enterpictureinpicture", null));
     };
   }, [hasNext]);
   // Told once a second; the OS runs the clock between.

@@ -1,6 +1,6 @@
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import tailwind from "bun-plugin-tailwind";
+import tailwind from "./tailwind";
 import { compileMessages } from "./i18n";
 
 // index.html plus hashed js/css, and dist/embed.js, which imports every one
