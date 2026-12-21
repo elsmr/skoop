@@ -32,6 +32,31 @@ afterAll(async () => {
   removeTempDirs();
 });
 
+test("desktop: the app's own fresh server opens on Create your account, with no claim wording from the first paint", async () => {
+  const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // What packages/desktop's init script and IPC give the page, recording every text the page shows.
+  await shell.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, {
+      seen,
+      skoopDesktop: { ipc: 1, version: "e2e" },
+      __TAURI__: { core: { invoke: async () => null } },
+    });
+    new MutationObserver(() => {
+      const text = document.body?.innerText ?? "";
+      if (text !== seen.at(-1)) seen.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const p = await shell.newPage();
+  await p.goto(`${d.url}/claim?token=${d.setupCode}`);
+  await visible(p.getByRole("button", { name: "Create account" }));
+  const seen: unknown = await p.evaluate(() => Reflect.get(window, "seen"));
+  await shell.close();
+  const texts = Array.isArray(seen) ? seen.map(String) : [];
+  expect(texts.find((t) => t.trim() !== "")).toContain("Create your account");
+  expect(texts.filter((t) => /claim|setup code|owner/i.test(t))).toEqual([]);
+});
+
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
   await page.getByLabel("Name").fill("owner");
