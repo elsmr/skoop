@@ -132,7 +132,7 @@ jobs:
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
             echo "SKOOP_TV_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
           fi
-      - run: ./gradlew :app:assembleRelease --console=plain
+      - run: ./gradlew :app:assembleRelease :app:bundleRelease --console=plain
         working-directory: packages/tv
         env:
           SKOOP_TV_KEYSTORE_PASSWORD: ${{ secrets.SKOOP_TV_KEYSTORE_PASSWORD }}
@@ -141,6 +141,12 @@ jobs:
         with:
           name: skoop-tv-${{ needs.version.outputs.version }}
           path: skoop-tv.apk
+          if-no-files-found: error
+      # Uploaded by hand to Play's internal testing track, which takes only bundles.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skoop-tv-play-${{ needs.version.outputs.version }}
+          path: packages/tv/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
   binaries:
