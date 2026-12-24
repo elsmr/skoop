@@ -186,6 +186,8 @@ private enum class Menu {
 private const val IDLE_MS = 3_000L
 // A frame later than this after a skip's press gets the thumbnail in its place, if there is one.
 private const val LATE_MS = 150L
+// How long a held key may go without a repeat before it counts as let go.
+private const val HELD_MS = 3_000L
 // How often the front of a file still downloading is read.
 private const val FRONT_MS = 3_000L
 // An embedded track is fetched in windows as playback approaches them.
@@ -432,9 +434,13 @@ fun PlayerScreen(
     }
   }
   val settle = { skipping?.let { seekTo(it.at) } }
-  LaunchedEffect(skipping) {
+  // A box too busy to hand over a held key's repeats in time must not settle under it, which would
+  // lose the place the skip began. A release that never arrives is waited out.
+  var holding by remember { mutableStateOf(false) }
+  LaunchedEffect(skipping, holding) {
     if (skipping == null) return@LaunchedEffect
     delay(SKIP_REST_MS)
+    if (holding) delay(HELD_MS)
     settle()
   }
   // A wait short enough to pass unnoticed is not worth a spinner, and a skip shows none.
@@ -470,6 +476,7 @@ fun PlayerScreen(
   val hold = { e: KeyEvent, by: (heldMs: Long) -> Double ->
     if (e.repeatCount == 0 || e.eventTime - stepped >= SKIP_REPEAT_MS) {
       stepped = e.eventTime
+      holding = true
       skipBy(by(e.eventTime - e.downTime))
     }
   }
@@ -840,6 +847,8 @@ fun PlayerScreen(
     while (true) {
       if (player.playbackState != Player.STATE_IDLE && skipping == null) position = player.currentPosition / 1000.0
       buffered = player.bufferedPosition / 1000.0
+      // The playlist lists in long strides; what the player holds is here too.
+      front = front?.let { maxOf(it, buffered) }
       minute = System.currentTimeMillis() / 60_000
       // A remux of a file still downloading is only as long as its front; the file knows better.
       if (player.duration > 0 && file?.downloading == null) duration = player.duration / 1000.0
@@ -880,8 +889,9 @@ fun PlayerScreen(
     while (true) {
       val r = daemon.bytes("/media/$imdbId/$key/hls/index.m3u8?s=$viewer&notext")
       if (r is Outcome.Ok) {
-        front = downloadFront(r.value.decodeToString())
-        if (front == null) break
+        val listed = downloadFront(r.value.decodeToString())
+        front = listed?.let { maxOf(it, front ?: 0.0) }
+        if (listed == null) break
       }
       delay(FRONT_MS)
     }
@@ -1049,7 +1059,10 @@ fun PlayerScreen(
     Modifier.fillMaxSize().keepScreenOn().background(Palette.scrim).onPreviewKeyEvent { event ->
       val e = event.nativeKeyEvent
       val code = e.keyCode
-      if (e.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent (code == taken).also { if (it) taken = 0 }
+      if (e.action != KeyEvent.ACTION_DOWN) {
+        holding = false
+        return@onPreviewKeyEvent (code == taken).also { if (it) taken = 0 }
+      }
       val held = e.repeatCount > 0
       val handled =
         when (code) {
