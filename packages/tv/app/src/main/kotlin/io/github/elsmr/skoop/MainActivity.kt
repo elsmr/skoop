@@ -50,6 +50,7 @@ import com.google.android.gms.cast.tv.CastReceiverContext
 import io.github.elsmr.skoop.net.Mismatch
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.title
+import io.github.elsmr.skoop.player.Picks
 import io.github.elsmr.skoop.ui.Centered
 import io.github.elsmr.skoop.ui.ConnectScreen
 import io.github.elsmr.skoop.ui.Hero
@@ -120,6 +121,8 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(LocalDaemon provides daemon) {
           val stack = remember { mutableStateListOf<Screen>(if (daemon.signedIn) Screen.Home else Screen.Connect) }
           val top = stack.last()
+          // Audio and subtitles picked by hand carry on through a title's episodes, until its player closes.
+          var picks by remember { mutableStateOf("" to Picks()) }
           var hero by remember { mutableStateOf<Hero?>(null) }
           // Home is disposed while a title is open; this keeps its page, scroll and focus for the way back.
           val saved = rememberSaveableStateHolder()
@@ -168,7 +171,11 @@ class MainActivity : ComponentActivity() {
             }
           }
           // Where things stand changes most while a film plays; ask again on the way back.
-          LaunchedEffect(top) { if (top !is Screen.Player && session) live.refreshWatch() }
+          LaunchedEffect(top) {
+            if (top is Screen.Player) return@LaunchedEffect
+            picks = "" to Picks()
+            if (session) live.refreshWatch()
+          }
           // The home screen's row follows the daemon's Continue watching.
           LaunchedEffect(rows, watch) {
             val known = rows ?: return@LaunchedEffect
@@ -274,7 +281,9 @@ class MainActivity : ComponentActivity() {
                         url = screen.url,
                         subtitle = screen.subtitle,
                         onExit = { leave(screen) },
-                        onNext = { next -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, next, 0.0) },
+                        onPlay = { key, at -> stack[stack.lastIndex] = Screen.Player(screen.imdbId, key, at) },
+                        picks = picks.takeIf { it.first == screen.imdbId }?.second ?: Picks(),
+                        onPicks = { picks = screen.imdbId to it },
                       )
                     }
                   }

@@ -32,12 +32,15 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.tv.material3.Text
 
 // subtitles.css: size tracks the smaller side — clamp(15px, 3.6vmin + 4px, 60px) — times
 // the viewer's scale; weight 500, line-height 1.3; the box and the edge from the style.
-// `screen` is that side when the overlay sits in a preview smaller than the picture.
+// `screen` is that side when the overlay sits in a preview smaller than the picture. Lines stand
+// 6% up, or as many steps of 5% above that as the style asks for; `raised` keeps them clear of the
+// controls, whichever is higher, and `inset` clear of a panel at the right.
 @Composable
 fun SubtitleOverlay(
   active: List<Cue>,
@@ -45,12 +48,12 @@ fun SubtitleOverlay(
   raised: Boolean,
   modifier: Modifier = Modifier,
   screen: Dp? = null,
+  inset: Dp = 0.dp,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val vmin = with(density) { (screen ?: minOf(maxWidth, maxHeight)).toPx() } / 100f
     val px = (3.6f * vmin + 4f * density.density).coerceIn(15f * density.density, 60f * density.density) * style.size
-    val fontSize = with(density) { px.toSp() }
     val bitmaps = active.mapNotNull { it.bitmap }
     if (bitmaps.isNotEmpty())
       Canvas(Modifier.fillMaxSize()) {
@@ -58,16 +61,23 @@ fun SubtitleOverlay(
           val k = minOf(size.width / b.screenW, size.height / b.screenH)
           val ox = (size.width - b.screenW * k) / 2
           val oy = (size.height - b.screenH * k) / 2
+          val ceiling = size.height - (if (raised) CLEAR.toPx() else 0f)
+          val foot = oy + (b.frames.maxOfOrNull { it.y + it.h } ?: 0) * k
           for (f in b.frames) {
             val w = f.w * k * style.size
             val h = f.h * k * style.size
             val x = ox + (f.x + f.w / 2f) * k - w / 2
             val y = oy + (f.y + f.h) * k - h
+            // Only what sits at the bottom moves up; a sign translated at the top stays by it.
+            val low = f.y + f.h / 2 > b.screenH / 2
+            val lift = if (low) maxOf(size.height * STEP_UP * style.height, foot - ceiling) else 0f
+            val free = size.width - inset.toPx()
+            val left = if (inset > 0.dp) minOf(x - inset.toPx() / 2, free - w) else x
             drawImage(
               f.bitmap.asImageBitmap(),
               srcOffset = IntOffset.Zero,
               srcSize = IntSize(f.w, f.h),
-              dstOffset = IntOffset(x.toInt(), y.toInt()),
+              dstOffset = IntOffset(left.toInt(), (y - lift).coerceAtLeast(0f).toInt()),
               dstSize = IntSize(w.toInt(), h.toInt()),
               alpha = style.opacity,
             )
@@ -76,57 +86,70 @@ fun SubtitleOverlay(
       }
     val lines = active.mapNotNull { it.text }
     if (lines.isNotEmpty()) {
-      val base =
-        TextStyle(
-          fontSize = fontSize,
-          fontWeight = FontWeight.Medium,
-          lineHeight = 1.3.em,
-          textAlign = TextAlign.Center,
-          color = style.color,
-        )
+      val low = maxHeight * (LOWEST + STEP_UP * style.height)
       // Opacity applies to the block, as `.subtitles { opacity }` does, so the
       // fill, edge and box dim together instead of compounding.
       Column(
-        Modifier.align(Alignment.BottomCenter)
-          .fillMaxWidth(0.9f)
-          .padding(bottom = if (raised) maxHeight * 0.14f else maxHeight * 0.06f)
+        Modifier.align(Alignment.BottomStart)
+          .fillMaxWidth()
+          .padding(
+            start = maxWidth * 0.05f,
+            end = maxOf(inset, maxWidth * 0.05f),
+            bottom = if (raised) maxOf(CLEAR, low) else low,
+          )
           .alpha(style.opacity),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         lines.forEachIndexed { i, raw ->
           if (i > 0) Spacer(Modifier.height(with(density) { (px * 0.15f).toDp() }))
-          val text = vttToAnnotated(raw)
-          val bg =
-            when (style.background) {
-              Backdrop.Solid -> Color.Black
-              Backdrop.Dim -> Color.Black.copy(alpha = 0.6f)
-              Backdrop.None -> Color.Transparent
-            }
-          Box(
-            Modifier.background(bg, RoundedCornerShape(with(density) { (px * 0.15f).toDp() }))
-              .padding(
-                horizontal = with(density) { (px * 0.3f).toDp() },
-                vertical = with(density) { (px * 0.05f).toDp() },
-              ),
-          ) {
-            // One Text draws one shadow, so the edge is built in passes under the fill, in
-            // the order paint-order: stroke fill gives: shadows, then the stroke, then the fill.
-            // Shadow edge: text-shadow 0 0 .16em/.9, 0 .04em .1em/.85, 0 0 .4em/.6 plus a .03em/.7 stroke.
-            // Outline: a .07em black stroke alone. Stroke widths double: Compose centres them on the glyph edge.
-            for (shadow in edgeShadows(style.edge, px)) Text(text, style = base.copy(shadow = shadow))
-            val stroke =
-              when (style.edge) {
-                Edge.Shadow -> px * 0.03f to Color.Black.copy(alpha = 0.7f)
-                Edge.Outline -> px * 0.07f to Color.Black
-                Edge.None -> null
-              }
-            if (stroke != null)
-              Text(text, style = base.copy(color = stroke.second, drawStyle = Stroke(width = stroke.first * 2)))
-            Text(text, style = base)
-          }
+          StyledLine(vttToAnnotated(raw), style, px)
         }
       }
     }
+  }
+}
+
+private const val LOWEST = 0.06f
+private const val STEP_UP = 0.05f
+// The player's controls, from the bottom of the screen to above the bar.
+private val CLEAR = 104.dp
+
+// One cue in its box, `px` high: the edge is built in passes under the fill.
+@Composable
+fun StyledLine(text: AnnotatedString, style: SubtitleStyle, px: Float) {
+  val density = LocalDensity.current
+  val base =
+    TextStyle(
+      fontSize = with(density) { px.toSp() },
+      fontWeight = FontWeight.Medium,
+      lineHeight = 1.3.em,
+      textAlign = TextAlign.Center,
+      color = style.color,
+    )
+  val bg =
+    when (style.background) {
+      Backdrop.Solid -> Color.Black
+      Backdrop.Dim -> Color.Black.copy(alpha = 0.6f)
+      Backdrop.None -> Color.Transparent
+    }
+  Box(
+    Modifier.background(bg, RoundedCornerShape(with(density) { (px * 0.15f).toDp() }))
+      .padding(horizontal = with(density) { (px * 0.3f).toDp() }, vertical = with(density) { (px * 0.05f).toDp() }),
+  ) {
+    // One Text draws one shadow, so the passes go in the order paint-order: stroke fill
+    // gives: shadows, then the stroke, then the fill.
+    // Shadow edge: text-shadow 0 0 .16em/.9, 0 .04em .1em/.85, 0 0 .4em/.6 plus a .03em/.7 stroke.
+    // Outline: a .07em black stroke alone. Stroke widths double: Compose centres them on the glyph edge.
+    for (shadow in edgeShadows(style.edge, px)) Text(text, style = base.copy(shadow = shadow))
+    val stroke =
+      when (style.edge) {
+        Edge.Shadow -> px * 0.03f to Color.Black.copy(alpha = 0.7f)
+        Edge.Outline -> px * 0.07f to Color.Black
+        Edge.None -> null
+      }
+    if (stroke != null)
+      Text(text, style = base.copy(color = stroke.second, drawStyle = Stroke(width = stroke.first * 2)))
+    Text(text, style = base)
   }
 }
 

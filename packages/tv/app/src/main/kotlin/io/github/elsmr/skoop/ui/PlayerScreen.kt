@@ -1,30 +1,33 @@
 package io.github.elsmr.skoop.ui
 
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,18 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -54,11 +49,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +63,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -83,14 +78,11 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.composables.icons.lucide.AudioLines
 import com.composables.icons.lucide.Captions
-import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ListVideo
 import com.composables.icons.lucide.Lucide
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.cast.Controls
@@ -101,41 +93,34 @@ import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.brings
 import io.github.elsmr.skoop.net.iso3
-import io.github.elsmr.skoop.net.language
 import io.github.elsmr.skoop.net.title
-import io.github.elsmr.skoop.player.BACKDROP_NAMES
-import io.github.elsmr.skoop.player.Backdrop
-import io.github.elsmr.skoop.player.COLOUR_NAMES
 import io.github.elsmr.skoop.player.Cue
-import io.github.elsmr.skoop.player.EDGE_NAMES
-import io.github.elsmr.skoop.player.Edge
 import io.github.elsmr.skoop.player.PGS
-import io.github.elsmr.skoop.player.PRESET_NAMES
+import io.github.elsmr.skoop.player.Picks
 import io.github.elsmr.skoop.player.SKIP_REPEAT_MS
 import io.github.elsmr.skoop.player.SKIP_REST_MS
-import io.github.elsmr.skoop.player.SUBTITLE_COLORS
-import io.github.elsmr.skoop.player.SUBTITLE_OPACITIES
-import io.github.elsmr.skoop.player.SUBTITLE_PRESETS
-import io.github.elsmr.skoop.player.SUBTITLE_SIZES
 import io.github.elsmr.skoop.player.Skipping
 import io.github.elsmr.skoop.player.SubtitleOverlay
+import io.github.elsmr.skoop.player.SubtitlePick
 import io.github.elsmr.skoop.player.SubtitleStyle
-import io.github.elsmr.skoop.player.clock
+import io.github.elsmr.skoop.player.audioIn
 import io.github.elsmr.skoop.player.downloadFront
+import io.github.elsmr.skoop.player.kind
 import io.github.elsmr.skoop.player.loadPlayback
 import io.github.elsmr.skoop.player.loadSubtitleStyle
 import io.github.elsmr.skoop.player.parseSup
 import io.github.elsmr.skoop.player.parseVtt
-import io.github.elsmr.skoop.player.presetOf
-import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.probeCaps
 import io.github.elsmr.skoop.player.saveSubtitleStyle
 import io.github.elsmr.skoop.player.skipStep
 import io.github.elsmr.skoop.player.stretches
-import io.github.elsmr.skoop.wire.EpisodeView
+import io.github.elsmr.skoop.player.subtitleIn
 import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.Season
 import io.github.elsmr.skoop.wire.Skip
+import io.github.elsmr.skoop.wire.Stream
 import io.github.elsmr.skoop.wire.SubtitleTrack
+import java.util.Date
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -189,10 +174,14 @@ private enum class Zone {
   Panel,
 }
 
-private val Arrows = setOf(FocusDirection.Left, FocusDirection.Right, FocusDirection.Up, FocusDirection.Down)
-
 // Where the chips and the panels stand: just above the bar.
 private val PanelRise = 92.dp
+
+private enum class Menu {
+  Audio,
+  Subtitles,
+  Episodes,
+}
 
 private const val IDLE_MS = 3_000L
 // A frame later than this after a skip's press gets the thumbnail in its place, if there is one.
@@ -219,7 +208,11 @@ fun PlayerScreen(
   startAt: Double,
   title: String,
   onExit: () -> Unit,
-  onNext: ((String) -> Unit)? = null,
+  // Another episode of the same title, from `at` or, null, where it was left.
+  onPlay: ((key: String, at: Double?) -> Unit)? = null,
+  // What was picked by hand in the episode before, and where picks here go.
+  picks: Picks = Picks(),
+  onPicks: (Picks) -> Unit = {},
   url: String? = null,
   subtitle: String? = null,
 ) {
@@ -229,9 +222,12 @@ fun PlayerScreen(
   val caps = remember { probeCaps(context) }
 
   var file by remember { mutableStateOf<MediaFile?>(null) }
-  var nextKey by remember { mutableStateOf<String?>(null) }
+  var files by remember { mutableStateOf<List<MediaFile>>(emptyList()) }
+  val nextKey by remember {
+    derivedStateOf { files.map { it.key }.filter { it > key && it != "movie" }.minOrNull().takeIf { onPlay != null } }
+  }
   // Episodes on disk after this one in its season.
-  var seasonLeft by remember { mutableStateOf(0) }
+  val seasonLeft by remember { derivedStateOf { files.count { it.key > key && it.key.take(3) == key.take(3) } } }
   var source by remember { mutableStateOf<Source?>(null) }
   var error by remember { mutableStateOf<String?>(null) }
   var position by remember { mutableStateOf(startAt) }
@@ -244,14 +240,15 @@ fun PlayerScreen(
   var skipping by remember { mutableStateOf<Skipping?>(null) }
   // Seconds that can be played of a file still downloading; null once it is whole.
   var front by remember { mutableStateOf<Double?>(null) }
-  var menu by remember { mutableStateOf<String?>(null) }
+  var menu by remember { mutableStateOf<Menu?>(null) }
+  val stylePrefs = remember { context.getSharedPreferences("subtitles", android.content.Context.MODE_PRIVATE) }
   var audioIdx by remember { mutableStateOf<Int?>(null) }
   var subId by remember { mutableStateOf<String?>(null) }
-  var page by remember { mutableStateOf("tracks") }
+  var timeLeft by remember { mutableStateOf(stylePrefs.getBoolean("timeLeft", false)) }
+  var tab by remember { mutableStateOf(SubtitleTab.Tracks) }
   var allSubs by remember { mutableStateOf(false) }
   // A nudge shows at once; the daemon keeps it with the file for everyone.
   var nudged by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
-  val stylePrefs = remember { context.getSharedPreferences("subtitles", android.content.Context.MODE_PRIVATE) }
   var styleSdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, false)) }
   var styleHdr by remember { mutableStateOf(loadSubtitleStyle(stylePrefs, true)) }
   val playback = remember { loadPlayback(stylePrefs) }
@@ -260,15 +257,31 @@ fun PlayerScreen(
   val deviceLanguages = remember(locales) { (0 until locales.size()).map { iso3(locales[it].toLanguageTag()) } }
   val languages = userPrefs.languages?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
   val audioLanguages = userPrefs.audio?.map(::iso3)?.takeIf { it.isNotEmpty() } ?: deviceLanguages
-  // Episode names, for the header and Next up; a film has none.
-  var episodes by remember { mutableStateOf<List<EpisodeView>>(emptyList()) }
-  LaunchedEffect(imdbId) {
-    if (key != "movie") {
-      val d = daemon.item(imdbId)
-      if (d is Outcome.Ok) episodes = d.value.seasons.flatMap { it.episodes }
+  // The seasons, for the header, Next episode and the episodes panel; a film has none.
+  var seasons by remember { mutableStateOf<List<Season>>(emptyList()) }
+  val watch by live.watch.collectAsStateWithLifecycle()
+  suspend fun readSeasons() {
+    (daemon.item(imdbId) as? Outcome.Ok)?.let { d -> seasons = d.value.seasons.filter { it.episodes.isNotEmpty() } }
+  }
+  val library by live.rows.collectAsStateWithLifecycle()
+  // Its row changes as an episode lands, which may be the next one.
+  val row = library?.firstOrNull { it.imdbId == imdbId }
+  LaunchedEffect(row) {
+    if (key == "movie") return@LaunchedEffect
+    readSeasons()
+    (daemon.files(imdbId) as? Outcome.Ok)?.let { files = it.value }
+  }
+  // What is on its way moves on while it is being looked at.
+  LaunchedEffect(menu == Menu.Episodes) {
+    if (menu != Menu.Episodes) return@LaunchedEffect
+    live.refreshWatch()
+    while (true) {
+      readSeasons()
+      (daemon.files(imdbId) as? Outcome.Ok)?.let { files = it.value }
+      delay(5_000)
     }
   }
-  val episodeName = { k: String -> listOfNotNull(k, episodes.firstOrNull { it.key == k }?.title).joinToString(" · ") }
+  val episode = { k: String -> seasons.firstNotNullOfOrNull { s -> s.episodes.firstOrNull { it.key == k } } }
   var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
   var windows by remember { mutableStateOf<Set<Int>>(emptySet()) }
   var skippedIntro by remember { mutableStateOf(false) }
@@ -287,6 +300,8 @@ fun PlayerScreen(
   val centre = remember { FocusRequester() }
   val playButton = remember { FocusRequester() }
   val failure = remember { FocusRequester() }
+  // The button that opened each panel, which has focus back once it closes.
+  val openers = remember { Menu.entries.associateWith { FocusRequester() } }
   var zone by remember { mutableStateOf<Zone?>(null) }
   // Leaving the composition says nothing to onFocusChanged, so a zone is asked for again when what it held goes.
   val inZone = { z: Zone ->
@@ -453,24 +468,44 @@ fun PlayerScreen(
       skipBy(by(e.eventTime - e.downTime))
     }
   }
-  // Back climbs out of a menu page, then hides the chrome, then leaves. Registered as a
+  // The audio of a file played as it is: the extractor lists its tracks in the file's order, as
+  // ffprobe does. Left alone, the player would go by the file's own default.
+  val hear = {
+    player.currentTracks.groups
+      .filter { it.type == C.TRACK_TYPE_AUDIO }
+      .getOrNull(file?.audio.orEmpty().indexOfFirst { it.index == audioIdx })
+      ?.let {
+        player.trackSelectionParameters =
+          player.trackSelectionParameters
+            .buildUpon()
+            .setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, 0))
+            .build()
+      }
+    Unit
+  }
+  val pickSubtitle = { id: String? ->
+    subId = id
+    onPicks(picks.copy(subtitles = SubtitlePick(file?.subtitles?.firstOrNull { it.id == id }?.kind)))
+  }
+  val playNext = { nextKey?.let { onPlay?.invoke(it, 0.0) } ?: Unit }
+  val close = {
+    menu?.let { openers.getValue(it).requestFocus() }
+    menu = null
+    wake()
+  }
+  val open = { m: Menu ->
+    settle()
+    tab = SubtitleTab.Tracks
+    if (menu == m) close() else menu = m
+    wake()
+  }
+  // Back closes a panel, undoes a skip, hides the controls, and only then leaves. Registered as a
   // back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK to the view tree.
   val back = {
+    val s = skipping
     when {
-      menu != null -> {
-        page =
-          when (page) {
-            "tracks" -> {
-              menu = null
-              "tracks"
-            }
-            "style",
-            "offset" -> "tracks"
-            else -> "style"
-          }
-        wake()
-      }
-      skipping != null -> seekTo(skipping!!.origin)
+      menu != null -> close()
+      s != null -> seekTo(s.origin)
       shown && !paused -> shown = false
       else -> onExit()
     }
@@ -484,7 +519,7 @@ fun PlayerScreen(
       player.pause()
       receiver.report(status().copy(state = "IDLE", idleReason = "FINISHED"))
       scope.launch { daemon.markWatched(imdbId, key) }
-      if (nextKey == null || onNext == null || nextCancelled || !playback.autoplay) onExit()
+      if (nextKey == null || nextCancelled || !playback.autoplay) onExit()
     }
   }
   val controls = remember {
@@ -493,6 +528,7 @@ fun PlayerScreen(
     val halt = pause
     val jump = seekTo
     val now = status
+    val pick = pickSubtitle
     object : Controls {
       override fun play() {
         resume()
@@ -510,9 +546,7 @@ fun PlayerScreen(
 
       override fun stop() = onExit()
 
-      override fun subtitles(id: String?) {
-        subId = id
-      }
+      override fun subtitles(id: String?) = pick(id)
 
       override fun status() = now()
     }
@@ -556,14 +590,14 @@ fun PlayerScreen(
           return@LaunchedEffect
         }
         file = f
-        nextKey = r.value.map { it.key }.filter { it > key && it != "movie" }.minOrNull()
-        seasonLeft = r.value.count { it.key > key && it.key.take(3) == key.take(3) }
+        files = r.value
         val video = f.video?.codec
         val cast = url?.let(android.net.Uri::parse)
-        // labels.ts defaultAudio: the first of the viewer's languages with a track, else the file's default, else the
-        // first.
+        // A track like the one picked in the episode before, else labels.ts defaultAudio: the first of the viewer's
+        // languages with a track, else the file's default, else the first.
         val audio =
           cast?.getQueryParameter("audio")?.toIntOrNull()?.let { i -> f.audio.firstOrNull { it.index == i } }
+            ?: picks.audioIn(f)
             ?: audioLanguages.firstNotNullOfOrNull { l -> f.audio.firstOrNull { a -> a.lang?.let(::iso3) == l } }
             ?: f.audio.firstOrNull { it.default }
             ?: f.audio.firstOrNull()
@@ -588,8 +622,13 @@ fun PlayerScreen(
         // (subtitles.ts offersAll: a list of five or fewer is offered whole).
         val wanted = preferred(f, languages)
         subId =
-          if (cast != null) subtitle else if (playback.subtitlesOn) wanted.firstOrNull { !it.forced }?.id else null
-        allSubs = wanted.isEmpty() || f.subtitles.size <= 5
+          when {
+            cast != null -> subtitle
+            // Turned off by hand in the episode before.
+            picks.subtitles?.let { it.kind == null } == true -> null
+            else -> picks.subtitleIn(f)?.id ?: wanted.firstOrNull { !it.forced }?.id?.takeIf { playback.subtitlesOn }
+          }
+        allSubs = wanted.isEmpty() || f.subtitles.size <= 5 || (subId != null && wanted.none { it.id == subId })
       }
       is Outcome.Err -> error = r.message
     }
@@ -691,6 +730,10 @@ fun PlayerScreen(
           // A skip may touch the end on its way; only settling there finishes the film.
           if (skipping != null) return
           if (state == Player.STATE_ENDED) finish() else receiver.report(status())
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+          if (source == Source.Direct) hear()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = held()
@@ -890,13 +933,20 @@ fun PlayerScreen(
   }
 
   val f = file
+  val pickAudio = { a: Stream ->
+    audioIdx = a.index
+    onPicks(picks.copy(audio = a.kind))
+    position = player.currentPosition / 1000.0
+    // The remux is told which track to carry; direct play switches in the player.
+    val s = source
+    if (s is Source.Hls) source = s.copy(audio = a.index) else hear()
+  }
   // Neither is offered while a skip passes through it.
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { skipping == null && error == null }
   val credits = f?.let { creditsAt(it.skips, position) }?.takeIf { skipping == null }
   // Back before the credits, Next episode is offered again when they come round.
   LaunchedEffect(credits == null) { if (credits == null && skipping == null) nextCancelled = false }
-  val offer =
-    nextKey != null && onNext != null && !nextCancelled && error == null && menu == null && (ended || credits != null)
+  val offer = nextKey != null && !nextCancelled && error == null && menu == null && (ended || credits != null)
   // Registered after `back`, so it wins while the card is up.
   BackHandler(enabled = offer) { if (ended) onExit() else nextCancelled = true }
   // Only an intro the daemon is sure of is jumped unasked; a guess still offers the chip.
@@ -1008,8 +1058,7 @@ fun PlayerScreen(
           // Player.tsx shortcuts a remote has keys for: n plays what is next, Home
           // restarts, c cycles the offered tracks, a digit jumps to that tenth.
           KeyEvent.KEYCODE_MEDIA_NEXT -> {
-            val n = nextKey
-            if (n != null && onNext != null) onNext(n)
+            playNext()
             true
           }
           KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
@@ -1020,7 +1069,7 @@ fun PlayerScreen(
           KeyEvent.KEYCODE_CAPTIONS -> {
             if (f != null) {
               val ids = (if (allSubs) f.subtitles else preferred(f, languages)).map { it.id }
-              subId = ids.getOrNull(ids.indexOf(subId) + 1)
+              pickSubtitle(ids.getOrNull(ids.indexOf(subId) + 1))
             }
             wake()
             true
@@ -1082,52 +1131,25 @@ fun PlayerScreen(
       if (skipping != null) Stopgap({ n -> "/media/$imdbId/$key/trickplay/$n" }, tp, position, show = late, daemon)
     }
 
-    // The line under a moving picture is the one being left.
-    if (skipping == null) SubtitleOverlay(active, subStyle, raised = full)
+    Shades(top = { chrome }, bottom = { footer })
+
+    // The line under a moving picture is the one being left, so a skip shows none.
+    // While the style is being chosen there is always one to judge it by.
+    val styling = menu == Menu.Subtitles && tab == SubtitleTab.Style
+    val sample = stringResource(R.string.subtitle_sample)
+    if (skipping == null)
+      SubtitleOverlay(
+        if (styling && active.isEmpty()) listOf(Cue(0.0, 1.0, text = sample)) else active,
+        subStyle,
+        raised = full,
+        inset = if (menu != null) PageX + PanelWidth + 12.dp else 0.dp,
+      )
 
     if ((preparing || arriving) && error == null) {
       val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == file?.name }?.ratio
-      Column(
-        Modifier.align(Alignment.Center).width(448.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        Spinner(Modifier.size(32.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(
-          dots(
-            if (arriving) stringResource(R.string.fetching_metadata)
-            else if (ratio == null) stringResource(R.string.preparing_for_playback)
-            else stringResource(R.string.preparing_for_playback_progress, "${Math.round(ratio * 100)}%"),
-          ),
-          style = MaterialTheme.typography.bodyMedium,
-          color = Palette.scrimForeground.copy(alpha = 0.8f),
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-          stringResource(if (arriving) R.string.downloading_hint else R.string.preparing_hint),
-          style = MaterialTheme.typography.bodySmall,
-          color = Palette.scrimForeground.copy(alpha = 0.5f),
-          textAlign = TextAlign.Center,
-        )
-      }
+      Waiting(arriving, ratio, Modifier.align(Alignment.Center))
     } else if (stalled && error == null) Spinner(Modifier.align(Alignment.Center).size(40.dp))
-    if (error != null)
-      Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-          stringResource(R.string.cannot_play_this),
-          style = MaterialTheme.typography.titleLarge,
-          color = Palette.scrimForeground,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(error!!, style = MaterialTheme.typography.bodyMedium, color = Palette.scrimForeground.copy(alpha = 0.7f))
-        Spacer(Modifier.height(16.dp))
-        SkoopButton(
-          stringResource(R.string.back),
-          onClick = onExit,
-          primary = false,
-          modifier = Modifier.focusRequester(failure),
-        )
-      }
+    error?.let { Failed(it, onExit, Modifier.focusRequester(failure), Modifier.align(Alignment.Center)) }
 
     CentrePlay(
       paused && menu == null && error == null && !preparing && !arriving,
@@ -1139,35 +1161,12 @@ fun PlayerScreen(
     PlayFlash(played, Modifier.align(Alignment.Center))
     SkipSpoken(skipping)
 
-    // Top: the title, from-black/70 to transparent. No close button: BACK leaves.
-    Row(
-      Modifier.align(Alignment.TopStart)
-        .graphicsLayer { alpha = chrome }
-        .fillMaxWidth()
-        .background(Brush.verticalGradient(0f to Palette.scrim.copy(alpha = 0.7f), 1f to Color.Transparent))
-        .padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp),
-      verticalAlignment = Alignment.Top,
-    ) {
-      Column(
-        Modifier.weight(1f).padding(top = 4.dp).graphicsLayer { chromeDrift(chrome, TransformOrigin(0f, 0f), -1) },
-      ) {
-        Text(
-          title,
-          style = MaterialTheme.typography.titleLarge,
-          color = Palette.scrimForeground,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (key != "movie")
-          Text(
-            dots(episodeName(key)),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Palette.scrimForeground.copy(alpha = 0.7f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-      }
-    }
+    Heading(
+      title,
+      if (key == "movie") null else listOfNotNull(key, episode(key)?.title).joinToString(" · "),
+      { chrome },
+      Modifier.align(Alignment.TopStart),
+    )
 
     // Skip intro, or in the credits Next episode, sits above the bar, bottom right.
     val chips = Modifier.align(Alignment.BottomEnd).padding(end = PageX).offset { IntOffset(0, -rise.roundToPx()) }
@@ -1186,7 +1185,7 @@ fun PlayerScreen(
           paused && !ended,
           dismiss = stringResource(if (ended) R.string.cancel else R.string.watch_credits),
           focus = Modifier.focusRequester(chip),
-          onPlay = { onNext!!(nextKey!!) },
+          onPlay = playNext,
           onCancel = { if (ended) onExit() else nextCancelled = true },
           modifier = chips.then(inZone(Zone.Chips)).focusGroup(),
         )
@@ -1202,149 +1201,189 @@ fun PlayerScreen(
         icon = FastForwardFilled,
       )
 
-    // Bottom: the bar and the controls, from-black/80 to transparent.
-    // The gradient only fades; the controls inside it drift and scale, so no scaled edge shows.
-    Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = footer }) {
-      Column(
-        Modifier.fillMaxWidth()
-          .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.scrim.copy(alpha = 0.85f)))
-          .padding(start = PageX, end = PageX, top = 96.dp, bottom = 22.dp)
-          .graphicsLayer { chromeDrift(footer, TransformOrigin(0.5f, 1f), 1) },
-      ) {
-        ProgressBar(
-          position = position,
-          buffered = buffered,
-          duration = duration,
-          front = front,
-          skipping = skipping,
-          stretches = remember(f, duration) { stretches(f?.skips.orEmpty(), duration) },
-          onSeek = seekTo,
-          modifier = Modifier.focusRequester(bar).then(inZone(Zone.Bar)),
+    Footer({ footer }, Modifier.align(Alignment.BottomStart)) {
+      ProgressBar(
+        position = position,
+        buffered = buffered,
+        duration = duration,
+        front = front,
+        skipping = skipping,
+        stretches = remember(f, duration) { stretches(f?.skips.orEmpty(), duration) },
+        onSeek = seekTo,
+        modifier = Modifier.focusRequester(bar).then(inZone(Zone.Bar)),
+      )
+      ControlRow(Modifier.graphicsLayer { alpha = chrome }.then(inZone(Zone.Row))) {
+        IconControl(
+          if (paused) PlayFilled else PauseFilled,
+          stringResource(if (paused) R.string.play else R.string.pause),
+          onClick = toggle,
+          modifier = Modifier.focusRequester(playButton),
+          labelled = menu == null,
+          align = Alignment.Start,
         )
-        Row(
-          Modifier.graphicsLayer { alpha = chrome }
-            .then(inZone(Zone.Row))
-            .focusProperties { this.onExit = { if (requestedFocusDirection in Arrows) cancelFocusChange() } }
-            .focusGroup(),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val next = nextKey
+        if (next != null) {
+          val e = episode(next)
           IconControl(
-            if (paused) PlayFilled else PauseFilled,
-            stringResource(if (paused) R.string.play else R.string.pause),
-            onClick = toggle,
-            modifier = Modifier.focusRequester(playButton),
-          )
-          Spacer(Modifier.width(10.dp))
-          Text(
-            "${clock(position)}",
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Default),
-            color = Palette.scrimForeground.copy(alpha = 0.7f),
-          )
-          Text(
-            " / ${clock(duration)}",
-            style = MaterialTheme.typography.labelMedium,
-            color = Palette.scrimForeground.copy(alpha = 0.5f),
-          )
-          Spacer(Modifier.weight(1f))
-          // Menus.tsx: the audio and subtitle menus open from the web's icon buttons.
-          if ((f?.audio?.size ?: 0) > 1)
-            IconControl(
-              Lucide.AudioLines,
-              stringResource(R.string.audio),
-              selected = menu == "audio",
-              onClick = {
-                menu = if (menu == "audio") null else "audio"
-                page = "tracks"
-                wake()
-              },
-            )
-          if (!f?.subtitles.isNullOrEmpty()) {
-            Spacer(Modifier.width(6.dp))
-            IconControl(
-              Lucide.Captions,
-              stringResource(R.string.subtitles),
-              selected = menu == "subs",
-              onClick = {
-                menu = if (menu == "subs") null else "subs"
-                page = "tracks"
-                wake()
-              },
-            )
+            SkipForwardFilled,
+            listOfNotNull(stringResource(R.string.next_episode), e?.title).joinToString(": "),
+            onClick = playNext,
+            labelled = menu == null,
+            align = Alignment.Start,
+          ) {
+            NextTip(e, downloadNote(e), daemon::url)
           }
         }
+        Spacer(Modifier.width(2.dp))
+        TimeControl(
+          position,
+          duration,
+          timeLeft,
+          onClick = {
+            timeLeft = !timeLeft
+            stylePrefs.edit { putBoolean("timeLeft", timeLeft) }
+          },
+          labelled = menu == null,
+        )
+        Spacer(Modifier.width(6.dp))
+        val here = front
+        val ends =
+          if (here != null) stringResource(R.string.downloading_percent, "${(here / duration * 100).toInt()}%")
+          else
+            stringResource(
+              R.string.ends_at,
+              DateFormat.getTimeFormat(context)
+                .format(Date(System.currentTimeMillis() + ((duration - position) * 1000).toLong())),
+            )
+        if (duration > 0) Text(ends, style = MaterialTheme.typography.labelLarge, color = Quiet)
+        Spacer(Modifier.weight(1f))
+        if (seasons.isNotEmpty())
+          IconControl(
+            Lucide.ListVideo,
+            stringResource(R.string.episodes),
+            onClick = { open(Menu.Episodes) },
+            modifier = Modifier.focusRequester(openers.getValue(Menu.Episodes)),
+            selected = menu == Menu.Episodes,
+            labelled = menu == null,
+          )
+        if ((f?.audio?.size ?: 0) > 1)
+          IconControl(
+            Lucide.AudioLines,
+            stringResource(R.string.audio),
+            onClick = { open(Menu.Audio) },
+            modifier = Modifier.focusRequester(openers.getValue(Menu.Audio)),
+            selected = menu == Menu.Audio,
+            labelled = menu == null,
+          )
+        if (!f?.subtitles.isNullOrEmpty())
+          IconControl(
+            Lucide.Captions,
+            stringResource(R.string.subtitles),
+            onClick = { open(Menu.Subtitles) },
+            modifier = Modifier.focusRequester(openers.getValue(Menu.Subtitles)),
+            selected = menu == Menu.Subtitles,
+            mark = subId != null,
+            labelled = menu == null,
+            align = Alignment.End,
+          )
       }
     }
 
-    // Menus.tsx: one glass card above the controls whose pages replace each other —
-    // the track list, the style summary, one list per attribute, the timing nudge.
-    if (menu != null && f != null) {
-      val rows: List<MenuRow> =
-        if (menu == "audio")
-          listOf(MenuRow.Label(stringResource(R.string.audio))) +
-            f.audio.map { a ->
-              val (name, detail) = audioLabel(a)
-              MenuRow.Choice(name, detail, on = a.index == audioIdx) {
-                audioIdx = a.index
-                position = player.currentPosition / 1000.0
-                // Direct play switches in the player — the extractor lists audio tracks in the
-                // file's order, as ffprobe does; the remux is told which track to carry.
-                source =
-                  when (val s = source) {
-                    is Source.Hls -> s.copy(audio = a.index)
-                    else -> {
-                      val group =
-                        player.currentTracks.groups
-                          .filter { it.type == C.TRACK_TYPE_AUDIO }
-                          .getOrNull(f.audio.indexOf(a))
-                          ?.mediaTrackGroup
-                      if (group != null)
-                        player.trackSelectionParameters =
-                          player.trackSelectionParameters
-                            .buildUpon()
-                            .setOverrideForType(TrackSelectionOverride(group, 0))
-                            .build()
-                      s
-                    }
-                  }
-                menu = null
-              }
-            }
-        else
-          subtitleRows(
-            page = page,
-            go = { page = it },
-            file = f,
-            sub = subId,
-            offered = if (allSubs) f.subtitles else preferred(f, languages),
-            all = allSubs,
-            onPick = {
-              subId = it
-              menu = null
-            },
-            onShowAll = { allSubs = true },
-            style = subStyle,
-            hdr = hdr,
-            setStyle = setStyle,
-            auto = auto,
-            rate = track?.timing?.rate ?: 1.0,
-            manual = manual,
-            setManual = { seconds ->
-              val id = subId ?: return@subtitleRows
-              val rounded = Math.round(seconds * 1000) / 1000.0
-              nudged = nudged + (id to rounded)
-              scope.launch { daemon.put("/media/$imdbId/$key/subs/$id/offset", """{"seconds":$rounded}""") }
-            },
-          )
-      Menu(rows, page, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
+    // One panel at a time, above the controls at the right.
+    val card = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = PanelRise)
+    PanelMotion(menu == Menu.Audio, card) {
+      AudioPanel(f?.audio.orEmpty(), audioIdx, pickAudio, inZone(Zone.Panel))
+    }
+    PanelMotion(menu == Menu.Subtitles, card) {
+      SubtitlePanel(
+        tab = tab,
+        onTab = { tab = it },
+        offered = f?.let { if (allSubs) it.subtitles else preferred(it, languages) }.orEmpty(),
+        total = f?.subtitles?.size ?: 0,
+        current = subId,
+        onPick = pickSubtitle,
+        onShowAll = { allSubs = true },
+        timing = SubtitleTiming(auto, track?.timing?.rate ?: 1.0, manual),
+        onNudge = { seconds ->
+          subId?.let { id ->
+            val rounded = Math.round(seconds * 1000) / 1000.0
+            nudged = nudged + (id to rounded)
+            scope.launch { daemon.put("/media/$imdbId/$key/subs/$id/offset", """{"seconds":$rounded}""") }
+          }
+        },
+        style = subStyle,
+        hdr = hdr,
+        onStyle = setStyle,
+        modifier = inZone(Zone.Panel),
+      )
+    }
+    PanelMotion(menu == Menu.Episodes, card) {
+      EpisodesPanel(
+        seasons = seasons,
+        playing = key,
+        progress = if (duration > 0) (position / duration).toFloat() else 0f,
+        playable = remember(files) { files.map { it.key }.toSet() },
+        watched = remember(watch) { watch?.rows.orEmpty().filter { it.imdbId == imdbId } },
+        url = daemon::url,
+        onPick = { k -> if (k == key) close() else onPlay?.invoke(k, null) },
+        modifier = inZone(Zone.Panel),
+      )
     }
   }
 }
 
-private fun GraphicsLayerScope.chromeDrift(t: Float, origin: TransformOrigin, direction: Int) {
-  translationY = direction * 8.dp.toPx() * (1 - t)
-  scaleX = 0.98f + 0.02f * t
-  scaleY = scaleX
-  transformOrigin = origin
+@Composable
+private fun PanelMotion(open: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+  AnimatedVisibility(
+    open,
+    modifier,
+    enter =
+      fadeIn(tween(Tokens.Duration.base)) +
+        slideInVertically(tween(Tokens.Duration.base, easing = Tokens.Easing.out)) { it / 24 },
+    exit = fadeOut(tween(100)),
+  ) {
+    content()
+  }
+}
+
+// The file is on its way, or its keyframes are being indexed for the remux.
+@Composable
+private fun Waiting(arriving: Boolean, ratio: Double?, modifier: Modifier) {
+  Column(modifier.width(448.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Spinner(Modifier.size(32.dp))
+    Spacer(Modifier.height(12.dp))
+    Text(
+      dots(
+        if (arriving) stringResource(R.string.fetching_metadata)
+        else if (ratio == null) stringResource(R.string.preparing_for_playback)
+        else stringResource(R.string.preparing_for_playback_progress, "${Math.round(ratio * 100)}%"),
+      ),
+      style = MaterialTheme.typography.bodyMedium,
+      color = Palette.scrimForeground.copy(alpha = 0.8f),
+    )
+    Spacer(Modifier.height(12.dp))
+    Text(
+      stringResource(if (arriving) R.string.downloading_hint else R.string.preparing_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = Palette.scrimForeground.copy(alpha = 0.5f),
+      textAlign = TextAlign.Center,
+    )
+  }
+}
+
+@Composable
+private fun Failed(reason: String, onExit: () -> Unit, focus: Modifier, modifier: Modifier) {
+  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(
+      stringResource(R.string.cannot_play_this),
+      style = MaterialTheme.typography.titleLarge,
+      color = Palette.scrimForeground,
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(reason, style = MaterialTheme.typography.bodyMedium, color = Quiet)
+    Spacer(Modifier.height(16.dp))
+    SkoopButton(stringResource(R.string.back), onClick = onExit, primary = false, modifier = focus)
+  }
 }
 
 private suspend fun report(
@@ -1360,68 +1399,6 @@ private suspend fun report(
   else daemon.report(imdbId, key, position, duration.takeIf { it > 0 }, trace)
 }
 
-// labels.ts / subtitles.ts: what a menu row says — a name and a muted detail.
-private val CODEC =
-  mapOf(
-    "eac3" to "E-AC-3",
-    "ac3" to "AC-3",
-    "truehd" to "TrueHD",
-    "opus" to "Opus",
-    "hevc" to "HEVC",
-    "h264" to "H.264",
-    "vp9" to "VP9",
-  )
-
-private fun channels(n: Int?) =
-  when (n) {
-    6 -> "5.1"
-    8 -> "7.1"
-    2 -> "stereo"
-    1 -> "mono"
-    null,
-    0 -> null
-    else -> "${n}ch"
-  }
-
-@Composable
-private fun audioLabel(a: io.github.elsmr.skoop.wire.Stream): Pair<String, String?> =
-  (a.lang?.let(::language) ?: a.title ?: stringResource(R.string.audio)) to
-    listOfNotNull(CODEC[a.codec] ?: a.codec.uppercase(), channels(a.channels)).joinToString(" ")
-
-private val FORMAT =
-  mapOf(
-    "subrip" to "SRT",
-    "srt" to "SRT",
-    "ass" to "ASS",
-    "ssa" to "SSA",
-    "mov_text" to "MP4",
-    "webvtt" to "VTT",
-    "vtt" to "VTT",
-    "text" to "TXT",
-    PGS to "PGS",
-  )
-
-// The language (with SDH / forced) names a track; release-group titles repeat that or
-// say nothing, so they show only without a language. The format only when two rows
-// would otherwise read the same.
-@Composable
-private fun trackLabel(t: SubtitleTrack, among: List<SubtitleTrack>): Pair<String, String?> {
-  val fallback = stringResource(R.string.subtitles)
-  val forced = stringResource(R.string.forced)
-  val name = { x: SubtitleTrack ->
-    listOfNotNull(
-        x.lang?.let(::language) ?: x.title ?: fallback,
-        if (x.sdh) "SDH" else null,
-        if (x.forced) forced else null,
-      )
-      .distinct()
-      .joinToString(" · ")
-  }
-  val n = name(t)
-  val twins = among.count { name(it) == n } > 1
-  return n to if (twins) (FORMAT[t.codec] ?: t.codec.uppercase()) + (t.title?.let { " · $it" } ?: "") else null
-}
-
 // Tracks in the viewer's languages, best language first.
 private fun preferred(file: MediaFile, languages: List<String>): List<SubtitleTrack> =
   file.subtitles
@@ -1429,355 +1406,3 @@ private fun preferred(file: MediaFile, languages: List<String>): List<SubtitleTr
     .filter { it.second >= 0 }
     .sortedBy { it.second }
     .map { it.first }
-
-private sealed interface MenuRow {
-  data class Label(val text: String, val muted: Boolean = false) : MenuRow
-
-  data object Separator : MenuRow
-
-  // A pick with a check on the chosen one; `stay` keeps the menu open, for rows whose effect shows behind it.
-  data class Choice(
-    val name: String,
-    val detail: String? = null,
-    val on: Boolean,
-    val swatch: Color? = null,
-    val pick: () -> Unit,
-  ) : MenuRow
-
-  // Drills into a page, the current value on the right.
-  data class Link(val label: String, val value: String, val swatch: Color? = null, val open: () -> Unit) : MenuRow
-
-  data class Back(val label: String, val open: () -> Unit) : MenuRow
-
-  data class Action(
-    val label: String,
-    val detail: String? = null,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    val enabled: Boolean = true,
-    val run: () -> Unit,
-  ) : MenuRow
-}
-
-private const val OFFSET_STEP = 0.1
-
-private fun signed(s: Double) =
-  (if (s > 0) "+" else if (s < 0) "\u2212" else "") + "%.1f s".format(java.util.Locale.ROOT, Math.abs(s))
-
-private fun percent(v: Float) = "${Math.round(v * 100)}%"
-
-// The ratios the daemon tries, named by the framerates behind them.
-private val FPS =
-  listOf(
-    23.976 / 24 to "24 → 23.976 fps",
-    24 / 23.976 to "23.976 → 24 fps",
-    23.976 / 25 to "25 → 23.976 fps",
-    25 / 23.976 to "23.976 → 25 fps",
-    24.0 / 25 to "25 → 24 fps",
-    25.0 / 24 to "24 → 25 fps",
-  )
-
-private fun rateLabel(rate: Double) =
-  FPS.firstOrNull { Math.abs(it.first - rate) < 1e-6 }?.second ?: "×%.4f".format(java.util.Locale.ROOT, rate)
-
-// Pages of the subtitle menu (Menus.tsx SubtitleMenu): tracks, then style and timing.
-// Edits go to the range in effect (SDR or HDR), so the picture shows the result.
-@Composable
-private fun subtitleRows(
-  page: String,
-  go: (String) -> Unit,
-  file: MediaFile,
-  sub: String?,
-  offered: List<SubtitleTrack>,
-  all: Boolean,
-  onPick: (String?) -> Unit,
-  onShowAll: () -> Unit,
-  style: SubtitleStyle,
-  hdr: Boolean,
-  setStyle: (SubtitleStyle) -> Unit,
-  auto: Double,
-  rate: Double,
-  manual: Double,
-  setManual: (Double) -> Unit,
-): List<MenuRow> {
-  val preset = presetOf(style, hdr)
-  val presetNames = PRESET_NAMES.mapValues { stringResource(it.value) }
-  val colourNames = COLOUR_NAMES.mapValues { stringResource(it.value) }
-  val edgeNames = EDGE_NAMES.mapValues { stringResource(it.value) }
-  val backdropNames = BACKDROP_NAMES.mapValues { stringResource(it.value) }
-  val presetName = preset?.let { presetNames.getValue(it) } ?: stringResource(R.string.custom)
-  // Until the viewer nudges it, the track runs as the daemon timed it.
-  val offset = Math.round((auto + manual) * 1000) / 1000.0
-  val timing =
-    if (manual != 0.0) signed(offset)
-    else if (offset == 0.0) stringResource(R.string.auto) else "${signed(offset)} · ${stringResource(R.string.auto)}"
-  val titles =
-    mapOf(
-      "style" to R.string.style,
-      "preset" to R.string.preset,
-      "size" to R.string.size,
-      "color" to R.string.colour,
-      "opacity" to R.string.brightness,
-      "edge" to R.string.edge,
-      "background" to R.string.background,
-    )
-  fun <V> radios(options: List<V>, current: V, name: (V) -> String, swatch: ((V) -> Color)? = null, set: (V) -> Unit) =
-    options.map { v ->
-      MenuRow.Choice(name(v), on = v == current, swatch = swatch?.invoke(v)) { set(v) }
-    }
-  return when (page) {
-    "tracks" ->
-      listOf(
-        MenuRow.Label(stringResource(R.string.subtitles)),
-        MenuRow.Choice(stringResource(R.string.off), on = sub == null) { onPick(null) },
-      ) +
-        offered.map { t ->
-          val (n, d) = trackLabel(t, offered)
-          MenuRow.Choice(n, d, on = sub == t.id) { onPick(t.id) }
-        } +
-        listOfNotNull(
-          if (!all && offered.size < file.subtitles.size)
-            MenuRow.Action(stringResource(R.string.all_languages, file.subtitles.size), run = onShowAll)
-          else null,
-        ) +
-        listOf(MenuRow.Separator, MenuRow.Link(stringResource(R.string.style), presetName) { go("style") }) +
-        listOfNotNull(if (sub != null) MenuRow.Link(stringResource(R.string.timing), timing) { go("offset") } else null)
-    "offset" ->
-      listOf(
-        MenuRow.Back("${stringResource(R.string.timing)} · $timing") { go("tracks") },
-        MenuRow.Action(stringResource(R.string.show_earlier), "−${Math.round(OFFSET_STEP * 1000)} ms", MinusIcon) {
-          setManual(manual - OFFSET_STEP)
-        },
-        MenuRow.Action(stringResource(R.string.show_later), "+${Math.round(OFFSET_STEP * 1000)} ms", PlusIcon) {
-          setManual(manual + OFFSET_STEP)
-        },
-      ) +
-        listOfNotNull(
-          if (auto != 0.0 || rate != 1.0)
-            MenuRow.Label(
-              listOfNotNull(
-                  if (rate != 1.0) rateLabel(rate) else null,
-                  if (manual != 0.0) stringResource(R.string.timing_auto_you, signed(auto), signed(manual)) else null,
-                )
-                .joinToString(" · "),
-              muted = true,
-            )
-          else null,
-          MenuRow.Separator,
-          MenuRow.Action(
-            stringResource(if (auto != 0.0 || rate != 1.0) R.string.reset_to_auto else R.string.reset),
-            enabled = manual != 0.0,
-          ) {
-            setManual(0.0)
-          },
-        )
-    "style" ->
-      listOf(
-        MenuRow.Back(if (hdr) "${stringResource(R.string.style)} · HDR" else stringResource(R.string.style)) {
-          go("tracks")
-        },
-        MenuRow.Link(stringResource(R.string.preset), presetName) { go("preset") },
-        MenuRow.Separator,
-        MenuRow.Link(
-          stringResource(R.string.size),
-          SUBTITLE_SIZES.firstOrNull { it.first == style.size }?.second ?: percent(style.size),
-        ) {
-          go("size")
-        },
-        MenuRow.Link(
-          stringResource(R.string.colour),
-          colourNames[style.color] ?: "#%06X".format(style.color.toArgb() and 0xFFFFFF),
-          style.color,
-        ) {
-          go("color")
-        },
-        MenuRow.Link(stringResource(R.string.edge), edgeNames.getValue(style.edge)) { go("edge") },
-        MenuRow.Link(stringResource(R.string.background), backdropNames.getValue(style.background)) {
-          go("background")
-        },
-        MenuRow.Link(stringResource(R.string.brightness), percent(style.opacity)) { go("opacity") },
-      )
-    else ->
-      listOf(MenuRow.Back(stringResource(titles.getValue(page))) { go("style") }) +
-        when (page) {
-          "preset" ->
-            SUBTITLE_PRESETS.map { (name, _) ->
-              MenuRow.Choice(presetNames.getValue(name), on = preset == name) { setStyle(presetStyle(name, hdr)) }
-            }
-          "size" ->
-            radios(
-              SUBTITLE_SIZES.map { it.first },
-              style.size,
-              { v -> SUBTITLE_SIZES.first { it.first == v }.second },
-            ) {
-              setStyle(style.copy(size = it))
-            }
-          "color" ->
-            radios(SUBTITLE_COLORS, style.color, { colourNames.getValue(it) }, { it }) {
-              setStyle(style.copy(color = it))
-            }
-          "edge" -> radios(Edge.entries, style.edge, { edgeNames.getValue(it) }) { setStyle(style.copy(edge = it)) }
-          "background" ->
-            radios(Backdrop.entries, style.background, { backdropNames.getValue(it) }) {
-              setStyle(style.copy(background = it))
-            }
-          else -> radios(SUBTITLE_OPACITIES, style.opacity, ::percent) { setStyle(style.copy(opacity = it)) }
-        }
-  }
-}
-
-// dropdown-menu.tsx: rounded-md border bg-popover/80 glass, rows rounded-sm with the
-// check on the left and bg-accent when focused. A new page lands focus on its first
-// row (the chosen one on a list of choices) so the arrows keep working.
-@Composable
-private fun Menu(rows: List<MenuRow>, page: String, modifier: Modifier = Modifier) {
-  val first = remember { FocusRequester() }
-  LaunchedEffect(page) { runCatching { first.requestFocus() } }
-  val target =
-    rows.indexOfFirst { it is MenuRow.Choice && it.on }.takeIf { it >= 0 }
-      ?: rows.indexOfFirst { it !is MenuRow.Label && it !is MenuRow.Separator }
-  val muted = Palette.mutedForeground
-  // Focus stays inside, as in a popover: past the last row the arrows do nothing, BACK leaves.
-  Column(
-    modifier
-      .width(320.dp)
-      .focusProperties { onExit = { cancelFocusChange() } }
-      .focusGroup()
-      .clip(MaterialTheme.shapes.small)
-      .background(Palette.card.copy(alpha = 0.8f))
-      .border(1.dp, Palette.border, MaterialTheme.shapes.small)
-      .padding(4.dp),
-  ) {
-    rows.forEachIndexed { i, row ->
-      val focus = if (i == target) Modifier.focusRequester(first) else Modifier
-      when (row) {
-        is MenuRow.Label ->
-          Text(
-            dots(row.text),
-            style = if (row.muted) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
-            color = if (row.muted) muted else Palette.foreground,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-          )
-        MenuRow.Separator ->
-          Spacer(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.border))
-        is MenuRow.Choice ->
-          MenuItem(row.pick, focus) {
-            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-              if (row.on) Icon(Lucide.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            Spacer(Modifier.width(8.dp))
-            if (row.swatch != null) {
-              Swatch(row.swatch)
-              Spacer(Modifier.width(8.dp))
-            }
-            Text(
-              dots(row.name),
-              style = MaterialTheme.typography.labelLarge,
-              modifier = Modifier.weight(1f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (row.detail != null)
-              Text(
-                dots(row.detail),
-                style = MaterialTheme.typography.labelSmall,
-                color = muted,
-                modifier = Modifier.padding(start = 16.dp),
-              )
-          }
-        is MenuRow.Link ->
-          MenuItem(row.open, focus) {
-            Text(dots(row.label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (row.swatch != null) {
-              Swatch(row.swatch)
-              Spacer(Modifier.width(6.dp))
-            }
-            Text(dots(row.value), style = MaterialTheme.typography.labelSmall, color = muted)
-            Spacer(Modifier.width(4.dp))
-            Icon(ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
-          }
-        is MenuRow.Back -> {
-          MenuItem(row.open, focus) {
-            Icon(ChevronLeft, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(dots(row.label), style = MaterialTheme.typography.labelLarge)
-          }
-          Spacer(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Palette.border))
-        }
-        is MenuRow.Action ->
-          MenuItem(row.run, focus.then(if (row.enabled) Modifier else Modifier.alpha(0.5f)), enabled = row.enabled) {
-            if (row.icon != null) {
-              Icon(row.icon, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(8.dp))
-            }
-            Text(row.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (row.detail != null)
-              Text(
-                dots(row.detail),
-                style = MaterialTheme.typography.labelSmall,
-                color = muted,
-                modifier = Modifier.padding(start = 16.dp),
-              )
-          }
-      }
-    }
-  }
-}
-
-@Composable
-private fun MenuItem(
-  onClick: () -> Unit,
-  modifier: Modifier,
-  enabled: Boolean = true,
-  content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
-  Surface(
-    onClick = onClick,
-    enabled = enabled,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.extraSmall),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = Color.Transparent,
-        focusedContainerColor = Palette.accent,
-        contentColor = Palette.foreground,
-        focusedContentColor = Palette.foreground,
-        disabledContainerColor = Color.Transparent,
-        disabledContentColor = Palette.foreground,
-      ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    modifier = modifier.fillMaxWidth(),
-  ) {
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      content = content,
-    )
-  }
-}
-
-@Composable
-private fun Swatch(color: Color) =
-  Box(
-    Modifier.size(12.dp)
-      .clip(CircleShape)
-      .background(color)
-      .border(1.dp, Palette.scrim.copy(alpha = 0.2f), CircleShape),
-  )
-
-// lucide chevrons, plus and minus (24-unit grid, 2-unit stroke).
-private fun stroked(name: String, d: String) =
-  androidx.compose.ui.graphics.vector.ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-    .apply {
-      addPath(
-        androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toNodes(),
-        stroke = androidx.compose.ui.graphics.SolidColor(Color.White),
-        strokeLineWidth = 2f,
-        strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
-        strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
-      )
-    }
-    .build()
-
-val ChevronRight = stroked("chevron-right", "m9 18 6-6-6-6")
-private val ChevronLeft = stroked("chevron-left", "m15 18-6-6 6-6")
-private val PlusIcon = stroked("plus", "M5 12h14M12 5v14")
-private val MinusIcon = stroked("minus", "M5 12h14")

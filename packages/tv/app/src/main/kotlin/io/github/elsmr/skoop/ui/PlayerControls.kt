@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -109,6 +114,77 @@ internal val FocusLine = Palette.scrimForeground.copy(alpha = 0.85f)
 // How far the bar's own box reaches above its track, and a label above that.
 private val BarBox = 28.dp
 private val LabelRise = 30.dp
+
+// ---- the frame ---------------------------------------------------------------
+
+// Black under the title and under the bar, each fading with what it carries. Drawn before the
+// subtitles, which stand on it.
+@Composable
+fun Shades(top: () -> Float, bottom: () -> Float) {
+  Canvas(Modifier.fillMaxSize()) {
+    val above = 130.dp.toPx()
+    val below = 190.dp.toPx()
+    val black = Palette.scrim
+    drawRect(
+      Brush.verticalGradient(listOf(black.copy(alpha = 0.7f), Color.Transparent), endY = above),
+      size = size.copy(height = above),
+      alpha = top(),
+    )
+    drawRect(
+      Brush.verticalGradient(listOf(Color.Transparent, black.copy(alpha = 0.85f)), size.height - below, size.height),
+      topLeft = Offset(0f, size.height - below),
+      size = size.copy(height = below),
+      alpha = bottom(),
+    )
+  }
+}
+
+// What moves as it fades: a short way out of the screen's edge.
+private fun Modifier.drift(shown: () -> Float, origin: TransformOrigin, direction: Int) = graphicsLayer {
+  val t = shown()
+  alpha = t
+  translationY = direction * 8.dp.toPx() * (1 - t)
+  scaleX = 0.98f + 0.02f * t
+  scaleY = scaleX
+  transformOrigin = origin
+}
+
+// The title, and for a series the episode. No close button: Back leaves.
+@Composable
+fun Heading(title: String, episode: String?, shown: () -> Float, modifier: Modifier = Modifier) {
+  Column(
+    modifier.fillMaxWidth().padding(start = PageX, end = PageX, top = 20.dp).drift(shown, TransformOrigin(0f, 0f), -1),
+  ) {
+    Text(
+      title,
+      style = MaterialTheme.typography.titleLarge,
+      color = Palette.scrimForeground,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    if (episode != null)
+      Text(
+        dots(episode),
+        style = MaterialTheme.typography.bodyMedium,
+        color = Quiet,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+  }
+}
+
+// The bar and, under it, the control row.
+@Composable
+fun Footer(shown: () -> Float, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+  Column(
+    modifier
+      .fillMaxWidth()
+      .padding(start = PageX, end = PageX, bottom = 22.dp)
+      .drift(shown, TransformOrigin(0.5f, 1f), 1),
+  ) {
+    content()
+  }
+}
 
 // ---- the progress bar --------------------------------------------------------
 
@@ -342,6 +418,17 @@ fun Stopgap(path: (Int) -> String, tp: Trickplay, position: Double, show: Boolea
 
 // ---- the control row ---------------------------------------------------------
 
+// ←/→ move along it and stop at its ends; the way up is the player's.
+@Composable
+fun ControlRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+  Row(
+    modifier.focusProperties { onExit = { if (requestedFocusDirection in Arrows) cancelFocusChange() } }.focusGroup(),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    content = content,
+  )
+}
+
 // A round button of the row. Focused it turns white and says what it is, above the bar.
 @Composable
 fun IconControl(
@@ -429,13 +516,17 @@ private fun RowControl(
           focusedContentColor = Palette.scrim,
         ),
       scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-      modifier =
-        modifier.semantics {
+      modifier = modifier,
+    ) {
+      // Named from the inside, where the surface that has the focus and the click takes it up.
+      Box(
+        Modifier.clearAndSetSemantics {
           contentDescription = label
           if (said != null) stateDescription = said
         },
-    ) {
-      Box(Modifier.clearAndSetSemantics {}) { content() }
+      ) {
+        content()
+      }
     }
     AnimatedVisibility(
       focused && labelled,
@@ -523,9 +614,9 @@ fun CentrePlay(paused: Boolean, position: Double, onClick: () -> Unit, focus: Mo
           focusedBorder = Border(BorderStroke(2.dp, FocusLine), shape = CircleShape),
         ),
       scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-      modifier = focus.semantics { contentDescription = label },
+      modifier = focus,
     ) {
-      Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
+      Box(Modifier.size(80.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Icon(PlayFilled, contentDescription = null, modifier = Modifier.size(36.dp))
       }
     }
