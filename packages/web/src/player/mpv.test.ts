@@ -73,6 +73,24 @@ test("the echo of a pause since taken back is no news; one from elsewhere, the w
   expect(media.paused).toBe(true);
 });
 
+test("mpv stopping at the end is a pause, even right after play was asked for", () => {
+  const { media, hear } = rig();
+  void media.play();
+  expect(hear(prop("eof-reached", "yes"))).toEqual({ ended: true, paused: true });
+  expect(media.paused).toBe(true);
+});
+
+test("a file that will not open says so, and the pause it leaves behind is no news", () => {
+  const { media, hear } = rig();
+  media.load(10, true);
+  jest.advanceTimersByTime(1000);
+  expect(hear({ kind: "end-file", reason: "error", error: "loading failed" })).toEqual({ error: "loading failed" });
+  expect(hear(prop("pause", "no"))).toEqual({});
+  media.load(10, false);
+  jest.advanceTimersByTime(1000);
+  expect(hear(prop("pause", "yes"))).toEqual({ paused: true });
+});
+
 test("play at the end starts over, as a <video> does", () => {
   const { media, sent, hear } = rig();
   hear(prop("eof-reached", "yes"));

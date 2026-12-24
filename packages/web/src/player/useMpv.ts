@@ -1,5 +1,5 @@
 import { attemptAsync } from "@skoop/std/result";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MediaFile } from "@skoop/contract";
 import { withToken } from "@/auth/session";
 import { mediaUrl } from "@/api/streams";
@@ -40,7 +40,7 @@ export const useMpv = (o: {
   viewer: string;
   // Where the file starts, and whether it plays; `opening` hears the trace it opens with.
   start: () => { at: number; paused: boolean };
-  opening: (trace: string) => void;
+  opening: (trace: string, paused: boolean) => void;
   closed: () => void;
   onEvent: (e: MpvEvent, news: MpvPatch) => void;
   onFront: (seconds: number | undefined) => void;
@@ -78,7 +78,7 @@ export const useMpv = (o: {
     const trace = traceparent();
     const { at, paused } = o.start();
     media?.load(at, paused);
-    o.opening(trace);
+    o.opening(trace, paused);
     mpv?.command([
       "loadfile",
       location.origin + mediaUrl.file(imdbId, file.key, { trace }),
@@ -119,9 +119,13 @@ export const useMpv = (o: {
     return () => removeEventListener("resize", resized);
   }, [mpv]);
   const props = mpv && JSON.stringify(subtitleProps(style, window_, floor, panel ? PANEL_W : 0));
+  // Only what changed: a window being resized would fill the queue with the rest.
+  const has = useRef<Record<string, string>>({});
   useEffect(() => {
     if (!mpv || !props) return;
-    for (const [name, value] of Object.entries<string>(JSON.parse(props))) mpv.set(name, value);
+    const next: Record<string, string> = JSON.parse(props);
+    for (const [name, value] of Object.entries(next)) if (has.current[name] !== value) mpv.set(name, value);
+    has.current = next;
   }, [mpv, props]);
 
   useEffect(() => {
@@ -151,11 +155,17 @@ export const useMpv = (o: {
 
 // Whether mpv has a line up, asked while somebody needs to know.
 export const useMpvLine = (mpv: Mpv | undefined, asking: boolean) => {
-  const [showing, setShowing] = useState(false);
+  const [showing, setShowing] = useState<boolean>();
   useEffect(() => {
     if (!mpv || !asking) return;
-    const t = setInterval(() => void mpv.get(["sub-start"]).map(([at]) => setShowing(at !== undefined)), LINE_MS);
-    return () => clearInterval(t);
+    const ask = () => void mpv.get(["sub-start"]).map(([at]) => setShowing(at !== undefined));
+    const t = setInterval(ask, LINE_MS);
+    ask();
+    return () => {
+      clearInterval(t);
+      setShowing(undefined);
+    };
   }, [mpv, asking]);
-  return showing;
+  // Until it has answered, a line is taken to be up rather than drawn over.
+  return showing ?? true;
 };

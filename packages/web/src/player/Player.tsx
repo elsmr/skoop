@@ -591,8 +591,12 @@ export const Player = ({
     lines: !skippingByKey,
     viewer,
     start: () => ({ at: resumeAt.current, paused: !wanted() }),
-    opening: (trace) => {
+    opening: (trace, asPaused) => {
       attached.current = true;
+      // mpv says nothing of a pause that does not change, so this is said here;
+      // a skip begun before there was a file takes it up too.
+      setPaused(asPaused);
+      seeks.resume(!asPaused);
       attempt.current = { trace, source: "direct", began: performance.now(), framed: false };
       const position = resumeAt.current;
       tell({ event: "start", position, video: file.video?.codec, audio: file.audio[audioIdx]?.codec });
@@ -606,7 +610,9 @@ export const Player = ({
       const a = attempt.current;
       if (e.kind === "file-loaded") {
         setOpened(true);
-        setPaused(shellMedia?.paused ?? false);
+        // It opened playing; a skip begun meanwhile holds it.
+        if (seeks.held()) shellMedia?.pause();
+        else setPaused(shellMedia?.paused ?? false);
         wake();
         // Asked for before there was anything to seek in.
         seeks.pump();

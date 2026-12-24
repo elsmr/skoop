@@ -9,7 +9,7 @@ const ECHO_MS = 250;
 // asked for counts at once, as on an element; `hear` takes mpv's events, keeps
 // this in step and returns what is news to the page.
 export const mpvMedia = (mpv: Mpv) => {
-  const s = { time: 0, paused: true, open: false, seeking: false, ended: false, asked: 0 };
+  const s = { time: 0, paused: true, open: false, failed: false, seeking: false, ended: false, asked: 0 };
   const go = (t: number) => {
     Object.assign(s, { time: t, seeking: true, ended: false });
     mpv.command(["seek", String(t), "absolute+exact"]);
@@ -43,18 +43,33 @@ export const mpvMedia = (mpv: Mpv) => {
     },
     // Another file is on its way; it starts at `at`.
     load: (at: number, paused: boolean) => {
-      Object.assign(s, { time: at, paused, open: false, seeking: false, ended: false, asked: Date.now() });
+      Object.assign(s, {
+        time: at,
+        paused,
+        open: false,
+        failed: false,
+        seeking: false,
+        ended: false,
+        asked: Date.now(),
+      });
     },
     hear: (e: MpvEvent): MpvPatch => {
       const { time, paused, ...news } = mpvPatch(e);
       if (e.kind === "file-loaded") s.open = true;
       if (e.kind === "playback-restart") s.seeking = false;
       if (news.ended !== undefined) s.ended = news.ended;
+      if (news.error !== undefined) Object.assign(s, { open: false, failed: true });
+      // It pauses itself there, however short ago it was asked to play.
+      if (news.ended) {
+        s.paused = true;
+        return { ...news, paused: true };
+      }
       // From before the seek, or from the file before this one.
       if (time !== undefined && (s.seeking || !s.open)) return news;
       if (time !== undefined) s.time = time;
       if (paused === undefined) return { ...news, ...(time === undefined ? {} : { time }) };
-      if (paused !== s.paused && Date.now() - s.asked < ECHO_MS) return news;
+      // A file that would not open leaves its own pause behind: that is mpv tidying up, not playback.
+      if (s.failed || (paused !== s.paused && Date.now() - s.asked < ECHO_MS)) return news;
       s.paused = paused;
       return { ...news, paused };
     },
