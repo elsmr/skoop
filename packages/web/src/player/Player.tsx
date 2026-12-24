@@ -219,7 +219,8 @@ export const Player = ({
   // and the element's duration with it; the file's own duration is what the
   // scrubber spans. A seek stops at the front.
   const [front, setFront] = useState<number>();
-  const available = file.downloading ? front : undefined;
+  // mpv reads the file itself, which can be a little past what is listed.
+  const available = file.downloading && front !== undefined ? Math.max(front, localTime, buffered) : undefined;
   // Short of the front, past which there is no frame for a seek to land on.
   const reach = available === undefined ? Number.POSITIVE_INFINITY : Math.max(0, available - 1);
   const [mpvDuration, setMpvDuration] = useState<number>();
@@ -587,6 +588,7 @@ export const Player = ({
     style: look.style,
     floor: raised ? CONTROLS_H : 0,
     panel: panel !== undefined,
+    lines: !skippingByKey,
     viewer,
     start: () => ({ at: resumeAt.current, paused: !wanted() }),
     opening: (trace) => {
@@ -605,6 +607,7 @@ export const Player = ({
       if (e.kind === "file-loaded") {
         setOpened(true);
         setPaused(shellMedia?.paused ?? false);
+        wake();
         // Asked for before there was anything to seek in.
         seeks.pump();
       }

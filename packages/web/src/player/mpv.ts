@@ -50,7 +50,8 @@ export const mpvMedia = (mpv: Mpv) => {
       if (e.kind === "file-loaded") s.open = true;
       if (e.kind === "playback-restart") s.seeking = false;
       if (news.ended !== undefined) s.ended = news.ended;
-      if (time !== undefined && s.seeking) return news;
+      // From before the seek, or from the file before this one.
+      if (time !== undefined && (s.seeking || !s.open)) return news;
       if (time !== undefined) s.time = time;
       if (paused === undefined) return { ...news, ...(time === undefined ? {} : { time }) };
       if (paused !== s.paused && Date.now() - s.asked < ECHO_MS) return news;
@@ -98,6 +99,7 @@ export const subtitleProps = (
   const lift = s.height * 0.05 * Math.min(height, (width * 9) / 16);
   const up = Math.max(lift, floor - lowest);
   const boxed = s.background !== "none";
+  const soft = s.edge === "shadow"; // token-exempt: an edge style, not a class
   // mpv's margins are the same on both sides; where that leaves no room between them, lines start at the left.
   const between = width - 2 * aside >= 300;
   const n = (x: number) => String(Math.round(x * 100) / 100);
@@ -109,12 +111,12 @@ export const subtitleProps = (
     "sub-margin-x": n(Math.round((aside && between ? aside : width * 0.05) * unit)),
     "sub-align-x": aside && !between ? "left" : "center",
     "sub-color": `#${alpha(s.opacity)}${s.color.slice(1)}`.toUpperCase(),
-    "sub-outline-color": black(s.opacity * (s.edge === "shadow" ? 0.75 : 1)),
-    "sub-outline-size": s.edge === "outline" ? "1.5" : s.edge === "shadow" ? "0.6" : "0",
-    "sub-blur": s.edge === "shadow" && !boxed ? "0.8" : "0",
+    "sub-outline-color": black(s.opacity * (soft ? 0.75 : 1)),
+    "sub-outline-size": s.edge === "outline" ? "1.5" : soft ? "0.6" : "0",
+    "sub-blur": soft && !boxed ? "0.8" : "0",
     "sub-border-style": boxed ? "background-box" : "outline-and-shadow",
     // In a box these are the box and the room round the words, else the shadow.
     "sub-back-color": black(s.opacity * (s.background === "solid" ? 1 : boxed ? 0.6 : 0.7)),
-    "sub-shadow-offset": boxed ? "5" : s.edge === "shadow" ? "1" : "0",
+    "sub-shadow-offset": boxed ? "5" : soft ? "1" : "0",
   };
 };

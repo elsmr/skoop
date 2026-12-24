@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import { m as msg } from "@/paraglide/messages";
+import { desktop } from "@/player/native";
 
 // Every shortcut is declared here once; the help dialog, button hints and
 // the key handler all read this table. `keys` are chord strings: modifier
@@ -94,6 +95,12 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "player.close", keys: ["Escape"], label: msg.close, group: "player" },
   { id: "player.help", keys: ["?"], label: msg.keyboard_shortcuts, group: "player" },
 ];
+
+// What the lists show: mpv draws neither in a corner nor in a window of its
+// own, so the desktop shell's player has no keys for them.
+const NOT_IN_SHELL: readonly ShortcutId[] = ["player.pip", "player.mini"];
+export const listed = (group: Shortcut["group"]) =>
+  SHORTCUTS.filter((s) => s.group === group && !(desktop() && NOT_IN_SHELL.includes(s.id)));
 
 export const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 

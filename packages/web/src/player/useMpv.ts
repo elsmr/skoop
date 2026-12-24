@@ -35,6 +35,8 @@ export const useMpv = (o: {
   // Pixels the controls cover at the bottom, and whether a panel is open.
   floor: number;
   panel: boolean;
+  // While a skip moves the picture, the line under it is the one being left.
+  lines: boolean;
   viewer: string;
   // Where the file starts, and whether it plays; `opening` hears the trace it opens with.
   start: () => { at: number; paused: boolean };
@@ -43,7 +45,23 @@ export const useMpv = (o: {
   onEvent: (e: MpvEvent, news: MpvPatch) => void;
   onFront: (seconds: number | undefined) => void;
 }) => {
-  const { mpv, media, imdbId, file, active, attempt, audioIdx, volume, muted, subs, style, floor, panel, viewer } = o;
+  const {
+    mpv,
+    media,
+    imdbId,
+    file,
+    active,
+    attempt,
+    audioIdx,
+    volume,
+    muted,
+    subs,
+    style,
+    floor,
+    panel,
+    lines,
+    viewer,
+  } = o;
   // mpv's events reach the page only once it listens, so nothing loads before.
   const [listening, setListening] = useState(false);
   // Counts the files mpv has opened: a sidecar can only be added to an open one.
@@ -105,6 +123,10 @@ export const useMpv = (o: {
     if (!mpv || !props) return;
     for (const [name, value] of Object.entries<string>(JSON.parse(props))) mpv.set(name, value);
   }, [mpv, props]);
+
+  useEffect(() => {
+    mpv?.set("sub-visibility", lines ? "yes" : "no");
+  }, [mpv, lines]);
 
   const front = useEffectEvent((seconds: number | undefined) => o.onFront(seconds));
   const arriving = active && file.downloading !== undefined;

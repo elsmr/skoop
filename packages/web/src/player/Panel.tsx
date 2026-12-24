@@ -3,7 +3,7 @@ import { useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { cn, DUR, KbdCombo, snappy, surface } from "@skoop/ui";
-import { keyLabels, native, SHORTCUTS } from "@/keys";
+import { keyLabels, listed, native } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
 import { PANEL_ROW } from "@/shared/StyleRows";
@@ -121,16 +121,18 @@ export const KeysPanel = () => (
     <PanelTitle>{msg.player_shortcuts()}</PanelTitle>
     <dl className="gap-x-8 px-2.5 pb-2 text-meta md:columns-2">
       {/* Whoever reads this has found the last one. */}
-      {SHORTCUTS.filter((s) => s.group === "player" && s.id !== "player.help").map((s) => (
-        <div key={s.id} className="flex break-inside-avoid items-center justify-between gap-3 py-0.5">
-          <dt className="text-muted-foreground">{s.label()}</dt>
-          <dd className="flex shrink-0 gap-1">
-            {native(s.keys).map((k) => (
-              <KbdCombo key={k} keys={keyLabels(k)} />
-            ))}
-          </dd>
-        </div>
-      ))}
+      {listed("player")
+        .filter((s) => s.id !== "player.help")
+        .map((s) => (
+          <div key={s.id} className="flex break-inside-avoid items-center justify-between gap-3 py-0.5">
+            <dt className="text-muted-foreground">{s.label()}</dt>
+            <dd className="flex shrink-0 gap-1">
+              {native(s.keys).map((k) => (
+                <KbdCombo key={k} keys={keyLabels(k)} />
+              ))}
+            </dd>
+          </div>
+        ))}
     </dl>
   </Panel>
 );

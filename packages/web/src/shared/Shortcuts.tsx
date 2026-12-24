@@ -11,7 +11,7 @@ import {
   Kbd,
   KbdCombo,
 } from "@skoop/ui";
-import { keyLabels, native, SHORTCUTS, type Shortcut } from "@/keys";
+import { keyLabels, listed, native, type Shortcut } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 
 // A tooltip that ends in the shortcut's keys: "Activity  [D]". `keys` are
@@ -78,7 +78,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
               {g.label()}
             </Heading>
             <dl className="space-y-1.5">
-              {SHORTCUTS.filter((s) => s.group === g.id).map((s) => (
+              {listed(g.id).map((s) => (
                 <div key={s.id} className="flex items-center justify-between gap-3 text-body">
                   <dt className="text-foreground/90">{s.label()}</dt>
                   <dd className="flex shrink-0 gap-1">

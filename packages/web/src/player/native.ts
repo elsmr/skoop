@@ -110,6 +110,9 @@ export const nativeMenu = (actions: MenuAction[]) => {
   };
 };
 
+// One line for every player: the one leaving stops mpv before the next one's file opens.
+const sent: { last: RA<unknown> } = { last: okAsync(undefined) };
+
 // Inside the desktop shell, which plays through libmpv drawn under the
 // webview; undefined in a browser.
 export const connectMpv = (): Mpv | undefined => {
@@ -117,10 +120,9 @@ export const connectMpv = (): Mpv | undefined => {
   const invoke = tauri?.core?.invoke;
   const listen = tauri?.event?.listen;
   if (!invoke || !listen) return undefined;
-  const last: { done: RA<unknown> } = { done: attemptAsync("mpv", Promise.resolve()) };
   const send = (cmd: string, args: Record<string, unknown>) => {
     const next = () => attemptAsync("mpv", invoke(cmd, args));
-    last.done = last.done.andThen(next).orElse((f) => {
+    sent.last = sent.last.andThen(next).orElse((f) => {
       console.debug("[mpv]", cmd, f.message);
       return okAsync(undefined);
     });
