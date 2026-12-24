@@ -8,8 +8,8 @@ name: release
 # tv-v<version> with the APK. Only server releases are the repository's latest.
 # A merge without changesets does nothing. Run by hand it builds one component
 # at a given version; `publish` off only builds.
-# Everything stays as private as the repository: the release, and the image on
-# ghcr.io, which inherits the repository's visibility.
+# Everything stays as private as the repository: the release, the image on
+# ghcr.io, which inherits the repository's visibility, and its private mirror on Docker Hub.
 on:
   push:
     branches: [main]
@@ -320,3 +320,19 @@ jobs:
           set --
           for d in *; do set -- "$@" "$IMAGE@sha256:$d"; done
           docker buildx imagetools create -t "$IMAGE:$V$SUFFIX" -t "$IMAGE:latest$SUFFIX" "$@"
+      # Docker Hub carries the same images, because its access tokens can be limited to one repository,
+      # unlike ghcr's: boxes that pull skoop hold a read-only token for docker.io/<user>/skoop only.
+      - name: mirror to Docker Hub
+        env:
+          SRC: ghcr.io/${{ github.repository }}
+          DEST: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/skoop
+          SRC_CREDS: ${{ github.actor }}:${{ github.token }}
+          DEST_CREDS: ${{ secrets.DOCKERHUB_USERNAME }}:${{ secrets.DOCKERHUB_TOKEN }}
+          V: ${{ needs.version.outputs.server }}
+          SUFFIX: ${{ matrix.gpu != 'full' && format('-{0}', matrix.gpu) || '' }}
+        run: |
+          set -eu
+          command -v skopeo > /dev/null || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
+          for tag in "$V$SUFFIX" "latest$SUFFIX"; do
+            skopeo copy --all --retry-times 3 --src-creds "$SRC_CREDS" --dest-creds "$DEST_CREDS" "docker://$SRC:$tag" "docker://$DEST:$tag"
+          done
