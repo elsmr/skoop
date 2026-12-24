@@ -25,7 +25,7 @@ browser, on Android TV or over Chromecast. One binary replaces the torrent clien
 - **Plays anything in the browser**: MKV, E-AC-3 and DTS are remuxed to HLS on the fly.
 - **Play now**: start a title and watch it while it downloads, in the browser or on the TV.
 - **Android TV app and Chromecast**, with E-AC-3/TrueHD passthrough. AirPlay works through Safari.
-- **Skip intro, next episode, seek previews and synced subtitles**, added after import.
+- **Skip intro, next episode, an episode list, seek previews and synced subtitles**, added after import.
 - **Accounts** with their own watch state and three roles: viewer, manager and owner.
 - **Plain folders** that Jellyfin and Plex can read too. Files are hardlinked, so they keep seeding,
   and a library can span several drives.
@@ -206,7 +206,8 @@ announce URLs to every public torrent the engine downloads, never to a private o
 The player reports progress per user, and the title page resumes and offers the next episode.
 `[enrich.skips]` gives the player a *Skip intro* button and a *Next episode* countdown in the
 credits, but only where the daemon is sure of them. A crowd-sourced guess gets the button without
-the countdown.
+the countdown. Outside the credits, *Next episode* sits beside Play whenever there is one. Press `?`
+in the web player for every key.
 
 **TV app** (`packages/tv`): shelves, title pages, search that also finds titles to add, a native
 player (Media3) that draws subtitles the way the web player does, and the home screen's Watch Next
