@@ -208,8 +208,11 @@ The player reports progress per user, and the title page resumes and offers the 
 credits, but only where the daemon is sure of them. A crowd-sourced guess gets the button without
 the countdown.
 
-**TV app** (`packages/tv`): shelves, title pages and a native player (Media3) that draws subtitles
-the way the web player does, and the home screen's Watch Next row. The daemon announces itself as
+**TV app** (`packages/tv`): shelves, title pages, search that also finds titles to add, a native
+player (Media3) that draws subtitles the way the web player does, and the home screen's Watch Next
+row. In the player ← and → move the picture itself, faster while held: OK plays from there, Back
+returns to where you were. The season's episodes, audio and subtitles, with their size, height and
+look, are panels over the film. The daemon announces itself as
 `_skoop._tcp` over mDNS, with the first `daemon.origins` entry as the address when a proxy fronts
 it. Sign-in is RFC 8628 device authorization: the device gets a session as you, with your role.
 Only approve a code you can see on your own screen, because a code someone else sends you signs
@@ -499,6 +502,7 @@ Nothing reaches the internet, and Ctrl-C deletes everything.
 | `bun run bench` | parsers and ffmpeg passes on synthetic fixtures |
 | `bun run schema` | regenerates `schema/config.json`, `schema/wire.json` and the TV app's `Wire.kt` |
 | `cd packages/tv && ./gradlew ktfmtCheck lintDebug` | the TV app's checks |
+| `cd packages/tv && ./gradlew :app:checkPlayer` | the TV player's skip, progress bar and download arithmetic |
 
 Each worktree gets its own ports (web 5173, daemon 5701, +10 per worktree), so several stacks run
 side by side.
