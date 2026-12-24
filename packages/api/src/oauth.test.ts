@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -93,6 +93,27 @@ test("claim: 8-symbol code, five misses rotate it, typed loosely it still matche
   expect((await post("/oauth/claim", { token, name: "x", password: "correct horse" })).status).toBe(409);
   const status = await (await fetch(`${origin}/oauth/status`)).json();
   expect(status).toMatchObject({ claimable: false });
+});
+
+test("setup code file: current before any response is served, a rotating 403 included, and gone once claimed", async () => {
+  const file = join(root, "setup.code");
+  const fresh = oauth({ db: unwrap(openDb(":memory:")), config, key, cliSecret: secret, setupFile: file });
+  const read = () => readFileSync(file, "utf8").trim();
+  expect(read()).toBe(fresh.setupToken() ?? "");
+  const own = Bun.serve({ port: 0, routes: fresh.routes });
+  const claim = (token: string) =>
+    fetch(`http://localhost:${own.port}/oauth/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ token, name: "elias", password: "correct horse" }),
+    });
+  const first = read();
+  for (let i = 0; i < 5; i++) expect((await claim("nope")).status).toBe(403);
+  expect(read()).not.toBe(first);
+  expect(read()).toBe(fresh.setupToken() ?? "");
+  expect((await claim(read())).status).toBe(201);
+  expect(existsSync(file)).toBe(false);
+  await own.stop(true);
 });
 
 test("login needs same-origin and the right password", async () => {

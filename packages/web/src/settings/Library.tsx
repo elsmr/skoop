@@ -1,4 +1,7 @@
-import { Plus, Trash2 } from "lucide-react";
+import { FolderSync, Plus, Trash2 } from "lucide-react";
+import { Link } from "wouter";
+import { can } from "@/auth/session";
+import { ORGANIZE } from "@/routes";
 import { useState } from "react";
 import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
@@ -94,6 +97,20 @@ export const LibraryTab = () => {
             onClick={() => void save()}
           >
             {msg.save()}
+          </Button>
+        </div>
+      )}
+      {can("library:write") && (
+        <div className="flex items-center gap-4 border-t pt-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-body font-medium">{msg.organize()}</div>
+            <p className="text-2xs text-muted-foreground">{msg.organize_hint()}</p>
+          </div>
+          <Button size="sm" variant="secondary" asChild>
+            <Link href={ORGANIZE}>
+              <FolderSync aria-hidden />
+              {msg.organize_open()}
+            </Link>
           </Button>
         </div>
       )}

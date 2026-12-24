@@ -136,3 +136,6 @@ export const ACTIVATE = "/activate";
 // approved (CONSENT_PATH in api/oauth.ts); rendered without the app's tokens.
 export const CONSENT = "/consent";
 export const SETTINGS = "/settings";
+export const ORGANIZE = "/settings/library/organize";
+// The desktop app's first run: where the library lives (settings/YourMedia.tsx).
+export const WELCOME = "/welcome";

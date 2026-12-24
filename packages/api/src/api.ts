@@ -1,4 +1,4 @@
-import type { MediaItem } from "@skoop/contract";
+import { API_LEVEL, type MediaItem } from "@skoop/contract";
 import {
   cgroupUsage,
   gauge,
@@ -25,6 +25,7 @@ import { compressed, failure, missing, observe, observed } from "./http";
 import { imageRoutes, localizer } from "./images";
 import { itemsApi } from "./items";
 import { mediaRoutes } from "./streams";
+import { organizeHandlers } from "./organize";
 import { otelApi, type OtlpRelay } from "./otel";
 import { castApi } from "./cast";
 import { settingsHandlers } from "./settings";
@@ -47,8 +48,11 @@ export type ApiDeps = {
   // Fires after a hook advanced a download; the daemon echoes the new events.
   afterHook?: () => void;
   auth: Pick<OAuthDeps, "key" | "cliSecret" | "setupFile">;
-  // Shown in Settings › System; the binary's package version.
+  // Shown in Settings › System; the binary's package version and the embedded web app's.
   version?: string;
+  webVersion?: string;
+  // Announced on the LAN with the advert; no advert without it.
+  serverId?: string;
   // Where the web app's telemetry is relayed; the web app exports nothing when absent.
   otlp?: OtlpRelay;
 };
@@ -67,6 +71,7 @@ export type Ctx = {
   essential: ReadonlySet<string>;
   health: (patch?: Partial<T.Health>) => T.Health;
   version: string;
+  serverId?: string;
 };
 
 // Every route names the scope it needs; unlisted ones (/health, hooks, the
@@ -83,6 +88,8 @@ export const api = ({
   afterHook,
   auth,
   version = "dev",
+  webVersion = "dev",
+  serverId,
   otlp,
 }: ApiDeps) => {
   const raw = channel(() =>
@@ -101,7 +108,13 @@ export const api = ({
   const probe = ffprobe();
   const probes = probeCache(probe, cacheFile);
   const state: { health: T.Health } = {
-    health: { pid: process.pid, startedAt: Temporal.Now.instant().toString(), hooks: 0, watching: [] },
+    health: {
+      apiLevel: API_LEVEL,
+      pid: process.pid,
+      startedAt: Temporal.Now.instant().toString(),
+      hooks: 0,
+      watching: [],
+    },
   };
   const health = (patch: Partial<T.Health> = {}): T.Health => {
     state.health = { ...state.health, ...patch };
@@ -129,6 +142,7 @@ export const api = ({
     essential,
     health,
     version,
+    serverId,
     publish,
   };
   const items = itemsApi(ctx, files, probes, pictures);
@@ -141,9 +155,10 @@ export const api = ({
     ...downloadHandlers(ctx),
     ...enrichHandlers(ctx, status.runView, files),
     ...items.handlers,
+    ...organizeHandlers(ctx),
     ...watchHandlers(ctx),
     ...userHandlers(ctx),
-    ...settingsHandlers(ctx, version),
+    ...settingsHandlers(ctx, webVersion),
     ...castHandlers,
     ...otel.handlers,
   };

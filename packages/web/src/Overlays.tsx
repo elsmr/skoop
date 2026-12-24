@@ -4,13 +4,15 @@ import * as m from "motion/react-m";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation, useRoute, useSearch } from "wouter";
 import { ActivatePage } from "@/auth/Activate";
-import { Settings } from "@/settings/Settings";
+import { OrganizePage } from "@/settings/Organize";
+import { YourMediaPage } from "@/settings/YourMedia";
+import { Settings, settingsPath } from "@/settings/Settings";
 import { asSeed, seedOf } from "@/title/seed";
 import { type Landing, TitlePage } from "@/title/TitlePage";
 import type { Title } from "@/library/model";
 import type { PlayerOver } from "@/player/PlayerLayer";
 import { DUR, EASE, cn } from "@skoop/ui";
-import { ACTIVATE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath } from "@/routes";
+import { ACTIVATE, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath, WELCOME } from "@/routes";
 
 // Reduced motion keeps only short crossfades.
 const REDUCED = { duration: DUR.base };
@@ -74,7 +76,16 @@ export const useOverlay = (playerOver: PlayerOver) => {
   const titleId = routeId !== undefined && isImdbId(routeId) ? routeId : undefined;
   const settings = onSettings ? (settingsRoute?.tab ?? "general") : undefined;
   const activate = path === ACTIVATE;
-  return { titleId, activate, settings, open: titleId !== undefined || activate || onSettings };
+  const organize = path === ORGANIZE;
+  const welcome = path === WELCOME;
+  return {
+    titleId,
+    activate,
+    settings,
+    organize,
+    welcome,
+    open: titleId !== undefined || activate || onSettings || organize || welcome,
+  };
 };
 
 // The card a title was opened from (TitleCard) is where its art goes back
@@ -143,7 +154,13 @@ type Props = {
   nav?: ReactNode;
 };
 
-export const Overlays = ({ overlay: { open, titleId, activate, settings }, titles, libUrl, covered, nav }: Props) => {
+export const Overlays = ({
+  overlay: { open, titleId, activate, settings, organize, welcome },
+  titles,
+  libUrl,
+  covered,
+  nav,
+}: Props) => {
   const [, navigate] = useLocation();
   const params = new URLSearchParams(useSearch());
   const close = () => navigate(libUrl);
@@ -178,6 +195,16 @@ export const Overlays = ({ overlay: { open, titleId, activate, settings }, title
       {settings !== undefined && (
         <Page key="settings">
           <Settings tab={settings} onClose={close} />
+        </Page>
+      )}
+      {welcome && (
+        <Page key="welcome">
+          <YourMediaPage />
+        </Page>
+      )}
+      {organize && (
+        <Page key="organize">
+          <OrganizePage onClose={() => navigate(settingsPath("library"))} />
         </Page>
       )}
     </AnimatePresence>

@@ -1,0 +1,1 @@
+ALTER TABLE `downloads` ADD `download_dir` text;

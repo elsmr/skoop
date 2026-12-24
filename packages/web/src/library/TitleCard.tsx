@@ -1,7 +1,7 @@
 import { type RA } from "@skoop/std/result";
-import { Check, EyeOff, MoreHorizontal, Play, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Check, EyeOff, type LucideIcon, MoreHorizontal, Play, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useId, useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +29,7 @@ import { useArtColour } from "@/shared/art";
 import { Poster, posterId } from "@/shared/Poster";
 import { seedOf } from "@/title/seed";
 import { clock } from "@/player/labels";
+import { nativeMenu } from "@/player/native";
 import { artOf, cardView, type Tag as TagView } from "@/library/card";
 import { m as msg } from "@/paraglide/messages";
 import { useMe, usePrefs } from "@/prefs";
@@ -99,6 +100,16 @@ const glide = (card: HTMLElement, active: boolean) => {
 // over to the card's art, which its row clips.
 const useOrigin = create<{ card?: string; taken?: boolean }>(() => ({}));
 export const taken = () => useOrigin.setState({ taken: true });
+
+type Action = {
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+  keys?: ShortcutId;
+  // Where a link would go; `run` does the same where there is none to click.
+  href?: string;
+  run: () => void;
+};
 
 // `t` keeps its identity across snapshots unless something shown here changed
 // (model.ts merge).
@@ -208,7 +219,7 @@ export const TitleCard = memo(
     const removable = can("downloads:write") && (t.onDisk || t.downloads.some(isActive));
     const [confirming, setConfirming] = useState(false);
     const menu = target !== undefined || removable;
-    // What the menu offers, under the keys the focused card answers to.
+    // Under the keys the focused card answers to.
     const shortcuts: Partial<Record<ShortcutId, () => void>> = {
       "card.menu": () => setHeld(true),
       "card.play": key ? () => navigate(playPath(t.imdbId, key), { state: seedOf(t) }) : undefined,
@@ -217,6 +228,56 @@ export const TitleCard = memo(
       "card.watched": seen.watch ?? seen.unwatch,
       "card.remove": removable ? () => setConfirming(true) : undefined,
     };
+    // What the ⋯ menu offers, and the desktop shell's native menu.
+    const actions: Action[] = [
+      key && {
+        id: "play",
+        label: mark ? msg.resume_into({ time: clock(mark.position), what }) : `${msg.play()} ${what}`,
+        Icon: Play,
+        keys: "card.play" as const,
+        href: playPath(t.imdbId, key),
+        run: shortcuts["card.play"],
+      },
+      key &&
+        mark && {
+          id: "restart",
+          label: msg.from_the_beginning(),
+          Icon: RotateCcw,
+          keys: "card.restart" as const,
+          href: playPath(t.imdbId, key, { at: 0 }),
+          run: shortcuts["card.restart"],
+        },
+      { id: "watched", label: msg.mark_watched(), Icon: Check, keys: "card.watched" as const, run: seen.watch },
+      {
+        id: "unwatched",
+        label: msg.mark_unwatched(),
+        Icon: Undo2,
+        keys: seen.watch ? undefined : ("card.watched" as const),
+        run: seen.unwatch,
+      },
+      !series &&
+        target &&
+        row &&
+        !row.watched && {
+          id: "reset",
+          label: msg.reset_progress(),
+          Icon: Undo2,
+          run: () => put(msg.a11y14b_progress_reset(name), () => reportWatch(t.imdbId, target, { watched: false })),
+        },
+      resume && {
+        id: "hide",
+        label: msg.hide(),
+        Icon: EyeOff,
+        run: () => put(msg.a11y14b_hidden(name), () => markWatch(t.imdbId, { hidden: true }), { hidden: true }),
+      },
+      {
+        id: "remove",
+        label: msg.remove_from_library_ellipsis(),
+        Icon: Trash2,
+        keys: "card.remove" as const,
+        run: shortcuts["card.remove"],
+      },
+    ].flatMap((a) => (a && a.run ? [{ ...a, run: a.run }] : []));
     const onCardKey = (e: React.KeyboardEvent) => {
       if (!menu || e.repeat) return;
       const chord = e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") ? "." : chordOf(e);
@@ -239,6 +300,7 @@ export const TitleCard = memo(
         onPointerLeave={cool}
         onFocus={warm}
         onBlur={cool}
+        onContextMenu={nativeMenu(actions)}
       >
         <div
           ref={card}
@@ -346,74 +408,34 @@ export const TitleCard = memo(
                   link.current?.focus();
                 }}
               >
-                {key && (
-                  <DropdownMenuItem asChild>
-                    <Link href={playPath(t.imdbId, key)} state={seedOf(t)}>
-                      <Play aria-hidden className="size-4" />{" "}
-                      {mark ? msg.resume_into({ time: clock(mark.position), what }) : `${msg.play()} ${what}`}
-                      <DropdownMenuShortcut>
-                        <KbdCombo keys={hint("card.play")} />
-                      </DropdownMenuShortcut>
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {key && mark && (
-                  <DropdownMenuItem asChild>
-                    <Link href={playPath(t.imdbId, key, { at: 0 })} state={seedOf(t)}>
-                      <RotateCcw aria-hidden className="size-4" /> {msg.from_the_beginning()}
-                      <DropdownMenuShortcut>
-                        <KbdCombo keys={hint("card.restart")} />
-                      </DropdownMenuShortcut>
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                {seen.watch && (
-                  <DropdownMenuItem onClick={seen.watch}>
-                    <Check aria-hidden className="size-4" /> {msg.mark_watched()}
-                    <DropdownMenuShortcut>
-                      <KbdCombo keys={hint("card.watched")} />
-                    </DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                )}
-                {seen.unwatch && (
-                  <DropdownMenuItem onClick={seen.unwatch}>
-                    <Undo2 aria-hidden className="size-4" /> {msg.mark_unwatched()}
-                    {!seen.watch && (
-                      <DropdownMenuShortcut>
-                        <KbdCombo keys={hint("card.watched")} />
-                      </DropdownMenuShortcut>
-                    )}
-                  </DropdownMenuItem>
-                )}
-                {!series && target && row && !row.watched && (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      put(msg.a11y14b_progress_reset(name), () => reportWatch(t.imdbId, target, { watched: false }))
-                    }
-                  >
-                    <Undo2 aria-hidden className="size-4" /> {msg.reset_progress()}
-                  </DropdownMenuItem>
-                )}
-                {resume && (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      put(msg.a11y14b_hidden(name), () => markWatch(t.imdbId, { hidden: true }), { hidden: true })
-                    }
-                  >
-                    <EyeOff aria-hidden className="size-4" /> {msg.hide()}
-                  </DropdownMenuItem>
-                )}
-                {removable && (
-                  <>
-                    {target && <DropdownMenuSeparator />}
-                    <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
-                      <Trash2 aria-hidden className="size-4" /> {msg.remove_from_library_ellipsis()}
-                      <DropdownMenuShortcut>
-                        <KbdCombo keys={hint("card.remove")} />
-                      </DropdownMenuShortcut>
-                    </DropdownMenuItem>
-                  </>
-                )}
+                {actions.map(({ id: action, label, Icon, href, keys, run }) => {
+                  const line = (
+                    <>
+                      <Icon aria-hidden className="size-4" /> {label}
+                      {keys && (
+                        <DropdownMenuShortcut>
+                          <KbdCombo keys={hint(keys)} />
+                        </DropdownMenuShortcut>
+                      )}
+                    </>
+                  );
+                  return (
+                    <Fragment key={action}>
+                      {action === "remove" && target && <DropdownMenuSeparator />}
+                      {href ? (
+                        <DropdownMenuItem asChild>
+                          <Link href={href} state={seedOf(t)}>
+                            {line}
+                          </Link>
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem variant={action === "remove" ? "destructive" : undefined} onClick={run}>
+                          {line}
+                        </DropdownMenuItem>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
           )}

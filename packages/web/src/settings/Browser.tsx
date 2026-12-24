@@ -15,6 +15,7 @@ import {
   cn,
 } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
+import { desktop } from "@/player/native";
 import { cap } from "@/shared/format";
 import { browserLanguages } from "@/shared/languages";
 import {
@@ -159,7 +160,8 @@ export const GeneralTab = () => {
             </div>
           )}
         </Field>
-        {(prefs.player ?? "builtin") === "builtin" && (
+        {/* The desktop shell plays through mpv, which can draw in neither. */}
+        {(prefs.player ?? "builtin") === "builtin" && !desktop() && (
           <>
             <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
               <Switch

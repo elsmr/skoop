@@ -4,13 +4,12 @@ import * as clack from "@clack/prompts";
 import { isImdbId, type Kind, type MediaItem, type MetadataService } from "@skoop/contract";
 import {
   type Applied,
-  apply,
+  applicable,
   buildAdapters,
   gb,
   cached,
   CONFLICT,
   effectiveLibrary,
-  emit,
   isStrategy,
   metadataService,
   type Move,
@@ -19,17 +18,14 @@ import {
   type Proposal,
   proposeAll,
   type Resolution,
-  scan,
+  scanLibrary,
   type Templates,
   templatesFrom,
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT, flag, pipelineOf, print, usage } from "./main";
 import { isTty, pick, text } from "./prompt";
 import { c, imdb, mark, section, titled } from "./style";
-import { attempt, errAsync, okAsync, type RA, settle, traverse } from "@skoop/std/result";
-
-// Filesystem and NAS artifacts, not media. Dotfiles are skipped in scan().
-const SKIP = new Set(["lost+found", "#recycle", "@eaDir", "$RECYCLE.BIN", "System Volume Information"]);
+import { attempt, errAsync, okAsync, type RA, traverse } from "@skoop/std/result";
 
 const label = (i: MediaItem) => `${titled(i)} ${c.dim(`· ${imdb(i.imdbId)}`)}`;
 
@@ -193,11 +189,6 @@ export const organize: Command = {
     const only = ctx.positionals[0];
     if (only !== undefined && only !== "movies" && only !== "series")
       return errAsync(usage(`expected movies or series, got ${only}`));
-    const all: [string, Kind, string][] = [
-      ...lib.movies.map((root): [string, Kind, string] => [root, "movie", "movies"]),
-      ...lib.series.map((root): [string, Kind, string] => [root, "series", "series"]),
-    ];
-    const roots = all.filter(([, , name]) => only === undefined || only === name);
     const strategy = flag(ctx, "strategy") ?? "move";
     if (!isStrategy(strategy)) return errAsync(usage(`--strategy expects move, hardlink or copy, got ${strategy}`));
     const spin = isTty() ? clack.spinner() : undefined;
@@ -206,15 +197,15 @@ export const organize: Command = {
     const progress = (done: number, total: number, e: { path: string }) =>
       spin?.message(`matching ${done + 1}/${total}  ${basename(e.path).slice(0, 60)}`);
     spin?.start("scanning");
-    return settle(roots.map(([root, kind]) => scan(root, kind, SKIP).map((es) => ({ root, es }))))
+    return scanLibrary(lib, { kind: only === undefined ? undefined : only === "movies" ? "movie" : "series" })
       .andTee((scanned) => {
         spin?.stop(
-          `${scanned.reduce((n, x) => n + x.es.length, 0)} entries in ${scanned.length} librar${scanned.length === 1 ? "y" : "ies"}`,
+          `${scanned.reduce((n, x) => n + x.entries.length, 0)} entries in ${scanned.length} librar${scanned.length === 1 ? "y" : "ies"}`,
         );
-        for (const { root, es } of scanned) log.step(`${root}: ${es.length} entries`);
+        for (const { root, entries } of scanned) log.step(`${root}: ${entries.length} entries`);
         spin?.start("matching");
       })
-      .map((scanned) => scanned.flatMap(({ es }) => es))
+      .map((scanned) => scanned.flatMap(({ entries }) => entries))
       .andThen((es) => proposeAll(templates, meta, es, progress))
       .andTee((ps) => {
         spin?.stop(`${ps.length} entries looked up`);
@@ -257,33 +248,16 @@ export const organize: Command = {
             interactive ? resolveConflicts([...verified, ...extra, ...conflictOnly]) : okAsync([...verified, ...extra]),
           )
           .andThen((decided) => {
-            const todo = [
-              ...decided.filter((p) => p.verified && (p.moves.length > 0 || p.resolutions.length > 0)),
-              ...leftovers,
-            ];
             spin?.start("moving");
-            return apply(strategy, todo, (i, total, p, failure) =>
-              failure
-                ? log.error(`${basename(p.entry.path)}: ${failure}`)
-                : spin?.message(`moving ${i + 1}/${total}  ${p.item ? label(p.item) : basename(p.entry.path)}`),
-            ).andTee(() => spin?.stop("done"));
-          })
-          .andThen((outcomes) => {
-            // Players learn about the new locations; a player being down
-            // does not undo the moves.
-            const placed = outcomes.flatMap((o) =>
-              o.applied.filter((a) => a.strategy !== "exists" && a.strategy !== "dropped").map((a) => a.dst),
-            );
-            return (placed.length ? pipelineOf(ctx).refreshPlayers(placed) : okAsync(undefined)).map(() => outcomes);
+            return pipelineOf(ctx)
+              .organize(strategy, [...decided, ...leftovers].filter(applicable), (i, total, p, failure) =>
+                failure
+                  ? log.error(`${basename(p.entry.path)}: ${failure}`)
+                  : spin?.message(`moving ${i + 1}/${total}  ${p.item ? label(p.item) : basename(p.entry.path)}`),
+              )
+              .andTee(() => spin?.stop("done"));
           })
           .map((outcomes) => {
-            for (const o of outcomes)
-              emit(ctx.db, "organize.applied", {
-                entry: o.proposal.entry.path,
-                moved: o.applied.filter((a) => a.strategy !== "exists" && a.strategy !== "dropped").length,
-                swept: o.swept,
-                failure: o.failure,
-              });
             const count = (k: Applied["strategy"]) =>
               outcomes.reduce((n, o) => n + o.applied.filter((a) => a.strategy === k).length, 0);
             const failed = outcomes.filter((o) => o.failure);

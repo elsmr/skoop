@@ -43,7 +43,15 @@
         "series"
       ],
       "additionalProperties": false,
-      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to."
+      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+      "default": {
+        "movies": [
+          "/media/Movies"
+        ],
+        "series": [
+          "/media/Series"
+        ]
+      }
     },
     "handoff": {
       "type": "object",
@@ -883,6 +891,10 @@
               "type": "string",
               "description": "Where the daemon's own torrent engine writes downloads. Default: ~/Downloads ($SKOOP_HOME/downloads in Docker). Put it on the library's filesystem for hardlink handoff."
             },
+            "per_drive": {
+              "type": "boolean",
+              "description": "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true."
+            },
             "listen_port": {
               "type": "number",
               "description": "TCP/uTP port for incoming peers. Unset: picked at random once and kept in the data dir; UPnP/NAT-PMP asks the router to forward it."
@@ -1238,15 +1250,16 @@
             "cuda",
             "vaapi",
             "qsv",
-            "videotoolbox"
+            "videotoolbox",
+            "d3d11va"
           ],
           "type": "string",
-          "description": "auto tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
+          "description": "auto tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda (Windows), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
           "default": "auto"
         },
         "device": {
           "type": "string",
-          "description": "With an explicit mode: the render node (vaapi, qsv: /dev/dri/renderD128) or adapter index (cuda: 0). auto tries every node it finds."
+          "description": "With an explicit mode: the render node (vaapi, qsv on Linux: /dev/dri/renderD128) or adapter index (cuda, d3d11va, qsv on Windows: 0). auto tries every node it finds."
         }
       },
       "required": [],
@@ -1270,8 +1283,6 @@
       "default": {}
     }
   },
-  "required": [
-    "library"
-  ],
+  "required": [],
   "additionalProperties": false
 }

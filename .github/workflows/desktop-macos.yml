@@ -1,0 +1,63 @@
+name: desktop-macos
+# Builds the macOS .app and .dmg and checks that the bundle carries the
+# Liquid Glass icon (Assets.car + CFBundleIconName), compiled from
+# icons/AppIcon.icon by Tauri with Xcode's actool. Without Xcode 26+ Tauri only
+# logs an error and ships the flat icon.icns, so the check fails here instead.
+# A smoke test until the release's desktop job (D-8) does the same.
+on:
+  push:
+    branches: [desktop-server]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    # Each macOS image ships a single Xcode major; macos-26's default is 26.x.
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: packages/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/desktop
+            packages/rqbit
+      # deps.ts builds deps.sh while no archive is pinned for this target.
+      - uses: actions/cache@v4
+        with:
+          path: packages/desktop/deps
+          key: deps-aarch64-apple-darwin-${{ hashFiles('packages/desktop/deps.sh') }}
+      - run: brew install meson ninja pkgconf nasm
+      - name: xcode
+        run: |
+          xcodebuild -version
+          xcrun actool --version --output-format human-readable-text
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      # The server sidecar embeds this host's torrent addon.
+      - run: bun run build:rqbit
+        working-directory: .
+      - run: bun run bundle
+      - name: icon
+        run: |
+          app=target/release/bundle/macos/Skoop.app
+          plutil -p "$app/Contents/Info.plist" | grep -i icon
+          test -f "$app/Contents/Resources/Assets.car" || { echo "::error::Assets.car missing: AppIcon.icon was not compiled"; exit 1; }
+          plutil -extract CFBundleIconName raw "$app/Contents/Info.plist" || { echo "::error::CFBundleIconName missing"; exit 1; }
+          test -f "$app/Contents/Resources/icon.icns"
+          assetutil --info "$app/Contents/Resources/Assets.car" > assets.json
+          codesign --verify --deep --strict --verbose=2 "$app"
+          cp "$app/Contents/Info.plist" .
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: |
+            packages/desktop/target/release/bundle/dmg/*.dmg
+            packages/desktop/Info.plist
+            packages/desktop/assets.json

@@ -101,10 +101,10 @@ skoop init               # library folders, an indexer, the owner account, the d
 curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
 ```
 
-This installs the right tarball into `~/.local/bin`. Releases carry tarballs for
-`linux`/`darwin` × `x64`/`arm64`, an experimental `skoop-windows-x64.zip`, a Homebrew formula and a
-multi-arch image on ghcr.io (`packaging/release.sh`). While the repository is private, so are its
-releases.
+This installs the newest server release's tarball into `~/.local/bin`. Server releases
+(`server-v<version>`) carry tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
+`skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
+(`packaging/release.sh`). While the repository is private, so are its releases.
 
 ## Getting started
 
@@ -126,8 +126,8 @@ skoop status -w                  # what the daemon is doing, live
 
 ### Installing the TV app
 
-Each [release](https://github.com/elsmr/skoop/releases) carries `skoop-tv.apk`. There is no Play
-Store listing.
+Each [TV release](https://github.com/elsmr/skoop/releases?q=tv-v&expanded=true) (`tv-v<version>`)
+carries `skoop-tv.apk`. There is no Play Store listing.
 
 **From a computer over adb** `adb install -r -i com.android.vending skoop-tv.apk`.
 Step 2 of [Building it yourself](#building-the-tv-app-yourself) connects adb to the box.
@@ -155,7 +155,8 @@ can race safely. A season pack doesn't wait for the whole torrent: each episode 
 indexed as soon as its file is complete.
 
 Files are hardlinked into the library (copied across drives or on FAT/exFAT), and the torrent is
-removed at the seed ratio. A download is refused when it would leave less than `disk.min_free_gb`
+removed at the seed ratio. The built-in engine downloads a title bound for another drive into that
+drive's hidden `.skoop-downloads` folder, so it is hardlinked there too (`clients.builtin.per_drive`). A download is refused when it would leave less than `disk.min_free_gb`
 free. When a kind lists several folders, a title is read from all of them, and a download goes
 where there is room, preferring the drive that already holds the title, then one it can hardlink
 to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
@@ -303,8 +304,12 @@ codes: `0` ok · `1` failure · `2` usage · `3` a choice is needed.
 
 ## Configuration reference
 
-`~/.config/skoop/config.toml`, `$SKOOP_HOME/config.toml`, or `config.toml` in `CONFIG_DIR` in
-Docker. Any key can also be set as `SKOOP_<SECTION>__<KEY>=value`. The library, downloads, indexers
+`config.toml` in the config dir: `~/.config/skoop` on Linux (`$XDG_CONFIG_HOME`),
+`~/Library/Application Support/skoop` on macOS, `%APPDATA%\skoop` on Windows, or `CONFIG_DIR` in
+Docker. The database and keys live in the data dir: `~/.local/share/skoop` on Linux
+(`$XDG_DATA_HOME`), the same Application Support folder on macOS, `%LOCALAPPDATA%\skoop` on Windows.
+A macOS or Windows install that already has `~/.config/skoop` or `~/.local/share/skoop` keeps using
+it. `SKOOP_CONFIG_DIR` and `SKOOP_DATA_DIR` set either dir, `SKOOP_HOME` both. Any key can also be set as `SKOOP_<SECTION>__<KEY>=value`. The library, downloads, indexers
 and trackers are editable under Settings in the web app too.
 
 `init` writes a fully commented file starting with a `#:schema` line, which gives Taplo-based
@@ -381,6 +386,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # [clients.builtin]
 # download_dir = "/srv/media/downloads"  # on the library's disk so imports hardlink; listen_port = 6881 pins the peer port
 # trackers = ["udp://tracker.example:1337/announce"]   # added to every public torrent, never to a private one
+# per_drive = false                      # download everything to download_dir, copying imports to other drives
 
 # [playback]
 # stream_while_downloading = true      # Play now, and Play on a title still downloading (always through the built-in
@@ -427,10 +433,12 @@ enabled = true                         # off by default; ~1 MB and a minute or t
                                        # PAL). One audio-only decode per file, ~30 s of one core for a feature.
 
 [hwaccel]                              # GPU decoding for whatever ffmpeg does on video frames (trickplay: ~10× on 4K HEVC)
-# mode = "auto"                        # tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), keeps the first that opens;
-                                       # off | cuda | vaapi | qsv | videotoolbox to force one. Anything that fails runs in
-                                       # software and `doctor` says what to install, mount or chmod
-# device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv) or adapter index (cuda)
+# mode = "auto"                        # tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda
+                                       # (Windows), keeps the first that opens; off | cuda | vaapi | qsv | videotoolbox |
+                                       # d3d11va to force one. Anything that fails runs in software and `doctor` says why
+                                       # (on Linux, what to install, mount or chmod)
+# device = "/dev/dri/renderD128"       # with an explicit mode: render node (vaapi, qsv on Linux) or adapter index (cuda,
+                                       # d3d11va, qsv on Windows)
 ```
 
 ## Running as a service, logs and telemetry

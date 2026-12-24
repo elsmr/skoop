@@ -20,8 +20,13 @@ if (!entry) {
 }
 const [name, { triple, lib }] = entry;
 const cross = wanted ? ["--target", triple] : [];
-const cargo = Bun.spawnSync(["cargo", "build", "--release", ...cross], {
+// cargo-xwin brings the MSVC SDK and linker args a non-Windows host lacks.
+const xwin = triple.endsWith("windows-msvc") && process.platform !== "win32" ? ["xwin"] : [];
+const cargo = Bun.spawnSync(["cargo", ...xwin, "build", "--release", ...cross], {
   cwd: import.meta.dir,
+  // A static CRT: otherwise the addon needs VCRUNTIME140.dll, which a clean
+  // Windows lacks, and Bun's own runtime does not bring.
+  env: { ...process.env, CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-Ctarget-feature=+crt-static" },
   stdio: ["inherit", "inherit", "inherit"],
 });
 if (cargo.exitCode !== 0) process.exit(cargo.exitCode ?? 1);

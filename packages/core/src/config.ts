@@ -1,5 +1,6 @@
 import { homedir, networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import * as v from "valibot";
 import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSchema } from "@skoop/contract";
 import { enrichSchemas } from "./adapters/enrichers";
@@ -18,6 +19,12 @@ const builtin = v.strictObject({
     doc(
       v.string(),
       "Where the daemon's own torrent engine writes downloads. Default: ~/Downloads ($SKOOP_HOME/downloads in Docker). Put it on the library's filesystem for hardlink handoff.",
+    ),
+  ),
+  per_drive: v.optional(
+    doc(
+      v.boolean(),
+      "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true.",
     ),
   ),
   listen_port: v.optional(
@@ -65,12 +72,17 @@ const roots = (text: string) =>
   );
 
 const Raw = v.strictObject({
-  library: doc(
-    v.strictObject({
-      movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
-      series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
-    }),
-    "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to.",
+  // Absent reads as the defaults, which leaves the roots to the web app (the
+  // desktop app writes no [library]).
+  library: v.optional(
+    doc(
+      v.strictObject({
+        movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
+        series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
+      }),
+      "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+    ),
+    LIBRARY_DEFAULTS,
   ),
   handoff: v.optional(
     doc(
@@ -352,14 +364,14 @@ const Raw = v.strictObject({
         mode: v.optional(
           doc(
             v.picklist(["auto", "off", ...HWACCEL_KINDS]),
-            "auto tries cuda, vaapi, qsv (Linux) or videotoolbox (macOS), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
+            "auto tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda (Windows), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
           ),
           "auto",
         ),
         device: v.optional(
           doc(
             v.string(),
-            "With an explicit mode: the render node (vaapi, qsv: /dev/dri/renderD128) or adapter index (cuda: 0). auto tries every node it finds.",
+            "With an explicit mode: the render node (vaapi, qsv on Linux: /dev/dri/renderD128) or adapter index (cuda, d3d11va, qsv on Windows: 0). auto tries every node it finds.",
           ),
         ),
       }),
@@ -393,6 +405,7 @@ export const ConfigSchema = v.pipe(
       builtin: {
         ...c.clients.builtin,
         download_dir: c.clients.builtin?.download_dir ?? paths.downloads,
+        per_drive: c.clients.builtin?.per_drive ?? true,
       },
     },
   })),
@@ -461,18 +474,41 @@ export const localUrl = (listen: string) => {
 
 export type Config = v.InferOutput<typeof ConfigSchema>;
 
-const xdg = (envVar: string, fallback: string) => process.env[envVar] ?? join(homedir(), fallback);
-
-export const paths = (() => {
-  const home = process.env.SKOOP_HOME;
-  const config = home ?? join(xdg("XDG_CONFIG_HOME", ".config"), "skoop");
-  const data = home ?? join(xdg("XDG_DATA_HOME", ".local/share"), "skoop");
+// Linux keeps XDG. macOS and Windows use their native dirs, except where an
+// install from before that already has a dir at the XDG spot: files are never
+// moved, so each of config and data stays wherever it already is.
+export const resolvePaths = (
+  platform: NodeJS.Platform,
+  env: Record<string, string | undefined>,
+  home: string,
+  exists: (dir: string) => boolean,
+) => {
+  const { join } = platform === "win32" ? win32 : posix;
+  const xdg = {
+    config: join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "skoop"),
+    data: join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "skoop"),
+  };
+  const appSupport = join(home, "Library", "Application Support", "skoop");
+  const native =
+    platform === "darwin"
+      ? { config: appSupport, data: appSupport }
+      : platform === "win32"
+        ? {
+            config: join(env.APPDATA ?? join(home, "AppData", "Roaming"), "skoop"),
+            data: join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "skoop"),
+          }
+        : xdg;
+  const standard = (kind: "config" | "data") => (exists(xdg[kind]) ? xdg[kind] : native[kind]);
+  const config = env.SKOOP_CONFIG_DIR ?? env.SKOOP_HOME ?? standard("config");
+  const data = env.SKOOP_DATA_DIR ?? env.SKOOP_HOME ?? standard("data");
   return {
     configFile: join(config, "config.toml"),
     dataDir: data,
     db: join(data, "skoop.db"),
     // RSA key the daemon signs tokens with; created on first start.
     signingKey: join(data, "oauth.pem"),
+    // This server's id on the network, kept across restarts and address changes.
+    serverId: join(data, "server.id"),
     // client_secret of the `skoop-cli` OAuth client, shared with CLI processes on this machine.
     cliSecret: join(data, "cli.secret"),
     // The daemon's current setup code while the install has no owner; gone once claimed.
@@ -480,9 +516,11 @@ export const paths = (() => {
     // Subtitles fetched for files still downloading, until their import.
     staging: join(data, "staging"),
     // Same convention as Transmission/qBittorrent; under SKOOP_HOME (Docker) ~ is not persisted.
-    downloads: home ? join(home, "downloads") : join(homedir(), "Downloads"),
+    downloads: env.SKOOP_HOME ? join(env.SKOOP_HOME, "downloads") : join(home, "Downloads"),
   };
-})();
+};
+
+export const paths = resolvePaths(process.platform, process.env, homedir(), existsSync);
 
 const ENV_PREFIX = "SKOOP_";
 
@@ -503,7 +541,13 @@ const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): 
 };
 
 // Process-level knobs that share the prefix but are not config.
-const NOT_CONFIG = new Set(["SKOOP_HOME", "SKOOP_E2E_UPSTREAM", "SKOOP_E2E_FREE_GB"]);
+const NOT_CONFIG = new Set([
+  "SKOOP_HOME",
+  "SKOOP_CONFIG_DIR",
+  "SKOOP_DATA_DIR",
+  "SKOOP_E2E_UPSTREAM",
+  "SKOOP_E2E_FREE_GB",
+]);
 const isSet = (e: [string, string | undefined]): e is [string, string] =>
   e[0].startsWith(ENV_PREFIX) && !NOT_CONFIG.has(e[0]) && e[1] !== undefined;
 

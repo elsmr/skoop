@@ -24,8 +24,17 @@ import {
 } from "@skoop/std/result";
 
 export const missing = (message: string) => fail("not-found", message);
+export const busy = (message: string) => fail("busy", message);
 export const status = (f: Failure) =>
-  f.scope === "api" || f.scope === "invalid" ? 400 : f.scope === "auth" ? 403 : f.scope === "not-found" ? 404 : 500;
+  f.scope === "api" || f.scope === "invalid"
+    ? 400
+    : f.scope === "auth"
+      ? 403
+      : f.scope === "not-found"
+        ? 404
+        : f.scope === "busy"
+          ? 409
+          : 500;
 // The failure behind a response, for the request wrapper to log; a 500 is
 // otherwise only visible to whoever received it.
 export const failures = new WeakMap<Response, Failure>();

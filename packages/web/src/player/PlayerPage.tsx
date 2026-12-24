@@ -5,6 +5,7 @@ import { lastAired, shortKey } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { Preparing } from "@/player/Overlays";
+import { desktop } from "@/player/native";
 import type { PopOut } from "@/player/useChrome";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
@@ -72,7 +73,7 @@ export const PlayerPage = ({
 }) => {
   const languages = useLanguages();
   const audioLanguages = useAudioLanguages();
-  const keep = usePrefs((p) => p.miniPlayer ?? true);
+  const keep = usePrefs((p) => p.miniPlayer ?? true) && !desktop();
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.

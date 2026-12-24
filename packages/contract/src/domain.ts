@@ -274,6 +274,8 @@ export const Download = v.object({
   // the first, so a download that never starts is timed from `createdAt`.
   progressBytes: v.number(),
   progressAt: v.nullable(Instant),
+  // Where the client was told to download it; null for the client's own default.
+  downloadDir: v.nullable(v.string()),
   createdAt: Instant,
   updatedAt: Instant,
 });

@@ -33,7 +33,7 @@ import { attemptAsync, fromSafe, errAsync, lift, type RA } from "@skoop/std/resu
 
 export const settingsHandlers = (
   ctx: Ctx,
-  version: string,
+  webVersion: string,
 ): Pick<
   Handlers,
   | "listIndexers"
@@ -55,7 +55,7 @@ export const settingsHandlers = (
   | "listDirs"
   | "health"
 > => {
-  const { db, config, health } = ctx;
+  const { db, config, health, version } = ctx;
   // Last live test per indexer in this process; a save or a Test refreshes it.
   const checks = new Map<string, T.IndexerView["check"]>();
   const testIndexer = (name: string, spec: T.IndexerSpec): RA<T.Check> =>
@@ -79,6 +79,7 @@ export const settingsHandlers = (
     collectChecks({ config, db, daemonUp: true, remote }).map((all) => ({
       instance: {
         version,
+        webVersion,
         pid: process.pid,
         startedAt: health().startedAt,
         listen: config.daemon.listen,
