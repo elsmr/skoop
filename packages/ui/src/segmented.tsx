@@ -5,18 +5,24 @@ import { cn } from "./utils";
 
 type Option<V> = { value: V; label: string; icon?: React.ReactNode; swatch?: string };
 
-const group = cva("grid auto-cols-fr grid-flow-col gap-0.5 rounded-full p-0.75", {
+const group = cva("grid auto-cols-fr grid-flow-col gap-0.5 p-0.75", {
   variants: {
+    size: { sm: "rounded-full", default: "rounded-full", tile: "rounded-lg" },
     // `picture` sits over art or video, where the page's colours do not hold.
     tone: { page: "bg-muted", picture: "bg-scrim/40 backdrop-blur-sm" },
   },
 });
 
 const segment = cva(
-  "flex items-center justify-center gap-1.5 rounded-full outline-none transition-colors focus-visible:ring-2 [&_svg]:size-3.5",
+  "flex items-center justify-center gap-1.5 outline-none transition-colors focus-visible:ring-2 [&_svg]:size-3.5",
   {
     variants: {
-      size: { sm: "min-w-9 px-3 py-1 text-meta", default: "py-1.5 text-body" },
+      size: {
+        sm: "min-w-9 rounded-full px-3 py-1 text-meta",
+        default: "rounded-full py-1.5 text-body",
+        // A picture of the choice over its name.
+        tile: "flex-col gap-1 rounded-md p-1 text-2xs font-medium",
+      },
       tone: {
         page: "text-muted-foreground hover:text-foreground focus-visible:ring-ring data-[state=checked]:bg-foreground data-[state=checked]:text-background",
         picture:
@@ -44,7 +50,7 @@ function Segmented<V extends string | number>({
   value: V | undefined;
   options: readonly Option<V>[];
   onChange: (v: V) => void;
-  size?: "sm" | "default";
+  size?: "sm" | "default" | "tile";
   tone?: "page" | "picture";
   className?: string;
   children?: React.ReactNode;
@@ -59,7 +65,7 @@ function Segmented<V extends string | number>({
         const o = options.find((x) => String(x.value) === v);
         if (o) onChange(o.value);
       }}
-      className={cn(group({ tone }), className)}
+      className={cn(group({ size, tone }), className)}
     >
       {options.map((o) => (
         <RadioGroupPrimitive.Item

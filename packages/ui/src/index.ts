@@ -42,6 +42,7 @@ export * from "./sortable";
 export * from "./spinner";
 export * from "./split-button";
 export * from "./status";
+export * from "./stepper";
 export * from "./switch";
 export * from "./tabs";
 export * from "./text";
