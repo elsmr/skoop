@@ -30,7 +30,7 @@ export const Panel = ({ label, wide, children }: { label: string; wide?: boolean
     transition={snappy()}
     className={cn(
       surface,
-      "dark border border-foreground/12 bg-popover/90 glass absolute right-3 bottom-23 z-(--z-raised) max-h-[calc(100%-(--spacing(40)))] w-90 origin-bottom-right overflow-y-auto overscroll-contain p-1.5 max-sm:left-3 max-sm:w-auto sm:right-5",
+      "dark border border-foreground/12 bg-popover/96 absolute right-3 bottom-23 z-(--z-raised) max-h-[calc(100%-(--spacing(40)))] w-90 origin-bottom-right overflow-y-auto overscroll-contain p-1.5 max-sm:left-3 max-sm:w-auto sm:right-5",
       wide && "md:w-170",
     )}
   >
