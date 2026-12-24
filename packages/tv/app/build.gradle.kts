@@ -24,8 +24,8 @@ android {
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
     targetSdk = 37
-    // The same formula as when the APK carried the server's version (last 0.1.3, so 103); the app's own
-    // versions start at 0.2.0 to stay above it.
+    // Must only ever rise: Android and Play refuse a lower one. The APK carried the server's version up
+    // to 0.4.0 (400), so the app's own versions continue from there.
     versionCode =
       skoopVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
     versionName = skoopVersion
