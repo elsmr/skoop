@@ -30,14 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -185,22 +182,13 @@ private fun SubtitlesSection() {
   StyleRows(style, hdr, set)
 }
 
-// .sub-preview: a night-blue field with a cool glow top-left and a warm one bottom-right,
-// the sample line sized as it would be on the screen behind, SDR / HDR pills in the corner.
-// Literal colours, as in index.css: a stand-in film frame, not the UI.
+// The sample line sized as it would be on the screen behind, SDR / HDR pills in the corner.
 @Composable
 private fun Preview(style: SubtitleStyle, hdr: Boolean, onRange: (Boolean) -> Unit) {
   val screen = LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp).dp }
   val sample = stringResource(R.string.subtitle_sample)
   Box(
-    Modifier.fillMaxWidth().height(176.dp).clip(MaterialTheme.shapes.small).drawBehind {
-      drawRect(Color(0xFF0B0F1A))
-      val glow = { c: Color, at: Offset, r: Float ->
-        drawRect(Brush.radialGradient(listOf(c, Color.Transparent), center = at, radius = r))
-      }
-      glow(Color(0xFF3A5A8A).copy(alpha = 0.7f), Offset(size.width * 0.2f, size.height * 0.05f), size.width * 0.45f)
-      glow(Color(0xFF6A4A3A).copy(alpha = 0.55f), Offset(size.width * 0.9f, size.height * 1f), size.width * 0.4f)
-    },
+    Modifier.fillMaxWidth().height(176.dp).clip(MaterialTheme.shapes.small).subtitleFrame(),
   ) {
     SubtitleOverlay(listOf(Cue(0.0, 1.0, text = sample)), style, raised = false, screen = screen)
     Row(

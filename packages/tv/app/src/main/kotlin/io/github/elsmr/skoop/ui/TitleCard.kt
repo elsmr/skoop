@@ -254,16 +254,15 @@ fun TitleCard(
         )
         Spacer(Modifier.height(1.dp))
         Row {
-          // Continue watching says where you are: the episode and what is left of it.
+          // Continue watching says where you are: the episode and what is left of it,
+          // or its whole runtime when it has not been started.
           // Elsewhere a movie's runtime or a show's years, then the one rating.
           if (resume) {
-            val left =
-              mark?.duration?.let { runtime(((it - mark.position) / 60).toInt().coerceAtLeast(1)) }
-                ?: runtime(item?.runtimeMin)
+            val left = mark?.duration?.let { runtime(((it - mark.position) / 60).toInt().coerceAtLeast(1)) }
             val facts =
               listOfNotNull(
                 key?.takeIf { it != "movie" }?.let(::episodeLabel),
-                left?.let { stringResource(R.string.time_left, it) },
+                left?.let { stringResource(R.string.time_left, it) } ?: runtime(item?.runtimeMin),
               )
             if (facts.isNotEmpty()) Small(facts.joinToString(" · "), Modifier.alignByBaseline())
           } else {

@@ -498,6 +498,17 @@ fun SubtitlePanel(
   }
 }
 
+// .sub-preview: a night-blue field with a cool glow top-left and a warm one bottom-right.
+// Literal colours, as in index.css: a stand-in film frame, not the UI.
+fun Modifier.subtitleFrame() = drawBehind {
+  drawRect(Color(0xFF0B0F1A))
+  val glow = { c: Color, at: Offset, r: Float ->
+    drawRect(Brush.radialGradient(listOf(c, Color.Transparent), center = at, radius = r))
+  }
+  glow(Color(0xFF3A5A8A).copy(alpha = 0.7f), Offset(size.width * 0.2f, size.height * 0.05f), size.width * 0.45f)
+  glow(Color(0xFF6A4A3A).copy(alpha = 0.55f), Offset(size.width * 0.9f, size.height * 1f), size.width * 0.4f)
+}
+
 // How subtitles look, for the player's panel and the settings screen: each value is a row of its own.
 @Composable
 fun StyleRows(style: SubtitleStyle, hdr: Boolean, onChange: (SubtitleStyle) -> Unit) {
@@ -511,17 +522,7 @@ fun StyleRows(style: SubtitleStyle, hdr: Boolean, onChange: (SubtitleStyle) -> U
   ) { i, name, color ->
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Box(
-        Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(4.dp)).drawBehind {
-          // Literal colours: a stand-in film frame, not the UI.
-          drawRect(Brush.verticalGradient(listOf(Color(0xFF5A4334), Color(0xFF1D1613))))
-          drawRect(
-            Brush.radialGradient(
-              listOf(Color(0xFFC08A4A), Color.Transparent),
-              center = Offset(size.width * 0.3f, size.height * 0.8f),
-              radius = size.width * 0.7f,
-            ),
-          )
-        },
+        Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(4.dp)).subtitleFrame(),
         contentAlignment = Alignment.Center,
       ) {
         StyledLine(
