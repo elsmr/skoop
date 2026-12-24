@@ -370,11 +370,13 @@ test("skipping: presses add up on the bar and land once, Escape goes back; the v
   const playing = () =>
     page.waitForFunction(() => document.querySelector("video")?.paused === false, undefined, { timeout: 10_000 });
   await page.goto(`${d.url}/title/${SHOW.imdb_id}/play/S01E01`);
-  await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, undefined, {
-    timeout: 15_000,
-  });
-  // Headless autoplay may be refused.
-  if ((await video()).paused) await page.keyboard.press("k");
+  // Headless autoplay may be refused, which the button in the middle says; paused alone may be a start still buffering.
+  await page.waitForFunction(
+    () => document.querySelector("video")?.paused === false || document.querySelector('[data-nav="center"]'),
+    undefined,
+    { timeout: 15_000 },
+  );
+  if (await page.locator('[data-nav="center"]').count()) await page.keyboard.press("k");
   await playing();
 
   const reports: { position?: number }[] = [];

@@ -235,7 +235,7 @@ export const Player = ({
     seeks.settle();
   };
   const skipping = useSkipping({
-    at: () => place,
+    at: () => (casting ? place : here()),
     // Short of the end, which would be the end of the episode.
     end: Math.min(reach, Math.max(0, (duration || Infinity) - 0.5)),
     hold: () => {
