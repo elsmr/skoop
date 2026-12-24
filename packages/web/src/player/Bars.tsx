@@ -165,7 +165,6 @@ const EndsAt = ({ left }: { left: number }) => {
 };
 
 export type Upcoming = {
-  key: string;
   seasonLeft: number;
   // `on`: the Cast device it goes to.
   play: (on?: string) => void;

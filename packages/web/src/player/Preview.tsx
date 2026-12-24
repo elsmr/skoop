@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cn } from "@skoop/ui";
 import type { MediaFile } from "@skoop/contract";
 import { mediaUrl } from "@/api/streams";
 
@@ -67,15 +68,19 @@ export const Standin = ({
   const cell = cellAt(imdbId, file, at);
   if (!cell) return null;
   const share = (n: number, of: number) => (of > 1 ? `${(n / (of - 1)) * 100}%` : "0%");
+  const { width = 16, height = 9 } = file.video ?? {};
   return (
-    <div
-      aria-hidden
-      className={className}
-      style={{
-        backgroundImage: `url(${cell.url})`,
-        backgroundSize: `${cell.cols * 100}% ${cell.rows * 100}%`,
-        backgroundPosition: `${share(cell.col, cell.cols)} ${share(cell.row, cell.rows)}`,
-      }}
-    />
+    <div aria-hidden className={className}>
+      {/* The thumbnail has the film's shape, and sits in the frame as the film does. */}
+      <div
+        className={cn("absolute inset-0 m-auto", width / height > 16 / 9 ? "w-full" : "h-full")}
+        style={{
+          aspectRatio: width / height,
+          backgroundImage: `url(${cell.url})`,
+          backgroundSize: `${cell.cols * 100}% ${cell.rows * 100}%`,
+          backgroundPosition: `${share(cell.col, cell.cols)} ${share(cell.row, cell.rows)}`,
+        }}
+      />
+    </div>
   );
 };

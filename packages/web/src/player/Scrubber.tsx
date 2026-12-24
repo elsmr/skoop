@@ -105,83 +105,88 @@ export const Scrubber = ({
   };
   const place = (t: number) => `${duration ? (Math.min(t, duration) / duration) * 100 : 0}%`;
   return (
-    <div
-      role="slider"
-      tabIndex={0}
-      data-zone="scrub"
-      data-skipping={skip && !drag ? "" : undefined}
-      data-drag={drag ? "" : undefined}
-      aria-label={msg.position()}
-      aria-valuemin={0}
-      aria-valuemax={Math.round(duration)}
-      aria-valuenow={Math.round(Math.min(time, duration || time))}
-      aria-valuetext={
-        front === undefined
-          ? msg.time_of_duration({ time: clock(time), duration: clock(duration) })
-          : msg.time_of_duration_downloaded({ time: clock(time), duration: clock(duration), front: clock(front) })
-      }
-      className="scrub relative h-7 w-full cursor-pointer touch-none outline-none select-none"
-      style={{
-        "--at": Math.min(time, whole),
-        "--ahead": Math.max(buffered, time),
-        "--have": front ?? whole,
-        "--dur": whole,
-        "--w": `${box.width}px`,
-      }}
-      onPointerMove={(e) => {
-        setHover(timeAt(e));
-        if (drag) onDrag(timeAt(e));
-      }}
-      onPointerLeave={() => setHover(undefined)}
-      onPointerDown={(e) => {
-        if (e.button !== 0 || !duration) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        onDrag(timeAt(e));
-      }}
-      onPointerUp={() => drag && onDrop()}
-      onPointerCancel={() => drag && onDrop()}
-    >
-      {cuts.map((c) => (
-        <div key={c.from} className="scrub-segment" style={{ "--from": c.from, "--to": c.to }}>
-          {front !== undefined && <i className="scrub-pending" />}
-          <i className="scrub-have" />
-          <i className="scrub-ahead" />
-          <i className="scrub-played" />
-        </div>
-      ))}
-      {(peek !== undefined || atFront) && duration > 0 && (
-        <span
-          aria-hidden
-          data-wide={file.trickplay && peek !== undefined && !missing ? "" : undefined}
-          className="scrub-peek pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1 text-meta font-medium whitespace-nowrap tabular-nums [text-shadow:var(--text-shadow-art)]"
-          style={{ "--peek": place(peek ?? time) }}
-        >
-          {peek !== undefined && !missing && <Preview imdbId={imdbId} file={file} at={peek} />}
-          <span className="flex gap-1.5 rounded-sm bg-scrim/65 px-1.5 glass-sm">
-            {peek !== undefined && clock(peek)}
-            {said ? (
-              <span className="text-scrim-foreground/70">{said}</span>
-            ) : (
-              kind && <span className="text-scrim-foreground/70">{kind === "intro" ? msg.intro() : msg.credits()}</span>
-            )}
+    <>
+      <div
+        role="slider"
+        tabIndex={0}
+        data-zone="scrub"
+        data-skipping={skip && !drag ? "" : undefined}
+        data-drag={drag ? "" : undefined}
+        aria-label={msg.position()}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(Math.min(time, duration || time))}
+        aria-valuetext={
+          front === undefined
+            ? msg.time_of_duration({ time: clock(time), duration: clock(duration) })
+            : msg.time_of_duration_downloaded({ time: clock(time), duration: clock(duration), front: clock(front) })
+        }
+        className="scrub relative h-7 w-full cursor-pointer touch-none outline-none select-none"
+        style={{
+          "--at": Math.min(time, whole),
+          "--ahead": Math.max(buffered, time),
+          "--have": front ?? whole,
+          "--dur": whole,
+          "--w": `${box.width}px`,
+        }}
+        onPointerMove={(e) => {
+          setHover(timeAt(e));
+          if (drag) onDrag(timeAt(e));
+        }}
+        onPointerLeave={() => setHover(undefined)}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !duration) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          onDrag(timeAt(e));
+        }}
+        onPointerUp={() => drag && onDrop()}
+        onPointerCancel={() => drag && onDrop()}
+      >
+        {cuts.map((c) => (
+          <div key={c.from} className="scrub-segment" style={{ "--from": c.from, "--to": c.to }}>
+            {front !== undefined && <i className="scrub-pending" />}
+            <i className="scrub-have" />
+            <i className="scrub-ahead" />
+            <i className="scrub-played" />
+          </div>
+        ))}
+        {(peek !== undefined || atFront) && duration > 0 && (
+          <span
+            aria-hidden
+            data-wide={file.trickplay && peek !== undefined && !missing ? "" : undefined}
+            className="scrub-peek pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1 text-meta font-medium whitespace-nowrap tabular-nums [text-shadow:var(--text-shadow-art)]"
+            style={{ "--peek": place(peek ?? time) }}
+          >
+            {peek !== undefined && !missing && <Preview imdbId={imdbId} file={file} at={peek} />}
+            <span className="flex gap-1.5 rounded-sm bg-scrim/65 px-1.5 glass-sm">
+              {peek !== undefined && clock(peek)}
+              {said ? (
+                <span className="text-scrim-foreground/70">{said}</span>
+              ) : (
+                kind && (
+                  <span className="text-scrim-foreground/70">{kind === "intro" ? msg.intro() : msg.credits()}</span>
+                )
+              )}
+            </span>
+          </span>
+        )}
+        <span className="scrub-knob">
+          <span ref={pill} className="absolute">
+            <m.span
+              initial={false}
+              animate={{ width: box.width, height: box.height }}
+              transition={spring()}
+              style={{ fontSize: box.fontSize }}
+              className={cn(
+                "scrub-dot absolute grid -translate-1/2 place-items-center overflow-hidden rounded-full bg-scrim-foreground leading-snug font-semibold whitespace-nowrap text-scrim tabular-nums shadow-knob",
+              )}
+            >
+              {text && skip && <Roll text={text} dir={skip.dir} />}
+            </m.span>
           </span>
         </span>
-      )}
-      <span className="scrub-knob">
-        <span ref={pill} className="absolute">
-          <m.span
-            initial={false}
-            animate={{ width: box.width, height: box.height }}
-            transition={spring()}
-            style={{ fontSize: box.fontSize }}
-            className={cn(
-              "scrub-dot absolute grid -translate-1/2 place-items-center overflow-hidden rounded-full bg-scrim-foreground leading-snug font-semibold whitespace-nowrap text-scrim tabular-nums shadow-knob",
-            )}
-          >
-            {text && skip && <Roll text={text} dir={skip.dir} />}
-          </m.span>
-        </span>
-      </span>
+      </div>
+      {/* Beside the slider, whose own children are not read out. */}
       <span className="sr-only" aria-live="polite">
         {skip && !drag && text
           ? skip.total < 0
@@ -189,6 +194,6 @@ export const Scrubber = ({
             : msg.forward_seconds({ s: Math.round(skip.total) })
           : ""}
       </span>
-    </div>
+    </>
   );
 };

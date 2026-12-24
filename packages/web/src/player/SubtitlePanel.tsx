@@ -57,12 +57,15 @@ export const SubtitlePanel = ({
   look,
   tab,
   onTab,
+  onLeave,
 }: {
   file: MediaFile;
   subs: ReturnType<typeof useSubtitles>;
   look: ReturnType<typeof useSubtitleStyle>;
   tab: SubtitleTab;
   onTab: (t: SubtitleTab) => void;
+  // The row in use is about to go: focus moves to the one above it.
+  onLeave: () => void;
 }) => {
   // Until the viewer steps it, the track runs as the daemon timed it.
   const timed = subs.auto !== 0 || subs.rate !== 1;
@@ -97,7 +100,7 @@ export const SubtitlePanel = ({
             <Pick
               label={{ name: msg.all_languages({ count: file.subtitles.length }) }}
               on={false}
-              onPick={subs.showAll}
+              onPick={() => (onLeave(), subs.showAll())}
             />
           )}
           {subs.sub !== undefined && (
@@ -120,7 +123,13 @@ export const SubtitlePanel = ({
                         .join(" · ")}
                   </span>
                   {subs.manual !== 0 && (
-                    <Button data-row size="xs" variant="ghost" icon={<RotateCcw />} onClick={() => subs.setManual(0)}>
+                    <Button
+                      data-row
+                      size="xs"
+                      variant="ghost"
+                      icon={<RotateCcw />}
+                      onClick={() => (onLeave(), subs.setManual(0))}
+                    >
                       {timed ? msg.reset_to_auto() : msg.reset()}
                     </Button>
                   )}

@@ -14,8 +14,11 @@ export const ahead = (v: HTMLVideoElement) => {
 // The browser resumes from a stall on the first frame it gets, so a segment
 // arriving late shows as a flicker of spinner and video; instead a stall
 // holds until this much is in hand. A paused element may stop fetching
-// before that, hence the cap on how long to wait for it.
+// before that (WebKit does after one segment), so once the browser has enough
+// by its own count and nothing more comes, that will do; and there is a cap on
+// how long to wait for it.
 const MIN_AHEAD = 5;
+const STILL_MS = 1_000;
 const HOLD_MAX = 8_000;
 
 // `hold` is set while a stall holds playback: paused under the hood, not for
@@ -32,11 +35,15 @@ export const useHold = (onGiveUp: () => void) => {
     // Firefox says it waits after every seek, with plenty in hand; that one it gets over by itself.
     if (hold.current || v.paused || ahead(v) >= MIN_AHEAD) return;
     const since = Date.now();
+    const seen = { ahead: 0, at: since };
     const timer = setInterval(() => {
       if (!hold.current || hold.current.resuming) return;
       const got = ahead(v);
       const need = Math.min(MIN_AHEAD, (end || Infinity) - v.currentTime - 0.5);
-      if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
+      const now = Date.now();
+      if (got > seen.ahead) Object.assign(seen, { ahead: got, at: now });
+      const still = v.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA && now - seen.at > STILL_MS;
+      if (got < need && !((still || now - since > HOLD_MAX) && got > 1)) return;
       hold.current = { ...hold.current, resuming: true };
       void attemptAsync("player", v.play()).orTee((f) => {
         if (interrupted(f)) return;

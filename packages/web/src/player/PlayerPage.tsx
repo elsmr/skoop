@@ -183,7 +183,6 @@ export const PlayerPage = ({
   const after = ready.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
   const coming = episodes.find((e) => e.key === after?.key);
   const next = after && {
-    key: after.key,
     seasonLeft: ready.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
     play: (on?: string) => onPlay(after, on),
     name: coming ? `${coming.episode}. ${coming.title ?? msg.untitled()}` : shortKey(after.key),

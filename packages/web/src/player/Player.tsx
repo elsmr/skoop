@@ -38,7 +38,7 @@ import { useCast, useCastSubtitles } from "@/player/useCast";
 import { type PopOut, useFullscreen, useIdle, useMoment, usePip } from "@/player/useChrome";
 import { pipLeavesPage, pipOpens } from "@/player/pip";
 import { usePrefs } from "@/prefs";
-import { ahead, useHold } from "@/player/useHold";
+import { ahead, interrupted, useHold } from "@/player/useHold";
 import { stillPlaying, useMediaSession } from "@/player/useMediaSession";
 import { useMpv, useMpvLine } from "@/player/useMpv";
 import { useProgress } from "@/player/useProgress";
@@ -193,12 +193,12 @@ export const Player = ({
   const [audioIdx, setAudioIdx] = useState(() =>
     audio !== undefined && audio < file.audio.length
       ? audio
-      : (carriedAudio(file, carried().audio) ?? defaultAudio(file, audioLanguages)),
+      : (carriedAudio(file, carried(imdbId).audio) ?? defaultAudio(file, audioLanguages)),
   );
   // What the opener picked was picked by hand too, and carries on.
   const picked = useEffectEvent(() => {
-    if (audio !== undefined) pickedAudio(file, audio);
-    if (initialSub !== undefined) pickedSub(file, initialSub ?? undefined);
+    if (audio !== undefined) pickedAudio(imdbId, file, audio);
+    if (initialSub !== undefined) pickedSub(imdbId, file, initialSub ?? undefined);
   });
   useEffect(() => picked(), []);
   const planFor = (i: number): Source => (mpv ? { mode: "direct" } : plan(file, i));
@@ -265,8 +265,8 @@ export const Player = ({
     languages,
     lift,
     { overlay, canvas },
-    up ? CONTROLS_H : 0,
-    initialSub === undefined ? carriedSub(file, carried().sub) : initialSub,
+    up && !corner ? CONTROLS_H : 0,
+    initialSub === undefined ? carriedSub(file, carried(imdbId).sub) : initialSub,
   );
   // Chromecast in Chrome, AirPlay in WebKit: the browser's own picker, and
   // the <video> keeps proxying play, pause and seek to the TV.
@@ -389,7 +389,8 @@ export const Player = ({
     const watchdog =
       source.mode === "direct"
         ? setTimeout(() => {
-            if (v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) fallback("no frame after 6s");
+            if (!attempt.current?.framed && v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)
+              fallback("no frame after 6s");
           }, 6_000)
         : undefined;
     if (source.mode === "direct") {
@@ -410,8 +411,7 @@ export const Player = ({
     }
     if (wasPlaying)
       void attemptAsync("player", v.play()).orTee((f) => {
-        // The hold's pause() aborts this promise; the video is still ours to resume.
-        if (hold.current) return;
+        if (interrupted(f)) return;
         setPaused(true);
         if (f.cause instanceof DOMException && f.cause.name === "NotAllowedError") setHalt({ kind: "blocked" });
       });
@@ -541,7 +541,7 @@ export const Player = ({
     paused,
     duration,
     at: () => (casting ? place : attached.current ? here() : undefined),
-    last: () => (casting ? place : here()),
+    last: () => (skippingByKey ? time : casting ? place : here()),
     trace: () => attempt.current?.trace,
     onProgress,
     // The desktop shell never has the corner, so there the TV plays on.
@@ -664,6 +664,12 @@ export const Player = ({
   };
   const frame = (by: 1 | -1) => !casting && localPaused && seek(place + by / 24);
 
+  // Escape is the browser's in full screen, and only leaving says it was pressed.
+  const leftFull = useEffectEvent(() => skippingByKey && skipping.cancel());
+  useEffect(() => {
+    if (!fullscreen.full) leftFull();
+  }, [fullscreen.full]);
+
   // What each of the player's shortcuts does here, and only those that do
   // something: the rest are left to the page. In a corner the player is a
   // picture with a few keys.
@@ -685,7 +691,7 @@ export const Player = ({
     ...(!casting && {
       "player.volume": () => (wake(), setVol(volume + (e.key === "ArrowUp" ? 0.05 : -0.05))),
       "player.mute": () => (wake(), mute()),
-      "player.full": fullscreen.toggle,
+      "player.full": () => (skipping.settle(), fullscreen.toggle()),
     }),
     ...(!corner && {
       "player.episodes": () => togglePanel("episodes"),
@@ -711,6 +717,7 @@ export const Player = ({
       // Hidden controls cannot take focus, and Safari's Tab passes buttons by: the way in is ours.
       if (panel || (zone && up)) return false;
       if (!shown) return false;
+      if (up) return focusOn(at, "play");
       soon(() => focusOn(at, "play"));
       return true;
     }
@@ -896,7 +903,11 @@ export const Player = ({
             }}
             onProgress={(e) => setBuffered(e.currentTarget.currentTime + ahead(e.currentTarget))}
             onDurationChange={(e) => setFront(e.currentTarget.duration)}
-            onSeeking={() => setWaiting(true)}
+            onSeeking={() => {
+              // A stall a skip took over from ended there, not when the skip does.
+              if (attempt.current) attempt.current = { ...attempt.current, stalled: undefined };
+              setWaiting(true);
+            }}
             onSeeked={(e) => {
               if (!e.currentTarget.seeking) seeks.landed();
               if (!hold.current && !seeks.busy()) setWaiting(false);
@@ -958,7 +969,7 @@ export const Player = ({
             poster={item?.poster}
             tv={casting ? ((cast.device ?? cast.starting)?.name ?? "TV") : undefined}
             paused={paused}
-            waiting={waiting}
+            waiting={waiting && !skip}
             time={time}
             duration={duration}
             pip={!windowed && pip.can && !pip.pip}
@@ -1114,7 +1125,15 @@ export const Player = ({
 
         <AnimatePresence>
           {!corner && panel === "subtitles" && (
-            <SubtitlePanel key="subtitles" file={file} subs={subs} look={look} tab={tab} onTab={setTab} />
+            <SubtitlePanel
+              key="subtitles"
+              file={file}
+              subs={subs}
+              look={look}
+              tab={tab}
+              onTab={setTab}
+              onLeave={() => shell.current && moveRow(shell.current, -1)}
+            />
           )}
           {!corner && panel === "audio" && (
             <AudioPanel
@@ -1122,10 +1141,11 @@ export const Player = ({
               file={file}
               audioIdx={audioIdx}
               onPick={(i) => {
+                if (i === audioIdx) return;
                 resumeAt.current = place;
                 setAudioIdx(i);
                 setSource(planFor(i));
-                pickedAudio(file, i);
+                pickedAudio(imdbId, file, i);
               }}
             />
           )}

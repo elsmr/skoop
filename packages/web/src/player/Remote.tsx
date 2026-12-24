@@ -92,6 +92,7 @@ export const Remote = ({
   return (
     // A phone on its side has no room for the poster; the rest fits without scrolling.
     <div
+      data-zone="controls"
       onMouseDown={keepFocus}
       className="flex h-full flex-col items-center gap-8 overflow-y-auto px-6 py-16 animate-in fade-in-0 duration-(--duration-slow) [&>*]:shrink-0 justify-center-safe [@media(max-height:480px)]:gap-4 [@media(max-height:480px)]:py-6"
     >
@@ -144,16 +145,16 @@ export const Remote = ({
         {idle ? (
           <div className="flex justify-center gap-2 pt-2">
             {tv && (
-              <Button variant="secondary" size="sm" onClick={() => cast.start(tv.id)}>
+              <Button data-nav="play" variant="secondary" size="sm" onClick={() => cast.start(tv.id)}>
                 <RotateCcw className="size-4" /> {msg.play_again_on({ name: tv.name })}
               </Button>
             )}
-            <Button variant="secondary" size="sm" onClick={cast.dismiss}>
+            <Button data-nav="play" variant="secondary" size="sm" onClick={cast.dismiss}>
               <Monitor className="size-4" /> {msg.play_here()}
             </Button>
           </div>
         ) : (
-          <div data-zone="controls" className="flex items-center justify-center gap-4 pt-2">
+          <div className="flex items-center justify-center gap-4 pt-2">
             <Skip by={-10} onClick={() => onSkip(-10)} />
             <Tip label={paused ? msg.play() : msg.pause()} keys={keysOf("player.play")}>
               <IconButton
@@ -168,7 +169,7 @@ export const Remote = ({
             <Skip by={10} onClick={() => onSkip(10)} />
           </div>
         )}
-        <div data-zone="controls" className="flex justify-center gap-1 pt-2">
+        <div className="flex justify-center gap-1 pt-2">
           {next && (
             <Tip label={msg.next_episode_named({ name: next.name })} keys={keysOf("player.next")}>
               <IconButton

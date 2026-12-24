@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { cn, DUR, KbdCombo, snappy, surface } from "@skoop/ui";
@@ -13,9 +14,11 @@ export type PanelName = "subtitles" | "audio" | "episodes" | "playOn" | "keys";
 
 // The one panel over the controls, at their right end; whatever opens it, it
 // looks and moves the same. Up and down go between its `data-row`s (nav.ts).
+// On its way out it is inert: another may be coming in, and has the focus.
 export const Panel = ({ label, children }: { label: string; children: ReactNode }) => (
   <m.section
     data-zone="panel"
+    inert={!useIsPresent()}
     // It answers a key: no waiting for the box to settle (Player SETTLE).
     data-flash
     aria-label={label}

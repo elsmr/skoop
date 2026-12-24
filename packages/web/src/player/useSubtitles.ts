@@ -40,7 +40,7 @@ export const useSubtitles = (
   const setSub = (id: string | undefined) => {
     show(id);
     if (id !== undefined) setLast(id);
-    pickedSub(file, id);
+    pickedSub(imdbId, file, id);
   };
   // Whether a line is up now.
   const [showing, setShowing] = useState(false);

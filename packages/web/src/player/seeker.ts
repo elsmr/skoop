@@ -17,7 +17,7 @@ export const seeker = (on: { late: (late: boolean) => void; refused: () => void 
   const s: {
     media?: Media;
     want?: number;
-    flight?: { since: number; slow: Timer; stuck: Timer };
+    flight?: { to: number; since: number; slow: Timer; stuck: Timer };
     held?: { resume: boolean; settled: boolean };
   } = {};
   const land = () => {
@@ -34,6 +34,7 @@ export const seeker = (on: { late: (late: boolean) => void; refused: () => void 
     if (s.want !== undefined && s.flight && Date.now() - s.flight.since >= STUCK_MS) land();
     if (s.want !== undefined && !s.flight) {
       s.flight = {
+        to: s.want,
         since: Date.now(),
         slow: setTimeout(() => on.late(true), LATE_MS),
         stuck: setTimeout(pump, STUCK_MS),
@@ -51,7 +52,9 @@ export const seeker = (on: { late: (late: boolean) => void; refused: () => void 
       s.media = media ?? undefined;
     },
     to: (t: number) => {
-      s.want = t;
+      // Settling asks for where the last press went, which is under way or on screen already.
+      const there = s.flight ? s.flight.to === t : s.held && s.media && Math.abs(s.media.currentTime - t) < 0.05;
+      s.want = there ? undefined : t;
       pump();
     },
     pump,

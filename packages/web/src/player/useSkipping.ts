@@ -48,7 +48,8 @@ export const useSkipping = (o: {
     cancel: () => {
       if (!skip) return;
       setSkip(undefined);
-      o.cancel(skip.origin);
+      // Playback went on under a drag; there is nothing to go back to.
+      if (!skip.drag) o.cancel(skip.origin);
     },
     // Somewhere else was asked for meanwhile; the caller goes there.
     drop: () => setSkip(undefined),

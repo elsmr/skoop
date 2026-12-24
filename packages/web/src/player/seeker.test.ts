@@ -6,13 +6,15 @@ afterEach(() => void jest.useRealTimers());
 
 const rig = () => {
   const did: string[] = [];
+  const at = { t: 0 };
   const media = {
     readyState: 4,
     paused: false,
     get currentTime() {
-      return 0;
+      return at.t;
     },
     set currentTime(t: number) {
+      at.t = t;
       did.push(`seek ${t}`);
     },
     play: () => {
@@ -48,6 +50,17 @@ test("playback stays held until it settles, and until the last seek is the one u
   s.landed();
   expect(did).toEqual(["pause", "seek 10", "seek 20", "play"]);
   expect(s.held()).toBe(false);
+});
+
+test("settling where the picture already is, or is on its way to, does not seek again", () => {
+  const { s, did } = rig();
+  s.hold(true);
+  s.to(10);
+  s.to(10);
+  s.landed();
+  s.to(10);
+  s.settle();
+  expect(did).toEqual(["pause", "seek 10", "play"]);
 });
 
 test("a skip from a paused picture leaves it paused, unless play was pressed on the way", () => {
