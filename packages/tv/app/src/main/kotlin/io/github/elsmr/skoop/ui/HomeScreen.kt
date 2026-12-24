@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +55,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -74,14 +73,18 @@ import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Live
+import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Quick
 import io.github.elsmr.skoop.net.Sort
+import io.github.elsmr.skoop.net.asRow
 import io.github.elsmr.skoop.net.continueWatching
 import io.github.elsmr.skoop.net.targetKey
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.view
+import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.Device
 import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.SearchHit
 import io.github.elsmr.skoop.wire.WatchState
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
@@ -102,7 +105,13 @@ enum class Page(@StringRes val label: Int, val kind: String? = null) {
 // column. What is shown comes from `live`, so a download that finishes appears
 // on its own.
 @Composable
-fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: () -> Unit) {
+fun HomeScreen(
+  live: Live,
+  device: Device,
+  onOpen: (Hero) -> Unit,
+  onPlay: (imdbId: String, key: String, title: String) -> Unit,
+  onSignedOut: () -> Unit,
+) {
   val rows by live.rows.collectAsStateWithLifecycle()
   val watch by live.watch.collectAsStateWithLifecycle()
   val snap by live.snapshot.collectAsStateWithLifecycle()
@@ -113,8 +122,34 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
   var shown by rememberSaveable { mutableStateOf(page) }
   var q by rememberSaveable { mutableStateOf("") }
   var menuFor by remember { mutableStateOf<Pair<LibraryRow, Boolean>?>(null) }
+  var quick by remember { mutableStateOf<SearchHit?>(null) }
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
   val all = rows ?: emptyList()
+
+  // Search.tsx: the catalogue is asked for once the typing pauses, only by someone who may add,
+  // and leaves out what is here already; the answer before stays up while the next is on its way.
+  val canAdd by live.canAdd.collectAsStateWithLifecycle()
+  val streams by live.streams.collectAsStateWithLifecycle()
+  val found by live.found.collectAsStateWithLifecycle()
+  val term = q.trim()
+  val asking = canAdd && term.length >= 2
+  LaunchedEffect(term, asking) {
+    if (!asking || found?.first == term) return@LaunchedEffect
+    delay(300)
+    live.found.value =
+      term to
+        when (val r = live.daemon.search(term)) {
+          is Outcome.Ok -> r.value.filter { h -> !h.inLibrary && all.none { it.imdbId == h.imdbId } }
+          is Outcome.Err -> {
+            say(context, r.message)
+            emptyList()
+          }
+        }
+  }
+  val toAdd = if (asking) found?.second.orEmpty() else emptyList()
+  val searching = asking && found?.first != term
+  val catalogue = toAdd.associateBy { it.imdbId }
 
   // The first row takes the remote once there is one; after that focus goes where
   // the viewer put it. The row is composed a frame after the data lands, hence the wait.
@@ -139,9 +174,8 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
       snap,
       prefs.ratings,
       onOpen = onOpen,
-      onMenu = { menuFor = t to inResume },
+      onMenu = { catalogue[t.imdbId]?.let { quick = it } ?: run { menuFor = t to inResume } },
       modifier = m,
-      caption = shown != Page.Search,
       resume = inResume,
     )
   }
@@ -217,7 +251,15 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
 
   val kind = shown.kind ?: "all"
   val shelves = shelvesFor(all, watch, kind)
-  val found = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
+  val matched = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
+  // Search.tsx's groups as rows: what is here (with nothing typed, what Home leads with), then what could be.
+  val mine =
+    if (term.isEmpty()) listOfNotNull(shelves.firstOrNull())
+    else listOf(Shelf(stringResource(R.string.in_your_library), matched))
+  val searched =
+    (mine + Shelf(stringResource(R.string.add_to_your_library), toAdd.map { it.asRow() })).filter {
+      it.items.isNotEmpty()
+    }
   // The grid spaces its own rows, and a shelf's empty caption slot is the space under it.
   HomeColumn(column, gap = if (shown == Page.Settings) ShelfGap else 0.dp, pin = shown != Page.Settings) {
     item(key = "nav") {
@@ -244,29 +286,22 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
           SearchField(
             q,
             onChange = { q = it },
+            placeholder =
+              stringResource(if (canAdd) R.string.search_library_and_catalogue else R.string.filter_by_title),
             paged.padding(start = PageX, end = PageX, top = ShelfGap, bottom = ShelfGap).fillMaxWidth(),
           )
         }
-        if (found.isEmpty()) item { Empty(stringResource(R.string.nothing_matches), paged) }
+        if (searched.isEmpty() && term.isNotEmpty() && !searching)
+          item {
+            Empty(
+              stringResource(if (canAdd) R.string.search_nothing else R.string.search_nothing_viewer, term),
+              paged,
+            )
+          }
         else
-          items(found.chunked(4), key = { it.first().imdbId }) { line ->
-            Row(
-              paged.padding(start = PageX, end = PageX, bottom = CardGap),
-              horizontalArrangement = Arrangement.spacedBy(CardGap),
-            ) {
-              line.forEach { t ->
-                val key = "search/${t.imdbId}"
-                card(
-                  t,
-                  false,
-                  Modifier.weight(1f)
-                    .onFocusChanged { if (it.hasFocus) last = key }
-                    .then(if (key == last) Modifier.focusRequester(landing) else Modifier),
-                )
-              }
-              // A short last line keeps its cards the width of the ones above.
-              repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
-            }
+          shelves(searched, "search", landing, last, onLast = { last = it }, paged, settling, inRows = !inNav) { t, s, m
+            ->
+            card(t, s.resume, m)
           }
       }
       Page.Settings -> item(key = "settings") { Box(paged) { SettingsScreen(live, device, onSignedOut) } }
@@ -309,6 +344,42 @@ fun HomeScreen(live: Live, device: Device, onOpen: (Hero) -> Unit, onSignedOut: 
               }
           else null,
           if (inResume) stringResource(R.string.hide) to { act { live.daemon.hideResume(t.imdbId) } } else null,
+        ),
+    )
+  }
+
+  // A catalogue card's long press: Search.tsx's CatalogueActions. OK on the card opens the title page instead.
+  quick?.let { h ->
+    ActionSheet(
+      title = h.title,
+      subtitle =
+        listOfNotNull(stringResource(if (h.kind == "series") R.string.series else R.string.movie), h.year?.toString())
+          .joinToString(" · "),
+      onDismiss = { quick = null },
+      actions =
+        listOfNotNull(
+          if (streams)
+            stringResource(R.string.play_now) to
+              {
+                quick = null
+                scope.launch {
+                  when (val d = live.daemon.item(h.imdbId)) {
+                    is Outcome.Ok -> playNowFor(live, d.value, context) { key -> onPlay(h.imdbId, key, h.title) }
+                    is Outcome.Err -> say(context, d.message)
+                  }
+                }
+              }
+          else null,
+          stringResource(R.string.add_to_library) to
+            {
+              quick = null
+              scope.launch {
+                when (val r = live.daemon.add(AddRequest(h.imdbId))) {
+                  is Outcome.Ok -> reportAdd(context, r.value)
+                  is Outcome.Err -> say(context, r.message)
+                }
+              }
+            },
         ),
     )
   }
@@ -463,15 +534,16 @@ private fun <T> glide() = spring<T>(dampingRatio = 1f, stiffness = 900f)
 // MaterialTheme.shapes.small, which the pills are cut to.
 private val PillRadius = 8.dp
 
-// The web's title filter as a remote wants it: a pill until pressed, then a
+// The web's search field as a remote wants it: a pill until pressed, then a
 // field with the keyboard up; Search or BACK closes it with the text kept, and
-// the filter applies as it is typed.
+// the rows under it follow as it is typed.
 private val FieldHeight = 44.dp
 
 @Composable
 private fun SearchField(
   value: String,
   onChange: (String) -> Unit,
+  placeholder: String,
   modifier: Modifier = Modifier,
 ) {
   var editing by remember { mutableStateOf(false) }
@@ -530,7 +602,7 @@ private fun SearchField(
           Icon(Lucide.Search, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text(
-            value.ifEmpty { stringResource(R.string.filter_by_title) },
+            value.ifEmpty { placeholder },
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

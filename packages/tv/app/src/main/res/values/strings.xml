@@ -145,6 +145,26 @@
     <item quantity="one">%1$d episode left this season</item>
     <item quantity="other">%1$d episodes left this season</item>
   </plurals>
+  <string name="in_your_library">In your library</string>
+  <string name="add_to_your_library">Add to your library</string>
+  <string name="search_library_and_catalogue">Find a title, or one to add</string>
+  <string name="search_nothing">Nothing for “%1$s” in your library or the catalogue.</string>
+  <string name="search_nothing_viewer">Nothing for “%1$s” in your library.</string>
+  <string name="play_now">Play now</string>
+  <string name="play_now_streams">Play now streams it while it downloads</string>
+  <string name="play_now_elsewhere">%1$s is downloading it already; it plays once it has finished.</string>
+  <string name="add_to_library">Add to library</string>
+  <string name="download_missing">Download missing</string>
+  <string name="download_when_available">Download when available</string>
+  <string name="not_added">Not added</string>
+  <string name="key_not_added">%1$s not added</string>
+  <string name="follow">Follow</string>
+  <string name="following">Following</string>
+  <string name="auto_new">New episodes as they air</string>
+  <string name="auto_all">Everything</string>
+  <string name="stop_auto_download">Stop auto-download</string>
+  <string name="fetching_metadata">Finding peers and fetching the file list</string>
+  <string name="downloading_hint">The file is still downloading. It plays from the start as soon as its index and first seconds are here.</string>
   <plurals name="n_seasons">
     <item quantity="one">%1$d season</item>
     <item quantity="other">%1$d seasons</item>

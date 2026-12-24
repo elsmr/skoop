@@ -1,6 +1,11 @@
 package io.github.elsmr.skoop.net
 
+import io.github.elsmr.skoop.wire.AddRequest
+import io.github.elsmr.skoop.wire.AddResult
+import io.github.elsmr.skoop.wire.CardTitle
+import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.SearchHit
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.WatchState
 import io.github.elsmr.skoop.wire.WatchView
@@ -51,6 +56,94 @@ fun targetKey(t: LibraryRow, watch: WatchState?): String? =
 fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRow> {
   val byId = rows.associateBy { it.imdbId }
   return watch?.resume.orEmpty().mapNotNull { byId[it] }
+}
+
+// A catalogue title drawn as a library card. No folder and no media: nothing reads it as on disk.
+fun SearchHit.asRow() =
+  LibraryRow(
+    imdbId,
+    kind,
+    folder = "",
+    item = CardTitle(imdbId, kind, title, year, poster, thumb, backdrop, runtimeMin, status, ratings, genres, language),
+  )
+
+// ---- adding (web title/play.tsx, title/actions.ts) ---------------------------
+
+// Play now: the movie, else a series' first aired episode not on disk. That
+// episode is asked for; the daemon fetches its season's pack instead when it
+// would anyway, and the player reads the episode's pieces first.
+fun playNow(d: ItemDetail, today: String): Pair<AddRequest, String> {
+  val id = d.item.imdbId
+  if (d.item.kind == "movie") return AddRequest(id, stream = true) to "movie"
+  val episodes = d.seasons.filter { it.season > 0 }.flatMap { it.episodes }
+  val e = episodes.firstOrNull { !it.owned && it.aired != null && it.aired <= today } ?: episodes.firstOrNull()
+  val season = e?.season ?: 1
+  return AddRequest(id, seasons = listOf(season), episode = e?.episode ?: 1, stream = true) to
+    (e?.key ?: "S%02dE01".format(season))
+}
+
+// Whether a download of the title brings the file `key` names: the movie, the episode, or a pack of its season or show.
+fun brings(imdbId: String, episodeKey: String?, id: String, key: String) =
+  imdbId == id && (episodeKey == null || episodeKey == key || key.startsWith("${episodeKey}E"))
+
+// Where Play now's file comes from: a download it added (the daemon streams only to a client that
+// plays in flight), else one already under way. `client` is set when that one will not play until done.
+data class PlayNowSource(val streams: Boolean, val client: String)
+
+fun playNowSource(r: AddResult, snap: Snapshot?, id: String, key: String): PlayNowSource? =
+  r.downloads.firstOrNull { brings(it.imdbId, it.episodeKey, id, key) }?.let { PlayNowSource(true, it.client) }
+    ?: snap
+      ?.downloads
+      ?.firstOrNull { it.state == "downloading" && brings(it.imdbId, it.episodeKey, id, key) }
+      ?.let { PlayNowSource(it.stream == true, it.client) }
+
+enum class Primary {
+  Play,
+  Downloading,
+  PlayNow,
+  Add,
+  Notify,
+}
+
+enum class Secondary {
+  Follow,
+  Following,
+  Add,
+}
+
+// actions.ts heroActions, the buttons only: one red button that says what happens (play what is
+// here, else wait for it, else play it while it downloads, else fetch it), and one beside it.
+// The rarer ways stay in the ⋯ menu.
+fun heroActions(
+  kind: String,
+  owned: Boolean,
+  playable: Boolean,
+  active: Boolean,
+  // Aired episodes neither on disk nor on their way.
+  missing: Int,
+  notOut: Boolean,
+  streams: Boolean,
+  follow: String?,
+  canAdd: Boolean,
+): Pair<Primary?, Secondary?> {
+  val grab = canAdd && ((kind == "movie" && !owned && !notOut) || (kind == "series" && missing > 0))
+  val playsNow = grab && streams && !playable && !active
+  val primary =
+    when {
+      playable -> Primary.Play
+      active -> Primary.Downloading
+      playsNow -> Primary.PlayNow
+      grab -> Primary.Add
+      notOut && follow == null && canAdd -> Primary.Notify
+      else -> null
+    }
+  val secondary =
+    when {
+      kind == "series" && canAdd -> if (follow == "active") Secondary.Following else Secondary.Follow
+      kind == "movie" && playsNow -> Secondary.Add
+      else -> null
+    }
+  return primary to secondary
 }
 
 fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60}h ${it % 60}min" else "${it}min" }

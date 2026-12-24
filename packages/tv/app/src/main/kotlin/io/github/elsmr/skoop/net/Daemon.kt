@@ -4,16 +4,24 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import io.github.elsmr.skoop.wire.API_LEVEL
+import io.github.elsmr.skoop.wire.AddRequest
+import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.Device
+import io.github.elsmr.skoop.wire.Follow
+import io.github.elsmr.skoop.wire.FollowRequest
 import io.github.elsmr.skoop.wire.Health
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryPage
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.PlaybackView
+import io.github.elsmr.skoop.wire.SearchHit
+import io.github.elsmr.skoop.wire.SearchPage
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.UserPrefs
 import io.github.elsmr.skoop.wire.WatchState
 import java.io.IOException
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -397,6 +405,24 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
     send("PATCH", "/api/me/prefs", patch) { json.decodeFromString(it) }
 
   suspend fun status(): Outcome<Snapshot> = get("/api/status") { json.decodeFromString(it) }
+
+  // The first page only: a TV shows one row of hits, not every match.
+  suspend fun search(q: String): Outcome<List<SearchHit>> =
+    get("/api/search?q=${URLEncoder.encode(q, "UTF-8")}&limit=40") { json.decodeFromString<SearchPage>(it).rows }
+
+  suspend fun add(r: AddRequest): Outcome<AddResult> =
+    send("POST", "/api/downloads", json.encodeToString(r)) { json.decodeFromString(it) }
+
+  // Whether the daemon plays a download while it arrives, which is what offers Play now.
+  suspend fun playbackSetting(): Outcome<PlaybackView> = get("/api/settings/playback") { json.decodeFromString(it) }
+
+  suspend fun follow(r: FollowRequest): Outcome<Follow> =
+    send("POST", "/api/follows", json.encodeToString(r)) { json.decodeFromString(it) }
+
+  suspend fun unfollow(id: Double): Outcome<Unit> = delete("/api/follows/${id.toLong()}")
+
+  suspend fun setFollow(id: Double, state: String): Outcome<Unit> =
+    send("PATCH", "/api/follows/${id.toLong()}", buildJsonObject { put("state", state) }.toString()) {}
 
   // The daemon's push stream, as the web's EventSource: `status` carries the snapshot,
   // `library` the listing. Runs until the scope is cancelled; drops are retried with backoff.

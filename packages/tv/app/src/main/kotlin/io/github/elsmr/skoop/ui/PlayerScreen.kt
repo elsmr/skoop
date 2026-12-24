@@ -126,6 +126,7 @@ import io.github.elsmr.skoop.cast.Receiver
 import io.github.elsmr.skoop.net.Daemon
 import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.brings
 import io.github.elsmr.skoop.net.iso3
 import io.github.elsmr.skoop.net.language
 import io.github.elsmr.skoop.net.title
@@ -276,6 +277,8 @@ fun PlayerScreen(
   var windows by remember { mutableStateOf<Set<Int>>(emptySet()) }
   var skippedIntro by remember { mutableStateOf(false) }
   var preparing by remember { mutableStateOf(false) }
+  // The file is on its way and not listed yet.
+  var arriving by remember { mutableStateOf(false) }
   var nextCancelled by remember { mutableStateOf(false) }
   var ended by remember { mutableStateOf(false) }
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
@@ -468,9 +471,30 @@ fun PlayerScreen(
   val notInLibrary = stringResource(R.string.file_not_in_library)
   val cannotDecode = stringResource(R.string.cannot_decode_video)
   val indexingFailed = stringResource(R.string.indexing_failed)
-  // The file: what it holds decides how it is played.
+  // The file: what it holds decides how it is played. Play now opens the player before the
+  // download has its file list, and a listed file has nothing to play until its first seconds
+  // are here (Daemon.files leaves it out until then): while a download that plays in flight
+  // brings it, ask again (PlayerPage.tsx `unlisted`). The first seconds are waited out
+  // regardless, as the snapshot may not show the download Play now just added.
   LaunchedEffect(imdbId, key) {
-    when (val r = daemon.files(imdbId)) {
+    val opened = SystemClock.elapsedRealtime()
+    val inFlight = {
+      live.snapshot.value?.downloads?.any {
+        it.state == "downloading" && it.stream == true && brings(it.imdbId, it.episodeKey, imdbId, key)
+      } == true
+    }
+    var got = daemon.files(imdbId)
+    while (
+      got is Outcome.Ok &&
+        got.value.none { it.key == key } &&
+        (inFlight() || SystemClock.elapsedRealtime() - opened < 5_000)
+    ) {
+      arriving = true
+      delay(1_500)
+      got = daemon.files(imdbId)
+    }
+    arriving = false
+    when (val r = got) {
       is Outcome.Ok -> {
         val f = r.value.firstOrNull { it.key == key }
         if (f == null) {
@@ -944,7 +968,7 @@ fun PlayerScreen(
 
     SubtitleOverlay(active, subStyle, raised = shown || paused)
 
-    if (preparing && error == null) {
+    if ((preparing || arriving) && error == null) {
       val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == file?.name }?.ratio
       Column(
         Modifier.align(Alignment.Center).width(448.dp),
@@ -954,7 +978,8 @@ fun PlayerScreen(
         Spacer(Modifier.height(12.dp))
         Text(
           dots(
-            if (ratio == null) stringResource(R.string.preparing_for_playback)
+            if (arriving) stringResource(R.string.fetching_metadata)
+            else if (ratio == null) stringResource(R.string.preparing_for_playback)
             else stringResource(R.string.preparing_for_playback_progress, "${Math.round(ratio * 100)}%"),
           ),
           style = MaterialTheme.typography.bodyMedium,
@@ -962,7 +987,7 @@ fun PlayerScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-          stringResource(R.string.preparing_hint),
+          stringResource(if (arriving) R.string.downloading_hint else R.string.preparing_hint),
           style = MaterialTheme.typography.bodySmall,
           color = Palette.scrimForeground.copy(alpha = 0.5f),
           textAlign = TextAlign.Center,

@@ -237,6 +237,7 @@ class MainActivity : ComponentActivity() {
                           hero = h
                           stack.add(Screen.Title(h.imdbId))
                         },
+                        onPlay = { id, key, title -> stack.add(Screen.Player(id, key, null, title = title)) },
                         onSignedOut = toConnect,
                       )
                     }

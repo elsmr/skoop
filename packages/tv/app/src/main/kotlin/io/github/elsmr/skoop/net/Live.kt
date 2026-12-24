@@ -1,6 +1,7 @@
 package io.github.elsmr.skoop.net
 
 import io.github.elsmr.skoop.wire.LibraryRow
+import io.github.elsmr.skoop.wire.SearchHit
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.UserPrefs
 import io.github.elsmr.skoop.wire.WatchState
@@ -23,6 +24,12 @@ class Live(val daemon: Daemon) {
   val error = MutableStateFlow<String?>(null)
   val signedOut = MutableStateFlow(false)
   val outdated = MutableStateFlow<Mismatch?>(null)
+  // A viewer watches what is here; anyone else may add (core auth.ts: downloads:write from manager up).
+  val canAdd = MutableStateFlow(false)
+  val streams = MutableStateFlow(false)
+  // Search's last catalogue answer and the term it answers. Kept here, not on the screen, so
+  // the way back from a title finds the row it left, and the remote lands on it.
+  val found = MutableStateFlow<Pair<String, List<SearchHit>>?>(null)
   private val reloads = MutableStateFlow(0)
 
   private fun <T> take(r: Outcome<T>, into: (T) -> Unit) {
@@ -46,8 +53,9 @@ class Live(val daemon: Daemon) {
     launch { refreshWatch() }
     launch { refreshPrefs() }
     launch { take(daemon.status()) { snapshot.value = it } }
-    launch { daemon.whoami() }
     launch { (daemon.health() as? Outcome.Ok)?.let { outdated.value = mismatch(it.value) } }
+    launch { (daemon.whoami() as? Outcome.Ok)?.let { canAdd.value = it.value.role != "viewer" } }
+    launch { (daemon.playbackSetting() as? Outcome.Ok)?.let { streams.value = it.value.streamWhileDownloading } }
   }
 
   // Loads, then stays on the stream; a reconnect reloads what pushes may have missed.
