@@ -381,7 +381,7 @@ const sampleVideo = async (dir: string, seconds = 2) => {
   return Bun.file(out).bytes();
 };
 
-// Twelve minutes that say where they are: a running clock in the picture, a line of
+// A film that says where it is, twelve minutes unless told: a running clock in the picture, a line of
 // subtitles every five seconds, and enough tracks for each menu to have a choice.
 const filmVideo = async (dir: string, seconds = 720) => {
   const out = join(dir, "film.mkv");
@@ -475,7 +475,14 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
       sizeBytes: episodes.length * 1_500_000_000,
     };
   };
-  return { seed, seedPack, sample, film: () => filmVideo(dir), port, stop: () => session.stop() };
+  return {
+    seed,
+    seedPack,
+    sample,
+    film: (seconds?: number) => filmVideo(dir, seconds),
+    port,
+    stop: () => session.stop(),
+  };
 };
 
 // UNTAGGED as a library filled by hand holds it: release names, a sample beside

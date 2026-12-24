@@ -353,10 +353,58 @@ test("skips: an intro the daemon found gets a Skip intro button that jumps past 
   });
 });
 
-test("delete season: the season menu asks first, then the episodes on disk go", async () => {
+test("skipping: presses add up on the bar and land once, Escape goes back; the volume carries on into the next episode", async () => {
   const episode = (n: number) => `Quiet.Signal.S01E0${n}.1080p.WEB-DL.x264-GRP`;
-  fake.releases.push(await seed.seed(episode(1)), await seed.seed(episode(2)), await seed.seed(episode(3)));
+  const film = await seed.film(90);
+  fake.releases.push(...(await Promise.all([1, 2, 3].map((n) => seed.seed(episode(n), film)))));
   expect((await skoop(h, "download", SHOW.imdb_id, "--season", "1", "--yes")).code).toBe(0);
+  const onDisk = async () =>
+    (await d.api<{ downloading?: unknown }[]>(`/api/items/${SHOW.imdb_id}/files`)).filter((f) => !f.downloading).length;
+  expect(await until(async () => ((await onDisk()) === 3 ? true : undefined), 60_000)).toBe(true);
+
+  const video = () =>
+    page.evaluate(() => {
+      const v = document.querySelector("video");
+      return { at: v?.currentTime ?? 0, paused: v?.paused ?? true, volume: v?.volume };
+    });
+  const playing = () =>
+    page.waitForFunction(() => document.querySelector("video")?.paused === false, undefined, { timeout: 10_000 });
+  await page.goto(`${d.url}/title/${SHOW.imdb_id}/play/S01E01`);
+  await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, undefined, {
+    timeout: 15_000,
+  });
+  // Headless autoplay may be refused.
+  if ((await video()).paused) await page.keyboard.press("k");
+  await playing();
+
+  const reports: { position?: number }[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith(`/api/watch/${SHOW.imdb_id}/S01E01`) && r.method() === "PUT") reports.push(r.postDataJSON());
+  });
+  const from = (await video()).at;
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("l");
+  await visible(page.getByText("Forward 20 seconds"));
+  // Held, picture and all, and nobody is told it paused.
+  expect((await video()).paused).toBe(true);
+  expect(reports).toEqual([]);
+  await playing();
+  expect((await video()).at).toBeGreaterThanOrEqual(from + 20);
+
+  const back = (await video()).at;
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await playing();
+  expect((await video()).at).toBeLessThan(back + 5);
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("n");
+  await page.waitForURL(/\/play\/S01E02/);
+  await page.waitForFunction(() => document.querySelector("video")?.volume === 0.95, undefined, { timeout: 10_000 });
+  expect(cspViolations).toEqual([]);
+}, 90_000);
+
+test("delete season: the season menu asks first, then the episodes on disk go", async () => {
   const files = () => d.api<{ downloading?: unknown }[]>(`/api/items/${SHOW.imdb_id}/files`);
   const onDisk = async () => (await files()).filter((f) => !f.downloading).length;
   expect(await until(async () => ((await onDisk()) === 3 ? true : undefined), 60_000)).toBe(true);
