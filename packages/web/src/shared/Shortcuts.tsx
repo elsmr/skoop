@@ -15,14 +15,14 @@ import { keyLabels, native, SHORTCUTS, type Shortcut } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 
 // A tooltip that ends in the shortcut's keys: "Activity  [D]". `keys` are
-// chords as in keys.ts, or already-rendered labels such as "Space".
+// chords as in keys.ts.
 export const Tip = ({
   label,
   keys = [],
   side,
   children,
 }: {
-  label: string;
+  label: React.ReactNode;
   keys?: string[];
   side?: "top" | "bottom" | "left" | "right";
   children: React.ReactNode;
@@ -47,6 +47,7 @@ const GROUPS: { id: Shortcut["group"]; label: () => string }[] = [
   { id: "go", label: msg.group_go },
   { id: "act", label: msg.group_act },
   { id: "card", label: msg.group_card },
+  { id: "player", label: msg.group_player },
 ];
 const NAV: [string, () => string][] = [
   ["↑ ↓ ← →", msg.nav_move],

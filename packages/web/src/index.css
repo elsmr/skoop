@@ -4,6 +4,7 @@
 @import "@skoop/ui/styles.css";
 @import "../../subtitles/subtitles.css";
 @import "./shared/wordmark.css";
+@import "./player/player.css";
 /* The primitives' classes live there; Tailwind only scans this package by itself. */
 @source "../../ui/src";
 
@@ -152,6 +153,10 @@ html:has([data-mpv]) #root > :not(:has([data-mpv])) {
   overflow: hidden;
   background: #0b0f1a; /* token-exempt: a stand-in film frame, not the UI */
 }
+/* The sample line where the player would put it, 6% up and 5% a step, of a frame h-44 high. */
+.subtitles.sub-preview {
+  padding-bottom: calc(--spacing(44) * (6 + 5 * var(--subtitle-height)) / 100);
+}
 .sub-preview::before,
 .sub-preview::after {
   content: "";
@@ -285,134 +290,6 @@ html:has([data-mpv]) #root > :not(:has([data-mpv])) {
         transparent 60%
       );
   }
-}
-
-/* Player sliders. Native ranges disagree across browsers (Firefox greys the
-   thumb, Chrome tints the fill), so both parts are drawn here. The input is
-   taller than the track it shows, which is the click target. Chrome has no
-   progress pseudo-element: the fill is a gradient stopped at --p, then the
-   buffered part to --b. */
-.slider {
-  --track: var(--progress-h);
-  --thumb: 0;
-  appearance: none;
-  height: --spacing(6);
-  background: transparent;
-  cursor: pointer;
-  outline: none;
-}
-.slider:hover,
-.slider:active,
-.slider:focus-visible {
-  --track: var(--progress-h-active);
-  --thumb: 1;
-}
-/* Registered so the fill can tween: timeupdate lands about every 250 ms, and a
-   linear tween as long glides between them. Held, the fill must stay under the
-   thumb, which the browser places without a tween. */
-@property --p {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 0%;
-}
-@property --b {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 0%;
-}
-@property --a {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 100%;
-}
-.scrubber {
-  transition:
-    --p 250ms linear,
-    --b var(--duration-page) var(--ease-out);
-}
-.scrubber:active {
-  transition: --b var(--duration-page) var(--ease-out);
-}
-/* The part of a file still downloading that cannot be played yet: hatched
-   over the empty track, the height of the track it covers, and moving with
-   the download front. */
-.scrubber-pending {
-  @apply rounded-r-full;
-  height: var(--progress-h);
-  background: repeating-linear-gradient(
-    -45deg,
-    oklch(from var(--scrim-foreground) l c h / 40%) 0 --spacing(0.375),
-    transparent --spacing(0.375) --spacing(1)
-  );
-  transition:
-    left var(--duration-page) var(--ease-out),
-    height var(--duration-fast);
-}
-.group:hover .scrubber-pending,
-.group:focus-within .scrubber-pending {
-  height: var(--progress-h-active);
-}
-.slider::-webkit-slider-runnable-track {
-  height: var(--track);
-  @apply rounded-full;
-  background: linear-gradient(
-    to right,
-    var(--scrim-foreground) var(--p, 0%),
-    oklch(from var(--scrim-foreground) l c h / 50%) var(--p, 0%),
-    oklch(from var(--scrim-foreground) l c h / 50%) var(--b, 0%),
-    oklch(from var(--scrim-foreground) l c h / 30%) var(--b, 0%)
-  );
-  transition: height var(--duration-fast);
-}
-.slider::-moz-range-track {
-  height: var(--track);
-  @apply rounded-full;
-  background: linear-gradient(
-    to right,
-    oklch(from var(--scrim-foreground) l c h / 50%) var(--b, 0%),
-    oklch(from var(--scrim-foreground) l c h / 30%) var(--b, 0%)
-  );
-  transition: height var(--duration-fast);
-}
-.slider::-moz-range-progress {
-  height: var(--track);
-  @apply rounded-full;
-  background: var(--scrim-foreground);
-  transition: height var(--duration-fast);
-}
-.slider::-webkit-slider-thumb {
-  appearance: none;
-  width: --spacing(3.5);
-  height: --spacing(3.5);
-  margin-top: calc((var(--track) - --spacing(3.5)) / 2);
-  border: 0;
-  @apply rounded-full;
-  background: var(--scrim-foreground);
-  box-shadow: var(--shadow-knob);
-  transform: scale(var(--thumb));
-  transition:
-    transform var(--duration-fast),
-    margin-top var(--duration-fast);
-}
-.slider::-moz-range-thumb {
-  width: --spacing(3.5);
-  height: --spacing(3.5);
-  border: 0;
-  @apply rounded-full;
-  background: var(--scrim-foreground);
-  box-shadow: var(--shadow-knob);
-  transform: scale(var(--thumb));
-  transition: transform var(--duration-fast);
-}
-/* The native thumb travels p·(width − thumb), so it cannot sit on a fill
-   stopped at p·width. A bare slider hides it and the owner draws its own,
-   which also makes a click land exactly at x/width. */
-.slider.bare::-webkit-slider-thumb,
-.slider.bare::-moz-range-thumb {
-  width: 0;
-  height: 0;
-  margin-top: 0;
-  box-shadow: none;
 }
 
 /* The Activity icon's pulse line redraws itself while the daemon is busy:

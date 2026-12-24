@@ -9,6 +9,7 @@ import { usePrefs } from "@/prefs";
 import { PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath } from "@/routes";
 import type { MediaFile } from "@skoop/contract";
 import { refreshWatch, useWatch } from "@/api/watch";
+import { forget } from "@/player/carry";
 import { copyStyles, pipLeavesPage, type PipReason } from "@/player/pip";
 import { desktop } from "@/player/native";
 
@@ -86,6 +87,9 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
       : undefined;
   // Unmounted is forgotten: the next visit to the same file reads its own search.
   if (!now && kept) setKept(undefined);
+  // The volume and the tracks picked by hand carry on between a title's episodes, not past it.
+  const carrying = now?.imdbId;
+  useEffect(() => forget, [carrying]);
   useLayoutEffect(() => {
     const to = win?.document.body ?? box.current;
     if (to && host.parentNode !== to) to.append(host);
@@ -169,11 +173,11 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
                 navigate(playPath(now.imdbId, now.key, { at: t }), { replace: true, state: window.history.state })
               }
               onClose={close}
-              onPlay={(file) =>
-                playRoute
-                  ? navigate(playPath(now.imdbId, file.key), { replace: true, state: file })
-                  : setKept({ imdbId: now.imdbId, key: file.key, search: "", hint: file })
-              }
+              onPlay={(file, on) => {
+                const path = playPath(now.imdbId, file.key, { on });
+                if (playRoute) navigate(path, { replace: true, state: file });
+                else setKept({ imdbId: now.imdbId, key: file.key, search: path.split("?")[1] ?? "", hint: file });
+              }}
             />
           </Suspense>
         </PortalContainer>,

@@ -1,12 +1,11 @@
-import { Download, FastForward, Play, RotateCcw, Rewind, Tv, Volume2, VolumeX } from "lucide-react";
+import { Download, Play, RotateCcw, Tv } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { Button, Spinner, cn, DUR, EASE } from "@skoop/ui";
+import { Button, Spinner, DUR, EASE } from "@skoop/ui";
 import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { PlayPause } from "@/player/Controls";
 import { clock } from "@/player/labels";
-import type { Flash } from "@/player/useChrome";
 import type { PlayLink } from "@skoop/contract";
 
 // What fills the player instead of the picture, and what sits over it.
@@ -77,15 +76,28 @@ export const Unplayable = ({
   </div>
 );
 
-export const BigPlay = ({ time, onPlay }: { time: number; onPlay: () => void }) => (
-  <Button
-    variant="glass"
-    onClick={onPlay}
-    aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
-    className="absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full"
+// In the middle for as long as it is paused. `pausing`: it came of a pause, so
+// it starts as the bars it replaces.
+export const BigPlay = ({ time, pausing, onPlay }: { time: number; pausing: boolean; onPlay: () => void }) => (
+  <m.div
+    data-zone="center"
+    data-flash
+    initial={{ opacity: 0, scale: 0.8 }}
+    animate={{ opacity: 1, scale: 1 }}
+    transition={{ duration: DUR.base, ease: EASE.out }}
+    className="absolute inset-0 m-auto size-20"
   >
-    <Play className="size-10 fill-current" />
-  </Button>
+    <Button
+      data-nav="center"
+      variant="glass"
+      onClick={onPlay}
+      onMouseDown={(e) => e.preventDefault()}
+      aria-label={time > 0 ? msg.play_from({ time: clock(time) }) : msg.play()}
+      className="size-full rounded-full border border-scrim-foreground/12"
+    >
+      <PlayPause paused from={pausing ? false : undefined} className="size-9" />
+    </Button>
+  </m.div>
 );
 
 // `downloading` (0–1): the file is still downloading, and the wait may be for it.
@@ -112,36 +124,22 @@ export const OnTv = ({ connected }: { connected: boolean }) => (
   </div>
 );
 
-// The acknowledgement of a key or a click: play and pause pulse out from the
-// middle, skips sit at the side they went and count up.
-export const FlashBubble = ({ flash }: { flash?: Flash }) => {
-  const skipping = flash?.icon === "fwd" || flash?.icon === "back";
-  return (
-    <AnimatePresence>
-      {flash && (
-        <m.div
-          key={flash.key}
-          initial={skipping ? { opacity: 0 } : { opacity: 0.9, scale: 0.8 }}
-          animate={skipping ? { opacity: 1 } : { opacity: 0, scale: 1.4 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: skipping ? DUR.fast : DUR.flash, ease: EASE.out }}
-          className={cn(
-            "pointer-events-none absolute top-1/2 flex size-20 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full border border-scrim-foreground/10 bg-scrim/40 text-scrim-foreground glass",
-            flash.icon === "back" ? "left-3/25" : flash.icon === "fwd" ? "right-3/25" : "left-1/2 -translate-x-1/2",
-          )}
-          aria-hidden
-          data-flash
-        >
-          {(flash.icon === "play" || flash.icon === "pause") && (
-            <PlayPause paused={flash.icon === "play"} from={flash.icon !== "play"} className="size-8" />
-          )}
-          {flash.icon === "fwd" && <FastForward className="size-8 fill-current" />}
-          {flash.icon === "back" && <Rewind className="size-8 fill-current" />}
-          {flash.icon === "vol" && <Volume2 className="size-8" />}
-          {flash.icon === "mute" && <VolumeX className="size-8" />}
-          {flash.text && <span className="text-2xs font-medium tabular-nums">{flash.text}</span>}
-        </m.div>
-      )}
-    </AnimatePresence>
-  );
-};
+// Playing again pulses out of the middle, where the button was.
+export const PlayFlash = ({ flash }: { flash?: number }) => (
+  <AnimatePresence>
+    {flash !== undefined && (
+      <m.div
+        key={flash}
+        initial={{ opacity: 0.9, scale: 0.8 }}
+        animate={{ opacity: 0, scale: 1.4 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: DUR.flash, ease: EASE.out }}
+        className="pointer-events-none absolute inset-0 m-auto grid size-20 place-items-center rounded-full border border-scrim-foreground/10 bg-scrim/40 text-scrim-foreground glass"
+        aria-hidden
+        data-flash
+      >
+        <PlayPause paused className="size-9" />
+      </m.div>
+    )}
+  </AnimatePresence>
+);

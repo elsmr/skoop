@@ -1,6 +1,10 @@
 import { attemptAsync } from "@skoop/std/result";
 import { useCallback, useRef } from "react";
 
+// A play() that lost to a pause() after it: a new stall, a skip or the viewer
+// has playback now, and says so itself. Anything else is the browser refusing.
+export const interrupted = (f: { cause?: unknown }) => f.cause instanceof DOMException && f.cause.name === "AbortError";
+
 // Seconds of media buffered past the playhead.
 export const ahead = (v: HTMLVideoElement) => {
   const { buffered: b, currentTime: t } = v;
@@ -25,7 +29,8 @@ export const useHold = (onGiveUp: () => void) => {
     hold.current = undefined;
   }, []);
   const stall = (v: HTMLVideoElement, end = v.duration) => {
-    if (hold.current || v.paused) return;
+    // Firefox says it waits after every seek, with plenty in hand; that one it gets over by itself.
+    if (hold.current || v.paused || ahead(v) >= MIN_AHEAD) return;
     const since = Date.now();
     const timer = setInterval(() => {
       if (!hold.current || hold.current.resuming) return;
@@ -33,7 +38,8 @@ export const useHold = (onGiveUp: () => void) => {
       const need = Math.min(MIN_AHEAD, (end || Infinity) - v.currentTime - 0.5);
       if (got < need && !(Date.now() - since > HOLD_MAX && got > 1)) return;
       hold.current = { ...hold.current, resuming: true };
-      void attemptAsync("player", v.play()).orTee(() => {
+      void attemptAsync("player", v.play()).orTee((f) => {
+        if (interrupted(f)) return;
         release();
         onGiveUp();
       });

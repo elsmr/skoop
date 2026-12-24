@@ -1,4 +1,4 @@
-import { attemptAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 import { toast } from "@skoop/ui";
 import type { MediaFile } from "@skoop/contract";
 import { m as msg } from "@/paraglide/messages";
@@ -22,9 +22,12 @@ declare global {
   }
 }
 
+// Sent in the order called: the shell runs each on a thread of its own, so a
+// call waits for the one before.
 export type Mpv = {
   command: (args: string[]) => void;
   set: (name: string, value: string) => void;
+  get: (names: string[]) => RA<(string | undefined)[]>;
   listen: (on: (e: MpvEvent) => void, ready: () => void) => () => void;
 };
 
@@ -114,9 +117,24 @@ export const connectMpv = (): Mpv | undefined => {
   const invoke = tauri?.core?.invoke;
   const listen = tauri?.event?.listen;
   if (!invoke || !listen) return undefined;
+  const last: { done: RA<unknown> } = { done: attemptAsync("mpv", Promise.resolve()) };
+  const send = (cmd: string, args: Record<string, unknown>) => {
+    const next = () => attemptAsync("mpv", invoke(cmd, args));
+    last.done = last.done.andThen(next).orElse((f) => {
+      console.debug("[mpv]", cmd, f.message);
+      return okAsync(undefined);
+    });
+  };
   return {
-    command: (args) => void attemptAsync("mpv", invoke("mpv_command", { args })),
-    set: (name, value) => void attemptAsync("mpv", invoke("mpv_set", { name, value })),
+    command: (args) => send("mpv_command", { args }),
+    set: (name, value) => send("mpv_set", { name, value }),
+    get: (names) =>
+      attemptAsync("mpv", invoke("mpv_get", { names })).map((vs) =>
+        names.map((_, i) => {
+          const v: unknown = Array.isArray(vs) ? vs[i] : undefined;
+          return typeof v === "string" ? v : undefined;
+        }),
+      ),
     listen: (on, ready) => {
       const off = attemptAsync(
         "mpv",
@@ -144,8 +162,8 @@ const seconds = (value: string | null) => {
   const n = value === null ? Number.NaN : Number(value);
   return Number.isFinite(n) ? n : undefined;
 };
-// Volume, mute and speed are left out: the page is their only writer, and
-// echoing them back would fight a slider being dragged.
+// Volume and mute are left out: the page is their only writer, and echoing
+// them back would fight a slider being dragged.
 const propertyPatch = (name: string, value: string | null): MpvPatch => {
   const n = seconds(value);
   const yes = value === "yes";

@@ -49,10 +49,9 @@ test("the first frame after a load or seek ends waiting, and the end of the file
   });
 });
 
-test("volume, mute and speed are not echoed back into the page", () => {
+test("volume and mute are not echoed back into the page", () => {
   expect(prop("volume", "50.000000")).toEqual({});
   expect(prop("mute", "yes")).toEqual({});
-  expect(prop("speed", "1.500000")).toEqual({});
 });
 
 test("the audio track is numbered from 1 in the file's order", () => {

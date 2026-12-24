@@ -1,7 +1,7 @@
 import { attemptAsync } from "@skoop/std/result";
 import { langCode, language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
-import { asText, type Label, uniq } from "@/player/labels";
+import { asText, isCommentary, type Label, uniq } from "@/player/labels";
 import { type Bitmap, type BitmapCue, type Cue, parseSup, parseVtt, PGS } from "@skoop/subtitles";
 import type { MediaFile } from "@skoop/contract";
 import { mediaUrl } from "@/api/streams";
@@ -137,6 +137,7 @@ const trackName = (t: MediaFile["subtitles"][number]) =>
     language(t.lang) ?? t.title ?? msg.subtitles(),
     t.sdh ? "SDH" : undefined,
     t.forced ? msg.forced() : undefined,
+    isCommentary(t) ? msg.commentary() : undefined,
   ]).join(" · ");
 // The format (SRT, ASS) only when two rows would otherwise read the same.
 export const trackLabel = (
@@ -164,7 +165,7 @@ export const preferred = (file: MediaFile, languages: string[]) =>
 // filtering hides enough to matter.
 export const offersAll = (file: MediaFile, wanted: MediaFile["subtitles"]) =>
   wanted.length === 0 || file.subtitles.length <= 5;
-// The track that is on when nothing was picked: the first non-forced one in
-// the viewer's languages.
+// The track that is on when nothing was picked: the first in the
+// viewer's languages that is neither forced nor commentary.
 export const defaultSub = (file: MediaFile, languages: string[]) =>
-  preferred(file, languages).find((s) => !s.forced)?.id;
+  preferred(file, languages).find((s) => !s.forced && !isCommentary(s))?.id;

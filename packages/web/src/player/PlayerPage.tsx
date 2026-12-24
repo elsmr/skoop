@@ -10,6 +10,8 @@ import type { PopOut } from "@/player/useChrome";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { arrival } from "@/player/EpisodesPanel";
+import { diskMoments, liveSeasons } from "@/title/live";
 import { brings } from "@/title/play";
 import { useWatch } from "@/api/watch";
 import { items } from "@/api/items";
@@ -60,8 +62,8 @@ export const PlayerPage = ({
   onDismiss?: () => void;
   onPip?: (on: boolean) => void;
   popOut?: PopOut;
-  // Another file of the same title, from the credits of this one.
-  onPlay: (file: MediaFile) => void;
+  // Another file of the same title; `on` is the Cast device this one plays on.
+  onPlay: (file: MediaFile, on?: string) => void;
   // From ?a= and ?s=, when the title page picked tracks.
   audio?: number;
   sub?: string | null;
@@ -89,7 +91,11 @@ export const PlayerPage = ({
   }, [imdbId]);
   // A fresh file object would re-attach the source and restart playback, so
   // the hinted file stays as it is; the full list is only for what comes next.
+  // It is read again whenever something of the title lands on disk, which may be
+  // the next episode.
   const [all, setAll] = useState<MediaFile[]>([]);
+  const snap = useLive((l) => l.snapshot);
+  const moments = diskMoments(snap, all, imdbId);
   useEffect(() => {
     void items.files(imdbId).match(
       (fs) => {
@@ -98,7 +104,7 @@ export const PlayerPage = ({
       },
       () => setFiles((prev) => prev ?? []),
     );
-  }, [imdbId]);
+  }, [imdbId, moments]);
   const file = files?.find((f) => f.key === fileKey);
   const row = file && indexing?.find((x) => x.imdbId === imdbId && x.name === file.name);
   // Once indexing was asked for, every pushed snapshot without a row for this
@@ -165,12 +171,20 @@ export const PlayerPage = ({
   if (!file || (start === undefined && watch === undefined))
     return <main className="absolute inset-0 bg-scrim" aria-busy />;
   const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
+  const seasons = detail && detail.item.kind === "series" ? liveSeasons(detail.seasons, snap?.downloads, imdbId) : [];
+  const episodes = seasons.flatMap((s) => s.episodes);
+  // One still downloading plays once its index and first seconds are here.
+  const ready = all.filter((f) => f.downloading?.ready ?? true);
   // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
-  const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+  const after = ready.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+  const coming = episodes.find((e) => e.key === after?.key);
   const next = after && {
     key: after.key,
-    seasonLeft: all.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
-    play: () => onPlay(after),
+    seasonLeft: ready.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
+    play: (on?: string) => onPlay(after, on),
+    name: coming ? `${coming.episode}. ${coming.title ?? msg.untitled()}` : shortKey(after.key),
+    still: coming?.still,
+    note: coming && arrival(coming),
   };
   return (
     <Player
@@ -196,6 +210,13 @@ export const PlayerPage = ({
       popOut={popOut}
       keep={keep}
       nextUp={next}
+      seasons={seasons}
+      marks={watch?.rows.filter((r) => r.imdbId === imdbId)}
+      playable={(key) => ready.some((f) => f.key === key)}
+      onEpisode={(key, on) => {
+        const f = ready.find((x) => x.key === key);
+        if (f) onPlay(f, on);
+      }}
       indexing={row}
       onIndex={onIndex}
       downloading={file.downloading && file.downloading.downloaded / file.size}
