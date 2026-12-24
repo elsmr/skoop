@@ -46,7 +46,7 @@ import { useRemote } from "@/player/useRemote";
 import { useSkipping } from "@/player/useSkipping";
 import { useSubtitles } from "@/player/useSubtitles";
 import { traceparent } from "@/api/http";
-import { reportPlayback, reportWatch } from "@/api/watch";
+import { reportPlayback } from "@/api/watch";
 import { mediaUrl } from "@/api/streams";
 import { m as msg } from "@/paraglide/messages";
 
@@ -461,10 +461,7 @@ export const Player = ({
   };
   // Another episode, on the TV when that is where this one plays.
   const onDevice = casting ? (cast.session?.device ?? cast.starting?.id) : undefined;
-  const playNext = () => {
-    void reportWatch(imdbId, file.key, { watched: true }, attempt.current?.trace);
-    next?.play(onDevice);
-  };
+  const playNext = () => next?.play(onDevice);
   const toggle = () => {
     if (casting) return cast.playing ? cast.pause() : cast.play();
     const v = player.current;
@@ -540,6 +537,7 @@ export const Player = ({
     time: place,
     paused,
     duration,
+    ended,
     at: () => (casting ? place : attached.current ? here() : undefined),
     last: () => (skippingByKey ? time : casting ? place : here()),
     trace: () => attempt.current?.trace,

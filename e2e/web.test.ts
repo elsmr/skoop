@@ -402,6 +402,9 @@ test("skipping: presses add up on the bar and land once, Escape goes back; the v
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("n");
   await page.waitForURL(/\/play\/S01E02/);
+  // Left at a quarter of the way: a position, not watched.
+  expect(reports.length).toBeGreaterThan(0);
+  expect(reports.filter((r) => "watched" in r)).toEqual([]);
   await page.waitForFunction(() => document.querySelector("video")?.volume === 0.95, undefined, { timeout: 10_000 });
   expect(cspViolations).toEqual([]);
 }, 90_000);
