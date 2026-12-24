@@ -23,6 +23,9 @@ const morph = snappy();
 export const CONTROL =
   "text-scrim-foreground/70 hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:text-scrim-foreground";
 
+// Clear of the progress bar, which the row's labels would otherwise cover.
+export const ABOVE = 26;
+
 export const PlayPause = ({ paused, from, className }: { paused: boolean; from?: boolean; className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
     {[0, 1].map((i) => (
@@ -196,7 +199,7 @@ export const TotalTime = ({ time, duration, className }: { time: number; duratio
   const left = useCarry((c) => c.left);
   const label = left ? msg.show_total_time() : msg.show_time_left();
   return (
-    <Tip label={label} keys={keysOf("player.left")}>
+    <Tip above={ABOVE} label={label} keys={keysOf("player.left")}>
       <button
         type="button"
         aria-label={label}
@@ -234,6 +237,7 @@ export const Volume = ({
   return (
     <span className="group/vol flex items-center max-sm:hidden" data-open={open ? "" : undefined}>
       <Tip
+        above={ABOVE}
         label={
           <>
             {label}

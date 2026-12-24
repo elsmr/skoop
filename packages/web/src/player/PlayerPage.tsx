@@ -11,7 +11,7 @@ import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { arrival } from "@/player/EpisodesPanel";
-import { diskMoments, liveSeasons } from "@/title/live";
+import { arrived, diskMoments, liveSeasons } from "@/title/live";
 import { brings } from "@/title/play";
 import { useWatch } from "@/api/watch";
 import { items } from "@/api/items";
@@ -170,6 +170,10 @@ export const PlayerPage = ({
     );
   if (!file || (start === undefined && watch === undefined))
     return <main className="absolute inset-0 bg-scrim" aria-busy />;
+  // The file in hand is as it was when it opened; how far it has come since is in the snapshot.
+  const arriving = file.downloading !== undefined && all.find((f) => f.key === fileKey)?.downloading !== undefined;
+  const share = snap && arrived(snap.downloads, imdbId).get(fileKey);
+  const progress = arriving ? (share ?? (file.downloading?.downloaded ?? 0) / file.size) : undefined;
   const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
   const seasons = detail && detail.item.kind === "series" ? liveSeasons(detail.seasons, snap?.downloads, imdbId) : [];
   const episodes = seasons.flatMap((s) => s.episodes);
@@ -219,7 +223,7 @@ export const PlayerPage = ({
       }}
       indexing={row}
       onIndex={onIndex}
-      downloading={file.downloading && file.downloading.downloaded / file.size}
+      downloading={progress}
       cast={cast}
       castTo={castTo}
     />

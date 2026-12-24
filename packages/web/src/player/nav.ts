@@ -48,6 +48,8 @@ const enter = (row: HTMLElement | undefined, block: ScrollLogicalPosition) => {
 };
 export const moveRow = (shell: HTMLElement, by: 1 | -1) => {
   const rows = all(shell, '[data-zone="panel"] [data-row]');
+  // One without rows is only read.
+  if (rows.length === 0) return shell.querySelector('[data-zone="panel"]')?.scrollBy({ top: by * 60 });
   enter(
     along(
       rows,

@@ -118,7 +118,7 @@ export const KeysPanel = () => (
     <PanelTitle>{msg.player_shortcuts()}</PanelTitle>
     <dl className="px-2.5 pb-2 text-meta">
       {SHORTCUTS.filter((s) => s.group === "player").map((s) => (
-        <div key={s.id} className="flex items-center justify-between gap-3 py-0.75">
+        <div key={s.id} className="flex items-center justify-between gap-3 py-0.5">
           <dt className="text-muted-foreground">{s.label()}</dt>
           <dd className="flex shrink-0 gap-1">
             {native(s.keys).map((k) => (

@@ -116,6 +116,12 @@
 .cues[data-raised] {
   bottom: max(--spacing(26), var(--lift));
 }
+/* Narrow, the chips are under the line rather than beside it. */
+@media (width < 64rem) {
+  .cues[data-chips] {
+    bottom: max(--spacing(40), var(--lift));
+  }
+}
 /* A panel takes the right side, or on a phone the bottom. */
 .cues[data-panel] {
   right: --spacing(100);

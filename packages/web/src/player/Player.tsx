@@ -16,7 +16,7 @@ import { stepped, SUBTITLE_SIZES } from "@skoop/subtitles";
 import { snappy, cn, DUR } from "@skoop/ui";
 import { playerShortcut, type ShortcutId, typing } from "@/keys";
 import { percent } from "@/shared/format";
-import { BottomBar, keepFocus, TopBar, type Upcoming } from "@/player/Bars";
+import { BottomBar, keepFocus, Shades, TopBar, type Upcoming } from "@/player/Bars";
 import { carried, carriedAudio, carriedSub, pickedAudio, pickedSub, useCarry } from "@/player/carry";
 import { plan, remux, type Source, videoCodec } from "@/player/codecs";
 import { EpisodesPanel } from "@/player/EpisodesPanel";
@@ -220,6 +220,8 @@ export const Player = ({
   // scrubber spans. A seek stops at the front.
   const [front, setFront] = useState<number>();
   const available = file.downloading ? front : undefined;
+  // Short of the front, past which there is no frame for a seek to land on.
+  const reach = available === undefined ? Number.POSITIVE_INFINITY : Math.max(0, available - 1);
   const [mpvDuration, setMpvDuration] = useState<number>();
   const [opened, setOpened] = useState(false);
   const duration = file.duration ?? el?.duration ?? mpvDuration ?? 0;
@@ -234,9 +236,8 @@ export const Player = ({
   };
   const skipping = useSkipping({
     at: () => place,
-    // Short of the end, which would be the end of the episode, and of the
-    // front, past which there is no frame for a seek to land on.
-    end: Math.max(0, available !== undefined ? available - 1 : (duration || Infinity) - 0.5),
+    // Short of the end, which would be the end of the episode.
+    end: Math.min(reach, Math.max(0, (duration || Infinity) - 0.5)),
     hold: () => {
       if (casting) return;
       // A stall held playback already; the skip takes over.
@@ -291,7 +292,7 @@ export const Player = ({
             master: true,
           }),
     // Where the TV is, or was; else where the <video> is, once it has a source.
-    at: () => (casting || !attached.current ? time : (seeks.going() ?? player.current?.currentTime ?? time)),
+    at: () => (casting ? place : here()),
     // The style is the TV's own; the daemon adds it.
     subtitles: () => ({ subtitle: subs.sub ?? null, offset: subs.offset + lift }),
     startOn: castTo,
@@ -317,6 +318,9 @@ export const Player = ({
     framed: boolean;
     stalled?: number;
   }>(undefined);
+  // Where playback is to the second. Before its first frame the element is at 0,
+  // wherever it is about to start.
+  const here = () => seeks.going() ?? (attempt.current?.framed ? player.current?.currentTime : undefined) ?? place;
   const tell = useCallback(
     (e: Omit<PlaybackEvent, "source">) => {
       const a = attempt.current;
@@ -427,7 +431,7 @@ export const Player = ({
   useEffect(() => {
     if (mirroring) castTime.current = cast.time;
   }, [mirroring, cast.time]);
-  const castFrom = useEffectEvent(() => (attached.current ? (seeks.going() ?? player.current?.currentTime ?? time) : time));
+  const castFrom = useEffectEvent(here);
   useEffect(() => {
     if (!casting) return;
     castTime.current = castFrom();
@@ -442,7 +446,7 @@ export const Player = ({
   // Straight there, in place of any skip under way.
   const seek = (t: number) => {
     skipping.drop();
-    land(Math.min(Math.max(0, t), duration || t, available ?? Number.POSITIVE_INFINITY));
+    land(Math.min(Math.max(0, t), duration || t, reach));
   };
 
   const intro = introAt(file.skips, place);
@@ -481,7 +485,7 @@ export const Player = ({
     if (inMiddle) soon(() => focusOn(shell.current, "scrub"));
   };
   const setVol = (n: number) => {
-    useCarry.setState({ volume: Math.min(1, Math.max(0, n)), muted: false });
+    useCarry.setState({ volume: Math.round(Math.min(1, Math.max(0, n)) * 100) / 100, muted: false });
     openVolume(true);
   };
   const mute = () => {
@@ -536,8 +540,8 @@ export const Player = ({
     time: place,
     paused,
     duration,
-    at: () => (casting ? time : attached.current ? (seeks.going() ?? player.current?.currentTime ?? time) : undefined),
-    last: () => (casting ? time : (seeks.going() ?? player.current?.currentTime ?? time)),
+    at: () => (casting ? place : attached.current ? here() : undefined),
+    last: () => (casting ? place : here()),
     trace: () => attempt.current?.trace,
     onProgress,
     // The desktop shell never has the corner, so there the TV plays on.
@@ -915,7 +919,7 @@ export const Player = ({
               // A hold pauses the element, which fires timeupdate before the
               // resume seek has happened: the position would read 0.
               // A seek on its way has the clock until it lands.
-              if (!hold.current && !seeks.busy() && !seeks.held()) setTime(t);
+              if (attempt.current?.framed && !hold.current && !seeks.busy() && !seeks.held()) setTime(t);
               setBuffered(t + ahead(e.currentTarget));
               subs.tick();
             }}
@@ -993,6 +997,8 @@ export const Player = ({
 
         <PlayFlash flash={!casting && !corner && !paused ? flash : undefined} />
 
+        {!corner && <Shades top={!away} bottom={raised && !casting && shown} />}
+
         {shown && (!mini || windowed) && (
           <canvas
             ref={canvas}
@@ -1011,6 +1017,7 @@ export const Player = ({
           <div
             data-hdr={subs.hdr ? "" : undefined}
             data-raised={raised && !corner ? "" : undefined}
+            data-chips={chips && (intro || offer) ? "" : undefined}
             data-panel={panel ? "" : undefined}
             className={cn(
               "cues pointer-events-none absolute text-center",

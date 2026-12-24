@@ -153,7 +153,7 @@ export const Scrubber = ({
         <span
           aria-hidden
           data-wide={file.trickplay && peek !== undefined && !missing ? "" : undefined}
-          className="scrub-peek pointer-events-none absolute bottom-full mb-1 flex -translate-x-1/2 flex-col items-center gap-1 text-meta font-medium whitespace-nowrap tabular-nums [text-shadow:var(--text-shadow-art)]"
+          className="scrub-peek pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1 text-meta font-medium whitespace-nowrap tabular-nums [text-shadow:var(--text-shadow-art)]"
           style={{ "--peek": place(peek ?? time) }}
         >
           {peek !== undefined && !missing && <Preview imdbId={imdbId} file={file} at={peek} />}

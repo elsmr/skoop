@@ -20,16 +20,24 @@ export const Tip = ({
   label,
   keys = [],
   side,
+  above,
   children,
 }: {
   label: React.ReactNode;
   keys?: string[];
   side?: "top" | "bottom" | "left" | "right";
+  // Pixels between it and what it labels, when something in between must stay in view.
+  above?: number;
   children: React.ReactNode;
 }) => (
   <Tooltip>
     <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent side={side} className="flex items-center gap-2 py-1 pr-1.5">
+    <TooltipContent
+      side={side}
+      sideOffset={above}
+      collisionPadding={above && 8}
+      className="flex items-center gap-2 py-1 pr-1.5"
+    >
       {label}
       {keys.length > 0 && (
         <span className="flex gap-0.5">

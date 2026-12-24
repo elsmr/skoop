@@ -15,19 +15,39 @@ import { Art, IconButton, cn } from "@skoop/ui";
 import { keysOf, type ShortcutId } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import { CONTROL, PlayPause, TimeField, TitleInfo, TotalTime, Volume } from "@/player/Controls";
+import { ABOVE, CONTROL, PlayPause, TimeField, TitleInfo, TotalTime, Volume } from "@/player/Controls";
 import type { PanelName } from "@/player/Panel";
 import { Scrubber } from "@/player/Scrubber";
 import { percent } from "@/shared/format";
 import type { MediaItem } from "@skoop/contract";
 
-// The gradients only fade; what sits on them drifts and scales too, so no
-// scaled edge shows. `away`: the pointer has been still while playing.
+// The shades only fade; what sits on them drifts and scales too, so no scaled
+// edge shows. `away`: the pointer has been still while playing.
 const FADE = "transition-opacity duration-(--duration-slow) ease-(--ease-out)";
 const DRIFT = "transition-[translate,scale,opacity] duration-(--duration-slow) ease-(--ease-out)";
 // A pointer's click is not the keyboard's: it leaves focus, and so the plain keys, where they were.
 export const keepFocus = (e: React.MouseEvent) =>
   e.target instanceof Element && !e.target.closest("input") && e.preventDefault();
+
+// Under the bars and the cues, so the lines stay as bright as they are set.
+export const Shades = ({ top, bottom }: { top: boolean; bottom: boolean }) => (
+  <div aria-hidden className="pointer-events-none absolute inset-0">
+    <div
+      className={cn(
+        "absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-scrim/70 to-transparent",
+        FADE,
+        !top && "opacity-0",
+      )}
+    />
+    <div
+      className={cn(
+        "absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-scrim/85 to-transparent",
+        FADE,
+        !bottom && "opacity-0",
+      )}
+    />
+  </div>
+);
 
 // What plays, and the way out.
 export const TopBar = ({
@@ -57,11 +77,7 @@ export const TopBar = ({
     data-zone="top"
     inert={away}
     onMouseDown={keepFocus}
-    className={cn(
-      "absolute inset-x-0 top-0 bg-gradient-to-b from-scrim/70 to-transparent px-5 pt-4 pb-12 macos:px-0 macos:pt-0",
-      FADE,
-      away && "opacity-0",
-    )}
+    className={cn("absolute inset-x-0 top-0 px-5 pt-4 macos:px-0 macos:pt-0", FADE, away && "opacity-0")}
   >
     <div
       data-tauri-drag-region="deep"
@@ -117,7 +133,7 @@ export const PanelButton = ({
   return open ? (
     button
   ) : (
-    <Tip label={label} keys={keysOf(id)}>
+    <Tip above={ABOVE} label={label} keys={keysOf(id)}>
       {button}
     </Tip>
   );
@@ -144,7 +160,7 @@ const EndsAt = ({ left }: { left: number }) => {
     return () => clearInterval(t);
   }, []);
   return msg.ends_at({
-    time: new Date(at).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" }),
+    time: new Date(at).toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" }),
   });
 };
 
@@ -211,13 +227,7 @@ export const BottomBar = ({
     <div
       inert={hidden}
       onMouseDown={keepFocus}
-      className={cn(
-        "absolute inset-x-0 bottom-0 bg-gradient-to-t from-scrim/85 to-transparent px-5 pt-20 pb-3.5",
-        FADE,
-        // Hidden, it takes no clicks from the picture; shown, its empty top gives them back.
-        "pointer-events-none *:pointer-events-auto",
-        hidden && "opacity-0",
-      )}
+      className={cn("absolute inset-x-0 bottom-0 px-5 pb-3.5", FADE, hidden && "opacity-0")}
     >
       <div className={cn("origin-bottom", DRIFT, hidden && "translate-y-2 scale-98")}>
         <Scrubber {...scrubber} />
@@ -226,13 +236,14 @@ export const BottomBar = ({
           inert={away}
           className={cn("-mx-2 flex items-center gap-1 max-sm:gap-0", FADE, away && "opacity-0")}
         >
-          <Tip label={play} keys={keysOf("player.play")}>
+          <Tip above={ABOVE} label={play} keys={keysOf("player.play")}>
             <IconButton data-nav="play" className={CONTROL} onClick={onToggle} label={play}>
               <PlayPause paused={paused} className="size-5" />
             </IconButton>
           </Tip>
           {next && (
             <Tip
+              above={ABOVE}
               label={
                 <span className="flex items-center gap-2.5 py-0.5 text-left">
                   <Art src={next.still} radius="sm" className="w-20" />
@@ -293,7 +304,7 @@ export const BottomBar = ({
             </PanelButton>
           )}
           {pip && (
-            <Tip label={msg.picture_in_picture()} keys={keysOf("player.pip")}>
+            <Tip above={ABOVE} label={msg.picture_in_picture()} keys={keysOf("player.pip")}>
               <IconButton
                 data-nav="pip"
                 className={cn(CONTROL, "max-sm:hidden")}
@@ -304,7 +315,7 @@ export const BottomBar = ({
               </IconButton>
             </Tip>
           )}
-          <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={keysOf("player.full")}>
+          <Tip above={ABOVE} label={full ? msg.exit_full_screen() : msg.full_screen()} keys={keysOf("player.full")}>
             <IconButton
               data-nav="full"
               className={CONTROL}
