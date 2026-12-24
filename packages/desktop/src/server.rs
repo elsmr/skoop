@@ -3,7 +3,7 @@
 //! network are allowed in.
 
 use std::fs::{self, File};
-use std::net::TcpListener;
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
@@ -17,6 +17,7 @@ pub struct Sidecar {
 }
 
 // The shell's own files (desktop.port) share the server's data dir.
+#[derive(Clone)]
 pub struct Dirs {
     config: PathBuf,
     data: PathBuf,
@@ -231,33 +232,29 @@ impl Sidecar {
         dirs.write_config()?;
         let log = File::create(dirs.daemon_log()).map_err(|e| format!("daemon.log: {e}"))?;
         let host = if Settings::load(&dirs).lan {
-            "0.0.0.0"
+            Ipv4Addr::UNSPECIFIED
         } else {
-            "127.0.0.1"
+            Ipv4Addr::LOCALHOST
         };
-        let port = port(&dirs.data, host)?;
-        let bin = binary();
-        let child = skoop(&bin)
-            .args(["daemon", "--attached"])
-            .env_clear()
-            .envs(inherited())
-            .envs(path().map(|p| ("PATH", p)))
-            .env("SKOOP_CONFIG_DIR", &dirs.config)
-            .env("SKOOP_DATA_DIR", &dirs.data)
-            .env("SKOOP_DAEMON__LISTEN", format!("{host}:{port}"))
-            // Held open for the daemon's lifetime; when this process dies, so does the pipe, and the daemon stops.
-            .stdin(Stdio::piped())
-            .stdout(log.try_clone().map_err(|e| e.to_string())?)
-            .stderr(log)
-            .spawn()
-            .map_err(|e| format!("{}: {e} (set SKOOP_BIN to the skoop binary)", bin.display()))?;
-        let mut sidecar = Sidecar {
-            child,
-            url: format!("http://127.0.0.1:{port}"),
-            dirs,
-        };
-        sidecar.wait_healthy(Duration::from_secs(30))?;
-        Ok(sidecar)
+        let remembered = dirs.data.join("desktop.port");
+        let last = fs::read_to_string(&remembered)
+            .ok()
+            .and_then(|s| s.trim().parse().ok());
+        for port in ports(last).filter_map(|p| free(host, p)) {
+            let mut sidecar = Sidecar {
+                child: spawn(&dirs, host, port, &log)?,
+                url: format!("http://127.0.0.1:{port}"),
+                dirs: dirs.clone(),
+            };
+            if sidecar.wait_healthy(Duration::from_secs(30))? {
+                let _ = fs::write(&remembered, port.to_string());
+                return Ok(sidecar);
+            }
+        }
+        Err(format!(
+            "the server did not start on any port; see {}",
+            dirs.daemon_log().display()
+        ))
     }
 
     // Present only while the install has no owner; see core paths.setupCode.
@@ -267,21 +264,28 @@ impl Sidecar {
             .map(|s| s.trim().to_string())
     }
 
-    fn wait_healthy(&mut self, limit: Duration) -> Result<(), String> {
-        let log = self.dirs.daemon_log();
+    // False when the port turned out to be another server's: the daemon exited,
+    // or something else answers there.
+    fn wait_healthy(&mut self, limit: Duration) -> Result<bool, String> {
         let started = Instant::now();
         while started.elapsed() < limit {
-            if let Ok(Some(status)) = self.child.try_wait() {
-                return Err(format!("daemon exited ({status}); see {}", log.display()));
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return Ok(false);
             }
-            if ureq::get(format!("{}/health", self.url)).call().is_ok() {
-                return Ok(());
+            let health = ureq::get(format!("{}/health", self.url))
+                .config()
+                .timeout_global(Some(Duration::from_secs(5)))
+                .build()
+                .call()
+                .and_then(|mut r| r.body_mut().read_to_string());
+            if let Ok(health) = health {
+                return Ok(answers_as(&health, self.child.id()));
             }
             sleep(Duration::from_millis(200));
         }
         Err(format!(
             "daemon did not answer in {limit:?}; see {}",
-            log.display()
+            self.dirs.daemon_log().display()
         ))
     }
 }
@@ -290,6 +294,10 @@ impl Drop for Sidecar {
     // Asked to stop first, by EOF on its stdin (it is --attached) and on Unix
     // SIGTERM, so the daemon closes its database and torrent session.
     fn drop(&mut self) {
+        // Once reaped, its pid may be another process's.
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
         drop(self.child.stdin.take());
         #[cfg(unix)]
         unsafe {
@@ -368,34 +376,60 @@ fn binary() -> PathBuf {
         })
 }
 
+fn spawn(dirs: &Dirs, host: Ipv4Addr, port: u16, log: &File) -> Result<Child, String> {
+    let bin = binary();
+    skoop(&bin)
+        .args(["daemon", "--attached"])
+        .env_clear()
+        .envs(inherited())
+        .envs(path().map(|p| ("PATH", p)))
+        .env("SKOOP_CONFIG_DIR", &dirs.config)
+        .env("SKOOP_DATA_DIR", &dirs.data)
+        .env("SKOOP_DAEMON__LISTEN", format!("{host}:{port}"))
+        // Held open for the daemon's lifetime; when this process dies, so does the pipe, and the daemon stops.
+        .stdin(Stdio::piped())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(log.try_clone().map_err(|e| e.to_string())?)
+        .spawn()
+        .map_err(|e| format!("{}: {e} (set SKOOP_BIN to the skoop binary)", bin.display()))
+}
+
+// Another Skoop on the port answers /health just as well; only the pid tells.
+fn answers_as(health: &str, pid: u32) -> bool {
+    serde_json::from_str::<serde_json::Value>(health).is_ok_and(|h| h["pid"] == pid)
+}
+
 // The same port every launch when it is free: the server's address is the
 // token issuer and the keychain account, so a new one means signing in again.
 // Otherwise the first free of 5700, 5710 … 5790, Skoop's usual port, before
-// any port at all. Racy by nature: another process may take it
-// before the daemon binds it.
-fn port(home: &Path, host: &str) -> Result<u16, String> {
-    let file = home.join("desktop.port");
-    let last = fs::read_to_string(&file)
-        .ok()
-        .and_then(|s| s.trim().parse::<u16>().ok());
-    let free = |p: u16| {
-        TcpListener::bind((host, p))
-            .and_then(|l| l.local_addr())
-            .map(|a| a.port())
-    };
-    let port = last
-        .into_iter()
-        .chain((5700..=5790).step_by(10))
-        .find_map(|p| free(p).ok())
-        .map_or_else(|| free(0).map_err(|e| format!("no free port: {e}")), Ok)?;
-    let _ = fs::write(&file, port.to_string());
-    Ok(port)
+// any port at all (0).
+fn ports(last: Option<u16>) -> impl Iterator<Item = u16> {
+    last.into_iter()
+        .chain((5700..=5790).step_by(10).filter(move |p| Some(*p) != last))
+        .chain([0])
+}
+
+// Free when nothing accepts on loopback and the daemon's own address binds.
+// std's bind sets SO_REUSEADDR on Unix, needed because our own port otherwise
+// stays taken for a minute after a restart (TIME_WAIT). macOS then allows
+// 0.0.0.0 beside another process's 127.0.0.1, which the connect catches. A
+// listener on one LAN address only, or one that came since, passes; start()
+// checks the pid and tries the next port.
+fn free(host: Ipv4Addr, port: u16) -> Option<u16> {
+    // Windows retries a refused loopback connection for seconds.
+    let limit = Duration::from_millis(200);
+    if port != 0 && TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), limit).is_ok() {
+        return None;
+    }
+    let listener = TcpListener::bind((host, port)).ok()?;
+    listener.local_addr().ok().map(|a| a.port())
 }
 
 // SKOOP_BIN=<built skoop> SKOOP_DESKTOP_HOME=$(mktemp -d) cargo test -- --ignored
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("skoop-desktop-{name}-{}", std::process::id()));
@@ -428,6 +462,48 @@ mod tests {
         assert_eq!(kinds("Series"), [(home.join("Series"), "series")]);
         assert_eq!(kinds("Films"), [(home.join("Films"), "movies")]);
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_port_another_process_listens_on_is_taken_whichever_address_either_uses() {
+        for theirs in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+            let listener = TcpListener::bind((theirs, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            for ours in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+                assert_eq!(free(ours, port), None, "{theirs} against {ours}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_port_of_a_server_that_just_closed_its_connections_is_free() {
+        for host in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+            let listener = TcpListener::bind((host, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            drop(listener.accept().unwrap());
+            assert_eq!(client.read(&mut [0]).unwrap(), 0);
+            drop((client, listener));
+            assert_eq!(free(host, port), Some(port));
+        }
+    }
+
+    #[test]
+    fn ports_start_at_the_remembered_one_and_try_none_twice() {
+        assert_eq!(ports(None).take(2).collect::<Vec<_>>(), [5700, 5710]);
+        assert_eq!(
+            ports(Some(5710)).take(3).collect::<Vec<_>>(),
+            [5710, 5700, 5720]
+        );
+        assert_eq!(ports(Some(5710)).last(), Some(0));
+    }
+
+    #[test]
+    fn only_the_pid_of_the_child_makes_the_server_ours() {
+        assert!(answers_as(r#"{"pid":42,"hooks":0}"#, 42));
+        for other in [r#"{"pid":1}"#, r#"{"ok":true}"#, "<html>", ""] {
+            assert!(!answers_as(other, 42), "{other}");
+        }
     }
 
     #[test]
