@@ -483,16 +483,16 @@ fun PlayerScreen(
         it.state == "downloading" && it.stream == true && brings(it.imdbId, it.episodeKey, imdbId, key)
       } == true
     }
+    // A failed poll is asked again while the download is under way, and the list once more after
+    // it settles, as it may have settled between the poll and the check.
+    val waiting = { inFlight() || SystemClock.elapsedRealtime() - opened < 5_000 }
     var got = daemon.files(imdbId)
-    while (
-      got is Outcome.Ok &&
-        got.value.none { it.key == key } &&
-        (inFlight() || SystemClock.elapsedRealtime() - opened < 5_000)
-    ) {
+    while ((got !is Outcome.Ok || got.value.none { it.key == key }) && waiting()) {
       arriving = true
       delay(1_500)
       got = daemon.files(imdbId)
     }
+    if (arriving) got = daemon.files(imdbId)
     arriving = false
     when (val r = got) {
       is Outcome.Ok -> {

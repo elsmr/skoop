@@ -102,7 +102,6 @@ enum class Primary {
   Downloading,
   PlayNow,
   Add,
-  Notify,
 }
 
 enum class Secondary {
@@ -113,7 +112,8 @@ enum class Secondary {
 
 // actions.ts heroActions, the buttons only: one red button that says what happens (play what is
 // here, else wait for it, else play it while it downloads, else fetch it), and one beside it.
-// The rarer ways stay in the ⋯ menu.
+// The rarer ways stay in the ⋯ menu. The web's "notify" is left out: it wants a not-out movie
+// with no follow, and only a follow says a movie is not out.
 fun heroActions(
   kind: String,
   owned: Boolean,
@@ -134,7 +134,6 @@ fun heroActions(
       active -> Primary.Downloading
       playsNow -> Primary.PlayNow
       grab -> Primary.Add
-      notOut && follow == null && canAdd -> Primary.Notify
       else -> null
     }
   val secondary =

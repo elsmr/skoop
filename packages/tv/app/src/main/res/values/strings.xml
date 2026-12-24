@@ -58,7 +58,7 @@
   <string name="movie">Movie</string>
   <string name="resume">Resume</string>
   <string name="from_the_beginning">From the beginning</string>
-  <string name="not_in_your_library_yet">Not in your library yet.</string>
+  <string name="not_in_your_library_yet">Not in your library yet</string>
   <string name="library">Library</string>
   <string name="sign_in_declined">The sign-in was declined on the web app.</string>
   <string name="where_is_skoop">Where is Skoop?</string>
@@ -117,7 +117,6 @@
   <string name="all_series">All series</string>
   <string name="filter_by_title">Filter by title</string>
   <string name="search">Search</string>
-  <string name="nothing_matches">Nothing matches.</string>
   <string name="mark_watched">Mark watched</string>
   <string name="mark_all_watched">Mark all watched</string>
   <string name="mark_unwatched">Mark unwatched</string>
@@ -155,7 +154,7 @@
   <string name="play_now_elsewhere">%1$s is downloading it already; it plays once it has finished.</string>
   <string name="add_to_library">Add to library</string>
   <string name="download_missing">Download missing</string>
-  <string name="download_when_available">Download when available</string>
+  <string name="not_out_yet">Not out yet  ·  Skoop starts looking: %1$s</string>
   <string name="not_added">Not added</string>
   <string name="key_not_added">%1$s not added</string>
   <string name="follow">Follow</string>

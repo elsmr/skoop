@@ -123,12 +123,15 @@ fun HomeScreen(
   var q by rememberSaveable { mutableStateOf("") }
   var menuFor by remember { mutableStateOf<Pair<LibraryRow, Boolean>?>(null) }
   var quick by remember { mutableStateOf<SearchHit?>(null) }
+  // A catalogue title on its way in from the sheet; a second press waits for it.
+  var adding by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   val all = rows ?: emptyList()
 
   // Search.tsx: the catalogue is asked for once the typing pauses, only by someone who may add,
-  // and leaves out what is here already; the answer before stays up while the next is on its way.
+  // and leaves out what is here, as it is now: an added title moves to the library row once it lands.
+  // The answer before stays up while the next is on its way; a failed one is not kept.
   val canAdd by live.canAdd.collectAsStateWithLifecycle()
   val streams by live.streams.collectAsStateWithLifecycle()
   val found by live.found.collectAsStateWithLifecycle()
@@ -137,28 +140,25 @@ fun HomeScreen(
   LaunchedEffect(term, asking) {
     if (!asking || found?.first == term) return@LaunchedEffect
     delay(300)
-    live.found.value =
-      term to
-        when (val r = live.daemon.search(term)) {
-          is Outcome.Ok -> r.value.filter { h -> !h.inLibrary && all.none { it.imdbId == h.imdbId } }
-          is Outcome.Err -> {
-            say(context, r.message)
-            emptyList()
-          }
-        }
+    when (val r = live.daemon.search(term)) {
+      is Outcome.Ok -> live.found.value = term to r.value.filter { !it.inLibrary }
+      is Outcome.Err -> say(context, r.message)
+    }
   }
-  val toAdd = if (asking) found?.second.orEmpty() else emptyList()
+  val here = remember(all) { all.map { it.imdbId }.toSet() }
+  val toAdd = if (asking) found?.second.orEmpty().filter { it.imdbId !in here } else emptyList()
   val searching = asking && found?.first != term
   val catalogue = toAdd.associateBy { it.imdbId }
 
   // The first row takes the remote once there is one; after that focus goes where
   // the viewer put it. The row is composed a frame after the data lands, hence the wait.
-  // Coming back from a title lands on `last` instead: the row, or on Search the card, left from.
+  // Coming back from a title lands on `last` instead: the row left from.
   val landing = remember { FocusRequester() }
   var last by rememberSaveable { mutableStateOf<String?>(null) }
   var landed by remember { mutableStateOf(false) }
-  LaunchedEffect(all.isNotEmpty()) {
-    if (landed || all.isEmpty()) return@LaunchedEffect
+  val anything = all.isNotEmpty() || toAdd.isNotEmpty()
+  LaunchedEffect(anything) {
+    if (landed || !anything) return@LaunchedEffect
     repeat(5) {
       withFrameNanos {}
       if (runCatching { landing.requestFocus() }.getOrDefault(false)) {
@@ -260,7 +260,7 @@ fun HomeScreen(
     (mine + Shelf(stringResource(R.string.add_to_your_library), toAdd.map { it.asRow() })).filter {
       it.items.isNotEmpty()
     }
-  // The grid spaces its own rows, and a shelf's empty caption slot is the space under it.
+  // A shelf's empty caption slot is the space under it; Settings spaces its own sections.
   HomeColumn(column, gap = if (shown == Page.Settings) ShelfGap else 0.dp, pin = shown != Page.Settings) {
     item(key = "nav") {
       Nav(
@@ -362,10 +362,14 @@ fun HomeScreen(
             stringResource(R.string.play_now) to
               {
                 quick = null
-                scope.launch {
-                  when (val d = live.daemon.item(h.imdbId)) {
-                    is Outcome.Ok -> playNowFor(live, d.value, context) { key -> onPlay(h.imdbId, key, h.title) }
-                    is Outcome.Err -> say(context, d.message)
+                if (adding == null) {
+                  adding = h.imdbId
+                  scope.launch {
+                    when (val d = live.daemon.item(h.imdbId)) {
+                      is Outcome.Ok -> playNowFor(live, d.value, context) { key -> onPlay(h.imdbId, key, h.title) }
+                      is Outcome.Err -> say(context, d.message)
+                    }
+                    adding = null
                   }
                 }
               }
@@ -373,10 +377,14 @@ fun HomeScreen(
           stringResource(R.string.add_to_library) to
             {
               quick = null
-              scope.launch {
-                when (val r = live.daemon.add(AddRequest(h.imdbId))) {
-                  is Outcome.Ok -> reportAdd(context, r.value)
-                  is Outcome.Err -> say(context, r.message)
+              if (adding == null) {
+                adding = h.imdbId
+                scope.launch {
+                  when (val r = live.daemon.add(AddRequest(h.imdbId))) {
+                    is Outcome.Ok -> reportAdd(context, r.value)
+                    is Outcome.Err -> say(context, r.message)
+                  }
+                  adding = null
                 }
               }
             },

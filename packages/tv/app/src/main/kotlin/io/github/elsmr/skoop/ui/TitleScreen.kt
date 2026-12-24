@@ -81,12 +81,12 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Rss
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Primary
 import io.github.elsmr.skoop.net.Secondary
+import io.github.elsmr.skoop.net.brings
 import io.github.elsmr.skoop.net.heroActions
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.playNow
@@ -103,6 +103,7 @@ import io.github.elsmr.skoop.wire.MediaFile
 import io.github.elsmr.skoop.wire.Ratings
 import io.github.elsmr.skoop.wire.WatchView
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
@@ -157,24 +158,25 @@ fun reportAdd(context: Context, r: AddResult) {
 }
 
 // Play now: ask for what plays first, then open the player on it while it downloads, or say
-// which client has it. False when nothing opened.
-suspend fun playNowFor(live: Live, detail: ItemDetail, context: Context, open: (key: String) -> Unit): Boolean {
-  val (request, key) = playNow(detail, LocalDate.now().toString())
-  return when (val r = live.daemon.add(request)) {
-    is Outcome.Err -> {
-      say(context, r.message)
-      false
-    }
+// which client has it.
+suspend fun playNowFor(live: Live, detail: ItemDetail, context: Context, open: (key: String) -> Unit) {
+  val (request, key) = playNow(detail, LocalDate.now(ZoneOffset.UTC).toString())
+  when (val r = live.daemon.add(request)) {
+    is Outcome.Err -> say(context, r.message)
     is Outcome.Ok -> {
       reportAdd(context, r.value)
       val from = playNowSource(r.value, live.snapshot.value, detail.item.imdbId, key)
       if (from?.streams == true) open(key)
       else if (from != null)
         say(context, context.getString(R.string.play_now_elsewhere, from.client.replaceFirstChar(Char::uppercase)))
-      from?.streams == true
     }
   }
 }
+
+// A primary button's face: what it says, its icon, the muted words after it, and what it does.
+private class Lead(val label: String, val icon: ImageVector, val extra: String? = null, val onClick: () -> Unit)
+
+private val Active = setOf("downloading", "imported")
 
 // "S01E04" → "S1 E4", as the web's episode labels read.
 fun episodeLabel(key: String): String =
@@ -208,19 +210,22 @@ fun TitleScreen(
   // An add or Play now on its way; the buttons wait for it.
   var busy by remember { mutableStateOf(false) }
   val play = remember { FocusRequester() }
+  val second = remember { FocusRequester() }
+  val back = remember { FocusRequester() }
   val seasonTabs = remember { FocusRequester() }
   val scope = rememberCoroutineScope()
 
-  LaunchedEffect(imdbId, rows) {
-    when (val d = daemon.item(imdbId)) {
+  // Detail and files land together, so the buttons are chosen once, from both.
+  val reload: suspend () -> Unit = {
+    val d = daemon.item(imdbId)
+    val f = daemon.files(imdbId)
+    when (d) {
       is Outcome.Ok -> detail = d.value
       is Outcome.Err -> error = d.message
     }
-    when (val f = daemon.files(imdbId)) {
-      is Outcome.Ok -> files = f.value
-      is Outcome.Err -> {}
-    }
+    if (f is Outcome.Ok) files = f.value
   }
+  LaunchedEffect(imdbId, rows) { reload() }
 
   // The title's own item once its detail arrives (tagline, overview, cast); until
   // then what its card showed.
@@ -253,15 +258,31 @@ fun TitleScreen(
   }
 
   // TitlePage.tsx: what the title's downloads and follow say, for the buttons.
-  val today = LocalDate.now().toString()
-  val jobs = snap?.downloads?.filter { it.imdbId == imdbId && it.state in setOf("downloading", "imported") }.orEmpty()
+  // UTC, as the daemon's planner and the web's today() count what has aired.
+  val today = LocalDate.now(ZoneOffset.UTC).toString()
+  val jobs = snap?.downloads?.filter { it.imdbId == imdbId && it.state in Active }.orEmpty()
   val active = jobs.isNotEmpty()
+  val downloading = jobs.any { it.state == "downloading" }
   val follow =
     snap?.follows?.filter { it.imdbId == imdbId }?.let { f -> f.firstOrNull { it.state != "done" } ?: f.firstOrNull() }
   val notOut = kind == "movie" && follow?.releasableAt?.let { it > today } == true
-  val missing = episodes.count { !it.owned && !it.active && it.aired != null && it.aired <= today }
+  // live.ts liveSeasons: what is on its way comes from the snapshot, not the detail fetched before it.
+  val missing = episodes.count { e ->
+    !e.owned && jobs.none { brings(it.imdbId, it.episodeKey, imdbId, e.key) } && e.aired != null && e.aired <= today
+  }
+  // Nothing is offered to add until the detail says what the title is: the card's guess may be wrong.
   val (primary, secondary) =
-    heroActions(kind, detail?.owned == true, target != null, active, missing, notOut, streams, follow?.state, canAdd)
+    heroActions(
+      kind,
+      detail?.owned == true,
+      target != null,
+      active,
+      missing,
+      notOut,
+      streams,
+      follow?.state,
+      canAdd && detail != null,
+    )
   val catalogue = detail?.owned == false && !active && files.isEmpty()
   val perform = { block: suspend () -> Unit ->
     busy = true
@@ -281,17 +302,27 @@ fun TitleScreen(
   }
   val told = { o: Outcome<*> -> if (o is Outcome.Err) say(context, o.message) }
 
-  // A file still downloading is listed once its first seconds are here; until then the list
-  // is asked for again now and then (TitlePage.tsx does the same).
-  LaunchedEffect(active) {
-    if (!active) return@LaunchedEffect
+  // A file still downloading is listed once its first seconds are here, and a download that
+  // fails or is removed changes no library row: the files are asked for again now and then
+  // while something downloads, and the page once more when it stops (TitlePage.tsx does the same).
+  var wasDownloading by remember { mutableStateOf(false) }
+  LaunchedEffect(downloading) {
+    if (!downloading) {
+      if (wasDownloading) reload()
+      return@LaunchedEffect
+    }
+    wasDownloading = true
     while (true) {
       delay(5_000)
       (daemon.files(imdbId) as? Outcome.Ok)?.let { files = it.value }
     }
   }
 
-  LaunchedEffect(primary) { if (primary != null) runCatching { play.requestFocus() } }
+  // The remote lands once the page knows its buttons: on the red one, else the one beside it, else Back.
+  val ready = detail != null || target != null
+  LaunchedEffect(ready) {
+    if (ready) runCatching { (if (primary != null) play else if (secondary != null) second else back).requestFocus() }
+  }
 
   // A TV's default bring-into-view pivots the focused button to a third of the way down,
   // scrolling a show's page off its top as it opens. Anything focused in the hero asks for
@@ -323,7 +354,7 @@ fun TitleScreen(
         ) {
           // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
           // already says the title once. -ml-2 there; the pill's own padding here.
-          BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp))
+          BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp).focusRequester(back))
           Spacer(Modifier.height(16.dp))
           Row {
             Poster(
@@ -408,82 +439,68 @@ fun TitleScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                if (target != null) {
-                  SkoopButton(
-                    label = stringResource(if (partway != null) R.string.resume else R.string.play),
-                    icon = PlayFilled,
-                    onClick = { onPlay(target, null) },
-                    modifier = Modifier.focusRequester(play),
-                    trailing = {
-                      val extra =
-                        if (target == "movie")
-                          partway?.let { stringResource(R.string.from_time, clock(it.position)) } ?: ""
-                        else episodeLabel(target)
-                      if (extra.isNotEmpty())
-                        Text(
-                          dots(extra),
-                          style = MaterialTheme.typography.labelMedium,
-                          color = Palette.foreground.copy(alpha = 0.7f),
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                  )
-                  if (partway != null)
-                    GhostButton(
-                      stringResource(R.string.from_the_beginning),
-                      onClick = { onPlay(target, 0.0) },
-                      icon = Lucide.RefreshCw,
-                    )
-                } else
+                // One button whatever it says, so focus stays on it as Add turns into Downloading and then Play.
+                val lead =
                   when (primary) {
-                    Primary.Downloading ->
-                      SkoopButton(
-                        stringResource(R.string.downloading),
-                        // Stays focusable so the remote does not drop out of the row when Add turns into this.
-                        onClick = {},
-                        icon = Lucide.ArrowDownToLine,
-                        modifier = Modifier.focusRequester(play),
-                        trailing =
-                          jobs
-                            .mapNotNull { it.torrent?.progress }
-                            .takeIf { it.isNotEmpty() }
-                            ?.let { p ->
-                              {
-                                Text(
-                                  "${(p.average() * 100).toInt()}%",
-                                  style = MaterialTheme.typography.labelMedium,
-                                  color = Palette.foreground.copy(alpha = 0.7f),
-                                )
-                              }
-                            },
-                      )
-                    Primary.PlayNow ->
-                      SkoopButton(
-                        stringResource(R.string.play_now),
-                        onClick = {
-                          val d = detail
-                          if (!busy && d != null) perform { playNowFor(live, d, context) { key -> onPlay(key, null) } }
+                    Primary.Play ->
+                      Lead(
+                        stringResource(if (partway != null) R.string.resume else R.string.play),
+                        PlayFilled,
+                        target?.let { t ->
+                          if (t == "movie") partway?.let { stringResource(R.string.from_time, clock(it.position)) }
+                          else episodeLabel(t)
                         },
-                        icon = PlayFilled,
-                        modifier = Modifier.focusRequester(play),
-                      )
+                      ) {
+                        target?.let { onPlay(it, null) }
+                      }
+                    Primary.Downloading ->
+                      Lead(
+                        stringResource(R.string.downloading),
+                        Lucide.ArrowDownToLine,
+                        jobs
+                          .mapNotNull { it.torrent?.progress }
+                          .takeIf { it.isNotEmpty() }
+                          ?.let { "${(it.average() * 100).toInt()}%" },
+                      ) {}
+                    Primary.PlayNow ->
+                      Lead(stringResource(R.string.play_now), PlayFilled) {
+                        val d = detail
+                        if (!busy && d != null) perform { playNowFor(live, d, context) { key -> onPlay(key, null) } }
+                      }
                     Primary.Add ->
-                      SkoopButton(
+                      Lead(
                         stringResource(if (kind == "movie") R.string.add_to_library else R.string.download_missing),
-                        onClick = { if (!busy) add(AddRequest(imdbId)) },
-                        icon = Lucide.Plus,
-                        modifier = Modifier.focusRequester(play),
-                      )
-                    Primary.Notify ->
-                      SkoopButton(
-                        stringResource(R.string.download_when_available),
-                        onClick = { if (!busy) perform { told(daemon.follow(FollowRequest(imdbId, "*"))) } },
-                        icon = Lucide.Rss,
-                        modifier = Modifier.focusRequester(play),
-                      )
-                    else -> {}
+                        Lucide.Plus,
+                      ) {
+                        if (!busy) add(AddRequest(imdbId))
+                      }
+                    null -> null
                   }
+                if (lead != null)
+                  SkoopButton(
+                    label = lead.label,
+                    icon = lead.icon,
+                    onClick = lead.onClick,
+                    modifier = Modifier.focusRequester(play),
+                    trailing =
+                      lead.extra?.let { extra ->
+                        {
+                          Text(
+                            dots(extra),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Palette.foreground.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      },
+                  )
+                if (target != null && partway != null)
+                  GhostButton(
+                    stringResource(R.string.from_the_beginning),
+                    onClick = { onPlay(target, 0.0) },
+                    icon = Lucide.RefreshCw,
+                  )
                 when (secondary) {
                   Secondary.Follow,
                   Secondary.Following ->
@@ -497,6 +514,7 @@ fun TitleScreen(
                       },
                       primary = false,
                       icon = if (secondary == Secondary.Following) Lucide.Check else Lucide.Plus,
+                      modifier = Modifier.focusRequester(second),
                     )
                   Secondary.Add ->
                     SkoopButton(
@@ -504,22 +522,31 @@ fun TitleScreen(
                       onClick = { if (!busy) add(AddRequest(imdbId)) },
                       primary = false,
                       icon = Lucide.Plus,
+                      modifier = Modifier.focusRequester(second),
                     )
                   null -> {}
                 }
                 if (target != null)
                   IconPill(Lucide.Ellipsis, stringResource(R.string.more), onClick = { titleMenu = true })
               }
-              if (catalogue) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                  dots(
+              val state =
+                when {
+                  notOut ->
+                    follow?.releasableAt?.let {
+                      stringResource(R.string.not_out_yet, humanDate(LocalDate.parse(it.take(10))))
+                    }
+                  catalogue ->
                     listOfNotNull(
-                        stringResource(R.string.not_in_your_library_yet).removeSuffix("."),
+                        stringResource(R.string.not_in_your_library_yet),
                         if (primary == Primary.PlayNow) stringResource(R.string.play_now_streams) else null,
                       )
-                      .joinToString("  ·  "),
-                  ),
+                      .joinToString("  ·  ")
+                  else -> null
+                }
+              if (state != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                  dots(state),
                   style = MaterialTheme.typography.bodyMedium,
                   color = Palette.mutedForeground,
                 )
@@ -590,11 +617,11 @@ fun TitleScreen(
                 }
             else null,
             // actions.ts lead "missing": a show with something to play keeps fetching the rest in here.
-            if (kind == "series" && canAdd && missing > 0 && !active)
+            if (kind == "series" && canAdd && missing > 0)
               "${stringResource(R.string.download_missing)} ($missing)" to
                 {
                   titleMenu = false
-                  add(AddRequest(imdbId))
+                  if (!busy) add(AddRequest(imdbId))
                 }
             else null,
           ),

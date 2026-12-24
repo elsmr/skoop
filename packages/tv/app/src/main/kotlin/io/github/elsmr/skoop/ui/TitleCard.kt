@@ -135,7 +135,6 @@ fun TitleCard(
   onOpen: (Hero) -> Unit,
   onMenu: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
-  caption: Boolean = true,
   resume: Boolean = false,
 ) {
   val interaction = remember { MutableInteractionSource() }
@@ -242,8 +241,8 @@ fun TitleCard(
       }
     }
     // The caption's slot is always there so a row never changes height as focus moves along it.
-    if (caption && !captioned) Spacer(Modifier.height(Caption))
-    else if (caption)
+    if (!captioned) Spacer(Modifier.height(Caption))
+    else
       Column(
         Modifier.height(Caption).padding(top = CaptionGap).offset(x = CaptionNudge).graphicsLayer { alpha = text },
       ) {
