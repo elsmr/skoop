@@ -270,7 +270,8 @@ private fun <V> ChoiceRow(
 ) {
   val at = options.indexOfFirst { it.first == value }
   val step = { d: Int ->
-    val to = (at + d).coerceIn(options.indices)
+    // With none of them chosen there is nothing further back.
+    val to = if (at < 0 && d < 0) at else (at + d).coerceIn(options.indices)
     if (to != at) onChange(options[to].first)
     to != at
   }

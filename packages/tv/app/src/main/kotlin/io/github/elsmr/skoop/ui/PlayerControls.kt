@@ -736,7 +736,11 @@ fun NextUp(
       label = "fill",
     )
   Column(modifier, horizontalAlignment = Alignment.End) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      Modifier.focusProperties { onExit = { if (requestedFocusDirection in Arrows) cancelFocusChange() } }.focusGroup(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Chip(dismiss, onCancel)
       Chip(
         stringResource(R.string.next_episode),

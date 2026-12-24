@@ -33,17 +33,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -246,6 +244,8 @@ fun PlayerScreen(
   val stylePrefs = remember { context.getSharedPreferences("subtitles", android.content.Context.MODE_PRIVATE) }
   var audioIdx by remember { mutableStateOf<Int?>(null) }
   var subId by remember { mutableStateOf<String?>(null) }
+  // Moves "Ends at" on while nothing else does, as when paused.
+  var minute by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }
   var timeLeft by remember { mutableStateOf(stylePrefs.getBoolean("timeLeft", false)) }
   var tab by remember { mutableStateOf(SubtitleTab.Tracks) }
   var allSubs by remember { mutableStateOf(false) }
@@ -287,14 +287,16 @@ fun PlayerScreen(
   var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
   var windows by remember { mutableStateOf<Set<Int>>(emptySet()) }
   var skippedIntro by remember { mutableStateOf(false) }
-  // Asked for a frame and not shown one yet, and how many have been shown.
-  var awaiting by remember { mutableStateOf(false) }
+  // A skip's seeks without a frame yet, and how many frames have been shown.
+  var pending by remember { mutableStateOf(0) }
   var frames by remember { mutableStateOf(0) }
   var preparing by remember { mutableStateOf(false) }
   // The file is on its way and not listed yet.
   var arriving by remember { mutableStateOf(false) }
   var nextCancelled by remember { mutableStateOf(false) }
   var ended by remember { mutableStateOf(false) }
+  // Next episode counts down in the credits, until the viewer has been in a panel there.
+  var counted by remember { mutableStateOf(true) }
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
   var given by remember { mutableStateOf(url) }
   val bar = remember { FocusRequester() }
@@ -395,13 +397,14 @@ fun PlayerScreen(
   val limit = { front ?: duration }
   val release = {
     skipping = null
-    awaiting = false
+    pending = 0
     attempt = attempt?.copy(seeking = true)
     player.setScrubbingModeEnabled(false)
     player.setSeekParameters(SeekParameters.EXACT)
   }
   val seekTo = { t: Double ->
-    val clamped = t.coerceIn(0.0, limit().takeIf { it > 0 } ?: t)
+    // Direct play can be a little past the front as last read; going back there is no seek ahead.
+    val clamped = t.coerceIn(0.0, limit().takeIf { it > 0 }?.let { maxOf(it, skipping?.origin ?: 0.0) } ?: t)
     position = clamped
     release()
     player.seekTo((clamped * 1000).toLong())
@@ -422,7 +425,7 @@ fun PlayerScreen(
         player.setScrubbingModeEnabled(true)
       }
       if (!next.stuck) {
-        awaiting = true
+        pending += 1
         player.seekTo((next.at * 1000).toLong())
       }
       if (menu == null && zone != Zone.Centre) runCatching { bar.requestFocus() }
@@ -443,9 +446,9 @@ fun PlayerScreen(
     stalled = true
   }
   var late by remember { mutableStateOf(false) }
-  LaunchedEffect(awaiting, frames) {
+  LaunchedEffect(pending > 0, frames) {
     late = false
-    if (!awaiting) return@LaunchedEffect
+    if (pending == 0) return@LaunchedEffect
     delay(LATE_MS)
     late = true
   }
@@ -485,14 +488,17 @@ fun PlayerScreen(
       }
     Unit
   }
+  // The phone's picks come through the receiver's object, which outlives a recomposition.
+  val latestPicks by rememberUpdatedState(picks)
   val pickSubtitle = { id: String? ->
     subId = id
-    onPicks(picks.copy(subtitles = SubtitlePick(file?.subtitles?.firstOrNull { it.id == id }?.kind)))
+    onPicks(latestPicks.copy(subtitles = SubtitlePick(file?.subtitles?.firstOrNull { it.id == id }?.kind)))
   }
   val playNext = { nextKey?.let { onPlay?.invoke(it, 0.0) } ?: Unit }
   val close = {
-    menu?.let { openers.getValue(it).requestFocus() }
+    menu?.let { m -> runCatching { openers.getValue(m).requestFocus() }.onFailure { bar.requestFocus() } }
     menu = null
+    if (file?.let { creditsAt(it.skips, position) } != null) counted = false
     wake()
   }
   val open = { m: Menu ->
@@ -530,7 +536,11 @@ fun PlayerScreen(
 
       // A jump from the phone shows as a skip, as packages/receiver shows one; a nudge under a second does not.
       override fun seekTo(seconds: Double) {
-        if (Math.abs(seconds - position) >= 1) skipBy(seconds - position) else jump(seconds)
+        if (duration > 0 && Math.abs(seconds - position) >= 1) {
+          skipBy(seconds - position)
+          // The phone asked for this place, so it hears of it before the skip settles.
+          receiver.report(now())
+        } else jump(seconds)
         wake()
       }
 
@@ -748,7 +758,8 @@ fun PlayerScreen(
 
         // Again after every seek, so this is also when a skip's frame is on screen.
         override fun onRenderedFirstFrame() {
-          awaiting = false
+          // Media3 has one seek under way and keeps the newest of the rest, which runs now.
+          pending = if (pending > 1) 1 else 0
           frames += 1
           val a = attempt ?: return
           if (a.framed) return
@@ -829,6 +840,7 @@ fun PlayerScreen(
     while (true) {
       if (player.playbackState != Player.STATE_IDLE && skipping == null) position = player.currentPosition / 1000.0
       buffered = player.bufferedPosition / 1000.0
+      minute = System.currentTimeMillis() / 60_000
       // A remux of a file still downloading is only as long as its front; the file knows better.
       if (player.duration > 0 && file?.downloading == null) duration = player.duration / 1000.0
       if (player.isPlaying && duration > 0 && position >= duration) finish()
@@ -881,8 +893,9 @@ fun PlayerScreen(
     cues = emptyList()
     windows = emptySet()
   }
-  LaunchedEffect(track?.id, (position / WINDOW).toInt(), (position % WINDOW > WINDOW * 0.75)) {
-    val tr = track ?: return@LaunchedEffect
+  // Not for what a skip passes on its way: only where it settles is watched.
+  LaunchedEffect(track?.id, (position / WINDOW).toInt(), position % WINDOW > WINDOW * 0.75, skipping == null) {
+    val tr = track?.takeIf { skipping == null } ?: return@LaunchedEffect
     val wanted =
       if (tr.source == "embedded")
         listOfNotNull(
@@ -892,18 +905,15 @@ fun PlayerScreen(
       else listOf(0)
     for (n in wanted) {
       if (n in windows) continue
-      windows = windows + n
       val path =
         "/media/$imdbId/$key/subs/${tr.id}" +
           if (tr.source == "embedded") "?from=${n * WINDOW}&to=${(n + 1) * WINDOW}" else ""
-      when (val r = daemon.bytes(path)) {
-        is Outcome.Ok -> {
-          val list = if (tr.codec == PGS) parseSup(r.value) else parseVtt(r.value.decodeToString())
-          val seen = cues.map { it.start to it.end }.toSet()
-          if (track?.id == tr.id) cues = cues + list.filter { it.end > it.start && (it.start to it.end) !in seen }
-        }
-        is Outcome.Err -> windows = windows - n
-      }
+      val r = daemon.bytes(path) as? Outcome.Ok ?: continue
+      val list = if (tr.codec == PGS) parseSup(r.value) else parseVtt(r.value.decodeToString())
+      val seen = cues.map { it.start to it.end }.toSet()
+      cues = cues + list.filter { it.end > it.start && (it.start to it.end) !in seen }
+      // Only once it is here: a fetch cut short by the next change is asked for again.
+      windows = windows + n
     }
   }
   // Cues are timed against the file; the remux adds `offset`, the daemon's measured
@@ -925,7 +935,7 @@ fun PlayerScreen(
   val f = file
   val pickAudio = { a: Stream ->
     audioIdx = a.index
-    onPicks(picks.copy(audio = a.kind))
+    onPicks(latestPicks.copy(audio = a.kind))
     position = player.currentPosition / 1000.0
     // The remux is told which track to carry; direct play switches in the player.
     val s = source
@@ -935,8 +945,13 @@ fun PlayerScreen(
   val intro = f?.let { introAt(it.skips, position) }?.takeIf { skipping == null && error == null }
   val credits = f?.let { creditsAt(it.skips, position) }?.takeIf { skipping == null }
   // Back before the credits, Next episode is offered again when they come round.
-  LaunchedEffect(credits == null) { if (credits == null && skipping == null) nextCancelled = false }
-  val offer = nextKey != null && !nextCancelled && error == null && menu == null && (ended || credits != null)
+  LaunchedEffect(credits == null, skipping == null) {
+    if (credits != null || skipping != null) return@LaunchedEffect
+    nextCancelled = false
+    counted = true
+  }
+  val nextDue = nextKey != null && !nextCancelled && error == null && (ended || credits != null)
+  val offer = nextDue && menu == null
   // Back closes a panel, undoes a skip, turns down what comes next, hides the controls, and only then
   // leaves. Registered as a back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK
   // to the view tree.
@@ -946,7 +961,7 @@ fun PlayerScreen(
       menu != null -> close()
       s != null -> seekTo(s.origin)
       offer && !ended -> nextCancelled = true
-      shown && !paused && !offer -> shown = false
+      shown && !paused && !offer && error == null -> shown = false
       else -> onExit()
     }
   }
@@ -971,10 +986,16 @@ fun PlayerScreen(
 
   // Key events reach the handler below only through a focused descendant, so something always has
   // focus: a chip takes it as it appears, the centre button as the film pauses, else the bar.
-  LaunchedEffect(error, file != null, chipUp) {
+  // A panel closing brings its chip back too, but the focus goes to the button that opened it.
+  LaunchedEffect(error, file != null, nextDue || intro != null, ended) {
+    if (error != null) {
+      menu = null
+      runCatching { failure.requestFocus() }
+      return@LaunchedEffect
+    }
     if (menu != null) return@LaunchedEffect
-    val to = if (error != null) failure else if (chipUp) chip else if (paused) centre else bar
-    if (error != null || chipUp || zone == null || zone == Zone.Chips) runCatching { to.requestFocus() }
+    val to = if (chipUp) chip else if (paused) centre else bar
+    if (chipUp || zone == null || zone == Zone.Chips) runCatching { to.requestFocus() }
   }
   LaunchedEffect(paused) {
     if (paused && zone != Zone.Row && zone != Zone.Chips && menu == null) runCatching { centre.requestFocus() }
@@ -1149,7 +1170,7 @@ fun PlayerScreen(
     if ((preparing || arriving) && error == null) {
       val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == file?.name }?.ratio
       Waiting(arriving, ratio, Modifier.align(Alignment.Center))
-    } else if (stalled && error == null) Spinner(Modifier.align(Alignment.Center).size(40.dp))
+    } else if (stalled && !paused && error == null) Spinner(Modifier.align(Alignment.Center).size(40.dp))
     error?.let { Failed(it, onExit, Modifier.focusRequester(failure), Modifier.align(Alignment.Center)) }
 
     CentrePlay(
@@ -1176,7 +1197,7 @@ fun PlayerScreen(
         when {
           !playback.autoplay -> null
           ended -> 5
-          credits?.confirmed == true -> 10
+          credits?.confirmed == true && counted -> 10
           else -> null
         }
       key(ended) {
@@ -1254,7 +1275,7 @@ fun PlayerScreen(
             stringResource(
               R.string.ends_at,
               DateFormat.getTimeFormat(context)
-                .format(Date(System.currentTimeMillis() + ((duration - position) * 1000).toLong())),
+                .format(Date(minute.let { System.currentTimeMillis() } + ((duration - position) * 1000).toLong())),
             )
         if (duration > 0) Text(ends, style = MaterialTheme.typography.labelLarge, color = Quiet)
         Spacer(Modifier.weight(1f))
