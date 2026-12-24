@@ -1,0 +1,16 @@
+Skoop: third-party software
+===========================
+
+Skoop ships these libraries and programs beside the app, each under its own
+licence: libmpv (video playback) and ffmpeg and ffprobe (media processing for
+the built-in server), which share one build of FFmpeg's libraries. Below are
+every source they were built from, with its version, licence and where to get
+it, and then the licence texts of those sources. You may replace any of them
+with your own build: Skoop's build script, packages/desktop/deps.sh in
+https://github.com/elsmr/skoop, builds them all and is the recipe.
+
+The Linux .deb ships none of them: it uses the distribution's libmpv and
+ffmpeg. The Linux AppImage also carries libraries of the Ubuntu release it was
+built on, for the window, the web view and audio output; their sources are
+Ubuntu's source packages of the same versions.
+

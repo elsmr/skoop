@@ -22,6 +22,7 @@ class Live(val daemon: Daemon) {
   val prefs = MutableStateFlow(UserPrefs())
   val error = MutableStateFlow<String?>(null)
   val signedOut = MutableStateFlow(false)
+  val outdated = MutableStateFlow<Mismatch?>(null)
   private val reloads = MutableStateFlow(0)
 
   private fun <T> take(r: Outcome<T>, into: (T) -> Unit) {
@@ -46,6 +47,7 @@ class Live(val daemon: Daemon) {
     launch { refreshPrefs() }
     launch { take(daemon.status()) { snapshot.value = it } }
     launch { daemon.whoami() }
+    launch { (daemon.health() as? Outcome.Ok)?.let { outdated.value = mismatch(it.value) } }
   }
 
   // Loads, then stays on the stream; a reconnect reloads what pushes may have missed.

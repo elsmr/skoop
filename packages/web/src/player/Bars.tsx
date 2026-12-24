@@ -42,12 +42,19 @@ export const TopBar = ({
 }) => (
   <div
     className={cn(
-      "absolute inset-x-0 top-0 bg-gradient-to-b from-scrim/70 to-transparent px-4 pt-4 pb-12",
+      "absolute inset-x-0 top-0 bg-gradient-to-b from-scrim/70 to-transparent px-4 pt-4 pb-12 macos:px-0 macos:pt-0",
       FADE,
       away && "opacity-0",
     )}
   >
-    <div className={cn("flex origin-top items-start gap-3", DRIFT, away && "-translate-y-2 scale-98")}>
+    <div
+      data-tauri-drag-region="deep"
+      className={cn(
+        "flex origin-top items-start gap-3 macos:h-(--toolbar-h) macos:items-center macos:ps-(--toolbar-inset) macos:pe-4",
+        DRIFT,
+        away && "-translate-y-2 scale-98",
+      )}
+    >
       {casting ? (
         <div className="flex-1" />
       ) : (

@@ -7,7 +7,7 @@ import { imdbTag, walk } from "./library";
 import { pickConfident, rankMatches } from "../vocabulary/match";
 import type { Templates } from "../vocabulary/naming";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
-import { attemptAsync, fromSafe, okAsync, pool, present, type RA, traverse } from "@skoop/std/result";
+import { attemptAsync, fromSafe, okAsync, pool, present, type RA, settle, traverse } from "@skoop/std/result";
 
 // One unit of organizing: a top-level entry in a library root (a release
 // folder or a loose file) with the media files under it. It is organized
@@ -47,13 +47,16 @@ const entryFor = (root: string, kind: Kind, e: { name: string; isDirectory(): bo
   });
 };
 
-export const scan = (root: string, kind: Kind, skip: Set<string>): RA<Entry[]> =>
+// Filesystem and NAS artifacts, not media. Dotfiles are skipped too.
+const SKIP = new Set(["lost+found", "#recycle", "@eaDir", "$RECYCLE.BIN", "System Volume Information"]);
+
+export const scan = (root: string, kind: Kind): RA<Entry[]> =>
   fs(readdir(root, { withFileTypes: true }))
     .andThen((entries) =>
       fromSafe(
         Promise.all(
           entries
-            .filter((e) => !skip.has(e.name) && !e.name.startsWith("."))
+            .filter((e) => !SKIP.has(e.name) && !e.name.startsWith("."))
             // readdir order is the filesystem's: sorted on APFS, hashed on ext4.
             .toSorted((a, b) => (a.name < b.name ? -1 : 1))
             .map((e) => entryFor(root, kind, e).unwrapOr(undefined)),
@@ -61,6 +64,23 @@ export const scan = (root: string, kind: Kind, skip: Set<string>): RA<Entry[]> =
       ),
     )
     .map(present);
+
+export type Scanned = { root: string; kind: Kind; entries: Entry[] };
+
+// The library's roots, or those of one kind or the one root asked for. A root
+// that cannot be read is left out, not fatal.
+export const scanLibrary = (
+  lib: { movies: string[]; series: string[] },
+  only: { kind?: Kind; root?: string } = {},
+): RA<Scanned[]> =>
+  settle(
+    [
+      ...lib.movies.map((root): [string, Kind] => [root, "movie"]),
+      ...lib.series.map((root): [string, Kind] => [root, "series"]),
+    ]
+      .filter(([root, kind]) => (only.kind ?? kind) === kind && (only.root ?? root) === root)
+      .map(([root, kind]) => scan(root, kind).map((entries) => ({ root, kind, entries }))),
+  );
 
 // Idempotency: an entry whose every file already sits at its target path is
 // already organized and produces no moves.
@@ -183,6 +203,14 @@ export const sweep = (entry: Entry, applied: Applied[]): RA<boolean> =>
     });
 
 export type Outcome = { proposal: Proposal; applied: Applied[]; swept: boolean; failure?: string };
+
+// What apply acts on: a confident match with something to move or resolve,
+// or a leftover folder to sweep.
+export const applicable = (p: Proposal) =>
+  (p.verified && (p.moves.length > 0 || p.resolutions.length > 0)) || p.note === NO_MEDIA;
+
+// Files that ended up somewhere new; "exists" and "dropped" left the library as it was.
+export const placed = (o: Outcome) => o.applied.filter((a) => a.strategy !== "exists" && a.strategy !== "dropped");
 
 export type ApplyProgress = (done: number, total: number, p: Proposal, failure?: string) => void;
 

@@ -4,6 +4,8 @@ use napi_derive::napi;
 #[derive(Default)]
 pub struct RqbitAddTorrentOptions {
     pub output_folder: Option<String>,
+    /// Instead of the session's download folder; a torrent of two or more files still gets its own folder inside.
+    pub base_folder: Option<String>,
     pub overwrite: Option<bool>,
     pub paused: Option<bool>,
     pub initial_peers: Option<Vec<String>>,

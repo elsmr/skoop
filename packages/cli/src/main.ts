@@ -98,8 +98,10 @@ export type Command = {
   run?(ctx: Ctx): RA<number>;
 };
 
-// 0 ok · 1 failure · 2 usage · 3 a choice is needed (candidates printed)
-export const EXIT = { ok: 0, failure: 1, usage: 2, choice: 3 } as const;
+// 0 ok · 1 failure · 2 usage · 3 a choice is needed (candidates printed) ·
+// 4 the daemon's listen address is taken (the desktop app then tries another port:
+// TAKEN in packages/desktop/src/server.rs)
+export const EXIT = { ok: 0, failure: 1, usage: 2, choice: 3, taken: 4 } as const;
 
 // Exit code rides in `cause`; main() reads it back via exitCode().
 export const usage = (message: string, code: number = EXIT.usage): Failure => ({
@@ -109,7 +111,10 @@ export const usage = (message: string, code: number = EXIT.usage): Failure => ({
 });
 
 const globalOptions: Record<string, Option> = {
-  config: { type: "string", description: "config file (default: XDG or $SKOOP_HOME)" },
+  config: {
+    type: "string",
+    description: "config file (default: the platform config dir, $SKOOP_CONFIG_DIR or $SKOOP_HOME)",
+  },
   json: { type: "boolean", default: false, description: "machine-readable output" },
   verbose: { type: "boolean", short: "v", default: false, description: "debug logging to stderr" },
   help: { type: "boolean", short: "h", default: false, description: "show help" },
@@ -353,7 +358,8 @@ export const run = (
     .asyncAndThen(({ p, go }) => execute(cmd, go, p));
 };
 
-const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "usage" ? f.cause : EXIT.failure);
+const exitCode = (f: Failure) =>
+  typeof f.cause === "number" && (f.scope === "usage" || f.scope === "daemon") ? f.cause : EXIT.failure;
 
 if (import.meta.main) {
   const { commands } = await import("./commands");
@@ -372,6 +378,10 @@ if (import.meta.main) {
   };
   process.on("uncaughtException", crash("uncaught exception"));
   process.on("unhandledRejection", crash("unhandled rejection"));
+  // On Windows, Bun can let the process end with code 0 while a native addon's
+  // promise is still pending (rqbit starting its session on a first run). Every
+  // way out goes through exit(), so this timer never keeps a finished command up.
+  setInterval(() => {}, 2 ** 31 - 1);
   void run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
     const code = exitCode(f);
     (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));

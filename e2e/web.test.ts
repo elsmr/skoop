@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until } from "./harness";
+import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until, writeUntagged } from "./harness";
 
 const fake = fakes();
 const seed = await seeder();
@@ -30,6 +30,59 @@ afterAll(async () => {
   await seed.stop();
   await fake.stop();
   removeTempDirs();
+});
+
+// A page as packages/desktop shows it: the shell's init script and IPC, with
+// server_info naming `window.shellCode` as the built-in server's current code.
+// Every text the page shows is recorded in `window.seen`.
+const asDesktop = async (url: string) => {
+  const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await shell.addInitScript(() => {
+    const seen: string[] = [];
+    const invoke = async (cmd: string) =>
+      cmd === "server_info"
+        ? { mode: "this-computer", url: location.origin, setup_code: Reflect.get(window, "shellCode") }
+        : null;
+    Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
+    new MutationObserver(() => {
+      const text = document.body?.innerText ?? "";
+      if (text !== seen.at(-1)) seen.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const p = await shell.newPage();
+  await p.goto(url);
+  const seen = async () => {
+    const texts: unknown = await p.evaluate(() => Reflect.get(window, "seen"));
+    return Array.isArray(texts) ? texts.map(String) : [];
+  };
+  return { shell, p, seen };
+};
+const claimWording = /claim|setup code|owner/i;
+
+test("desktop: the app's own fresh server opens on Create your account, with no claim wording from the first paint", async () => {
+  const { shell, p, seen } = await asDesktop(`${d.url}/claim?token=${d.setupCode}`);
+  await visible(p.getByRole("button", { name: "Create account" }));
+  const texts = await seen();
+  await shell.close();
+  expect(texts.find((t) => t.trim() !== "")).toContain("Create your account");
+  expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
+});
+
+test("desktop: a refused code is retried with the shell's current one, and never brings up the code step", async () => {
+  const own = await daemon(await home(fake.url));
+  const { shell, p, seen } = await asDesktop(`${own.url}/claim?token=00000000`);
+  await p.getByLabel("Name").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.evaluate(() => Object.assign(window, { shellCode: "11111111" }));
+  await p.getByRole("button", { name: "Create account" }).click();
+  await visible(p.getByRole("alert").filter({ hasText: "The account could not be created. Try again." }));
+  const texts = await seen();
+  await p.evaluate((code) => Object.assign(window, { shellCode: code }), own.setupCode);
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.waitForURL(/\/welcome$/);
+  await shell.close();
+  await own.stop();
+  expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
 });
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
@@ -140,6 +193,46 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   expect(cspViolations).toEqual([]);
 });
 
+test("organize: the ready series is ticked, the movie joins once its title is picked, and both reach the library", async () => {
+  await writeUntagged(h, new Uint8Array(4096).fill(0xa5));
+  await page.goto(`${d.url}/settings/library`);
+  await page.getByRole("link", { name: "Review…" }).click();
+  const series = page.getByRole("checkbox", { name: "Saltmarsh (2015)" });
+  const movie = page.getByRole("checkbox", { name: "Glass Orchard" });
+  await visible(series);
+  expect(await series.isChecked()).toBe(true);
+  expect(await movie.isChecked()).toBe(false);
+  await page.getByRole("radio", { name: "Glass Orchard (2016)" }).check();
+  expect(await movie.isChecked()).toBe(true);
+
+  await page.route(
+    `${d.url}/api/library/organize`,
+    (r) => r.fulfill({ status: 409, json: { error: { scope: "busy", message: "busy" } } }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Organize 2 folders" }).click();
+  await visible(page.getByText("Skoop is already organizing the library.", { exact: false }));
+
+  await page.getByRole("button", { name: "Organize 2 folders" }).click();
+  await visible(page.getByText("2 organized · 0 failed · 0 skipped"));
+  const library = await d.api<{ rows: { imdbId: string }[] }>("/api/library");
+  expect(library.rows.map((r) => r.imdbId)).toEqual(expect.arrayContaining(["tt0000015", "tt0000017"]));
+  expect(cspViolations).toEqual([]);
+});
+
+test("organize: a viewer opening its URL lands on Settings › General", async () => {
+  const viewer = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await viewer.goto(`${d.url}/login`);
+  await viewer.getByLabel("Name").fill("kid");
+  await viewer.getByLabel("Password").fill("long enough");
+  await viewer.getByRole("button", { name: "Sign in" }).click();
+  await viewer.waitForURL(`${d.url}/`);
+  await viewer.goto(`${d.url}/settings/library/organize`);
+  await viewer.waitForURL(`${d.url}/settings`);
+  await visible(viewer.getByRole("heading", { name: "General" }));
+  await viewer.close();
+});
+
 test("player mounts and streams the file; nothing trips the page's CSP", async () => {
   const media = page.waitForResponse((r) => r.url().includes(`/media/${MOVIE.imdb_id}/movie/`) && r.ok());
   await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
@@ -149,6 +242,60 @@ test("player mounts and streams the file; nothing trips the page's CSP", async (
     timeout: 15_000,
   });
   expect(cspViolations).toEqual([]);
+});
+
+test("mini player: closing the player keeps it going in the corner, unless the setting is off", async () => {
+  const titleUrl = `${d.url}/title/${MOVIE.imdb_id}`;
+  const corner = page.getByRole("region", { name: "Mini player" });
+  await page.goto(`${titleUrl}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("button", { name: "Close player" }).click();
+  await page.waitForURL(titleUrl);
+  await corner.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await corner.getByRole("button", { name: "Close mini player" }).click();
+  await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
+
+  await page.evaluate(() => localStorage.setItem("skoop.prefs", JSON.stringify({ miniPlayer: false })));
+  await page.goto(`${titleUrl}/play/movie`);
+  await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
+  await page.getByRole("button", { name: "Close player" }).click();
+  await page.waitForURL(titleUrl);
+  await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
+  await page.evaluate(() => localStorage.removeItem("skoop.prefs"));
+});
+
+test("desktop: mpv plays the file, closing the player stops it, and Settings offers neither corner nor pop-out", async () => {
+  const shell = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    storageState: await page.context().storageState(),
+  });
+  await shell.addInitScript(() => {
+    const sent: string[] = [];
+    const invoke = async (cmd: string, args: { args?: string[] }) => {
+      if (cmd === "mpv_command") sent.push(args.args?.[0] ?? "");
+      return null;
+    };
+    const listen = async () => () => {};
+    Object.assign(window, {
+      sent,
+      skoopDesktop: { ipc: 1, version: "e2e" },
+      __TAURI__: { core: { invoke }, event: { listen } },
+    });
+  });
+  const p = await shell.newPage();
+  const sent = () => p.evaluate(() => String(Reflect.get(window, "sent")));
+  await p.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
+  await p.locator("[data-mpv]").waitFor({ state: "attached", timeout: 10_000 });
+  await until(async () => ((await sent()).includes("loadfile") ? true : undefined), 10_000);
+  await p.getByRole("button", { name: "Close player" }).click();
+  await p.waitForURL(`${d.url}/title/${MOVIE.imdb_id}`);
+  await until(async () => ((await sent()).endsWith("stop") ? true : undefined), 10_000);
+  expect(await p.getByRole("region", { name: "Mini player" }).count()).toBe(0);
+
+  await p.goto(`${d.url}/settings`);
+  await visible(p.getByRole("tab", { name: "Server" }));
+  expect(await p.getByRole("switch", { name: "Keep playing when leaving the player" }).count()).toBe(0);
+  await shell.close();
 });
 
 test("watch: the player reports its position; a saved position turns Play into Resume", async () => {

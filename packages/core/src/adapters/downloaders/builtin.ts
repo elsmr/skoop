@@ -81,14 +81,17 @@ export const peerLook = (
   };
 };
 
+// `dir` instead of download_dir; rqbit does not remember it across restarts.
+type AddOpts = { seedRatio: number; dir?: string };
+
 export type Engine = {
   // Returns once rqbit has the torrent or `graceMs` has passed, whichever is
   // first; a torrent still fetching its metadata then lists as queued.
-  add(release: Release, opts: { seedRatio: number }): RA<string>;
+  add(release: Release, opts: AddOpts): RA<string>;
   // `add` for a download the db already has: a failure keeps the torrent listed
   // as queued (so reconcile does not take it for vanished) and the next
   // `restore` tries again.
-  restore(release: Release, opts: { seedRatio: number }): RA<string>;
+  restore(release: Release, opts: AddOpts): RA<string>;
   list(): RA<Torrent[]>;
   swarm(key: string): RA<Swarm>;
   open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
@@ -105,7 +108,14 @@ export type Engine = {
 
 // `paused` lives here: rqbit's stats do not say whether a torrent is live.
 // `adding` while an addTorrent call for it is outstanding.
-type Entry = { id: number | undefined; seedRatio: number; release: Release; paused?: boolean; adding?: boolean };
+type Entry = {
+  id: number | undefined;
+  seedRatio: number;
+  release: Release;
+  dir?: string;
+  paused?: boolean;
+  adding?: boolean;
+};
 
 export type Timings = { graceMs?: number; attemptMs?: number };
 
@@ -167,7 +177,7 @@ export const engine = (
           downloaded: s.finished,
           seeded: s.finished && ratio >= e.seedRatio,
           paused: e.paused,
-          downloadDir: cfg.download_dir,
+          downloadDir: e.dir ?? cfg.download_dir,
           files,
         };
       };
@@ -181,7 +191,7 @@ export const engine = (
         ratio: 0,
         downloaded: false,
         seeded: false,
-        downloadDir: cfg.download_dir,
+        downloadDir: e.dir ?? cfg.download_dir,
         files: [],
         queued: true,
       });
@@ -266,9 +276,11 @@ export const engine = (
       // on, so the next `restore` makes another.
       // overwrite is rqbit's "may reuse files already on disk", which a
       // re-add after restart and a hardlinked import both rely on.
-      const start = (key: string, source: string, release: Release, seedRatio: number): Promise<number> => {
-        entries.set(key, { id: undefined, seedRatio, release, adding: true });
-        const attempt = session.addTorrent(source, { overwrite: true, initialPeers: peersOf(release.magnet) });
+      const start = (key: string, source: string, release: Release, { seedRatio, dir }: AddOpts): Promise<number> => {
+        entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
+        const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true })).then(() =>
+          session.addTorrent(source, { overwrite: true, initialPeers: peersOf(release.magnet), baseFolder: dir }),
+        );
         const timer = setTimeout(() => {
           settled(key, undefined);
           log.warn("builtin: no metadata yet; the next pass adds it again", { torrent: key, ms: attemptMs });
@@ -291,7 +303,7 @@ export const engine = (
         if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
         const e = entries.get(key);
         if (e?.id !== undefined || e?.adding) return okAsync(key);
-        const attempt = start(key, source, release, opts.seedRatio);
+        const attempt = start(key, source, release, opts);
         return attemptAsync(SCOPE, Promise.race([attempt, Bun.sleep(graceMs)]))
           .map(() => key)
           .orTee(() => {
@@ -304,7 +316,8 @@ export const engine = (
         restore: (release, opts) =>
           add(release, opts).orTee(() => {
             const key = keyOf(release);
-            if (key && !entries.has(key)) entries.set(key, { id: undefined, seedRatio: opts.seedRatio, release });
+            if (key && !entries.has(key))
+              entries.set(key, { id: undefined, seedRatio: opts.seedRatio, release, dir: opts.dir });
           }),
         list,
         swarm,
@@ -372,7 +385,7 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   test: () => toCheck(SCOPE, fromSafe(eng.test()), (d) => d),
 });
 
-export const ClientAdd = v.object({ release: Release, seedRatio: v.number() });
+export const ClientAdd = v.object({ release: Release, seedRatio: v.number(), dir: v.optional(v.string()) });
 
 // Every other process's half: the CLI reaches the engine through the daemon.
 export const builtinRemote = (daemon: { listen: string; url: string; secret: string }, cfg: BuiltinCfg): Downloader => {

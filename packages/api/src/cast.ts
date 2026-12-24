@@ -1,15 +1,18 @@
 import {
   type Advert,
+  browse,
   connect,
   DEFAULT_MEDIA_RECEIVER,
   discover,
   type Found,
   type MediaStatus,
+  type Service,
   type Session,
 } from "@skoop/cast";
 import { hostname } from "node:os";
-import { CastStyle } from "@skoop/contract";
+import { API_LEVEL, CastStyle } from "@skoop/contract";
 import {
+  type Config,
   getItem,
   getSetting,
   IMAGE_POSTERS,
@@ -26,7 +29,7 @@ import { imdbOf, missing } from "./http";
 import { IMAGES, STORED_NAME } from "./images";
 import type { Media } from "./media";
 import type { Handlers } from "./ops";
-import { errAsync, fail, fromSafe, lift, okAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, errAsync, fail, fromSafe, lift, okAsync, type RA } from "@skoop/std/result";
 import type * as T from "@skoop/contract";
 
 export type CastDeps = {
@@ -198,8 +201,16 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
   };
   const announce = () => publish(state());
 
+  // Under test no real device is listed, but a stack on the LAN is still announced.
   const discovery = underTest()
-    ? { ask: () => {}, close: () => {} }
+    ? advert
+      ? browse(
+          advert.service,
+          () => {},
+          (e) => log.warn("advert failed", { err: e.message }),
+          advert,
+        )
+      : { ask: () => {}, close: () => {} }
     : discover(
         (found) => {
           const before = devices.get(found.id);
@@ -488,7 +499,89 @@ export const caster = ({ base, token, appId, file, poster, publish, watched, adv
   };
 };
 
+const SKOOP_SERVICE = "_skoop._tcp.local";
 const LOOPBACK_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/;
+
+// What the TV app and `skoop servers` browse for. Only a daemon listening
+// beyond loopback is announced: the TV dials the A record and port, so one
+// behind a proxy alone would be an entry that does not answer. The instance
+// carries the id so two servers on one host never claim the same name, nor the
+// host's own `<host>.local`. `url` is only there when a proxy fronts the
+// daemon, since the A record already says where it listens.
+export const skoopAdvert = (
+  config: Config,
+  id: string,
+  version: string,
+  host = hostname(),
+): Omit<Advert, "addresses"> | undefined => {
+  const listen = config.daemon.listen;
+  if (LOOPBACK_HOST.test(listen.slice(0, listen.lastIndexOf(":")))) return undefined;
+  const front = config.daemon.origins ? publicUrl(config) : undefined;
+  const fronted = front !== undefined && !LOOPBACK_HOST.test(new URL(front).hostname);
+  const short = host.split(".")[0] || "skoop";
+  return {
+    service: SKOOP_SERVICE,
+    instance: `${short}-${id.slice(0, 6)}`,
+    port: listenPort(config),
+    txt: { id, name: short, version, api: String(API_LEVEL), ...(fronted ? { url: front } : {}) },
+  };
+};
+
+// A server's advert read back. One from before ids has neither id nor api.
+export type Server = {
+  id?: string;
+  name: string;
+  host: string;
+  address: string;
+  port: number;
+  version?: string;
+  api?: number;
+  url?: string;
+};
+export const skoopServer = ({ instance, host, address, port, txt }: Service): Server => ({
+  ...(txt.id ? { id: txt.id } : {}),
+  name: txt.name || (instance.split(".")[0] ?? instance),
+  host,
+  address,
+  port,
+  ...(txt.version ? { version: txt.version } : {}),
+  ...(txt.api && /^\d+$/.test(txt.api) ? { api: Number(txt.api) } : {}),
+  ...(txt.url ? { url: txt.url } : {}),
+});
+
+// Every Skoop server that answers within `ms`, once each. Asked twice, since
+// a lone query over UDP may be lost; a server saying goodbye (TTL 0) is gone.
+export const findServers = (ms: number): RA<Server[]> =>
+  attemptAsync(
+    "servers",
+    new Promise<Server[]>((resolve, reject) => {
+      const seen = new Map<string, Server>();
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      const state = { over: false };
+      const end = (e?: Error) => {
+        if (state.over) return;
+        state.over = true;
+        timers.forEach(clearTimeout);
+        d.close();
+        if (e) reject(e);
+        else resolve([...seen.values()]);
+      };
+      const d = browse(
+        SKOOP_SERVICE,
+        (s) => {
+          const key = s.txt.id ?? s.instance;
+          if (s.ttl === 0) seen.delete(key);
+          else seen.set(key, skoopServer(s));
+        },
+        end,
+      );
+      timers.push(
+        setTimeout(d.ask, ms / 2),
+        setTimeout(() => end(), ms),
+      );
+    }),
+  );
+
 // The style a TV keeps, in the settings table under its device id.
 const castStyleKey = (id: string) => `cast.${id}.subtitles`;
 
@@ -517,19 +610,9 @@ export const castApi = (
     },
     publish: (s) => sse.publish("cast", s),
     watched: () => sse.size() > 0,
-    // The TV app browses for this; `url` is only there when a proxy fronts the daemon,
-    // since the A record already says where the daemon itself listens.
     advert: (() => {
-      const short = hostname().split(".")[0] ?? "skoop";
-      const front = config.daemon.origins ? publicUrl(config) : undefined;
-      const reachable = front !== undefined && !LOOPBACK_HOST.test(new URL(front).hostname);
-      return {
-        service: "_skoop._tcp.local",
-        instance: short,
-        port: listenPort(config),
-        txt: { name: short, ...(reachable ? { url: front } : {}) },
-        addresses: lanAddresses,
-      };
+      const a = ctx.serverId === undefined ? undefined : skoopAdvert(config, ctx.serverId, ctx.version);
+      return a && { ...a, addresses: lanAddresses };
     })(),
     style: {
       get: (id) => getSetting(db, castStyleKey(id), CastStyle).unwrapOr(undefined),

@@ -7,6 +7,7 @@ import { init } from "./init";
 import { library } from "./library";
 import type { Command } from "./main";
 import { quality } from "./quality";
+import { servers } from "./servers";
 import { status } from "./status";
 
-export const commands: Command[] = [download, follow, status, library, quality, init, claim, doctor, daemon];
+export const commands: Command[] = [download, follow, status, library, quality, init, claim, doctor, daemon, servers];

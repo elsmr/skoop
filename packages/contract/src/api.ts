@@ -67,7 +67,14 @@ export type ApiError = v.InferOutput<typeof ApiError>;
 
 // ---- status ----------------------------------------------------------------
 
+// Bumped on every wire change an app built against the previous level cannot
+// read or make. The TV refuses a server below its minimum or above its own.
+export const API_LEVEL = 1;
+
 export const Health = v.object({
+  // Public, so an app can tell before signing in whether it speaks this
+  // server's wire. Absent from servers older than API levels, which are level 1.
+  apiLevel: v.optional(v.pipe(v.number(), v.integer())),
   pid: v.number(),
   startedAt: v.string(),
   lastPass: v.optional(v.object({ at: v.string(), reason: v.string(), active: v.number() })),
@@ -235,6 +242,8 @@ export type Snapshot = v.InferOutput<typeof Snapshot>;
 
 export const Instance = v.object({
   version: v.string(),
+  // The web app's own version, as embedded in this binary.
+  webVersion: v.string(),
   pid: v.number(),
   startedAt: v.string(),
   listen: v.string(),
@@ -865,13 +874,80 @@ export const ReceiverSubtitles = v.object({
 });
 export type ReceiverSubtitles = v.InferOutput<typeof ReceiverSubtitles>;
 
+// ---- organize --------------------------------------------------------------
+
+export const OrganizeQuery = v.object({
+  kind: v.optional(Kind),
+  root: v.optional(v.pipe(v.string(), v.description("One library root, as configured."))),
+});
+export type OrganizeQuery = v.InferInput<typeof OrganizeQuery>;
+export const OrganizeMove = v.object({ src: v.string(), dst: v.string() });
+export const OrganizeEntry = v.object({ root: v.string(), kind: Kind, path: v.string(), files: v.array(v.string()) });
+export const OrganizeMatch = v.object({ score: v.number(), reasons: v.array(v.string()) });
+export const OrganizeSkippedFile = v.object({ file: v.string(), reason: v.string() });
+// One top-level folder or loose file in a library root and what organizing
+// would do with it. `verified` is a confident match that apply takes as is;
+// `note` says why there is nothing to do or why it needs a person:
+// "already organized", "no media" (a leftover folder apply removes), "no
+// confident match", "different file already in library", "metadata lookup failed".
+export const OrganizeProposal = v.object({
+  entry: OrganizeEntry,
+  // The title and year read from the name.
+  guess: v.string(),
+  item: v.optional(MediaItem),
+  candidates: v.array(MediaItem),
+  // How well the best candidate matched the guess.
+  best: v.optional(OrganizeMatch),
+  moves: v.array(OrganizeMove),
+  // Its destination holds a different file; apply leaves these alone.
+  conflicts: v.array(OrganizeMove),
+  skipped: v.array(OrganizeSkippedFile),
+  verified: v.boolean(),
+  note: v.optional(v.string()),
+});
+export type OrganizeProposal = v.InferOutput<typeof OrganizeProposal>;
+// The entries a person accepted, by path as the plan gave it, each optionally
+// with the title they chose for it. They are planned again before anything moves.
+export const OrganizeAccepted = v.object({ path: v.string(), imdbId: v.optional(ImdbId) });
+export const OrganizeRequest = v.object({ entries: v.pipe(v.array(OrganizeAccepted), v.minLength(1)) });
+export type OrganizeRequest = v.InferInput<typeof OrganizeRequest>;
+export const OrganizeAppliedMove = v.object({
+  ...OrganizeMove.entries,
+  strategy: v.picklist(["hardlink", "copy", "move", "dedupe", "repaired", "exists", "dropped", "replaced"]),
+});
+export const OrganizeApplied = v.object({
+  path: v.string(),
+  item: v.optional(MediaItem),
+  moves: v.array(OrganizeAppliedMove),
+  // Its old folder was removed.
+  swept: v.boolean(),
+});
+export const OrganizeFailed = v.object({ path: v.string(), failure: v.string() });
+export const OrganizeSkipped = v.object({ path: v.string(), reason: v.string() });
+export const OrganizeResult = v.object({
+  applied: v.array(OrganizeApplied),
+  failed: v.array(OrganizeFailed),
+  skipped: v.array(OrganizeSkipped),
+});
+export type OrganizeResult = v.InferOutput<typeof OrganizeResult>;
+// Sent as each accepted entry starts, and again if it fails; `done` entries came before it.
+export const OrganizeProgress = v.object({
+  done: int,
+  total: int,
+  path: v.string(),
+  failure: v.optional(v.string()),
+});
+export type OrganizeProgress = v.InferOutput<typeof OrganizeProgress>;
+
 // ---- events ----------------------------------------------------------------
 
 // SSE: `status` carries a Snapshot; `library` says the library listing
-// changed; `cast` is the devices and sessions after any change to either.
+// changed; `cast` is the devices and sessions after any change to either;
+// `organize` is an apply under way.
 export const SseEvent = v.variant("event", [
   v.object({ event: v.literal("status"), data: Snapshot }),
   v.object({ event: v.literal("library"), data: v.array(LibraryRow) }),
   v.object({ event: v.literal("cast"), data: CastState }),
+  v.object({ event: v.literal("organize"), data: OrganizeProgress }),
 ]);
 export type SseEvent = v.InferOutput<typeof SseEvent>;

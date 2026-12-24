@@ -99,6 +99,10 @@
         "drizzle-kit": "^0.31.11",
       },
     },
+    "packages/desktop": {
+      "name": "@skoop/desktop",
+      "version": "0.1.0",
+    },
     "packages/receiver": {
       "name": "@skoop/receiver",
       "version": "0.1.0",
@@ -125,6 +129,10 @@
     "packages/subtitles": {
       "name": "@skoop/subtitles",
       "version": "0.1.0",
+    },
+    "packages/tv": {
+      "name": "@skoop/tv",
+      "version": "0.2.0",
     },
     "packages/ui": {
       "name": "@skoop/ui",
@@ -821,6 +829,8 @@
 
     "@skoop/core": ["@skoop/core@workspace:packages/core"],
 
+    "@skoop/desktop": ["@skoop/desktop@workspace:packages/desktop"],
+
     "@skoop/e2e": ["@skoop/e2e@workspace:e2e"],
 
     "@skoop/receiver": ["@skoop/receiver@workspace:packages/receiver"],
@@ -830,6 +840,8 @@
     "@skoop/std": ["@skoop/std@workspace:packages/std"],
 
     "@skoop/subtitles": ["@skoop/subtitles@workspace:packages/subtitles"],
+
+    "@skoop/tv": ["@skoop/tv@workspace:packages/tv"],
 
     "@skoop/ui": ["@skoop/ui@workspace:packages/ui"],
 

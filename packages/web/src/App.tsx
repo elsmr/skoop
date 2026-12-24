@@ -3,6 +3,7 @@ import { useLocation, useRoute, useSearch } from "wouter";
 import { useDeviceSignIn } from "@/auth/Activate";
 import { ActivitySheet, useActivityBadge } from "@/activity/Activity";
 import { Setup } from "@/settings/Setup";
+import { useOfferYourMedia } from "@/settings/YourMedia";
 import { Search, type SearchOpen } from "@/library/Search";
 import { ShortcutsDialog } from "@/shared/Shortcuts";
 import { LibraryHeader, useLibraryUrl, useTitles } from "@/library/Library";
@@ -17,6 +18,7 @@ import { type Filters, type Tab } from "@/library/filters";
 import { continueWatching, playKey, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { PlayerLayer, usePlayerOver } from "@/player/PlayerLayer";
+import { offerDesktopUpdate } from "@/player/native";
 import { ACTIVITY, ADD, HOME, LIBRARY, PLAY_ROUTE, playPath, SETTINGS, titlePath } from "@/routes";
 import type { DownloadRow } from "@skoop/contract";
 import { connectLive, useLive } from "@/api/status";
@@ -29,6 +31,8 @@ export const App = () => {
   const watch = useWatch((s) => s.watch);
   useEffect(connectLive, []);
   useEffect(loadMe, []);
+  useEffect(offerDesktopUpdate, []);
+  useOfferYourMedia();
   usePrefsEffects();
   const { lib, libUrl, onLibrary, home, page: shown, setLib } = useLibraryUrl();
   const { f } = lib;
@@ -124,7 +128,7 @@ export const App = () => {
     <TooltipProvider>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-(--z-popover) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-body focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-(--z-popover) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-body focus:ring-2 focus:ring-ring macos:focus:left-(--toolbar-inset)"
       >
         {msg.a11y_skip_to_content()}
       </a>

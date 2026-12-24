@@ -17,7 +17,16 @@ const PACKAGES = {
   subtitles: {},
   core: { deps: ["@skoop/contract", "@skoop/rqbit", "@skoop/std/backoff", "@skoop/std/result", "@skoop/std/test"] },
   api: { deps: ["@skoop/contract", "@skoop/core", "@skoop/core/test", "@skoop/cast", "@skoop/std/result"] },
-  cli: { deps: ["@skoop/contract", "@skoop/core", "@skoop/api", "@skoop/web/dist/embed", "@skoop/std/result"] },
+  cli: {
+    deps: [
+      "@skoop/contract",
+      "@skoop/core",
+      "@skoop/api",
+      "@skoop/web/dist/embed",
+      "@skoop/web/package.json",
+      "@skoop/std/result",
+    ],
+  },
   web: {
     deps: ["@skoop/contract/ids", "@skoop/std/backoff", "@skoop/std/result", "@skoop/subtitles", "@skoop/ui"],
     types: ["@skoop/contract"],

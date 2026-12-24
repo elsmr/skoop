@@ -1,0 +1,4 @@
+{
+  "build": { "frontendDist": "ui" },
+  "bundle": { "externalBin": ["binaries/skoop"] }
+}

@@ -540,6 +540,7 @@
   "n_warned": "{count} warned",
   "n_ok": "{count} ok",
   "version": "Version",
+  "web_version": "Web app version",
   "process": "Process",
   "pid_up_since": "PID {pid}, up since {since}",
   "listening": "Listening",
@@ -604,6 +605,14 @@
   "device_name": "Name",
   "only_your_own_tv": "Approve only if this code is on your TV screen right now and you recognise the name. A code sent to you by someone else signs their device in as you.",
   "devices": "Devices",
+  "server": "Server",
+  "on_this_computer": "On this computer",
+  "on_this_computer_hint": "Skoop runs inside the app; the library stays on this computer.",
+  "connected_to": "Connected to {url}",
+  "desktop_too_old": "This desktop app ({version}) is too old for this server",
+  "desktop_too_old_hint": "It works as a browser until you update it: no mpv playback, no native menus.",
+  "update_app": "Update",
+  "change_server": "Change…",
   "devices_intro": "TVs signed in as you. Signing one out takes effect within {minutes} minutes, when its token expires.",
   "no_devices": "No TV is signed in as you.",
   "sign_out_device": "Sign out",
@@ -964,5 +973,58 @@
   "a11y14b_marked_watched": "{name} marked watched",
   "a11y14b_marked_unwatched": "{name} marked unwatched",
   "a11y14b_progress_reset": "Progress on {name} reset",
-  "a11y14b_hidden": "{name} taken off Continue watching"
+  "a11y14b_hidden": "{name} taken off Continue watching",
+  "organize": "Organize existing files",
+  "organize_hint": "Matches what sits in the library folders to titles and renames it into the layout Skoop uses. Nothing moves until you review it and apply.",
+  "organize_open": "Review…",
+  "organize_matching": "Matching folders…",
+  "organize_nothing": "Nothing to organize: every folder is already in Skoop's layout.",
+  "organize_already": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "{count} folder is already organized.", "n=other": "{count} folders are already organized." }
+    }
+  ],
+  "organize_ready": "Ready",
+  "organize_choose": "Needs a choice",
+  "organize_choose_hint": "Not sure which title these are. Pick one to include it.",
+  "organize_guess": "Read as “{guess}”",
+  "organize_conflicts": "Will be skipped",
+  "organize_conflicts_hint": "The library already holds a different file where these would go. They are left where they are.",
+  "organize_other": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "{count} item not organized", "n=other": "{count} items not organized" }
+    }
+  ],
+  "organize_warning": "Files are moved and renamed. Jellyfin and Plex find them again after a library rescan; apps that track files by path lose their place. There is no undo.",
+  "organize_apply": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": { "n=one": "Organize {count} folder", "n=other": "Organize {count} folders" }
+    }
+  ],
+  "organize_progress": "Organizing {done} of {total}",
+  "organize_busy": "Skoop is already organizing the library. Try again once it has finished.",
+  "organize_applied": "{count} organized",
+  "organize_failed": "{count} failed",
+  "organize_skipped": "{count} skipped",
+  "organize_again": "Look again",
+  "create_your_account": "Create your account",
+  "create_your_account_lede": "You sign in with it here and on your other devices.",
+  "create_account": "Create account",
+  "account_not_created": "The account could not be created. Try again.",
+  "your_media": "Your media",
+  "your_media_lede": "Where Skoop keeps your movies and series. Settings › Library changes it later.",
+  "start_fresh": "Start fresh",
+  "start_fresh_hint": "New folders: {movies} and {series}",
+  "i_have_media": "I have media",
+  "i_have_media_hint": "The folders that already hold movies or series, one per drive. Skoop organizes them next.",
+  "continue": "Continue",
+  "add_folders": "Add folders…",
+  "kind_of_folder": "What {path} holds",
+  "imports_copied": "Another drive: imports are copied, not linked."
 }
