@@ -142,3 +142,10 @@
     translate: 0 -30%;
   }
 }
+
+/* A look's sample in the panel sits on a warm, lit scene, the TV's too, where every edge can be told apart. */
+.look-sample {
+  --lit: #c08a4a; /* token-exempt: a stand-in film frame */
+  background:
+    radial-gradient(67% 66% at 6% 64%, var(--lit), transparent), linear-gradient(#5a4334, #1d1613); /* token-exempt: a stand-in film frame */
+}

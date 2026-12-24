@@ -14,6 +14,7 @@ function Stepper({
   atMin = false,
   atMax = false,
   ends = [<Minus key="less" />, <Plus key="more" />],
+  tone = "page",
   className,
 }: {
   label: string;
@@ -24,6 +25,8 @@ function Stepper({
   atMax?: boolean;
   // What the two sides show: the signs, unless words say it better.
   ends?: [React.ReactNode, React.ReactNode];
+  // `panel` is a row of a panel over the picture, which draws the focus round the whole of itself.
+  tone?: "page" | "panel";
   className?: string;
 }) {
   const step = (by: 1 | -1) => (by < 0 ? atMin : atMax) || onStep(by);
@@ -32,7 +35,7 @@ function Stepper({
       aria-hidden
       aria-disabled={off || undefined}
       onClick={() => step(by)}
-      className="grid h-full min-w-11 cursor-pointer place-items-center rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-30 [&_svg]:size-3.5"
+      className="grid h-full min-w-11 cursor-pointer place-items-center rounded-[inherit] px-3 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-30 [&_svg]:size-3.5"
     >
       {ends[by < 0 ? 0 : 1]}
     </span>
@@ -52,7 +55,10 @@ function Stepper({
         step(e.key === "ArrowRight" ? 1 : -1);
       }}
       className={cn(
-        "grid h-8 grid-cols-[auto_1fr_auto] items-center rounded-full bg-muted text-meta outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+        "grid grid-cols-[auto_1fr_auto] items-center text-meta outline-none select-none",
+        tone === "panel"
+          ? "h-7.5 rounded-sm bg-foreground/7"
+          : "h-8 rounded-full bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >

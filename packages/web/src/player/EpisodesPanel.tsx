@@ -4,7 +4,8 @@ import { Art, cn, ProgressLine, Stepper } from "@skoop/ui";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import { Panel, PANEL_ROW, PanelTitle } from "@/player/Panel";
+import { Panel, PanelTitle } from "@/player/Panel";
+import { PANEL_ROW, SettingRow } from "@/shared/StyleRows";
 import { date, percent, runtime } from "@/shared/format";
 import type { ItemDetail, WatchView } from "@skoop/contract";
 
@@ -63,8 +64,9 @@ export const EpisodesPanel = ({
   return (
     <Panel label={msg.title_episodes()}>
       {seasons.length > 1 ? (
-        <div data-row className="p-1">
+        <SettingRow tone="panel">
           <Stepper
+            tone="panel"
             label={msg.season()}
             text={name}
             now={season.season}
@@ -73,7 +75,7 @@ export const EpisodesPanel = ({
             ends={[<ChevronLeft key="before" />, <ChevronRight key="after" />]}
             onStep={(by) => setAt(at + by)}
           />
-        </div>
+        </SettingRow>
       ) : (
         <PanelTitle>{name}</PanelTitle>
       )}

@@ -19,10 +19,11 @@ const Theme = () => {
   );
 };
 
-const Colour = () => {
+const Colour = ({ tone }: { tone?: "panel" }) => {
   const [v, setV] = useState("#ffffff");
   return (
     <Segmented
+      tone={tone}
       label="Colour"
       size="sm"
       value={v}
@@ -62,6 +63,7 @@ const meta = {
     <div className="flex w-80 flex-col gap-4 p-6">
       <Theme />
       <Colour />
+      <Colour tone="panel" />
       <div className="rounded-lg bg-scrim/60 p-6">
         <Picture />
       </div>
@@ -88,7 +90,7 @@ const meta = {
     await expect(light).toHaveFocus();
     await expect(light).toHaveAttribute("aria-checked", "true");
     await userEvent.tab();
-    await expect(canvas.getByRole("radio", { name: "White" })).toHaveFocus();
+    await expect(canvas.getAllByRole("radio", { name: "White" })[0]).toHaveFocus();
   },
 } satisfies Meta;
 

@@ -1,5 +1,4 @@
-import { RotateCcw } from "lucide-react";
-import { Button, Segmented, Stepper } from "@skoop/ui";
+import { Segmented, Stepper } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { Panel, Pick } from "@/player/Panel";
 import { trackLabel } from "@/player/subtitles";
@@ -12,7 +11,7 @@ import {
   subtitleStyle,
   usePrefs,
 } from "@/prefs";
-import { SettingRow, StyleRows } from "@/shared/StyleRows";
+import { PanelButton, SettingRow, StyleRows } from "@/shared/StyleRows";
 import type { CastDevice, CastSubtitles, MediaFile } from "@skoop/contract";
 
 // Seconds the cues are moved by; positive shows them later.
@@ -71,8 +70,9 @@ export const SubtitlePanel = ({
   const timed = subs.auto !== 0 || subs.rate !== 1;
   return (
     <Panel label={msg.subtitles()}>
-      <div data-row className="p-1">
+      <SettingRow tone="panel">
         <Segmented
+          tone="panel"
           size="sm"
           label={msg.subtitles()}
           value={tab}
@@ -82,9 +82,9 @@ export const SubtitlePanel = ({
             { value: "style", label: look.hdr ? `${msg.style()} · HDR` : msg.style() },
           ]}
         />
-      </div>
+      </SettingRow>
       {tab === "style" ? (
-        <StyleRows value={look.style} hdr={look.hdr} onChange={look.set} />
+        <StyleRows tone="panel" value={look.style} hdr={look.hdr} onChange={look.set} />
       ) : (
         <>
           <Pick label={{ name: msg.off() }} on={subs.sub === undefined} onPick={() => subs.setSub(undefined)} />
@@ -105,8 +105,9 @@ export const SubtitlePanel = ({
           )}
           {subs.sub !== undefined && (
             <div className="mt-1.5 border-t pt-1.5">
-              <SettingRow label={msg.timing()}>
+              <SettingRow label={msg.timing()} tone="panel">
                 <Stepper
+                  tone="panel"
                   label={msg.timing()}
                   text={signed(subs.offset)}
                   now={subs.offset}
@@ -114,26 +115,17 @@ export const SubtitlePanel = ({
                   onStep={(by) => subs.setManual(subs.manual + by * OFFSET_STEP)}
                 />
               </SettingRow>
-              {(timed || subs.manual !== 0) && (
-                <div className="flex min-h-10 items-center justify-between gap-3 px-2.5 text-2xs text-muted-foreground">
-                  <span>
-                    {timed &&
-                      [msg.timing_auto_is({ auto: signed(subs.auto) }), subs.rate !== 1 && rateLabel(subs.rate)]
-                        .filter(Boolean)
-                        .join(" · ")}
-                  </span>
-                  {subs.manual !== 0 && (
-                    <Button
-                      data-row
-                      size="xs"
-                      variant="ghost"
-                      icon={<RotateCcw />}
-                      onClick={() => (onLeave(), subs.setManual(0))}
-                    >
-                      {timed ? msg.reset_to_auto() : msg.reset()}
-                    </Button>
-                  )}
-                </div>
+              {timed && (
+                <p className="px-2.5 pb-1 text-2xs text-muted-foreground">
+                  {[msg.timing_auto_is({ auto: signed(subs.auto) }), subs.rate !== 1 && rateLabel(subs.rate)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+              {subs.manual !== 0 && (
+                <PanelButton onClick={() => (onLeave(), subs.setManual(0))}>
+                  {timed ? msg.reset_to_auto() : msg.reset()}
+                </PanelButton>
               )}
             </div>
           )}
