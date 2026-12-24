@@ -6,8 +6,8 @@
 //   --lan   listen on every interface, so a TV on the network can sign in
 //   --otel  start ClickStack (compose.dev.yml) and export traces, metrics and logs to it
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { git, ROOT, SLOT } from "../scripts/slot";
 
 const flags = new Set(process.argv.slice(2));
@@ -129,10 +129,11 @@ const brambleRelease = await seed.seedPack(bramblePack, brambleEps, (i) => i > 0
 // Everything but one is seeded and plays; Orbital Decay never gets a peer, so
 // the activity tray always has something at 0%. Its seeded 720p ranks below
 // the stalled 1080p, so it is what a swap goes to.
+const film = await seed.film();
 const playable = [MOVIE, ...movies.filter((m) => m.name !== "Orbital Decay")];
 fake.releases.push(
   ...(await Promise.all(playable.map((m) => seed.seed(release(m.name, m.year))))),
-  ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)))))),
+  ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)), film)))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(meridian.name, meridian.year, ep(n)))))),
   { ...tidewaterRelease, magnet: `${tidewaterRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
   { ...brambleRelease, magnet: `${brambleRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
@@ -147,6 +148,21 @@ for (const m of [MOVIE, ...movies]) {
 for (const s of [SHOW, meridian, tidewater]) {
   const r = await skoop(h, "download", s.imdb_id, "--season", "1", "--yes");
   if (r.code !== 0) console.error(`get ${s.name}: ${r.stderr.trim()}`);
+}
+// Quiet Signal is long enough to have an intro and credits; nothing in a test pattern would be found as one.
+const signals = () => [...new Bun.Glob("Quiet Signal*/**/*.mkv").scanSync({ cwd: h.series, absolute: true })];
+await until(async () => (signals().length === 3 ? true : undefined), 30_000);
+for (const video of signals()) {
+  const { size, mtimeMs } = statSync(video);
+  const skips = [
+    { kind: "intro", start: 30, end: 75, source: "fingerprint", confirmed: true },
+    { kind: "credits", start: 660, source: "fingerprint", confirmed: true },
+  ];
+  mkdirSync(join(dirname(video), ".skoop"), { recursive: true });
+  writeFileSync(
+    join(dirname(video), ".skoop", `${basename(video, ".mkv")}.skips.json`),
+    JSON.stringify({ skips, size, mtimeMs }),
+  );
 }
 await skoop(h, "follow", SHOW.imdb_id, "--season", "1");
 await writeUntagged(h, seed.sample);
