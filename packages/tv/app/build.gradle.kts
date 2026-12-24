@@ -79,6 +79,21 @@ dependencies {
   implementation(libs.tvprovider)
 }
 
+// The player's arithmetic, checked on the JVM: src/test holds one main() and no test framework.
+tasks.register<JavaExec>("checkPlayer") {
+  dependsOn("compileDebugUnitTestKotlin")
+  mainClass = "io.github.elsmr.skoop.player.PlayerCheckKt"
+  classpath(
+    tasks.named("compileDebugKotlin"),
+    tasks.named("compileDebugUnitTestKotlin"),
+    configurations.named("debugUnitTestRuntimeClasspath").map {
+      it.incoming
+        .artifactView { attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") } }
+        .files
+    },
+  )
+}
+
 ktfmt {
   googleStyle()
   maxWidth = 120

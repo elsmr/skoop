@@ -4,27 +4,13 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOut
-import androidx.compose.animation.core.EaseOutCubic
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +21,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,24 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -75,15 +53,11 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -101,6 +75,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -108,7 +83,6 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -118,7 +92,6 @@ import com.composables.icons.lucide.AudioLines
 import com.composables.icons.lucide.Captions
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.SkipForward
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.cast.Controls
 import io.github.elsmr.skoop.cast.MediaStatus
@@ -138,12 +111,17 @@ import io.github.elsmr.skoop.player.EDGE_NAMES
 import io.github.elsmr.skoop.player.Edge
 import io.github.elsmr.skoop.player.PGS
 import io.github.elsmr.skoop.player.PRESET_NAMES
+import io.github.elsmr.skoop.player.SKIP_REPEAT_MS
+import io.github.elsmr.skoop.player.SKIP_REST_MS
 import io.github.elsmr.skoop.player.SUBTITLE_COLORS
 import io.github.elsmr.skoop.player.SUBTITLE_OPACITIES
 import io.github.elsmr.skoop.player.SUBTITLE_PRESETS
 import io.github.elsmr.skoop.player.SUBTITLE_SIZES
+import io.github.elsmr.skoop.player.Skipping
 import io.github.elsmr.skoop.player.SubtitleOverlay
 import io.github.elsmr.skoop.player.SubtitleStyle
+import io.github.elsmr.skoop.player.clock
+import io.github.elsmr.skoop.player.downloadFront
 import io.github.elsmr.skoop.player.loadPlayback
 import io.github.elsmr.skoop.player.loadSubtitleStyle
 import io.github.elsmr.skoop.player.parseSup
@@ -152,6 +130,8 @@ import io.github.elsmr.skoop.player.presetOf
 import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.probeCaps
 import io.github.elsmr.skoop.player.saveSubtitleStyle
+import io.github.elsmr.skoop.player.skipStep
+import io.github.elsmr.skoop.player.stretches
 import io.github.elsmr.skoop.wire.EpisodeView
 import io.github.elsmr.skoop.wire.MediaFile
 import io.github.elsmr.skoop.wire.Skip
@@ -200,11 +180,25 @@ private fun traceparent(): String {
   return "00-${hex(16)}-${hex(8)}-01"
 }
 
-// Player.tsx Flash: skips keep their key across presses so the bubble stays put and the total climbs.
-private data class Flash(val key: Long, val icon: String, val skipped: Double = 0.0)
+// The part of the player that holds the remote's focus. What an arrow does follows from it.
+private enum class Zone {
+  Row,
+  Bar,
+  Chips,
+  Centre,
+  Panel,
+}
+
+private val Arrows = setOf(FocusDirection.Left, FocusDirection.Right, FocusDirection.Up, FocusDirection.Down)
+
+// Where the chips and the panels stand: just above the bar.
+private val PanelRise = 92.dp
 
 private const val IDLE_MS = 3_000L
-private const val STEP = 10.0
+// A frame later than this after a skip's press gets the thumbnail in its place, if there is one.
+private const val LATE_MS = 150L
+// How often the front of a file still downloading is read.
+private const val FRONT_MS = 3_000L
 // An embedded track is fetched in windows as playback approaches them.
 private const val WINDOW = 600
 
@@ -247,7 +241,9 @@ fun PlayerScreen(
   var buffering by remember { mutableStateOf(true) }
   var shown by remember { mutableStateOf(true) }
   var lastInput by remember { mutableStateOf(System.currentTimeMillis()) }
-  var scrub by remember { mutableStateOf<Double?>(null) }
+  var skipping by remember { mutableStateOf<Skipping?>(null) }
+  // Seconds that can be played of a file still downloading; null once it is whole.
+  var front by remember { mutableStateOf<Double?>(null) }
   var menu by remember { mutableStateOf<String?>(null) }
   var audioIdx by remember { mutableStateOf<Int?>(null) }
   var subId by remember { mutableStateOf<String?>(null) }
@@ -276,6 +272,9 @@ fun PlayerScreen(
   var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
   var windows by remember { mutableStateOf<Set<Int>>(emptySet()) }
   var skippedIntro by remember { mutableStateOf(false) }
+  // Asked for a frame and not shown one yet, and how many have been shown.
+  var awaiting by remember { mutableStateOf(false) }
+  var frames by remember { mutableStateOf(0) }
   var preparing by remember { mutableStateOf(false) }
   // The file is on its way and not listed yet.
   var arriving by remember { mutableStateOf(false) }
@@ -283,22 +282,22 @@ fun PlayerScreen(
   var ended by remember { mutableStateOf(false) }
   // The cast URL is played as given once; anything the viewer changes here is built by the app.
   var given by remember { mutableStateOf(url) }
-  val scrubber = remember { FocusRequester() }
-  val skipChip = remember { FocusRequester() }
-  val nextChip = remember { FocusRequester() }
+  val bar = remember { FocusRequester() }
+  val chip = remember { FocusRequester() }
+  val centre = remember { FocusRequester() }
+  val playButton = remember { FocusRequester() }
+  val failure = remember { FocusRequester() }
+  var zone by remember { mutableStateOf<Zone?>(null) }
+  // Leaving the composition says nothing to onFocusChanged, so a zone is asked for again when what it held goes.
+  val inZone = { z: Zone ->
+    Modifier.onFocusChanged { if (it.hasFocus) zone = z else if (zone == z) zone = null }
+  }
   // Player.tsx `viewer`: tells the daemon this player's remux apart from another on the same file.
   val viewer = remember { java.util.UUID.randomUUID().toString().take(8) }
   var attempt by remember { mutableStateOf<Attempt?>(null) }
   var videoDecoder by remember { mutableStateOf<String?>(null) }
-  // The bubble outlives `flashOn` by its fade, so it keeps what it showed.
-  var flash by remember { mutableStateOf<Flash?>(null) }
-  var flashOn by remember { mutableStateOf(false) }
-  LaunchedEffect(flash) {
-    if (flash == null) return@LaunchedEffect
-    flashOn = true
-    delay(700)
-    flashOn = false
-  }
+  // Counts up as playback is resumed; each pops the play mark in the middle.
+  var played by remember { mutableStateOf(0) }
   val snapshot by live.snapshot.collectAsStateWithLifecycle()
 
   val player = remember {
@@ -364,7 +363,8 @@ fun PlayerScreen(
       state =
         when {
           error != null -> "IDLE"
-          buffering -> "BUFFERING"
+          // A skip holds playback, which is nobody's pause and no stall.
+          buffering && skipping == null -> "BUFFERING"
           paused -> "PAUSED"
           else -> "PLAYING"
         },
@@ -374,29 +374,84 @@ fun PlayerScreen(
         player.currentMediaItem?.localConfiguration?.uri?.toString() ?: url ?: daemon.url("/media/$imdbId/$key/file"),
     )
   }
+  // How far a seek may go: the end, or what has downloaded.
+  val limit = { front ?: duration }
+  val release = {
+    skipping = null
+    awaiting = false
+    attempt = attempt?.copy(seeking = true)
+    player.setScrubbingModeEnabled(false)
+    player.setSeekParameters(SeekParameters.EXACT)
+  }
   val seekTo = { t: Double ->
-    val clamped = t.coerceIn(0.0, if (duration > 0) duration else t)
-    player.seekTo((clamped * 1000).toLong())
+    val clamped = t.coerceIn(0.0, limit().takeIf { it > 0 } ?: t)
     position = clamped
+    release()
+    player.seekTo((clamped * 1000).toLong())
     ended = false
     receiver.report(status())
   }
-  val show = { icon: String -> flash = Flash(SystemClock.elapsedRealtime(), icon) }
+  // The picture follows every press, nearest keyframe first. Media3's scrubbing mode is what makes
+  // that bearable: playback and sound are held without counting as a pause, and it runs one seek at
+  // a time, keeping only the newest asked for meanwhile. seekTo above ends it, exactly on target.
   val skipBy = { by: Double ->
-    seekTo(position + by)
-    val icon = if (by > 0) "fwd" else "back"
-    val prev = flash?.takeIf { flashOn && it.icon == icon }
-    flash = Flash(prev?.key ?: SystemClock.elapsedRealtime(), icon, (prev?.skipped ?: 0.0) + by)
-  }
-  val toggle = {
-    if (player.isPlaying) {
-      player.pause()
-      show("pause")
-    } else {
-      player.play()
-      show("play")
+    if (duration > 0 && error == null) {
+      val next = (skipping ?: Skipping(position)).press(by, limit())
+      // Set before the player hears of it: it calls its listener back at once.
+      skipping = next
+      position = next.at
+      if (next.presses == 1) {
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        player.setScrubbingModeEnabled(true)
+      }
+      if (!next.stuck) {
+        awaiting = true
+        player.seekTo((next.at * 1000).toLong())
+      }
+      if (menu == null && zone != Zone.Centre) runCatching { bar.requestFocus() }
     }
+  }
+  val settle = { skipping?.let { seekTo(it.at) } }
+  LaunchedEffect(skipping) {
+    if (skipping == null) return@LaunchedEffect
+    delay(SKIP_REST_MS)
+    settle()
+  }
+  // A wait short enough to pass unnoticed is not worth a spinner, and a skip shows none.
+  var stalled by remember { mutableStateOf(false) }
+  LaunchedEffect(buffering, skipping == null) {
+    stalled = false
+    if (!buffering || skipping != null) return@LaunchedEffect
+    delay(400)
+    stalled = true
+  }
+  var late by remember { mutableStateOf(false) }
+  LaunchedEffect(awaiting, frames) {
+    late = false
+    if (!awaiting) return@LaunchedEffect
+    delay(LATE_MS)
+    late = true
+  }
+  val play = {
+    settle()
+    if (player.playbackState == Player.STATE_ENDED) seekTo(0.0)
+    if (paused) played += 1
+    player.play()
     wake()
+  }
+  val pause = {
+    settle()
+    player.pause()
+    wake()
+  }
+  val toggle = { if (paused) play() else pause() }
+  // A remote's arrows repeat while held: at a readable pace, in steps that grow with the hold.
+  var stepped by remember { mutableStateOf(0L) }
+  val hold = { e: KeyEvent, by: (heldMs: Long) -> Double ->
+    if (e.repeatCount == 0 || e.eventTime - stepped >= SKIP_REPEAT_MS) {
+      stepped = e.eventTime
+      skipBy(by(e.eventTime - e.downTime))
+    }
   }
   // Back climbs out of a menu page, then hides the chrome, then leaves. Registered as a
   // back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK to the view tree.
@@ -415,6 +470,7 @@ fun PlayerScreen(
           }
         wake()
       }
+      skipping != null -> seekTo(skipping!!.origin)
       shown && !paused -> shown = false
       else -> onExit()
     }
@@ -433,19 +489,17 @@ fun PlayerScreen(
   }
   val controls = remember {
     // Inside the object the names above would resolve to its own members.
+    val resume = play
+    val halt = pause
     val jump = seekTo
     val now = status
     object : Controls {
       override fun play() {
-        player.play()
-        show("play")
-        wake()
+        resume()
       }
 
       override fun pause() {
-        player.pause()
-        show("pause")
-        wake()
+        halt()
       }
 
       // A jump from the phone shows as a skip, as packages/receiver shows one; a nudge under a second does not.
@@ -626,7 +680,7 @@ fun PlayerScreen(
       object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
           attempt?.let { a ->
-            if (state == Player.STATE_BUFFERING && a.framed && a.stalledAt == null && !a.seeking)
+            if (state == Player.STATE_BUFFERING && a.framed && a.stalledAt == null && !a.seeking && skipping == null)
               attempt = a.copy(stalledAt = SystemClock.elapsedRealtime())
             if (state == Player.STATE_READY) {
               a.stalledAt?.let { at -> tell("stall") { put("ms", since(at)) } }
@@ -634,12 +688,21 @@ fun PlayerScreen(
             }
           }
           buffering = state == Player.STATE_BUFFERING
+          // A skip may touch the end on its way; only settling there finishes the film.
+          if (skipping != null) return
           if (state == Player.STATE_ENDED) finish() else receiver.report(status())
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-          paused = !isPlaying && player.playbackState != Player.STATE_BUFFERING
-          receiver.report(status())
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = held()
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) = held()
+
+        // Paused by the viewer, or by the system taking the sound away; never by a skip.
+        private fun held() {
+          paused =
+            !player.playWhenReady ||
+              player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+          if (skipping == null) receiver.report(status())
         }
 
         override fun onPositionDiscontinuity(
@@ -650,7 +713,10 @@ fun PlayerScreen(
           if (reason == Player.DISCONTINUITY_REASON_SEEK) attempt = attempt?.copy(seeking = true)
         }
 
+        // Again after every seek, so this is also when a skip's frame is on screen.
         override fun onRenderedFirstFrame() {
+          awaiting = false
+          frames += 1
           val a = attempt ?: return
           if (a.framed) return
           attempt = a.copy(framed = true)
@@ -661,6 +727,8 @@ fun PlayerScreen(
         }
 
         override fun onPlayerError(e: PlaybackException) {
+          skipping?.let { position = it.at }
+          release()
           // The box disowned a codec it claimed: the remux gets one more try before giving up. A
           // bitstream the HDMI chain will not take (DTS on the Streamer) is an audio track that
           // underruns until the player times out, not a decoder that refuses.
@@ -716,18 +784,23 @@ fun PlayerScreen(
   }
 
   // HOME or the screensaver takes the screen away; the film should not carry on behind it.
-  LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+  LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+    settle()
+    player.pause()
+  }
 
   // Position, idle timer, subtitle windows and the token: one clock.
   LaunchedEffect(player) {
     var tick = -1
     var fresh = 0L
     while (true) {
-      if (player.playbackState != Player.STATE_IDLE && scrub == null) position = player.currentPosition / 1000.0
+      if (player.playbackState != Player.STATE_IDLE && skipping == null) position = player.currentPosition / 1000.0
       buffered = player.bufferedPosition / 1000.0
-      if (player.duration > 0) duration = player.duration / 1000.0
+      // A remux of a file still downloading is only as long as its front; the file knows better.
+      if (player.duration > 0 && file?.downloading == null) duration = player.duration / 1000.0
       if (player.isPlaying && duration > 0 && position >= duration) finish()
-      if (shown && !paused && menu == null && System.currentTimeMillis() - lastInput > IDLE_MS) shown = false
+      if (shown && !paused && menu == null && skipping == null && System.currentTimeMillis() - lastInput > IDLE_MS)
+        shown = false
       val t = (position / 10).toInt()
       if (t != tick && !paused && player.isPlaying) {
         tick = t
@@ -754,6 +827,18 @@ fun PlayerScreen(
           if (f != null && creditsAt(f.skips, at) != null) daemon.markWatched(imdbId, key, attempt?.trace)
           else daemon.report(imdbId, key, at, duration.takeIf { it > 0 }, attempt?.trace)
         }
+    }
+  }
+
+  LaunchedEffect(file?.downloading != null) {
+    if (file?.downloading == null) return@LaunchedEffect
+    while (true) {
+      val r = daemon.bytes("/media/$imdbId/$key/hls/index.m3u8?s=$viewer&notext")
+      if (r is Outcome.Ok) {
+        front = downloadFront(r.value.decodeToString())
+        if (front == null) break
+      }
+      delay(FRONT_MS)
     }
   }
 
@@ -805,67 +890,115 @@ fun PlayerScreen(
   }
 
   val f = file
-  val intro = f?.let { introAt(it.skips, position) }?.takeIf { !skippedIntro }
-  val credits = f?.let { creditsAt(it.skips, position) }
-  val offer = nextKey != null && onNext != null && !nextCancelled && error == null && (ended || credits != null)
+  // Neither is offered while a skip passes through it.
+  val intro = f?.let { introAt(it.skips, position) }?.takeIf { skipping == null && error == null }
+  val credits = f?.let { creditsAt(it.skips, position) }?.takeIf { skipping == null }
+  // Back before the credits, Next episode is offered again when they come round.
+  LaunchedEffect(credits == null) { if (credits == null && skipping == null) nextCancelled = false }
+  val offer =
+    nextKey != null && onNext != null && !nextCancelled && error == null && menu == null && (ended || credits != null)
   // Registered after `back`, so it wins while the card is up.
   BackHandler(enabled = offer) { if (ended) onExit() else nextCancelled = true }
   // Only an intro the daemon is sure of is jumped unasked; a guess still offers the chip.
   LaunchedEffect(intro?.start) {
     val i = intro ?: return@LaunchedEffect
-    if (playback.autoSkip && i.confirmed && error == null) {
+    if (playback.autoSkip && i.confirmed && !skippedIntro) {
       seekTo(i.end!!)
       skippedIntro = true
     }
   }
-  val skip: (() -> Unit)? =
-    intro
-      ?.end
-      ?.takeIf { error == null }
-      ?.let { end ->
-        {
-          seekTo(end)
-          skippedIntro = true
-        }
-      }
+  val chipUp = offer || (intro != null && menu == null)
 
-  // Key events reach the handler below only through a focused descendant, so the
-  // bar stays composed while hidden and a closing menu hands focus back.
-  // Player.tsx: 300 ms, Tailwind's ease-out (LinearOutSlowIn is the same curve).
-  val bar by
-    animateFloatAsState(if (shown || paused) 1f else 0f, tween(300, easing = LinearOutSlowInEasing), label = "bar")
+  // Everything shows, or while a skip runs with the rest hidden only the bar.
+  val full = shown || paused || menu != null || error != null
+  val barUp = full || skipping != null
+  val fade = tween<Float>(Tokens.Duration.slow, easing = Tokens.Easing.out)
+  val chrome by animateFloatAsState(if (full) 1f else 0f, fade, label = "chrome")
+  val footer by animateFloatAsState(if (barUp) 1f else 0f, fade, label = "footer")
+  val rise by animateDpAsState(if (barUp) PanelRise else 40.dp, tween(Tokens.Duration.slow), label = "rise")
+
+  // Key events reach the handler below only through a focused descendant, so something always has
+  // focus: a chip takes it as it appears, the centre button as the film pauses, else the bar.
+  LaunchedEffect(error, file != null, chipUp) {
+    if (menu != null) return@LaunchedEffect
+    val to = if (error != null) failure else if (chipUp) chip else if (paused) centre else bar
+    if (error != null || chipUp || zone == null || zone == Zone.Chips) runCatching { to.requestFocus() }
+  }
+  LaunchedEffect(paused) {
+    if (paused && zone != Zone.Row && zone != Zone.Chips && menu == null) runCatching { centre.requestFocus() }
+    if (!paused && (zone == Zone.Centre || zone == null)) runCatching { bar.requestFocus() }
+  }
+  LaunchedEffect(full) { if (!full && zone == Zone.Row) bar.requestFocus() }
+
+  // An arrow's way through the player, up from the row: the row, the bar, a chip or the centre
+  // button. ←/→ skip everywhere but along the row and between the two chips of the credits.
+  val arrow = { e: KeyEvent ->
+    val dir = if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+    if ((full && zone == Zone.Row) || (offer && zone == Zone.Chips)) {
+      wake()
+      false
+    } else {
+      if (full) wake()
+      hold(e) { dir * skipStep(it) }
+      true
+    }
+  }
+  val climb = { up: Boolean ->
+    val above = if (chipUp) chip else if (paused) centre else null
+    val to =
+      when {
+        !full -> if (chipUp) chip else bar
+        zone == Zone.Row -> if (up) bar else null
+        zone == Zone.Bar -> if (up) above else playButton
+        else -> if (up) null else bar
+      }
+    // Up past the last thing there is puts the film back on its own.
+    if (full && up && zone == Zone.Bar && above == null) shown = false else wake()
+    if (to != null) runCatching { to.requestFocus() }
+  }
+  // OK acts on the button that has focus, on its release; anywhere else it plays or pauses.
+  val confirm = {
+    if (skipping != null) {
+      settle()
+      true
+    } else if (zone == Zone.Chips || (full && (zone == Zone.Row || zone == Zone.Centre || error != null))) {
+      wake()
+      false
+    } else {
+      toggle()
+      true
+    }
+  }
+  // A press handled here is handled whole: its release would click whatever has focus by then.
+  var taken by remember { mutableStateOf(0) }
   // Counted per composable: during a player-to-player transition the outgoing screen must not clear it.
   Box(
-    Modifier.fillMaxSize().keepScreenOn().background(Palette.scrim).onPreviewKeyEvent { e ->
-      if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-      val code = e.nativeKeyEvent.keyCode
-      val media =
+    Modifier.fillMaxSize().keepScreenOn().background(Palette.scrim).onPreviewKeyEvent { event ->
+      val e = event.nativeKeyEvent
+      val code = e.keyCode
+      if (e.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent (code == taken).also { if (it) taken = 0 }
+      val held = e.repeatCount > 0
+      val handled =
         when (code) {
           KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
           KeyEvent.KEYCODE_HEADSETHOOK -> {
-            toggle()
+            if (!held) toggle()
             true
           }
           KeyEvent.KEYCODE_MEDIA_PLAY -> {
-            player.play()
-            show("play")
-            wake()
+            play()
             true
           }
           KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-            player.pause()
-            show("pause")
-            wake()
+            pause()
             true
           }
           KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-            skipBy(30.0)
-            wake()
+            hold(e) { 30.0 }
             true
           }
           KeyEvent.KEYCODE_MEDIA_REWIND -> {
-            skipBy(-30.0)
-            wake()
+            hold(e) { -30.0 }
             true
           }
           KeyEvent.KEYCODE_MEDIA_STOP -> {
@@ -885,7 +1018,6 @@ fun PlayerScreen(
             true
           }
           KeyEvent.KEYCODE_CAPTIONS -> {
-            val f = file
             if (f != null) {
               val ids = (if (allSubs) f.subtitles else preferred(f, languages)).map { it.id }
               subId = ids.getOrNull(ids.indexOf(subId) + 1)
@@ -898,55 +1030,35 @@ fun PlayerScreen(
             wake()
             true
           }
-          else -> false
-        }
-      if (media) return@onPreviewKeyEvent true
-      if (e.key == Key.Escape) {
-        back()
-        return@onPreviewKeyEvent true
-      }
-      if (menu != null) {
-        wake()
-        return@onPreviewKeyEvent false
-      }
-      // Next episode holds focus: OK plays it, and the remote moves between it, Watch credits
-      // and the bar, which shows as soon as the remote moves.
-      if (offer) {
-        if (e.key != Key.DirectionCenter && e.key != Key.Enter) wake()
-        return@onPreviewKeyEvent false
-      }
-      when (e.key) {
-        Key.Back -> false
-        else -> {
-          // While the chrome is hidden the whole remote drives the film; shown, the focused control does.
-          if (!shown) {
-            when (e.key) {
-              Key.DirectionLeft -> {
-                skipBy(-STEP)
-                wake()
-                true
-              }
-              Key.DirectionRight -> {
-                if (skip != null) runCatching { skipChip.requestFocus() } else skipBy(STEP)
-                wake()
-                true
-              }
-              Key.DirectionCenter,
-              Key.Enter -> {
-                if (skip != null) skip() else toggle()
-                true
-              }
-              else -> {
-                wake()
-                true
-              }
-            }
-          } else {
-            wake()
-            false
+          KeyEvent.KEYCODE_ESCAPE -> {
+            back()
+            true
           }
+          KeyEvent.KEYCODE_BACK -> false
+          else ->
+            if (menu != null) {
+              wake()
+              false
+            } else
+              when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> arrow(e)
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                  climb(code == KeyEvent.KEYCODE_DPAD_UP)
+                  true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> if (held && code == taken) true else confirm()
+                else -> {
+                  wake()
+                  false
+                }
+              }
         }
-      }
+      if (handled) taken = code
+      handled
     },
   ) {
     // PlayerSurface itself takes whatever size it is given; the video's own
@@ -966,7 +1078,12 @@ fun PlayerScreen(
       if (presentation.coverSurface) Box(Modifier.matchParentSize().background(Palette.scrim))
     }
 
-    SubtitleOverlay(active, subStyle, raised = shown || paused)
+    f?.trickplay?.let { tp ->
+      if (skipping != null) Stopgap({ n -> "/media/$imdbId/$key/trickplay/$n" }, tp, position, show = late, daemon)
+    }
+
+    // The line under a moving picture is the one being left.
+    if (skipping == null) SubtitleOverlay(active, subStyle, raised = full)
 
     if ((preparing || arriving) && error == null) {
       val ratio = snapshot?.indexing?.firstOrNull { it.imdbId == imdbId && it.name == file?.name }?.ratio
@@ -993,7 +1110,7 @@ fun PlayerScreen(
           textAlign = TextAlign.Center,
         )
       }
-    } else if (buffering && error == null && !flashOn) Spinner(Modifier.align(Alignment.Center).size(40.dp))
+    } else if (stalled && error == null) Spinner(Modifier.align(Alignment.Center).size(40.dp))
     if (error != null)
       Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -1008,36 +1125,32 @@ fun PlayerScreen(
           stringResource(R.string.back),
           onClick = onExit,
           primary = false,
-          modifier = Modifier.focusRequester(scrubber),
+          modifier = Modifier.focusRequester(failure),
         )
       }
 
-    // Paused: the web's big play button, drawn only — CENTER is the button on a remote.
-    if (paused && !buffering && !preparing && error == null && !(flashOn && flash?.icon == "pause")) {
-      Box(
-        Modifier.align(Alignment.Center)
-          .size(80.dp)
-          .clip(CircleShape)
-          .background(Palette.scrim.copy(alpha = 0.4f))
-          .border(1.dp, Palette.scrimForeground.copy(alpha = 0.1f), CircleShape),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(PlayFilled, contentDescription = null, tint = Palette.scrimForeground, modifier = Modifier.size(40.dp))
-      }
-    }
-
-    FlashBubble(flash, flashOn)
+    CentrePlay(
+      paused && menu == null && error == null && !preparing && !arriving,
+      position,
+      onClick = play,
+      focus = Modifier.focusRequester(centre).then(inZone(Zone.Centre)),
+      modifier = Modifier.align(Alignment.Center),
+    )
+    PlayFlash(played, Modifier.align(Alignment.Center))
+    SkipSpoken(skipping)
 
     // Top: the title, from-black/70 to transparent. No close button: BACK leaves.
     Row(
       Modifier.align(Alignment.TopStart)
-        .graphicsLayer { alpha = bar }
+        .graphicsLayer { alpha = chrome }
         .fillMaxWidth()
         .background(Brush.verticalGradient(0f to Palette.scrim.copy(alpha = 0.7f), 1f to Color.Transparent))
         .padding(start = PageX, end = PageX, top = 16.dp, bottom = 48.dp),
       verticalAlignment = Alignment.Top,
     ) {
-      Column(Modifier.weight(1f).padding(top = 4.dp).graphicsLayer { chromeDrift(bar, TransformOrigin(0f, 0f), -1) }) {
+      Column(
+        Modifier.weight(1f).padding(top = 4.dp).graphicsLayer { chromeDrift(chrome, TransformOrigin(0f, 0f), -1) },
+      ) {
         Text(
           title,
           style = MaterialTheme.typography.titleLarge,
@@ -1056,22 +1169,8 @@ fun PlayerScreen(
       }
     }
 
-    // Skip intro / Next up sit above the bar, bottom right.
-    if (skip != null) {
-      GlassChip(
-        stringResource(R.string.skip_intro),
-        Lucide.SkipForward,
-        onClick = skip,
-        modifier =
-          Modifier.align(Alignment.BottomEnd)
-            .padding(end = PageX, bottom = 96.dp)
-            .focusRequester(skipChip)
-            .focusProperties {
-              left = scrubber
-              down = scrubber
-            },
-      )
-    }
+    // Skip intro, or in the credits Next episode, sits above the bar, bottom right.
+    val chips = Modifier.align(Alignment.BottomEnd).padding(end = PageX).offset { IntOffset(0, -rise.roundToPx()) }
     if (offer) {
       val secs =
         when {
@@ -1086,64 +1185,58 @@ fun PlayerScreen(
           secs,
           paused && !ended,
           dismiss = stringResource(if (ended) R.string.cancel else R.string.watch_credits),
-          focus = nextChip,
-          bar = scrubber,
+          focus = Modifier.focusRequester(chip),
           onPlay = { onNext!!(nextKey!!) },
           onCancel = { if (ended) onExit() else nextCancelled = true },
-          modifier = Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 96.dp),
+          modifier = chips.then(inZone(Zone.Chips)).focusGroup(),
         )
       }
-    }
+    } else if (chipUp && intro != null)
+      Chip(
+        stringResource(R.string.skip_intro),
+        onClick = {
+          seekTo(intro.end!!)
+          skippedIntro = true
+        },
+        modifier = chips.then(inZone(Zone.Chips)).focusRequester(chip),
+        icon = FastForwardFilled,
+      )
 
-    // Bottom: scrubber and controls, from-black/80 to transparent.
+    // Bottom: the bar and the controls, from-black/80 to transparent.
     // The gradient only fades; the controls inside it drift and scale, so no scaled edge shows.
-    Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = bar }) {
+    Column(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = footer }) {
       Column(
         Modifier.fillMaxWidth()
-          .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.scrim.copy(alpha = 0.8f)))
-          .padding(start = PageX, end = PageX, top = 48.dp, bottom = 14.dp)
-          .graphicsLayer { chromeDrift(bar, TransformOrigin(0.5f, 1f), 1) },
+          .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.scrim.copy(alpha = 0.85f)))
+          .padding(start = PageX, end = PageX, top = 96.dp, bottom = 22.dp)
+          .graphicsLayer { chromeDrift(footer, TransformOrigin(0.5f, 1f), 1) },
       ) {
-        Scrubber(
-          position = scrub ?: position,
+        ProgressBar(
+          position = position,
           buffered = buffered,
           duration = duration,
-          scrubbing = scrub != null,
-          sheetFor =
-            f?.trickplay?.let { tp ->
-              { at: Double ->
-                Triple(
-                  daemon.url("/media/$imdbId/$key/trickplay/${(at / tp.interval).toInt() / (tp.cols * tp.rows)}"),
-                  tp,
-                  (at / tp.interval).toInt() % (tp.cols * tp.rows),
-                )
-              }
-            },
-          daemon = daemon,
-          onStep = { d ->
-            val base = scrub ?: position
-            scrub = (base + d).coerceIn(0.0, duration.coerceAtLeast(0.0))
-            wake()
-          },
-          onCommit = {
-            scrub?.let { seekTo(it) }
-            scrub = null
-          },
-          onToggle = toggle,
-          onUp = { if (!paused) shown = false },
-          chip = if (offer) nextChip else skipChip.takeIf { skip != null },
-          modifier = Modifier.focusRequester(scrubber),
+          front = front,
+          skipping = skipping,
+          stretches = remember(f, duration) { stretches(f?.skips.orEmpty(), duration) },
+          onSeek = seekTo,
+          modifier = Modifier.focusRequester(bar).then(inZone(Zone.Bar)),
         )
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          IconChip(
+        Row(
+          Modifier.graphicsLayer { alpha = chrome }
+            .then(inZone(Zone.Row))
+            .focusProperties { this.onExit = { if (requestedFocusDirection in Arrows) cancelFocusChange() } }
+            .focusGroup(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconControl(
             if (paused) PlayFilled else PauseFilled,
             stringResource(if (paused) R.string.play else R.string.pause),
             onClick = toggle,
+            modifier = Modifier.focusRequester(playButton),
           )
           Spacer(Modifier.width(10.dp))
           Text(
-            "${clock(scrub ?: position)}",
+            "${clock(position)}",
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Default),
             color = Palette.scrimForeground.copy(alpha = 0.7f),
           )
@@ -1155,7 +1248,7 @@ fun PlayerScreen(
           Spacer(Modifier.weight(1f))
           // Menus.tsx: the audio and subtitle menus open from the web's icon buttons.
           if ((f?.audio?.size ?: 0) > 1)
-            IconChip(
+            IconControl(
               Lucide.AudioLines,
               stringResource(R.string.audio),
               selected = menu == "audio",
@@ -1167,7 +1260,7 @@ fun PlayerScreen(
             )
           if (!f?.subtitles.isNullOrEmpty()) {
             Spacer(Modifier.width(6.dp))
-            IconChip(
+            IconControl(
               Lucide.Captions,
               stringResource(R.string.subtitles),
               selected = menu == "subs",
@@ -1245,73 +1338,6 @@ fun PlayerScreen(
       Menu(rows, page, Modifier.align(Alignment.BottomEnd).padding(end = PageX, bottom = 72.dp))
     }
   }
-
-  // Next up, else Skip intro, takes focus while it is up, so OK acts on it; the scrubber gets it back.
-  LaunchedEffect(error, file, menu, skip != null, offer) {
-    if (file != null && menu == null)
-      runCatching { (if (offer) nextChip else if (skip != null) skipChip else scrubber).requestFocus() }
-  }
-}
-
-// Player.tsx Flash: play and pause pop in the middle and fade as they grow; skips sit 12% in
-// from their side and hold while presses add up. Tint and border only: nothing frosts a SurfaceView.
-@Composable
-private fun BoxScope.FlashBubble(flash: Flash?, on: Boolean) {
-  val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-  AnimatedVisibility(
-    on && flash != null,
-    Modifier.align(
-      when (flash?.icon) {
-        "back" -> Alignment.CenterStart
-        "fwd" -> Alignment.CenterEnd
-        else -> Alignment.Center
-      },
-    ),
-    enter = EnterTransition.None,
-    exit = fadeOut(tween(150)),
-  ) {
-    val f = flash ?: return@AnimatedVisibility
-    val side = f.icon == "fwd" || f.icon == "back"
-    key(f.key) {
-      val t = remember { Animatable(0f) }
-      LaunchedEffect(Unit) { t.animateTo(1f, tween(if (side) 150 else 700, easing = EaseOut)) }
-      Column(
-        Modifier.offset(x = if (f.icon == "back") width * 0.12f else if (f.icon == "fwd") -width * 0.12f else 0.dp)
-          .graphicsLayer {
-            if (side) alpha = t.value
-            else {
-              alpha = 0.9f * (1 - t.value)
-              scaleX = 0.8f + 0.6f * t.value
-              scaleY = scaleX
-            }
-          }
-          .size(80.dp)
-          .clip(CircleShape)
-          .background(Palette.scrim.copy(alpha = 0.4f))
-          .border(1.dp, Palette.scrimForeground.copy(alpha = 0.1f), CircleShape),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-      ) {
-        Icon(
-          when (f.icon) {
-            "pause" -> PauseFilled
-            "fwd" -> FastForwardFilled
-            "back" -> RewindFilled
-            else -> PlayFilled
-          },
-          contentDescription = null,
-          tint = Palette.scrimForeground,
-          modifier = Modifier.size(32.dp),
-        )
-        if (side)
-          Text(
-            (if (f.skipped > 0) "+" else "\u2212") + "${Math.round(Math.abs(f.skipped))}s",
-            style = MaterialTheme.typography.labelSmall,
-            color = Palette.scrimForeground,
-          )
-      }
-    }
-  }
 }
 
 private fun GraphicsLayerScope.chromeDrift(t: Float, origin: TransformOrigin, direction: Int) {
@@ -1332,359 +1358,6 @@ private suspend fun report(
 ) {
   if (file != null && creditsAt(file.skips, position) != null) daemon.markWatched(imdbId, key, trace)
   else daemon.report(imdbId, key, position, duration.takeIf { it > 0 }, trace)
-}
-
-// index.css .slider: a 4px track that grows to 6px with a 14px thumb when focused;
-// white fill on white/30. The focused scrubber takes LEFT/RIGHT as ±10 s steps that
-// commit when the key rests, CENTER as play/pause.
-@Composable
-private fun Scrubber(
-  position: Double,
-  buffered: Double,
-  duration: Double,
-  scrubbing: Boolean,
-  sheetFor: ((Double) -> Triple<String, io.github.elsmr.skoop.wire.Trickplay, Int>)?,
-  daemon: Daemon,
-  onStep: (Double) -> Unit,
-  onCommit: () -> Unit,
-  onToggle: () -> Unit,
-  onUp: () -> Unit,
-  modifier: Modifier = Modifier,
-  // Skip intro or Next episode, bottom right: RIGHT from rest and UP go there while it is up.
-  chip: FocusRequester? = null,
-) {
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  val track by animateFloatAsState(if (focused) 6f else 4f, label = "track")
-  val thumb by animateFloatAsState(if (focused) 1f else 0f, label = "thumb")
-  var commitAt by remember { mutableStateOf(0L) }
-  LaunchedEffect(scrubbing, commitAt) {
-    if (scrubbing) {
-      delay(600)
-      onCommit()
-    }
-  }
-  // The clock ticks every 250 ms; a linear tween of the same length makes the fill glide between ticks.
-  val frac by
-    animateFloatAsState(
-      if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f,
-      tween(250, easing = LinearEasing),
-      label = "frac",
-    )
-  val ahead by
-    animateFloatAsState(
-      if (duration > 0) (buffered / duration).toFloat().coerceIn(0f, 1f) else 0f,
-      tween(400, easing = EaseOutCubic),
-      label = "ahead",
-    )
-  BoxWithConstraints(
-    modifier.fillMaxWidth().height(28.dp).focusable(interactionSource = interaction).onPreviewKeyEvent { e ->
-      if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-      when (e.key) {
-        Key.DirectionLeft -> {
-          onStep(-STEP)
-          commitAt = System.currentTimeMillis()
-          true
-        }
-        Key.DirectionRight -> {
-          // Mid-scrub RIGHT keeps stepping; from rest it goes to the chip when that is up.
-          if (chip != null && !scrubbing) runCatching { chip.requestFocus() }
-          else {
-            onStep(STEP)
-            commitAt = System.currentTimeMillis()
-          }
-          true
-        }
-        Key.DirectionCenter,
-        Key.Enter -> {
-          if (scrubbing) onCommit() else onToggle()
-          true
-        }
-        // The scrubber is the top of the bar; UP off it puts the film back on its own.
-        Key.DirectionUp -> {
-          if (chip != null) runCatching { chip.requestFocus() } else onUp()
-          true
-        }
-        else -> false
-      }
-    },
-  ) {
-    // Track, thumb and fill read their animations while drawing or placing, so the
-    // tweens cost redraws, not recompositions, under a playing film.
-    Box(
-      Modifier.align(Alignment.CenterStart).fillMaxWidth().height(6.dp).drawBehind {
-        val h = track.dp.toPx()
-        val top = (size.height - h) / 2
-        val r = CornerRadius(h / 2)
-        drawRoundRect(Palette.scrimForeground.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
-        // Controls.tsx --b: what is already fetched, a shade lighter than the track.
-        clipRect(right = size.width * ahead) {
-          drawRoundRect(Palette.scrimForeground.copy(alpha = 0.3f), Offset(0f, top), Size(size.width, h), r)
-        }
-        clipRect(right = size.width * frac) {
-          drawRoundRect(Palette.scrimForeground, Offset(0f, top), Size(size.width, h), r)
-        }
-      },
-    )
-    Box(
-      Modifier.align(Alignment.CenterStart)
-        .offset { IntOffset((maxWidth * frac - 7.dp).roundToPx(), 0) }
-        .size(14.dp)
-        .graphicsLayer {
-          scaleX = thumb
-          scaleY = thumb
-        }
-        .clip(CircleShape)
-        .background(Palette.scrimForeground),
-    )
-    // The sheet cell is taller than this 28 dp box; unbounded, it keeps its shape and hangs above the track.
-    if (scrubbing && sheetFor != null)
-      Preview(
-        sheetFor(position),
-        daemon,
-        Modifier.align(Alignment.BottomStart)
-          // Pinned inside the track's ends near the start and end, so PageX stays between it and the screen edge.
-          .offset {
-            IntOffset((maxWidth * frac - 80.dp).coerceIn(0.dp, maxWidth - 160.dp).roundToPx(), (-24).dp.roundToPx())
-          }
-          .wrapContentHeight(Alignment.Bottom, unbounded = true),
-      )
-  }
-}
-
-// Preview.tsx: the cell of the trickplay sheet under the thumb, with the clock beneath.
-@Composable
-private fun Preview(
-  cell: Triple<String, io.github.elsmr.skoop.wire.Trickplay, Int>,
-  daemon: Daemon,
-  modifier: Modifier = Modifier,
-) {
-  val (url, tp, idx) = cell
-  var sheet by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
-  LaunchedEffect(url) {
-    val r = daemon.bytes(url.removePrefix(daemon.base ?: ""))
-    if (r is Outcome.Ok) sheet = android.graphics.BitmapFactory.decodeByteArray(r.value, 0, r.value.size)
-  }
-  val s = sheet ?: return
-  val cw = s.width / tp.cols
-  val ch = s.height / tp.rows
-  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-    androidx.compose.foundation.Canvas(
-      Modifier.size(160.dp, (160 * ch / cw.toFloat()).dp)
-        .clip(MaterialTheme.shapes.extraSmall)
-        .border(1.dp, Palette.scrimForeground.copy(alpha = 0.3f), MaterialTheme.shapes.extraSmall),
-    ) {
-      drawImage(
-        s.asImageBitmap(),
-        srcOffset = IntOffset((idx % tp.cols) * cw, (idx / tp.cols) * ch),
-        srcSize = IntSize(cw, ch),
-        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-      )
-    }
-  }
-}
-
-// The web's `controls` buttons: ghost white/70, white on a white/10 surface when
-// focused, with the player's 2px white/60 ring.
-private val Ring = Border(BorderStroke(2.dp, Palette.scrimForeground.copy(alpha = 0.6f)), shape = CircleShape)
-
-@Composable
-private fun IconChip(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  label: String,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-  selected: Boolean = false,
-) {
-  Surface(
-    onClick = onClick,
-    shape = ClickableSurfaceDefaults.shape(CircleShape),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Palette.scrimForeground.copy(alpha = 0.1f) else Color.Transparent,
-        focusedContainerColor = Palette.scrimForeground.copy(alpha = 0.1f),
-        contentColor = if (selected) Palette.scrimForeground else Palette.scrimForeground.copy(alpha = 0.7f),
-        focusedContentColor = Palette.scrimForeground,
-      ),
-    border = ClickableSurfaceDefaults.border(focusedBorder = Ring),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-    modifier = modifier,
-  ) {
-    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-      Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
-    }
-  }
-}
-
-// button.tsx variant="glass": border-white/10 bg-black/40 glass-sm, black/65 when hovered.
-@Composable
-private fun GlassChip(
-  label: String,
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  Surface(
-    onClick = onClick,
-    interactionSource = interaction,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = Color.Transparent,
-        focusedContainerColor = Color.Transparent,
-        contentColor = Palette.scrimForeground,
-        focusedContentColor = Palette.scrimForeground,
-      ),
-    border =
-      ClickableSurfaceDefaults.border(
-        border =
-          Border(BorderStroke(1.dp, Palette.scrimForeground.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small),
-        focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small),
-      ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-    modifier = modifier,
-  ) {
-    Row(
-      Modifier.background(Palette.scrim.copy(alpha = if (focused) 0.65f else 0.4f))
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(label, style = MaterialTheme.typography.labelLarge)
-    }
-  }
-}
-
-// Netflix's pair in the credits: Next episode fills as its clock runs, which holds while
-// paused and stops for good once focus leaves it; how many are left in the season only
-// once that is few.
-@Composable
-private fun NextUp(
-  seasonLeft: Int,
-  seconds: Int?,
-  paused: Boolean,
-  dismiss: String,
-  focus: FocusRequester,
-  bar: FocusRequester,
-  onPlay: () -> Unit,
-  onCancel: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  var remaining by remember(seconds != null) { mutableStateOf(seconds) }
-  // It takes focus as it appears, so only a loss after that is the viewer moving away.
-  var held by remember { mutableStateOf(false) }
-  LaunchedEffect(remaining, paused) {
-    val l = remaining ?: return@LaunchedEffect
-    if (paused) return@LaunchedEffect
-    if (l <= 0) {
-      onPlay()
-      return@LaunchedEffect
-    }
-    delay(1000)
-    remaining = l - 1
-  }
-  // Aimed at the next tick while running, so the fill is full when the clock reaches zero.
-  val fill by
-    animateFloatAsState(
-      seconds?.let { s -> remaining?.let { l -> (s - l + if (paused) 0 else 1).toFloat() / s } } ?: 0f,
-      tween(1000, easing = LinearEasing),
-      label = "fill",
-    )
-  Column(modifier) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      CreditsButton(
-        stringResource(R.string.next_episode),
-        onClick = onPlay,
-        primary = true,
-        fill = fill.takeIf { seconds != null },
-        modifier =
-          Modifier.focusRequester(focus)
-            .onFocusChanged { if (it.isFocused) held = true else if (held) remaining = null }
-            .focusProperties {
-              up = FocusRequester.Cancel
-              left = bar
-              down = bar
-            },
-      )
-      CreditsButton(
-        dismiss,
-        onClick = onCancel,
-        primary = false,
-        modifier =
-          Modifier.focusProperties {
-            up = FocusRequester.Cancel
-            right = FocusRequester.Cancel
-            down = bar
-          },
-      )
-    }
-    if (seasonLeft in 1..3) {
-      Spacer(Modifier.height(6.dp))
-      Text(
-        pluralStringResource(R.plurals.n_left_in_season, seasonLeft, seasonLeft),
-        style = MaterialTheme.typography.labelSmall,
-        color = Palette.scrimForeground.copy(alpha = 0.6f),
-        modifier = Modifier.padding(start = 2.dp),
-      )
-    }
-  }
-}
-
-// Next episode is white glass that the countdown fills; Watch credits is only its words
-// until it has focus, so it does not compete.
-@Composable
-private fun CreditsButton(
-  label: String,
-  onClick: () -> Unit,
-  primary: Boolean,
-  modifier: Modifier = Modifier,
-  fill: Float? = null,
-) {
-  val interaction = remember { MutableInteractionSource() }
-  val focused by interaction.collectIsFocusedAsState()
-  Surface(
-    onClick = onClick,
-    interactionSource = interaction,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = Color.Transparent,
-        focusedContainerColor = Color.Transparent,
-        contentColor = Palette.scrimForeground.copy(alpha = if (primary) 1f else 0.6f),
-        focusedContentColor = Palette.scrimForeground,
-      ),
-    border =
-      ClickableSurfaceDefaults.border(
-        border =
-          if (primary)
-            Border(BorderStroke(1.dp, Palette.scrimForeground.copy(alpha = 0.1f)), shape = MaterialTheme.shapes.small)
-          else Border.None,
-        focusedBorder = Ring.copy(shape = MaterialTheme.shapes.small),
-      ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-    modifier = modifier,
-  ) {
-    // Skips.tsx NextUp: bg-white/20, white/30 when hovered, the clock filling white/20; Watch credits is a ghost.
-    val glass = if (primary) (if (focused) 0.3f else 0.2f) else if (focused) 0.1f else 0f
-    Row(
-      Modifier.background(Palette.scrimForeground.copy(alpha = glass))
-        .drawBehind {
-          if (fill != null)
-            drawRect(Palette.scrimForeground.copy(alpha = 0.2f), size = size.copy(width = size.width * fill))
-        }
-        .padding(horizontal = if (primary) 12.dp else 10.dp, vertical = if (primary) 8.dp else 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (primary) {
-        Icon(PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-      }
-      Text(label, style = if (primary) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
-    }
-  }
 }
 
 // labels.ts / subtitles.ts: what a menu row says — a name and a muted detail.

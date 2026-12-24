@@ -7,6 +7,21 @@
   <string name="preparing_for_playback_progress">Preparing for playback · %1$s</string>
   <string name="preparing_hint">Indexing the file\'s keyframes so it can be streamed. This happens once per file.</string>
   <string name="cannot_play_this">Cannot play this</string>
+  <string name="play_from">Play from %1$s</string>
+  <string name="position">Position</string>
+  <string name="position_of">%1$s of %2$s</string>
+  <string name="downloaded_up_to">downloaded up to %1$s</string>
+  <string name="downloaded_up_to_here">Downloaded up to here</string>
+  <string name="show_time_left">Show time left</string>
+  <string name="show_total_time">Show total time</string>
+  <plurals name="forward_seconds">
+    <item quantity="one">Forward %1$d second</item>
+    <item quantity="other">Forward %1$d seconds</item>
+  </plurals>
+  <plurals name="back_seconds">
+    <item quantity="one">Back %1$d second</item>
+    <item quantity="other">Back %1$d seconds</item>
+  </plurals>
   <string name="skip_intro">Skip intro</string>
   <string name="play">Play</string>
   <string name="pause">Pause</string>

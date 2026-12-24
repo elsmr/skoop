@@ -94,6 +94,7 @@ import io.github.elsmr.skoop.net.playNowSource
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.year
+import io.github.elsmr.skoop.player.clock
 import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.EpisodeView
@@ -109,14 +110,6 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-fun clock(seconds: Double): String {
-  val s = seconds.toInt()
-  val h = s / 3600
-  val m = s % 3600 / 60
-  val sec = s % 60
-  return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
-}
-
 // The padding Next up and the episode rows keep around their content, hung into the margin
 // so their stills line up with the poster; the hero is set in by as much.
 private val Inset = 12.dp
@@ -127,7 +120,7 @@ private val Measure = 560.dp
 // A date as someone would say it: the days either side of today by name, the coming week by
 // weekday, anything else day and month, with the year only when it is not this one.
 @Composable
-private fun humanDate(date: LocalDate): String {
+fun humanDate(date: LocalDate): String {
   val today = LocalDate.now()
   val locale = LocalConfiguration.current.locales[0]
   return when (ChronoUnit.DAYS.between(today, date)) {
