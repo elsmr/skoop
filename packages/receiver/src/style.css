@@ -168,7 +168,7 @@ body[data-system-chrome] #play {
   color: var(--on-video-dim);
 }
 
-/* ---- cues, lifted while the bars show (Player.tsx bottom-24 / bottom-[6%]) - */
+/* ---- cues, at the viewer's height, or clear of the bars while they show ----- */
 
 #bitmaps {
   width: 100%;
@@ -179,13 +179,15 @@ body[data-system-chrome] #play {
   position: fixed;
   left: 5%;
   right: 5%;
-  bottom: 6%;
+  /* 5% of the picture's height a step; the picture is taken as 16:9, as the web does. */
+  --cue-bottom: calc(6% + var(--subtitle-height) * 0.05 * min(100vh, 56.25vw));
+  bottom: var(--cue-bottom);
   text-align: center;
   pointer-events: none;
   transition: bottom 300ms var(--ease-out);
 }
 body:not([data-idle]) #cues {
-  bottom: 6rem;
+  bottom: max(6rem, var(--cue-bottom));
 }
 
 /* ---- flash bubble (Player.tsx Flash) and spinner (Loader2) ------------------ */
