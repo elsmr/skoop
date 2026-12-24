@@ -177,6 +177,8 @@ private enum class Zone {
 // Where the chips and the panels stand: just above the bar.
 private val PanelRise = 92.dp
 
+private val Confirm = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+
 private enum class Menu {
   Audio,
   Subtitles,
@@ -499,18 +501,6 @@ fun PlayerScreen(
     if (menu == m) close() else menu = m
     wake()
   }
-  // Back closes a panel, undoes a skip, hides the controls, and only then leaves. Registered as a
-  // back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK to the view tree.
-  val back = {
-    val s = skipping
-    when {
-      menu != null -> close()
-      s != null -> seekTo(s.origin)
-      shown && !paused -> shown = false
-      else -> onExit()
-    }
-  }
-  BackHandler(onBack = back)
   // The end of the file, reported by the player or reached by the clock: after a seek into the
   // last second the Streamer's tunneled decoder plays on past it and never reports the end.
   val finish = {
@@ -947,8 +937,20 @@ fun PlayerScreen(
   // Back before the credits, Next episode is offered again when they come round.
   LaunchedEffect(credits == null) { if (credits == null && skipping == null) nextCancelled = false }
   val offer = nextKey != null && !nextCancelled && error == null && menu == null && (ended || credits != null)
-  // Registered after `back`, so it wins while the card is up.
-  BackHandler(enabled = offer) { if (ended) onExit() else nextCancelled = true }
+  // Back closes a panel, undoes a skip, turns down what comes next, hides the controls, and only then
+  // leaves. Registered as a back callback, not a key: Android 16+ no longer dispatches KEYCODE_BACK
+  // to the view tree.
+  val back = {
+    val s = skipping
+    when {
+      menu != null -> close()
+      s != null -> seekTo(s.origin)
+      offer && !ended -> nextCancelled = true
+      shown && !paused && !offer -> shown = false
+      else -> onExit()
+    }
+  }
+  BackHandler(onBack = back)
   // Only an intro the daemon is sure of is jumped unasked; a guess still offers the chip.
   LaunchedEffect(intro?.start) {
     val i = intro ?: return@LaunchedEffect
@@ -961,7 +963,7 @@ fun PlayerScreen(
 
   // Everything shows, or while a skip runs with the rest hidden only the bar.
   val full = shown || paused || menu != null || error != null
-  val barUp = full || skipping != null
+  val barUp = (full && error == null) || skipping != null
   val fade = tween<Float>(Tokens.Duration.slow, easing = Tokens.Easing.out)
   val chrome by animateFloatAsState(if (full) 1f else 0f, fade, label = "chrome")
   val footer by animateFloatAsState(if (barUp) 1f else 0f, fade, label = "footer")
@@ -1011,7 +1013,7 @@ fun PlayerScreen(
     if (skipping != null) {
       settle()
       true
-    } else if (zone == Zone.Chips || (full && (zone == Zone.Row || zone == Zone.Centre || error != null))) {
+    } else if (zone == Zone.Chips || (full && (zone == Zone.Row || zone == Zone.Centre))) {
       wake()
       false
     } else {
@@ -1085,9 +1087,10 @@ fun PlayerScreen(
           }
           KeyEvent.KEYCODE_BACK -> false
           else ->
-            if (menu != null) {
+            if (menu != null || error != null) {
               wake()
-              false
+              // With nothing to play there is only the way back.
+              error != null && code !in Confirm
             } else
               when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
@@ -1097,9 +1100,7 @@ fun PlayerScreen(
                   climb(code == KeyEvent.KEYCODE_DPAD_UP)
                   true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER -> if (held && code == taken) true else confirm()
+                in Confirm -> if (held && code == taken) true else confirm()
                 else -> {
                   wake()
                   false
@@ -1152,7 +1153,7 @@ fun PlayerScreen(
     error?.let { Failed(it, onExit, Modifier.focusRequester(failure), Modifier.align(Alignment.Center)) }
 
     CentrePlay(
-      paused && menu == null && error == null && !preparing && !arriving,
+      paused && !ended && menu == null && error == null && !preparing && !arriving,
       position,
       onClick = play,
       focus = Modifier.focusRequester(centre).then(inZone(Zone.Centre)),

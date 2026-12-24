@@ -784,10 +784,11 @@ private fun episodeNote(e: EpisodeView, playable: Boolean, mark: WatchView?): St
     }
 }
 
-// "Downloading, 42%", or nothing for an episode that is not on its way.
+// "Downloading, 42%", or nothing for an episode that is not on its way: one that is here while the
+// rest of its pack is not, too.
 @Composable
 fun downloadNote(e: EpisodeView?): String? =
-  if (e?.active != true) null
+  if (e?.active != true || (e.progress ?: 0.0) >= 1) null
   else
     e.progress?.let { stringResource(R.string.downloading_percent, percent(it.toFloat())) }
       ?: stringResource(R.string.downloading)
