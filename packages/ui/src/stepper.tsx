@@ -30,9 +30,9 @@ function Stepper({
   const end = (by: 1 | -1, off: boolean) => (
     <span
       aria-hidden
-      data-off={off || undefined}
+      aria-disabled={off || undefined}
       onClick={() => step(by)}
-      className="grid h-full min-w-11 cursor-pointer place-items-center rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground data-off:pointer-events-none data-off:opacity-30 [&_svg]:size-3.5"
+      className="grid h-full min-w-11 cursor-pointer place-items-center rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-30 [&_svg]:size-3.5"
     >
       {ends[by < 0 ? 0 : 1]}
     </span>
