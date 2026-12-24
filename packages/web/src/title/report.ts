@@ -1,7 +1,8 @@
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import { can } from "@/auth/session";
 import { settingsPath } from "@/settings/Settings";
 import { m as msg } from "@/paraglide/messages";
+import { shortKey } from "@/shared/format";
 import type { AddResult } from "@skoop/contract";
 
 // What POST /api/downloads did, as toasts.
@@ -11,7 +12,7 @@ export const reportAdd = (r: AddResult, navigate: (to: string) => void) => {
       description: j.client === "builtin" ? undefined : msg.sent_to({ client: j.client }),
     });
   for (const s of r.skipped)
-    toast(s.want === "movie" ? msg.not_added() : msg.key_not_added({ key: s.want }), {
+    toast(s.want === "movie" ? msg.not_added() : msg.key_not_added({ key: shortKey(s.want) }), {
       description: s.reason,
       action:
         /indexers/.test(s.reason) && can("settings:write")

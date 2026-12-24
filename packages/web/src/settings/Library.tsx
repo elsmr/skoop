@@ -3,11 +3,8 @@ import { Link } from "wouter";
 import { can } from "@/auth/session";
 import { ORGANIZE } from "@/routes";
 import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
+import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { Locked } from "@/shared/ui/field";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
 import type { LibraryView } from "@skoop/contract";
@@ -44,7 +41,7 @@ export const LibraryTab = () => {
     );
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-sm">
+      <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-body">
         {KEYS.map((k) => {
           const locked = lockedBy(k, view[k].source);
           const paths = draft(k);
@@ -65,15 +62,14 @@ export const LibraryTab = () => {
                         readOnly={locked !== undefined}
                       />
                       {!locked && paths.length > 1 && (
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
+                        <IconButton
+                          size="sm"
                           className="text-muted-foreground hover:text-destructive"
-                          aria-label={msg.remove_name({ name: path || label })}
+                          label={msg.remove_name({ name: path || label })}
                           onClick={() => edit(k, paths.toSpliced(i, 1))}
                         >
                           <Trash2 className="size-4" />
-                        </Button>
+                        </IconButton>
                       )}
                     </div>
                   ))}
@@ -91,7 +87,7 @@ export const LibraryTab = () => {
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">{msg.library_folders_hint()}</p>
+      <p className="text-2xs text-muted-foreground">{msg.library_folders_hint()}</p>
       {KEYS.some((k) => !lockedBy(k, view[k].source)) && (
         <div className="flex justify-end">
           <Button
@@ -107,8 +103,8 @@ export const LibraryTab = () => {
       {can("library:write") && (
         <div className="flex items-center gap-4 border-t pt-4">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium">{msg.organize()}</div>
-            <p className="text-xs text-muted-foreground">{msg.organize_hint()}</p>
+            <div className="text-body font-medium">{msg.organize()}</div>
+            <p className="text-2xs text-muted-foreground">{msg.organize_hint()}</p>
           </div>
           <Button size="sm" variant="secondary" asChild>
             <Link href={ORGANIZE}>

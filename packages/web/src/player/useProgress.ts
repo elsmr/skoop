@@ -19,6 +19,8 @@ export const useProgress = (o: {
   last: () => number;
   trace: () => string | undefined;
   onProgress?: (seconds: number) => void;
+  // Runs on unmount, before the last report: leaving the TV when playback does not carry on.
+  onLeave: () => void;
 }) => {
   const tell = (t: number, d: number) =>
     void reportWatch(
@@ -38,6 +40,7 @@ export const useProgress = (o: {
   // Closing mid-episode is the position that matters most; the last tick
   // may be nine seconds stale.
   const leave = useEffectEvent(() => {
+    o.onLeave();
     const t = o.last();
     if (t > 0) tell(t, o.duration);
   });

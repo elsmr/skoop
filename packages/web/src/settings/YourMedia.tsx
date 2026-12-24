@@ -1,16 +1,13 @@
+import { Button, IconButton, Radio, RadioGroup, Select, toast } from "@skoop/ui";
 import { FolderPlus, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { roots } from "@/api/settings";
 import { okAsync } from "@skoop/std/result";
 import { can } from "@/auth/session";
 import { desktop, type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
 import { ORGANIZE, WELCOME } from "@/routes";
-import { Button } from "@/shared/ui/button";
-import { Select } from "@/shared/ui/select";
 import { useTask } from "@/shared/hooks";
-import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 
 type Fresh = NonNullable<ShellServer["fresh"]>;
@@ -23,30 +20,16 @@ const library = (fresh: Fresh, choice: Choice, picked: PickedRoot[]) => {
   return { movies: pick("movies"), series: pick("series") };
 };
 
-const Option = ({
-  selected,
-  title,
-  hint,
-  onSelect,
-}: {
-  selected: boolean;
-  title: string;
-  hint: string;
-  onSelect: () => void;
-}) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={selected}
-    onClick={onSelect}
-    className={cn(
-      "w-full rounded-xl border px-4 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      selected ? "border-primary bg-primary/10" : "hover:bg-muted/50",
-    )}
+const Option = ({ value, title, hint }: { value: Choice; title: string; hint: string }) => (
+  <Radio
+    value={value}
+    className="items-start rounded-lg bg-muted px-4 py-3 [&>button]:mt-0.5 transition-colors hover:bg-accent has-data-[state=checked]:bg-accent"
   >
-    <div className="text-sm font-medium">{title}</div>
-    <div className="mt-0.5 text-xs break-words text-muted-foreground">{hint}</div>
-  </button>
+    <span className="min-w-0">
+      <span className="block text-body font-medium">{title}</span>
+      <span className="mt-0.5 block text-2xs break-words text-muted-foreground">{hint}</span>
+    </span>
+  </Radio>
 );
 
 const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: PickedRoot[]) => void }) => (
@@ -54,7 +37,7 @@ const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: Picke
     {rows.map((root, i) => (
       <li key={root.path} className="space-y-1">
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-sm break-all">{root.path}</span>
+          <span className="min-w-0 flex-1 text-body break-all">{root.path}</span>
           <Select
             size="sm"
             className="w-28"
@@ -67,17 +50,16 @@ const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: Picke
             <option value="movies">{msg.movies()}</option>
             <option value="series">{msg.series()}</option>
           </Select>
-          <Button
-            size="icon-sm"
-            variant="ghost"
+          <IconButton
+            size="sm"
             className="text-muted-foreground hover:text-destructive"
-            aria-label={msg.remove_name({ name: root.path })}
+            label={msg.remove_name({ name: root.path })}
             onClick={() => onChange(rows.toSpliced(i, 1))}
           >
             <Trash2 className="size-4" />
-          </Button>
+          </IconButton>
         </div>
-        {root.copies && <p className="text-xs text-muted-foreground">{msg.imports_copied()}</p>}
+        {root.copies && <p className="text-2xs text-muted-foreground">{msg.imports_copied()}</p>}
       </li>
     ))}
   </ul>
@@ -93,9 +75,9 @@ const Steps = ({ fresh }: { fresh: Fresh }) => {
     pick(pickFolders, (found) =>
       setPicked((now) => [...now, ...found.filter((r) => !now.some((x) => x.path === r.path))]),
     );
-  const media = () => {
-    setChoice("media");
-    if (picked.length === 0) void add();
+  const choose = (next: string) => {
+    setChoice(next === "media" ? "media" : "fresh");
+    if (next === "media" && picked.length === 0) void add();
   };
   const done = () =>
     save(
@@ -104,26 +86,21 @@ const Steps = ({ fresh }: { fresh: Fresh }) => {
     );
   return (
     <main className="glow relative grid min-h-dvh place-items-center p-6">
+      <title>{msg.a11y_page_title({ page: msg.your_media() })}</title>
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
-      <div className="w-full max-w-md space-y-6 rounded-3xl border bg-background/60 px-8 pt-10 pb-8 shadow-xl glass">
+      <div className="w-full max-w-md space-y-6 rounded-xl border bg-background/60 px-8 pt-10 pb-8 shadow-float glass">
         <div className="space-y-2 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">{msg.your_media()}</h1>
-          <p className="text-sm text-balance text-muted-foreground">{msg.your_media_lede()}</p>
+          <h1 className="text-title font-semibold">{msg.your_media()}</h1>
+          <p className="text-body text-balance text-muted-foreground">{msg.your_media_lede()}</p>
         </div>
-        <div role="radiogroup" aria-label={msg.your_media()} className="space-y-2">
+        <RadioGroup label={msg.your_media()} value={choice} onValueChange={choose}>
           <Option
-            selected={choice === "fresh"}
+            value="fresh"
             title={msg.start_fresh()}
             hint={msg.start_fresh_hint({ movies: fresh.movies, series: fresh.series })}
-            onSelect={() => setChoice("fresh")}
           />
-          <Option
-            selected={choice === "media"}
-            title={msg.i_have_media()}
-            hint={msg.i_have_media_hint()}
-            onSelect={media}
-          />
-        </div>
+          <Option value="media" title={msg.i_have_media()} hint={msg.i_have_media_hint()} />
+        </RadioGroup>
         {choice === "media" && (
           <div className="space-y-3">
             <Picked rows={picked} onChange={setPicked} />
@@ -134,7 +111,7 @@ const Steps = ({ fresh }: { fresh: Fresh }) => {
         )}
         <Button
           size="lg"
-          className="h-11 w-full text-base"
+          className="h-11 w-full text-body"
           disabled={choice === "media" && picked.length === 0}
           loading={saving}
           onClick={() => void done()}

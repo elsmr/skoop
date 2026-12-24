@@ -36,7 +36,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -47,10 +46,6 @@ import androidx.tv.material3.Text
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 
 // 10-foot layout: the web's max-width page becomes overscan-safe margins.
 // 48 dp is the 5% side margin; the top runs tighter than 5% (27 dp) so the
@@ -58,42 +53,6 @@ import dev.chrisbanes.haze.hazeEffect
 val PageX = 48.dp
 val PageY = 20.dp
 val BarHeight = 40.dp
-
-// index.css @utility glass: blur(20px) saturate(1.6) behind a tint (Haze has no
-// saturate). Android reads a blur radius as σ ≈ 0.58·r, and the wall's posters
-// are twice the web's in pixels, so 36 dp is what reads as the web's 20px.
-// `glass-sm` halves it for buttons and badges, where the full blur would turn
-// the small backdrop into one flat colour. The sticky headers are
-// bg-background/55 glass with a hairline border below.
-fun Modifier.glass(
-  state: HazeState,
-  tint: Color = Palette.background.copy(alpha = 0.55f),
-  radius: Dp = 36.dp,
-): Modifier =
-  hazeEffect(state) {
-    blurRadius = radius
-    tints = listOf(HazeTint(tint))
-    noiseFactor = 0f
-    // Blur a downscaled capture of the wall; at 20 dp the difference is invisible.
-    inputScale = HazeInputScale.Auto
-  }
-
-// The dark theme's --accent: translucent, so a focused row on glass keeps the blur behind it.
-val Accent = Color.White.copy(alpha = 0.12f)
-// The web's raised segment (bg-muted); lifted past #1B1B1B, which vanished on a TV's black.
-val Raised = Color.White.copy(alpha = 0.2f)
-
-@Composable
-fun GlassBar(state: HazeState, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-  Column(modifier.fillMaxWidth().glass(state)) {
-    Row(
-      Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = PageX),
-      verticalAlignment = Alignment.CenterVertically,
-      content = content,
-    )
-    Spacer(Modifier.fillMaxWidth().height(1.dp).border(1.dp, Palette.border))
-  }
-}
 
 // Ghost button, as the web's `variant="ghost"`: text that gains a surface on focus.
 @Composable
@@ -113,7 +72,7 @@ fun GhostButton(
     colors =
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
-        focusedContainerColor = Accent,
+        focusedContainerColor = Palette.accent,
         contentColor = if (muted) Palette.mutedForeground else Palette.foreground,
         focusedContentColor = Palette.foreground,
       ),
@@ -157,7 +116,7 @@ fun SkoopButton(
       ),
     border =
       ClickableSurfaceDefaults.border(
-        focusedBorder = Border(BorderStroke(2.dp, Palette.foreground), shape = MaterialTheme.shapes.small)
+        focusedBorder = Border(BorderStroke(2.dp, Palette.foreground), shape = MaterialTheme.shapes.small),
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     modifier = modifier,
@@ -209,7 +168,7 @@ fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit
   Row(
     modifier
       .border(0.dp, Color.Transparent, CircleShape)
-      .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+      .background(Palette.scrim.copy(alpha = 0.55f), CircleShape)
       .padding(horizontal = 8.dp, vertical = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
     content = content,
@@ -252,7 +211,7 @@ fun ActionSheet(
         .width(360.dp)
         .background(Palette.card, MaterialTheme.shapes.medium)
         .border(1.dp, Palette.border, MaterialTheme.shapes.medium)
-        .padding(8.dp)
+        .padding(8.dp),
     ) {
       Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
         Text(
@@ -272,7 +231,7 @@ fun ActionSheet(
           colors =
             ClickableSurfaceDefaults.colors(
               containerColor = Color.Transparent,
-              focusedContainerColor = Accent,
+              focusedContainerColor = Palette.accent,
               contentColor = Palette.foreground,
               focusedContentColor = Palette.foreground,
             ),

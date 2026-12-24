@@ -3,7 +3,7 @@
 # The release build, as shipped: R8 and the libraries' baseline profiles make it a different
 # app from the debug one on a TV box. `run.sh --debug` for the debuggable build.
 # Toolchain: brew install openjdk@17 android-commandlinetools, then
-#   sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools emulator "system-images;android-34;android-tv;arm64-v8a"
+#   sdkmanager "platforms;android-37.2" "build-tools;36.0.0" platform-tools emulator "system-images;android-34;android-tv;arm64-v8a"
 #   avdmanager create avd -n tv -k "system-images;android-34;android-tv;arm64-v8a"
 #
 # A Google TV box over Wi-Fi (once per box; adb is not on PATH, use $ANDROID_HOME/platform-tools/adb):

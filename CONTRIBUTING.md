@@ -9,7 +9,8 @@ covers hosts that lack it.
 ```sh
 bun install
 bun run build:rqbit       # packages/rqbit/rqbit.<os>-<arch>.node (gitignored); again after editing its Rust
-bun run check             # oxlint + oxfmt --check + tsc for every package + unit tests; what CI runs first
+bun run check             # oxlint + oxfmt --check + tokens:check + tsc for every package + unit tests; what CI runs first
+bun run check:affected    # the same, on what changed since origin/main only (or a base you pass)
 ```
 
 ## Running it
@@ -80,6 +81,8 @@ matters.
 ```sh
 bun test packages         # unit tests, colocated *.test.ts
 bun run e2e               # builds the binary, then drives it black-box against the same fakes
+bun run e2e <file> -t <name>  # one file or test of it
+bun run e2e:affected      # only the e2e files a change reaches (web alone: web.test.ts); nothing for docs or tv
 bun run e2e:docker        # the suite inside the Playwright image
 bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
 ```
@@ -104,9 +107,13 @@ cd packages/rqbit && cp Cargo.lock librqbit/ && cargo test --manifest-path librq
 A Bun workspace. `packages/std` is what every package builds on (results, `parseJson`, backoff);
 `packages/contract` is every shape that crosses a boundary; `packages/core` is the
 library; `packages/cli` is the binary and the only thing that talks to a terminal; `packages/api` is
-everything the daemon serves over HTTP; `packages/web` is the React UI (shadcn, motion, zustand), bundled into
-static files the binary embeds and `@skoop/api` serves from memory; `cast`, `subtitles` and
-`receiver` are what their names say; `tv` is the Android TV app.
+everything the daemon serves over HTTP; `packages/web` is the React UI (motion, zustand), bundled into
+static files the binary embeds and `@skoop/api` serves from memory; `packages/ui` is its design system:
+the primitives (shadcn on radix), the tokens in `tokens/*.json` (`bun run --cwd packages/ui tokens` writes
+`src/tokens.css`, `src/tokens.ts` and the TV's `Tokens.kt`; `tokens:check` refuses a hard-coded value in web or ui unless
+its line says `token-exempt: <why>`) and the Storybook that shows them (`bun run --cwd packages/ui sb`); it
+knows nothing of the app. `cast`, `subtitles` and `receiver` are what their names say; `tv` is the Android
+TV app.
 
 `@skoop/contract` is what another frontend or a plugin builds against, so it depends on nothing of
 ours but `@skoop/std/result`, and on valibot. A shape lives there when it leaves a package: the HTTP API
@@ -181,8 +188,8 @@ counters, `gauge` for a count that already lives somewhere. Everything is a no-o
 in the logs work for everyone.
 
 The web app is laid out by feature: `library/`, `title/`, `add/`, `activity/`, `settings/`, `player/`
-and `auth/` each hold their page and what only it uses; `shared/` is what several use (`shared/ui` is
-the design system); `api/` is the daemon client, one file per resource. `App.tsx`, `Overlays.tsx`,
+and `auth/` each hold their page and what only it uses; `shared/` is what several use, and primitives
+come from `@skoop/ui`; `api/` is the daemon client, one file per resource. `App.tsx`, `Overlays.tsx`,
 `routes.ts`, `keys.ts` and `prefs.ts` sit at the root because every feature meets there.
 
 In the web app, state lives in the URL where it can (routes, library filters), in a page while only
@@ -248,8 +255,7 @@ server 0.1.4, web 0.1.1` and publishes a release per moved component:
   the version and `:latest`; its notes add the web app's when it moved. The only release marked
   the repository's latest, so `install.sh` finds it.
 - `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
-  from the TV version. Its APK also replaces the one on the rolling `tv-latest` release, which
-  the README's Downloader URL points at.
+  from the TV version. Its APK also replaces the one on the rolling `tv-latest` release.
 - `desktop-v<version>`: not built by the workflow yet.
 
 Release and image are as private as the repository. A merge without a changeset releases nothing.

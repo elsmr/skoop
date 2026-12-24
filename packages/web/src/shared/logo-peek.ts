@@ -35,16 +35,16 @@ const OPEN = { l: 25, r: 35 } as const;
 // Duration-based springs so each move fits its slot: motion merges an
 // element's segments into one track, and a physics spring's settle time
 // would overlap the next segment and stretch the timeline.
-const spring = { type: "spring", duration: 0.4, bounce: 0.35 } as const;
+const spring = { type: "spring", duration: 0.4, bounce: 0.35 } as const; // token-exempt: the logo's choreography
 // The body is heavier than the eyes: it starts a beat later, settles later and swings more.
-const loose = { type: "spring", duration: 0.6, bounce: 0.5 } as const;
+const loose = { type: "spring", duration: 0.6, bounce: 0.5 } as const; // token-exempt: the logo's choreography
 const LAG = 0.06;
 // The trail is dragged behind the body and catches up on its own.
-const drag = { duration: 0.12, ease: "easeOut" } as const;
-const catchUp = { type: "spring", duration: 0.7, bounce: 0.4 } as const;
-const shut = { duration: 0.1, ease: "easeIn" } as const;
-const reopen = { type: "spring", duration: 0.22, bounce: 0.3 } as const;
-const flick = { duration: 0.06, ease: "easeOut" } as const;
+const drag = { duration: 0.12, ease: "easeOut" } as const; // token-exempt: the logo's choreography
+const catchUp = { type: "spring", duration: 0.7, bounce: 0.4 } as const; // token-exempt: the logo's choreography
+const shut = { duration: 0.1, ease: "easeIn" } as const; // token-exempt: the logo's choreography
+const reopen = { type: "spring", duration: 0.22, bounce: 0.3 } as const; // token-exempt: the logo's choreography
+const flick = { duration: 0.06, ease: "easeOut" } as const; // token-exempt: the logo's choreography
 
 const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
@@ -66,7 +66,7 @@ const face = (dx: number) => ({ rotate: dx * (dx < 0 ? 1.8 : 2.3), x: dx * 0.8, 
 // Segments on one element must not overlap, so the slots below are fixed:
 // eyes settle by at + 0.4, body by at + 0.66, trail by at + 0.84.
 const glance = (from: number, to: number, at: number): AnimationSequence => [
-  ...eyes(...turned(from + (from - to) * 0.15), at - 0.08, { duration: 0.08, ease: "easeOut" }),
+  ...eyes(...turned(from + (from - to) * 0.15), at - 0.08, { duration: 0.08, ease: "easeOut" }), // token-exempt: the logo's choreography
   ...eyes(...turned(to), at),
   [".face", face(to), { ...loose, at: at + LAG }],
   [".trail", { x: (from - to) * 0.5 }, { ...drag, at }],
@@ -82,7 +82,7 @@ const hold = (dx: number, from: number, until: number): AnimationSequence => {
 };
 // Shut and reopen in the current direction, lids down for a moment only; done by at + 0.3.
 const blink = (dx: number, at: number): AnimationSequence => [
-  ...eyes(...turned(dx, 0.2, 0.6), at, { duration: 0.07, ease: "easeIn" }),
+  ...eyes(...turned(dx, 0.2, 0.6), at, { duration: 0.07, ease: "easeIn" }), // token-exempt: the logo's choreography
   ...eyes(...turned(dx), at + 0.08, reopen),
 ];
 const rest = (at: number, t: object = shut) => eyes(closed(EYES.l), closed(EYES.r), at, t);
@@ -90,7 +90,7 @@ const rest = (at: number, t: object = shut) => eyes(closed(EYES.l), closed(EYES.
 // (which are centred, so the eyes drift home as they shut), body and trail
 // settling alongside.
 const close = (from: number, at: number): AnimationSequence => [
-  ...rest(at, { type: "spring", duration: 0.5, bounce: 0.15 }),
+  ...rest(at, { type: "spring", duration: 0.5, bounce: 0.15 }), // token-exempt: the logo's choreography
   [".face", face(0), { ...loose, at: at + LAG }],
   [".trail", { x: from * 0.5 }, { ...drag, at }],
   [".trail", { x: 0 }, { ...catchUp, at: at + 0.14 }],
@@ -107,8 +107,8 @@ export const peek = (): AnimationSequence => {
   const t3 = t2 + 0.6 + rnd(0.4, 0.9);
   return [
     // Open with a small pop: a touch taller, then relax.
-    ...eyes(open(OPEN.l, 1, 1.12), open(OPEN.r, 1, 1.12), 0, { duration: 0.18, ease: "easeOut" }),
-    ...eyes(...turned(0), 0.18, { type: "spring", duration: 0.3, bounce: 0.3 }),
+    ...eyes(open(OPEN.l, 1, 1.12), open(OPEN.r, 1, 1.12), 0, { duration: 0.18, ease: "easeOut" }), // token-exempt: the logo's choreography
+    ...eyes(...turned(0), 0.18, { type: "spring", duration: 0.3, bounce: 0.3 }), // token-exempt: the logo's choreography
     ...glance(0, first, t1),
     ...hold(first, t1 + 0.4, b - 0.15),
     ...blink(first, b),

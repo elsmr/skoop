@@ -1,19 +1,30 @@
 import type { MediaItem, OrganizeProgress, OrganizeProposal, OrganizeResult } from "@skoop/contract";
-import { ArrowRight, ChevronDown, TriangleAlert } from "lucide-react";
+import {
+  Button,
+  Callout,
+  Checkbox,
+  cn,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  EmptyState,
+  Heading,
+  List,
+  Radio,
+  RadioGroup,
+  Screen,
+  type Status,
+  StatusIcon,
+  toast,
+} from "@skoop/ui";
+import { ArrowRight, FolderCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { can } from "@/auth/session";
 import { organize } from "@/api/settings";
 import { useLive } from "@/api/status";
 import { useFetched } from "@/shared/hooks";
 import { Poster } from "@/shared/Poster";
-import { Button } from "@/shared/ui/button";
-import { Eyebrow } from "@/shared/ui/eyebrow";
-import { Empty } from "@/shared/ui/list";
-import { Screen } from "@/shared/ui/screen";
-import { type Status, StatusIcon } from "@/shared/ui/status";
-import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 import { settingsPath } from "./Settings";
 
@@ -63,9 +74,9 @@ const stepOf = (events: OrganizeProgress[], path: string): Status => {
 
 const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
   <section className="space-y-2">
-    <Eyebrow>{title}</Eyebrow>
-    {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    <ul className="divide-y rounded-lg border">{children}</ul>
+    <Heading variant="eyebrow">{title}</Heading>
+    {hint && <p className="text-2xs text-muted-foreground">{hint}</p>}
+    <List>{children}</List>
   </section>
 );
 
@@ -85,18 +96,13 @@ const Tick = ({
   step ? (
     <StatusIcon status={step} className="mt-0.5" />
   ) : (
-    <input
-      type="checkbox"
-      aria-label={label}
-      className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
-      checked={checked}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-    />
+    <Checkbox className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={(on) => onChange(on === true)}>
+      <span className="sr-only">{label}</span>
+    </Checkbox>
   );
 
 const Path = ({ root, path, className }: { root: string; path: string; className?: string }) => (
-  <div className={cn("truncate font-mono text-xs text-muted-foreground", className)} title={path}>
+  <div className={cn("truncate font-mono text-meta text-muted-foreground", className)} title={path}>
     {under(root, path)}
   </div>
 );
@@ -114,7 +120,7 @@ const Summary = ({ result }: { result: OrganizeResult }) => {
   ];
   return (
     <section className="space-y-3" aria-live="polite">
-      <p className="text-sm">
+      <p className="text-body">
         {[
           msg.organize_applied({ count: result.applied.length }),
           msg.organize_failed({ count: result.failed.length }),
@@ -122,17 +128,17 @@ const Summary = ({ result }: { result: OrganizeResult }) => {
         ].join(" · ")}
       </p>
       {lines.length > 0 && (
-        <ul className="divide-y rounded-lg border">
+        <List>
           {lines.map((l) => (
             <li key={`${l.status}-${l.path}`} className="flex items-start gap-3 px-3 py-2.5">
               <StatusIcon status={l.status} className="mt-0.5" />
               <div className="min-w-0 flex-1">
-                <div className="text-sm">{l.text}</div>
+                <div className="text-body">{l.text}</div>
                 <Path root={root(l.path)} path={l.path} />
               </div>
             </li>
           ))}
-        </ul>
+        </List>
       )}
     </section>
   );
@@ -157,8 +163,9 @@ const Review = ({ onClose }: { onClose: () => void }) => {
   if (!proposals)
     return (
       <Screen back={msg.settings()} onClose={onClose} width="2xl" className="pt-8">
-        <h1 className="text-2xl font-semibold tracking-tight">{msg.organize()}</h1>
-        <p className="mt-6 text-sm text-muted-foreground" aria-live="polite">
+        <title>{msg.a11y_page_title({ page: msg.organize() })}</title>
+        <h1 className="text-display-sm font-semibold">{msg.organize()}</h1>
+        <p className="mt-6 text-body text-muted-foreground" aria-live="polite">
           {msg.organize_matching()}
         </p>
       </Screen>
@@ -195,9 +202,10 @@ const Review = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <Screen back={msg.settings()} onClose={onClose} width="2xl" className="space-y-6 pt-8">
+      <title>{msg.a11y_page_title({ page: msg.organize() })}</title>
       <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{msg.organize()}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-display-sm font-semibold">{msg.organize()}</h1>
+        <p className="text-body text-muted-foreground">
           {msg.organize_hint()} {!result && plan.already > 0 && msg.organize_already({ count: plan.already })}
         </p>
       </div>
@@ -211,7 +219,7 @@ const Review = ({ onClose }: { onClose: () => void }) => {
           </div>
         </>
       ) : nothing ? (
-        <Empty>{msg.organize_nothing()}</Empty>
+        <EmptyState icon={<FolderCheck />}>{msg.organize_nothing()}</EmptyState>
       ) : (
         <>
           {plan.ready.length > 0 && (
@@ -226,14 +234,14 @@ const Review = ({ onClose }: { onClose: () => void }) => {
                     onChange={tick(p.entry.path)}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2 text-sm">
+                    <div className="flex items-baseline gap-2 text-body">
                       <span className="min-w-0 truncate font-medium">{p.item ? named(p.item) : p.guess}</span>
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                      <span className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums">
                         {msg.files_count({ count: p.moves.length })}
                       </span>
                     </div>
                     <Path root={p.entry.root} path={p.entry.path} />
-                    <div className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">
+                    <div className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted-foreground">
                       <ArrowRight aria-hidden className="size-3 shrink-0" />
                       <span className="truncate">{folderOf(p.entry.root, p.moves[0]?.dst ?? "")}</span>
                     </div>
@@ -255,33 +263,32 @@ const Review = ({ onClose }: { onClose: () => void }) => {
                   />
                   <div className="min-w-0 flex-1 space-y-2">
                     <div>
-                      <div className="text-sm font-medium">{msg.organize_guess({ guess: p.guess })}</div>
+                      <div className="text-body font-medium">{msg.organize_guess({ guess: p.guess })}</div>
                       <Path root={p.entry.root} path={p.entry.path} />
                     </div>
-                    <fieldset className="grid gap-1 sm:grid-cols-2" disabled={events !== undefined}>
-                      <legend className="sr-only">{p.guess}</legend>
+                    <RadioGroup
+                      label={p.guess}
+                      className="gap-1 sm:grid-cols-2"
+                      disabled={events !== undefined}
+                      value={picks[p.entry.path] ?? ""}
+                      onValueChange={(imdbId) => {
+                        setPicks((s) => ({ ...s, [p.entry.path]: imdbId }));
+                        tick(p.entry.path)(true);
+                      }}
+                    >
                       {p.candidates.map((c) => (
-                        <label
+                        <Radio
                           key={c.imdbId}
-                          className="flex cursor-pointer items-center gap-2.5 rounded-md p-1.5 hover:bg-accent/50 has-[:checked]:bg-muted"
+                          value={c.imdbId}
+                          className="min-w-0 rounded-md p-1.5 hover:bg-muted has-data-[state=checked]:bg-accent"
                         >
-                          <input
-                            type="radio"
-                            name={p.entry.path}
-                            className="size-4 shrink-0 cursor-pointer accent-primary"
-                            checked={picks[p.entry.path] === c.imdbId}
-                            onChange={() => {
-                              setPicks((s) => ({ ...s, [p.entry.path]: c.imdbId }));
-                              tick(p.entry.path)(true);
-                            }}
-                          />
                           <div className="w-8 shrink-0">
-                            <Poster imdbId={c.imdbId} title={c.title} src={c.poster} className="rounded" />
+                            <Poster imdbId={c.imdbId} title="" src={c.poster} className="rounded-sm" />
                           </div>
-                          <span className="min-w-0 truncate text-sm">{named(c)}</span>
-                        </label>
+                          <span className="min-w-0 truncate text-body">{named(c)}</span>
+                        </Radio>
                       ))}
-                    </fieldset>
+                    </RadioGroup>
                   </div>
                 </li>
               ))}
@@ -292,7 +299,7 @@ const Review = ({ onClose }: { onClose: () => void }) => {
               {plan.conflicts.map((c) => (
                 <li key={c.src} className="px-3 py-2.5">
                   <Path root={c.root} path={c.src} />
-                  <div className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-1 font-mono text-meta text-muted-foreground">
                     <ArrowRight aria-hidden className="size-3 shrink-0" />
                     <span className="truncate" title={c.dst}>
                       {under(c.root, c.dst)}
@@ -303,30 +310,26 @@ const Review = ({ onClose }: { onClose: () => void }) => {
             </Section>
           )}
           {plan.other.length > 0 && (
-            <details className="group">
-              <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
-                {msg.organize_other({ count: plan.other.length })}
-                <ChevronDown aria-hidden className="size-3.5 transition-transform group-open:rotate-180" />
-              </summary>
-              <ul className="mt-2 divide-y rounded-lg border">
-                {plan.other.map((o) => (
-                  <li key={o.path} className="px-3 py-2">
-                    <Path root={o.root} path={o.path} />
-                    <div className="text-xs">{o.reason}</div>
-                  </li>
-                ))}
-              </ul>
-            </details>
+            <Disclosure>
+              <DisclosureTrigger>{msg.organize_other({ count: plan.other.length })}</DisclosureTrigger>
+              <DisclosureContent className="mt-2">
+                <List>
+                  {plan.other.map((o) => (
+                    <li key={o.path} className="px-3 py-2">
+                      <Path root={o.root} path={o.path} />
+                      <div className="text-2xs">{o.reason}</div>
+                    </li>
+                  ))}
+                </List>
+              </DisclosureContent>
+            </Disclosure>
           )}
           {(plan.ready.length > 0 || plan.choose.length > 0) && (
-            <div className="space-y-3 border-t pt-4">
-              <p className="flex gap-2 text-sm text-warning">
-                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                {msg.organize_warning()}
-              </p>
+            <div className="space-y-3">
+              <Callout tone="warning">{msg.organize_warning()}</Callout>
               <div className="flex items-center justify-end gap-3">
                 {applying && last && (
-                  <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                  <span className="text-2xs text-muted-foreground tabular-nums" aria-live="polite">
                     {msg.organize_progress({ done: last.done + 1, total: last.total })}
                   </span>
                 )}

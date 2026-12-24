@@ -80,11 +80,11 @@ object WatchNext {
       WatchNextProgram.Builder()
         .setType(
           if (t.kind == "movie") TvContractCompat.PreviewPrograms.TYPE_MOVIE
-          else TvContractCompat.PreviewPrograms.TYPE_TV_EPISODE
+          else TvContractCompat.PreviewPrograms.TYPE_TV_EPISODE,
         )
         .setWatchNextType(
           if (partway) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
-          else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+          else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT,
         )
         .setLastEngagementTimeUtcMillis(touched)
         .setTitle(t.title)

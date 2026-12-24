@@ -6,14 +6,17 @@ export type Seed = {
   year?: number;
   kind: MediaItem["kind"];
   poster?: string;
+  // Landscape art for the hero: the backdrop, else the card's thumb.
+  art?: string;
   // Where Back goes when the page was reached from somewhere other than the library.
   back?: string;
 };
-export const seedOf = (t: Seed): Seed => ({
+export const seedOf = (t: Seed & { item?: { thumb?: string; backdrop?: string } }): Seed => ({
   title: t.title,
   year: t.year,
   kind: t.kind,
   poster: t.poster,
+  art: t.item?.backdrop ?? t.item?.thumb ?? t.art,
 });
 // Travels in history.state, which anything on the page can write.
 export const asSeed = (s: unknown): Seed | undefined => {
@@ -25,6 +28,7 @@ export const asSeed = (s: unknown): Seed | undefined => {
         kind: o.kind,
         year: typeof o.year === "number" ? o.year : undefined,
         poster: typeof o.poster === "string" ? o.poster : undefined,
+        art: typeof o.art === "string" ? o.art : undefined,
         back: typeof o.back === "string" && o.back.startsWith("/") ? o.back : undefined,
       }
     : undefined;

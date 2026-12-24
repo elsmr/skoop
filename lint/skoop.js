@@ -28,10 +28,12 @@ const PACKAGES = {
     ],
   },
   web: {
-    deps: ["@skoop/contract/ids", "@skoop/std/backoff", "@skoop/std/result", "@skoop/subtitles"],
+    deps: ["@skoop/contract/ids", "@skoop/std/backoff", "@skoop/std/result", "@skoop/subtitles", "@skoop/ui"],
     types: ["@skoop/contract"],
   },
   receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract"] },
+  // The design system knows nothing of the app: no routes, messages or app aliases.
+  ui: { deps: ["@skoop/std/result", "@skoop/std/test"], bans: ["@/", "wouter", "@inlang/paraglide-js"] },
 };
 // What contract and std may take from npm. Other frontends and plugins build
 // against the contract, and everything builds on std, so both stay this small.
@@ -74,6 +76,7 @@ const checkImport = (context, node, source, typeOnly) => {
         : `${name} may not import ${source} (see PACKAGES in lint/skoop.js)`,
     );
   }
+  if (rules.bans?.some((b) => source.startsWith(b))) return report(`${name} may not import app code (${source})`);
   const externals = EXTERNALS[name];
   if (externals && !source.startsWith(".") && !externals.includes(source))
     return report(`${name} depends only on ${externals.join(", ")}`);

@@ -4,7 +4,8 @@
     "jsx": "react-jsx",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun-types", "react", "react-dom"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"] },
+    "resolveJsonModule": true
   },
-  "include": ["src", "dev.ts", "build.ts", "i18n.ts"]
+  "include": ["src", "dev.ts", "build.ts", "i18n.ts", "tailwind.ts", "stories", ".storybook", "vitest.config.ts"]
 }

@@ -127,15 +127,10 @@ skoop status -w                  # what the daemon is doing, live
 ### Installing the TV app
 
 Each [TV release](https://github.com/elsmr/skoop/releases?q=tv-v&expanded=true) (`tv-v<version>`)
-carries `skoop-tv.apk`. There is no Play Store listing. Install it one of two ways:
+carries `skoop-tv.apk`. There is no Play Store listing.
 
-- **From the TV.** Install *Downloader* (by AFTVnews) from the Play Store, allow it to install
-  unknown apps, and open `https://github.com/elsmr/skoop/releases/download/tv-latest/skoop-tv.apk`,
-  always the newest. Do the same again to update.
-- **From a computer over adb**, which also enables Cast Connect, so casting to that TV opens the
-  app instead of the web receiver. Cast only launches apps Play installed, so name Play as the
-  installer: `adb install -r -i com.android.vending skoop-tv.apk`. Step 2 of
-  [Building it yourself](#building-the-tv-app-yourself) connects adb to the box.
+**From a computer over adb** `adb install -r -i com.android.vending skoop-tv.apk`.
+Step 2 of [Building it yourself](#building-the-tv-app-yourself) connects adb to the box.
 
 Open Skoop on the TV. It lists the servers it hears on the network, or takes an address, and shows
 a code. Approve it under **⋯ → Sign in a TV** in the web app. Casting works on any Chromecast or
@@ -531,7 +526,7 @@ agents.
 
    ```sh
    brew install openjdk@17 android-commandlinetools
-   sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools
+   sdkmanager "platforms;android-37.2" "build-tools;36.0.0" platform-tools
    ```
 
    `run.sh` defaults `JAVA_HOME` and `ANDROID_HOME` to Homebrew's paths; set both elsewhere.

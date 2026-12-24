@@ -1,0 +1,74 @@
+{
+  "$description": "The dark theme, the TV app's palette: warm ink tinted toward the brand's hue, never black, so depth has room below the page. Where the TV draws a colour differently, $extensions carries its value.",
+  "color": {
+    "$type": "color",
+    "background": { "$value": { "colorSpace": "oklch", "components": [0.16, 0.008, 30] } },
+    "foreground": { "$value": { "colorSpace": "oklch", "components": [0.96, 0.006, 70] } },
+    "card": {
+      "$description": "One step up from the page: raised, lit from above.",
+      "$value": { "colorSpace": "oklch", "components": [0.2, 0.01, 30] }
+    },
+    "popover": {
+      "$description": "Menus, the tray, dialogs, toasts: opaque raised ink, a step above card.",
+      "$value": { "colorSpace": "oklch", "components": [0.235, 0.012, 30] }
+    },
+    "brand": {
+      "$description": "The one red: the logo, primary actions, destructive fills, progress. White on it is 5.2:1.",
+      "$value": { "colorSpace": "oklch", "components": [0.56, 0.205, 22] }
+    },
+    "secondary-foreground": { "$value": "{color.foreground}" },
+    "muted": {
+      "$description": "The quiet tonal fill (foreground at 8%), so it reads on page, card and popover alike; the TV draws it opaque.",
+      "$value": { "colorSpace": "oklch", "components": [0.96, 0.006, 70], "alpha": 0.08 },
+      "$extensions": {
+        "io.github.elsmr.skoop": { "tv": { "colorSpace": "oklch", "components": [0.225, 0.009, 40] } }
+      }
+    },
+    "muted-foreground": {
+      "$description": "Secondary text: 8.4:1 on background, 7.2:1 on popover.",
+      "$value": { "colorSpace": "oklch", "components": [0.74, 0.012, 50] }
+    },
+    "faint": {
+      "$description": "Separators and asides: the dimmest text that still reads (5.8:1 on background, 5.0:1 on popover), below muted-foreground so a separator never reads as part of the words around it.",
+      "$value": { "colorSpace": "oklch", "components": [0.64, 0.012, 50] }
+    },
+    "accent": {
+      "$description": "The strong tonal fill (foreground at 13%): hovered and selected rows, secondary buttons, chips. Translucent so it works on any surface; the TV draws it opaque over the page.",
+      "$value": { "colorSpace": "oklch", "components": [0.96, 0.006, 70], "alpha": 0.13 },
+      "$extensions": {
+        "io.github.elsmr.skoop": { "tv": { "colorSpace": "oklch", "components": [0.27, 0.01, 40] } }
+      }
+    },
+    "destructive": {
+      "$description": "The brand red a step lighter, so it reads as text on ink (6.7:1 on background, 5.8:1 on popover). Fill with brand.",
+      "$value": { "colorSpace": "oklch", "components": [0.7, 0.17, 22] }
+    },
+    "border": {
+      "$description": "Decorative hairlines only (1.4:1): surfaces separate by tone and depth.",
+      "$value": { "colorSpace": "oklch", "components": [0.3, 0.012, 30] }
+    },
+    "input": {
+      "$description": "Field and excluded-chip outlines, ≥ 3:1 on background and popover (WCAG 1.4.11).",
+      "$value": { "colorSpace": "oklch", "components": [0.52, 0.012, 30] }
+    },
+    "highlight": {
+      "$description": "The 1px top light on a raised surface.",
+      "$value": { "colorSpace": "oklch", "components": [1, 0, 0], "alpha": 0.06 }
+    },
+    "edge": {
+      "$description": "A popover's outline: none on ink, where depth alone lifts it.",
+      "$value": { "colorSpace": "oklch", "components": [0, 0, 0], "alpha": 0 }
+    },
+    "shadow-key": {
+      "$description": "The tight shadow under a raised thing, from the one light above.",
+      "$value": { "colorSpace": "oklch", "components": [0, 0, 0], "alpha": 0.4 }
+    },
+    "shadow-ambient": {
+      "$description": "The soft fall-off around it.",
+      "$value": { "colorSpace": "oklch", "components": [0, 0, 0], "alpha": 0.6 }
+    },
+    "success": { "$value": { "colorSpace": "oklch", "components": [0.8, 0.13, 150] } },
+    "info": { "$value": { "colorSpace": "srgb", "components": [0, 0.5333, 0.949], "hex": "#0088f2" } },
+    "warning": { "$value": { "colorSpace": "oklch", "components": [0.8, 0.16, 80] } }
+  }
+}

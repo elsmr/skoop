@@ -1,8 +1,5 @@
-import { Field, Locked } from "@/shared/ui/field";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { Switch } from "@/shared/ui/switch";
+import { Field, Locked, Skeleton, Switch, toast } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { toast } from "sonner";
 import { m as msg } from "@/paraglide/messages";
 import { playback } from "@/api/settings";
 

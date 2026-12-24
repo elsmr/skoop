@@ -85,6 +85,8 @@ data class CardTitle(
   val ratings: Ratings? = null,
   val genres: List<String>? = null,
   val language: String? = null,
+  val cast: List<String>? = null,
+  val directors: List<String>? = null,
 )
 
 @Serializable data class CastCaps(val codecs: List<String>, val hdr: Boolean, val direct: Boolean? = null)
@@ -704,6 +706,7 @@ data class MediaItem(
   val genres: List<String>? = null,
   val language: String? = null,
   val cast: List<String>? = null,
+  val directors: List<String>? = null,
   val ratings: Ratings? = null,
   val status: String? = null,
   val released: Released? = null,

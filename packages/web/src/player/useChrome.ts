@@ -1,5 +1,6 @@
 import { attemptAsync } from "@skoop/std/result";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
+import { pipKind, type PipReason } from "@/player/pip";
 
 // The player's controls sit back after this long without the pointer or a key,
 // but not while a menu or tooltip inside `el` is open: Radix marks their
@@ -61,13 +62,26 @@ export const useFlash = () => {
   return { flash, show, skipped };
 };
 
-// The browser's own floating window. `onChange` hears it open and close;
+// Our own player in a window of its own (Document PiP), where the browser has
+// one: `open` is absent where it does not, `on` while the window is open.
+export type PopOut = { open?: (reason: PipReason) => void; leave: () => void; on: boolean };
+
+// A floating window: the PopOut where there is one, else the <video>'s own.
+// `onChange` hears the <video>'s own open and close, with why it opened;
 // the latest one is called, so it may close over anything.
-export const usePip = (el: HTMLVideoElement | null, casting: boolean, onChange: (on: boolean) => void) => {
+export const usePip = (
+  el: HTMLVideoElement | null,
+  casting: boolean,
+  popOut: PopOut | undefined,
+  onChange: (on: boolean, reason: PipReason) => void,
+) => {
   const [pip, setPip] = useState(false);
+  // Not every opening is ours (the browser's menu has its own); those are "other".
+  const reason = useRef<PipReason>("other");
   const changed = useEffectEvent((on: boolean) => {
     setPip(on);
-    onChange(on);
+    onChange(on, reason.current);
+    if (!on) reason.current = "other";
   });
   useEffect(() => {
     if (!el) return;
@@ -80,8 +94,15 @@ export const usePip = (el: HTMLVideoElement | null, casting: boolean, onChange: 
       el.removeEventListener("leavepictureinpicture", leave);
     };
   }, [el]);
-  // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- undefined in Firefox, whatever its type says
-  const can = !casting && el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
-  const enter = () => void (el && attemptAsync("pip", el.requestPictureInPicture()));
-  return { pip, can, enter };
+  // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- undefined before Firefox 153, whatever its type says
+  const video = el !== null && document.pictureInPictureEnabled === true && !el.disablePictureInPicture;
+  const kind = pipKind({ document: popOut?.open !== undefined, video }, casting);
+  const on = pip || popOut?.on === true;
+  const enter = (why: PipReason = "useraction") => {
+    reason.current = why;
+    if (kind === "document") popOut?.open?.(why);
+    else if (kind === "video" && el) void attemptAsync("pip", el.requestPictureInPicture());
+  };
+  const leave = () => (popOut?.on ? popOut.leave() : void attemptAsync("pip", document.exitPictureInPicture()));
+  return { pip: on, can: kind !== "none", enter, leave, toggle: () => (on ? leave() : enter()) };
 };

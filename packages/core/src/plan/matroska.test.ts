@@ -57,7 +57,10 @@ test.skipIf(!ffmpeg)(
     const closed = { n: 0 };
     const reader = {
       read: (pos: number, len: number) => okAsync(bytes.subarray(pos, pos + len)),
-      close: () => Promise.resolve(void closed.n++),
+      close: () => {
+        closed.n++;
+        return Promise.resolve();
+      },
     };
     expect(await cuePoints(reader)).toBeOk(points);
     expect(closed.n).toBe(1);

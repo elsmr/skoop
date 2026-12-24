@@ -9,12 +9,12 @@
   },
   "dependencies": {
     "@jmondi/oauth2-server": "^5.0.0",
-    "@modelcontextprotocol/server": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@skoop/cast": "workspace:*",
     "@skoop/contract": "workspace:*",
     "@skoop/core": "workspace:*",
     "@skoop/std": "workspace:*",
     "@valibot/to-json-schema": "^1.8.1",
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   }
 }

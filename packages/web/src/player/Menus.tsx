@@ -8,20 +8,19 @@ import {
   Monitor,
   TvMinimal,
 } from "lucide-react";
-import { useState } from "react";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
 import {
+  IconButton,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
+} from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { audioLabel, type Label } from "@/player/labels";
-import { offersAll, preferred, trackLabel } from "@/player/subtitles";
+import { trackLabel } from "@/player/subtitles";
 import type { Cast } from "@/player/useCast";
 import type { Remote } from "@/player/useRemote";
 import type { MediaFile } from "@skoop/contract";
@@ -56,12 +55,12 @@ export const Choice = ({
     {swatch && <Swatch color={swatch} />}
     {icon}
     <span className="truncate">{label.name}</span>
-    {label.detail && <span className="ml-auto pl-4 text-xs text-muted-foreground">{label.detail}</span>}
+    {label.detail && <span className="ml-auto pl-4 text-2xs text-muted-foreground">{label.detail}</span>}
   </DropdownMenuItem>
 );
 
 const Swatch = ({ color }: { color: string }) => (
-  <span aria-hidden className="size-3 shrink-0 rounded-full border border-black/20" style={{ background: color }} />
+  <span aria-hidden className="size-3 shrink-0 rounded-full border border-scrim/20" style={{ background: color }} />
 );
 
 // A row that drills into a page, showing the current value on the right.
@@ -78,7 +77,7 @@ export const Row = ({
 }) => (
   <DropdownMenuItem onSelect={(e) => (e.preventDefault(), onSelect())} aria-haspopup="menu">
     <span>{label}</span>
-    <span className="ml-auto flex items-center gap-1.5 pl-4 text-xs text-muted-foreground">
+    <span className="ml-auto flex items-center gap-1.5 pl-4 text-2xs text-muted-foreground">
       {swatch && <Swatch color={swatch} />}
       {value}
       <ChevronRight />
@@ -117,9 +116,9 @@ export const AudioMenu = ({
     ) : (
       <Tip label={msg.audio_track()}>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.audio_track()}>
+          <IconButton size="sm" className={className} label={msg.audio_track()}>
             <AudioLines className="size-5" />
-          </Button>
+          </IconButton>
         </DropdownMenuTrigger>
       </Tip>
     )}
@@ -155,9 +154,9 @@ export const PlayOnMenu = ({
       ) : (
         <Tip label={msg.play_on_menu()}>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" className={className} aria-label={msg.play_on_menu()}>
+            <IconButton size="sm" className={className} label={msg.play_on_menu()}>
               <TvMinimal className="size-5" />
-            </Button>
+            </IconButton>
           </DropdownMenuTrigger>
         </Tip>
       )}
@@ -223,36 +222,3 @@ export const SubtitleTracks = ({
     )}
   </>
 );
-
-// The track list alone, for picking before playback starts.
-export const SubtitleTrackMenu = ({
-  file,
-  languages,
-  sub,
-  onPick,
-  trigger,
-}: {
-  file: MediaFile;
-  languages: string[];
-  sub: string | undefined;
-  onPick: (id: string | undefined) => void;
-  trigger: React.ReactNode;
-}) => {
-  const wanted = preferred(file, languages);
-  const [all, setAll] = useState(() => offersAll(file, wanted));
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
-        <SubtitleTracks
-          file={file}
-          sub={sub}
-          offered={all ? file.subtitles : wanted}
-          all={all}
-          onPick={onPick}
-          onShowAll={() => setAll(true)}
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};

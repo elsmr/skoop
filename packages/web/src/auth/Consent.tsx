@@ -1,12 +1,11 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
 import type { AuthScope, ConsentDecision, ConsentRedirect, ConsentView, Resource, SCOPE_GROUPS } from "@skoop/contract";
-import { ChevronDown, TriangleAlert } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { LOGIN } from "@/auth/session";
 import { Logo } from "@/shared/Logo";
 import { cap, list } from "@/shared/format";
-import { Button } from "@/shared/ui/button";
-import { cn } from "@/shared/utils";
+import { Button, Callout, Checkbox, Disclosure, DisclosureContent, DisclosureTrigger, IconButton, cn } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 
 // The authorization server's page for a third-party client, an MCP client
@@ -119,53 +118,44 @@ const Group = ({
   onChoose: (scopes: AuthScope[], on: boolean) => void;
 }) => {
   const [open, setOpen] = useState(true);
-  const items = useId();
   const ticked = scopes.filter((s) => chosen.has(s)).length;
   return (
-    <li className="rounded-lg border">
-      <div className="flex items-center gap-2 py-1 pr-1 pl-3">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1.5 font-medium">
-          <input
-            type="checkbox"
-            className="size-4 shrink-0 cursor-pointer accent-primary"
-            checked={ticked === scopes.length}
-            ref={(el) => {
-              if (el) el.indeterminate = ticked > 0 && ticked < scopes.length;
-            }}
-            onChange={(e) => onChoose(scopes, e.target.checked)}
-          />
-          {GROUPS[name]()}
-        </label>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {msg.consent_group_count({ ticked, total: scopes.length })}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-expanded={open}
-          aria-controls={items}
-          aria-label={msg.consent_group_details({ group: GROUPS[name]() })}
-          onClick={() => setOpen(!open)}
-        >
-          <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
-        </Button>
-      </div>
-      <ul id={items} hidden={!open} className="space-y-1 border-t px-3 py-2">
-        {scopes.map((s) => (
-          <li key={s}>
-            <label className="flex cursor-pointer items-start gap-2.5 py-1">
-              <input
-                type="checkbox"
-                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
-                checked={chosen.has(s)}
-                onChange={(e) => onChoose([s], e.target.checked)}
-              />
-              {PERMISSIONS[s]()}
-            </label>
-          </li>
-        ))}
-      </ul>
-    </li>
+    <Disclosure asChild open={open} onOpenChange={setOpen}>
+      <li className="rounded-lg border">
+        <div className="flex items-center gap-2 py-1 pr-1 pl-3">
+          <Checkbox
+            className="min-w-0 flex-1 py-1.5 font-medium"
+            checked={ticked === scopes.length ? true : ticked > 0 ? "indeterminate" : false}
+            onCheckedChange={(on) => onChoose(scopes, on === true)}
+          >
+            {GROUPS[name]()}
+          </Checkbox>
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            {msg.consent_group_count({ ticked, total: scopes.length })}
+          </span>
+          <DisclosureTrigger asChild>
+            <IconButton size="sm" label={msg.consent_group_details({ group: GROUPS[name]() })}>
+              <ChevronDown aria-hidden className={cn("transition-transform", open && "rotate-180")} />
+            </IconButton>
+          </DisclosureTrigger>
+        </div>
+        <DisclosureContent asChild>
+          <ul className="space-y-1 border-t px-3 py-2">
+            {scopes.map((s) => (
+              <li key={s}>
+                <Checkbox
+                  className="items-start py-1"
+                  checked={chosen.has(s)}
+                  onCheckedChange={(on) => onChoose([s], on === true)}
+                >
+                  {PERMISSIONS[s]()}
+                </Checkbox>
+              </li>
+            ))}
+          </ul>
+        </DisclosureContent>
+      </li>
+    </Disclosure>
   );
 };
 
@@ -228,21 +218,21 @@ export const Consent = () => {
 
   return (
     <main className="glow relative grid min-h-dvh place-items-center overflow-hidden p-6">
-      <div className="w-full max-w-md space-y-6 rounded-3xl border bg-background/60 px-6 pt-8 pb-6 shadow-xl glass sm:px-8 sm:pt-10 sm:pb-8">
+      <div className="w-full max-w-md space-y-6 rounded-xl border bg-background/60 px-6 pt-8 pb-6 shadow-float glass sm:px-8 sm:pt-10 sm:pb-8">
         <div className="flex flex-col items-center gap-4 text-center">
-          <Logo aria-hidden className="size-14 drop-shadow-[0_12px_32px_oklch(0.5_0.2_22_/_50%)]" />
+          <Logo aria-hidden className="size-14 drop-shadow-brand-glow" />
           {view && (
             <div className="space-y-2">
-              <h1 className="text-xl font-semibold tracking-tight text-balance break-words">
+              <h1 className="text-title font-semibold text-balance break-words">
                 {msg.consent_title({ name: view.name })}
               </h1>
-              <p className="text-sm text-balance text-muted-foreground">{msg.consent_lede()}</p>
+              <p className="text-body text-balance text-muted-foreground">{msg.consent_lede()}</p>
             </div>
           )}
         </div>
         {view && (
           <>
-            <dl className="divide-y rounded-lg border text-sm">
+            <dl className="divide-y rounded-lg border text-meta">
               {view.verified ? (
                 <Row label={msg.consent_client_host()} value={view.clientHost} />
               ) : (
@@ -251,22 +241,17 @@ export const Consent = () => {
               <Row label={msg.consent_redirect_host()} value={view.redirectHost} />
               <Row label={msg.consent_resources()} value={list(view.resources.map((r) => RESOURCES[r]()))} />
             </dl>
-            {view.loopback && (
-              <p className="flex gap-2 text-sm text-warning">
-                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                {msg.consent_loopback()}
-              </p>
-            )}
+            {view.loopback && <Callout tone="warning">{msg.consent_loopback()}</Callout>}
             <div className="space-y-2">
-              <h2 className="text-sm font-medium">{msg.consent_scopes()}</h2>
+              <h2 className="text-body font-medium">{msg.consent_scopes()}</h2>
               {view.groups.length > 0 ? (
-                <ul className="space-y-2 text-sm">
+                <ul className="space-y-2 text-body">
                   {view.groups.map((g) => (
                     <Group key={g.name} name={g.name} scopes={g.scopes} chosen={chosen} onChoose={choose} />
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted-foreground">{msg.consent_no_scopes()}</p>
+                <p className="text-body text-muted-foreground">{msg.consent_no_scopes()}</p>
               )}
             </div>
             <div className="flex gap-2">
@@ -285,7 +270,7 @@ export const Consent = () => {
           </>
         )}
         {error && (
-          <p role="alert" className="text-center text-sm text-balance text-destructive">
+          <p role="alert" className="text-center text-body text-balance text-destructive">
             {error}
           </p>
         )}

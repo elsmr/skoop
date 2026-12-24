@@ -6,35 +6,14 @@
 //   --lan   listen on every interface, so a TV on the network can sign in
 //   --otel  start ClickStack (compose.dev.yml) and export traces, metrics and logs to it
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { git, ROOT, SLOT } from "../scripts/slot";
 
 const flags = new Set(process.argv.slice(2));
-const ROOT = realpathSync(resolve(import.meta.dir, ".."));
 const WORKTREE = basename(ROOT);
 const MAIN = join(ROOT, "packages/cli/src/main.ts");
 const COMPOSE = ["docker", "compose", "-f", join(ROOT, "compose.dev.yml"), "--profile", "otel"];
-// Outside a git checkout (the dev:docker image) there is one slot and the TV lock sits in .dev.
-const git = (...args: string[]) =>
-  Bun.which("git")
-    ? Bun.spawnSync(["git", "-C", ROOT, ...args])
-        .stdout.toString()
-        .trim()
-    : "";
-
-// One slot per worktree, kept in .dev/slot: its ports survive a restart and no other worktree has them.
-const slotIn = (dir: string) => {
-  const file = join(dir, ".dev/slot");
-  return existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
-};
-const others = git("worktree", "list", "--porcelain")
-  .split("\n")
-  .flatMap((l) => (l.startsWith("worktree ") && existsSync(l.slice(9)) ? [realpathSync(l.slice(9))] : []))
-  .filter((w) => w !== ROOT);
-const taken = new Set(others.map(slotIn));
-const SLOT = slotIn(ROOT) ?? Array.from({ length: 100 }, (_, i) => i).find((i) => !taken.has(i)) ?? 0;
-mkdirSync(join(ROOT, ".dev"), { recursive: true });
-writeFileSync(join(ROOT, ".dev/slot"), `${SLOT}\n`);
 
 const OTLP = "http://localhost:4318";
 if (flags.has("--otel")) {
@@ -117,7 +96,7 @@ if (!d.up) {
   process.exit(1);
 }
 await d.claim(USER.name, USER.password);
-await d.asUser(USER.name, USER.password, "users:write");
+await d.asUser(USER.name, USER.password, "users:write watch");
 const guest = await d.api<{ id?: number }>("/api/users", {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -171,6 +150,20 @@ for (const s of [SHOW, meridian, tidewater]) {
 }
 await skoop(h, "follow", SHOW.imdb_id, "--season", "1");
 await writeUntagged(h, seed.sample);
+
+// Some history, so Home has something to continue: Harbor Lights 42% in, Quiet Signal two episodes in.
+for (const [path, body] of [
+  [`${MOVIE.imdb_id}/movie`, { position: 2400, duration: 5700 }],
+  [`${SHOW.imdb_id}/${ep(1)}`, { watched: true }],
+  [`${SHOW.imdb_id}/${ep(2)}`, { watched: true }],
+] as const) {
+  const r = await d.api<object>(`/api/watch/${path}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (Object.keys(r).length) console.error(`watch ${path}: ${JSON.stringify(r)}`);
+}
 
 // A TV signs in with a code someone types on /activate; here every waiting code is approved
 // as the owner. The event the daemon publishes carries only part of the code, hence the database.

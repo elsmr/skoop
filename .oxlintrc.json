@@ -63,7 +63,7 @@
   "ignorePatterns": ["dist", "node_modules", ".dev", "packages/web/dist"],
   "overrides": [
     {
-      "files": ["packages/web/src/shared/ui/**"],
+      "files": ["packages/ui/src/**"],
       "rules": {
         "typescript/consistent-type-assertions": "off",
         "typescript/no-non-null-assertion": "off",
@@ -73,15 +73,39 @@
       }
     },
     {
+      "files": ["packages/ui/stories/**"],
+      "rules": {
+        "skoop/no-jsx-literals": "off"
+      }
+    },
+    {
       "files": ["packages/api/src/oauth.ts"],
       "rules": {
-        "skoop/no-throw": "off"
+        "skoop/no-throw": "off",
+        "typescript/no-unsafe-class-instance-assignment": "off"
       }
     },
     {
       "files": ["packages/web/src/**", "packages/receiver/src/**"],
       "rules": {
         "no-console": ["error", { "allow": ["debug"] }]
+      }
+    },
+    {
+      "files": ["packages/web/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "radix-ui", "message": "Primitives come from @skoop/ui." },
+              { "name": "class-variance-authority", "message": "Primitives come from @skoop/ui." }
+            ],
+            "patterns": [
+              { "group": ["@/shared/ui/*", "@/shared/motion"], "message": "Primitives and motion come from @skoop/ui." }
+            ]
+          }
+        ]
       }
     }
   ]

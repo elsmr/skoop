@@ -1,106 +1,115 @@
 import { type RA } from "@skoop/std/result";
-import { ArrowUp, Check, Clock, EyeOff, MoreHorizontal, Play, Rss, TriangleAlert, Undo2 } from "lucide-react";
+import { Check, EyeOff, type LucideIcon, MoreHorizontal, Play, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import * as m from "motion/react-m";
-import { memo, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { Fragment, memo, useEffect, useId, useRef, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+  IconButton,
+  KbdCombo,
+  DUR,
+  EASE,
+  spring,
+  cn,
+  ProgressLine,
+  Rating,
+} from "@skoop/ui";
+import { create } from "zustand";
 import { Link } from "wouter";
-import { ImdbSquare, onPoster, RtMark, TmdbMark } from "@/shared/Marks";
+import { navigate } from "wouter/use-browser-location";
+import { can } from "@/auth/session";
+import { chordOf, hint, SHORTCUTS, type ShortcutId } from "@/keys";
+import { isActive, type Title } from "@/library/model";
+import { RemoveDialog, removeTitle } from "@/title/MoreMenu";
+import { useArtColour } from "@/shared/art";
 import { Poster, posterId } from "@/shared/Poster";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
-import { scopeWords } from "@/title/AutoDialog";
 import { seedOf } from "@/title/seed";
-import { Badge } from "@/shared/ui/badge";
-import { Button } from "@/shared/ui/button";
-import { Progress } from "@/shared/ui/progress";
-import { cn } from "@/shared/utils";
 import { clock } from "@/player/labels";
 import { nativeMenu } from "@/player/native";
-import { isFailure } from "@/activity/dismissed";
-import { cap, left, list, mbs, percent, runtime, years } from "@/shared/format";
-import {
-  type CardStatus,
-  cardStatus,
-  indexingFailed,
-  isActive,
-  partwayMark,
-  playKey,
-  targetKey,
-  type Title,
-  today,
-} from "@/library/model";
+import { artOf, cardView, type Tag as TagView } from "@/library/card";
 import { m as msg } from "@/paraglide/messages";
 import { useMe, usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
-import { refreshWatch, useWatch, markWatch, reportWatch } from "@/api/watch";
+import { refreshWatch, useWatch, markWatch, markUndoable, reportWatch } from "@/api/watch";
+import { undoable } from "@/shared/hooks";
 import { items } from "@/api/items";
 
-const spring = { type: "spring", stiffness: 380, damping: 32, mass: 0.8 } as const;
+// The one state worth a word, flush to the bottom edge of the art.
+const Tag = ({ tone, text }: TagView) => (
+  <span
+    className={cn(
+      "absolute bottom-0 left-1/2 inline-flex h-5 -translate-x-1/2 items-center whitespace-nowrap rounded-t-sm px-2 text-2xs font-semibold leading-none bg-scrim/70 glass-sm",
+      tone === "glass" && "text-scrim-foreground",
+      tone === "quiet" && "text-scrim-foreground/80",
+    )}
+  >
+    {text}
+  </span>
+);
 
-const HOLD: Record<NonNullable<Extract<CardStatus, { kind: "download" }>["hold"]>, () => string> = {
-  metadata: msg.fetching_metadata,
-  paused: msg.paused,
-  stalled: msg.stalled,
-};
-// The status bar's two lines: what is coming, then how far along it is.
-const statusLines = (p: CardStatus) =>
-  p.kind === "download"
-    ? [
-        p.what,
-        (p.hold === "metadata"
-          ? [HOLD.metadata()]
-          : [
-              percent(p.ratio),
-              p.hold ? HOLD[p.hold]() : mbs(p.rate),
-              !p.hold && p.left !== undefined ? msg.time_left({ time: left(p.left) }) : "",
-            ]
-        )
-          .filter(Boolean)
-          .join(" · "),
-      ]
-    : [
-        msg.preparing_for_playback_progress(),
-        [p.ratio === undefined ? "" : percent(p.ratio), p.count > 1 ? msg.files_count({ count: p.count }) : ""]
-          .filter(Boolean)
-          .join(" · "),
-      ];
-
-// A near-opaque plate rather than a gradient, so the words hold on any poster.
-// The bar runs along its top edge, apart from the watched bar at the bottom.
-const StatusBar = ({ p }: { p: CardStatus }) => {
-  const [what, how] = statusLines(p);
-  const hold = p.kind === "download" ? p.hold : undefined;
-  const indeterminate = hold === "metadata" || p.ratio === undefined;
-  return (
-    <div className="absolute -inset-x-px -bottom-px bg-black/80 text-white glass-sm">
-      <Progress
-        value={indeterminate ? 100 : (p.ratio ?? 0) * 100}
-        className={cn(
-          "h-[3px] rounded-none bg-white/15",
-          indeterminate && "animate-pulse [&>*]:bg-white/40",
-          hold === "paused" && "[&>*]:bg-white/60",
-          hold === "stalled" && "[&>*]:bg-warning",
-        )}
-      />
-      <div className="px-2 pb-2 pt-1.5 leading-tight">
-        <div className="truncate text-xs font-medium">{what}</div>
-        {how && (
-          <div
-            className={cn(
-              "mt-0.5 truncate text-[11px] tabular-nums text-white/70",
-              hold === "stalled" && "text-warning",
-            )}
-          >
-            {how}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+// The TV's caption marquee (TitleCard.kt Glide), once per activation: a line too long for its
+// slot waits, glides to its end at a steady pace, holds, fades out and comes back at its start.
+// Left mid-way, it slides back from wherever it got to; the line is ellipsised again once it is home.
+const ACTIVE = ":hover, :has(:focus-visible), [data-held]";
+const glide = (card: HTMLElement, active: boolean) => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ms = (s: number) => s * 1000;
+  const std = `cubic-bezier(${EASE.std.join(",")})`;
+  for (const text of card.querySelectorAll<HTMLElement>(".title-card-glide")) {
+    const line = text.parentElement;
+    if (!line) continue;
+    const now = getComputedStyle(text);
+    const from = { transform: now.transform, opacity: now.opacity };
+    for (const a of text.getAnimations()) a.cancel();
+    const over = line.scrollWidth - line.clientWidth;
+    if (active && !still && over > 0.5) {
+      const pace = ms(over / parseFloat(getComputedStyle(line).getPropertyValue("--speed-glide")));
+      const end = `translateX(${-over}px)`;
+      const marks = [ms(DUR.glideDelay), pace, ms(DUR.glideHold), ms(DUR.base), ms(DUR.slow)];
+      const total = marks.reduce((a, b) => a + b, 0);
+      const at = marks.map((_, i) => marks.slice(0, i + 1).reduce((a, b) => a + b, 0) / total);
+      line.dataset.glide = "";
+      text.animate(
+        [
+          { ...from, offset: 0, easing: std },
+          { transform: "none", opacity: 1, offset: at[0], easing: "linear" },
+          { transform: end, opacity: 1, offset: at[1] },
+          { transform: end, opacity: 1, offset: at[2], easing: std },
+          { transform: end, opacity: 0, offset: at[3] },
+          { transform: "none", opacity: 0, offset: at[3], easing: std },
+          { transform: "none", opacity: 1, offset: 1 },
+        ],
+        total,
+      );
+    } else if (!active && line.dataset.glide !== undefined) {
+      text.animate([from, { transform: "none", opacity: 1 }], { duration: ms(DUR.base), easing: std }).onfinish = () =>
+        delete line.dataset.glide;
+    }
+  }
 };
 
-// Shows on hover or focus within the card; the poster's bottom gradient sits underneath.
-const REVEAL =
-  "opacity-0 transition-[opacity,transform] duration-200 ease-out group-focus-within:opacity-100 group-hover:opacity-100";
+// The card a title is opened from carries its art to the title page.
+// Motion pairs shared art by id alone and a title can have several cards on a
+// page, so only that card holds the id. Picked on press, before the click opens.
+// Once the hero has taken the art over the card lets the id go, so the hero
+// flies itself back on close (TitlePage), even mid-open, instead of handing
+// over to the card's art, which its row clips.
+const useOrigin = create<{ card?: string; taken?: boolean }>(() => ({}));
+export const taken = () => useOrigin.setState({ taken: true });
+
+type Action = {
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+  keys?: ShortcutId;
+  // Where a link would go; `run` does the same where there is none to click.
+  href?: string;
+  run: () => void;
+};
 
 // `t` keeps its identity across snapshots unless something shown here changed
 // (model.ts merge).
@@ -109,34 +118,46 @@ export const TitleCard = memo(
     t,
     eager,
     resume = false,
-    shared = true,
+    caption = "always",
   }: {
     t: Title;
     eager?: boolean;
     // In the Continue watching row, which the menu can take the title off.
     resume?: boolean;
-    // The poster flies to the title page; a second card for the same title must not compete for it.
-    shared?: boolean;
+    // A wall is scanned by name, so its captions always show; a row shows only the active card's.
+    caption?: "always" | "active";
   }) => {
     // The built-in player is preferred, so the card offers Play; otherwise
     // the player choice lives on the title page.
     const direct = usePrefs((p) => (p.player ?? "builtin") === "builtin");
     const watch = useWatch((s) => s.watch);
+    const id = useId();
+    const origin = useOrigin((s) => s.card === id);
+    const shared = useOrigin((s) => s.card === id && !s.taken);
+    const pick = () => useOrigin.setState({ card: id, taken: false });
     // Rating sources to show on hover; unset = all.
-    const show = useMe((s) => s.me?.ratings);
-    const target = targetKey(t, watch);
-    const key = direct ? playKey(t, watch) : undefined;
-    const mark = partwayMark(t, watch, key);
-    const row = watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === target);
-    // In the grid a show's menu marks the whole series; only Continue watching
-    // stands for one episode. With something watched and nothing offered next,
-    // the user is through everything on disk.
-    const series = t.kind === "series" && !resume;
-    const anyWatched = watch?.rows.some((r) => r.imdbId === t.imdbId && r.watched) ?? false;
-    const seriesDone = anyWatched && watch?.next[t.imdbId] === undefined;
+    const ratings = useMe((s) => s.me?.ratings);
     // Episode names live only in the title's detail, so a Continue watching
     // card asks for it; the key alone is the caption until it lands.
     const [episodeTitle, setEpisodeTitle] = useState<string>();
+    const {
+      target,
+      key,
+      mark,
+      progress,
+      row,
+      series,
+      anyWatched,
+      seriesDone,
+      what,
+      incoming,
+      watched,
+      stalled,
+      tag,
+      extra,
+      imdb,
+      meta,
+    } = cardView(t, watch, { resume, direct, ratings, episodeTitle });
     useEffect(() => {
       if (!resume || !target || target === "movie") return;
       let live = true;
@@ -147,16 +168,18 @@ export const TitleCard = memo(
         live = false;
       };
     }, [resume, target, t.imdbId]);
-    const put = async (p: RA<unknown>) => {
-      await p.orTee((f) => toast.error(f.message));
-      refreshWatch();
-    };
-    const what = key === undefined || key === "movie" ? t.title : msg.key_of_title({ key, title: t.title });
+    const put = (said: string, p: () => RA<unknown>, o?: { hidden?: boolean }) =>
+      void undoable(said, () => markUndoable(t.imdbId, p, o), { after: refreshWatch });
+    const name = { name: t.title };
     // Warm what the click will need once the pointer settles, not on every pass
     // over the grid. A direct-play card skips the title page, so the player chunk
     // has to be fetched from here.
     const hover = useRef<ReturnType<typeof setTimeout>>(undefined);
+    // The glow under an active card is its art's colour, read the first time it is active.
+    const [lit, setLit] = useState(false);
+    const glow = useArtColour(lit ? artOf(t) : undefined);
     const warm = () => {
+      setLit(true);
       clearTimeout(hover.current);
       hover.current = setTimeout(() => {
         items.prefetch(t.imdbId);
@@ -164,257 +187,269 @@ export const TitleCard = memo(
       }, 150);
     };
     const cool = () => clearTimeout(hover.current);
-    const p = cardStatus(t);
-    const seeding = t.downloads.filter((j) => j.state === "imported").length;
-    const failed = t.downloads.filter(isFailure);
-    const following = t.follows.find((f) => f.state === "active");
-    const waiting = following?.releasableAt && following.releasableAt > today();
-    const incoming = !t.onDisk && t.downloads.some(isActive);
-    const state = p
-      ? list([p.kind === "download" ? msg.state_downloading() : "", ...statusLines(p)].filter(Boolean))
-      : seeding
-        ? msg.state_in_library_seeding()
-        : t.onDisk
-          ? msg.state_in_library()
-          : following
-            ? waiting
-              ? msg.auto_download_from({ date: following.releasableAt ?? "" })
-              : msg.auto_download_on()
-            : "";
-    const label = list(
-      [
-        t.title,
-        String(t.year ?? ""),
-        t.kind === "series" ? msg.series() : msg.movie(),
-        state,
-        mark?.duration ? msg.percent_watched({ percent: percent(mark.position / mark.duration) }) : "",
-        failed.length ? msg.n_failed({ count: failed.length }) : "",
-      ].filter(Boolean),
-    );
-    const actions =
+    // The menu keeps its card looking active while open. The card opens it
+    // from the keyboard; ⋯ is for the pointer, so a card is one Tab stop.
+    const [held, setHeld] = useState(false);
+    const link = useRef<HTMLAnchorElement>(null);
+    // Whether the card was active as CSS sees it (ACTIVE), read a frame after the event that may change it.
+    const card = useRef<HTMLDivElement>(null);
+    const wasActive = useRef(false);
+    const sync = () =>
+      requestAnimationFrame(() => {
+        const el = card.current;
+        if (!el || el.matches(ACTIVE) === wasActive.current) return;
+        wasActive.current = !wasActive.current;
+        glide(el, wasActive.current);
+      });
+    useEffect(() => {
+      sync();
+    }, [held]);
+    const described = useId();
+    // Series in the grid are marked whole; anything else by the episode or film the card stands for.
+    const mark1 = (to: boolean) =>
       target === undefined
-        ? []
-        : [
-            series &&
-              !seriesDone && {
-                id: "watched",
-                label: msg.mark_watched(),
-                Icon: Check,
-                run: () => void put(markWatch(t.imdbId, { watched: true })),
-              },
-            series &&
-              anyWatched && {
-                id: "unwatched",
-                label: msg.mark_unwatched(),
-                Icon: Undo2,
-                run: () => void put(markWatch(t.imdbId, { watched: false })),
-              },
-            !series &&
-              !row?.watched && {
-                id: "watched",
-                label: msg.mark_watched(),
-                Icon: Check,
-                run: () => void put(reportWatch(t.imdbId, target, { watched: true })),
-              },
-            !series &&
-              row && {
-                id: "unwatched",
-                label: row.watched ? msg.mark_unwatched() : msg.reset_progress(),
-                Icon: Undo2,
-                run: () => void put(reportWatch(t.imdbId, target, { watched: false })),
-              },
-            resume && {
-              id: "hide",
-              label: msg.hide(),
-              Icon: EyeOff,
-              run: () => void put(markWatch(t.imdbId, { hidden: true })),
-            },
-          ].filter((a) => a !== false && a !== undefined);
-    const r = t.item?.ratings;
-    const ratings = onPoster(show, r);
+        ? undefined
+        : () =>
+            put(to ? msg.a11y14b_marked_watched(name) : msg.a11y14b_marked_unwatched(name), () =>
+              series ? markWatch(t.imdbId, { watched: to }) : reportWatch(t.imdbId, target, { watched: to }),
+            );
+    const seen = series
+      ? { watch: seriesDone ? undefined : mark1(true), unwatch: anyWatched ? mark1(false) : undefined }
+      : { watch: row?.watched ? undefined : mark1(true), unwatch: row?.watched ? mark1(false) : undefined };
+    const removable = can("downloads:write") && (t.onDisk || t.downloads.some(isActive));
+    const [confirming, setConfirming] = useState(false);
+    const menu = target !== undefined || removable;
+    // Under the keys the focused card answers to.
+    const shortcuts: Partial<Record<ShortcutId, () => void>> = {
+      "card.menu": () => setHeld(true),
+      "card.play": key ? () => navigate(playPath(t.imdbId, key), { state: seedOf(t) }) : undefined,
+      "card.restart":
+        key && mark ? () => navigate(playPath(t.imdbId, key, { at: 0 }), { state: seedOf(t) }) : undefined,
+      "card.watched": seen.watch ?? seen.unwatch,
+      "card.remove": removable ? () => setConfirming(true) : undefined,
+    };
+    // What the ⋯ menu offers, and the desktop shell's native menu.
+    const actions: Action[] = [
+      key && {
+        id: "play",
+        label: mark ? msg.resume_into({ time: clock(mark.position), what }) : `${msg.play()} ${what}`,
+        Icon: Play,
+        keys: "card.play" as const,
+        href: playPath(t.imdbId, key),
+        run: shortcuts["card.play"],
+      },
+      key &&
+        mark && {
+          id: "restart",
+          label: msg.from_the_beginning(),
+          Icon: RotateCcw,
+          keys: "card.restart" as const,
+          href: playPath(t.imdbId, key, { at: 0 }),
+          run: shortcuts["card.restart"],
+        },
+      { id: "watched", label: msg.mark_watched(), Icon: Check, keys: "card.watched" as const, run: seen.watch },
+      {
+        id: "unwatched",
+        label: msg.mark_unwatched(),
+        Icon: Undo2,
+        keys: seen.watch ? undefined : ("card.watched" as const),
+        run: seen.unwatch,
+      },
+      !series &&
+        target &&
+        row &&
+        !row.watched && {
+          id: "reset",
+          label: msg.reset_progress(),
+          Icon: Undo2,
+          run: () => put(msg.a11y14b_progress_reset(name), () => reportWatch(t.imdbId, target, { watched: false })),
+        },
+      resume && {
+        id: "hide",
+        label: msg.hide(),
+        Icon: EyeOff,
+        run: () => put(msg.a11y14b_hidden(name), () => markWatch(t.imdbId, { hidden: true }), { hidden: true }),
+      },
+      {
+        id: "remove",
+        label: msg.remove_from_library_ellipsis(),
+        Icon: Trash2,
+        keys: "card.remove" as const,
+        run: shortcuts["card.remove"],
+      },
+    ].flatMap((a) => (a && a.run ? [{ ...a, run: a.run }] : []));
+    const onCardKey = (e: React.KeyboardEvent) => {
+      if (!menu || e.repeat) return;
+      const chord = e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") ? "." : chordOf(e);
+      const hit = SHORTCUTS.find((s) => s.group === "card" && s.keys.includes(chord));
+      const run = hit && shortcuts[hit.id];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    };
     return (
       <m.li
         layout
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
-        whileHover={{ scale: 1.03, y: -2 }}
+        exit={{ opacity: 0, scale: 0.96, transition: { duration: DUR.fast } }}
         whileTap={{ scale: 0.99 }}
-        transition={spring}
+        transition={spring()}
         tabIndex={-1}
-        className="group relative"
         onPointerEnter={warm}
         onPointerLeave={cool}
         onFocus={warm}
         onBlur={cool}
         onContextMenu={nativeMenu(actions)}
       >
-        <Link
-          href={titlePath(t.imdbId)}
-          state={seedOf(t)}
-          data-card
-          aria-label={label}
-          className="block w-full rounded-lg text-left outline-none"
+        <div
+          ref={card}
+          className="title-card"
+          data-caption={caption}
+          data-held={held || undefined}
+          style={{ "--art": glow }}
+          onPointerEnter={sync}
+          onPointerLeave={sync}
+          onFocus={sync}
+          onBlur={sync}
         >
-          {/* Overlays are placed against the poster, not the caption below it. */}
-          <div className="relative">
-            <Poster
-              imdbId={t.imdbId}
-              title={t.title}
-              src={t.poster}
-              pending={t.pending}
-              dim={incoming}
-              layoutId={shared ? posterId(t.imdbId) : undefined}
-              eager={eager}
-            />
-
-            <div className="absolute inset-x-2 top-2 flex items-start justify-between gap-1">
-              <div className="flex flex-wrap gap-1">
-                {following && (
-                  <Badge
-                    variant="glass"
-                    role="img"
-                    tip={
-                      waiting
-                        ? msg.auto_download_from({ date: following.releasableAt ?? "" })
-                        : `${msg.auto_download()} · ${cap(scopeWords(following.scope))}`
-                    }
-                  >
-                    {waiting ? <Clock className="size-3" /> : <Rss className="size-3" />}
-                    {waiting && <span className="pr-0.5">{following.releasableAt?.slice(5)}</span>}
-                  </Badge>
+          <Link
+            href={titlePath(t.imdbId)}
+            state={seedOf(t)}
+            data-card
+            data-origin={origin || undefined}
+            onPointerDown={pick}
+            ref={link}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") pick();
+              onCardKey(e);
+            }}
+            aria-describedby={menu ? described : undefined}
+            aria-keyshortcuts={menu ? "Shift+F10" : undefined}
+            className="block w-full rounded-lg text-left outline-none"
+          >
+            {/* Overlays are placed against the art, not the caption below it. */}
+            <div className="title-card-art relative">
+              <Poster
+                imdbId={t.imdbId}
+                title={t.title}
+                src={artOf(t)}
+                pending={t.pending}
+                dim={incoming}
+                layoutId={shared ? posterId(t.imdbId) : undefined}
+                eager={eager}
+                // Picking the origin remounts the art mid-press; a click whose press
+                // landed on the old art would never fire.
+                className={cn(
+                  "title-card-poster pointer-events-none aspect-video rounded-(--card-radius) shadow-raised",
+                  stalled && "brightness-60 grayscale",
                 )}
-                {seeding > 0 && !p && (
-                  <Badge
-                    variant="glass"
-                    role="img"
-                    tip={`Seeding ${seeding} · In your library`}
-                    className="text-success"
-                  >
-                    <ArrowUp className="size-3" />
-                  </Badge>
+              />
+              <span
+                aria-hidden
+                className="title-card-ring pointer-events-none absolute -inset-(--card-ring-offset) rounded-[calc(var(--card-radius)+var(--card-ring-offset))] border-2 border-foreground"
+              />
+              <div aria-hidden>
+                {tag && <Tag {...tag} />}
+                {watched && !resume && (
+                  <span className="title-card-seen absolute right-2 top-2 grid size-5 place-items-center rounded-full bg-scrim/60 text-scrim-foreground">
+                    <Check className="size-3" />
+                  </span>
                 )}
-                {failed.length > 0 && (
-                  <Badge
-                    variant="glass"
-                    role="img"
-                    tip={`${failed.length} failed · Open for details`}
-                    className="text-destructive"
-                  >
-                    <TriangleAlert className="size-3" />
-                  </Badge>
-                )}
-                {indexingFailed(t) && (
-                  <Badge
-                    variant="glass"
-                    role="img"
-                    tip="Indexing failed · Cannot be played in the browser"
-                    className="text-destructive"
-                  >
-                    <TriangleAlert className="size-3" />
-                  </Badge>
+                {progress !== undefined && (
+                  <ProgressLine
+                    value={progress}
+                    tone={mark?.duration ? "watch" : stalled ? "stalled" : "download"}
+                    over="art"
+                    className={cn("absolute inset-x-2.5", tag ? "bottom-7" : "bottom-2.5")}
+                  />
                 )}
               </div>
             </div>
-
-            {/* Clipped here rather than by the poster: the poster is its own compositing layer,
-                and an overlay edge that has to land on exactly the same pixel row leaves a
-                hairline of poster showing at fractional sizes. Overshoot by 1px and clip. */}
-            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
-              {p && <StatusBar p={p} />}
-
-              {!p && (ratings.length > 0 || key) && (
-                <div
-                  className={cn(
-                    "absolute -inset-x-px -bottom-px flex h-14 translate-y-1 items-end gap-3 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2.5 pb-2 text-[11px] font-medium text-white group-focus-within:translate-y-0 group-hover:translate-y-0",
-                    REVEAL,
-                  )}
-                >
-                  {ratings.map((s) => (
-                    <span key={s} className="flex items-center gap-1">
-                      {s === "imdb" ? (
-                        <ImdbSquare className="h-3.5" />
-                      ) : s === "rottenTomatoes" ? (
-                        <RtMark className="h-3.5" score={r?.rottenTomatoes} />
-                      ) : (
-                        <TmdbMark className="h-3.5" />
-                      )}
-                      <span className="tabular-nums">{s === "rottenTomatoes" ? `${r?.[s]}%` : r?.[s]?.toFixed(1)}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {mark?.duration && (
-                <span className="absolute -inset-x-px -bottom-px h-[3px] bg-white/30">
-                  <span
-                    className="block h-full bg-primary"
-                    style={{ width: `${(100 * mark.position) / mark.duration}%` }}
-                  />
+            {/* The caption names the link, so what it shows is what is heard (WCAG 2.5.3). */}
+            <div className="title-card-caption mt-(--card-caption-gap) px-0.5">
+              <div className="truncate text-body leading-5.5 font-medium">
+                <span className="title-card-glide">{t.title}</span>
+              </div>
+              <div className="mt-px flex truncate text-meta leading-4 text-muted-foreground">
+                <span className="title-card-glide flex shrink-0 items-center gap-1">
+                  {meta.join(" · ")}
+                  {imdb !== undefined && meta.length > 0 && <span aria-hidden>·</span>}
+                  {imdb !== undefined && <Rating source="imdb" value={imdb.toFixed(1)} className="font-normal" />}
                 </span>
-              )}
+              </div>
             </div>
-          </div>
-          <div aria-hidden className="mt-2 px-0.5">
-            <div className="truncate text-sm font-medium leading-tight">{t.title}</div>
-            <div className="truncate text-xs text-muted-foreground">
-              {(t.kind === "movie"
-                ? [t.year, runtime(t.item?.runtimeMin)]
-                : resume
-                  ? [target, episodeTitle]
-                  : [
-                      years(t.item ?? t, t.episodes?.latestAired),
-                      t.episodes?.seasons && msg.n_seasons({ count: t.episodes.seasons }),
-                    ]
-              )
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
-          </div>
-        </Link>
+            {extra && <span className="sr-only">, {extra}</span>}
+          </Link>
 
-        {/* Siblings of the card link (anchors do not nest), laid over the poster. */}
-        {target && (
-          <span className="pointer-events-none absolute right-2 top-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="glass"
-                  size="icon-xs"
-                  aria-label={msg.more_for({ key: t.title })}
-                  className={cn(
-                    "pointer-events-auto size-6 rounded-full focus-visible:opacity-100 data-[state=open]:opacity-100",
-                    REVEAL,
-                  )}
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {actions.map((a) => (
-                  <DropdownMenuItem key={a.id} onClick={a.run}>
-                    <a.Icon aria-hidden className="size-4" /> {a.label}
-                  </DropdownMenuItem>
-                ))}
+          {/* A sibling of the card link (anchors do not nest), laid over the art. */}
+          {menu && (
+            <DropdownMenu open={held} onOpenChange={setHeld}>
+              <span id={described} hidden>
+                {msg.a11y14b_card_actions()}
+              </span>
+              <div className="title-card-overlay pointer-events-none absolute inset-x-0 top-0 aspect-video">
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    variant="glass"
+                    size="xs"
+                    tabIndex={-1}
+                    label={msg.more_for({ key: t.title })}
+                    className="title-card-more pointer-events-auto absolute right-2 top-2 opacity-0 transition-opacity focus-visible:opacity-100"
+                  >
+                    <MoreHorizontal aria-hidden />
+                  </IconButton>
+                </DropdownMenuTrigger>
+              </div>
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  link.current?.focus();
+                }}
+              >
+                {actions.map(({ id: action, label, Icon, href, keys, run }) => {
+                  const line = (
+                    <>
+                      <Icon aria-hidden className="size-4" /> {label}
+                      {keys && (
+                        <DropdownMenuShortcut>
+                          <KbdCombo keys={hint(keys)} />
+                        </DropdownMenuShortcut>
+                      )}
+                    </>
+                  );
+                  return (
+                    <Fragment key={action}>
+                      {action === "remove" && target && <DropdownMenuSeparator />}
+                      {href ? (
+                        <DropdownMenuItem asChild>
+                          <Link href={href} state={seedOf(t)}>
+                            {line}
+                          </Link>
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem variant={action === "remove" ? "destructive" : undefined} onClick={run}>
+                          {line}
+                        </DropdownMenuItem>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
-          </span>
-        )}
-        {key && (
-          <span className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[2/3] place-items-center">
-            {/* Opacity animates on the glass element itself: a translucent ancestor is a
-                backdrop root and would hide the poster from the blur until fully opaque. */}
-            <Button asChild variant="glass" className={cn("pointer-events-auto size-11 rounded-full", REVEAL)}>
-              <Link
-                href={playPath(t.imdbId, key)}
-                state={seedOf(t)}
-                aria-label={mark ? msg.resume_into({ time: clock(mark.position), what }) : `${msg.play()} ${what}`}
-              >
-                <Play className="ml-0.5 size-5 fill-current" />
-              </Link>
-            </Button>
-          </span>
-        )}
+          )}
+          {removable && (
+            <RemoveDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              title={t.title}
+              kind={t.kind}
+              active={t.downloads.some(isActive)}
+              onRemove={() => void removeTitle(t.imdbId, t.title)}
+            />
+          )}
+        </div>
       </m.li>
     );
   },

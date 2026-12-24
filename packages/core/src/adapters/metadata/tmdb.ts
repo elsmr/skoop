@@ -41,7 +41,12 @@ const Detail = v.object({
   status: v.optional(v.string()),
   genres: v.optional(v.array(v.object({ name: v.string() }))),
   original_language: v.optional(v.string()),
-  credits: v.optional(v.object({ cast: v.array(v.object({ name: v.string() })) })),
+  credits: v.optional(
+    v.object({
+      cast: v.array(v.object({ name: v.string() })),
+      crew: v.optional(v.array(v.object({ name: v.string(), job: v.optional(v.string()) }))),
+    }),
+  ),
   images: v.optional(
     v.object({ backdrops: v.array(v.object({ file_path: v.string(), iso_639_1: v.nullish(v.string()) })) }),
   ),
@@ -134,6 +139,8 @@ const toItem = (kind: Kind, d: Detail): MediaItem | undefined => {
     genres: genres((d.genres ?? []).map((g) => g.name)),
     language: d.original_language,
     cast: d.credits?.cast.slice(0, 8).map((c) => c.name),
+    // A series' crew is whoever worked on its latest season, not who made the show.
+    directors: kind === "movie" ? d.credits?.crew?.filter((c) => c.job === "Director").map((c) => c.name) : undefined,
     ids: { tmdb: d.id, tvdb: d.external_ids?.tvdb_id ?? undefined },
   };
 };

@@ -1,7 +1,8 @@
 import { attemptAsync } from "@skoop/std/result";
+import * as m from "motion/react-m";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { MediaItem, PlaybackEvent, CastState, Indexing, MediaFile, PlayLink } from "@skoop/contract";
-import { cn } from "@/shared/utils";
+import { snappy, cn, DUR } from "@skoop/ui";
 import { percent } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { BottomBar, TopBar } from "@/player/Bars";
@@ -15,7 +16,9 @@ import { BigPlay, Buffering, FlashBubble, OnTv, Preparing, Unplayable } from "@/
 import { Remote } from "@/player/Remote";
 import { creditsAt, introAt, NextUp, SkipIntro } from "@/player/Skips";
 import { useCast, useCastSubtitles } from "@/player/useCast";
-import { useFlash, useFullscreen, useIdle, usePip } from "@/player/useChrome";
+import { type PopOut, useFlash, useFullscreen, useIdle, usePip } from "@/player/useChrome";
+import { pipLeavesPage, pipOpens } from "@/player/pip";
+import { usePrefs } from "@/prefs";
 import { ahead, useHold } from "@/player/useHold";
 import { useMediaSession } from "@/player/useMediaSession";
 import { aidOf, connectMpv, type MpvEvent, mpvPatch, sidOf } from "@/player/native";
@@ -53,7 +56,11 @@ type Props = {
   onExpand?: () => void;
   onDismiss?: () => void;
   onPip?: (on: boolean) => void;
-  onMinimize: () => void;
+  // The player in a window of its own, where the browser has one; it shows
+  // the corner's controls there.
+  popOut?: PopOut;
+  // Whether leaving keeps playing; off, the unmount stops the TV as well.
+  keep?: boolean;
   // The episode after this one, when there is one on disk; offered in the credits.
   nextUp?: { key: string; seasonLeft: number; play: () => void };
   // The daemon's word on this file's index, when it is being built; `onIndex` asks for one.
@@ -66,6 +73,14 @@ type Props = {
   cast?: CastState;
   castTo?: string;
 };
+
+// What sits over the picture arrives once the box has moved into or out of
+// the corner, fading in rather than scaling with it. Not the flash: it
+// answers a key and cannot wait.
+const SETTLE = [
+  "[&>:not(video,[data-flash])]:animate-in [&>:not(video,[data-flash])]:fade-in-0 [&>:not(video,[data-flash])]:fill-mode-backwards",
+  "[&>:not(video,[data-flash])]:animation-duration-(--duration-fast) [&>:not(video,[data-flash])]:delay-(--duration-slow) motion-reduce:[&>:not(video,[data-flash])]:delay-0",
+].join(" ");
 
 export const Player = ({
   imdbId,
@@ -86,7 +101,8 @@ export const Player = ({
   onExpand,
   onDismiss,
   onPip,
-  onMinimize,
+  popOut,
+  keep = true,
   nextUp: next,
   indexing,
   onIndex,
@@ -104,6 +120,14 @@ export const Player = ({
   }, []);
   const shell = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
+  const windowed = popOut?.on === true;
+  // The corner's controls, in the tab's corner or filling the floating window.
+  const corner = mini || windowed;
+  // Into the window and back the picture jumps, as the box does in PlayerLayer.
+  const [moved, setMoved] = useState({ mini, windowed, jump: false });
+  if (moved.mini !== mini || moved.windowed !== windowed)
+    setMoved({ mini, windowed, jump: moved.windowed !== windowed });
+  const autoPip = usePrefs((p) => p.autoPip ?? false);
   // The full player owns the keyboard; the corner must not take focus from the page under it.
   useEffect(() => {
     if (!mini) page.current?.focus();
@@ -218,6 +242,7 @@ export const Player = ({
   const fullscreen = useFullscreen(shell);
   const resumeAt = useRef(startAt);
   const { hold, release, stall } = useHold(() => setPaused(true));
+
   const [mpvDuration, setMpvDuration] = useState<number>();
 
   const duration = file.duration ?? el?.duration ?? mpvDuration ?? 0;
@@ -445,20 +470,13 @@ export const Player = ({
     mpv?.set("speed", String(rate));
   }, [mpv, volume, muted, rate]);
 
-  // Entering the browser's floating window from the full player leaves the
-  // page, as the corner would; the window is the corner then. The overlay
-  // cannot follow, so the browser draws the track meanwhile. The window's ×
-  // pauses the video (Chromium, WebKit) and ends playback; its way back to
-  // the tab plays on, full size unless the corner opened it. That is back on
-  // the play route before `onPip` hears the end, which off it unmounts.
-  const pipFromCorner = useRef(false);
-  const pip = usePip(el, casting, (on) => {
-    if (!on && video.current?.paused !== false) onDismiss?.();
-    else if (!on && !pipFromCorner.current) onExpand?.();
+  // Entering the <video>'s own floating window from the full player leaves
+  // the page, as the corner would; the window is the corner then. The overlay
+  // cannot follow, so the browser draws the track meanwhile.
+  const pip = usePip(el, casting, popOut, (on, why) => {
     onPip?.(on);
     subs.present(on);
-    if (on) pipFromCorner.current = mini;
-    if (on && !mini) onClose();
+    if (on && !mini && pipLeavesPage(why)) onClose();
   });
 
   useMediaSession({
@@ -469,9 +487,18 @@ export const Player = ({
     duration,
     rate,
     paused,
-    actions: { toggle, skip, seek, next: next ? playNext : undefined },
+    actions: {
+      toggle,
+      skip,
+      seek,
+      next: next ? playNext : undefined,
+      pip: (why) => pipOpens(why, autoPip) && pip.enter(why),
+    },
   });
 
+  // Without the corner, closing the remote stops the TV too, which stays
+  // connected for the next cast. The desktop shell never has the corner, so
+  // there the TV plays on.
   useProgress({
     imdbId,
     file,
@@ -482,20 +509,13 @@ export const Player = ({
     last: () => (casting ? time : (video.current?.currentTime ?? time)),
     trace: () => attempt.current?.trace,
     onProgress,
+    onLeave: () => !keep && !mpv && cast.leave(),
   });
-
-  // mpv draws only under the full-size player: in the shell a corner would be sound without a picture.
-  const minimize = mpv
-    ? undefined
-    : () => {
-        if (document.fullscreenElement) void document.exitFullscreen();
-        onMinimize();
-      };
 
   const onKey = (e: KeyboardEvent | React.KeyboardEvent) => {
     const act = keyAction(e, {
       local: !casting,
-      mini,
+      mini: corner,
       canStep: mpv ? localPaused : (video.current?.paused ?? false),
       time,
       duration,
@@ -511,8 +531,9 @@ export const Player = ({
       rate: setRate,
       next: offer ? playNext : undefined,
       close: onClose,
-      minimize,
-      dismiss: onDismiss,
+      dismiss: windowed ? pip.leave : onDismiss,
+      pip: pip.toggle,
+      corner: windowed ? undefined : mini ? onExpand : keep ? onClose : undefined,
     });
     if (!act) return;
     e.preventDefault();
@@ -521,13 +542,15 @@ export const Player = ({
   };
   // The full player listens on the document: full screen, a closing time
   // field or the title's hover card leave focus on <body>, outside <main>, and
-  // macOS Safari does not focus what is clicked to bring it back.
+  // macOS Safari does not focus what is clicked to bring it back. In the
+  // floating window, that window's document.
   const onDocumentKey = useEffectEvent(onKey);
   useEffect(() => {
-    if (mini) return;
-    document.addEventListener("keydown", onDocumentKey);
-    return () => document.removeEventListener("keydown", onDocumentKey);
-  }, [mini]);
+    if (mini && !windowed) return;
+    const doc = page.current?.ownerDocument ?? document;
+    doc.addEventListener("keydown", onDocumentKey);
+    return () => doc.removeEventListener("keydown", onDocumentKey);
+  }, [mini, windowed]);
 
   // Once: the daemon dedupes, but the page should not nag on every render.
   const index = useEffectEvent(() => onIndex?.());
@@ -557,7 +580,7 @@ export const Player = ({
   const away = idle && !paused;
   const shown = !unplayable && !preparing;
   // mpv draws under the page: index.css clears everything above it while this is set.
-  const throughPage = mpv !== undefined && !mini && !casting && shown;
+  const throughPage = mpv !== undefined && !casting && shown;
 
   return (
     <main
@@ -566,20 +589,25 @@ export const Player = ({
       ref={page}
       data-mpv={throughPage ? "" : undefined}
       className={cn(
-        "text-white outline-none [--ring:oklch(1_0_0/60%)]",
-        !throughPage && "bg-black",
-        mini ? "relative w-full" : "absolute inset-0",
+        !throughPage && "bg-scrim",
+        "text-scrim-foreground outline-none [--ring:oklch(from_var(--scrim-foreground)_l_c_h/60%)]",
+        mini && !windowed ? "relative w-full" : "absolute inset-0",
       )}
-      onKeyDown={mini ? onKey : undefined}
+      onKeyDown={mini && !windowed ? onKey : undefined}
     >
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- Space and K toggle from the document */}
       <div
         ref={shell}
         className={cn(
           "relative w-full",
-          !throughPage && "bg-black",
-          mini && !casting ? "aspect-video" : "h-full",
-          away && !casting && !mini && "cursor-none",
+          !throughPage && "bg-scrim",
+          mini && !windowed && !casting ? "aspect-video" : "h-full",
+          away && !casting && !corner && "cursor-none",
+          SETTLE,
         )}
+        // The bars beside the picture are the picture's, for a click.
+        onClick={(e) => !corner && e.target === e.currentTarget && toggle()}
+        onDoubleClick={(e) => !corner && e.target === e.currentTarget && fullscreen.toggle()}
         onMouseMove={wake}
         onTouchStart={wake}
       >
@@ -601,10 +629,19 @@ export const Player = ({
           />
         ) : (
           // Kept mounted while the TV plays: it holds AirPlay availability and
-          // resumes from the TV's position when casting ends.
-          <video
+          // resumes from the TV's position when casting ends. 16:9 at either
+          // size, so the move into the corner scales the picture evenly.
+          <m.video
             ref={attach}
-            className={cn("h-full w-full", casting && "hidden")}
+            layout
+            layoutDependency={mini}
+            transition={moved.jump ? { duration: 0 } : snappy(DUR.page)}
+            className={cn(
+              corner
+                ? "h-full w-full"
+                : "absolute inset-0 m-auto aspect-video w-[min(100%,100dvh*var(--aspect-video))]",
+              casting && "hidden",
+            )}
             playsInline
             onClick={toggle}
             onDoubleClick={fullscreen.toggle}
@@ -666,7 +703,7 @@ export const Player = ({
           />
         )}
 
-        {mini && (
+        {corner && !(windowed && casting) && (
           <Mini
             imdbId={imdbId}
             title={title}
@@ -677,16 +714,16 @@ export const Player = ({
             waiting={waiting}
             time={time}
             duration={duration}
-            pip={pip.can && !pip.pip}
+            pip={!windowed && pip.can && !pip.pip}
             onToggle={toggle}
             onStop={cast.stop}
-            onPip={pip.enter}
-            onExpand={() => onExpand?.()}
-            onDismiss={() => onDismiss?.()}
+            onPip={() => pip.enter()}
+            onExpand={() => (windowed ? pip.leave() : onExpand?.())}
+            onDismiss={() => (windowed ? pip.leave() : onDismiss?.())}
           />
         )}
 
-        {!mini && casting && shown && (
+        {(!mini || windowed) && casting && shown && (
           <Remote
             imdbId={imdbId}
             file={file}
@@ -708,13 +745,13 @@ export const Player = ({
           />
         )}
 
-        {!mini && (blocked || (paused && !waiting && shown)) && !casting && flash?.icon !== "pause" && (
+        {!corner && (blocked || (paused && !waiting && shown)) && !casting && flash?.icon !== "pause" && (
           <BigPlay time={time} onPlay={toggle} />
         )}
 
-        <FlashBubble flash={!casting && !mini ? flash : undefined} />
+        <FlashBubble flash={!casting && !corner ? flash : undefined} />
 
-        {shown && !mini && (
+        {shown && (!mini || windowed) && (
           <canvas
             ref={canvas}
             aria-hidden
@@ -722,27 +759,27 @@ export const Player = ({
             className={cn("subtitles pointer-events-none absolute inset-0 h-full w-full", onTv && "hidden")}
           />
         )}
-        {shown && !mini && (
+        {shown && (!mini || windowed) && (
           <div
             ref={overlay}
             aria-live="off"
             data-hdr={subs.hdr ? "" : undefined}
             className={cn(
-              "subtitles pointer-events-none absolute inset-x-[5%] text-center transition-[bottom] duration-300 ease-out",
-              away ? "bottom-[6%]" : "bottom-24",
+              "subtitles pointer-events-none absolute inset-x-1/20 text-center transition-[bottom] duration-(--duration-slow) ease-out",
+              away ? "bottom-3/50" : "bottom-24",
               // The TV draws its own.
               onTv && "hidden",
             )}
           />
         )}
 
-        {!mini && !casting && remote.state !== "none" && remote.state !== "available" && (
+        {!corner && !casting && remote.state !== "none" && remote.state !== "available" && (
           <OnTv connected={remote.state === "connected"} />
         )}
 
-        {!mini && waiting && !casting && shown && !flash && !blocked && <Buffering downloading={downloading} />}
+        {!corner && waiting && !casting && shown && !flash && !blocked && <Buffering downloading={downloading} />}
 
-        {!mini && (
+        {!corner && (
           <TopBar
             away={away}
             casting={casting}
@@ -750,12 +787,13 @@ export const Player = ({
             lastAired={aired}
             title={title}
             label={label}
+            keep={keep}
             onWake={wake}
             onClose={onClose}
           />
         )}
 
-        {!mini && shown && !casting && (
+        {!corner && shown && !casting && (
           <BottomBar
             away={away}
             imdbId={imdbId}
@@ -783,15 +821,14 @@ export const Player = ({
             subs={subs}
             cast={cast}
             remote={remote}
-            pip={pip.can ? pip.enter : undefined}
-            onMinimize={minimize}
+            pip={pip.can ? () => pip.enter() : undefined}
             full={fullscreen.full}
             onFullscreen={fullscreen.toggle}
           />
         )}
 
         {/* After the controls, so it sits above their gradient, not under it. */}
-        {!mini && (intro || offer) && shown && (
+        {!corner && (intro || offer) && shown && (
           <div className="absolute right-4 bottom-24 flex flex-col items-end gap-2">
             {intro?.end !== undefined && !offer && <SkipIntro onSkip={() => seek(intro.end ?? time)} />}
             {offer && next && (

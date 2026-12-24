@@ -1,5 +1,16 @@
 # skoop
 
+## 0.4.0
+
+### Minor Changes
+
+- Lists are lean and paged, in the API and over MCP alike. `GET /api/downloads`, `/api/library`, `/api/follows` and `/api/search` (and `list_downloads`, `list_library`, `list_follows`, `search_titles`) take `limit` and `offset` (50 by default, 20 for search, at most 500) and answer `{ rows, total }` instead of a bare array; ask again with `offset` moved on while short of `total`. `/api/downloads` also takes `state` for every download in one state however old, `downloading` for those in flight. A download in a list carries its title as a card shows it, its subtitles as a count (`{ done, pending, failed }`), its release without the magnet and its torrent's files by name (`{ key, name, bytes, doneBytes }`); `GET /api/downloads/:id` keeps the whole title, every enrichment, the magnet and the files' paths. Library rows carry the same card title, and search hits leave out the cast, ids and tagline; `GET /api/items/:imdb` has them. `/api/status` and the live `status` and `library` events stay complete, with the same lean rows. API clients reading those lists must read `rows`, page, and fetch the detail for what moved there; the TV app is updated to match. A tool call or API request that takes longer than ten seconds — a search across slow indexers, a provider retrying — now gets its answer instead of a dropped connection.
+- MCP clients that register themselves (RFC 7591) can now connect, desktop apps among them. A client posts its name and redirect URIs to `/oauth/register`, advertised as `registration_endpoint` in the authorization server metadata, and gets a `client_id` and no secret: only public clients, redirects to https or to a loopback port on this computer. From then on it signs in like a client with a metadata document, through the consent page, which marks it unverified since anyone can use any name; Settings › Devices lists it by that name and revokes it alike. Each address may register ten clients an hour, and a client nobody approved within a day is forgotten.
+
+### Patch Changes
+
+- The title page follows downloads as they happen: an episode's progress moves without a reload, and an episode that finishes turns into one in the library on its own. An episode that already plays while it downloads looks like any other you can watch, with a thin line under its still for how much of it is here (hover or focus it for the figure); one that cannot play yet stays quiet and says how far along it is, or that it is waiting. Next up and a movie's Play say the same in a line of small print, and a season's heading counts the episodes still arriving.
+
 ## 0.3.0
 
 ### Minor Changes

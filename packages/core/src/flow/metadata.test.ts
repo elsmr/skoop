@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import type { Images } from "../adapters";
 import { configureLog } from "../log";
 import type { ImdbId, MediaItem, Metadata } from "@skoop/contract";
-import { openDb } from "../db";
+import { getItem, openDb, upsertItem } from "../db";
 import { cached, merge, metadataService } from "./metadata";
 import { errAsync, fail, okAsync } from "@skoop/std/result";
-import "../test";
+import { unwrap } from "../test";
 
 const item = (id: ImdbId, extra: Partial<MediaItem> = {}): MediaItem => ({
   imdbId: id,
@@ -128,4 +128,21 @@ test("cached: a provider that answered is not unanswered, found or not; one that
   await c.fresh(tt1, "movie");
   expect(c.unanswered(tt1, "movie")).toEqual(["down"]);
   configureLog({ sinks: [], level: "info" });
+});
+
+test("cached: a movie stored without directors is read once more, then counts as answered with or without one; a series never is", async () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const svc = (directors?: string[]) =>
+    cached(db, metadataService([provider("knows", [item("tt1", { directors }), item("tt2", { kind: "series" })])]));
+  unwrap(upsertItem(db, item("tt1"), { knows: { at: "2020-01-01T00:00:00Z", found: true } }));
+  unwrap(upsertItem(db, item("tt2", { kind: "series" }), { knows: { at: "2020-01-01T00:00:00Z", found: true } }));
+  expect(svc().unanswered(tt1, "movie")).toEqual(["knows"]);
+  expect(svc().unanswered("tt2", "series")).toEqual([]);
+
+  await svc().fresh(tt1, "movie");
+  expect(svc().unanswered(tt1, "movie")).toEqual([]);
+  expect(getItem(db, tt1)).toBeOk(expect.objectContaining({ directors: [] }));
+
+  await svc(["Ines Varga"]).fresh(tt1, "movie");
+  expect(svc().unanswered(tt1, "movie")).toEqual([]);
 });

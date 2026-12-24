@@ -1,9 +1,8 @@
-import { CircleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { can } from "@/auth/session";
 import { settingsPath } from "@/settings/Settings";
-import { Button } from "@/shared/ui/button";
+import { Button, Callout, CalloutTitle } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import type { Check, HealthReport, LibraryView } from "@skoop/contract";
 import { health, roots } from "@/api/settings";
@@ -40,13 +39,12 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
           {editable ? null : source === "env" ? (
             <>
               {" "}
-              {msg.set_by()} <code className="text-xs">SKOOP_LIBRARY__{check.name.toUpperCase()}</code>;{" "}
-              {msg.change_there_and_restart()}
+              {msg.set_by()} <code>SKOOP_LIBRARY__{check.name.toUpperCase()}</code>; {msg.change_there_and_restart()}
             </>
           ) : (
             <>
               {" "}
-              {msg.set_in_word()} <code className="text-xs">{configFile}</code>; {msg.change_there_and_restart()}
+              {msg.set_in_word()} <code>{configFile}</code>; {msg.change_there_and_restart()}
             </>
           )}
         </span>
@@ -72,18 +70,15 @@ export const Setup = () => {
   const blocked = report?.checks.filter((c) => c.required && c.ok === false) ?? [];
   if (!report || !blocked.length) return null;
   return (
-    <section
-      aria-labelledby="h-setup"
-      className="mb-6 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
-    >
-      <h2 id="h-setup" className="mb-2 flex items-center gap-2 font-medium">
-        <CircleAlert aria-hidden className="size-4 text-destructive" /> {msg.finish_setting_up()}
-      </h2>
+    <Callout tone="error" role="region" aria-labelledby="h-setup" className="mb-6">
+      <CalloutTitle asChild>
+        <h2 id="h-setup">{msg.finish_setting_up()}</h2>
+      </CalloutTitle>
       <ul className="space-y-1.5">
         {blocked.map((c) => (
           <Row key={c.name} check={c} configFile={report.instance.configFile} library={library} />
         ))}
       </ul>
-    </section>
+    </Callout>
   );
 };

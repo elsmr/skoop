@@ -207,7 +207,7 @@ player.setMessageInterceptor(cast.framework.messages.MessageType.EDIT_TRACKS_INF
   if (ids === undefined) return request;
   const chosen = textTracks().find((t) => ids.includes(t.trackId));
   context.sendCustomMessage(NS, undefined, { type: "subtitle", id: (chosen && idOf(chosen.trackContentId)) ?? null });
-  // oxlint-disable-next-line typescript/no-misused-spread -- CAF messages are plain JSON; the class is only their type
+  // oxlint-disable-next-line typescript/no-misused-spread, typescript/no-unsafe-class-instance-assignment -- CAF messages are plain JSON; the class is only their type
   return { ...request, activeTrackIds: ids };
 });
 player.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => mark(idOf(state.track?.url)));
@@ -262,6 +262,7 @@ if (video instanceof HTMLVideoElement) {
   video.textTracks.addEventListener("change", hide);
   video.textTracks.addEventListener("addtrack", hide);
 }
+// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- CAF options are plain objects; the class is only their type
 context.start({
   customNamespaces: { [NS]: cast.framework.system.MessageType.JSON },
   // Our own <video> under our own chrome, instead of <cast-media-player>.

@@ -34,6 +34,8 @@ export const MOVIE = {
   released: "2017-03-10T00:00:00.000Z",
   imdbRating: "7.4",
   genres: ["Drama"],
+  cast: ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
+  director: ["Ines Varga"],
   poster: poster("tt0000001"),
   background: background("tt0000001"),
 };
@@ -46,6 +48,7 @@ export const SHOW = {
   status: "Continuing",
   imdbRating: "8.1",
   genres: ["Drama"],
+  cast: ["Tomas Brandt", "June Halloran"],
   poster: poster("tt0000002"),
   background: background("tt0000002"),
   videos: [
@@ -65,7 +68,7 @@ export const TWINS = [
 // Glass Orchard. Never downloaded.
 export const UNTAGGED = [
   {
-    imdb_id: "tt0000014",
+    imdb_id: "tt0000015",
     type: "movie",
     name: "Glass Orchard",
     year: "2016",
@@ -74,7 +77,7 @@ export const UNTAGGED = [
     genres: ["Drama"],
   },
   {
-    imdb_id: "tt0000015",
+    imdb_id: "tt0000016",
     type: "movie",
     name: "Glass Orchard",
     year: "1987",
@@ -83,7 +86,7 @@ export const UNTAGGED = [
     genres: ["Drama"],
   },
   {
-    imdb_id: "tt0000016",
+    imdb_id: "tt0000017",
     type: "series",
     name: "Saltmarsh",
     year: "2015–2016",
@@ -96,6 +99,8 @@ export const UNTAGGED = [
 ];
 // The rest of the dev library (e2e/dev.ts decides which are downloaded, stalled,
 // followed or left for Add to find; AGENTS.md has the table). No test names these.
+// Names repeat across downloaded titles so a title page has someone to follow:
+// Ines Varga directed three, Hana Sorel two; Mara Okafor is in three.
 export const EXTRAS = [
   {
     imdb_id: "tt0000005",
@@ -114,6 +119,8 @@ export const EXTRAS = [
     runtime: "88 min",
     imdbRating: "7.8",
     genres: ["Comedy", "Romance"],
+    cast: ["Mara Okafor", "Felix Duarte"],
+    director: ["Hana Sorel"],
   },
   {
     imdb_id: "tt0000007",
@@ -123,6 +130,8 @@ export const EXTRAS = [
     runtime: "104 min",
     imdbRating: "6.2",
     genres: ["Thriller"],
+    cast: ["Rune Eklund", "Felix Duarte"],
+    director: ["Hana Sorel"],
   },
   {
     imdb_id: "tt0000008",
@@ -132,6 +141,8 @@ export const EXTRAS = [
     runtime: "131 min",
     imdbRating: "8.4",
     genres: ["Drama", "Mystery"],
+    cast: ["Lise Aalto", "Rune Eklund"],
+    director: ["Ines Varga"],
   },
   {
     imdb_id: "tt0000009",
@@ -150,6 +161,8 @@ export const EXTRAS = [
     runtime: "119 min",
     imdbRating: "7.1",
     genres: ["Drama"],
+    cast: ["Mara Okafor", "June Halloran"],
+    director: ["Ines Varga"],
   },
   {
     imdb_id: "tt0000011",
@@ -200,6 +213,16 @@ export const EXTRAS = [
       name: `Episode ${e}`,
       released: daysAgo(900 - e * 7),
     })),
+  },
+  {
+    imdb_id: "tt0000014",
+    type: "movie",
+    name: "The Long Night Before the Last Lighthouse Keeper Left Halden",
+    year: "2011",
+    runtime: "125 min",
+    imdbRating: "6.6",
+    genres: ["Drama"],
+    cast: ["June Halloran"],
   },
   ...UNTAGGED,
 ].map((m) => ({ ...m, poster: poster(m.imdb_id) }));

@@ -16,7 +16,7 @@ val skoopVersion =
 
 android {
   namespace = "io.github.elsmr.skoop"
-  compileSdk = 37
+  compileSdk { version = release(37) { minorApiLevel = 2 } }
 
   defaultConfig {
     applicationId = "io.github.elsmr.skoop"
@@ -75,7 +75,6 @@ dependencies {
   implementation(libs.serialization.json)
   implementation(libs.coil.compose)
   implementation(libs.coil.okhttp)
-  implementation(libs.haze)
   implementation(libs.cast.tv)
   implementation(libs.tvprovider)
 }

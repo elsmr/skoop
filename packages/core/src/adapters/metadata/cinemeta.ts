@@ -31,6 +31,7 @@ const Meta = v.object({
   genres: v.nullish(v.array(v.string())),
   genre: v.nullish(v.array(v.string())),
   cast: v.nullish(v.array(v.string())),
+  director: v.nullish(v.array(v.string())),
   moviedb_id: num,
   tvdb_id: num,
   videos: v.nullish(
@@ -79,6 +80,8 @@ const toItem = (m: Meta): MediaItem => ({
   ratings: Number(m.imdbRating) > 0 ? { imdb: Number(m.imdbRating) } : undefined,
   genres: genres(m.genres ?? m.genre ?? []),
   cast: m.cast?.length ? m.cast.slice(0, 8) : undefined,
+  // Like TMDB, only a movie's: a series' director is whoever made one episode.
+  directors: m.type === "movie" && m.director?.length ? m.director : undefined,
   status: m.status === "Ended" ? "ended" : m.status === "Continuing" ? "continuing" : undefined,
   released: m.type === "movie" && m.released ? { theatrical: plainDate(m.released.slice(0, 10)) } : undefined,
   ids: { tmdb: m.moviedb_id ?? undefined, tvdb: m.tvdb_id ?? undefined },

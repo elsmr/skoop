@@ -1,5 +1,4 @@
-import { ChevronDown } from "lucide-react";
-import { type Status, StatusIcon } from "@/shared/ui/status";
+import { type Status, StatusIcon } from "@skoop/ui";
 import { cap, list, percent } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
@@ -177,24 +176,23 @@ export const Health = ({ lines }: { lines: Line[] }) => {
         ? msg.ready_to_play_in_progress({ list: cap(list(busy.map((l) => l.label.toLowerCase()))) })
         : msg.ready_to_play();
   return (
-    <details className="group border-t pt-3">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground select-none [&::-webkit-details-marker]:hidden">
+    <div>
+      <div className="flex items-center gap-2 text-meta text-muted-foreground">
         <StatusIcon status={overall} className="size-3.5" />
         <span>{msg.playback_features()}</span>
         <span className="truncate">· {summary}</span>
-        <ChevronDown className="ml-auto size-3.5 shrink-0 transition-transform group-open:rotate-180" />
-      </summary>
+      </div>
       <ul className="grid gap-x-8 gap-y-3 pt-4 sm:grid-cols-2">
         {lines.map((l) => (
-          <li key={l.label} className="flex items-start gap-2.5 text-sm" title={l.tip}>
+          <li key={l.label} className="flex items-start gap-2.5 text-body" title={l.tip}>
             <StatusIcon status={l.status} className="mt-0.5" />
             <span className="min-w-0">
               <span className="block">{l.label}</span>
-              <span className="block text-xs text-muted-foreground">{l.detail}</span>
+              <span className="block text-meta text-muted-foreground">{l.detail}</span>
             </span>
           </li>
         ))}
       </ul>
-    </details>
+    </div>
   );
 };

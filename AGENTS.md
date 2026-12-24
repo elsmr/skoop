@@ -8,9 +8,21 @@ agent needs first: how to prove a change, and how to share the machine with othe
 Match the proof to the change:
 
 - **Pure logic** — `vocabulary/`, `plan/`, a db query, a parser, a small fix with a unit test
-  beside it: the unit test and `bun run check` are enough.
+  beside it: the unit test and `bun run check:affected` are enough.
 - **Anything a person or another process sees** — HTTP routes, CLI output, the UI, downloads,
-  casting, the TV: run the stack and use it as a user would.
+  casting, the TV: run the stack and use it as a user would, then `bun run e2e:affected`.
+
+Run only what your change affects. CI runs the full `check` and `e2e`; don't run them locally
+unless asked.
+
+```sh
+bun run check:affected [base]   # oxlint/oxfmt/tokens:check on changed files, tsc for changed packages and dependents, unit tests importing them
+bun run e2e:affected [base]     # only the e2e files the change reaches, and an affected package's test:affected (packages/ui: Storybook)
+bun run e2e e2e/web.test.ts -t claim   # one e2e file or test
+```
+
+`base` defaults to `git merge-base origin/main HEAD`; changed means committed since it, staged,
+unstaged and untracked. Each step prints what ran and why; nothing affected says so and exits 0.
 
 ```sh
 bun run dev:stack          # ~5 s. Fake providers, throwaway home, seeded library, daemon + UI from source
@@ -35,22 +47,23 @@ Drive it as a user would — a browser for the UI (log in as `dev`, look at 1280
 
 What the seeded library contains, and why each item is there:
 
-| Title | State it exercises |
-| --- | --- |
-| Harbor Lights, Paper Moons, Sixteen Below, Last Train to Vellmar, A Winter in Halden | downloaded, indexed, playable (2 s test pattern) |
-| Orbital Decay | download stalled at 0% forever — activity tray, "downloading" card |
-| Quiet Signal S01 | 3 episodes on disk, E04 unaired, followed |
-| The Long Meridian S01 | 3 episodes on disk, E04 unaired, not followed |
-| Tidewater Hollow S01 | one season pack downloading forever: E01–E03 complete, E04 from a throttled peer for ~3 min (plays while it downloads), E05–E06 at 0% |
-| The Cartographer's Daughter | in the fake catalogue only — what Add finds |
-| Bramble Street | in the fake catalogue only, with an S01 pack whose E01 comes from the throttled peer — what Play now in Add starts |
-| Northern Lights (2010) and (2019) | same title twice — the disambiguation path |
-| Glass Orchard (2016) and (1987), Saltmarsh S01 | untagged release folders in the library roots (a sample, an nfo): what organize matches; the movie's folder has no year, so it needs a pick |
+| Title                                                                                | State it exercises                                                                                                                    |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Harbor Lights, Paper Moons, Sixteen Below, Last Train to Vellmar, A Winter in Halden | downloaded, indexed, playable (2 s test pattern); `dev` is 42% into Harbor Lights                                                     |
+| The Long Night Before the Last Lighthouse Keeper Left Halden                         | downloaded; a title too long for any card — the caption's marquee                                                                     |
+| Orbital Decay                                                                        | download stalled at 0% forever — activity tray, "downloading" card                                                                    |
+| Quiet Signal S01                                                                     | 3 episodes on disk, E04 unaired, followed; `dev` has watched E01–E02                                                                  |
+| The Long Meridian S01                                                                | 3 episodes on disk, E04 unaired, not followed                                                                                         |
+| Tidewater Hollow S01                                                                 | one season pack downloading forever: E01–E03 complete, E04 from a throttled peer for ~3 min (plays while it downloads), E05–E06 at 0% |
+| The Cartographer's Daughter                                                          | in the fake catalogue only — what Add finds                                                                                           |
+| Bramble Street                                                                       | in the fake catalogue only, with an S01 pack whose E01 comes from the throttled peer — what Play now in Add starts                    |
+| Northern Lights (2010) and (2019)                                                    | same title twice — the disambiguation path                                                                                            |
+| Glass Orchard (2016) and (1987), Saltmarsh S01                                       | untagged release folders in the library roots (a sample, an nfo): what organize matches; the movie's has no year, so it needs a pick  |
 
 Every title also gets an English subtitle from the fake SubDL (`/subtitle/<imdb>.EN.srt`, one cue
 naming itself); Tidewater's episodes get theirs while still downloading, staged in `$SKOOP_HOME/staging`.
 
-All fictional. Ids `tt0000001`–`tt0000016` sit below any real IMDb id. Add to `EXTRAS` in
+All fictional. Ids `tt0000001`–`tt0000017` sit below any real IMDb id. Add to `EXTRAS` in
 `e2e/harness.ts` when a state is missing; existing tests name only `MOVIE`, `SHOW`, `TWINS`.
 
 ## Next to other agents
@@ -67,12 +80,13 @@ All fictional. Ids `tt0000001`–`tt0000016` sit below any real IMDb id. Add to 
 ## Before a commit
 
 ```sh
-bun run check              # oxlint + oxfmt --check + tsc for every package + unit tests
-bun run e2e                # builds, then the binary against the fakes; what CI runs
+bun run check:affected     # always
+bun run e2e:affected       # when the change reaches the binary; it skips itself when it doesn't
 ```
 
-`packages/tv` is Kotlin, which none of that sees: `cd packages/tv && ./gradlew ktfmtCheck lintDebug`
-(`ktfmtFormat` to fix). Same JDK/SDK setup as `packages/tv/run.sh`.
+`packages/tv` is Kotlin, which none of that sees: `check:affected` prints the line when it changed,
+`cd packages/tv && ./gradlew ktfmtCheck lintDebug` (`ktfmtFormat` to fix). Same JDK/SDK setup as
+`packages/tv/run.sh`.
 
 `e2e` tests the **built** binary — a green run says nothing about uncommitted source unless it
 rebuilt. `dev:stack` is source; `e2e` is the artefact. Don't confuse the two.

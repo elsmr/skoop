@@ -1,0 +1,399 @@
+{
+  "$description": "Everything but the themed colours. theme.light.json and theme.dark.json are laid over this file; aliases resolve against the merged set.",
+  "color": {
+    "$type": "color",
+    "card-foreground": { "$value": "{color.foreground}" },
+    "popover-foreground": { "$value": "{color.foreground}" },
+    "primary": {
+      "$description": "Play, Resume, Show N films: the brand red. Destructive fills share it, told apart by an icon, a verb and a confirm.",
+      "$value": "{color.brand}"
+    },
+    "primary-foreground": { "$value": "{color.scrim-foreground}" },
+    "ring": {
+      "$description": "Focus is the text colour, not another red: white on ink, ink on paper.",
+      "$value": "{color.foreground}"
+    },
+    "secondary": { "$value": "{color.accent}" },
+    "accent-foreground": { "$value": "{color.secondary-foreground}" },
+    "scrim": {
+      "$description": "Under text and controls on artwork, at an alpha (bg-scrim/60). Art is dark in either theme.",
+      "$value": { "colorSpace": "srgb", "components": [0, 0, 0], "hex": "#000000" }
+    },
+    "scrim-foreground": {
+      "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "hex": "#ffffff" }
+    },
+    "shimmer": {
+      "$description": "The band a loading block's shimmer sweeps across it.",
+      "$value": { "colorSpace": "oklch", "components": [0.5, 0, 0], "alpha": 0.08 }
+    }
+  },
+  "spacing": {
+    "$type": "dimension",
+    "unit": {
+      "$description": "Tailwind's step: p-4 is four units.",
+      "$value": { "value": 0.25, "unit": "rem" }
+    },
+    "2xs": { "$value": { "value": 0.25, "unit": "rem" } },
+    "xs": { "$value": { "value": 0.5, "unit": "rem" } },
+    "sm": { "$value": { "value": 0.75, "unit": "rem" } },
+    "md": { "$value": { "value": 1, "unit": "rem" } },
+    "lg": { "$value": { "value": 1.25, "unit": "rem" } },
+    "xl": { "$value": { "value": 1.5, "unit": "rem" } },
+    "2xl": { "$value": { "value": 2, "unit": "rem" } },
+    "3xl": { "$value": { "value": 3, "unit": "rem" } }
+  },
+  "radius": {
+    "$type": "dimension",
+    "xs": { "$value": { "value": 0.125, "unit": "rem" } },
+    "sm": { "$value": { "value": 0.375, "unit": "rem" } },
+    "md": { "$value": { "value": 0.5, "unit": "rem" } },
+    "lg": { "$value": { "value": 0.625, "unit": "rem" } },
+    "xl": { "$value": { "value": 0.875, "unit": "rem" } },
+    "sheet": {
+      "$description": "Menus, panels, dialogs, toasts.",
+      "$value": { "value": 0.75, "unit": "rem" }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": { "$value": ["Inter", "ui-sans-serif", "system-ui", "sans-serif"] },
+      "serif": { "$value": ["ui-serif", "Georgia", "Cambria", "Times New Roman", "Times", "serif"] },
+      "mono": {
+        "$value": ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono", "Courier New", "monospace"]
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "normal": { "$value": 400 },
+      "medium": { "$value": 500 },
+      "semibold": { "$value": 600 },
+      "bold": { "$value": 700 }
+    }
+  },
+  "text": {
+    "$description": "letter-spacing is a number in em: DTCG dimensions are px or rem only.",
+    "2xs": {
+      "size": { "$type": "dimension", "$value": { "value": 0.6875, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.5 }
+    },
+    "meta": {
+      "size": { "$type": "dimension", "$value": { "value": 0.8125, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.5 }
+    },
+    "body": {
+      "size": { "$type": "dimension", "$value": { "value": 0.9375, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.5 }
+    },
+    "field": {
+      "$description": "Inputs on touch: iOS zooms into a field set under 16px.",
+      "size": { "$type": "dimension", "$value": { "value": 1, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.5 }
+    },
+    "title": {
+      "$description": "Row headings.",
+      "size": { "$type": "dimension", "$value": { "value": 1.25, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.6 },
+      "letter-spacing": { "$type": "number", "$value": -0.025 }
+    },
+    "display-sm": {
+      "size": { "$type": "dimension", "$value": { "value": 1.875, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.05 },
+      "letter-spacing": { "$type": "number", "$value": -0.025 }
+    },
+    "display": {
+      "size": { "$type": "dimension", "$value": { "value": 2.75, "unit": "rem" } },
+      "line-height": { "$type": "number", "$value": 1.05 },
+      "letter-spacing": { "$type": "number", "$value": -0.025 }
+    }
+  },
+  "tracking": {
+    "$type": "dimension",
+    "eyebrow": {
+      "$description": "Small capitals over a group: .08em at text-2xs.",
+      "$value": { "value": 0.055, "unit": "rem" }
+    }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "sm": {
+      "$description": "A control lifted a hair off its surface: outline buttons, inputs, a switch's thumb.",
+      "$value": {
+        "color": { "colorSpace": "srgb", "components": [0, 0, 0], "alpha": 0.1, "hex": "#000000" },
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 1, "unit": "px" },
+        "blur": { "value": 3, "unit": "px" },
+        "spread": { "value": 0, "unit": "px" }
+      }
+    },
+    "raised": {
+      "$description": "A card or thumb resting on the page, lit from the one light above: a tight key and a soft fall-off.",
+      "$value": [
+        {
+          "color": "{color.shadow-key}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 1, "unit": "px" },
+          "blur": { "value": 2, "unit": "px" },
+          "spread": { "value": 0, "unit": "px" }
+        },
+        {
+          "color": "{color.shadow-ambient}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 12, "unit": "px" },
+          "blur": { "value": 32, "unit": "px" },
+          "spread": { "value": -12, "unit": "px" }
+        }
+      ]
+    },
+    "lift": {
+      "$description": "The same thing lifted: hovered or focused.",
+      "$value": [
+        {
+          "color": "{color.shadow-key}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 2, "unit": "px" },
+          "blur": { "value": 4, "unit": "px" },
+          "spread": { "value": 0, "unit": "px" }
+        },
+        {
+          "color": "{color.shadow-ambient}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 22, "unit": "px" },
+          "blur": { "value": 44, "unit": "px" },
+          "spread": { "value": -14, "unit": "px" }
+        }
+      ]
+    },
+    "float": {
+      "$description": "Menus, the tray, dialogs, toasts and other panels over the page: lit along the top edge, outlined only where the theme needs it, lifted. No border.",
+      "$value": [
+        {
+          "color": "{color.highlight}",
+          "inset": true,
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 1, "unit": "px" },
+          "blur": { "value": 0, "unit": "px" },
+          "spread": { "value": 0, "unit": "px" }
+        },
+        {
+          "color": "{color.edge}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 0, "unit": "px" },
+          "blur": { "value": 0, "unit": "px" },
+          "spread": { "value": 1, "unit": "px" }
+        },
+        {
+          "color": "{color.shadow-ambient}",
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 22, "unit": "px" },
+          "blur": { "value": 44, "unit": "px" },
+          "spread": { "value": -14, "unit": "px" }
+        }
+      ]
+    },
+    "focus": {
+      "$description": "The glow fading out from a focus ring.",
+      "$value": [
+        {
+          "color": "{color.ring}",
+          "alpha": 0.1,
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 0, "unit": "px" },
+          "blur": { "value": 0, "unit": "px" },
+          "spread": { "value": 3, "unit": "px" }
+        },
+        {
+          "color": "{color.ring}",
+          "alpha": 0.18,
+          "offsetX": { "value": 0, "unit": "px" },
+          "offsetY": { "value": 0, "unit": "px" },
+          "blur": { "value": 12, "unit": "px" },
+          "spread": { "value": 1, "unit": "px" }
+        }
+      ]
+    },
+    "knob": {
+      "$description": "A slider's thumb, lifted off the picture.",
+      "$value": {
+        "color": { "colorSpace": "srgb", "components": [0, 0, 0], "alpha": 0.4, "hex": "#000000" },
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 0, "unit": "px" },
+        "blur": { "value": 4, "unit": "px" },
+        "spread": { "value": 0, "unit": "px" }
+      }
+    }
+  },
+  "drop-shadow": {
+    "$type": "shadow",
+    "brand-glow": {
+      "$description": "Under the logo on the sign-in screens.",
+      "$value": {
+        "color": "{color.brand}",
+        "alpha": 0.5,
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 12, "unit": "px" },
+        "blur": { "value": 32, "unit": "px" }
+      }
+    }
+  },
+  "text-shadow": {
+    "$type": "shadow",
+    "art": {
+      "$description": "Small text straight on the picture, with no scrim under it.",
+      "$value": {
+        "color": { "colorSpace": "srgb", "components": [0, 0, 0], "alpha": 0.6, "hex": "#000000" },
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 1, "unit": "px" },
+        "blur": { "value": 2, "unit": "px" }
+      }
+    }
+  },
+  "z": {
+    "$type": "number",
+    "raised": { "$description": "Above its siblings, below everything named here; negated, behind them.", "$value": 1 },
+    "header": { "$value": 30 },
+    "overlay": { "$value": 40 },
+    "popover": { "$value": 50 },
+    "toast": { "$description": "sonner's own.", "$value": 999999999 }
+  },
+  "duration": {
+    "$type": "duration",
+    "press": { "$value": { "value": 120, "unit": "ms" } },
+    "fast": { "$value": { "value": 150, "unit": "ms" } },
+    "base": { "$value": { "value": 200, "unit": "ms" } },
+    "slow": { "$value": { "value": 300, "unit": "ms" } },
+    "page": { "$value": { "value": 420, "unit": "ms" } },
+    "flash": {
+      "$description": "The player's acknowledgement of a key, pulsing out from the middle of the picture.",
+      "$value": { "value": 700, "unit": "ms" }
+    },
+    "shimmer": {
+      "$description": "One pass of a loading or live-download band.",
+      "$value": { "value": 1600, "unit": "ms" }
+    },
+    "trace": {
+      "$description": "One cycle of the Activity icon's trace while the daemon is busy.",
+      "$value": { "value": 4000, "unit": "ms" }
+    },
+    "drift": {
+      "$description": "One way of a backdrop's slow drift; siblings take odd multiples so they never sync.",
+      "$value": { "value": 40000, "unit": "ms" }
+    },
+    "pulse": {
+      "$description": "One way of the focused card's ring pulse (TitleCard.kt).",
+      "$value": { "value": 1800, "unit": "ms" }
+    },
+    "glide-delay": {
+      "$description": "How long an active card's caption that is too long rests before it glides (TitleCard.kt Glide).",
+      "$value": { "value": 1200, "unit": "ms" }
+    },
+    "glide-hold": {
+      "$description": "How long the gliding caption rests at its end before it fades back to its start.",
+      "$value": { "value": 1500, "unit": "ms" }
+    }
+  },
+  "easing": {
+    "$type": "cubicBezier",
+    "$description": "From ui-motion.md.",
+    "out": { "$value": [0.23, 1, 0.32, 1] },
+    "std": { "$value": [0.2, 0, 0, 1] },
+    "emph-dec": { "$value": [0.05, 0.7, 0.1, 1] },
+    "emph-acc": { "$value": [0.3, 0, 0.8, 0.15] },
+    "drawer": { "$value": [0.32, 0.72, 0, 1] },
+    "in-out": { "$description": "Loops only, such as the shimmer.", "$value": [0.42, 0, 0.58, 1] },
+    "pulse": { "$description": "Compose's FastOutSlowIn, the TV's ring pulse.", "$value": [0.4, 0, 0.2, 1] }
+  },
+  "speed": {
+    "$type": "number",
+    "$description": "Pixels per second. Web only: Tokens.kt takes no numbers, and the TV's sizes are its own dp (the web's are dp × 1.2).",
+    "glide": {
+      "$description": "The pace of an active card's caption marquee: the TV's 30 dp/s (TitleCard.kt GlideSpeed) × 1.2.",
+      "$value": 36
+    }
+  },
+  "opacity": {
+    "$type": "number",
+    "$description": "The focused card's ring pulses between these (TitleCard.kt).",
+    "ring-dim": { "$value": 0.35 },
+    "ring": { "$value": 0.85 }
+  },
+  "spring": {
+    "$type": "duration",
+    "$description": "DTCG has no spring. $value is the default duration; motion takes bounce (1 − ζ), CSS the step response 1 − e^(−ζωt)(cos ω_d t + ζω/ω_d sin ω_d t) sampled at t = 0, .05 … 1 as linear().",
+    "base": {
+      "$description": "ζ .8, ω 6.5: cards, headings, the hero.",
+      "$value": { "value": 300, "unit": "ms" },
+      "$extensions": {
+        "io.github.elsmr.skoop": {
+          "bounce": 0.2,
+          "linear": [
+            0, 0.044, 0.149, 0.28, 0.417, 0.546, 0.66, 0.755, 0.832, 0.891, 0.935, 0.967, 0.988, 1.002, 1.01, 1.014,
+            1.015, 1.015, 1.013, 1.011, 1
+          ]
+        }
+      }
+    },
+    "snappy": {
+      "$description": "ζ .9, ω 7.5: switches, knobs, small things that should not wobble.",
+      "$value": { "value": 250, "unit": "ms" },
+      "$extensions": {
+        "io.github.elsmr.skoop": {
+          "bounce": 0.1,
+          "linear": [
+            0, 0.056, 0.18, 0.326, 0.469, 0.595, 0.7, 0.784, 0.849, 0.897, 0.932, 0.956, 0.973, 0.985, 0.992, 0.997,
+            0.999, 1.001, 1.001, 1.002, 1
+          ]
+        }
+      }
+    }
+  },
+  "layout": {
+    "$type": "dimension",
+    "container-page": { "$value": { "value": 100, "unit": "rem" } },
+    "container-md": { "$value": { "value": 28, "unit": "rem" } },
+    "container-lg": { "$value": { "value": 32, "unit": "rem" } },
+    "container-2xl": { "$value": { "value": 42, "unit": "rem" } },
+    "container-5xl": { "$value": { "value": 64, "unit": "rem" } },
+    "header-h": { "$value": { "value": 4.5, "unit": "rem" } },
+    "header-h-compact": { "$description": "Below sm.", "$value": { "value": 3.5, "unit": "rem" } },
+    "panel-max-h": {
+      "$description": "A panel dropping from the header stays a dropdown, not a full-height column.",
+      "$value": { "value": 36, "unit": "rem" }
+    },
+    "progress-h": { "$description": "A ProgressLine on the page.", "$value": { "value": 4, "unit": "px" } },
+    "card-gap": {
+      "$description": "Between cards in a row: the TV's 24 dp × 1.2.",
+      "$value": { "value": 1.75, "unit": "rem" }
+    },
+    "card-radius": { "$description": "The TV card's 10 dp × 1.2.", "$value": { "value": 0.75, "unit": "rem" } },
+    "card-ring-offset": {
+      "$description": "The focus ring outside the art: the TV's 3 dp gap + 2 dp stroke, × 1.2.",
+      "$value": { "value": 0.375, "unit": "rem" }
+    },
+    "card-glow": {
+      "$description": "The blur of the art-coloured glow under the active card; the row reserves 1.5 × it above the art.",
+      "$value": { "value": 2.25, "unit": "rem" }
+    },
+    "card-caption-gap": {
+      "$description": "Art to caption: the TV's 16 dp × 1.2, past the grown art and its ring.",
+      "$value": { "value": 1.25, "unit": "rem" }
+    },
+    "progress-h-art": {
+      "$description": "A ProgressLine over artwork, where it must not cover the picture.",
+      "$value": { "value": 3, "unit": "px" }
+    },
+    "progress-h-active": {
+      "$description": "The player's scrubber and volume track while pointed at or held.",
+      "$value": { "value": 6, "unit": "px" }
+    },
+    "glass-blur": { "$description": "The glass utility's backdrop blur.", "$value": { "value": 20, "unit": "px" } },
+    "glass-blur-header": {
+      "$description": "The header's glass, once the page scrolls under it.",
+      "$value": { "value": 16, "unit": "px" }
+    },
+    "glass-blur-sm": {
+      "$description": "glass-sm: a 20px blur turns a 24–44px backdrop into one flat colour.",
+      "$value": { "value": 10, "unit": "px" }
+    }
+  }
+}

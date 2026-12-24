@@ -23,7 +23,7 @@ export const Preview = ({ imdbId, file, at, x }: { imdbId: string; file: MediaFi
     >
       {loaded?.urls.has(url) ? (
         <div
-          className="rounded border border-white/30 shadow-lg"
+          className="rounded-sm border border-scrim-foreground/30 shadow-float"
           style={{
             width: w,
             height: h,
@@ -45,7 +45,7 @@ export const Preview = ({ imdbId, file, at, x }: { imdbId: string; file: MediaFi
           }}
         />
       )}
-      <span className="rounded bg-black/65 px-1.5 glass text-xs tabular-nums">{clock(at)}</span>
+      <span className="rounded-sm bg-scrim/65 px-1.5 glass text-meta tabular-nums">{clock(at)}</span>
     </div>
   );
 };

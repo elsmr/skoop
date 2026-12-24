@@ -1,10 +1,7 @@
 import { Blocks, Tv } from "lucide-react";
-import { toast } from "sonner";
+import { toast, Button, ConfirmDialog, List, ListRow, Skeleton } from "@skoop/ui";
 import { Link } from "wouter";
-import { Button } from "@/shared/ui/button";
 import { useFetched, useTasks } from "@/shared/hooks";
-import { List, ListRow } from "@/shared/ui/list";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { ago, list } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
@@ -25,7 +22,6 @@ const ConnectedApps = () => {
   const [busy, run] = useTasks<string>();
   const revoke = (a: AppGrantView) => {
     const client = a.client;
-    if (!confirm(msg.revoke_app_q({ host: labelOf(a) }))) return;
     return run(
       client,
       () => me.revokeApp(client),
@@ -37,12 +33,12 @@ const ConnectedApps = () => {
   };
   return (
     <>
-      <h3 className="border-t pt-6 text-base font-medium">{msg.connected_apps()}</h3>
-      <p className="text-sm text-muted-foreground">{msg.connected_apps_intro({ minutes: 15 })}</p>
+      <h3 className="border-t pt-6 text-body font-medium">{msg.connected_apps()}</h3>
+      <p className="text-body text-muted-foreground">{msg.connected_apps_intro({ minutes: 15 })}</p>
       {rows === undefined ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{msg.no_connected_apps()}</p>
+        <p className="text-body text-muted-foreground">{msg.no_connected_apps()}</p>
       ) : (
         <List>
           {rows.map((a) => (
@@ -62,9 +58,16 @@ const ConnectedApps = () => {
                 </span>
               }
             >
-              <Button size="sm" variant="outline" loading={busy === a.client} onClick={() => void revoke(a)}>
-                {msg.revoke()}
-              </Button>
+              <ConfirmDialog
+                title={msg.revoke_app_q({ host: labelOf(a) })}
+                cancel={msg.cancel()}
+                confirm={msg.revoke()}
+                onConfirm={() => void revoke(a)}
+              >
+                <Button size="sm" variant="outline" loading={busy === a.client}>
+                  {msg.revoke()}
+                </Button>
+              </ConfirmDialog>
             </ListRow>
           ))}
         </List>
@@ -89,11 +92,11 @@ export const DevicesTab = () => {
     );
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{msg.devices_intro({ minutes: 15 })}</p>
+      <p className="text-body text-muted-foreground">{msg.devices_intro({ minutes: 15 })}</p>
       {rows === undefined ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{msg.no_devices()}</p>
+        <p className="text-body text-muted-foreground">{msg.no_devices()}</p>
       ) : (
         <List>
           {rows.map((d) => (

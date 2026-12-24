@@ -112,7 +112,7 @@ fun SettingsScreen(live: Live, device: Device, onSignedOut: () -> Unit) {
       .height(LocalConfiguration.current.screenHeightDp.dp - PageY * 2 - BarHeight - ShelfGap)
       .padding(start = PageX, end = PageX, top = 20.dp)
       .focusProperties { onEnter = { pills.getValue(section).requestFocus() } }
-      .focusGroup()
+      .focusGroup(),
   ) {
     // Below the last pill or row there is nothing; the search would otherwise wander into the
     // other pane. LEFT out of a section goes back to its own pill, not the nearest one, which
@@ -140,7 +140,7 @@ fun SettingsScreen(live: Live, device: Device, onSignedOut: () -> Unit) {
         .widthIn(max = 640.dp)
         .verticalScroll(rememberScrollState())
         .focusProperties { exit = { dir -> if (dir == FocusDirection.Left) pills.getValue(section) else stop(dir) } }
-        .focusGroup()
+        .focusGroup(),
     ) {
       when (section) {
         Section.Subtitles -> SubtitlesSection()
@@ -160,7 +160,7 @@ private fun SectionPill(s: Section, selected: Boolean, onClick: () -> Unit, modi
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
     colors =
       ClickableSurfaceDefaults.colors(
-        containerColor = if (selected) Raised else Color.Transparent,
+        containerColor = if (selected) Palette.accent else Color.Transparent,
         focusedContainerColor = Palette.foreground,
         contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
         focusedContentColor = Palette.background,
@@ -270,6 +270,7 @@ private fun SubtitlesSection() {
 
 // .sub-preview: a night-blue field with a cool glow top-left and a warm one bottom-right,
 // the sample line sized as it would be on the screen behind, SDR / HDR pills in the corner.
+// Literal colours, as in index.css: a stand-in film frame, not the UI.
 @Composable
 private fun Preview(style: SubtitleStyle, hdr: Boolean, onRange: (Boolean) -> Unit) {
   val screen = LocalConfiguration.current.let { minOf(it.screenWidthDp, it.screenHeightDp).dp }
@@ -282,7 +283,7 @@ private fun Preview(style: SubtitleStyle, hdr: Boolean, onRange: (Boolean) -> Un
       }
       glow(Color(0xFF3A5A8A).copy(alpha = 0.7f), Offset(size.width * 0.2f, size.height * 0.05f), size.width * 0.45f)
       glow(Color(0xFF6A4A3A).copy(alpha = 0.55f), Offset(size.width * 0.9f, size.height * 1f), size.width * 0.4f)
-    }
+    },
   ) {
     SubtitleOverlay(listOf(Cue(0.0, 1.0, text = sample)), style, raised = false, screen = screen)
     Row(
@@ -441,7 +442,7 @@ private fun SettingRow(title: String, hint: String?, onClick: () -> Unit, traili
     colors =
       ClickableSurfaceDefaults.colors(
         containerColor = Color.Transparent,
-        focusedContainerColor = Accent,
+        focusedContainerColor = Palette.accent,
         contentColor = Palette.foreground,
         focusedContentColor = Palette.foreground,
       ),

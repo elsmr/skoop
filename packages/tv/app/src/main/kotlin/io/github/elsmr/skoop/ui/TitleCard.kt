@@ -111,9 +111,9 @@ private val RingStroke = 2.dp
 private val CardRadius = 10.dp
 // The focused title's one pass along itself: a wait so the eye lands first, the pace, and the
 // pause on its end before it fades back to the start.
-private const val GlideDelay = 1200L
+private const val GlideDelay = Tokens.Duration.glideDelay.toLong()
 private val GlideSpeed = 30.dp
-private const val GlideHold = 1500L
+private const val GlideHold = Tokens.Duration.glideHold.toLong()
 
 // What a card hands over as it opens: where it sat on screen and what it showed,
 // for the zoom that carries the eye into the page.
@@ -207,7 +207,7 @@ fun TitleCard(
       Box {
         Poster(t.imdbId, t.title, art, Modifier.fillMaxWidth(), ratio = 16f / 9f, muted = progress != null)
         val extra = if (progress != null) 0.35f else 0f
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = dim + extra)) })
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(Palette.scrim.copy(alpha = dim + extra)) })
         if (progress != null) {
           val (icon, label) =
             when (progress) {
@@ -218,7 +218,7 @@ fun TitleCard(
                   stringResource(R.string.processing) + (progress.ratio?.let { " ${(it * 100).toInt()}%" } ?: "")
               Progress.IndexingFailed -> Lucide.TriangleAlert to stringResource(R.string.processing_failed)
             }
-          val tint = if (progress is Progress.IndexingFailed) Palette.destructive else Color.White
+          val tint = if (progress is Progress.IndexingFailed) Palette.destructive else Palette.scrimForeground
           Pill(Modifier.align(Alignment.TopStart).padding(8.dp).graphicsLayer { alpha = text }) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(5.dp))
@@ -227,12 +227,15 @@ fun TitleCard(
         }
         if (mark?.duration != null) {
           Box(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f))
+            Modifier.align(Alignment.BottomStart)
+              .fillMaxWidth()
+              .height(3.dp)
+              .background(Palette.scrimForeground.copy(alpha = 0.3f)),
           ) {
             Box(
               Modifier.fillMaxWidth((mark.position / mark.duration).toFloat().coerceIn(0f, 1f))
                 .height(3.dp)
-                .background(Palette.primary)
+                .background(Palette.primary),
             )
           }
         }
@@ -242,7 +245,7 @@ fun TitleCard(
     if (caption && !captioned) Spacer(Modifier.height(Caption))
     else if (caption)
       Column(
-        Modifier.height(Caption).padding(top = CaptionGap).offset(x = CaptionNudge).graphicsLayer { alpha = text }
+        Modifier.height(Caption).padding(top = CaptionGap).offset(x = CaptionNudge).graphicsLayer { alpha = text },
       ) {
         Glide(
           t.title,
@@ -379,7 +382,7 @@ private fun Modifier.ring(alpha: () -> Float) = drawWithContent {
   drawContent()
   val out = RingGap.toPx() + RingStroke.toPx() / 2
   drawRoundRect(
-    Color.White.copy(alpha = alpha()),
+    Palette.scrimForeground.copy(alpha = alpha()),
     topLeft = Offset(-out, -out),
     size = Size(size.width + 2 * out, size.height + 2 * out),
     cornerRadius = CornerRadius(CardRadius.toPx() + out),

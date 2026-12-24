@@ -1,7 +1,6 @@
-import { Maximize, Minimize, Minimize2, PictureInPicture2, X } from "lucide-react";
+import { Maximize, Minimize, PictureInPicture2, X } from "lucide-react";
 import { Tip } from "@/shared/Shortcuts";
-import { Button } from "@/shared/ui/button";
-import { cn } from "@/shared/utils";
+import { IconButton, cn } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { CONTROL, PlayPause, Scrubber, TimeField, TitleInfo, Volume } from "@/player/Controls";
 import { clock } from "@/player/labels";
@@ -14,8 +13,8 @@ import type { MediaItem, MediaFile } from "@skoop/contract";
 
 // The gradients only fade; what sits on them drifts and scales too, so no
 // scaled edge shows. `away`: the pointer has been still while playing.
-const FADE = "transition-opacity duration-300 ease-out";
-const DRIFT = "transition-[translate,scale] duration-300 ease-out";
+const FADE = "transition-opacity duration-(--duration-slow) ease-out";
+const DRIFT = "transition-[translate,scale] duration-(--duration-slow) ease-out";
 
 // What plays, and the way out.
 export const TopBar = ({
@@ -25,6 +24,7 @@ export const TopBar = ({
   lastAired,
   title,
   label,
+  keep,
   onWake,
   onClose,
 }: {
@@ -35,12 +35,14 @@ export const TopBar = ({
   lastAired?: string;
   title: string;
   label?: string;
+  // Closing carries on in the corner.
+  keep: boolean;
   onWake: () => void;
   onClose: () => void;
 }) => (
   <div
     className={cn(
-      "absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12 macos:px-0 macos:pt-0",
+      "absolute inset-x-0 top-0 bg-gradient-to-b from-scrim/70 to-transparent px-4 pt-4 pb-12 macos:px-0 macos:pt-0",
       FADE,
       away && "opacity-0",
     )}
@@ -58,17 +60,17 @@ export const TopBar = ({
       ) : (
         <TitleInfo item={item} lastAired={lastAired} title={title} label={label} onWake={onWake} />
       )}
-      <Tip label={msg.close()} keys={["Esc"]} side="bottom">
-        <Button size="icon-sm" variant="ghost" className={CONTROL} onClick={onClose} aria-label={msg.close_player()}>
+      <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={["Esc"]} side="bottom">
+        <IconButton size="sm" className={CONTROL} onClick={onClose} label={msg.close_player()}>
           <X className="size-5" />
-        </Button>
+        </IconButton>
       </Tip>
     </div>
   </div>
 );
 
 // The scrubber over the transport: play, volume, time, then the tracks, the
-// TVs, picture-in-picture, the corner and full screen.
+// TVs, picture-in-picture and full screen.
 export const BottomBar = ({
   away,
   imdbId,
@@ -93,7 +95,6 @@ export const BottomBar = ({
   cast,
   remote,
   pip,
-  onMinimize,
   full,
   onFullscreen,
 }: {
@@ -121,13 +122,12 @@ export const BottomBar = ({
   remote: AirPlay;
   // Offered only where the browser can.
   pip?: () => void;
-  onMinimize?: () => void;
   full: boolean;
   onFullscreen: () => void;
 }) => (
   <div
     className={cn(
-      "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pt-12 pb-3",
+      "absolute inset-x-0 bottom-0 bg-gradient-to-t from-scrim/80 to-transparent px-4 pt-12 pb-3",
       FADE,
       away && "opacity-0",
     )}
@@ -146,22 +146,16 @@ export const BottomBar = ({
       />
       <div className="flex items-center gap-1">
         <Tip label={paused ? msg.play() : msg.pause()} keys={["Space", "k"]}>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className={CONTROL}
-            onClick={onToggle}
-            aria-label={paused ? msg.play() : msg.pause()}
-          >
+          <IconButton size="sm" className={CONTROL} onClick={onToggle} label={paused ? msg.play() : msg.pause()}>
             <PlayPause paused={paused} className="size-5" />
-          </Button>
+          </IconButton>
         </Tip>
         <Volume volume={volume} muted={muted} onVolume={onVolume} onMute={onMute} className={CONTROL} />
-        <span className="ml-1 flex items-center gap-1 text-xs tabular-nums text-white/70">
+        <span className="ml-1 flex items-center gap-1 text-meta tabular-nums text-scrim-foreground/70">
           <TimeField time={time} onSeek={onSeek} />
-          <span className="text-white/50">/ {clock(duration)}</span>
+          <span className="text-scrim-foreground/50">/ {clock(duration)}</span>
         </span>
-        {rate !== 1 && <span className="ml-2 text-xs text-white/60">{rate}×</span>}
+        {rate !== 1 && <span className="ml-2 text-meta text-scrim-foreground/60">{rate}×</span>}
         <div className="ml-auto flex items-center gap-1">
           {file.audio.length > 1 && <AudioMenu file={file} audioIdx={audioIdx} className={CONTROL} onPick={onAudio} />}
           {file.subtitles.length > 0 && remote.state !== "connected" && (
@@ -172,40 +166,20 @@ export const BottomBar = ({
           )}
           {pip && (
             <Tip label={msg.picture_in_picture()}>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className={CONTROL}
-                onClick={pip}
-                aria-label={msg.picture_in_picture()}
-              >
+              <IconButton size="sm" className={CONTROL} onClick={pip} label={msg.picture_in_picture()}>
                 <PictureInPicture2 className="size-5" />
-              </Button>
-            </Tip>
-          )}
-          {onMinimize && (
-            <Tip label={msg.mini_player()} keys={["i"]}>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className={CONTROL}
-                onClick={onMinimize}
-                aria-label={msg.mini_player()}
-              >
-                <Minimize2 className="size-5" />
-              </Button>
+              </IconButton>
             </Tip>
           )}
           <Tip label={full ? msg.exit_full_screen() : msg.full_screen()} keys={["f"]}>
-            <Button
-              size="icon-sm"
-              variant="ghost"
+            <IconButton
+              size="sm"
               className={CONTROL}
               onClick={onFullscreen}
-              aria-label={full ? msg.exit_full_screen() : msg.full_screen()}
+              label={full ? msg.exit_full_screen() : msg.full_screen()}
             >
               {full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-            </Button>
+            </IconButton>
           </Tip>
         </div>
       </div>

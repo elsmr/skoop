@@ -114,7 +114,7 @@ class Receiver(context: Context, private val caps: Caps) {
             it.stop()
           }
         }
-      }
+      },
     )
     session.isActive = true
     media.setSessionCompatToken(session.sessionToken)
@@ -128,29 +128,31 @@ class Receiver(context: Context, private val caps: Caps) {
                   MediaError.Builder()
                     .setDetailedErrorCode(MediaError.DetailedErrorCode.LOAD_FAILED)
                     .setReason(MediaError.ERROR_REASON_INVALID_REQUEST)
-                    .build()
-                )
+                    .build(),
+                ),
               )
           media.setDataFromLoad(request)
           val fn = onLoad
           if (fn == null) pending = load else fn(load)
           return Tasks.forResult(request)
         }
-      }
+      },
     )
     cast.setMessageReceivedListener(NS) { _, _, message ->
       val frame =
         runCatching { Json.parseToJsonElement(message).jsonObject }.getOrNull() ?: return@setMessageReceivedListener
       if (frame["type"]?.jsonPrimitive?.content == "subtitles" && "track" in frame)
         controls?.subtitles(
-          frame["track"]?.let { if (it is JsonNull) null else subtitleId(it.jsonObject["url"]?.jsonPrimitive?.content) }
+          frame["track"]?.let {
+            if (it is JsonNull) null else subtitleId(it.jsonObject["url"]?.jsonPrimitive?.content)
+          },
         )
     }
     // The daemon waits for the caps right after it connects; they decide file or remux.
     cast.registerEventCallback(
       object : CastReceiverContext.EventCallback() {
         override fun onSenderConnected(info: SenderInfo) = cast.sendMessage(NS, info.senderId, capsFrame.toString())
-      }
+      },
     )
   }
 
@@ -173,11 +175,11 @@ class Receiver(context: Context, private val caps: Caps) {
           MediaInfo.Builder(s.contentId)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType("video/mp4")
-            .build()
+            .build(),
         )
         .setCurrentTime((s.currentTime * 1000).toLong())
         .setAutoplay(true)
-        .build()
+        .build(),
     )
     media.mediaStatusModifier.setIdleReason(null)
     report(s)
@@ -198,13 +200,13 @@ class Receiver(context: Context, private val caps: Caps) {
         "CANCELLED" -> CastStatus.IDLE_REASON_CANCELED
         "ERROR" -> CastStatus.IDLE_REASON_ERROR
         else -> null
-      }
+      },
     )
     session.setMetadata(
       MediaMetadataCompat.Builder()
         .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, s.contentId)
         .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, ((s.duration ?: 0.0) * 1000).toLong())
-        .build()
+        .build(),
     )
     val state =
       when (s.state) {
@@ -220,10 +222,10 @@ class Receiver(context: Context, private val caps: Caps) {
             PlaybackStateCompat.ACTION_PAUSE or
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
             PlaybackStateCompat.ACTION_SEEK_TO or
-            PlaybackStateCompat.ACTION_STOP
+            PlaybackStateCompat.ACTION_STOP,
         )
         .setState(state, (s.currentTime * 1000).toLong(), if (state == PlaybackStateCompat.STATE_PLAYING) 1f else 0f)
-        .build()
+        .build(),
     )
   }
 

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/shared/ui/button";
+import { Button } from "@skoop/ui";
 import { useFetched } from "@/shared/hooks";
-import { lastAired } from "@/shared/format";
+import { lastAired, shortKey } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { Preparing } from "@/player/Overlays";
-import { useAudioLanguages, useLanguages } from "@/prefs";
+import { desktop } from "@/player/native";
+import type { PopOut } from "@/player/useChrome";
+import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { brings } from "@/title/play";
@@ -44,7 +46,7 @@ export const PlayerPage = ({
   onExpand,
   onDismiss,
   onPip,
-  onMinimize,
+  popOut,
   onPlay,
   castTo,
 }: {
@@ -57,7 +59,7 @@ export const PlayerPage = ({
   onExpand?: () => void;
   onDismiss?: () => void;
   onPip?: (on: boolean) => void;
-  onMinimize: () => void;
+  popOut?: PopOut;
   // Another file of the same title, from the credits of this one.
   onPlay: (file: MediaFile) => void;
   // From ?a= and ?s=, when the title page picked tracks.
@@ -71,6 +73,7 @@ export const PlayerPage = ({
 }) => {
   const languages = useLanguages();
   const audioLanguages = useAudioLanguages();
+  const keep = usePrefs((p) => p.miniPlayer ?? true) && !desktop();
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.
@@ -135,7 +138,7 @@ export const PlayerPage = ({
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
   if (unlisted)
     return (
-      <main className="absolute inset-0 grid place-items-center bg-black text-white">
+      <main className="absolute inset-0 grid place-items-center bg-scrim text-scrim-foreground">
         <div className="flex flex-col items-center">
           <Preparing unlisted />
           <Button variant="secondary" size="sm" onClick={onClose}>
@@ -146,12 +149,12 @@ export const PlayerPage = ({
     );
   if (files && !file)
     return (
-      <main className="absolute inset-0 grid place-items-center bg-black p-8 text-center text-white">
+      <main className="absolute inset-0 grid place-items-center bg-scrim p-8 text-center text-scrim-foreground">
         <div className="space-y-4">
-          <p className="text-white/80">
+          <p className="text-scrim-foreground/80">
             {detail
-              ? msg.nothing_to_play_for_of({ key: fileKey, title: detail.item.title })
-              : msg.nothing_to_play_for({ key: fileKey })}
+              ? msg.nothing_to_play_for_of({ key: shortKey(fileKey), title: detail.item.title })
+              : msg.nothing_to_play_for({ key: shortKey(fileKey) })}
           </p>
           <Button variant="secondary" size="sm" onClick={onClose}>
             {msg.back_to_the_title()}
@@ -160,7 +163,7 @@ export const PlayerPage = ({
       </main>
     );
   if (!file || (start === undefined && watch === undefined))
-    return <main className="absolute inset-0 bg-black" aria-busy />;
+    return <main className="absolute inset-0 bg-scrim" aria-busy />;
   const saved = watch?.rows.find((r) => r.imdbId === imdbId && r.key === fileKey)?.position;
   // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
   const after = all.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
@@ -174,7 +177,7 @@ export const PlayerPage = ({
       key={String(playable)}
       imdbId={imdbId}
       title={detail?.item.title ?? ""}
-      label={fileKey === "movie" ? undefined : `${fileKey}${ep?.title ? ` · ${ep.title}` : ""}`}
+      label={fileKey === "movie" ? undefined : `${shortKey(fileKey)}${ep?.title ? ` · ${ep.title}` : ""}`}
       item={detail?.item}
       lastAired={lastAired(detail)}
       file={file}
@@ -190,7 +193,8 @@ export const PlayerPage = ({
       onExpand={onExpand}
       onDismiss={onDismiss}
       onPip={onPip}
-      onMinimize={onMinimize}
+      popOut={popOut}
+      keep={keep}
       nextUp={next}
       indexing={row}
       onIndex={onIndex}

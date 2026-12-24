@@ -1,30 +1,18 @@
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import { cn } from "@/shared/utils";
-import { keyLabel, native, SHORTCUTS, type Shortcut } from "@/keys";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Heading,
+  Kbd,
+  KbdCombo,
+} from "@skoop/ui";
+import { keyLabels, native, SHORTCUTS, type Shortcut } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
-import { Eyebrow } from "@/shared/ui/eyebrow";
-
-// `dark`: sits on a tooltip, whose colours are inverted.
-export const Kbd = ({
-  children,
-  className,
-  dark,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  dark?: boolean;
-}) => (
-  <kbd
-    className={cn(
-      "inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 font-mono text-[10px]",
-      dark ? "border-white/20 bg-white/10 text-white/80" : "border-border bg-background text-muted-foreground",
-      className,
-    )}
-  >
-    {children}
-  </kbd>
-);
 
 // A tooltip that ends in the shortcut's keys: "Activity  [D]". `keys` are
 // chords as in keys.ts, or already-rendered labels such as "Space".
@@ -46,9 +34,7 @@ export const Tip = ({
       {keys.length > 0 && (
         <span className="flex gap-0.5">
           {native(keys).map((k) => (
-            <Kbd key={k} dark>
-              {keyLabel(k)}
-            </Kbd>
+            <KbdCombo key={k} keys={keyLabels(k)} />
           ))}
         </span>
       )}
@@ -60,6 +46,7 @@ const GROUPS: { id: Shortcut["group"]; label: () => string }[] = [
   { id: "find", label: msg.group_find },
   { id: "go", label: msg.group_go },
   { id: "act", label: msg.group_act },
+  { id: "card", label: msg.group_card },
 ];
 const NAV: [string, () => string][] = [
   ["↑ ↓ ← →", msg.nav_move],
@@ -70,7 +57,7 @@ const NAV: [string, () => string][] = [
 
 export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-lg">
+    <DialogContent closeLabel={msg.close()} className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{msg.keyboard_shortcuts()}</DialogTitle>
         <DialogDescription>{msg.shortcuts_description()}</DialogDescription>
@@ -78,14 +65,16 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
       <div className="grid gap-6 sm:grid-cols-2">
         {GROUPS.map((g) => (
           <section key={g.id}>
-            <Eyebrow className="mb-2">{g.label()}</Eyebrow>
+            <Heading as="h3" variant="eyebrow" className="mb-2">
+              {g.label()}
+            </Heading>
             <dl className="space-y-1.5">
               {SHORTCUTS.filter((s) => s.group === g.id).map((s) => (
-                <div key={s.id} className="flex items-center justify-between gap-3 text-sm">
+                <div key={s.id} className="flex items-center justify-between gap-3 text-body">
                   <dt className="text-foreground/90">{s.label()}</dt>
                   <dd className="flex shrink-0 gap-1">
                     {native(s.keys).map((k) => (
-                      <Kbd key={k}>{keyLabel(k)}</Kbd>
+                      <KbdCombo key={k} keys={keyLabels(k)} />
                     ))}
                   </dd>
                 </div>
@@ -94,10 +83,12 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           </section>
         ))}
         <section>
-          <Eyebrow className="mb-2">{msg.navigate()}</Eyebrow>
+          <Heading as="h3" variant="eyebrow" className="mb-2">
+            {msg.navigate()}
+          </Heading>
           <dl className="space-y-1.5">
             {NAV.map(([k, label]) => (
-              <div key={k} className="flex items-center justify-between gap-3 text-sm">
+              <div key={k} className="flex items-center justify-between gap-3 text-body">
                 <dt className="text-foreground/90">{label()}</dt>
                 <dd>
                   <Kbd>{k}</Kbd>
@@ -107,7 +98,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           </dl>
         </section>
       </div>
-      <p className="text-xs text-muted-foreground">{msg.attribution()}</p>
+      <p className="text-2xs text-muted-foreground">{msg.attribution()}</p>
     </DialogContent>
   </Dialog>
 );

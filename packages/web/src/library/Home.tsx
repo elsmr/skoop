@@ -1,0 +1,151 @@
+import type { WatchState } from "@skoop/contract";
+import { Play } from "lucide-react";
+import { useMemo } from "react";
+import { Link } from "wouter";
+import { useWatch } from "@/api/watch";
+import { artOf } from "@/library/card";
+import { partwayMark, playKey, targetKey, type Title } from "@/library/model";
+import { programme, type Section, type Spotlight as Chosen } from "@/library/programme";
+import { TitleCard } from "@/library/TitleCard";
+import { rowKeyNav } from "@/keys";
+import { m as msg } from "@/paraglide/messages";
+import { usePrefs } from "@/prefs";
+import { playPath, titlePath } from "@/routes";
+import { ago, left, percent, shortKey } from "@/shared/format";
+import { useArtColour } from "@/shared/art";
+import { Poster } from "@/shared/Poster";
+import { Button, Chip, Heading, ProgressLine, Skeleton } from "@skoop/ui";
+import { Row } from "@/shared/row";
+import { seedOf } from "@/title/seed";
+
+type Watch = WatchState | undefined;
+
+const why = ({ t, reason }: Chosen, watch: Watch) => {
+  if (reason === "fresh") return msg.home_spotlight_fresh({ when: ago(t.addedAt ?? "") });
+  const key = targetKey(t, watch) ?? "";
+  if (reason === "new") return msg.home_spotlight_new({ when: ago(t.episodes?.latestAired ?? ""), key: shortKey(key) });
+  const mark = partwayMark(t, watch, key);
+  return mark?.duration
+    ? msg.home_spotlight_resume_at({ percent: percent(mark.position / mark.duration) })
+    : msg.home_spotlight_resume_next({ key: shortKey(key) });
+};
+
+// The one thing best watched next, across the top of the page under the
+// header: no carousel, no autoplay. Its art sits to the right and dissolves
+// into the page, which its colour washes. Its buttons are a row of their own,
+// so the arrow keys reach it from the rows below.
+const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
+  const { t } = pick;
+  const key = playKey(t, watch);
+  const mark = key === undefined ? undefined : partwayMark(t, watch, key);
+  const src = artOf(t, "backdrop");
+  const art = useArtColour(src);
+  return (
+    <section
+      aria-labelledby="spotlight"
+      style={{ "--art": art }}
+      className="spotlight group relative -mx-4 -mt-[calc(var(--header-h-compact)+--spacing(5))] mb-9 overflow-hidden px-4 pt-55 pb-9 sm:-mx-6 sm:-mt-[calc(var(--header-h)+--spacing(5))] sm:px-6 md:flex md:min-h-130 md:flex-col md:justify-end md:pt-40 md:pb-14 lg:-mx-14 lg:px-14"
+    >
+      <div aria-hidden className="spotlight-spill absolute inset-0" />
+      <Link
+        href={titlePath(t.imdbId)}
+        state={seedOf(t)}
+        tabIndex={-1}
+        aria-hidden
+        className="spotlight-plate grain absolute"
+      >
+        <Poster
+          imdbId={t.imdbId}
+          title=""
+          src={src}
+          eager
+          className="aspect-auto size-full rounded-none transition-transform duration-(--duration-page) ease-(--ease-out) motion-safe:group-hover:scale-102"
+        />
+      </Link>
+      <div aria-hidden className="spotlight-scrim pointer-events-none absolute inset-0" />
+      <div className="relative md:w-[min(--spacing(130),48%)]">
+        <h2 id="spotlight" className="text-display-sm font-semibold md:text-display">
+          {t.title}
+        </h2>
+        <p className="mt-3 max-w-[46ch] text-body">{why(pick, watch)}</p>
+        {mark?.duration ? (
+          <div className="mt-3.5 flex items-center gap-3 text-meta text-muted-foreground">
+            <ProgressLine value={mark.position / mark.duration} className="w-42" />
+            <span className="tabular-nums">{msg.time_left({ time: left(mark.duration - mark.position) })}</span>
+          </div>
+        ) : null}
+        <div data-row onKeyDown={rowKeyNav} className="mt-6.5 flex gap-2.5">
+          {key && (
+            <Button asChild size="lg" className="max-md:flex-1">
+              <Link href={playPath(t.imdbId, key)} state={seedOf(t)} data-card>
+                <Play aria-hidden className="fill-current" />
+                {mark ? msg.resume() : key === "movie" ? msg.play() : msg.home_play_key({ key: shortKey(key) })}
+              </Link>
+            </Button>
+          )}
+          <Button asChild size="lg" variant="secondary" className="max-md:flex-1">
+            <Link href={titlePath(t.imdbId)} state={seedOf(t)} data-card>
+              {msg.details()}
+            </Link>
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+// Chips with counts: for a library of a few hundred titles they beat genre tiles.
+const Genres = ({ s }: { s: Extract<Section, { kind: "genres" }> }) => (
+  <section aria-labelledby="genres" className="title-row-section">
+    <div className="title-row-head">
+      <Heading id="genres">{msg.home_browse_by_genre()}</Heading>
+    </div>
+    <ul
+      data-row
+      onKeyDown={rowKeyNav}
+      className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-3.5 pb-8 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-14 lg:px-14"
+    >
+      {s.genres.map((g) => (
+        <li key={g.name} className="flex-none">
+          <Chip asChild size="md" count={g.count}>
+            <Link href={g.href} data-card>
+              {g.name}
+            </Link>
+          </Chip>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
+export const Home = ({ titles, loading }: { titles: Title[]; loading: boolean }) => {
+  const watch = useWatch((s) => s.watch);
+  const spotlight = usePrefs((p) => p.spotlight);
+  const shelves = usePrefs((p) => p.shelves);
+  const p = useMemo(() => programme(titles, watch, { spotlight, shelves }), [titles, watch, spotlight, shelves]);
+  if (loading) return <Skeleton aria-hidden className="mt-12 aspect-[5/1] w-full" />;
+  return (
+    <div className="pb-20">
+      {p.spotlight && <Spotlight pick={p.spotlight} watch={watch} />}
+      <div className="space-y-3.5">
+        {p.sections.map((s, i) =>
+          s.kind === "genres" ? (
+            <Genres key="genres" s={s} />
+          ) : (
+            <Row key={s.id} title={s.title} more={s.more}>
+              {s.items.map((t) => (
+                <TitleCard
+                  key={t.imdbId}
+                  t={t}
+                  resume={s.resume}
+                  caption={s.resume || s.id === "ready" ? "always" : "active"}
+                  eager={i === 0}
+                />
+              ))}
+            </Row>
+          ),
+        )}
+      </div>
+    </div>
+  );
+};

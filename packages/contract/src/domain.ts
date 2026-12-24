@@ -138,6 +138,7 @@ export const MediaItem = v.object({
   language: v.optional(v.string()),
   // Top-billed names, in billing order.
   cast: v.optional(v.array(v.string())),
+  directors: v.optional(v.array(v.string())),
   // 0–10 for imdb and tmdb, 0–100 for rottenTomatoes; each from the provider that has it.
   ratings: v.optional(
     v.object({ imdb: v.optional(v.number()), rottenTomatoes: v.optional(v.number()), tmdb: v.optional(v.number()) }),

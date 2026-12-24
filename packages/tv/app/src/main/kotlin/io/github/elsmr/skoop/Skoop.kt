@@ -95,7 +95,7 @@ class Skoop : Application(), SingletonImageLoader.Factory {
                 .newBuilder()
                 .header("Authorization", "Bearer $token")
                 .header("Accept", "image/webp,image/jpeg,image/png")
-                .build()
+                .build(),
             )
           else chain.proceed(req)
         }

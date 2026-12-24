@@ -1,15 +1,32 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, Loader2, MoreHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Download, Play, X, MoreHorizontal } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
-import { Input } from "@/shared/ui/input";
-import { Eyebrow } from "@/shared/ui/eyebrow";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
-import { Progress } from "@/shared/ui/progress";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/shared/ui/sheet";
-import { cn } from "@/shared/utils";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  toast,
+  Button,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  Input,
+  EmptyState,
+  Heading,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  MediaRow,
+  IconButton,
+  ProgressLine,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  Spinner,
+  cn,
+  snappy,
+} from "@skoop/ui";
+import { useLocation } from "wouter";
+import { Poster } from "@/shared/Poster";
 import {
   clearActivity,
   dismiss,
@@ -22,25 +39,32 @@ import {
   unseenFailures,
   useHidden,
 } from "@/activity/dismissed";
-import { ago, eta, left, list, mbs, percent, size, SOURCE } from "@/shared/format";
-import { counts, isActive, type Title } from "@/library/model";
+import { gettingReady, inFlightWords, playTarget, ready, type Ready, readyWords } from "@/activity/tray";
+import { ago, eta, left, list, mbs, percent, shortKey, size, SOURCE } from "@/shared/format";
+import { artOf } from "@/library/card";
+import { counts, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
+import { invoker } from "@/Overlays";
 import type {
   DownloadDetail,
   DownloadFile,
   DownloadRow,
   ItemDetail,
+  MediaFile,
   RunView,
   Snapshot,
   TorrentFile,
 } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { nativeMenu } from "@/player/native";
+import { useWatch } from "@/api/watch";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
+import { can } from "@/auth/session";
+import { playPath } from "@/routes";
 import { BEST, ReleasePicker, releaseKey } from "@/title/ReleasePicker";
 
-const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${j.episodeKey}` : ""}`;
+const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${shortKey(j.episodeKey)}` : ""}`;
 
 export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
   await downloads.abandon(j.id, keepFiles).match(
@@ -94,27 +118,6 @@ const Swap = ({ j, detail, onClose }: { j: DownloadRow; detail: ItemDetail; onCl
   );
 };
 
-// While a torrent moves, its arrow fills in the direction of the traffic.
-const StateIcon = ({ j }: { j: DownloadRow }) => (
-  <span role="img" aria-label={STATE[j.state]()}>
-    {j.state === "downloading" ? (
-      <span className="relative grid size-3.5 place-items-center text-primary">
-        <ArrowDown className="size-3.5 opacity-30" />
-        <ArrowDown className="absolute size-3.5 animate-fill-down" />
-      </span>
-    ) : j.state === "imported" ? (
-      <span className="relative grid size-3.5 place-items-center text-primary">
-        <ArrowUp className="size-3.5 opacity-30" />
-        <ArrowUp className="absolute size-3.5 animate-fill-up" />
-      </span>
-    ) : j.state === "done" ? (
-      <Check className="size-3.5 text-success" />
-    ) : (
-      <X className={cn("size-3.5", isFailure(j) ? "text-destructive" : "text-muted-foreground")} />
-    )}
-  </span>
-);
-
 // What the release name promises, in the order people read it.
 const quality = (j: DownloadRow) =>
   [
@@ -125,33 +128,25 @@ const quality = (j: DownloadRow) =>
     // A torrent knows its size only once it has metadata.
     size(j.torrent?.sizeBytes || j.release.sizeBytes),
   ].filter(Boolean);
-const STATE: Record<DownloadRow["state"], () => string> = {
-  downloading: msg.state_downloading,
-  imported: msg.state_seeding,
-  done: msg.state_done,
-  failed: msg.state_failed,
-};
-const nothingReceived = (j: DownloadRow) =>
-  msg.nothing_received_for({
-    time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
-  });
-const subline = (j: DownloadRow) => {
-  if (j.state === "downloading")
-    return j.torrent
-      ? [
-          j.torrent.queued
-            ? msg.fetching_metadata()
-            : j.torrent.paused
-              ? msg.paused()
-              : mbs(j.torrent.rateDown) || (j.torrent.progress === 0 ? nothingReceived(j) : "—"),
-          eta(j) ? msg.time_left({ time: eta(j) }) : "",
-          ...quality(j),
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : msg.not_in_client();
-  return [j.state === "failed" && j.reason ? j.reason : "", ...quality(j)].filter(Boolean).join(" · ");
-};
+// The numbers the plain words leave out, for whoever opens Details.
+const numbers = (j: DownloadRow) =>
+  j.torrent
+    ? [
+        j.torrent.queued
+          ? msg.fetching_metadata()
+          : j.torrent.paused
+            ? msg.paused()
+            : mbs(j.torrent.rateDown) ||
+              msg.nothing_received_for({
+                time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
+              }),
+        j.torrent.sizeBytes ? `${size(j.torrent.progress * j.torrent.sizeBytes)} / ${size(j.torrent.sizeBytes)}` : "",
+        eta(j) ? msg.time_left({ time: eta(j) }) : "",
+        j.client === "builtin" ? "" : j.client,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : msg.not_in_client();
 
 const reannounce = async (j: DownloadRow) => {
   await downloads.reannounce(j.id).match(
@@ -185,7 +180,7 @@ const PeerInput = ({ j }: { j: DownloadRow }) => {
         onChange={(e) => setAddr(e.target.value)}
         placeholder={msg.peer_addr_placeholder()}
         aria-label={msg.peer_addr()}
-        className="w-44 font-mono"
+        className="w-36 font-mono"
       />
       <Button type="submit" variant="outline" size="xs" disabled={!addr.trim()}>
         {msg.add_peer()}
@@ -229,22 +224,22 @@ const Details = ({ j }: { j: DownloadRow }) => {
   const peers = swarm?.swarm?.peers ?? [];
   const trackers = swarm?.swarm?.trackers ?? [];
   return (
-    <div className="space-y-3 pb-1 pl-8 pt-2 text-xs">
+    <div className="space-y-3 pb-1 pt-2 text-meta">
       {files.length > 0 && (
         <section>
-          <Eyebrow asChild className="mb-1">
-            <h4>{msg.files()}</h4>
-          </Eyebrow>
+          <Heading as="h4" variant="eyebrow" className="mb-1">
+            {msg.files()}
+          </Heading>
           <ul className="space-y-1">
             {files.map((f) => {
               const ratio = f.bytes > 0 ? f.doneBytes / f.bytes : 0;
               return (
                 <li key={f.path ?? f.name} className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate" title={f.path ?? f.name}>
-                    {fileName(f)}
+                    {f.key ? shortKey(f.key) : f.name}
                   </span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">{size(f.bytes)}</span>
-                  <Progress value={ratio * 100} className="h-1 w-10 shrink-0 sm:w-16" />
+                  <ProgressLine value={ratio} tone="download" className="w-10 shrink-0 sm:w-16" />
                   <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">{percent(ratio)}</span>
                 </li>
               );
@@ -253,16 +248,16 @@ const Details = ({ j }: { j: DownloadRow }) => {
         </section>
       )}
       {swarm === undefined ? (
-        <Loader2 role="img" aria-label={msg.loading()} className="size-3.5 animate-spin text-muted-foreground" />
+        <Spinner size="sm" label={msg.loading()} className="text-muted-foreground" />
       ) : swarm.swarm === undefined ? (
         <p className="text-muted-foreground">{msg.swarm_not_reported()}</p>
       ) : (
         <>
           <section>
-            <Eyebrow asChild className="mb-1">
-              <h4>{peers.length ? msg.n_peers({ count: peers.length }) : msg.peers()}</h4>
-            </Eyebrow>
-            {(swarm.reannounce || swarm.addPeer) && (
+            <Heading as="h4" variant="eyebrow" className="mb-1">
+              {peers.length ? msg.n_peers({ count: peers.length }) : msg.peers()}
+            </Heading>
+            {(swarm.reannounce || swarm.addPeer) && can("downloads:write") && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 {swarm.reannounce && (
                   <Button variant="outline" size="xs" onClick={() => void reannounce(j)}>
@@ -306,9 +301,9 @@ const Details = ({ j }: { j: DownloadRow }) => {
           </section>
           {trackers.length > 0 && (
             <section>
-              <Eyebrow asChild className="mb-1">
-                <h4>{msg.trackers()}</h4>
-              </Eyebrow>
+              <Heading as="h4" variant="eyebrow" className="mb-1">
+                {msg.trackers()}
+              </Heading>
               <ul className="space-y-1">
                 {trackers.map((t) => (
                   <li key={t.url} className="flex items-center gap-2">
@@ -333,145 +328,249 @@ const Details = ({ j }: { j: DownloadRow }) => {
   );
 };
 
-// Seeding counts the torrent's ratio toward the configured target.
-const Row = ({
-  j,
-  seedRatio,
+const Name = ({ children, onOpen }: { children: string; onOpen: () => void }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    className="min-w-0 truncate rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+  >
+    {children}
+  </button>
+);
+
+const rowMotion = {
+  layout: true,
+  initial: { opacity: 0, y: 6 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0 },
+  transition: snappy(),
+} as const;
+
+// One title with something downloading: what is ready, what plays, how long.
+const InFlight = ({
+  t,
+  files,
+  next,
   onOpen,
-  onDismiss,
+  onPlay,
   onSwap,
 }: {
-  j: DownloadRow;
-  seedRatio?: number;
+  t: Title;
+  files?: MediaFile[];
+  next?: string;
   onOpen: (j: DownloadRow) => void;
-  onDismiss?: (j: DownloadRow) => void;
-  onSwap?: (j: DownloadRow) => void;
+  onPlay: (imdbId: string, key: string) => void;
+  onSwap: (j: DownloadRow) => void;
 }) => {
-  const [open, setOpen] = useState(false);
-  const expandable = isActive(j) && j.torrent !== undefined;
-  const torrent = j.torrent;
-  const actions = !isActive(j)
+  const target = files && playTarget(files, next);
+  const short = target && (target.key === "movie" ? "" : shortKey(target.key));
+  const words = inFlightWords(t, target?.arriving ? short : undefined);
+  const first = t.downloads[0];
+  const write = can("downloads:write");
+  const torrents = t.downloads.flatMap((j) => (j.torrent && !j.torrent.queued ? [j.torrent] : []));
+  if (!first) return null;
+  const paused = torrents.every((x) => x.paused);
+  const actions = !write
     ? []
-    : j.state === "downloading"
-      ? [
-          torrent &&
-            !torrent.queued && {
-              id: "pause",
-              label: torrent.paused ? msg.resume() : msg.pause(),
-              run: () => void pause(j, !torrent.paused),
-            },
-          onSwap && { id: "swap", label: msg.swap_release(), run: () => onSwap(j) },
-          { id: "cancel", label: msg.cancel_download(), destructive: true, run: () => void abandon(j, false) },
-        ].filter((a) => a !== false && a !== undefined)
-      : [
-          { id: "seed", label: msg.stop_seeding(), run: () => void abandon(j, true) },
-          { id: "delete", label: msg.delete_download(), destructive: true, run: () => void abandon(j, false) },
-        ];
+    : [
+        ...t.downloads.map((j) => ({
+          id: `swap-${j.id}`,
+          label:
+            t.downloads.length > 1
+              ? msg.tray_choose_version_of({ what: j.episodeKey ? shortKey(j.episodeKey) : label(j) })
+              : msg.tray_choose_version(),
+          destructive: false,
+          run: () => onSwap(j),
+        })),
+        ...(torrents.length > 0
+          ? [
+              {
+                id: "pause",
+                label: paused ? msg.resume() : msg.pause(),
+                destructive: false,
+                run: () => {
+                  for (const j of t.downloads) if (j.torrent && !j.torrent.queued) void pause(j, !paused);
+                },
+              },
+            ]
+          : []),
+        {
+          id: "cancel",
+          label: msg.cancel_download(),
+          destructive: true,
+          run: () => {
+            for (const j of t.downloads) void abandon(j, false);
+          },
+        },
+      ];
   return (
-    <m.li
-      onContextMenu={nativeMenu(actions)}
-      layout
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      transition={{ type: "spring", stiffness: 400, damping: 34 }}
-      className="py-2.5"
-    >
-      <div className="flex items-start gap-3">
-        <span className="mt-1 grid size-5 shrink-0 place-items-center">
-          <StateIcon j={j} />
-        </span>
-        <button
-          type="button"
-          onClick={() => onOpen(j)}
-          className="min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-sm">
-              {label(j)}
-              {j.state === "downloading" && j.client !== "builtin" && (
-                <span className="text-muted-foreground"> · {j.client}</span>
+    <Disclosure asChild>
+      <m.li
+        {...rowMotion}
+        onContextMenu={nativeMenu(actions)}
+        className={cn("rounded-lg p-2.5 hover:bg-muted", words.waiting && "opacity-60")}
+      >
+        <MediaRow
+          size="md"
+          thumb={
+            <button type="button" tabIndex={-1} aria-hidden onClick={() => onOpen(first)} className="block w-full">
+              <Poster
+                imdbId={t.imdbId}
+                title=""
+                src={artOf(t)}
+                className={cn("aspect-video rounded-md", words.waiting && "brightness-60 grayscale")}
+              />
+            </button>
+          }
+          title={<Name onOpen={() => onOpen(first)}>{t.title}</Name>}
+          trailing={
+            <>
+              {words.waiting && write && !target && t.downloads.length === 1 && (
+                <Button variant="secondary" size="xs" onClick={() => onSwap(first)}>
+                  {msg.tray_try_another()}
+                </Button>
               )}
-            </span>
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {j.state === "downloading"
-                ? j.torrent && percent(j.torrent.progress)
-                : j.state === "imported"
-                  ? msg.seeding()
-                  : ago(j.updatedAt)}
-            </span>
+              {target && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  aria-label={msg.tray_play_name({ name: short ? `${t.title} ${short}` : t.title })}
+                  onClick={() => onPlay(t.imdbId, target.key)}
+                >
+                  <Play aria-hidden className="size-3 fill-current" />
+                  {short || msg.tray_play()}
+                </Button>
+              )}
+              {write && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton size="xs" label={msg.actions_for({ name: t.title })}>
+                      <MoreHorizontal aria-hidden />
+                    </IconButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {actions.map((a) => (
+                      <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
+                        {a.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          }
+        >
+          <div className={cn("mt-0.5 text-2xs text-muted-foreground", words.waiting && "text-warning")}>
+            {words.text}
           </div>
-          {j.state === "downloading" && <Progress value={(j.torrent?.progress ?? 0) * 100} className="mt-1.5 h-1" />}
-          {j.state === "imported" && j.torrent && seedRatio && (
-            <Progress
-              aria-label={msg.ratio_of({ ratio: j.torrent.ratio.toFixed(2), target: seedRatio })}
-              value={Math.min(100, (j.torrent.ratio / seedRatio) * 100)}
-              className="mt-1.5 h-1"
-            />
-          )}
-          <div className={cn("mt-0.5 truncate text-xs text-muted-foreground", isFailure(j) && "text-destructive/80")}>
-            {subline(j)}
-          </div>
-        </button>
-        {onDismiss && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="shrink-0 text-muted-foreground"
-            aria-label={msg.dismiss_name({ name: label(j) })}
-            onClick={() => onDismiss(j)}
-          >
-            <X aria-hidden className="size-3.5" />
-          </Button>
-        )}
-        {expandable && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="shrink-0 text-muted-foreground"
-            aria-expanded={open}
-            aria-label={msg.details_for({ name: label(j) })}
-            onClick={() => setOpen((o) => !o)}
-          >
-            <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
-          </Button>
-        )}
-        {isActive(j) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0"
-                aria-label={msg.actions_for({ name: label(j) })}
+          <ProgressLine
+            value={words.ratio}
+            tone={words.waiting ? "stalled" : "download"}
+            live={!words.waiting}
+            className="my-1.5"
+          />
+          <DisclosureTrigger>{msg.tray_details()}</DisclosureTrigger>
+        </MediaRow>
+        <DisclosureContent className="sm:pl-27">
+          {t.downloads.map((j) => (
+            <div key={j.id} className="pt-2 text-meta">
+              <div className="font-mono text-muted-foreground">
+                {[t.downloads.length > 1 ? j.episodeKey : "", numbers(j)].filter(Boolean).join(" · ")}
+              </div>
+              <div className="truncate font-mono text-muted-foreground" title={j.release.title}>
+                {j.release.title}
+              </div>
+              <div className="text-muted-foreground">{quality(j).join(" · ")}</div>
+              {j.torrent && <Details j={j} />}
+            </div>
+          ))}
+        </DisclosureContent>
+      </m.li>
+    </Disclosure>
+  );
+};
+
+// A title with nothing left in flight: ready, sharing back, or failed.
+const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpen: (j: DownloadRow) => void }) => {
+  const first = r.jobs[0];
+  const seeding = r.jobs.filter((j) => j.state === "imported");
+  const settled = r.jobs.filter((j) => j.state !== "imported");
+  const failed = r.jobs.some(isFailure);
+  const ratio = seeding.flatMap((j) => (j.torrent ? [j.torrent.ratio] : []));
+  if (!first) return null;
+  const actions =
+    seeding.length > 0 && can("downloads:write")
+      ? [
+          {
+            id: "seed",
+            label: msg.stop_seeding(),
+            destructive: false,
+            run: () => {
+              for (const j of seeding) void abandon(j, true);
+            },
+          },
+          {
+            id: "delete",
+            label: msg.delete_download(),
+            destructive: true,
+            run: () => {
+              for (const j of seeding) void abandon(j, false);
+            },
+          },
+        ]
+      : [];
+  return (
+    <m.li {...rowMotion} onContextMenu={nativeMenu(actions)} className="rounded-lg p-2.5 hover:bg-muted">
+      <MediaRow
+        size="md"
+        thumb={
+          <button type="button" tabIndex={-1} aria-hidden onClick={() => onOpen(first)} className="block w-full">
+            <Poster imdbId={r.imdbId} title="" src={r.art} className="aspect-video rounded-md" />
+          </button>
+        }
+        title={<Name onOpen={() => onOpen(first)}>{r.title}</Name>}
+        trailing={
+          <>
+            {settled.length > 0 && (
+              <IconButton
+                size="xs"
+                className="shrink-0 text-muted-foreground"
+                label={msg.dismiss_name({ name: r.title })}
+                onClick={() => dismiss(settled.map((j) => j.id))}
               >
-                <MoreHorizontal aria-hidden className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {actions.map((a) => (
-                <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
-                  {a.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <X aria-hidden className="size-3.5" />
+              </IconButton>
+            )}
+            {actions.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton size="xs" label={msg.actions_for({ name: r.title })}>
+                    <MoreHorizontal aria-hidden />
+                  </IconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {actions.map((a) => (
+                    <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
+                      {a.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </>
+        }
+      >
+        <div className={cn("mt-0.5 flex items-center gap-1 text-2xs", failed ? "text-destructive/80" : "text-success")}>
+          {failed ? <X aria-hidden className="size-3 shrink-0" /> : <Check aria-hidden className="size-3 shrink-0" />}
+          <span className="min-w-0 truncate">{readyWords(r)}</span>
+        </div>
+        <div className="text-2xs text-muted-foreground">{ago(r.at)}</div>
+        {seedRatio !== undefined && seedRatio > 0 && ratio.length > 0 && (
+          <div className="text-2xs text-muted-foreground">
+            {msg.ratio_of({ ratio: Math.min(...ratio).toFixed(2), target: seedRatio })}
+          </div>
         )}
-      </div>
-      <AnimatePresence initial={false}>
-        {open && expandable && (
-          <m.div
-            key="details"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="overflow-hidden"
-          >
-            <Details j={j} />
-          </m.div>
-        )}
-      </AnimatePresence>
+      </MediaRow>
     </m.li>
   );
 };
@@ -505,8 +604,8 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
-      transition={{ type: "spring", stiffness: 400, damping: 34 }}
-      className="flex items-start gap-3 py-2.5"
+      transition={snappy()}
+      className="flex items-start gap-3 p-2.5"
     >
       <span
         role="img"
@@ -514,7 +613,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
         className="mt-1 grid size-5 shrink-0 place-items-center"
       >
         {active ? (
-          <Loader2 className="size-3.5 animate-spin text-primary" />
+          <Spinner size="sm" className="text-primary" />
         ) : r.failed ? (
           <X className="size-3.5 text-destructive" />
         ) : (
@@ -523,8 +622,8 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-sm">{r.label}</span>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          <span className="truncate text-body">{r.label}</span>
+          <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
             {active
               ? [percent(settled / r.total), r.etaMs !== undefined ? msg.time_left({ time: left(r.etaMs / 1000) }) : ""]
                   .filter(Boolean)
@@ -532,12 +631,12 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
               : ago(r.updatedAt)}
           </span>
         </div>
-        {active && <Progress value={(settled / r.total) * 100} className="mt-1.5 h-1" />}
-        <div className={cn("mt-0.5 truncate text-xs text-muted-foreground")}>
+        {active && <ProgressLine value={settled / r.total} className="mt-1.5" />}
+        <div className={cn("mt-0.5 truncate text-meta text-muted-foreground")}>
           {[what(r), tail].filter(Boolean).join(" · ")}
         </div>
         {r.running.map((x) => (
-          <div key={`${x.enricher}/${x.name}`} className="truncate text-xs text-muted-foreground">
+          <div key={`${x.enricher}/${x.name}`} className="truncate text-meta text-muted-foreground">
             {enricherName(x.enricher)} · {x.name}
             {x.ratio !== undefined ? ` · ${percent(x.ratio)}` : ""}
           </div>
@@ -545,7 +644,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
         {r.failures.length > 0 && (
           <button
             type="button"
-            className="mt-0.5 text-xs text-destructive/80 hover:underline"
+            className="mt-0.5 text-meta text-destructive/80 hover:underline"
             onClick={() => setShowFailed((v) => !v)}
           >
             {showFailed ? msg.hide_failures() : msg.show_n_failed({ count: r.failures.length })}
@@ -553,22 +652,21 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
         )}
         {showFailed &&
           r.failures.map((f) => (
-            <div key={`${f.enricher}/${f.name}`} className="truncate text-xs text-destructive/80">
+            <div key={`${f.enricher}/${f.name}`} className="truncate text-meta text-destructive/80">
               {enricherName(f.enricher)} · {f.name}
               {f.error ? ` · ${f.error}` : ""}
             </div>
           ))}
       </div>
       {onDismiss && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
+        <IconButton
+          size="xs"
           className="shrink-0 text-muted-foreground"
-          aria-label={msg.dismiss_name({ name: r.label })}
+          label={msg.dismiss_name({ name: r.label })}
           onClick={() => onDismiss(r)}
         >
           <X aria-hidden className="size-3.5" />
-        </Button>
+        </IconButton>
       )}
     </m.li>
   );
@@ -581,21 +679,46 @@ type SheetProps = {
   onOpen: (j: DownloadRow) => void;
 };
 
-// Everything the daemon has done or is doing, newest first: the web `status`.
-export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
+const FILES_POLL_MS = 5_000;
+// What of each title plays already: asked only for downloads whose client
+// plays a file while it arrives, again every few seconds while the tray is open.
+const usePlayable = (imdbIds: string[]) => {
+  const [files, setFiles] = useState<Record<string, MediaFile[]>>({});
+  const key = imdbIds.join(" ");
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const load = () => {
+      for (const id of key.split(" "))
+        void items.files(id).map((fs) => live && setFiles((was) => ({ ...was, [id]: fs })));
+    };
+    load();
+    const t = setInterval(load, FILES_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [key]);
+  return files;
+};
+
+// Section labels stay put while the list scrolls under them.
+const HEAD = "sticky top-0 z-(--z-raised) bg-popover/95 px-2.5 py-2";
+
+const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
   const [all, setAll] = useState(false);
+  const [, navigate] = useLocation();
   const h = useHidden();
-  const jobs = snap?.downloads ?? [];
+  const next = useWatch((s) => s.watch?.next);
+  const inFlight = gettingReady(snap, h);
+  const done = ready(snap, h);
   const runs = snap?.runs ?? [];
-  const active = jobs.filter(isActive).toSorted((a, b) => b.id - a.id);
   const processing = runs.filter((r) => r.pending > 0);
-  // Downloads and enrichment runs that are over, interleaved by when.
-  const recent = [
-    ...jobs.filter((j) => !isActive(j) && !hidden(j, h.downloads, h)).map((j) => ({ at: j.updatedAt, download: j })),
-    ...runs.filter((r) => r.pending === 0 && !hidden(r, h.runs, h)).map((r) => ({ at: r.updatedAt, run: r })),
-  ].toSorted((a, b) => b.at.localeCompare(a.at));
-  const shown = all ? recent : recent.slice(0, 15);
-  const clear = () => recent[0] && clearActivity(recent[0].at);
+  // A finished run only echoes the download it followed, unless something in it failed.
+  const failedRuns = runs.filter((r) => r.pending === 0 && r.failed > 0 && !hidden(r, h.runs, h));
+  const shown = all ? done : done.slice(0, 15);
+  const newest = [...done.map((r) => r.at), ...failedRuns.map((r) => r.updatedAt)].toSorted().at(-1);
+  const files = usePlayable(inFlight.filter((t) => t.downloads.some((j) => j.stream)).map((t) => t.imdbId));
   const [swapping, setSwapping] = useState<{ j: DownloadRow; detail: ItemDetail }>();
   const openSwap = (j: DownloadRow) =>
     void items.get(j.imdbId).match(
@@ -603,80 +726,108 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
       (f) => toast.error(msg.could_not_load_name({ name: label(j) }), { description: f.message }),
     );
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" aria-describedby={undefined} className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader
-          data-tauri-drag-region="deep"
-          className="macos:h-(--toolbar-h) macos:shrink-0 macos:justify-center macos:py-0"
-        >
-          <SheetTitle>{msg.activity()}</SheetTitle>
-        </SheetHeader>
-        <div className="space-y-6 px-4 pb-6">
-          <section>
-            <Eyebrow className="mb-1">{msg.active()}</Eyebrow>
-            {active.length === 0 ? (
-              <p className="py-3 text-sm text-muted-foreground">{msg.nothing_in_flight()}</p>
-            ) : (
-              <ul className="divide-y">
-                <AnimatePresence initial={false}>
-                  {active.map((j) => (
-                    <Row key={j.id} j={j} seedRatio={snap?.seedRatio} onOpen={onOpen} onSwap={openSwap} />
-                  ))}
-                </AnimatePresence>
-              </ul>
-            )}
-          </section>
-          {processing.length > 0 && (
-            <section>
-              <Eyebrow className="mb-1">{msg.processing()}</Eyebrow>
-              <ul className="divide-y">
-                <AnimatePresence initial={false}>
-                  {processing.map((r) => (
-                    <RunRow key={r.id} r={r} />
-                  ))}
-                </AnimatePresence>
-              </ul>
-            </section>
+    <div className="p-2">
+      <section>
+        <Heading as="h3" variant="eyebrow" className={HEAD}>
+          {msg.tray_getting_ready()}
+        </Heading>
+        {inFlight.length === 0 ? (
+          <EmptyState size="sm" icon={<Download />} title={msg.tray_nothing()} />
+        ) : (
+          <ul>
+            <AnimatePresence initial={false}>
+              {inFlight.map((t) => (
+                <InFlight
+                  key={t.imdbId}
+                  t={t}
+                  files={files[t.imdbId]}
+                  next={next?.[t.imdbId]}
+                  onOpen={onOpen}
+                  onPlay={(id, key) => navigate(playPath(id, key))}
+                  onSwap={openSwap}
+                />
+              ))}
+            </AnimatePresence>
+          </ul>
+        )}
+      </section>
+      {processing.length > 0 && (
+        <section>
+          <Heading as="h3" variant="eyebrow" className={HEAD}>
+            {msg.processing()}
+          </Heading>
+          <ul>
+            <AnimatePresence initial={false}>
+              {processing.map((r) => (
+                <RunRow key={r.id} r={r} />
+              ))}
+            </AnimatePresence>
+          </ul>
+        </section>
+      )}
+      {(done.length > 0 || failedRuns.length > 0) && (
+        <section>
+          <div className={cn(HEAD, "flex items-center justify-between py-1 pr-0")}>
+            <Heading as="h3" variant="eyebrow">
+              {msg.tray_ready()}
+            </Heading>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-meta text-muted-foreground"
+              onClick={() => newest && clearActivity(newest)}
+            >
+              {msg.clear()}
+            </Button>
+          </div>
+          <ul>
+            <AnimatePresence initial={false}>
+              {shown.map((r) => (
+                <Settled key={r.imdbId} r={r} seedRatio={snap?.seedRatio} onOpen={onOpen} />
+              ))}
+              {failedRuns.map((r) => (
+                <RunRow key={`run-${r.id}`} r={r} onDismiss={(x) => dismissRuns([x.id])} />
+              ))}
+            </AnimatePresence>
+          </ul>
+          {done.length > shown.length && (
+            <Button variant="ghost" size="xs" className="mx-2.5 text-muted-foreground" onClick={() => setAll(true)}>
+              {msg.show_all_n({ count: done.length })}
+            </Button>
           )}
-          <section>
-            <div className="mb-1 flex items-center justify-between">
-              <Eyebrow>{msg.recent()}</Eyebrow>
-              {recent.length > 0 && (
-                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground" onClick={clear}>
-                  {msg.clear()}
-                </Button>
-              )}
-            </div>
-            {recent.length === 0 ? (
-              <p className="py-3 text-sm text-muted-foreground">{msg.nothing_recent()}</p>
-            ) : (
-              <>
-                <ul className="divide-y">
-                  <AnimatePresence initial={false}>
-                    {shown.map((x) =>
-                      "download" in x ? (
-                        <Row
-                          key={`download-${x.download.id}`}
-                          j={x.download}
-                          onOpen={onOpen}
-                          onDismiss={(j) => dismiss([j.id])}
-                        />
-                      ) : (
-                        <RunRow key={`run-${x.run.id}`} r={x.run} onDismiss={(r) => dismissRuns([r.id])} />
-                      ),
-                    )}
-                  </AnimatePresence>
-                </ul>
-                {recent.length > shown.length && (
-                  <Button variant="ghost" size="xs" className="mt-2 text-muted-foreground" onClick={() => setAll(true)}>
-                    {msg.show_all_n({ count: recent.length })}
-                  </Button>
-                )}
-              </>
-            )}
-          </section>
-        </div>
-        {swapping && <Swap {...swapping} onClose={() => setSwapping(undefined)} />}
+        </section>
+      )}
+      {swapping && <Swap {...swapping} onClose={() => setSwapping(undefined)} />}
+    </div>
+  );
+};
+
+// The downloads tray: titles in plain words, numbers behind Details. A panel
+// that drops from the header, or a bottom sheet you can flick away on a phone.
+export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) => {
+  // Opened by route, it has no Radix trigger to give focus back to.
+  const from = useRef<HTMLElement>(undefined);
+  useLayoutEffect(() => {
+    if (open) from.current = invoker();
+  }, [open]);
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        anchored
+        aria-describedby={undefined}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          // Left for a title or the player, that page has taken focus already.
+          if (document.activeElement !== document.body) return;
+          (from.current?.isConnected ? from.current : document.getElementById("main"))?.focus({ preventScroll: true });
+        }}
+        showCloseButton={false}
+        // No trigger to drop from: the panel sits under the header, right edge on the header's content edge
+        // (Library.tsx: max-w-page, px-6 / px-14), and stops that gutter short of the window's bottom.
+        className="gap-0 overflow-y-auto bg-popover/95 sm:top-16 sm:right-6 sm:max-h-[min(var(--panel-max-h),100dvh-(--spacing(22)))] sm:w-100 lg:right-[max(--spacing(14),(100%-var(--container-page))/2+--spacing(14))] lg:max-h-[min(var(--panel-max-h),100dvh-(--spacing(30)))]" // token-exempt: /2 halves the margin around the centred page
+      >
+        <SheetTitle className="sr-only">{msg.tray_title()}</SheetTitle>
+        <Tray snap={snap} onOpen={onOpen} />
       </SheetContent>
     </Sheet>
   );

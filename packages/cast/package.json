@@ -10,6 +10,6 @@
   "dependencies": {
     "@skoop/contract": "workspace:*",
     "@skoop/std": "workspace:*",
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   }
 }

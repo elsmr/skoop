@@ -1,0 +1,254 @@
+/* generated — edit packages/ui/tokens/*.json, then `bun run --cwd packages/ui tokens` */
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --text-*: initial;
+  --tracking-*: initial;
+  --shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --ease-*: initial;
+  --container-*: initial;
+}
+
+:root {
+  --background: oklch(0.975 0.006 70);
+  --foreground: oklch(0.21 0.012 30);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --brand: oklch(0.5 0.2 22);
+  --secondary-foreground: oklch(0.21 0.012 30);
+  --muted: oklch(0.21 0.012 30 / 6%);
+  --muted-foreground: oklch(0.47 0.012 40);
+  --faint: oklch(0.52 0.012 40);
+  --accent: oklch(0.21 0.012 30 / 10%);
+  --destructive: oklch(0.5 0.2 22);
+  --border: oklch(0.9 0.008 50);
+  --input: oklch(0.62 0.01 40);
+  --highlight: oklch(1 0 0 / 90%);
+  --edge: oklch(0.9 0.008 50);
+  --shadow-key: oklch(0.3 0.03 30 / 8%);
+  --shadow-ambient: oklch(0.3 0.03 30 / 22%);
+  --success: oklch(0.48 0.11 150);
+  --info: oklch(0.6 0.19 250);
+  --warning: oklch(0.52 0.11 70);
+  --card-foreground: oklch(0.21 0.012 30);
+  --popover-foreground: oklch(0.21 0.012 30);
+  --primary: oklch(0.5 0.2 22);
+  --primary-foreground: #ffffff;
+  --ring: oklch(0.21 0.012 30);
+  --secondary: oklch(0.21 0.012 30 / 10%);
+  --accent-foreground: oklch(0.21 0.012 30);
+  --scrim: #000000;
+  --scrim-foreground: #ffffff;
+  --shimmer: oklch(0.5 0 0 / 8%);
+}
+
+.dark {
+  --background: oklch(0.16 0.008 30);
+  --foreground: oklch(0.96 0.006 70);
+  --card: oklch(0.2 0.01 30);
+  --popover: oklch(0.235 0.012 30);
+  --brand: oklch(0.56 0.205 22);
+  --secondary-foreground: oklch(0.96 0.006 70);
+  --muted: oklch(0.96 0.006 70 / 8%);
+  --muted-foreground: oklch(0.74 0.012 50);
+  --faint: oklch(0.64 0.012 50);
+  --accent: oklch(0.96 0.006 70 / 13%);
+  --destructive: oklch(0.7 0.17 22);
+  --border: oklch(0.3 0.012 30);
+  --input: oklch(0.52 0.012 30);
+  --highlight: oklch(1 0 0 / 6%);
+  --edge: oklch(0 0 0 / 0%);
+  --shadow-key: oklch(0 0 0 / 40%);
+  --shadow-ambient: oklch(0 0 0 / 60%);
+  --success: oklch(0.8 0.13 150);
+  --info: #0088f2;
+  --warning: oklch(0.8 0.16 80);
+  --card-foreground: oklch(0.96 0.006 70);
+  --popover-foreground: oklch(0.96 0.006 70);
+  --primary: oklch(0.56 0.205 22);
+  --ring: oklch(0.96 0.006 70);
+  --secondary: oklch(0.96 0.006 70 / 13%);
+  --accent-foreground: oklch(0.96 0.006 70);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-brand: var(--brand);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-highlight: var(--highlight);
+  --color-edge: var(--edge);
+  --color-shadow-key: var(--shadow-key);
+  --color-shadow-ambient: var(--shadow-ambient);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-secondary: var(--secondary);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-scrim: var(--scrim);
+  --color-scrim-foreground: var(--scrim-foreground);
+  --color-shimmer: var(--shimmer);
+}
+
+@theme static {
+  --spacing: 0.25rem;
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.25rem;
+  --space-xl: 1.5rem;
+  --space-2xl: 2rem;
+  --space-3xl: 3rem;
+  --radius-xs: 0.125rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-sheet: 0.75rem;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: ui-serif, "Georgia", "Cambria", "Times New Roman", "Times", serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono", "Courier New", monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.5;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.5;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5;
+  --text-field: 1rem;
+  --text-field--line-height: 1.5;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.6;
+  --text-title--letter-spacing: -0.025em;
+  --text-display-sm: 1.875rem;
+  --text-display-sm--line-height: 1.05;
+  --text-display-sm--letter-spacing: -0.025em;
+  --text-display: 2.75rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.025em;
+  --tracking-eyebrow: 0.055rem;
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 10%);
+  --shadow-raised: 0 1px 2px 0 var(--shadow-key), 0 12px 32px -12px var(--shadow-ambient);
+  --shadow-lift: 0 2px 4px 0 var(--shadow-key), 0 22px 44px -14px var(--shadow-ambient);
+  --shadow-float: inset 0 1px 0 0 var(--highlight), 0 0 0 1px var(--edge), 0 22px 44px -14px var(--shadow-ambient);
+  --shadow-focus: 0 0 0 3px oklch(from var(--ring) l c h / 10%), 0 0 12px 1px oklch(from var(--ring) l c h / 18%);
+  --shadow-knob: 0 0 4px 0 rgb(0 0 0 / 40%);
+  --drop-shadow-brand-glow: 0 12px 32px oklch(from var(--brand) l c h / 50%);
+  --text-shadow-art: 0 1px 2px rgb(0 0 0 / 60%);
+  --z-raised: 1;
+  --z-header: 30;
+  --z-overlay: 40;
+  --z-popover: 50;
+  --z-toast: 999999999;
+  --duration-press: 120ms;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --duration-page: 420ms;
+  --duration-flash: 700ms;
+  --duration-shimmer: 1600ms;
+  --duration-trace: 4000ms;
+  --duration-drift: 40000ms;
+  --duration-pulse: 1800ms;
+  --duration-glide-delay: 1200ms;
+  --duration-glide-hold: 1500ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emph-dec: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emph-acc: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --ease-pulse: cubic-bezier(0.4, 0, 0.2, 1);
+  --speed-glide: 36;
+  --opacity-ring-dim: 0.35;
+  --opacity-ring: 0.85;
+  --container-page: 100rem;
+  --container-md: 28rem;
+  --container-lg: 32rem;
+  --container-2xl: 42rem;
+  --container-5xl: 64rem;
+  --header-h: 4.5rem;
+  --header-h-compact: 3.5rem;
+  --panel-max-h: 36rem;
+  --progress-h: 4px;
+  --card-gap: 1.75rem;
+  --card-radius: 0.75rem;
+  --card-ring-offset: 0.375rem;
+  --card-glow: 2.25rem;
+  --card-caption-gap: 1.25rem;
+  --progress-h-art: 3px;
+  --progress-h-active: 6px;
+  --glass-blur: 20px;
+  --glass-blur-header: 16px;
+  --glass-blur-sm: 10px;
+  --ease-spring: linear(
+    0,
+    0.044,
+    0.149,
+    0.28,
+    0.417,
+    0.546,
+    0.66,
+    0.755,
+    0.832,
+    0.891,
+    0.935,
+    0.967,
+    0.988,
+    1.002,
+    1.01,
+    1.014,
+    1.015,
+    1.015,
+    1.013,
+    1.011,
+    1
+  );
+  --ease-spring-snappy: linear(
+    0,
+    0.056,
+    0.18,
+    0.326,
+    0.469,
+    0.595,
+    0.7,
+    0.784,
+    0.849,
+    0.897,
+    0.932,
+    0.956,
+    0.973,
+    0.985,
+    0.992,
+    0.997,
+    0.999,
+    1.001,
+    1.001,
+    1.002,
+    1
+  );
+}

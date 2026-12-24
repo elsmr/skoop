@@ -1046,14 +1046,13 @@ test("downloads lists the rows the snapshot carries, lean: the title as a card s
   const row = page.rows.find((r) => r.id === j.id);
   expect(row).toMatchObject({
     state: "downloading",
-    item: { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021 },
+    item: { imdbId: "tt0000011", kind: "movie", title: "Listed", year: 2021, cast: ["Someone"] },
     release: { title: "Listed.2021.1080p.WEB-DL", infoHash: "1".repeat(40) },
     quality: { resolution: "1080p" },
     subs: { done: 0, pending: 2, failed: 0 },
   });
   expect(row?.release).not.toHaveProperty("magnet");
   expect(row?.item).not.toHaveProperty("overview");
-  expect(row?.item).not.toHaveProperty("cast");
   expect(row?.item).not.toHaveProperty("ids");
 
   const detail: Record<string, unknown> = await (await fetch(url(`/api/downloads/${j.id}`))).json();
@@ -1088,7 +1087,7 @@ test("downloads page with limit and offset out of a total, and take a state howe
     expect((await fetch(url(`/api/downloads?${bad}`))).status, bad).toBe(400);
 });
 
-test("library pages by folder name, each title as a card shows it", async () => {
+test("library pages by folder name, each title as a card shows it, with who is in it and who directed it", async () => {
   const titles = ["Alpha", "Bravo", "Charlie"].map((title, i) => ({
     imdbId: `tt000010${i}` as const,
     title,
@@ -1104,6 +1103,7 @@ test("library pages by folder name, each title as a card shows it", async () => 
         ids: {},
         overview: "Told at length.",
         cast: ["Someone"],
+        directors: ["Somebody Else"],
         ratings: { imdb: 7 },
       }),
     );
@@ -1120,6 +1120,8 @@ test("library pages by folder name, each title as a card shows it", async () => 
     title: "Alpha",
     year: 2020,
     ratings: { imdb: 7 },
+    cast: ["Someone"],
+    directors: ["Somebody Else"],
   });
   const at = all.rows.findIndex((r) => r.imdbId === "tt0000100");
   const two = await listed(`?limit=2&offset=${at}`);

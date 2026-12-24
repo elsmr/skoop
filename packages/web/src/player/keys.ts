@@ -21,9 +21,10 @@ export type KeyContext = {
   // Set while the next episode is on offer.
   next?: () => void;
   close: () => void;
-  // Set where the corner is offered.
-  minimize?: () => void;
   dismiss?: () => void;
+  // The browser's floating window, in or out; the corner in the tab, in or out.
+  pip: () => void;
+  corner?: () => void;
 };
 
 // What a key press does, or undefined when it is not the player's: with a
@@ -59,9 +60,10 @@ export const keyAction = (
     ArrowLeft: () => c.skip(-5),
     ArrowRight: () => c.skip(5),
     c: c.cycleSubtitles,
+    p: c.pip,
+    i: () => c.corner?.(),
     s: () => c.intro !== undefined && c.seek(c.intro),
     n: () => c.next?.(),
-    i: () => !c.mini && c.minimize?.(),
     Home: () => c.seek(0),
     End: () => c.seek(c.duration - 1),
     ",": () => c.canStep && c.seek(c.time - 1 / 24),

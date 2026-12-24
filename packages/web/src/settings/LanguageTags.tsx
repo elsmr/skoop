@@ -1,7 +1,6 @@
 import { X } from "lucide-react";
 import { useId, useState } from "react";
-import { Field } from "@/shared/ui/field";
-import { cn } from "@/shared/utils";
+import { Field, cn, surface } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { ISO_639_1, language } from "@/shared/languages";
 
@@ -50,13 +49,13 @@ export const LanguageTags = ({
       <div className="relative">
         <div className="flex min-h-9 flex-wrap items-center gap-1 rounded-md border bg-input/30 px-1.5 py-1 focus-within:ring-2 focus-within:ring-ring">
           {value.map((c) => (
-            <span key={c} className="flex h-6 items-center gap-0.5 rounded bg-muted pl-2 pr-0.5 text-xs">
+            <span key={c} className="flex h-6 items-center gap-0.5 rounded-sm bg-muted pl-2 text-2xs">
               {language(c) ?? c}
               <button
                 type="button"
                 aria-label={msg.remove_name({ name: language(c) ?? c })}
                 onClick={() => onChange(value.filter((x) => x !== c))}
-                className="grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground"
+                className="relative grid size-6 place-items-center rounded-sm text-muted-foreground after:absolute after:-inset-2.5 hover:text-foreground"
               >
                 <X aria-hidden className="size-3" />
               </button>
@@ -71,7 +70,7 @@ export const LanguageTags = ({
             aria-expanded={matches.length > 0}
             aria-controls={`${id}-list`}
             aria-autocomplete="list"
-            className="h-6 min-w-20 flex-1 bg-transparent px-1 text-sm outline-none"
+            className="h-6 min-w-20 flex-1 bg-transparent px-1 text-body outline-none pointer-coarse:text-field"
           />
         </div>
         {matches.length > 0 && (
@@ -79,7 +78,7 @@ export const LanguageTags = ({
             id={`${id}-list`}
             // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- the ARIA combobox pattern
             role="listbox"
-            className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-md border bg-popover/80 p-1 text-sm shadow-md glass"
+            className={cn(surface, "absolute inset-x-0 top-full z-(--z-popover) mt-1 overflow-hidden p-1 text-body")}
           >
             {matches.map((c, i) => (
               <li
@@ -89,10 +88,10 @@ export const LanguageTags = ({
                 aria-selected={i === cursor}
                 onMouseDown={(e) => (e.preventDefault(), add(c))}
                 onMouseEnter={() => setCursor(i)}
-                className={cn("flex cursor-default justify-between rounded px-2 py-1", i === cursor && "bg-accent")}
+                className={cn("flex cursor-default justify-between rounded-sm px-2 py-1", i === cursor && "bg-accent")}
               >
                 {language(c)}
-                <span className="text-xs text-muted-foreground">{c}</span>
+                <span className="text-2xs text-muted-foreground">{c}</span>
               </li>
             ))}
           </ul>

@@ -1,15 +1,26 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/shared/ui/button";
+import {
+  toast,
+  Button,
+  IconButton,
+  Chip,
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  Locked,
+  Input,
+  List,
+  ListRow,
+  Select,
+  Skeleton,
+} from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
-import { Field, Locked } from "@/shared/ui/field";
-import { Input } from "@/shared/ui/input";
-import { List, ListRow } from "@/shared/ui/list";
-import { Select } from "@/shared/ui/select";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { cn } from "@/shared/utils";
 import { m as msg } from "@/paraglide/messages";
 import type { ProfileLayer, QualityOverlay, QualityView } from "@skoop/contract";
 import { quality } from "@/api/settings";
@@ -57,24 +68,17 @@ const Ranked = ({
       {all.map((x) => {
         const rank = value?.indexOf(x) ?? -1;
         return (
-          <button
+          <Chip
             key={x}
-            type="button"
-            aria-pressed={rank >= 0}
+            pressed={rank >= 0}
             onClick={() => {
               const next = rank >= 0 ? (value ?? []).filter((v) => v !== x) : [...(value ?? []), x];
               onChange(next.length ? next : undefined);
             }}
-            className={cn(
-              "rounded-full border px-2.5 py-0.5 font-mono text-xs transition-colors",
-              rank >= 0
-                ? "border-primary bg-primary/15 text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
           >
-            {rank >= 0 && <span className="mr-1 text-primary">{rank + 1}</span>}
+            {rank >= 0 && <span className="tabular-nums text-background/60">{rank + 1}</span>}
             {x}
-          </button>
+          </Chip>
         );
       })}
     </div>
@@ -114,7 +118,7 @@ const Editor = ({
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent closeLabel={msg.close()} className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{id ? msg.edit_name({ name: id }) : msg.new_profile()}</DialogTitle>
           <DialogDescription>{msg.profile_editor_hint()}</DialogDescription>
@@ -134,7 +138,7 @@ const Editor = ({
                 readOnly={!!id}
                 autoFocus={!id}
                 placeholder="living-room"
-                className="font-mono text-xs"
+                className="font-mono text-meta"
                 onChange={(e) => setName(e.target.value.toLowerCase())}
               />
             </Field>
@@ -180,7 +184,7 @@ const Editor = ({
             />
           ))}
           <DialogFooter className="items-center sm:justify-between">
-            <span className="text-xs text-muted-foreground">{name && bad}</span>
+            <span className="text-2xs text-muted-foreground">{name && bad}</span>
             <Button type="submit" size="sm" disabled={!!bad} loading={busy}>
               {msg.save()}
             </Button>
@@ -209,7 +213,6 @@ export const QualitySection = () => {
     );
   const setDefault = (name: string) => put({ ...overlayOf(view), profile: name }, msg.new_downloads_use({ name }));
   const remove = (id: string) => {
-    if (!confirm(msg.remove_profile_q({ name: id }))) return;
     const o = overlayOf(view);
     const { [id]: _, ...profiles } = o.profiles;
     return put({ ...o, profiles }, msg.removed({ name: id }));
@@ -234,7 +237,7 @@ export const QualitySection = () => {
         </div>
       </Field>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm">{msg.profiles()}</span>
+        <span className="text-body">{msg.profiles()}</span>
         <Button size="sm" variant="outline" icon={<Plus />} onClick={() => setEditor({})}>
           {msg.add()}
         </Button>
@@ -245,31 +248,32 @@ export const QualitySection = () => {
             key={p.id}
             title={
               <>
-                {p.label} <span className="font-mono text-xs text-muted-foreground">{p.id}</span>
+                {p.label} <span className="font-mono text-meta text-muted-foreground">{p.id}</span>
               </>
             }
             sub={p.source === "builtin" ? msg.built_in() : p.layer ? summary(p.layer) : undefined}
           >
             {p.source === "web" ? (
               <>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={msg.edit_name({ name: p.id })}
-                  onClick={() => setEditor({ id: p.id })}
-                >
+                <IconButton size="sm" label={msg.edit_name({ name: p.id })} onClick={() => setEditor({ id: p.id })}>
                   <Pencil className="size-4" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive"
-                  aria-label={msg.remove_name({ name: p.id })}
-                  disabled={busy || p.id === view.default.name}
-                  onClick={() => void remove(p.id)}
+                </IconButton>
+                <ConfirmDialog
+                  icon={<Trash2 />}
+                  title={msg.remove_profile_q({ name: p.id })}
+                  cancel={msg.cancel()}
+                  confirm={msg.remove()}
+                  onConfirm={() => void remove(p.id)}
                 >
-                  <Trash2 className="size-4" />
-                </Button>
+                  <IconButton
+                    size="sm"
+                    className="text-muted-foreground hover:text-destructive"
+                    label={msg.remove_name({ name: p.id })}
+                    disabled={busy || p.id === view.default.name}
+                  >
+                    <Trash2 className="size-4" />
+                  </IconButton>
+                </ConfirmDialog>
               </>
             ) : (
               p.source === "config" && (

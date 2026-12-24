@@ -1,5 +1,13 @@
-import { context, metrics, propagation, trace } from "@opentelemetry/api";
-import { type AnyValue, type AnyValueMap, logs, SeverityNumber } from "@opentelemetry/api-logs";
+import {
+  type AnyValue,
+  type Attributes,
+  context,
+  logs,
+  metrics,
+  propagation,
+  SeverityNumber,
+  trace,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { parseKeyPairsIntoRecord, W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
@@ -46,7 +54,7 @@ const SEVERITY: Record<Level, SeverityNumber> = {
 // The record carries trace and span ids from the active context itself.
 const scalar = (v: unknown): AnyValue =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : JSON.stringify(v);
-const attributesOf = (fields: Record<string, unknown>): AnyValueMap =>
+const attributesOf = (fields: Record<string, unknown>): Attributes =>
   Object.fromEntries(
     Object.entries(fields).flatMap(([k, v]): [string, AnyValue][] =>
       k === "trace_id" || k === "span_id" || v === undefined || v === null

@@ -2,7 +2,7 @@ import { attempt, parseJson } from "@skoop/std/result";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import { percent } from "@/shared/format";
 import { browserLanguages } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
@@ -38,14 +38,14 @@ export const SUBTITLE_OPTIONS = {
     { value: 1.5, label: "XL" },
   ] satisfies Option<number>[],
   color: [
-    { value: "#ffffff", label: msg.white() },
-    { value: "#e6e6e6", label: msg.soft_white() },
-    { value: "#cfcfcf", label: msg.grey() },
-    { value: "#f3e5c3", label: msg.warm() },
-    { value: "#ffe45c", label: msg.yellow() },
+    { value: "#ffffff", label: msg.white() }, // token-exempt: user's subtitle colour
+    { value: "#e6e6e6", label: msg.soft_white() }, // token-exempt: user's subtitle colour
+    { value: "#cfcfcf", label: msg.grey() }, // token-exempt: user's subtitle colour
+    { value: "#f3e5c3", label: msg.warm() }, // token-exempt: user's subtitle colour
+    { value: "#ffe45c", label: msg.yellow() }, // token-exempt: user's subtitle colour
   ] satisfies Option<string>[],
   edge: [
-    { value: "shadow", label: msg.shadow() },
+    { value: "shadow", label: msg.shadow() }, // token-exempt: an edge style, not a class
     { value: "outline", label: msg.outline() },
     { value: "none", label: msg.none() },
   ] satisfies Option<SubtitleStyle["edge"]>[],
@@ -71,12 +71,33 @@ export type Prefs = {
   theme: Theme;
   player?: string;
   customPlayer?: string;
+  // Leaving the player keeps it going in a corner (default); off, leaving stops it, TV included.
+  miniPlayer?: boolean;
+  // Switching tabs pops the player out into a floating window (default off).
+  autoPip?: boolean;
   subtitles?: Partial<SubtitleStyle>;
   subtitlesHdr?: Partial<SubtitleStyle>;
+  // Home opens on one spotlighted title; off, it starts at the rows.
+  spotlight: boolean;
+  // Filtered views pinned to Home as rows, in the order they were saved.
+  shelves: SavedShelf[];
 };
+export type SavedShelf = { name: string; path: string };
 
 const KEY = "skoop.prefs";
-const DEFAULT: Prefs = { theme: "system" };
+const DEFAULT: Prefs = { theme: "dark", spotlight: true, shelves: [] };
+
+// A shelf's path is navigated to, so only an in-app path survives the read.
+const savedShelves = (raw: unknown): SavedShelf[] =>
+  Array.isArray(raw)
+    ? raw.flatMap((x: unknown) => {
+        if (typeof x !== "object" || x === null) return [];
+        const r: Record<string, unknown> = { ...x };
+        return typeof r.name === "string" && typeof r.path === "string" && /^\/(?![/\\])/.test(r.path)
+          ? [{ name: r.name, path: r.path }]
+          : [];
+      })
+    : [];
 
 const read = (): Prefs =>
   attempt("prefs", () => localStorage.getItem(KEY) ?? "{}")
@@ -85,12 +106,16 @@ const read = (): Prefs =>
       if (typeof raw !== "object" || raw === null) return DEFAULT;
       const r: Record<string, unknown> = { ...raw };
       return {
-        theme: r.theme === "light" || r.theme === "dark" ? r.theme : "system",
+        theme: r.theme === "light" || r.theme === "system" ? r.theme : "dark",
         player: typeof r.player === "string" ? r.player : undefined,
         customPlayer: typeof r.customPlayer === "string" ? r.customPlayer : undefined,
+        miniPlayer: typeof r.miniPlayer === "boolean" ? r.miniPlayer : undefined,
+        autoPip: typeof r.autoPip === "boolean" ? r.autoPip : undefined,
         subtitles: typeof r.subtitles === "object" && r.subtitles !== null ? subtitleStyle(r.subtitles) : undefined,
         subtitlesHdr:
           typeof r.subtitlesHdr === "object" && r.subtitlesHdr !== null ? subtitleStyle(r.subtitlesHdr) : undefined,
+        spotlight: typeof r.spotlight === "boolean" ? r.spotlight : true,
+        shelves: savedShelves(r.shelves),
       };
     })
     .unwrapOr(DEFAULT);
@@ -118,7 +143,7 @@ const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
 export const applyTheme = (t: Theme) => {
   const isDark = t === "dark" || (t === "system" && dark().matches);
   document.documentElement.classList.toggle("dark", isDark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#040404" : "#ffffff");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#110c0b" : "#f9f6f2"); // token-exempt: theme-color takes a literal, each theme's --background
 };
 
 // This browser's choices, kept in localStorage.

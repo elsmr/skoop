@@ -364,7 +364,7 @@ private fun Nav(page: Page, shown: Page, onPage: (Page) -> Unit, modifier: Modif
   var browsing by remember { mutableStateOf(false) }
   val grow by animateFloatAsState(if (browsing) 1.1f else 1f, label = "nav")
   // The selected page's backdrop is one shape that slides and resizes between the pills,
-  // white while the remote is in the group and raised grey when it is not. Settings, off at
+  // white while the remote is in the group and the accent fill when it is not. Settings, off at
   // the right, keeps its own; heading there the shape runs to the group's end and fades.
   val slots = remember { mutableStateMapOf<Page, Rect>() }
   val slot = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
@@ -373,7 +373,7 @@ private fun Nav(page: Page, shown: Page, onPage: (Page) -> Unit, modifier: Modif
     val to = target ?: return@LaunchedEffect
     if (slot.value == Rect.Zero) slot.snapTo(to) else slot.animateTo(to, glide())
   }
-  val fill by animateColorAsState(if (browsing) Palette.foreground else Raised, glide(), label = "fill")
+  val fill by animateColorAsState(if (browsing) Palette.foreground else Palette.accent, glide(), label = "fill")
   val there by animateFloatAsState(if (shown == Page.Settings) 0f else 1f, glide(), label = "there")
   // The text turns with the shape arriving under it rather than ahead of it.
   @Composable
@@ -540,7 +540,7 @@ private fun SearchField(
   }
 }
 
-// The web's segmented tabs: muted text, the active one on a raised surface.
+// The web's segmented tabs: muted text, the active one on the accent surface.
 // Focus inverts (white on black becomes black on white) so it never reads as "selected".
 @Composable
 fun TabPill(
@@ -557,7 +557,7 @@ fun TabPill(
     colors =
       ink?.let { inked(it) }
         ?: ClickableSurfaceDefaults.colors(
-          containerColor = if (selected) Raised else Color.Transparent,
+          containerColor = if (selected) Palette.accent else Color.Transparent,
           focusedContainerColor = Palette.foreground,
           contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
           focusedContentColor = Palette.background,
@@ -576,7 +576,7 @@ fun TabPill(
 }
 
 // The web's ghost icon button: foreground on nothing, the accent surface on focus.
-// `selected` is the web's raised surface.
+// `selected` is the web's accent surface.
 @Composable
 fun IconPill(
   icon: ImageVector,
@@ -592,7 +592,7 @@ fun IconPill(
     colors =
       ink?.let { inked(it) }
         ?: ClickableSurfaceDefaults.colors(
-          containerColor = if (selected) Raised else Color.Transparent,
+          containerColor = if (selected) Palette.accent else Color.Transparent,
           focusedContainerColor = Palette.foreground,
           contentColor = if (selected) Palette.foreground else Palette.mutedForeground,
           focusedContentColor = Palette.background,

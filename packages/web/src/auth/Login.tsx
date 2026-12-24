@@ -1,14 +1,23 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
 import type { OAuthStatus } from "@skoop/contract";
-import { Check, CircleHelp, Loader2 } from "lucide-react";
+import { Check, CircleHelp } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { Popover } from "radix-ui";
+import {
+  Popover,
+  PopoverArrow,
+  PopoverContent,
+  PopoverTrigger,
+  Button,
+  Input,
+  Spinner,
+  DUR,
+  SPRING,
+  snappy,
+} from "@skoop/ui";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CODE_LENGTH, CodeInput, normalizeCode, type Verdict } from "@/auth/CodeInput";
 import { Logo, Wordmark } from "@/shared/Logo";
-import { Button } from "@/shared/ui/button";
-import { Input } from "@/shared/ui/input";
 import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { desktop, shellServer } from "@/player/native";
@@ -72,8 +81,8 @@ const WhereElse = () => {
     closing.current = setTimeout(() => setOpen(false), CLOSE_MS);
   };
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
         <button
           type="button"
           onPointerEnter={enter}
@@ -82,34 +91,32 @@ const WhereElse = () => {
         >
           <CircleHelp className="size-4" /> {msg.where_is_the_code()}
         </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side="top"
-          sideOffset={6}
-          collisionPadding={12}
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          // Closing after a hover would otherwise yank focus from the code input to the trigger.
-          onCloseAutoFocus={(e) => e.preventDefault()}
-          onPointerEnter={enter}
-          onPointerLeave={leave}
-          className="z-50 origin-(--radix-popover-content-transform-origin) animate-in rounded-md border border-white/10 bg-neutral-900 px-3 py-2 text-xs text-neutral-50 fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
-        >
-          <p className="mb-2 max-w-64 text-neutral-400">
-            {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
-          </p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            {codeSources.map(({ where, how }) => (
-              <div key={where()} className="contents">
-                <dt className="text-neutral-400">{where()}</dt>
-                <dd>{how}</dd>
-              </div>
-            ))}
-          </dl>
-          <Popover.Arrow className="size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-neutral-900 fill-neutral-900" />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        sideOffset={6}
+        collisionPadding={12}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        // Closing after a hover would otherwise yank focus from the code input to the trigger.
+        onCloseAutoFocus={(e) => e.preventDefault()}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        className="px-3 py-2 text-meta"
+      >
+        <p className="mb-2 max-w-64 text-muted-foreground">
+          {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
+        </p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {codeSources.map(({ where, how }) => (
+            <div key={where()} className="contents">
+              <dt className="text-muted-foreground">{where()}</dt>
+              <dd>{how}</dd>
+            </div>
+          ))}
+        </dl>
+        <PopoverArrow className="size-2.5 translate-y-[calc(-50%_-_--spacing(0.5))] rotate-45 rounded-xs bg-popover" />
+      </PopoverContent>
+    </Popover>
   );
 };
 
@@ -119,11 +126,11 @@ const slide = {
   animate: { x: 0, opacity: 1 },
   exit: (dir: number) => ({ x: dir * -48, opacity: 0 }),
 };
-const spring = { type: "spring", stiffness: 420, damping: 36, mass: 0.8 } as const;
+const spring = snappy();
 // Entrance: the card, then its rows. Rows share the slide panel's variant
 // labels so they inherit its enter without wiring.
 const rise = { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 } };
-const field = "h-11 text-base md:text-base";
+const field = "h-11 text-field md:text-field";
 // Checking feels like something happened even when the daemon answers instantly.
 const CHECK_MS = 1000;
 
@@ -144,7 +151,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
   const [busy, setBusy] = useState(false);
   // Rows stagger on first paint only; a step change just slides.
   const [entered, setEntered] = useState(false);
-  const row = (i: number) => (entered ? spring : { ...spring, delay: 0.3 + i * 0.07 });
+  const row = (i: number) => (entered ? spring : { ...spring, delay: DUR.slow + i * 0.07 });
 
   const claim = status?.claimable ?? false;
 
@@ -206,7 +213,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
   if (!status || done)
     return error ? (
       <main className="grid min-h-dvh place-items-center p-6">
-        <p role="alert" className="text-center text-sm text-balance text-destructive">
+        <p role="alert" className="text-center text-body text-balance text-destructive">
           {error}
         </p>
       </main>
@@ -263,10 +270,10 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
       <m.div variants={rise} transition={row(0)}>
         <CodeInput value={code} verdict={verdict} shakes={shakes} onChange={typed} />
       </m.div>
-      <m.div variants={rise} transition={row(1)} className="h-5 text-center text-sm text-muted-foreground">
+      <m.div variants={rise} transition={row(1)} className="h-5 text-center text-meta text-muted-foreground">
         {verdict === "checking" && (
           <span className="inline-flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin" /> {msg.checking_the_code()}
+            <Spinner /> {msg.checking_the_code()}
           </span>
         )}
         {verdict === "ok" && (
@@ -306,7 +313,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
         />
       </m.div>
       <m.div variants={rise} transition={row(2)}>
-        <Button type="submit" size="lg" className="h-11 w-full text-base" loading={busy}>
+        <Button type="submit" size="lg" className="h-11 w-full text-body" loading={busy}>
           {claim ? (welcome ? msg.create_account() : msg.create_owner_account_button()) : msg.sign_in()}
         </Button>
       </m.div>
@@ -320,23 +327,23 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
         initial="initial"
         animate="animate"
         variants={rise}
-        transition={{ ...spring, delay: 0.1 }}
+        transition={{ ...spring, delay: DUR.press }}
         onAnimationComplete={() => setEntered(true)}
         onSubmit={(e) => void submit(e)}
-        className="w-full max-w-md space-y-7 rounded-3xl border bg-background/60 px-8 pt-10 pb-8 shadow-xl glass"
+        className="w-full max-w-md space-y-7 rounded-xl border bg-background/60 px-8 pt-10 pb-8 shadow-float glass"
       >
         <div className="flex flex-col items-center gap-5 text-center">
           <Logo
             aria-hidden
             initial={{ opacity: 0, scale: 0.6, rotate: -20 }}
             animate={{ opacity: 1, scale: 1, rotate: 0 }}
-            transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
-            className="size-20 drop-shadow-[0_12px_32px_oklch(0.5_0.2_22_/_50%)]"
+            transition={{ ...SPRING.base(), delay: DUR.fast }}
+            className="size-20 drop-shadow-brand-glow"
           />
-          <Wordmark className="-mt-2 text-3xl text-primary" />
+          <Wordmark className="-mt-2 text-display-sm text-primary" />
           <div className="space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
-            <p className="text-sm text-balance text-muted-foreground">{lede}</p>
+            <h1 className="text-title font-semibold">{heading}</h1>
+            <p className="text-body text-balance text-muted-foreground">{lede}</p>
           </div>
         </div>
         {/* Padding inside the clip so focus rings are not cut off. */}
@@ -357,7 +364,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
           </AnimatePresence>
         </div>
         {error && !(claim && step === "code") && (
-          <p role="alert" className="text-center text-sm text-balance text-destructive">
+          <p role="alert" className="text-center text-body text-balance text-destructive">
             {error}
           </p>
         )}

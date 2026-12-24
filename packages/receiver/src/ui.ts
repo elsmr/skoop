@@ -87,7 +87,7 @@ export const ui = (binder: PlayerDataBinder, data: Partial<PlayerData>) => {
     else flash.removeAttribute("data-side");
     // Restart the animation even when the same icon is still up.
     flash.hidden = true;
-    void flash.offsetWidth;
+    flash.getBoundingClientRect();
     flash.hidden = false;
     clearTimeout(state.flashTimer);
     state.flashTimer = setTimeout(() => {

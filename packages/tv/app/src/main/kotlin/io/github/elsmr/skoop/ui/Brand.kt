@@ -33,7 +33,7 @@ private fun eye(cx: Float) =
     "C${cx - 1.27f} 27.7 ${cx - 2.3f} 28.73 ${cx - 2.3f} 30C${cx - 2.3f} 31.6 ${cx - 4.7f} 31.6 ${cx - 4.7f} 30Z"
 
 @Composable
-fun Logo(size: Dp, modifier: Modifier = Modifier, color: Color = Color(0xFFBA0329)) {
+fun Logo(size: Dp, modifier: Modifier = Modifier, color: Color = Palette.brand) {
   val scoop = remember { PathParser().parsePathString(SCOOP).toPath() }
   val eyes = remember {
     PathParser().parsePathString(eye(24f) + eye(36f)).toPath().apply { fillType = PathFillType.NonZero }

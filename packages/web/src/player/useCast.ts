@@ -1,6 +1,6 @@
 import { type RA } from "@skoop/std/result";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@skoop/ui";
 import type { CastDevice, CastSession, CastState, CastSubtitles } from "@skoop/contract";
 import { cast } from "@/api/cast";
 
@@ -29,6 +29,8 @@ export type Cast = {
   seek: (seconds: number) => void;
   // Stop the TV's playback; its app stays up so the next cast skips the launch.
   stop: () => void;
+  // The remote is closing: stop what plays on the TV, and nothing else.
+  leave: () => void;
   // Forget an idle session without quitting the TV's app; the page plays locally.
   dismiss: () => void;
   subtitles: (o: CastSubtitles) => void;
@@ -119,6 +121,7 @@ export const useCast = (o: {
   });
   useEffect(() => loadOnOpen(), []);
 
+  const live = session && session.state !== "idle" && session.state !== "connecting";
   return {
     devices,
     session,
@@ -138,6 +141,9 @@ export const useCast = (o: {
       setStopping(session?.device);
       setChosen(undefined);
       command({ type: "stop" });
+    },
+    leave: () => {
+      if (live) void cast.command(session.device, { type: "stop" });
     },
     dismiss: () => setChosen(undefined),
     subtitles: (s) => command({ type: "subtitles", ...s }),

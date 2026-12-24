@@ -107,7 +107,7 @@ fun SubtitleOverlay(
               .padding(
                 horizontal = with(density) { (px * 0.3f).toDp() },
                 vertical = with(density) { (px * 0.05f).toDp() },
-              )
+              ),
           ) {
             // One Text draws one shadow, so the edge is built in passes under the fill, in
             // the order paint-order: stroke fill gives: shadows, then the stroke, then the fill.

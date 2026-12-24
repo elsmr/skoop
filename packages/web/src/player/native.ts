@@ -1,5 +1,5 @@
-import { toast } from "sonner";
 import { attemptAsync, type RA } from "@skoop/std/result";
+import { toast } from "@skoop/ui";
 import type { MediaFile } from "@skoop/contract";
 import { m as msg } from "@/paraglide/messages";
 
