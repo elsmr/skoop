@@ -10,6 +10,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
+// The daemon's exit code when its listen address is in use: EXIT.taken in
+// packages/cli/src/main.ts.
+const TAKEN: i32 = 4;
+
 pub struct Sidecar {
     child: Child,
     pub url: String,
@@ -252,7 +256,7 @@ impl Sidecar {
             }
         }
         Err(format!(
-            "the server did not start on any port; see {}",
+            "every port tried is taken; see {}",
             dirs.daemon_log().display()
         ))
     }
@@ -264,13 +268,18 @@ impl Sidecar {
             .map(|s| s.trim().to_string())
     }
 
-    // False when the port turned out to be another server's: the daemon exited,
-    // or something else answers there.
+    // False when the port turned out to be another server's: the daemon says so
+    // by its exit code, or something else answers there.
     fn wait_healthy(&mut self, limit: Duration) -> Result<bool, String> {
         let started = Instant::now();
         while started.elapsed() < limit {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return Ok(false);
+            match self.child.try_wait() {
+                Ok(Some(status)) if status.code() == Some(TAKEN) => return Ok(false),
+                Ok(Some(status)) => {
+                    let log = self.dirs.daemon_log();
+                    return Err(format!("daemon exited ({status}); see {}", log.display()));
+                }
+                _ => {}
             }
             let health = ureq::get(format!("{}/health", self.url))
                 .config()
@@ -426,6 +435,8 @@ fn free(host: Ipv4Addr, port: u16) -> Option<u16> {
 }
 
 // SKOOP_BIN=<built skoop> SKOOP_DESKTOP_HOME=$(mktemp -d) cargo test -- --ignored
+// With --include-ignored also --test-threads=1: a daemon being forked holds the
+// other tests' sockets for some milliseconds.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,5 +526,42 @@ mod tests {
         let url = sidecar.url.clone();
         drop(sidecar);
         assert!(ureq::get(format!("{url}/health")).call().is_err());
+    }
+
+    #[test]
+    #[ignore]
+    fn a_daemon_that_finds_its_port_taken_means_the_next_port() {
+        let home = temp("taken");
+        let dirs = Dirs::in_home(home.clone(), home.join("Videos"));
+        dirs.write_config().unwrap();
+        let log = File::create(dirs.daemon_log()).unwrap();
+        // Never answers, so only the daemon's exit code can tell.
+        let theirs = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = theirs.local_addr().unwrap().port();
+        let mut sidecar = Sidecar {
+            child: spawn(&dirs, Ipv4Addr::LOCALHOST, port, &log).unwrap(),
+            url: format!("http://127.0.0.1:{port}"),
+            dirs,
+        };
+        assert_eq!(sidecar.wait_healthy(Duration::from_secs(30)), Ok(false));
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    #[ignore]
+    fn a_daemon_that_exits_for_another_reason_fails_at_once_and_keeps_the_port() {
+        let home = temp("broken");
+        fs::write(home.join("config.toml"), "[daemon]\nlog_level = 5\n").unwrap();
+        fs::write(home.join("desktop.port"), "5790").unwrap();
+        let error = Sidecar::start(Dirs::in_home(home.clone(), home.join("Videos")))
+            .err()
+            .unwrap();
+        assert!(error.starts_with("daemon exited"), "{error}");
+        assert!(error.ends_with("daemon.log"), "{error}");
+        assert_eq!(
+            fs::read_to_string(home.join("desktop.port")).unwrap(),
+            "5790"
+        );
+        let _ = fs::remove_dir_all(home);
     }
 }

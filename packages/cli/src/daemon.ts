@@ -116,6 +116,7 @@ const vacant = (ctx: Ctx): RA<void> =>
           fail(
             "daemon",
             `another Skoop server (pid ${h.pid}) is already running on ${ctx.config.daemon.listen}; stop it, or change daemon.listen`,
+            EXIT.taken,
           ),
         )
       : okAsync(undefined),
@@ -271,6 +272,7 @@ const start = (
   ).mapErr((f) => ({
     ...f,
     message: `cannot listen on ${ctx.config.daemon.listen}: ${f.message} (change daemon.listen)`,
+    cause: f.cause instanceof Error && "code" in f.cause && f.cause.code === "EADDRINUSE" ? EXIT.taken : f.cause,
   }));
 
   // A client saved from the web app later is watched from the next start;

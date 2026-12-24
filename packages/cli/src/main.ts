@@ -98,8 +98,10 @@ export type Command = {
   run?(ctx: Ctx): RA<number>;
 };
 
-// 0 ok · 1 failure · 2 usage · 3 a choice is needed (candidates printed)
-export const EXIT = { ok: 0, failure: 1, usage: 2, choice: 3 } as const;
+// 0 ok · 1 failure · 2 usage · 3 a choice is needed (candidates printed) ·
+// 4 the daemon's listen address is taken (the desktop app then tries another port:
+// TAKEN in packages/desktop/src/server.rs)
+export const EXIT = { ok: 0, failure: 1, usage: 2, choice: 3, taken: 4 } as const;
 
 // Exit code rides in `cause`; main() reads it back via exitCode().
 export const usage = (message: string, code: number = EXIT.usage): Failure => ({
@@ -356,7 +358,8 @@ export const run = (
     .asyncAndThen(({ p, go }) => execute(cmd, go, p));
 };
 
-const exitCode = (f: Failure) => (typeof f.cause === "number" && f.scope === "usage" ? f.cause : EXIT.failure);
+const exitCode = (f: Failure) =>
+  typeof f.cause === "number" && (f.scope === "usage" || f.scope === "daemon") ? f.cause : EXIT.failure;
 
 if (import.meta.main) {
   const { commands } = await import("./commands");
