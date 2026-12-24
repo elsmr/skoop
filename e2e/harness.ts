@@ -63,6 +63,40 @@ export const TWINS = [
   { imdb_id: "tt0000003", type: "movie", name: "Northern Lights", year: "2010", runtime: "90 min" },
   { imdb_id: "tt0000004", type: "movie", name: "Northern Lights", year: "2019", runtime: "100 min" },
 ];
+// In the library untagged, under messy release names, for organize to match
+// (writeUntagged). The movie's folder carries no year, so it could be either
+// Glass Orchard. Never downloaded.
+export const UNTAGGED = [
+  {
+    imdb_id: "tt0000015",
+    type: "movie",
+    name: "Glass Orchard",
+    year: "2016",
+    runtime: "101 min",
+    imdbRating: "7.0",
+    genres: ["Drama"],
+  },
+  {
+    imdb_id: "tt0000016",
+    type: "movie",
+    name: "Glass Orchard",
+    year: "1987",
+    runtime: "93 min",
+    imdbRating: "6.4",
+    genres: ["Drama"],
+  },
+  {
+    imdb_id: "tt0000017",
+    type: "series",
+    name: "Saltmarsh",
+    year: "2015–2016",
+    runtime: "40 min",
+    status: "Ended",
+    imdbRating: "7.7",
+    genres: ["Crime"],
+    videos: [1, 2].map((e) => ({ season: 1, episode: e, name: `Episode ${e}`, released: daysAgo(3000 - e * 7) })),
+  },
+];
 // The rest of the dev library (e2e/dev.ts decides which are downloaded, stalled,
 // followed or left for Add to find; AGENTS.md has the table). No test names these.
 // Names repeat across downloaded titles so a title page has someone to follow:
@@ -190,6 +224,7 @@ export const EXTRAS = [
     genres: ["Drama"],
     cast: ["June Halloran"],
   },
+  ...UNTAGGED,
 ].map((m) => ({ ...m, poster: poster(m.imdb_id) }));
 const CATALOGUE = [MOVIE, SHOW, ...TWINS, ...EXTRAS];
 
@@ -346,6 +381,51 @@ const sampleVideo = async (dir: string, seconds = 2) => {
   return Bun.file(out).bytes();
 };
 
+// A film that says where it is, twelve minutes unless told: a running clock in the picture, a line of
+// subtitles every five seconds, and enough tracks for each menu to have a choice.
+const filmVideo = async (dir: string, seconds = 720) => {
+  const out = join(dir, "film.mkv");
+  const stamp = (s: number) => new Date(s * 1000).toISOString().slice(11, 23).replace(".", ",");
+  const srt = (say: (s: number) => string) =>
+    [...Array(Math.floor(seconds / 5)).keys()]
+      .map((i) => `${i + 1}\n${stamp(i * 5 + 0.5)} --> ${stamp(i * 5 + 4)}\n${say(i * 5)}\n`)
+      .join("\n");
+  const subs = [
+    { lang: "eng", say: (s: number) => `This is line ${s / 5 + 1}.\nIt starts at ${s} seconds.` },
+    {
+      lang: "eng",
+      title: "English [SDH]",
+      say: (s: number) => `[a clock ticks]\nLine ${s / 5 + 1}, for the hard of hearing.`,
+    },
+    { lang: "dut", say: (s: number) => `Dit is regel ${s / 5 + 1}.` },
+  ];
+  await Promise.all(subs.map((t, i) => writeFile(join(dir, `film.${i}.srt`), srt(t.say))));
+  const audio = [
+    { lang: "eng", title: "Stereo", hz: 220 },
+    { lang: "eng", title: "Commentary", hz: 330 },
+    { lang: "ger", title: "Stereo", hz: 440 },
+  ];
+  const args = [
+    "-f",
+    "lavfi",
+    "-i",
+    `testsrc=duration=${seconds}:size=640x360:rate=12`,
+    ...audio.flatMap((a) => ["-f", "lavfi", "-i", `sine=frequency=${a.hz}:duration=${seconds}`]),
+    ...subs.flatMap((_, i) => ["-i", join(dir, `film.${i}.srt`)]),
+    ...[0, ...audio.map((_, i) => 1 + i), ...subs.map((_, i) => 1 + audio.length + i)].flatMap((n) => ["-map", `${n}`]),
+    ..."-c:v libx264 -pix_fmt yuv420p -preset ultrafast -g 48 -c:a aac -b:a 48k -c:s srt".split(" "),
+    ...audio.flatMap((a, i) => [`-metadata:s:a:${i}`, `language=${a.lang}`, `-metadata:s:a:${i}`, `title=${a.title}`]),
+    ...subs.flatMap((t, i) => [
+      `-metadata:s:s:${i}`,
+      `language=${t.lang}`,
+      `-metadata:s:s:${i}`,
+      `title=${t.title ?? ""}`,
+    ]),
+  ];
+  await Bun.$`ffmpeg -v error -y ${args} ${out}`.quiet();
+  return Bun.file(out).bytes();
+};
+
 // `uploadBps` throttles every torrent this seeder serves: a download that
 // stays in flight long enough to be played while it arrives.
 export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) => {
@@ -354,10 +434,10 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
   const port = 40_000 + Math.floor(Math.random() * 20_000);
   const session = await RqbitSession.create(dir, { disableDht: true, enableUpnp: false, listenPort: port });
   if (o.uploadBps) session.updateLimits(undefined, o.uploadBps);
-  const seed = async (title: string): Promise<FakeRelease> => {
+  const seed = async (title: string, content: Uint8Array = sample): Promise<FakeRelease> => {
     const name = `${title}.mkv`;
-    await writeFile(join(dir, name), sample);
-    const { bytes, infoHash } = torrentFor(name, sample);
+    await writeFile(join(dir, name), content);
+    const { bytes, infoHash } = torrentFor(name, content);
     await session.waitUntilInitialized(await session.addTorrentBuffer(Buffer.from(bytes), { overwrite: true }));
     return {
       title,
@@ -395,7 +475,31 @@ export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) =
       sizeBytes: episodes.length * 1_500_000_000,
     };
   };
-  return { seed, seedPack, sample, port, stop: () => session.stop() };
+  return {
+    seed,
+    seedPack,
+    sample,
+    film: (seconds?: number) => filmVideo(dir, seconds),
+    port,
+    stop: () => session.stop(),
+  };
+};
+
+// UNTAGGED as a library filled by hand holds it: release names, a sample beside
+// the feature, an nfo. Returns the two folders.
+export const writeUntagged = async (h: Pick<Home, "movies" | "series">, video: Uint8Array) => {
+  const movie = join(h.movies, "Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP");
+  const series = join(h.series, "Saltmarsh.S01.720p.HDTV.x264-GRP");
+  await Promise.all([mkdir(join(movie, "Sample"), { recursive: true }), mkdir(series, { recursive: true })]);
+  await Promise.all([
+    writeFile(join(movie, "glass.orchard.1080p.web-dl.h264-grp.mkv"), video),
+    writeFile(join(movie, "Sample", "glass.orchard.sample.mkv"), video),
+    writeFile(join(movie, "Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP.nfo"), "release notes\n"),
+    writeFile(join(series, "saltmarsh.s01e01.720p.hdtv.x264-grp.mkv"), video),
+    writeFile(join(series, "saltmarsh.s01e02.720p.hdtv.x264-grp.mkv"), video),
+    writeFile(join(series, "saltmarsh.s01e01.sample.mkv"), video),
+  ]);
+  return { movie, series };
 };
 
 const freePort = () => {

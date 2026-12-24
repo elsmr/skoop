@@ -12,6 +12,13 @@ type Actions = {
   pip: (reason: PipReason) => void;
 };
 
+// WebKit takes a paused element for a paused player. Held for a skip or a
+// stall it is not, and the OS is told so.
+export const stillPlaying = () =>
+  void attempt("media-session", () => {
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+  });
+
 // What the OS shows for this playback (Now Playing, lock screen, the
 // picture-in-picture window's buttons, hardware keys) and what those do.
 // Handlers are set once and do what the latest actions say.
@@ -21,7 +28,6 @@ export const useMediaSession = (o: {
   poster?: string;
   time: number;
   duration: number;
-  rate: number;
   paused: boolean;
   actions: Actions;
 }) => {
@@ -69,9 +75,9 @@ export const useMediaSession = (o: {
     if (!ms?.setPositionState || !Number.isFinite(o.duration) || o.duration <= 0) return;
     // Throws on a position past the duration during a source swap; the next tick corrects it.
     attempt("media-session", () => {
-      ms.setPositionState({ duration: o.duration, playbackRate: o.rate, position: Math.min(o.time, o.duration) });
+      ms.setPositionState({ duration: o.duration, position: Math.min(o.time, o.duration) });
       ms.playbackState = o.paused ? "paused" : "playing";
     });
   });
-  useEffect(() => place(), [second, o.duration, o.rate, o.paused]);
+  useEffect(() => place(), [second, o.duration, o.paused]);
 };

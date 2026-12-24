@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 
+const val API_LEVEL = 1
+
 @Serializable
 data class AddRequest(
   val imdbId: String,
@@ -269,6 +271,7 @@ data class Download(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
 )
@@ -293,6 +296,7 @@ data class DownloadDetail(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
   val reason: String? = null,
@@ -356,6 +360,7 @@ data class DownloadRow(
   val paths: List<String>,
   val progressBytes: Double,
   val progressAt: String? = null,
+  val downloadDir: String? = null,
   val createdAt: String,
   val updatedAt: String,
   val reason: String? = null,
@@ -512,6 +517,7 @@ data class LastHook(
 
 @Serializable
 data class Health(
+  val apiLevel: Int? = null,
   val pid: Double,
   val startedAt: String,
   val lastPass: LastPass? = null,
@@ -586,6 +592,7 @@ data class Indexing(
 @Serializable
 data class Instance(
   val version: String,
+  val webVersion: String,
   val pid: Double,
   val startedAt: String,
   val listen: String,
@@ -724,6 +731,57 @@ data class MediaSummary(
 @Serializable data class User(val name: String, val role: String)
 
 @Serializable data class OAuthStatus(val claimable: Boolean, val user: User? = null)
+
+@Serializable data class OrganizeAccepted(val path: String, val imdbId: String? = null)
+
+@Serializable
+data class OrganizeApplied(
+  val path: String,
+  val item: MediaItem? = null,
+  val moves: List<OrganizeAppliedMove>,
+  val swept: Boolean,
+)
+
+@Serializable data class OrganizeAppliedMove(val src: String, val dst: String, val strategy: String)
+
+@Serializable data class OrganizeEntry(val root: String, val kind: String, val path: String, val files: List<String>)
+
+@Serializable data class OrganizeFailed(val path: String, val failure: String)
+
+@Serializable data class OrganizeMatch(val score: Double, val reasons: List<String>)
+
+@Serializable data class OrganizeMove(val src: String, val dst: String)
+
+@Serializable data class OrganizeProgress(val done: Int, val total: Int, val path: String, val failure: String? = null)
+
+@Serializable
+data class OrganizeProposal(
+  val entry: OrganizeEntry,
+  val guess: String,
+  val item: MediaItem? = null,
+  val candidates: List<MediaItem>,
+  val best: OrganizeMatch? = null,
+  val moves: List<OrganizeMove>,
+  val conflicts: List<OrganizeMove>,
+  val skipped: List<OrganizeSkippedFile>,
+  val verified: Boolean,
+  val note: String? = null,
+)
+
+@Serializable data class OrganizeQuery(val kind: String? = null, val root: String? = null)
+
+@Serializable data class OrganizeRequest(val entries: List<OrganizeAccepted>)
+
+@Serializable
+data class OrganizeResult(
+  val applied: List<OrganizeApplied>,
+  val failed: List<OrganizeFailed>,
+  val skipped: List<OrganizeSkipped>,
+)
+
+@Serializable data class OrganizeSkipped(val path: String, val reason: String)
+
+@Serializable data class OrganizeSkippedFile(val file: String, val reason: String)
 
 @Serializable data class PageQuery(val limit: Int? = null, val offset: Int? = null)
 
@@ -925,6 +983,8 @@ sealed interface SseEvent {
   @Serializable @SerialName("library") data class Library(val data: List<LibraryRow>) : SseEvent
 
   @Serializable @SerialName("cast") data class Cast(val data: CastState) : SseEvent
+
+  @Serializable @SerialName("organize") data class Organize(val data: OrganizeProgress) : SseEvent
 }
 
 @Serializable data class Dv(val profile: Double, val compat: Double)

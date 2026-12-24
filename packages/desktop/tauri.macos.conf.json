@@ -1,0 +1,24 @@
+{
+  "bundle": {
+    "icon": ["icons/icon.icns", "icons/AppIcon.icon", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
+    "macOS": {
+      "frameworks": [
+        "binaries/lib/libavcodec.63.dylib",
+        "binaries/lib/libavdevice.63.dylib",
+        "binaries/lib/libavfilter.12.dylib",
+        "binaries/lib/libavformat.63.dylib",
+        "binaries/lib/libavutil.61.dylib",
+        "binaries/lib/libmpv.2.dylib",
+        "binaries/lib/libswresample.7.dylib",
+        "binaries/lib/libswscale.10.dylib"
+      ],
+      "files": {
+        "MacOS/ffmpeg": "binaries/ffmpeg",
+        "MacOS/ffprobe": "binaries/ffprobe",
+        "Resources/THIRD-PARTY-NOTICES.txt": "binaries/THIRD-PARTY-NOTICES.txt"
+      },
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

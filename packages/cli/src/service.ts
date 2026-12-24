@@ -2,8 +2,9 @@ import { realpathSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { hookUrl } from "@skoop/core";
-import type { Health } from "@skoop/contract";
+import { hookUrl, localUrl } from "@skoop/core";
+import { Health } from "@skoop/contract";
+import * as v from "valibot";
 import { CLAIM_MSG, claimBanner } from "./claim";
 import { format, parseLogfmt } from "./log";
 import { type Command, type Ctx, EXIT } from "./main";
@@ -23,6 +24,13 @@ const binary = (): R<string> => {
   return ok(process.execPath);
 };
 
+// The daemon must resolve the same dirs as the CLI that installed it.
+const dirVars = (): [string, string][] =>
+  ["SKOOP_HOME", "SKOOP_CONFIG_DIR", "SKOOP_DATA_DIR"].flatMap((k): [string, string][] => {
+    const value = process.env[k];
+    return value ? [[k, value]] : [];
+  });
+
 // `running` exits 0 while the service manager has the daemon up.
 type Unit = {
   file: string;
@@ -35,7 +43,9 @@ type Unit = {
 
 const systemd = (bin: string, args: string[]): Unit => {
   const file = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user", "skoop.service");
-  const env = process.env.SKOOP_HOME ? `Environment=SKOOP_HOME=${process.env.SKOOP_HOME}\n` : "";
+  const env = dirVars()
+    .map(([k, value]) => `Environment=${k}=${value}\n`)
+    .join("");
   return {
     file,
     body: `[Unit]
@@ -71,8 +81,9 @@ const launchd = (bin: string, args: string[]): Unit => {
   const file = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
   const logDir = join(homedir(), "Library", "Logs", "skoop");
   const domain = `gui/${process.getuid?.() ?? 501}`;
-  const env = process.env.SKOOP_HOME
-    ? `  <key>EnvironmentVariables</key>\n  <dict><key>SKOOP_HOME</key><string>${process.env.SKOOP_HOME}</string></dict>\n`
+  const vars = dirVars();
+  const env = vars.length
+    ? `  <key>EnvironmentVariables</key>\n  <dict>${vars.map(([k, value]) => `<key>${k}</key><string>${value}</string>`).join("")}</dict>\n`
     : "";
   return {
     file,
@@ -131,7 +142,7 @@ const runAll = (cmds: string[][], tolerate = /bootout/): RA<void> =>
 export const health = (ctx: Ctx): RA<Health | undefined> =>
   attemptAsync(
     "service",
-    fetch(`http://${ctx.config.daemon.listen}/health`, {
+    fetch(`${localUrl(ctx.config.daemon.listen)}/health`, {
       headers: { "User-Agent": "skoop/0.1 (service)" },
       signal: AbortSignal.timeout(2000),
     }),
@@ -140,7 +151,7 @@ export const health = (ctx: Ctx): RA<Health | undefined> =>
       res.ok
         ? attemptAsync(
             "service",
-            res.json().then((h: Health) => h),
+            res.json().then((j: unknown) => (v.is(Health, j) ? j : undefined)),
           )
         : okAsync(undefined),
     )

@@ -3,15 +3,13 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "@skoop/ui";
-import { percent } from "@/shared/format";
 import { browserLanguages } from "@/shared/languages";
 import { m as msg } from "@/paraglide/messages";
 import {
   applySubtitles,
   DEFAULT_SUBTITLES,
   DEFAULT_SUBTITLES_HDR,
-  presetStyle,
-  sameStyle,
+  type LookName,
   type SubtitleStyle,
   subtitleStyle,
 } from "@skoop/subtitles";
@@ -19,24 +17,18 @@ import type { UserPrefs } from "@skoop/contract";
 import { useLive } from "@/api/status";
 import { me } from "@/api/users";
 
-export { DEFAULT_SUBTITLES, DEFAULT_SUBTITLES_HDR, presetStyle, sameStyle, type SubtitleStyle, subtitleStyle };
+export { DEFAULT_SUBTITLES, DEFAULT_SUBTITLES_HDR, type SubtitleStyle, subtitleStyle };
 
-// The choices the Preferences form and the player's style menu both offer.
+// The choices the settings and the player's Style tab both offer; sizes,
+// heights and brightnesses are @skoop/subtitles' own lists.
 export type Option<V> = { value: V; label: string };
 export const SUBTITLE_OPTIONS = {
-  preset: [
+  look: [
     { value: "default", label: msg.preset_default() },
-    { value: "large", label: msg.preset_large() },
     { value: "outline", label: msg.outline() },
     { value: "boxed", label: msg.preset_boxed() },
     { value: "classic", label: msg.preset_classic() },
-  ] satisfies Option<string>[],
-  size: [
-    { value: 0.8, label: "S" },
-    { value: 1, label: "M" },
-    { value: 1.25, label: "L" },
-    { value: 1.5, label: "XL" },
-  ] satisfies Option<number>[],
+  ] satisfies Option<LookName>[],
   color: [
     { value: "#ffffff", label: msg.white() }, // token-exempt: user's subtitle colour
     { value: "#e6e6e6", label: msg.soft_white() }, // token-exempt: user's subtitle colour
@@ -54,11 +46,7 @@ export const SUBTITLE_OPTIONS = {
     { value: "dim", label: msg.dim() },
     { value: "solid", label: msg.solid() },
   ] satisfies Option<SubtitleStyle["background"]>[],
-  opacity: [1, 0.9, 0.85, 0.75, 0.6, 0.5].map((v) => ({ value: v, label: percent(v) })),
 };
-// The preset a style equals, if any.
-export const presetOf = (s: SubtitleStyle, hdr: boolean) =>
-  SUBTITLE_OPTIONS.preset.find((p) => sameStyle(s, presetStyle(p.value, hdr)))?.value;
 
 // Choices about this screen: what looks right on a phone, a laptop and a TV
 // differs, so they stay in the browser. Anything that is about the person

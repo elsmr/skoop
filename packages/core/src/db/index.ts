@@ -20,6 +20,7 @@ import libraryLists from "../../drizzle/0012_library_lists.sql" with { type: "te
 import oauthResource from "../../drizzle/0013_oauth_resource.sql" with { type: "text" };
 import oauthGrantedAt from "../../drizzle/0014_oauth_granted_at.sql" with { type: "text" };
 import oauthClients from "../../drizzle/0015_oauth_clients.sql" with { type: "text" };
+import downloadDir from "../../drizzle/0016_download_dir.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -62,6 +63,7 @@ export const migrations = [
   oauthResource,
   oauthGrantedAt,
   oauthClients,
+  downloadDir,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:
@@ -158,6 +160,7 @@ export const insertDownload = (
     release: Release;
     client: string;
     clientId: string;
+    downloadDir?: string;
   },
 ): R<Download> =>
   attempt("db.downloads", () =>

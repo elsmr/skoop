@@ -21,16 +21,20 @@ const CODEC: Record<string, string> = {
   vp9: "VP9",
 };
 export const codecName = (codec: string) => CODEC[codec] ?? codec.toUpperCase();
+// Neither ffprobe nor the daemon says so; the title does, in most languages with this stem.
+export const isCommentary = (t: { title?: string }) => /comment/i.test(t.title ?? "");
 // The best-ranked track in the viewer's languages, else the file's default.
 export const defaultAudio = (file: MediaFile, audioLanguages: string[]) =>
-  audioLanguages.map((l) => file.audio.findIndex((a) => langCode(a.lang) === l)).find((i) => i >= 0) ??
+  audioLanguages
+    .map((l) => file.audio.findIndex((a) => langCode(a.lang) === l && !isCommentary(a)))
+    .find((i) => i >= 0) ??
   Math.max(
     0,
     file.audio.findIndex((a) => a.default),
   );
 
 export const audioLabel = (a: Stream): Label => ({
-  name: language(a.lang) ?? a.title ?? msg.audio(),
+  name: uniq([language(a.lang) ?? a.title ?? msg.audio(), isCommentary(a) ? msg.commentary() : undefined]).join(" · "),
   detail: uniq([codecName(a.codec), channels(a.channels)]).join(" "),
 });
 export const asText = (l: Label) => (l.detail ? `${l.name} (${l.detail})` : l.name);

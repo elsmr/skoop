@@ -71,7 +71,11 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
         pl.search(want, o.quality).andThen((found) =>
           pl
             .downloader()
-            .andThen(pl.room)
+            .andThen((d) =>
+              pl
+                .downloadTo(d, want, found.scored.find((s) => !s.rejected)?.release.sizeBytes ?? 0)
+                .andThen((dir) => pl.room(d, dir)),
+            )
             // No client configured: no download dir to measure.
             .orElse(() => okAsync(undefined))
             .map((free) => ({

@@ -52,8 +52,11 @@ function Screen({
   useEscape(onClose);
   return (
     <>
-      <div className="sticky top-0 z-(--z-header) glass-header">
-        <div className={cn("mx-auto flex h-12 items-center gap-2 px-4 sm:px-6", WIDTH[width])}>
+      <div
+        data-tauri-drag-region="deep"
+        className="sticky top-0 z-(--z-header) glass-header macos:px-(--toolbar-inset)"
+      >
+        <div className={cn("mx-auto flex h-12 items-center gap-2 px-4 sm:px-6 macos:h-(--toolbar-h)", WIDTH[width])}>
           <BackButton label={back} onClick={onClose} />
           {title && <span className="text-body font-medium">{title}</span>}
         </div>

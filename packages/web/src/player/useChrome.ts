@@ -2,16 +2,28 @@ import { attemptAsync } from "@skoop/std/result";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { pipKind, type PipReason } from "@/player/pip";
 
+// Pointing at a control, or a card or tooltip open over one, keeps them all.
+// A finger leaves :hover behind where it last tapped, which says nothing.
+const pointed = (el: HTMLElement | null) =>
+  el?.querySelector('[data-zone="top"] [data-state$="open"]') !== null ||
+  (matchMedia("(hover: hover)").matches &&
+    el.querySelector(
+      ':is([data-zone="controls"], [data-zone="top"], [data-zone="chips"]) button:hover, [role="slider"]:hover',
+    ) !== null);
+
 // The player's controls sit back after this long without the pointer or a key,
-// but not while a menu or tooltip inside `el` is open: Radix marks their
-// triggers `data-state="open"`, `"delayed-open"` or `"instant-open"`.
-export const useIdle = (el: RefObject<HTMLElement | null>, ms = 3_000) => {
+// but not while one is pointed at or while the player is `busy`.
+export const useIdle = (el: RefObject<HTMLElement | null>, busy: boolean, ms = 3_000) => {
   const [idle, setIdle] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const held = useRef(busy);
+  useEffect(() => {
+    held.current = busy;
+  }, [busy]);
   const wake = () => {
     setIdle(false);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => (el.current?.querySelector('[data-state$="open"]') ? wake() : setIdle(true)), ms);
+    timer.current = setTimeout(() => (held.current || pointed(el.current) ? wake() : setIdle(true)), ms);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   return { idle, wake };
@@ -31,35 +43,16 @@ export const useFullscreen = (el: RefObject<HTMLElement | null>) => {
   return { full, toggle };
 };
 
-// Skips keep their key across presses so the bubble stays put and the total climbs.
-export type Flash = {
-  key: number;
-  icon: "play" | "pause" | "fwd" | "back" | "vol" | "mute";
-  text?: string;
-  skipped?: number;
-};
-// The bubble that acknowledges a key or a click, gone after a moment.
-export const useFlash = () => {
-  const [flash, setFlash] = useState<Flash>();
+// A value that is gone again after a moment: the flash of play, the level a
+// key just changed. A new one starts the moment over.
+export const useMoment = <T>(ms: number) => {
+  const [now, setNow] = useState<{ value: T }>();
   useEffect(() => {
-    if (!flash) return;
-    const t = setTimeout(() => setFlash(undefined), 700);
+    if (!now) return;
+    const t = setTimeout(() => setNow(undefined), ms);
     return () => clearTimeout(t);
-  }, [flash]);
-  const show = (icon: Flash["icon"], text?: string) => setFlash({ key: Date.now(), icon, text });
-  const skipped = (by: number) => {
-    const icon = by > 0 ? "fwd" : "back";
-    setFlash((f) => {
-      const total = (f?.icon === icon ? (f.skipped ?? 0) : 0) + by;
-      return {
-        key: f?.icon === icon ? f.key : Date.now(),
-        icon,
-        skipped: total,
-        text: `${total > 0 ? "+" : "−"}${Math.abs(total)}s`,
-      };
-    });
-  };
-  return { flash, show, skipped };
+  }, [now, ms]);
+  return [now?.value, (value: T) => setNow({ value })] as const;
 };
 
 // Our own player in a window of its own (Document PiP), where the browser has

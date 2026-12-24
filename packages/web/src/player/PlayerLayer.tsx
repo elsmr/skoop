@@ -9,7 +9,9 @@ import { usePrefs } from "@/prefs";
 import { PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath } from "@/routes";
 import type { MediaFile } from "@skoop/contract";
 import { refreshWatch, useWatch } from "@/api/watch";
+import { forget } from "@/player/carry";
 import { copyStyles, pipLeavesPage, type PipReason } from "@/player/pip";
+import { desktop } from "@/player/native";
 
 // Its own chunk: the library page never needs it. The sheet warms it when a
 // title is playable, so pressing Play does not wait on the network.
@@ -34,7 +36,9 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
   const search = useSearch();
   const [, playRoute] = useRoute(PLAY_ROUTE);
   const watch = useWatch((s) => s.watch);
-  const miniPlayer = usePrefs((s) => s.miniPlayer ?? true);
+  // mpv draws only under the full-size player: in the desktop shell a corner
+  // or a floating window would be sound without a picture.
+  const miniPlayer = usePrefs((s) => s.miniPlayer ?? true) && !desktop();
   // The player reports as it goes; the title page underneath catches up when it
   // closes, once the corner has landed: its re-render would stall the shrink.
   // A page loaded straight onto the player still needs its saved position.
@@ -83,6 +87,9 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
       : undefined;
   // Unmounted is forgotten: the next visit to the same file reads its own search.
   if (!now && kept) setKept(undefined);
+  // The volume and the tracks picked by hand carry on between a title's episodes, not past it.
+  const carrying = now?.imdbId;
+  useEffect(() => forget, [carrying]);
   useLayoutEffect(() => {
     const to = win?.document.body ?? box.current;
     if (to && host.parentNode !== to) to.append(host);
@@ -95,7 +102,7 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
   const params = new URLSearchParams(now.search);
   const close = () => navigate(over === "title" ? titlePath(now.imdbId) : libUrl);
   // lib.dom declares it always there; only Chromium has it.
-  const dpip: DocumentPictureInPicture | undefined = window.documentPictureInPicture;
+  const dpip: DocumentPictureInPicture | undefined = desktop() ? undefined : window.documentPictureInPicture;
   const open = (reason: PipReason) => {
     if (!dpip) return;
     const v = host.querySelector("video");
@@ -166,11 +173,11 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
                 navigate(playPath(now.imdbId, now.key, { at: t }), { replace: true, state: window.history.state })
               }
               onClose={close}
-              onPlay={(file) =>
-                playRoute
-                  ? navigate(playPath(now.imdbId, file.key), { replace: true, state: file })
-                  : setKept({ imdbId: now.imdbId, key: file.key, search: "", hint: file })
-              }
+              onPlay={(file, on) => {
+                const path = playPath(now.imdbId, file.key, { on });
+                if (playRoute) navigate(path, { replace: true, state: file });
+                else setKept({ imdbId: now.imdbId, key: file.key, search: path.split("?")[1] ?? "", hint: file });
+              }}
             />
           </Suspense>
         </PortalContainer>,

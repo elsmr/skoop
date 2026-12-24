@@ -20,6 +20,8 @@ import { CODE_LENGTH, CodeInput, normalizeCode, type Verdict } from "@/auth/Code
 import { Logo, Wordmark } from "@/shared/Logo";
 import { cap } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
+import { desktop, shellServer } from "@/player/native";
+import { WELCOME } from "@/routes";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -132,14 +134,18 @@ const field = "h-11 text-field md:text-field";
 // Checking feels like something happened even when the daemon answers instantly.
 const CHECK_MS = 1000;
 
-export const Login = ({ onDone }: { onDone: () => void }) => {
+// `next`: where to go once signed in, when not where the user came from.
+export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
+  // The desktop app opens its own fresh server with the setup code in the
+  // URL; app and server ship together, so only the account is asked for.
+  const [welcome] = useState(() => desktop() !== undefined && new URLSearchParams(location.search).has("token"));
   const [status, setStatus] = useState<OAuthStatus>();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState(normalizeCode(new URLSearchParams(location.search).get("token") ?? ""));
   const [verdict, setVerdict] = useState<Verdict>("typing");
   const [shakes, setShakes] = useState(0);
-  const [step, setStep] = useState<Step>("code");
+  const [step, setStep] = useState<Step>(welcome ? "account" : "code");
   const [dir, setDir] = useState(1);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -176,7 +182,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
   const onStatus = useEffectEvent((s: OAuthStatus) => {
     setStatus(s);
     if (s.user !== null && !s.claimable) onDone();
-    else if (s.claimable && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
+    else if (s.claimable && !welcome && verdict === "typing" && code.length === CODE_LENGTH) void check(code);
   });
   useEffect(() => {
     const live = { current: true };
@@ -224,18 +230,40 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     e.preventDefault();
     if (claim && step === "code") return;
     setBusy(true);
-    const err = claim
-      ? await post("/oauth/claim", { token: code, name, password })
-      : await post("/oauth/login", { name, password });
+    const claimWith = (token: string) => post("/oauth/claim", { token, name, password });
+    const first = claim ? await claimWith(code) : await post("/oauth/login", { name, password });
+    // The shell's code may have rotated since it opened this page; the shell
+    // reads the current one, and that is tried once.
+    const current =
+      first?.status === 403 && claim && welcome
+        ? await shellServer()
+            .map((s) => s?.setupCode)
+            .unwrapOr(undefined)
+        : undefined;
+    const err = current ? await claimWith(current) : first;
     setBusy(false);
-    if (!err) return onDone();
+    if (!err) return onDone(claim && welcome ? WELCOME : undefined);
+    // The desktop app's own server never asks for its code; the button retries.
+    if (welcome && err.status === 403) return setError(msg.account_not_created());
     // The code was accepted a moment ago; if it is refused now it rotated under us.
     if (claim && err.status === 403) back();
     setError(cap(err.message));
   };
 
-  const heading = claim ? (step === "code" ? msg.claim_this_skoop() : msg.create_owner_account()) : msg.welcome_back();
-  const lede = claim ? (step === "code" ? msg.claim_lede() : msg.owner_lede()) : msg.sign_in_lede();
+  const heading = claim
+    ? step === "code"
+      ? msg.claim_this_skoop()
+      : welcome
+        ? msg.create_your_account()
+        : msg.create_owner_account()
+    : msg.welcome_back();
+  const lede = claim
+    ? step === "code"
+      ? msg.claim_lede()
+      : welcome
+        ? msg.create_your_account_lede()
+        : msg.owner_lede()
+    : msg.sign_in_lede();
 
   const codeStep = (
     <>
@@ -286,7 +314,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       </m.div>
       <m.div variants={rise} transition={row(2)}>
         <Button type="submit" size="lg" className="h-11 w-full text-body" loading={busy}>
-          {claim ? msg.create_owner_account_button() : msg.sign_in()}
+          {claim ? (welcome ? msg.create_account() : msg.create_owner_account_button()) : msg.sign_in()}
         </Button>
       </m.div>
     </>
@@ -294,6 +322,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
 
   return (
     <main className="glow relative grid min-h-dvh place-items-center overflow-hidden p-6">
+      <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
       <m.form
         initial="initial"
         animate="animate"

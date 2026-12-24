@@ -11,25 +11,33 @@ import {
   Kbd,
   KbdCombo,
 } from "@skoop/ui";
-import { keyLabels, native, SHORTCUTS, type Shortcut } from "@/keys";
+import { keyLabels, listed, native, type Shortcut } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 
 // A tooltip that ends in the shortcut's keys: "Activity  [D]". `keys` are
-// chords as in keys.ts, or already-rendered labels such as "Space".
+// chords as in keys.ts.
 export const Tip = ({
   label,
   keys = [],
   side,
+  above,
   children,
 }: {
-  label: string;
+  label: React.ReactNode;
   keys?: string[];
   side?: "top" | "bottom" | "left" | "right";
+  // Pixels between it and what it labels, when something in between must stay in view.
+  above?: number;
   children: React.ReactNode;
 }) => (
   <Tooltip>
     <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent side={side} className="flex items-center gap-2 py-1 pr-1.5">
+    <TooltipContent
+      side={side}
+      sideOffset={above}
+      collisionPadding={above && 8}
+      className="flex items-center gap-2 py-1 pr-1.5"
+    >
       {label}
       {keys.length > 0 && (
         <span className="flex gap-0.5">
@@ -47,6 +55,7 @@ const GROUPS: { id: Shortcut["group"]; label: () => string }[] = [
   { id: "go", label: msg.group_go },
   { id: "act", label: msg.group_act },
   { id: "card", label: msg.group_card },
+  { id: "player", label: msg.group_player },
 ];
 const NAV: [string, () => string][] = [
   ["↑ ↓ ← →", msg.nav_move],
@@ -69,7 +78,7 @@ export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
               {g.label()}
             </Heading>
             <dl className="space-y-1.5">
-              {SHORTCUTS.filter((s) => s.group === g.id).map((s) => (
+              {listed(g.id).map((s) => (
                 <div key={s.id} className="flex items-center justify-between gap-3 text-body">
                   <dt className="text-foreground/90">{s.label()}</dt>
                   <dd className="flex shrink-0 gap-1">

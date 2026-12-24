@@ -53,9 +53,11 @@ import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Daemon
 import io.github.elsmr.skoop.net.DeviceAuthorization
 import io.github.elsmr.skoop.net.FoundDaemon
+import io.github.elsmr.skoop.net.Mismatch
 import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Poll
 import io.github.elsmr.skoop.net.discoverDaemons
+import io.github.elsmr.skoop.net.mismatch
 import io.github.elsmr.skoop.wire.Device
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -69,6 +71,8 @@ private sealed interface Step {
   data object Address : Step
 
   data class Code(val auth: DeviceAuthorization) : Step
+
+  data class Outdated(val mismatch: Mismatch) : Step
 
   data class Done(val name: String?) : Step
 }
@@ -92,10 +96,11 @@ fun ConnectScreen(daemon: Daemon, device: Device, onSignedIn: () -> Unit) {
         when (val r = daemon.probe(url)) {
           is Outcome.Err -> error = r.message
           is Outcome.Ok ->
-            when (val a = daemon.deviceAuthorization(device)) {
-              is Outcome.Err -> error = a.message
-              is Outcome.Ok -> step = Step.Code(a.value)
-            }
+            mismatch(r.value)?.let { step = Step.Outdated(it) }
+              ?: when (val a = daemon.deviceAuthorization(device)) {
+                is Outcome.Err -> error = a.message
+                is Outcome.Ok -> step = Step.Code(a.value)
+              }
         }
         busy = null
       }
@@ -156,6 +161,7 @@ fun ConnectScreen(daemon: Daemon, device: Device, onSignedIn: () -> Unit) {
               onSignedIn = { step = Step.Done(daemon.userName) },
             )
           is Step.Done -> DoneStep(s.name, onSignedIn)
+          is Step.Outdated -> Outdated(s.mismatch, stringResource(R.string.back)) { step = Step.Find }
         }
       }
     }
@@ -414,6 +420,28 @@ private fun CodeStep(
         color = if (note == null) Palette.mutedForeground else Palette.destructive,
       )
     }
+  }
+}
+
+// This app and the server speak API levels the other does not; which one to update, and a way on.
+@Composable
+fun Outdated(mismatch: Mismatch, action: String, onAction: () -> Unit) {
+  val focus = remember { FocusRequester() }
+  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+  val server = mismatch == Mismatch.ServerTooOld
+  Column(Modifier.widthIn(max = 560.dp)) {
+    Text(
+      stringResource(if (server) R.string.update_server else R.string.update_app),
+      style = MaterialTheme.typography.titleLarge,
+    )
+    Spacer(Modifier.height(10.dp))
+    Text(
+      stringResource(if (server) R.string.update_server_hint else R.string.update_app_hint),
+      style = MaterialTheme.typography.bodyLarge,
+      color = Palette.mutedForeground,
+    )
+    Spacer(Modifier.height(20.dp))
+    SkoopButton(action, onClick = onAction, modifier = Modifier.focusRequester(focus))
   }
 }
 

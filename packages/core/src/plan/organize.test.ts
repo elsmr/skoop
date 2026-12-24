@@ -29,7 +29,7 @@ const setup = async () => {
 };
 
 const run = async (lib: Awaited<ReturnType<typeof setup>>["lib"], decide: (p: Proposal) => Proposal = (p) => p) => {
-  const entries = unwrap(await scan(lib.movies, "movie", new Set()));
+  const entries = unwrap(await scan(lib.movies, "movie"));
   const proposals = unwrap(await proposeAll(lib.templates, meta, entries)).map(decide);
   const todo = proposals.filter(
     (p) => (p.verified && (p.moves.length > 0 || p.resolutions.length > 0)) || p.note === "no media",
@@ -116,7 +116,7 @@ test("a pinned identity is planned without matching against the folder name", as
   await mkdir(join(lib.movies, "H4RB0R"));
   await Bun.write(join(lib.movies, "H4RB0R", "h4rb0r.mkv"), "film");
   const none: MetadataService = { ...meta, search: () => okAsync([]) };
-  const entries = unwrap(await scan(lib.movies, "movie", new Set()));
+  const entries = unwrap(await scan(lib.movies, "movie"));
 
   expect(await proposeAll(lib.templates, none, entries)).toBeOk([
     expect.objectContaining({ note: "no confident match" }),

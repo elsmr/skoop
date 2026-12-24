@@ -1322,6 +1322,16 @@
             }
           ]
         },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "$ref": "#/$defs/Instant"
         },
@@ -1340,6 +1350,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt"
       ]
@@ -1388,6 +1399,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -1465,6 +1486,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt",
         "quality",
@@ -1586,6 +1608,16 @@
             }
           ]
         },
+        "downloadDir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "$ref": "#/$defs/Instant"
         },
@@ -1694,6 +1726,7 @@
         "paths",
         "progressBytes",
         "progressAt",
+        "downloadDir",
         "createdAt",
         "updatedAt",
         "quality",
@@ -2356,6 +2389,9 @@
     "Health": {
       "type": "object",
       "properties": {
+        "apiLevel": {
+          "type": "integer"
+        },
         "pid": {
           "type": "number"
         },
@@ -2745,6 +2781,9 @@
         "version": {
           "type": "string"
         },
+        "webVersion": {
+          "type": "string"
+        },
         "pid": {
           "type": "number"
         },
@@ -2763,6 +2802,7 @@
       },
       "required": [
         "version",
+        "webVersion",
         "pid",
         "startedAt",
         "listen",
@@ -3407,6 +3447,312 @@
       "required": [
         "claimable",
         "user"
+      ]
+    },
+    "OrganizeAccepted": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "imdbId": {
+          "$ref": "#/$defs/ImdbId"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "OrganizeApplied": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeAppliedMove"
+          }
+        },
+        "swept": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "moves",
+        "swept"
+      ]
+    },
+    "OrganizeAppliedMove": {
+      "type": "object",
+      "properties": {
+        "src": {
+          "type": "string"
+        },
+        "dst": {
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "hardlink",
+            "copy",
+            "move",
+            "dedupe",
+            "repaired",
+            "exists",
+            "dropped",
+            "replaced"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "src",
+        "dst",
+        "strategy"
+      ]
+    },
+    "OrganizeEntry": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "root",
+        "kind",
+        "path",
+        "files"
+      ]
+    },
+    "OrganizeFailed": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "failure": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "failure"
+      ]
+    },
+    "OrganizeMatch": {
+      "type": "object",
+      "properties": {
+        "score": {
+          "type": "number"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "score",
+        "reasons"
+      ]
+    },
+    "OrganizeMove": {
+      "type": "object",
+      "properties": {
+        "src": {
+          "type": "string"
+        },
+        "dst": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "src",
+        "dst"
+      ]
+    },
+    "OrganizeProgress": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "failure": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "done",
+        "total",
+        "path"
+      ]
+    },
+    "OrganizeProposal": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/OrganizeEntry"
+        },
+        "guess": {
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/$defs/MediaItem"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MediaItem"
+          }
+        },
+        "best": {
+          "$ref": "#/$defs/OrganizeMatch"
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeMove"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeMove"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeSkippedFile"
+          }
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry",
+        "guess",
+        "candidates",
+        "moves",
+        "conflicts",
+        "skipped",
+        "verified"
+      ]
+    },
+    "OrganizeQuery": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "root": {
+          "type": "string",
+          "description": "One library root, as configured."
+        }
+      },
+      "required": []
+    },
+    "OrganizeRequest": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeAccepted"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "entries"
+      ]
+    },
+    "OrganizeResult": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeApplied"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeFailed"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OrganizeSkipped"
+          }
+        }
+      },
+      "required": [
+        "applied",
+        "failed",
+        "skipped"
+      ]
+    },
+    "OrganizeSkipped": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ]
+    },
+    "OrganizeSkippedFile": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "reason"
       ]
     },
     "PageQuery": {
@@ -4484,6 +4830,21 @@
             },
             "data": {
               "$ref": "#/$defs/CastState"
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "const": "organize"
+            },
+            "data": {
+              "$ref": "#/$defs/OrganizeProgress"
             }
           },
           "required": [

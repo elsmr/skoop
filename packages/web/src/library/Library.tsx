@@ -76,10 +76,11 @@ export const LibraryHeader = ({
   const [who] = useFetched(() => me.get());
   return (
     <header
+      data-tauri-drag-region="deep"
       data-scrolled={scrolled || undefined}
       className="sticky top-0 z-(--z-header) transition-[background-color,box-shadow] duration-(--duration-slow) data-scrolled:glass-header"
     >
-      <div className="mx-auto grid h-(--header-h-compact) max-w-page grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:h-(--header-h) sm:px-6 lg:px-14">
+      <div className="mx-auto grid h-(--header-h-compact) max-w-page grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:h-(--header-h) sm:px-6 lg:px-14 macos:ps-(--toolbar-inset)">
         <div className="text-[length:--spacing(6)] text-primary">
           <Link
             href={HOME}

@@ -6,8 +6,8 @@
 //   --lan   listen on every interface, so a TV on the network can sign in
 //   --otel  start ClickStack (compose.dev.yml) and export traces, metrics and logs to it
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { git, ROOT, SLOT } from "../scripts/slot";
 
 const flags = new Set(process.argv.slice(2));
@@ -27,7 +27,8 @@ process.env.OTEL_RESOURCE_ATTRIBUTES = [process.env.OTEL_RESOURCE_ATTRIBUTES, `s
   .join(",");
 // The harness reads SKOOP_BIN and the OTEL_* variables at import time, hence the dynamic import.
 process.env.SKOOP_BIN ??= `bun ${MAIN}`;
-const { daemon, EXTRAS, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until } = await import("./harness");
+const { daemon, EXTRAS, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, UNTAGGED, until, writeUntagged } =
+  await import("./harness");
 process.on("exit", removeTempDirs);
 const { lanAddresses } = await import("@skoop/core");
 
@@ -107,7 +108,9 @@ if (guest.id === undefined) console.error(`add ${GUEST.name}: ${JSON.stringify(g
 // title would not match its release anyway: vocabulary/match.ts norm() keeps
 // "cartographer s" as two words while release names drop the apostrophe.)
 const catalogueOnly = new Set(["The Cartographer's Daughter", "Bramble Street"]);
-const movies = EXTRAS.filter((m) => m.type === "movie" && !catalogueOnly.has(m.name));
+const movies = EXTRAS.filter(
+  (m) => m.type === "movie" && !catalogueOnly.has(m.name) && !UNTAGGED.some((u) => u.imdb_id === m.imdb_id),
+);
 const meridian = { imdb_id: "tt0000012", name: "The Long Meridian", year: "2023" };
 // A season pack: three episodes done, the fourth from a throttled peer, two at 0% forever.
 const tidewater = { imdb_id: "tt0000013", name: "Tidewater Hollow", year: "2019" };
@@ -126,10 +129,11 @@ const brambleRelease = await seed.seedPack(bramblePack, brambleEps, (i) => i > 0
 // Everything but one is seeded and plays; Orbital Decay never gets a peer, so
 // the activity tray always has something at 0%. Its seeded 720p ranks below
 // the stalled 1080p, so it is what a swap goes to.
+const film = await seed.film();
 const playable = [MOVIE, ...movies.filter((m) => m.name !== "Orbital Decay")];
 fake.releases.push(
   ...(await Promise.all(playable.map((m) => seed.seed(release(m.name, m.year))))),
-  ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)))))),
+  ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(SHOW.name, SHOW.year, ep(n)), film)))),
   ...(await Promise.all([1, 2, 3].map((n) => seed.seed(release(meridian.name, meridian.year, ep(n)))))),
   { ...tidewaterRelease, magnet: `${tidewaterRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
   { ...brambleRelease, magnet: `${brambleRelease.magnet}&x.pe=127.0.0.1:${trickle.port}` },
@@ -145,7 +149,23 @@ for (const s of [SHOW, meridian, tidewater]) {
   const r = await skoop(h, "download", s.imdb_id, "--season", "1", "--yes");
   if (r.code !== 0) console.error(`get ${s.name}: ${r.stderr.trim()}`);
 }
+// Quiet Signal is long enough to have an intro and credits; nothing in a test pattern would be found as one.
+const signals = () => [...new Bun.Glob("Quiet Signal*/**/*.mkv").scanSync({ cwd: h.series, absolute: true })];
+await until(async () => (signals().length === 3 ? true : undefined), 30_000);
+for (const video of signals()) {
+  const { size, mtimeMs } = statSync(video);
+  const skips = [
+    { kind: "intro", start: 30, end: 75, source: "fingerprint", confirmed: true },
+    { kind: "credits", start: 660, source: "fingerprint", confirmed: true },
+  ];
+  mkdirSync(join(dirname(video), ".skoop"), { recursive: true });
+  writeFileSync(
+    join(dirname(video), ".skoop", `${basename(video, ".mkv")}.skips.json`),
+    JSON.stringify({ skips, size, mtimeMs }),
+  );
+}
 await skoop(h, "follow", SHOW.imdb_id, "--season", "1");
+await writeUntagged(h, seed.sample);
 
 // Some history, so Home has something to continue: Harbor Lights 42% in, Quiet Signal two episodes in.
 for (const [path, body] of [

@@ -56,6 +56,7 @@ import type {
   TorrentFile,
 } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { nativeMenu } from "@/player/native";
 import { useWatch } from "@/api/watch";
 import { downloads } from "@/api/downloads";
 import { items } from "@/api/items";
@@ -368,9 +369,47 @@ const InFlight = ({
   const write = can("downloads:write");
   const torrents = t.downloads.flatMap((j) => (j.torrent && !j.torrent.queued ? [j.torrent] : []));
   if (!first) return null;
+  const paused = torrents.every((x) => x.paused);
+  const actions = !write
+    ? []
+    : [
+        ...t.downloads.map((j) => ({
+          id: `swap-${j.id}`,
+          label:
+            t.downloads.length > 1
+              ? msg.tray_choose_version_of({ what: j.episodeKey ? shortKey(j.episodeKey) : label(j) })
+              : msg.tray_choose_version(),
+          destructive: false,
+          run: () => onSwap(j),
+        })),
+        ...(torrents.length > 0
+          ? [
+              {
+                id: "pause",
+                label: paused ? msg.resume() : msg.pause(),
+                destructive: false,
+                run: () => {
+                  for (const j of t.downloads) if (j.torrent && !j.torrent.queued) void pause(j, !paused);
+                },
+              },
+            ]
+          : []),
+        {
+          id: "cancel",
+          label: msg.cancel_download(),
+          destructive: true,
+          run: () => {
+            for (const j of t.downloads) void abandon(j, false);
+          },
+        },
+      ];
   return (
     <Disclosure asChild>
-      <m.li {...rowMotion} className={cn("rounded-lg p-2.5 hover:bg-muted", words.waiting && "opacity-60")}>
+      <m.li
+        {...rowMotion}
+        onContextMenu={nativeMenu(actions)}
+        className={cn("rounded-lg p-2.5 hover:bg-muted", words.waiting && "opacity-60")}
+      >
         <MediaRow
           size="md"
           thumb={
@@ -410,31 +449,11 @@ const InFlight = ({
                     </IconButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    {t.downloads.map((j) => (
-                      <DropdownMenuItem key={j.id} onClick={() => onSwap(j)}>
-                        {t.downloads.length > 1
-                          ? msg.tray_choose_version_of({ what: j.episodeKey ? shortKey(j.episodeKey) : label(j) })
-                          : msg.tray_choose_version()}
+                    {actions.map((a) => (
+                      <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
+                        {a.label}
                       </DropdownMenuItem>
                     ))}
-                    {torrents.length > 0 && (
-                      <DropdownMenuItem
-                        onClick={() => {
-                          const paused = !torrents.every((x) => x.paused);
-                          for (const j of t.downloads) if (j.torrent && !j.torrent.queued) void pause(j, paused);
-                        }}
-                      >
-                        {torrents.every((x) => x.paused) ? msg.resume() : msg.pause()}
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => {
-                        for (const j of t.downloads) void abandon(j, false);
-                      }}
-                    >
-                      {msg.cancel_download()}
-                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -479,8 +498,29 @@ const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpe
   const failed = r.jobs.some(isFailure);
   const ratio = seeding.flatMap((j) => (j.torrent ? [j.torrent.ratio] : []));
   if (!first) return null;
+  const actions =
+    seeding.length > 0 && can("downloads:write")
+      ? [
+          {
+            id: "seed",
+            label: msg.stop_seeding(),
+            destructive: false,
+            run: () => {
+              for (const j of seeding) void abandon(j, true);
+            },
+          },
+          {
+            id: "delete",
+            label: msg.delete_download(),
+            destructive: true,
+            run: () => {
+              for (const j of seeding) void abandon(j, false);
+            },
+          },
+        ]
+      : [];
   return (
-    <m.li {...rowMotion} className="rounded-lg p-2.5 hover:bg-muted">
+    <m.li {...rowMotion} onContextMenu={nativeMenu(actions)} className="rounded-lg p-2.5 hover:bg-muted">
       <MediaRow
         size="md"
         thumb={
@@ -501,7 +541,7 @@ const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpe
                 <X aria-hidden className="size-3.5" />
               </IconButton>
             )}
-            {seeding.length > 0 && can("downloads:write") && (
+            {actions.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <IconButton size="xs" label={msg.actions_for({ name: r.title })}>
@@ -509,21 +549,11 @@ const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpe
                   </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      for (const j of seeding) void abandon(j, true);
-                    }}
-                  >
-                    {msg.stop_seeding()}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => {
-                      for (const j of seeding) void abandon(j, false);
-                    }}
-                  >
-                    {msg.delete_download()}
-                  </DropdownMenuItem>
+                  {actions.map((a) => (
+                    <DropdownMenuItem key={a.id} variant={a.destructive ? "destructive" : undefined} onClick={a.run}>
+                      {a.label}
+                    </DropdownMenuItem>
+                  ))}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

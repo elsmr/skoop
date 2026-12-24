@@ -144,7 +144,10 @@ const checkSteps = (): Step[] => {
       }),
     ),
   ];
-  const whole: Step[] = untraced.map((dir) => ({
+  // `bun test` fails on a package that has none.
+  const hasTests = (dir: string) =>
+    [...new Bun.Glob("**/*.{test,spec}.{ts,tsx}").scanSync(dir)].some((f) => !f.includes("node_modules/"));
+  const whole: Step[] = untraced.filter(hasTests).map((dir) => ({
     why: `a file no import reaches changed in ${dir}`,
     cmd: ["bun", "test", `./${dir}/`],
   }));

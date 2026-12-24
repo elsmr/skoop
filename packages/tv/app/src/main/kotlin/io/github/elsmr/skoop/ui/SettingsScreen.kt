@@ -39,7 +39,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -62,21 +61,11 @@ import com.composables.icons.lucide.User
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.Outcome
-import io.github.elsmr.skoop.player.BACKDROP_NAMES
-import io.github.elsmr.skoop.player.COLOUR_NAMES
 import io.github.elsmr.skoop.player.Cue
-import io.github.elsmr.skoop.player.EDGE_NAMES
-import io.github.elsmr.skoop.player.PRESET_NAMES
-import io.github.elsmr.skoop.player.SUBTITLE_COLORS
-import io.github.elsmr.skoop.player.SUBTITLE_OPACITIES
-import io.github.elsmr.skoop.player.SUBTITLE_PRESETS
-import io.github.elsmr.skoop.player.SUBTITLE_SIZES
 import io.github.elsmr.skoop.player.SubtitleOverlay
 import io.github.elsmr.skoop.player.SubtitleStyle
 import io.github.elsmr.skoop.player.loadPlayback
 import io.github.elsmr.skoop.player.loadSubtitleStyle
-import io.github.elsmr.skoop.player.presetOf
-import io.github.elsmr.skoop.player.presetStyle
 import io.github.elsmr.skoop.player.savePlayback
 import io.github.elsmr.skoop.player.saveSubtitleStyle
 import io.github.elsmr.skoop.wire.Device
@@ -190,82 +179,10 @@ private fun SubtitlesSection() {
     styles = styles + (hdr to s)
     saveSubtitleStyle(prefs, hdr, s)
   }
-  var picking by remember { mutableStateOf<String?>(null) }
-
-  val presetNames = PRESET_NAMES.mapValues { stringResource(it.value) }
-  val colourNames = COLOUR_NAMES.mapValues { stringResource(it.value) }
-  val edgeNames = EDGE_NAMES.mapValues { stringResource(it.value) }
-  val backdropNames = BACKDROP_NAMES.mapValues { stringResource(it.value) }
-  val preset = presetOf(style, hdr)
-  val presetName = preset?.let { presetNames.getValue(it) } ?: stringResource(R.string.custom)
-  val colourName = colourNames[style.color] ?: "#%06X".format(style.color.toArgb() and 0xFFFFFF)
-  val sizeName = SUBTITLE_SIZES.firstOrNull { it.first == style.size }?.second ?: percent(style.size)
 
   Preview(style, hdr, onRange = { hdr = it })
   Spacer(Modifier.height(8.dp))
-  PickerRow(stringResource(R.string.preset), presetName) { picking = "preset" }
-  PickerRow(stringResource(R.string.size), sizeName) { picking = "size" }
-  PickerRow(stringResource(R.string.colour), colourName, swatch = style.color) { picking = "color" }
-  PickerRow(stringResource(R.string.edge), edgeNames.getValue(style.edge)) { picking = "edge" }
-  PickerRow(stringResource(R.string.background), backdropNames.getValue(style.background)) { picking = "background" }
-  PickerRow(stringResource(R.string.brightness), percent(style.opacity)) { picking = "opacity" }
-
-  // The sheet's rows: each option's name and what choosing it does.
-  fun <V> options(values: List<V>, name: (V) -> String, pick: (V) -> Unit) = values.map { v -> name(v) to { pick(v) } }
-  val (title, options, checked) =
-    when (picking) {
-      "preset" ->
-        Triple(
-          R.string.preset,
-          options(SUBTITLE_PRESETS.map { it.first }, { presetNames.getValue(it) }) { set(presetStyle(it, hdr)) },
-          preset?.let { presetNames.getValue(it) },
-        )
-      "size" ->
-        Triple(
-          R.string.size,
-          options(SUBTITLE_SIZES, { it.second }) { set(style.copy(size = it.first)) },
-          sizeName,
-        )
-      "color" ->
-        Triple(
-          R.string.colour,
-          options(SUBTITLE_COLORS, { colourNames.getValue(it) }) { set(style.copy(color = it)) },
-          colourName,
-        )
-      "edge" ->
-        Triple(
-          R.string.edge,
-          options(EDGE_NAMES.keys.toList(), { edgeNames.getValue(it) }) { set(style.copy(edge = it)) },
-          edgeNames.getValue(style.edge),
-        )
-      "background" ->
-        Triple(
-          R.string.background,
-          options(BACKDROP_NAMES.keys.toList(), { backdropNames.getValue(it) }) { set(style.copy(background = it)) },
-          backdropNames.getValue(style.background),
-        )
-      "opacity" ->
-        Triple(
-          R.string.brightness,
-          options(SUBTITLE_OPACITIES, ::percent) { set(style.copy(opacity = it)) },
-          percent(style.opacity),
-        )
-      else -> return
-    }
-  ActionSheet(
-    title = stringResource(title),
-    subtitle = if (hdr) "HDR" else null,
-    onDismiss = { picking = null },
-    checked = checked,
-    actions =
-      options.map { (name, pick) ->
-        name to
-          {
-            pick()
-            picking = null
-          }
-      },
-  )
+  StyleRows(style, hdr, set)
 }
 
 // .sub-preview: a night-blue field with a cool glow top-left and a warm one bottom-right,
@@ -468,18 +385,6 @@ private fun SwitchRow(title: String, hint: String?, checked: Boolean, onChange: 
   SettingRow(title, hint, onClick = { onChange(!checked) }) { Switch(checked = checked, onCheckedChange = null) }
 
 @Composable
-private fun PickerRow(title: String, value: String, swatch: Color? = null, onClick: () -> Unit) =
-  SettingRow(title, null, onClick) {
-    if (swatch != null) {
-      Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(swatch))
-      Spacer(Modifier.width(8.dp))
-    }
-    Text(value, style = MaterialTheme.typography.labelLarge, color = Palette.mutedForeground)
-    Spacer(Modifier.width(4.dp))
-    Icon(ChevronRight, contentDescription = null, tint = Palette.mutedForeground, modifier = Modifier.size(16.dp))
-  }
-
-@Composable
 private fun Fact(label: String, value: String) {
   Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
     Text(
@@ -491,5 +396,3 @@ private fun Fact(label: String, value: String) {
     Text(dots(value), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
   }
 }
-
-private fun percent(v: Float) = "${Math.round(v * 100)}%"

@@ -7,6 +7,15 @@ type Season = ItemDetail["seasons"][number];
 type FileProgress = { key?: string; bytes: number; doneBytes: number };
 type Live = Pick<DownloadRow, "id" | "imdbId" | "episodeKey" | "state"> & { torrent?: { files: FileProgress[] } };
 
+// How much of each file is here, 0–1, by its key, of those the title's downloads are bringing.
+export const arrived = (downloads: Live[], imdbId: string) =>
+  new Map(
+    downloads
+      .filter((j) => j.imdbId === imdbId && j.state === "downloading")
+      .flatMap((j) => j.torrent?.files ?? [])
+      .flatMap((f): [string, number][] => (f.key && f.bytes > 0 ? [[f.key, f.doneBytes / f.bytes]] : [])),
+  );
+
 // The title's episodes as the latest snapshot has them: `active` and `progress`
 // read off its downloads the way the daemon builds them for GET /api/items/:imdb,
 // so they move with every push instead of only when the detail is fetched.
@@ -14,12 +23,7 @@ type Live = Pick<DownloadRow, "id" | "imdbId" | "episodeKey" | "state"> & { torr
 export const liveSeasons = (seasons: Season[], downloads: Live[] | undefined, imdbId: string): Season[] => {
   if (!downloads) return seasons;
   const mine = downloads.filter((j) => j.imdbId === imdbId);
-  const here = new Map(
-    mine
-      .filter((j) => j.state === "downloading")
-      .flatMap((j) => j.torrent?.files ?? [])
-      .flatMap((f): [string, number][] => (f.key && f.bytes > 0 ? [[f.key, f.doneBytes / f.bytes]] : [])),
-  );
+  const here = arrived(downloads, imdbId);
   return seasons.map((s) => ({
     ...s,
     episodes: s.episodes.map((e) => ({

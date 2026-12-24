@@ -4,6 +4,7 @@ export type SubtitleStyle = {
   opacity: number; // 0.5–1; below 1 tames glare on HDR screens
   edge: "shadow" | "outline" | "none";
   background: "none" | "dim" | "solid";
+  height: number; // 0–6 steps up from the lowest, each 5% of the picture's height
 };
 export const DEFAULT_SUBTITLES: SubtitleStyle = {
   size: 1,
@@ -11,6 +12,7 @@ export const DEFAULT_SUBTITLES: SubtitleStyle = {
   opacity: 1,
   edge: "shadow",
   background: "none",
+  height: 0,
 };
 // Used when an HDR picture plays on an HDR screen: SDR white sits well
 // above the picture's average level there and glares.
@@ -20,27 +22,38 @@ export const DEFAULT_SUBTITLES_HDR: SubtitleStyle = {
   opacity: 0.85,
   edge: "shadow",
   background: "none",
+  height: 0,
 };
-// Presets are deltas over the range's default, so on HDR they keep the dimmer
-// colour and opacity that stop white glaring.
-export const SUBTITLE_PRESETS: Record<string, Partial<SubtitleStyle>> = {
+// A look is colour, edge and background, and nothing else: size, height and
+// brightness are about the screen and stay as they are. Each is a delta over
+// the range's default, so on HDR it keeps the dimmer colour that stops white glaring.
+export type SubtitleLook = Pick<SubtitleStyle, "color" | "edge" | "background">;
+const LOOKS = {
   default: {},
-  large: { size: 1.25 },
   outline: { edge: "outline" },
   boxed: { edge: "none", background: "dim" },
   classic: { color: "#ffe45c" },
+} satisfies Record<string, Partial<SubtitleLook>>;
+export type LookName = keyof typeof LOOKS;
+export const LOOK_NAMES: readonly LookName[] = ["default", "outline", "boxed", "classic"];
+export const lookStyle = (name: LookName, hdr: boolean): SubtitleLook => {
+  const { color, edge, background } = hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES;
+  return { color, edge, background, ...LOOKS[name] };
 };
-export const presetStyle = (name: string, hdr: boolean): SubtitleStyle => ({
-  ...(hdr ? DEFAULT_SUBTITLES_HDR : DEFAULT_SUBTITLES),
-  ...SUBTITLE_PRESETS[name],
-});
+// The look a style has, whatever its size, height and brightness; none when it is the viewer's own.
+export const lookOf = (s: SubtitleLook, hdr: boolean): LookName | undefined =>
+  LOOK_NAMES.find((name) => {
+    const l = lookStyle(name, hdr);
+    return s.color.toLowerCase() === l.color && s.edge === l.edge && s.background === l.background;
+  });
 
-export const sameStyle = (a: SubtitleStyle, b: SubtitleStyle) =>
-  a.size === b.size &&
-  a.color === b.color &&
-  a.opacity === b.opacity &&
-  a.edge === b.edge &&
-  a.background === b.background;
+export const SUBTITLE_SIZES = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5] as const;
+export const SUBTITLE_BRIGHTNESS = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 1] as const;
+export const SUBTITLE_HEIGHTS = [0, 1, 2, 3, 4, 5, 6] as const;
+// The next value along, or the same one at the end. A stored value that is not
+// in the list steps to its neighbour.
+export const stepped = (values: readonly number[], value: number, by: 1 | -1) =>
+  (by > 0 ? values.find((v) => v > value) : values.findLast((v) => v < value)) ?? value;
 
 // Only known keys with plausible values survive a round trip through storage
 // or a cast message; absent keys stay absent so defaults fill them.
@@ -56,6 +69,9 @@ export const subtitleStyle = (raw: unknown): Partial<SubtitleStyle> => {
     ...(typeof r.opacity === "number" && r.opacity >= 0.5 && r.opacity <= 1 ? { opacity: r.opacity } : {}),
     ...(edge ? { edge } : {}),
     ...(background ? { background } : {}),
+    ...(typeof r.height === "number" && Number.isInteger(r.height) && r.height >= 0 && r.height <= 6
+      ? { height: r.height }
+      : {}),
   };
 };
 
@@ -72,6 +88,7 @@ export const cssVars = (s: SubtitleStyle, stroke = true): Record<string, string>
   scale: String(s.size),
   color: s.color,
   opacity: String(s.opacity),
+  height: String(s.height),
   bg: s.background === "solid" ? "#000" : s.background === "dim" ? "rgb(0 0 0 / 0.6)" : "transparent",
   shadow: s.edge === "shadow" ? SHADOW : s.edge === "outline" && !stroke ? OUTLINE : "none",
   stroke: !stroke ? "0" : s.edge === "outline" ? "0.07em #000" : s.edge === "shadow" ? "0.03em rgb(0 0 0 / 0.7)" : "0",

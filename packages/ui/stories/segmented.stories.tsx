@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Moon, Sun } from "lucide-react";
 import { useState } from "react";
-import { expect, waitFor } from "storybook/test";
+import { expect } from "storybook/test";
 import { Segmented } from "../src/segmented";
 
 const Theme = () => {
@@ -19,10 +19,11 @@ const Theme = () => {
   );
 };
 
-const Colour = () => {
+const Colour = ({ tone }: { tone?: "panel" }) => {
   const [v, setV] = useState("#ffffff");
   return (
     <Segmented
+      tone={tone}
       label="Colour"
       size="sm"
       value={v}
@@ -62,6 +63,7 @@ const meta = {
     <div className="flex w-80 flex-col gap-4 p-6">
       <Theme />
       <Colour />
+      <Colour tone="panel" />
       <div className="rounded-lg bg-scrim/60 p-6">
         <Picture />
       </div>
@@ -81,14 +83,14 @@ const meta = {
     const dark = canvas.getByRole("radio", { name: "Dark" });
     await expect(dark).toHaveFocus();
     await expect(dark.matches(":focus-visible")).toBe(true);
-    // Radix moves focus a tick after keydown and checks only while the key is down.
-    await userEvent.keyboard("{ArrowLeft>}");
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(dark).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
     const light = canvas.getByRole("radio", { name: "Light" });
-    await waitFor(() => expect(light).toHaveAttribute("aria-checked", "true"));
-    await userEvent.keyboard("{/ArrowLeft}");
     await expect(light).toHaveFocus();
+    await expect(light).toHaveAttribute("aria-checked", "true");
     await userEvent.tab();
-    await expect(canvas.getByRole("radio", { name: "White" })).toHaveFocus();
+    await expect(canvas.getAllByRole("radio", { name: "White" })[0]).toHaveFocus();
   },
 } satisfies Meta;
 

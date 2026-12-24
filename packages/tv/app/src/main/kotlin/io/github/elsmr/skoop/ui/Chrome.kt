@@ -160,7 +160,7 @@ val PauseFilled =
   )
 
 val FastForwardFilled = filled("fast-forward", "M13 19 L22 12 L13 5 Z", "M2 19 L11 12 L2 5 Z")
-val RewindFilled = filled("rewind", "M11 19 L2 12 L11 5 Z", "M22 19 L13 12 L22 5 Z")
+val SkipForwardFilled = filled("skip-forward", "M5 4 L15 12 L5 20 Z", "M19 5 V19")
 
 // The web's pill badge over a poster: bg-black/55 glass, small white text.
 @Composable

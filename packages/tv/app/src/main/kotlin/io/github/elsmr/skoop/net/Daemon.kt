@@ -3,15 +3,25 @@ package io.github.elsmr.skoop.net
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
+import io.github.elsmr.skoop.wire.API_LEVEL
+import io.github.elsmr.skoop.wire.AddRequest
+import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.Device
+import io.github.elsmr.skoop.wire.Follow
+import io.github.elsmr.skoop.wire.FollowRequest
+import io.github.elsmr.skoop.wire.Health
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryPage
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.MediaFile
+import io.github.elsmr.skoop.wire.PlaybackView
+import io.github.elsmr.skoop.wire.SearchHit
+import io.github.elsmr.skoop.wire.SearchPage
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.UserPrefs
 import io.github.elsmr.skoop.wire.WatchState
 import java.io.IOException
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +60,24 @@ data class DeviceAuthorization(
 @Serializable private data class Grant(val access_token: String, val refresh_token: String? = null, val expires_in: Int)
 
 @Serializable data class Me(val name: String, val role: String)
+
+// The oldest server API level this app works with; API_LEVEL, generated from the contract, is the newest.
+const val MIN_API_LEVEL = 1
+
+enum class Mismatch {
+  ServerTooOld,
+  AppTooOld,
+}
+
+// A server from before API levels reports none; its wire is level 1.
+fun mismatch(health: Health): Mismatch? {
+  val level = health.apiLevel ?: 1
+  return when {
+    level < MIN_API_LEVEL -> Mismatch.ServerTooOld
+    level > API_LEVEL -> Mismatch.AppTooOld
+    else -> null
+  }
+}
 
 @Serializable private data class OAuthError(val error: String, val error_description: String? = null)
 
@@ -119,22 +147,27 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       forget()
     }
 
-  // /health is public; it says whether the address is a daemon at all.
-  suspend fun probe(url: String): Outcome<String> =
+  // /health is public; it says whether the address is a daemon at all, and which API level it speaks.
+  suspend fun probe(url: String): Outcome<Health> {
+    val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+    return health(normalized).also { if (it is Outcome.Ok) prefs.edit { putString(KEY_BASE, normalized) } }
+  }
+
+  suspend fun health(at: String? = base): Outcome<Health> =
     withContext(Dispatchers.IO) {
-      val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+      val base = at ?: return@withContext Outcome.Err("no daemon address")
       val res = runCatching {
-        http.newCall(Request.Builder().url("$normalized/health").build()).execute()
+        http.newCall(Request.Builder().url("$base/health").build()).execute()
       }
         .getOrElse {
-          return@withContext Outcome.Err(it.message ?: "cannot reach $normalized")
+          return@withContext Outcome.Err(it.message ?: "cannot reach $base")
         }
       res.use {
-        if (!it.isSuccessful) return@withContext Outcome.Err("$normalized answered ${it.code}", it.code)
-        if (it.body.string().contains("\"pid\"").not()) return@withContext Outcome.Err("$normalized is not Skoop")
+        if (!it.isSuccessful) return@withContext Outcome.Err("$base answered ${it.code}", it.code)
+        runCatching { json.decodeFromString<Health>(it.body.string()) }
+          .map { h -> Outcome.Ok(h) }
+          .getOrElse { Outcome.Err("$base is not Skoop") }
       }
-      prefs.edit { putString(KEY_BASE, normalized) }
-      Outcome.Ok(normalized)
     }
 
   suspend fun deviceAuthorization(device: Device): Outcome<DeviceAuthorization> =
@@ -372,6 +405,24 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
     send("PATCH", "/api/me/prefs", patch) { json.decodeFromString(it) }
 
   suspend fun status(): Outcome<Snapshot> = get("/api/status") { json.decodeFromString(it) }
+
+  // The first page only: a TV shows one row of hits, not every match.
+  suspend fun search(q: String): Outcome<List<SearchHit>> =
+    get("/api/search?q=${URLEncoder.encode(q, "UTF-8")}&limit=40") { json.decodeFromString<SearchPage>(it).rows }
+
+  suspend fun add(r: AddRequest): Outcome<AddResult> =
+    send("POST", "/api/downloads", json.encodeToString(r)) { json.decodeFromString(it) }
+
+  // Whether the daemon plays a download while it arrives, which is what offers Play now.
+  suspend fun playbackSetting(): Outcome<PlaybackView> = get("/api/settings/playback") { json.decodeFromString(it) }
+
+  suspend fun follow(r: FollowRequest): Outcome<Follow> =
+    send("POST", "/api/follows", json.encodeToString(r)) { json.decodeFromString(it) }
+
+  suspend fun unfollow(id: Double): Outcome<Unit> = delete("/api/follows/${id.toLong()}")
+
+  suspend fun setFollow(id: Double, state: String): Outcome<Unit> =
+    send("PATCH", "/api/follows/${id.toLong()}", buildJsonObject { put("state", state) }.toString()) {}
 
   // The daemon's push stream, as the web's EventSource: `status` carries the snapshot,
   // `library` the listing. Runs until the scope is cancelled; drops are retried with backoff.

@@ -5,12 +5,12 @@ plugins {
   alias(libs.plugins.ktfmt)
 }
 
-// One version per release, stamped into packages/cli/package.json by release.sh and the workflow.
+// The app's own version, bumped by changesets in packages/tv/package.json.
 // Read through providers so the configuration cache sees a new version.
 val skoopVersion =
   (groovy.json
     .JsonSlurper()
-    .parseText(providers.fileContents(rootProject.layout.projectDirectory.file("../cli/package.json")).asText.get())
+    .parseText(providers.fileContents(rootProject.layout.projectDirectory.file("package.json")).asText.get())
     as Map<*, *>)["version"]
     as String
 
@@ -24,6 +24,8 @@ android {
     minSdk = 26
     // Compile/target follow what current Media3 and Compose require.
     targetSdk = 37
+    // Must only ever rise: Android and Play refuse a lower one. The APK carried the server's version up
+    // to 0.4.0 (400), so the app's own versions continue from there.
     versionCode =
       skoopVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
     versionName = skoopVersion
@@ -75,6 +77,21 @@ dependencies {
   implementation(libs.coil.okhttp)
   implementation(libs.cast.tv)
   implementation(libs.tvprovider)
+}
+
+// The player's arithmetic, checked on the JVM: src/test holds one main() and no test framework.
+tasks.register<JavaExec>("checkPlayer") {
+  dependsOn("compileDebugUnitTestKotlin")
+  mainClass = "io.github.elsmr.skoop.player.PlayerCheckKt"
+  classpath(
+    tasks.named("compileDebugKotlin"),
+    tasks.named("compileDebugUnitTestKotlin"),
+    configurations.named("debugUnitTestRuntimeClasspath").map {
+      it.incoming
+        .artifactView { attributes { attribute(Attribute.of("artifactType", String::class.java), "jar") } }
+        .files
+    },
+  )
 }
 
 ktfmt {

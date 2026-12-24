@@ -24,16 +24,28 @@ import {
   pruneEvents,
   restartClocks,
   seconds,
+  serverId,
   signingKey,
   subtitleProviders,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
+import { version as WEB_VERSION } from "@skoop/web/package.json";
 import { CLAIM_MSG, claimBanner, claimUrl } from "./claim";
 import { ensureConfig, hooks, unhook } from "./init";
 import { color } from "./style";
 import { type Command, type Ctx, EXIT } from "./main";
-import { install, logs, uninstall } from "./service";
-import { attempt, type Failure, fromSafe, okAsync, type RA, ResultAsync, settle } from "@skoop/std/result";
+import { health, install, logs, uninstall } from "./service";
+import {
+  attempt,
+  errAsync,
+  fail,
+  type Failure,
+  fromSafe,
+  okAsync,
+  type RA,
+  ResultAsync,
+  settle,
+} from "@skoop/std/result";
 import { relayTarget } from "./telemetry";
 
 // The web build, when there is one: always in the compiled binary; in a
@@ -95,14 +107,32 @@ const echoEvents = (db: Db, from: { id: number }) =>
     (f: Failure) => log.error("events", { scope: f.scope, err: f.message }),
   );
 
+// The listen address is the single-instance lock, but the engine's own port
+// would clash first, so a Skoop already holding it is asked before anything starts.
+const vacant = (ctx: Ctx): RA<void> =>
+  health(ctx).andThen((h) =>
+    h
+      ? errAsync(
+          fail(
+            "daemon",
+            `another Skoop server (pid ${h.pid}) is already running on ${ctx.config.daemon.listen}; stop it, or change daemon.listen`,
+            EXIT.taken,
+          ),
+        )
+      : okAsync(undefined),
+  );
+
 const launch = (ctx: Ctx, once: boolean): RA<number> =>
-  ResultAsync.combine([
-    builtinEngine(ctx.config.clients.builtin, paths.dataDir),
-    signingKey(paths.signingKey),
-    cliSecret(paths.cliSecret),
-    webFiles,
-  ]).andThen(([eng, key, secret, files]) =>
-    start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, files, once),
+  (once ? okAsync(undefined) : vacant(ctx)).andThen(() =>
+    ResultAsync.combine([
+      builtinEngine(ctx.config.clients.builtin, paths.dataDir),
+      signingKey(paths.signingKey),
+      cliSecret(paths.cliSecret),
+      serverId(paths.serverId),
+      webFiles,
+    ]).andThen(([eng, key, secret, id, files]) =>
+      start(ctx, eng, { key, cliSecret: secret, setupFile: paths.setupCode }, id, files, once),
+    ),
   );
 
 const onePass: Command = {
@@ -123,6 +153,13 @@ export const daemon: Command = {
   description:
     "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active downloads at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
   subcommands: [install, uninstall, logs, onePass, hooks, unhook],
+  options: {
+    attached: {
+      type: "boolean",
+      default: false,
+      description: "stop when stdin closes: for an app that runs the daemon as its child",
+    },
+  },
   examples: ["skoop daemon", "skoop daemon install", "skoop daemon logs", "skoop daemon hooks"],
   run: (ctx) => launch(ctx, false),
 };
@@ -136,7 +173,9 @@ const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
     settle(
       downloads
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
-        .map((j) => eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio })),
+        .map((j) =>
+          eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio, dir: j.downloadDir ?? undefined }),
+        ),
       log.failure,
     ),
   );
@@ -145,6 +184,7 @@ const start = (
   ctx: Ctx,
   eng: Engine | undefined,
   auth: ApiDeps["auth"],
+  id: string,
   web: ApiDeps["web"],
   once: boolean,
 ): RA<number> => {
@@ -183,6 +223,8 @@ const start = (
     afterHook: echo,
     auth,
     version: VERSION,
+    webVersion: WEB_VERSION,
+    serverId: id,
     // The web app loads its telemetry SDK only when this is set: debug, and exporting.
     otlp: log.enabled("debug") ? relayTarget() : undefined,
   });
@@ -227,11 +269,11 @@ const start = (
         return new Response("internal error", { status: 500 });
       },
     }),
-  ).mapErr((f) =>
-    /EADDRINUSE/.test(String(f.cause))
-      ? { ...f, message: `already running: ${ctx.config.daemon.listen} is taken (or change daemon.listen)` }
-      : f,
-  );
+  ).mapErr((f) => ({
+    ...f,
+    message: `cannot listen on ${ctx.config.daemon.listen}: ${f.message} (change daemon.listen)`,
+    cause: f.cause instanceof Error && "code" in f.cause && f.cause.code === "EADDRINUSE" ? EXIT.taken : f.cause,
+  }));
 
   // A client saved from the web app later is watched from the next start;
   // hooks and the reconcile timer cover it until then.
@@ -296,7 +338,10 @@ const start = (
       void pass("startup");
       return fromSafe(
         new Promise<number>((resolve) => {
+          const stopping = { done: false };
           const stop = (signal: string) => {
+            if (stopping.done) return;
+            stopping.done = true;
             log.info("stopping", { signal });
             clearInterval(timer);
             unwatch?.();
@@ -307,6 +352,11 @@ const start = (
           };
           process.once("SIGINT", () => stop("SIGINT"));
           process.once("SIGTERM", () => stop("SIGTERM"));
+          // A parent that dies without signalling (crash, kill -9) still closes the pipe.
+          if (ctx.flags.attached === true) {
+            process.stdin.once("end", () => stop("stdin closed"));
+            process.stdin.resume();
+          }
         }),
       );
     }),

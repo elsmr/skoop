@@ -42,6 +42,22 @@ test("init --yes writes a config without prompting", async () => {
   expect(r.stdout + r.stderr).not.toContain("?");
 });
 
+test("a daemon whose address is taken, by another Skoop or anything else, exits 4; any other failure is 1", async () => {
+  const beside = await skoop(await home(fake.url, { listen: h.listen }), "daemon");
+  expect(beside.stderr).toContain("another Skoop server");
+  expect(beside.code).toBe(4);
+
+  const other = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("", { status: 404 }) });
+  const blocked = await skoop(await home(fake.url, { listen: `127.0.0.1:${other.port}` }), "daemon");
+  await other.stop(true);
+  expect(blocked.stderr).toContain("cannot listen on");
+  expect(blocked.code).toBe(4);
+
+  const broken = await home(fake.url);
+  await writeFile(join(broken.dir, "config.toml"), "[daemon]\nlisten = 5\n");
+  expect((await skoop(broken, "daemon")).code).toBe(1);
+});
+
 test("ambiguous title: exit 3 with candidates, a year or the IMDb id resolves it", async () => {
   const vague = await skoop(h, "download", "northern lights", "--dry-run", "--json");
   expect(vague.code).toBe(3);

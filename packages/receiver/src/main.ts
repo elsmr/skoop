@@ -78,11 +78,16 @@ const restyle = () => {
   const hdr = state.hdr && hdrScreen;
   applySubtitles(
     hdr ? { ...DEFAULT_SUBTITLES_HDR, ...state.styleHdr } : { ...DEFAULT_SUBTITLES, ...state.style },
-    "subtitle",
+    // The set subtitles.css reads while data-hdr is on.
+    hdr ? "subtitle-hdr" : "subtitle",
     false,
   );
   for (const el of [overlay, canvas]) el?.toggleAttribute("data-hdr", hdr);
 };
+
+// What the bottom bar covers while it shows; style.css lifts the text cues by as much.
+const chromeHeight = () =>
+  document.body.hasAttribute("data-idle") ? 0 : 6 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 
 const html = (text: string) => new VTTCue(0, 1, text).getCueAsHTML();
 
@@ -99,7 +104,7 @@ const render = (active: Cue[]) => {
         return line;
       }),
   );
-  if (canvas instanceof HTMLCanvasElement) paint(canvas, active);
+  if (canvas instanceof HTMLCanvasElement) paint(canvas, active, chromeHeight());
 };
 
 const tick = () => {
@@ -146,6 +151,8 @@ const subtitles = (s: Subtitles) => {
   if (s.styleHdr !== undefined) state.styleHdr = subtitleStyle(s.styleHdr);
   if (s.hdr !== undefined) state.hdr = s.hdr;
   restyle();
+  // Bitmap cues take their size and height as they are drawn.
+  state.shown = "";
   tick();
 };
 
@@ -236,10 +243,12 @@ player.addEventListener(cast.framework.events.EventType.ERROR, (e) => {
 });
 // Fine-grained enough for cue edges; TIME_UPDATE alone lands every 250 ms or so.
 setInterval(tick, 100);
-new ResizeObserver(() => {
+const redraw = () => {
   state.shown = "";
   tick();
-}).observe(document.body);
+};
+new ResizeObserver(redraw).observe(document.body);
+new MutationObserver(redraw).observe(document.body, { attributeFilter: ["data-idle"] });
 
 context.addCustomMessageListener(NS, (event) => {
   const data: unknown = event.data;

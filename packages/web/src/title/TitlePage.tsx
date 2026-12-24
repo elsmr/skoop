@@ -367,7 +367,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
       {nav && (
         <div
           data-top={atTop || undefined}
-          className="contents [&>header]:-mb-14 [&>header]:glass-header sm:[&>header]:-mb-18 data-top:[&>header]:bg-transparent! data-top:[&>header]:shadow-none! data-top:[&>header]:[backdrop-filter:none]! data-top:[&>header]:[-webkit-backdrop-filter:none]!"
+          className="contents [&>header]:-mb-(--header-h-compact) [&>header]:glass-header sm:[&>header]:-mb-(--header-h) data-top:[&>header]:bg-transparent! data-top:[&>header]:shadow-none! data-top:[&>header]:[backdrop-filter:none]! data-top:[&>header]:[-webkit-backdrop-filter:none]!"
         >
           {nav}
         </div>

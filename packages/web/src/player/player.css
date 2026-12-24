@@ -1,0 +1,151 @@
+/* The progress bar. One registered number places the fill, the dot and the pill,
+   so they move as one thing: timeupdate lands about every 250 ms, and a linear
+   tween as long glides between them. A skip tweens faster, a drag not at all. */
+@property --at {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --have {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.scrub {
+  --pos: calc(var(--at) / var(--dur) * 100%);
+  transition:
+    --at 250ms linear,
+    --have 250ms linear;
+}
+.scrub[data-skipping] {
+  transition: --at var(--duration-base) var(--ease-out);
+}
+.scrub[data-drag] {
+  transition: none;
+}
+
+/* The track, cut at the intro and the credits. */
+.scrub-segment {
+  --share: calc((var(--to) - var(--from)) / var(--dur) * 100%);
+  @apply absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-full;
+  left: calc(var(--from) / var(--dur) * 100%);
+  width: calc(var(--share) - --spacing(0.5));
+  height: var(--progress-h);
+  transition: height var(--duration-fast);
+}
+.scrub-segment:last-of-type {
+  width: var(--share);
+}
+.scrub:is(:hover, :focus-visible, [data-skipping], [data-drag]) .scrub-segment {
+  height: var(--progress-h-active);
+}
+/* Hatched is not here yet, solid has downloaded, brighter is buffered, white is played. */
+.scrub-segment > i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  scale: clamp(0, (var(--upto) - var(--from)) / (var(--to) - var(--from)), 1) 1;
+}
+.scrub-have {
+  --upto: var(--have);
+  background: oklch(from var(--scrim-foreground) l c h / 28%);
+}
+.scrub-ahead {
+  --upto: var(--ahead);
+  background: oklch(from var(--scrim-foreground) l c h / 35%);
+}
+.scrub-played {
+  --upto: var(--at);
+  background: var(--scrim-foreground);
+}
+.scrub-segment > .scrub-pending {
+  scale: none;
+  clip-path: inset(0 0 0 calc(clamp(0, (var(--have) - var(--from)) / (var(--to) - var(--from)), 1) * 100%));
+  background: repeating-linear-gradient(
+    -45deg,
+    oklch(from var(--scrim-foreground) l c h / 40%) 0 --spacing(0.375),
+    transparent --spacing(0.375) --spacing(1)
+  );
+}
+
+/* The dot sits on the place itself; the pill it grows into stays inside the bar. */
+.scrub-knob {
+  position: absolute;
+  top: 50%;
+  left: var(--pos);
+}
+.scrub[data-skipping] .scrub-knob {
+  left: clamp(var(--w) / 2, var(--pos), 100% - var(--w) / 2);
+}
+.scrub:not(:hover, :focus-visible, [data-skipping], [data-drag]) .scrub-dot {
+  scale: 0;
+}
+.scrub-dot {
+  transition: scale var(--duration-fast);
+}
+/* What floats over the bar, kept inside it. */
+.scrub-peek {
+  left: clamp(--spacing(20), var(--peek), 100% - --spacing(20));
+}
+.scrub-peek[data-wide] {
+  left: clamp(--spacing(30), var(--peek), 100% - --spacing(30));
+}
+
+/* The volume: a track and a dot, the same shape as the progress bar's. */
+.volume-track {
+  background: linear-gradient(
+    to right,
+    var(--scrim-foreground) var(--level),
+    oklch(from var(--scrim-foreground) l c h / 35%) var(--level)
+  );
+}
+
+/* Text cues: the viewer's steps up from the lowest, or clear of the controls while they show, whichever is higher. A
+   step is 5% of the picture's height; the picture is 16:9 inside the window. */
+.cues {
+  --lift: calc(6% + var(--subtitle-height) * 0.05 * min(100dvh, 56.25dvw));
+  inset-inline: 5%;
+  bottom: var(--lift);
+  transition:
+    bottom var(--duration-slow) var(--ease-out),
+    right var(--duration-slow) var(--ease-out);
+}
+.cues[data-hdr] {
+  --subtitle-height: var(--subtitle-hdr-height);
+}
+.cues[data-raised] {
+  bottom: max(--spacing(26), var(--lift));
+}
+/* Narrow, the chips are under the line rather than beside it. */
+@media (width < 64rem) {
+  .cues[data-chips] {
+    bottom: max(--spacing(40), var(--lift));
+  }
+}
+/* A panel takes the right side, or on a phone the bottom. */
+.cues[data-panel] {
+  right: --spacing(100);
+}
+.cue-bitmaps {
+  transition: translate var(--duration-slow) var(--ease-out);
+}
+.cue-bitmaps[data-panel] {
+  translate: --spacing(-48) 0;
+}
+@media (width < 40rem) {
+  .cues[data-panel] {
+    right: 5%;
+    bottom: auto;
+    top: --spacing(20);
+  }
+  .cue-bitmaps[data-panel] {
+    translate: 0 -30%;
+  }
+}
+
+/* A look's sample in the panel sits on a warm, lit scene, the TV's too, where every edge can be told apart. */
+.look-sample {
+  --lit: #c08a4a; /* token-exempt: a stand-in film frame */
+  background:
+    radial-gradient(67% 66% at 6% 64%, var(--lit), transparent), linear-gradient(#5a4334, #1d1613); /* token-exempt: a stand-in film frame */
+}

@@ -1,17 +1,18 @@
 import { Volume1, Volume2, VolumeX } from "lucide-react";
 import * as m from "motion/react-m";
-import { HoverCard, HoverCardContent, HoverCardTrigger, IconButton, cn, snappy } from "@skoop/ui";
+import { HoverCard, HoverCardContent, HoverCardTrigger, IconButton, KbdCombo, cn, snappy } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { Fragment, useState } from "react";
-import type { MediaItem, MediaFile } from "@skoop/contract";
+import type { MediaItem } from "@skoop/contract";
 import { Ratings } from "@/shared/Marks";
 import { Poster } from "@/shared/Poster";
 import { Tip } from "@/shared/Shortcuts";
-import { percent, runtime, years } from "@/shared/format";
+import { runtime, years } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { unclock } from "@skoop/subtitles";
 import { clock } from "@/player/labels";
-import { Preview } from "@/player/Preview";
+import { useCarry } from "@/player/carry";
+import { keyLabels, keysOf } from "@/keys";
 
 // Play is a triangle drawn as two quads so it morphs into the two bars of pause.
 const PLAY = ["M6 4 L13 8.125 L13 15.875 L6 20 Z", "M13 8.125 L20 12 L20 12 L13 15.875 Z"];
@@ -21,6 +22,9 @@ const morph = snappy();
 // The picture is the subject: chrome over it sits back until pointed at.
 export const CONTROL =
   "text-scrim-foreground/70 hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:text-scrim-foreground";
+
+// Clear of the progress bar, which the row's labels would otherwise cover.
+export const ABOVE = 26;
 
 export const PlayPause = ({ paused, from, className }: { paused: boolean; from?: boolean; className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
@@ -47,6 +51,8 @@ export const Dots = ({ text }: { text: string }) => (
   </>
 );
 
+const TIME =
+  "rounded-sm px-1 outline-none hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:ring-2 focus-visible:ring-scrim-foreground/85";
 // The position, as a clock that turns into a field when clicked: Enter
 // seeks to what was typed, Escape or leaving puts the clock back.
 export const TimeField = ({
@@ -65,10 +71,7 @@ export const TimeField = ({
         type="button"
         onClick={() => setDraft(clock(time))}
         aria-label={msg.position_click_to_jump({ time: clock(time) })}
-        className={cn(
-          "rounded-sm px-1 outline-none hover:bg-scrim-foreground/10 hover:text-scrim-foreground focus-visible:ring-1 focus-visible:ring-scrim-foreground/60",
-          className,
-        )}
+        className={cn(TIME, className)}
       >
         {clock(time)}
       </button>
@@ -118,7 +121,7 @@ export const TitleInfo = ({
   label?: string;
   onWake: () => void;
 }) => {
-  const heading = <div className="truncate font-medium">{title}</div>;
+  const heading = <h1 className="truncate text-title leading-snug font-semibold">{title}</h1>;
   const meta =
     item &&
     [
@@ -191,25 +194,71 @@ export const TitleInfo = ({
   );
 };
 
-// Speaker toggles mute; the slider slides out while hovered or focused.
+// Press for what is left, and again for the whole.
+export const TotalTime = ({
+  time,
+  duration,
+  apart = false,
+  className,
+}: {
+  time: number;
+  duration: number;
+  // Not right after the time, so nothing divides them.
+  apart?: boolean;
+  className?: string;
+}) => {
+  const left = useCarry((c) => c.left);
+  const label = left ? msg.show_total_time() : msg.show_time_left();
+  return (
+    <Tip above={ABOVE} label={label} keys={keysOf("player.left")}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={() => useCarry.setState({ left: !left })}
+        className={cn(TIME, "text-scrim-foreground/70", className)}
+      >
+        {left ? `−${clock(Math.max(0, duration - time))}` : `${apart ? "" : "/ "}${clock(duration)}`}
+      </button>
+    </Tip>
+  );
+};
+
+// Speaker toggles mute; the level slides out while it is pointed at, focused
+// or changed by key. The slider is the pointer's: on the button up and down
+// change the level (Player onKey), so it is no stop of its own.
 export const Volume = ({
   volume,
   muted,
+  open,
   onVolume,
   onMute,
-  className,
 }: {
   volume: number;
   muted: boolean;
+  open: boolean;
   onVolume: (v: number) => void;
   onMute: () => void;
-  className?: string;
 }) => {
   const level = muted ? 0 : volume;
+  const label = muted ? msg.unmute() : msg.mute();
+  const to = (e: React.PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onVolume((e.clientX - r.left) / r.width);
+  };
   return (
-    <div className="group/vol flex items-center">
-      <Tip label={muted ? msg.unmute() : msg.mute()} keys={["m"]}>
-        <IconButton size="sm" className={className} onClick={onMute} label={muted ? msg.unmute() : msg.mute()}>
+    <span className="group/vol flex items-center max-sm:hidden" data-open={open ? "" : undefined}>
+      <Tip
+        above={ABOVE}
+        label={
+          <>
+            {label}
+            <KbdCombo keys={keysOf("player.mute").flatMap(keyLabels)} />
+            {msg.volume()}
+          </>
+        }
+        keys={keysOf("player.volume")}
+      >
+        <IconButton data-nav="volume" className={CONTROL} onClick={onMute} label={label}>
           {level === 0 ? (
             <VolumeX className="size-5" />
           ) : level < 0.5 ? (
@@ -219,121 +268,29 @@ export const Volume = ({
           )}
         </IconButton>
       </Tip>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.02}
-        value={level}
+      <span
+        role="slider"
+        tabIndex={-1}
         aria-label={msg.volume()}
-        aria-valuetext={percent(level)}
-        onChange={(e) => onVolume(Number(e.target.value))}
-        onKeyDown={(e) => e.stopPropagation()}
-        style={{ "--p": `${level * 100}%` }}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(level * 100)}
+        style={{ "--level": `${level * 100}%` }}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          to(e);
+        }}
+        onPointerMove={(e) => e.buttons & 1 && to(e)}
         className={cn(
-          "slider w-0 opacity-0 transition-[width,opacity,margin] duration-(--duration-base)",
-          "group-hover/vol:ml-1 group-hover/vol:w-20 group-hover/vol:opacity-100",
-          "group-focus-within/vol:ml-1 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100",
+          "relative h-9 w-0 cursor-pointer touch-none opacity-0 transition-[width,opacity,margin] duration-(--duration-base) ease-(--ease-out)",
+          "group-hover/vol:mr-2.5 group-hover/vol:ml-2 group-hover/vol:w-22 group-hover/vol:opacity-100",
+          "group-has-focus-visible/vol:mr-2.5 group-has-focus-visible/vol:ml-2 group-has-focus-visible/vol:w-22 group-has-focus-visible/vol:opacity-100",
+          "group-data-open/vol:mr-2.5 group-data-open/vol:ml-2 group-data-open/vol:w-22 group-data-open/vol:opacity-100",
         )}
-      />
-    </div>
-  );
-};
-
-// The position slider with the trickplay preview above it. `onScrub` hears
-// the thumb held and let go, so the clock does not move under it and
-// pointerup seeks to where the thumb was left.
-export const Scrubber = ({
-  imdbId,
-  file,
-  time,
-  buffered = 0,
-  available,
-  duration,
-  onScrub,
-  onChange,
-  onSeek,
-}: {
-  imdbId: string;
-  file: MediaFile;
-  time: number;
-  buffered?: number;
-  // Seconds of a file still downloading that can be played: a seek stops
-  // there, and the track past it is hatched. Undefined for a whole file.
-  available?: number;
-  duration: number;
-  onScrub: (on: boolean) => void;
-  onChange: (t: number) => void;
-  onSeek: (t: number) => void;
-}) => {
-  const [hover, setHover] = useState<{ at: number; x: number } | undefined>(undefined);
-  const pct = (t: number) => `${duration ? (Math.min(t, duration) / duration) * 100 : 0}%`;
-  return (
-    <div
-      className="group relative"
-      style={{ "--p": pct(time), "--b": pct(buffered), "--a": pct(available ?? duration) }}
-    >
-      {hover && file.trickplay && duration > 0 && <Preview imdbId={imdbId} file={file} at={hover.at} x={hover.x} />}
-      <input
-        type="range"
-        min={0}
-        max={duration || 0}
-        step={1}
-        value={Math.min(time, duration || time)}
-        aria-label={msg.position()}
-        aria-valuetext={
-          available === undefined
-            ? msg.time_of_duration({ time: clock(time), duration: clock(duration) })
-            : msg.time_of_duration_downloaded({ time: clock(time), duration: clock(duration), front: clock(available) })
-        }
-        onChange={(e) => onChange(Number(e.target.value))}
-        onPointerMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
-          setHover({ at: (x / r.width) * duration, x });
-        }}
-        onPointerLeave={() => setHover(undefined)}
-        onPointerDown={() => onScrub(true)}
-        onPointerUp={(e) => {
-          onScrub(false);
-          onSeek(Number(e.currentTarget.value));
-        }}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          onScrub(true);
-        }}
-        onKeyUp={(e) => {
-          onScrub(false);
-          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) onSeek(Number(e.currentTarget.value));
-        }}
-        className="slider scrubber bare block w-full"
-      />
-      {available !== undefined && available < duration && (
-        <div
-          aria-hidden
-          className="scrubber-pending pointer-events-none absolute top-1/2 right-0 left-(--a) -translate-y-1/2"
-        />
-      )}
-      {hover && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-1/2 bg-scrim-foreground/70"
-          style={{ left: hover.x }}
-        />
-      )}
-      {hover && available !== undefined && hover.at > available && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-sm bg-scrim/80 px-2 py-1 text-meta whitespace-nowrap text-scrim-foreground"
-          style={{ left: hover.x }}
-        >
-          {msg.not_downloaded_yet()}
-        </div>
-      )}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute top-1/2 left-(--p) size-3.5 -translate-1/2 scale-0 rounded-full bg-scrim-foreground shadow-knob transition-transform duration-(--duration-fast) group-hover:scale-100 group-focus-within:scale-100"
-      />
-    </div>
+      >
+        <span className="volume-track absolute inset-x-0 top-1/2 h-(--progress-h) -translate-y-1/2 rounded-full" />
+        <span className="absolute top-1/2 left-(--level) size-3.5 -translate-1/2 rounded-full bg-scrim-foreground" />
+      </span>
+    </span>
   );
 };

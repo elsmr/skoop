@@ -1,6 +1,6 @@
 #!/bin/sh
 # curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
-#   SKOOP_VERSION=x.y.z      a specific release (default: latest)
+#   SKOOP_VERSION=x.y.z      a specific server release (default: the newest)
 #   SKOOP_BASE_URL=…         where the tarball and SHA256SUMS are (default: the GitHub release; file:// works)
 #   SKOOP_INSTALL_DIR=…      default ~/.local/bin, no privileges needed
 set -eu
@@ -13,9 +13,12 @@ case "$(uname -m)" in
   *) echo "unsupported architecture: $(uname -m)" >&2 && exit 1 ;;
 esac
 
+# Releases are per component (server-v*, tv-v*, desktop-v*), newest first; the server's are these.
 if [ -z "${SKOOP_BASE_URL:-}" ]; then
-  if [ -n "${SKOOP_VERSION:-}" ]; then base="https://github.com/elsmr/skoop/releases/download/v$SKOOP_VERSION"
-  else base="https://github.com/elsmr/skoop/releases/latest/download"; fi
+  version="${SKOOP_VERSION:-$(curl -fsSL "https://api.github.com/repos/elsmr/skoop/releases?per_page=100" |
+    sed -n 's/.*"tag_name": *"server-v\([^"]*\)".*/\1/p' | head -n 1)}"
+  [ -n "$version" ] || { echo "no server release found" >&2 && exit 1; }
+  base="https://github.com/elsmr/skoop/releases/download/server-v$version"
 else base="$SKOOP_BASE_URL"; fi
 dir="${SKOOP_INSTALL_DIR:-$HOME/.local/bin}"
 file="skoop-$os-$arch.tar.gz"

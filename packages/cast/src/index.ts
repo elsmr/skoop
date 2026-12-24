@@ -9,4 +9,4 @@ export {
   parseReply,
   type Session,
 } from "./device";
-export { type Advert, discover, type Discovery, type Found } from "./mdns";
+export { type Advert, browse, discover, type Discovery, type Found, type Service } from "./mdns";

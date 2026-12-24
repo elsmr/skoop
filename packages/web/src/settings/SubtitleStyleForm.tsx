@@ -1,26 +1,8 @@
-import { type ReactNode, useState } from "react";
-import {
-  Disclosure,
-  DisclosureContent,
-  DisclosureTrigger,
-  Segmented,
-  Slider,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-} from "@skoop/ui";
+import { useState } from "react";
+import { Segmented, Tooltip, TooltipContent, TooltipTrigger, cn } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
-import { percent } from "@/shared/format";
-import { presetOf, presetStyle, SUBTITLE_OPTIONS, type SubtitleStyle } from "@/prefs";
-
-// One row of the subtitle style form: its name, then the control at the right edge.
-const StyleRow = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-center justify-between gap-3">
-    <span className="text-meta text-muted-foreground">{label}</span>
-    {children}
-  </div>
-);
+import { SUBTITLE_OPTIONS, type SubtitleStyle } from "@/prefs";
+import { StyleRows } from "@/shared/StyleRows";
 
 // The last swatch of the colour row: opens the platform picker, and once the
 // colour is off the list it wears that colour and reads as the chosen one.
@@ -51,11 +33,7 @@ export const SubtitleStyleForm = ({
   onChange: (range: Range, s: SubtitleStyle) => void;
 }) => {
   const [range, setRange] = useState<Range>("sdr");
-  const [customise, setCustomise] = useState(false);
   const value = styles[range];
-  const preset = presetOf(value, range === "hdr");
-  const open = customise || preset === undefined;
-  const set = <K extends keyof SubtitleStyle>(k: K, v: SubtitleStyle[K]) => onChange(range, { ...value, [k]: v });
   return (
     <fieldset className="space-y-2">
       <legend className="sr-only">{msg.style()}</legend>
@@ -63,7 +41,7 @@ export const SubtitleStyleForm = ({
           opacity, shadow and stroke that would bleed into the buttons. */}
       <div className="relative">
         <div
-          className="subtitles sub-preview flex h-44 items-end justify-center rounded-md pb-5"
+          className="subtitles sub-preview flex h-44 items-end justify-center rounded-md"
           data-hdr={range === "hdr" ? "" : undefined}
         >
           <div aria-hidden className="relative z-(--z-raised)">
@@ -91,77 +69,20 @@ export const SubtitleStyleForm = ({
           </TooltipContent>
         </Tooltip>
       </div>
-      <Segmented
-        size="sm"
-        label={msg.preset()}
-        value={preset}
-        options={SUBTITLE_OPTIONS.preset}
-        onChange={(v) => onChange(range, presetStyle(v, range === "hdr"))}
-      />
-      <Disclosure open={open} onOpenChange={setCustomise}>
-        <DisclosureTrigger disabled={preset === undefined} className="mt-2 disabled:opacity-100">
-          {preset === undefined ? msg.custom() : msg.customise()}
-        </DisclosureTrigger>
-        <DisclosureContent className="space-y-3 pt-1">
-          <StyleRow label={msg.size()}>
-            <Segmented
-              size="sm"
-              label={msg.size()}
-              value={value.size}
-              options={SUBTITLE_OPTIONS.size}
-              onChange={(v) => set("size", v)}
-            />
-          </StyleRow>
-          <StyleRow label={msg.colour()}>
-            <Segmented
-              size="sm"
-              label={msg.colour()}
+      <div>
+        <StyleRows
+          value={value}
+          hdr={range === "hdr"}
+          onChange={(v) => onChange(range, v)}
+          custom={
+            <CustomSwatch
               value={value.color}
-              options={SUBTITLE_OPTIONS.color.map((o) => ({ ...o, swatch: o.value }))}
-              onChange={(v) => set("color", v)}
-            >
-              <CustomSwatch
-                value={value.color}
-                on={!SUBTITLE_OPTIONS.color.some((o) => o.value === value.color)}
-                onChange={(v) => set("color", v)}
-              />
-            </Segmented>
-          </StyleRow>
-          <StyleRow label={msg.edge()}>
-            <Segmented
-              size="sm"
-              label={msg.edge()}
-              value={value.edge}
-              options={SUBTITLE_OPTIONS.edge}
-              onChange={(v) => set("edge", v)}
+              on={!SUBTITLE_OPTIONS.color.some((o) => o.value === value.color)}
+              onChange={(color) => onChange(range, { ...value, color })}
             />
-          </StyleRow>
-          <StyleRow label={msg.background()}>
-            <Segmented
-              size="sm"
-              label={msg.background()}
-              value={value.background}
-              options={SUBTITLE_OPTIONS.background}
-              onChange={(v) => set("background", v)}
-            />
-          </StyleRow>
-          <StyleRow label={msg.brightness()}>
-            <Slider
-              label={msg.brightness()}
-              min={0.5}
-              max={1}
-              step={0.05}
-              value={value.opacity}
-              onValueChange={(v) => set("opacity", v)}
-              valueText={percent}
-              className="ml-auto w-40"
-            />
-            <span className="w-10 text-right text-meta tabular-nums text-muted-foreground">
-              {percent(value.opacity)}
-            </span>
-          </StyleRow>
-        </DisclosureContent>
-      </Disclosure>
+          }
+        />
+      </div>
     </fieldset>
   );
 };

@@ -52,17 +52,18 @@ What the seeded library contains, and why each item is there:
 | Harbor Lights, Paper Moons, Sixteen Below, Last Train to Vellmar, A Winter in Halden | downloaded, indexed, playable (2 s test pattern); `dev` is 42% into Harbor Lights                                                     |
 | The Long Night Before the Last Lighthouse Keeper Left Halden                         | downloaded; a title too long for any card — the caption's marquee                                                                     |
 | Orbital Decay                                                                        | download stalled at 0% forever — activity tray, "downloading" card                                                                    |
-| Quiet Signal S01                                                                     | 3 episodes on disk, E04 unaired, followed; `dev` has watched E01–E02                                                                  |
+| Quiet Signal S01                                                                     | 3 episodes of 12 min (clock in picture, intro, credits, 3 audio, 3 subtitle tracks), E04 unaired, followed; `dev` has watched E01–E02 |
 | The Long Meridian S01                                                                | 3 episodes on disk, E04 unaired, not followed                                                                                         |
 | Tidewater Hollow S01                                                                 | one season pack downloading forever: E01–E03 complete, E04 from a throttled peer for ~3 min (plays while it downloads), E05–E06 at 0% |
 | The Cartographer's Daughter                                                          | in the fake catalogue only — what Add finds                                                                                           |
 | Bramble Street                                                                       | in the fake catalogue only, with an S01 pack whose E01 comes from the throttled peer — what Play now in Add starts                    |
 | Northern Lights (2010) and (2019)                                                    | same title twice — the disambiguation path                                                                                            |
+| Glass Orchard (2016) and (1987), Saltmarsh S01                                       | untagged release folders in the library roots (a sample, an nfo): what organize matches; the movie's has no year, so it needs a pick  |
 
 Every title also gets an English subtitle from the fake SubDL (`/subtitle/<imdb>.EN.srt`, one cue
 naming itself); Tidewater's episodes get theirs while still downloading, staged in `$SKOOP_HOME/staging`.
 
-All fictional. Ids `tt0000001`–`tt0000014` sit below any real IMDb id. Add to `EXTRAS` in
+All fictional. Ids `tt0000001`–`tt0000017` sit below any real IMDb id. Add to `EXTRAS` in
 `e2e/harness.ts` when a state is missing; existing tests name only `MOVIE`, `SHOW`, `TWINS`.
 
 ## Next to other agents
@@ -101,8 +102,9 @@ The ones that bite agents most:
   adapter bypasses the fakes and reaches the internet from `dev:stack` and `e2e`.
 - Comments say why, not what. Tests are named for the behaviour.
 - Commits: `scope: what changed, as a sentence`; scopes are package names or `dev`, `db`, `docs`.
-- A PR that should ship carries a changeset (`bunx changeset`, package `skoop`); merging it
-  publishes a release. See "Releases" in `CONTRIBUTING.md`.
+- A PR that should ship carries a changeset (`bunx changeset`, each component it changes:
+  `skoop`, `@skoop/web`, `@skoop/desktop`, `@skoop/tv`); merging it publishes their releases.
+  See "Releases" in `CONTRIBUTING.md`.
 
 ## Where things are
 
