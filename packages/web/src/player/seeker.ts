@@ -24,7 +24,8 @@ export const seeker = (on: { late: (late: boolean) => void; refused: () => void 
     clearTimeout(s.flight?.slow);
     clearTimeout(s.flight?.stuck);
     s.flight = undefined;
-    on.late(false);
+    // On the way to somewhere else, its thumbnail is nearer than this frame.
+    if (s.want === undefined) on.late(false);
   };
   const pump = () => {
     const v = s.media;
@@ -76,8 +77,8 @@ export const seeker = (on: { late: (late: boolean) => void; refused: () => void 
     busy: () => s.want !== undefined || s.flight !== undefined,
     // Another source, or none: whatever was under way is over.
     reset: () => {
-      land();
       s.want = undefined;
+      land();
       s.held = undefined;
     },
   };

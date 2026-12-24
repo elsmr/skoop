@@ -759,6 +759,8 @@ export const Player = ({
     const run = id && actions(e)[id];
     if (!run) return;
     e.preventDefault();
+    // Out of the corner the document listens by the time this gets there, and would do it again.
+    e.stopPropagation();
     if (!e.repeat || REPEATS.includes(id)) run();
   };
   // The full player listens on the document: full screen, a closing time
@@ -939,7 +941,7 @@ export const Player = ({
           />
         )}
 
-        {late && skippingByKey && !corner && !casting && (
+        {late && !corner && !casting && (
           <Standin
             imdbId={imdbId}
             file={file}
@@ -997,7 +999,7 @@ export const Player = ({
 
         <PlayFlash flash={!casting && !corner && !paused ? flash : undefined} />
 
-        {!corner && <Shades top={!away} bottom={raised && !casting && shown} />}
+        {!corner && !casting && <Shades top={!away} bottom={raised && shown} />}
 
         {shown && (!mini || windowed) && (
           <canvas

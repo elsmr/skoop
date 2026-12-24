@@ -139,7 +139,7 @@ export const Remote = ({
         <Scrubber {...scrubber} />
         <div className="flex items-center justify-between text-meta tabular-nums text-scrim-foreground/70">
           <TimeField time={time} onSeek={onSeek} />
-          <TotalTime time={time} duration={duration} />
+          <TotalTime apart time={time} duration={duration} />
         </div>
         {idle ? (
           <div className="flex justify-center gap-2 pt-2">

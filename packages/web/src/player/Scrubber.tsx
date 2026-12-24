@@ -9,8 +9,8 @@ import { distance, segments, type Skipping, targetOf } from "@/player/skip";
 import type { MediaFile } from "@skoop/contract";
 
 const ROLL = {
-  from: (dir: number) => ({ y: `${dir * 90}%`, opacity: 0 }),
-  at: { y: 0, opacity: 1 },
+  from: (dir: number) => ({ y: `${dir * 90}%`, opacity: 0, position: "relative" as const }),
+  at: { y: 0, opacity: 1, position: "relative" as const },
   // Out of the flow at once, so a wide digit does not hold a colon's column open.
   to: (dir: number) => ({ y: `${dir * -90}%`, opacity: 0, position: "absolute" as const, insetInline: 0 }),
 };

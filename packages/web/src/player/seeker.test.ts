@@ -21,9 +21,10 @@ const rig = () => {
     },
     pause: () => void did.push("pause"),
   };
-  const s = seeker({ late: (l) => l && did.push("late"), refused: () => did.push("refused") });
+  const seen = { late: false };
+  const s = seeker({ late: (l) => (seen.late = l), refused: () => did.push("refused") });
   s.attach(media);
-  return { s, did, media };
+  return { s, did, media, seen };
 };
 
 test("one seek at a time: what is asked meanwhile collapses into the last of it", () => {
@@ -64,14 +65,25 @@ test("a skip from a paused picture leaves it paused, unless play was pressed on 
 });
 
 test("a slow frame is late, and a seek that never lands gives way to the next", () => {
-  const { s, did } = rig();
+  const { s, did, seen } = rig();
   s.to(10);
   jest.advanceTimersByTime(150);
-  expect(did).toEqual(["seek 10", "late"]);
+  expect(seen.late).toBe(true);
   s.to(20);
-  expect(did).toHaveLength(2);
+  expect(did).toEqual(["seek 10"]);
   jest.advanceTimersByTime(3000);
-  expect(did).toContain("seek 20");
+  expect(did).toEqual(["seek 10", "seek 20"]);
+});
+
+test("the thumbnail stays up past a frame that is no longer wanted, until the wanted one lands", () => {
+  const { s, seen } = rig();
+  s.to(10);
+  jest.advanceTimersByTime(150);
+  s.to(20);
+  s.landed();
+  expect(seen.late).toBe(true);
+  s.landed();
+  expect(seen.late).toBe(false);
 });
 
 test("before the file has loaded, the last place asked for waits for it", () => {

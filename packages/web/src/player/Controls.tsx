@@ -195,7 +195,18 @@ export const TitleInfo = ({
 };
 
 // Press for what is left, and again for the whole.
-export const TotalTime = ({ time, duration, className }: { time: number; duration: number; className?: string }) => {
+export const TotalTime = ({
+  time,
+  duration,
+  apart = false,
+  className,
+}: {
+  time: number;
+  duration: number;
+  // Not right after the time, so nothing divides them.
+  apart?: boolean;
+  className?: string;
+}) => {
   const left = useCarry((c) => c.left);
   const label = left ? msg.show_total_time() : msg.show_time_left();
   return (
@@ -206,7 +217,7 @@ export const TotalTime = ({ time, duration, className }: { time: number; duratio
         onClick={() => useCarry.setState({ left: !left })}
         className={cn(TIME, "text-scrim-foreground/70", className)}
       >
-        {left ? `−${clock(Math.max(0, duration - time))}` : `/ ${clock(duration)}`}
+        {left ? `−${clock(Math.max(0, duration - time))}` : `${apart ? "" : "/ "}${clock(duration)}`}
       </button>
     </Tip>
   );
