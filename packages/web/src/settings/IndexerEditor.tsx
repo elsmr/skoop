@@ -168,7 +168,7 @@ export const IndexerEditor = ({
                 value={d.name}
                 disabled={!initial.isNew}
                 // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
-                placeholder="halden"
+                placeholder="example"
                 onChange={(e) => set("name", e.target.value)}
               />
             </Field>
@@ -195,7 +195,12 @@ export const IndexerEditor = ({
             </>
           ) : (
             <>
-              {text("url", msg.search_url(), msg.ix_search_url_hint(), "https://halden.example/search?q={query}&cat={cat}")}
+              {text(
+                "url",
+                msg.search_url(),
+                msg.ix_search_url_hint(),
+                "https://json.example/search?q={query}&cat={cat}",
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <Field label={msg.format()} htmlFor="ix-format">
                   <Select
@@ -219,8 +224,8 @@ export const IndexerEditor = ({
                 </Field>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "207")}
-                {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "208")}
+                {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "movies")}
+                {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "tv")}
               </div>
               <fieldset className="space-y-3 rounded-lg border p-3">
                 <legend className="px-1 text-2xs text-muted-foreground">

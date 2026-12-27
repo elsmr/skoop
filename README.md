@@ -21,7 +21,8 @@ browser, on Android TV or over Chromecast. One binary replaces the torrent clien
 - **Add a title, not a torrent.** A quality profile picks the release, or you pick it yourself.
 - **Auto-download** new episodes as they air, and movies once a digital or disc release is out.
 - **Built-in torrent engine** (rqbit), or Transmission and qBittorrent.
-- **Bring your own indexers**: Torznab/Newznab, or any JSON/RSS search API. None are bundled.
+- **Bring your own indexers**: any site with a JSON or RSS search API, added directly, or
+  Torznab/Newznab. Jackett and Prowlarr work but aren't needed. None are bundled.
 - **Plays anything in the browser**: MKV, E-AC-3 and DTS are remuxed to HLS on the fly.
 - **Play now**: start a title and watch it while it downloads, in the browser or on the TV.
 - **Android TV app and Chromecast**, with E-AC-3/TrueHD passthrough. AirPlay works through Safari.
@@ -112,8 +113,8 @@ Open `http://<host>:5700/`:
 
 1. **Claim the install.** Run `skoop claim` (in Docker: `docker exec -it skoop skoop claim`), or
    enter the setup code from the daemon log at `/claim`.
-2. **Add an indexer** under Settings › Indexers. The library page lists whatever still blocks
-   downloads.
+2. **[Add an indexer](#add-an-indexer)** under Settings › Indexers. The library page lists whatever
+   still blocks downloads.
 3. **Add a title** with `a`. ⌘K searches everything, and `?` lists every shortcut.
 
 The same works from a terminal:
@@ -123,6 +124,42 @@ skoop download "quiet signal"    # prompts for seasons (or --season 1,2 / --yes 
 skoop follow "quiet signal"      # new episodes as they air
 skoop status -w                  # what the daemon is doing, live
 ```
+
+### Add an indexer
+
+Skoop ships no indexers, and doesn't need Jackett or Prowlarr to reach one:
+
+- **JSON / RSS site**: the site has a search URL that returns JSON or RSS. Add it directly.
+- **Torznab**: the site gives you a Torznab or Newznab URL and API key, or has no search API and you
+  reach it through Jackett or Prowlarr.
+
+These are `config.toml` tables; the form takes the same values. A JSON site that answers
+`{"results": [{"name": "…", "info_hash": "…", "size": 4200000000, "seeders": 12}]}`:
+
+```toml
+[indexers.custom.example-json]
+url = "https://json.example/search?q={query}&cat={cat}"
+format = "json"
+cat = { movie = "movies", series = "tv" }   # the site's own category ids
+items = "results"
+title = "name"
+hash = "info_hash"                          # or magnet, or link for a .torrent URL
+size = "size"
+seeders = "seeders"
+```
+
+An RSS feed with the usual `<title>` and `<enclosure>` (or a magnet `<link>`) needs only the
+elements that differ:
+
+```toml
+[indexers.custom.example-rss]
+url = "https://rss.example/search?q={query}"
+format = "rss"
+seeders = "seeders"                         # <seeders>12</seeders>
+```
+
+**Test** in the form tries it before you save. Every key is in the
+[configuration reference](#configuration-reference).
 
 ### Installing the TV app
 
