@@ -2,11 +2,11 @@ import { unlink } from "node:fs/promises";
 import * as p from "@clack/prompts";
 import { PASSWORD_MIN, USER_NAME, USER_NAME_MAX } from "@skoop/contract";
 import {
+  claimOwner,
   type Config,
-  countUsers,
-  createUser,
   formatSetupCode,
   hashPassword,
+  hasOwner,
   listUsers,
   paths,
   publicUrl,
@@ -14,7 +14,7 @@ import {
 import { type Command, type Ctx, EXIT } from "./main";
 import { isTty, password, text } from "./prompt";
 import { c, mark } from "./style";
-import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, err, errAsync, fail, ok, okAsync, type RA } from "@skoop/std/result";
 
 export const claimUrl = (config: Config, code: string) => `${publicUrl(config)}/claim?token=${code}`;
 // The daemon's logfmt record for an unowned install; `service logs` keys on it.
@@ -43,7 +43,7 @@ const setupCode = (): RA<string | undefined> =>
 
 // For status output: one line on how to claim an install nobody owns yet.
 export const claimHint = (ctx: Ctx): RA<string | undefined> =>
-  countUsers(ctx.db).unwrapOr(1) > 0
+  hasOwner(ctx.db).unwrapOr(true)
     ? okAsync(undefined)
     : setupCode().map((code) =>
         [
@@ -66,7 +66,14 @@ const validPassword = (v: string) => (v.length < PASSWORD_MIN ? `${PASSWORD_MIN}
 
 const create = (ctx: Ctx, name: string, plain: string): RA<string> =>
   attemptAsync("claim", hashPassword(plain))
-    .andThen((passwordHash) => createUser(ctx.db, { name, role: "owner", passwordHash }))
+    .andThen((passwordHash) => claimOwner(ctx.db, { name, passwordHash }))
+    .andThen((user) =>
+      user === "claimed"
+        ? err(fail("claim", "already claimed"))
+        : user === "name-taken"
+          ? err(fail("claim", `a user named ${name} already exists; choose another name`))
+          : ok(user),
+    )
     .andThen((user) =>
       // Best effort: the daemon, if running, also drops it on its next claim check.
       attemptAsync(
@@ -93,14 +100,14 @@ export const askOwner = (ctx: Ctx, given?: string): RA<string> => {
 
 export const claim: Command = {
   name: "claim",
-  summary: "create the owner account of a fresh install, or show its setup code",
+  summary: "create the owner account of an install without one, or show its setup code",
   args: "[name]",
   description:
-    "A new install has no accounts. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. In Docker: docker exec -it <container> skoop claim.",
+    "A new install has no owner. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. In Docker: docker exec -it <container> skoop claim.",
   examples: ["skoop claim", "skoop claim elias", "docker exec -it skoop skoop claim"],
   run: (ctx) =>
     listUsers(ctx.db).asyncAndThen((users) => {
-      const owner = users.find((u) => u.role === "owner") ?? users[0];
+      const owner = users.find((u) => u.role === "owner");
       if (owner) return errAsync(fail("claim", `already claimed: ${owner.name} is the owner`));
       return setupCode().andThen((code) => {
         p.intro("skoop claim");

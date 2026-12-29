@@ -48,7 +48,7 @@ const record = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null ? { ...v } : undefined;
 
 // The server the shell shows; `fresh` (the built-in server only) is where a
-// new library goes, `setupCode` its current code while it has no account.
+// new library goes, `setupCode` its current code while it has no owner.
 export type ShellServer = {
   local: boolean;
   url: string;

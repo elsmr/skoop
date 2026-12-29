@@ -58,7 +58,7 @@ struct ServerInfo {
     url: String,
     // With the built-in server: where a fresh library goes.
     fresh: Option<FreshLibrary>,
-    // With the built-in server while it has no account: its current setup
+    // With the built-in server while it has no owner: its current setup
     // code, which may have rotated since the window opened on it.
     setup_code: Option<String>,
 }

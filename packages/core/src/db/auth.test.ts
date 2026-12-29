@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import {
   openDb,
   createUser,
-  countUsers,
+  hasOwner,
   createSession,
   getSession,
   insertToken,
@@ -38,7 +38,7 @@ import {
 
 test("auth tables and queries round-trip", () => {
   const db = openDb(":memory:")._unsafeUnwrap();
-  expect(countUsers(db)._unsafeUnwrap()).toBe(0);
+  expect(hasOwner(db)._unsafeUnwrap()).toBe(false);
   const u = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
   const raw = createSession(db, u.id, Temporal.Duration.from({ days: 1 }))._unsafeUnwrap();
   expect(getSession(db, raw)._unsafeUnwrap()?.user.name).toBe("elias");

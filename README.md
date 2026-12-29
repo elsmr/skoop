@@ -267,7 +267,7 @@ itself (Cast Connect). **AirPlay** uses Safari's own picker, since Safari plays 
 
 ### Accounts
 
-The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no accounts:
+The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no owner:
 `skoop claim` creates the **owner** from the terminal, or the first visitor enters the setup code
 from the startup log or `skoop status` at `/claim`.
 

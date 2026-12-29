@@ -11,6 +11,7 @@ import {
   getUserByName,
   hashPassword,
   listAppGrants,
+  listUsers,
   openDb,
   parseConfig,
   signingKey,
@@ -114,6 +115,50 @@ test("setup code file: current before any response is served, a rotating 403 inc
   expect((await claim(read())).status).toBe(201);
   expect(existsSync(file)).toBe(false);
   await own.stop(true);
+});
+
+// An install of its own holding only a viewer, as `skoop library import` can leave it.
+const viewerOnly = () => {
+  const viewers = unwrap(openDb(":memory:"));
+  const lena = unwrap(createUser(viewers, { name: "lena", role: "viewer" }));
+  const own = oauth({ db: viewers, config, key, cliSecret: secret });
+  const srv = Bun.serve({ port: 0, routes: own.routes });
+  const claim = (name: string) =>
+    fetch(`http://localhost:${srv.port}/oauth/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ token: own.setupToken() ?? "", name, password: "correct horse" }),
+    });
+  const claimable = async () => (await (await fetch(`http://localhost:${srv.port}/oauth/status`)).json()).claimable;
+  return { db: viewers, lena, srv, claim, claimable };
+};
+
+test("claim: an install with users but no owner is still claimable", async () => {
+  const { srv, claim, claimable } = viewerOnly();
+  expect(await claimable()).toBe(true);
+  const res = await claim("elias");
+  expect(res.status).toBe(201);
+  expect(await res.json()).toEqual({ name: "elias", role: "owner" });
+  expect(await claimable()).toBe(false);
+  await srv.stop(true);
+});
+
+test("claim: an existing user's name is refused, that user is unchanged and the code still works", async () => {
+  const { db: viewers, lena, srv, claim } = viewerOnly();
+  const res = await claim("lena");
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({ error: "a user named lena already exists; choose another name" });
+  expect(unwrap(getUserByName(viewers, "lena"))).toEqual(lena);
+  expect((await claim("elias")).status).toBe(201);
+  await srv.stop(true);
+});
+
+test("claim: of two at once with the right code, one makes the owner", async () => {
+  const { db: viewers, srv, claim } = viewerOnly();
+  const both = await Promise.all([claim("elias"), claim("mallory")]);
+  expect(both.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([201, 409]);
+  expect(unwrap(listUsers(viewers)).filter((u) => u.role === "owner")).toHaveLength(1);
+  await srv.stop(true);
 });
 
 test("login needs same-origin and the right password", async () => {
@@ -371,7 +416,7 @@ test("discovery and jwks", async () => {
   const jwks: { keys: { kty: string }[] } = await (await fetch(`${origin}/oauth/jwks`)).json();
   expect(jwks.keys[0]?.kty).toBe("RSA");
   const status = await (await fetch(`${origin}/oauth/status`, { headers: cookie() })).json();
-  expect(status).toEqual({ claimable: false, user: { name: "elias", role: "viewer" } });
+  expect(status).toEqual({ claimable: true, user: { name: "elias", role: "viewer" } });
 });
 
 test("token exchange: a long media-only token for stream URLs", async () => {

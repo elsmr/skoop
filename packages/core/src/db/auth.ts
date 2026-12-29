@@ -26,8 +26,8 @@ export const digest = (raw: string) => new Bun.CryptoHasher("sha256").update(raw
 
 // ---- users -----------------------------------------------------------------
 
-export const countUsers = (db: Db): R<number> =>
-  attempt(SCOPE, () => db.select({ n: count() }).from(users).get()?.n ?? 0);
+export const hasOwner = (db: Db): R<boolean> =>
+  attempt(SCOPE, () => db.select({ id: users.id }).from(users).where(eq(users.role, "owner")).get() !== undefined);
 
 export const getUser = (db: Db, id: number): R<User | undefined> =>
   attempt(SCOPE, () => db.select().from(users).where(eq(users.id, id)).get());
@@ -39,6 +39,23 @@ export const listUsers = (db: Db): R<User[]> => attempt(SCOPE, () => db.select()
 
 export const createUser = (db: Db, u: { name: string; role: Role; passwordHash?: string | null }): R<User> =>
   attempt(SCOPE, () => db.insert(users).values(u).returning().get());
+
+// The first owner, or why not. The daemon and `skoop claim` are two processes on
+// one database: `immediate` takes the write lock before looking for an owner.
+export const claimOwner = (db: Db, u: { name: string; passwordHash: string }): R<User | "claimed" | "name-taken"> =>
+  attempt(SCOPE, () =>
+    db.$client
+      .transaction(() =>
+        hasOwner(db).andThen((owned): R<User | "claimed" | "name-taken"> =>
+          owned
+            ? ok("claimed")
+            : getUserByName(db, u.name).andThen((taken): R<User | "name-taken"> =>
+                taken ? ok("name-taken") : createUser(db, { ...u, role: "owner" }),
+              ),
+        ),
+      )
+      .immediate(),
+  ).andThen((r) => r);
 
 export const updateUser = (
   db: Db,

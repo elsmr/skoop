@@ -48,12 +48,11 @@ import {
 } from "@skoop/contract";
 import {
   CIMD_SCOPES,
+  claimOwner,
   clientMetadata,
   CLIENTS,
   type Config,
-  countUsers,
   createSession,
-  createUser,
   type Db,
   decideDeviceCode,
   deleteDeviceCode,
@@ -74,6 +73,7 @@ import {
   hasGrant,
   hasScope,
   hashPassword,
+  hasOwner,
   insertCode,
   insertDeviceCode,
   insertToken,
@@ -649,16 +649,16 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   const deviceAsks = failureWindow(DEVICE_PENDING_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
   const registrations = failureWindow(REGISTRATIONS_PER_ADDRESS, REGISTRATION_WINDOW_MS, THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
-  // Issued once per empty database; claiming consumes it. Five misses rotate
+  // Issued at start while there is no owner; claiming consumes it. Five misses rotate
   // it, which caps guessing at 5 per code and keeps 8 symbols enough.
-  const state = { setup: take(countUsers(db)) === 0 ? setupCode() : undefined, misses: 0 };
+  const state = { setup: take(hasOwner(db)) ? undefined : setupCode(), misses: 0 };
   const CLAIM_MISSES = 5;
   // The file lets `skoop claim` show the code without reading this log, and
   // the desktop app read it once /health answers. Written synchronously, so
   // no response (a 403 that rotated it included) is served before it is
   // current. The CLI may also create the owner straight in the database, so
   // the database, not `state.setup`, says whether the install is still claimable.
-  const unclaimed = () => take(countUsers(db)) === 0;
+  const unclaimed = () => !take(hasOwner(db));
   const setSetup = (code: string | undefined) => {
     state.setup = code;
     if (!setupFile) return;
@@ -1233,8 +1233,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         return done ? new Response(null, { status: 204 }) : json(404, { error: "no TV is waiting on that code" });
       },
     },
-    // What the login page needs before it renders: is there anyone to log in
-    // as, and who is this browser already.
+    // What the login page needs before it renders: is there an owner yet, and
+    // who is this browser already.
     "/oauth/status": {
       GET: (req: Request) => {
         const user = sessionUser(req);
@@ -1288,8 +1288,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         return new Response(JSON.stringify({ ok: true }), { headers });
       },
     },
-    // First user. The code is printed by the daemon at start while the
-    // database has no users; it is single use and dies with the process.
+    // The first owner. The code is printed by the daemon at start while the
+    // database has no owner; it is single use and dies with the process.
     // /check lets the page verify the code before asking for an account.
     "/oauth/claim/check": {
       POST: async (req: Request, srv: Bun.Server<unknown>) => {
@@ -1310,13 +1310,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (!body.success) return json(400, { error: "token, name and a password of 8+ characters expected" });
         const wrong = wrongCode(body.output.token, callerAddress(req, srv));
         if (wrong) return wrong;
-        const user = take(
-          createUser(db, {
-            name: body.output.name,
-            role: "owner",
-            passwordHash: await hashPassword(body.output.password),
-          }),
-        );
+        const { name, password } = body.output;
+        const user = take(claimOwner(db, { name, passwordHash: await hashPassword(password) }));
+        if (user === "claimed") return json(409, { error: "already claimed" });
+        if (user === "name-taken")
+          return json(409, { error: `a user named ${name} already exists; choose another name` });
         setSetup(undefined);
         log.info("claimed", { "user.name": user.name });
         return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
