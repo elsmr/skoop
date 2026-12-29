@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -198,13 +199,14 @@ fun HomeScreen(
   var inNav by remember { mutableStateOf(false) }
   // Taking the picture blocks the main thread for a frame or two (Bitmap.createBitmap of a
   // Picture), so it is taken ahead, while the remote sits in the nav and the page is still:
-  // once the card it left has settled, and again after each change.
+  // once the card it left has settled, and again after each change. Nothing is drawn while the
+  // splash screen is up, and toImageBitmap throws on a layer that was never drawn.
   var ready by remember { mutableStateOf<ImageBitmap?>(null) }
   LaunchedEffect(inNav, shown, settling, all) {
     ready = null
     if (!inNav || settling) return@LaunchedEffect
     delay(350)
-    ready = shot.toImageBitmap()
+    ready = shot.takeIf { it.size != IntSize.Zero }?.toImageBitmap()
   }
   LaunchedEffect(page) {
     if (page == shown) {
@@ -215,7 +217,7 @@ fun HomeScreen(
       return@LaunchedEffect
     }
     val side = if (page > shown) reach else -reach
-    ghost = ready ?: shot.toImageBitmap()
+    ghost = ready ?: shot.takeIf { it.size != IntSize.Zero }?.toImageBitmap()
     settling = true
     away = -side
     gone.snapTo(0f)
