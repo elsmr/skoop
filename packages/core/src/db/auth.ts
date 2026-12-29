@@ -465,8 +465,8 @@ export const listAppGrants = (db: Db, userId: number): R<AppGrant[]> =>
   });
 
 // Ends every grant this user made to a third-party client: its token families,
-// and any code not yet redeemed, which would open a new one. An access token
-// already out stays good until it expires. False when there was nothing live.
+// and any code not yet redeemed, which would open a new one. False when there
+// was nothing live.
 export const revokeAppGrants = (db: Db, userId: number, clientId: string): R<boolean> =>
   attempt(SCOPE, () => {
     if (FIRST_PARTY.includes(clientId)) return false;
@@ -487,7 +487,7 @@ export const revokeAppGrants = (db: Db, userId: number, clientId: string): R<boo
 
 // A new password signs the user out everywhere: login sessions, every token
 // family of every client, codes not yet redeemed and TV sign-ins approved but
-// not yet collected. Access tokens already out stay good until they expire.
+// not yet collected.
 export const revokeUserAuth = (db: Db, userId: number): R<void> =>
   attempt(SCOPE, () => {
     const t = now();

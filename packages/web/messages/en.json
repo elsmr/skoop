@@ -642,7 +642,7 @@
   "last_active": "Last active {when}",
   "device_signed_out": "Signed out.",
   "connected_apps": "Connected apps",
-  "connected_apps_intro": "Apps outside Skoop you let use your account, an assistant over MCP say. Revoking one stops it renewing its access at once; what it already holds expires within {minutes} minutes.",
+  "connected_apps_intro": "Apps outside Skoop you let use your account, an assistant over MCP say. Revoking one ends its access at once.",
   "no_connected_apps": "No app outside Skoop can use your account.",
   "app_reaches": "Reaches {what}",
   "app_approved": "Approved {date}",

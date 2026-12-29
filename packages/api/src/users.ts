@@ -78,8 +78,6 @@ export const userHandlers = (
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
   const apps = (id: number) => lift(listAppGrants(db, id)).map((all) => all.map(appView));
-  // Refresh tokens stop at once; an access token is a JWT and lives out its
-  // auth.access_minutes.
   const revokeApp = (id: number, client: string): RA<{ ok: true }> =>
     lift(revokeAppGrants(db, id, client)).andThen((done): RA<{ ok: true }> =>
       done ? okAsync({ ok: true }) : errAsync(fail("not-found", "no such app")),
@@ -103,8 +101,7 @@ export const userHandlers = (
             : errAsync(fail("not-found", `no user ${id}`)),
         ),
       ),
-    // TVs signed in as this user. Revoking one takes effect at its next token
-    // refresh, within auth.access_minutes.
+    // TVs signed in as this user.
     listDevices: ({ caller }) =>
       me(caller)
         .andThen((id) => lift(listDeviceSessions(db, id, CLIENTS.tv.id)))

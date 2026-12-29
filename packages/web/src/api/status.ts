@@ -55,6 +55,8 @@ export const connectLive = () => {
     if (es.closed) return;
     const next = new EventSource("/events");
     es.current = next;
+    // From before the attempt that a 401 answers: a retry of its own follows an error.
+    const attempt = { since: Date.now() };
     next.addEventListener("open", () => {
       clearTimeout(timer.current);
       timer.current = undefined;
@@ -87,8 +89,10 @@ export const connectLive = () => {
       clearTimeout(lost.t);
       lost.t = setTimeout(() => set({ connected: false }), 3_000);
       if (timer.current === undefined) timer.current = setTimeout(poll, backoff(lost.fails++, RETRY));
+      const { since } = attempt;
+      attempt.since = Date.now();
       if (next.readyState === EventSource.CLOSED)
-        setTimeout(() => void session().then((ok) => (ok ? connect() : login())), backoff(lost.fails, RETRY));
+        setTimeout(() => void session(since).then((ok) => (ok ? connect() : login())), backoff(lost.fails, RETRY));
     });
   };
   connect();

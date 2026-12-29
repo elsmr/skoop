@@ -111,6 +111,38 @@ test("sign out clears the cookies; the login page signs back in", async () => {
   await visible(page.getByRole("button", { name: "Search" }));
 });
 
+test("tabs whose session is due at the same moment refresh in turn, with browser locks and without", async () => {
+  const context = await browser.newContext();
+  const first = await context.newPage();
+  await first.goto(d.url);
+  await first.getByLabel("Name").fill("owner");
+  await first.getByLabel("Password").fill("correct horse");
+  await first.getByRole("button", { name: "Sign in" }).click();
+  await visible(first.getByRole("button", { name: "Your account" }));
+  await first.close();
+  const refreshes: number[] = [];
+  context.on("response", (r) => {
+    if (r.request().postData()?.includes("grant_type=refresh_token")) refreshes.push(r.status());
+  });
+  for (const locks of [true, false]) {
+    const tabs = await Promise.all([1, 2, 3, 4].map(() => context.newPage()));
+    for (const tab of tabs) {
+      // Plain HTTP on a LAN address has none.
+      if (!locks) await tab.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+      await tab.goto(d.url);
+    }
+    refreshes.length = 0;
+    await tabs[0]?.evaluate(() => localStorage.removeItem("skoop.session"));
+    await Promise.all(tabs.map((tab) => tab.reload()));
+    await Promise.all(tabs.map((tab) => visible(tab.getByRole("button", { name: "Your account" }))));
+    // A tab that began loading after another was done refreshes too, with the token that one got.
+    expect(refreshes.length).toBeGreaterThan(0);
+    expect(refreshes.filter((status) => status !== 200)).toEqual([]);
+    await Promise.all(tabs.map((tab) => tab.close()));
+  }
+  await context.close();
+});
+
 test("library wall shows the imported title", async () => {
   fake.releases.push(await seed.seed("Harbor.Lights.2017.1080p.WEB-DL.x264-GRP"));
   expect((await skoop(h, "download", MOVIE.imdb_id, "--yes")).code).toBe(0);

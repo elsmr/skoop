@@ -702,7 +702,7 @@ test("a deleted user's token does not act as the user added next", async () => {
   expect((await fetch(url(`/api/users/${leaver.id}`), { method: "DELETE" })).status).toBe(200);
   const joiner = await add("joiner");
   const after = await me();
-  expect([after.status, await after.json()]).toMatchObject([404, { error: { message: "no such user" } }]);
+  expect([after.status, await after.json()]).toEqual([401, { error: "signed out" }]);
   expect((await fetch(url(`/api/users/${joiner.id}`), { method: "DELETE" })).status).toBe(200);
 });
 

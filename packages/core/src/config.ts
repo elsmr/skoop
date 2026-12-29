@@ -329,13 +329,16 @@ const Raw = v.strictObject({
           30,
         ),
         access_minutes: v.optional(
-          doc(duration("minutes"), "Lifetime of an access token. Role changes take effect within this window."),
+          doc(
+            duration("minutes"),
+            "Lifetime of an access token. Signing out, removing someone or lowering their role ends it at once; a higher role takes effect within this window.",
+          ),
           15,
         ),
         media_hours: v.optional(
           doc(
             duration("hours"),
-            "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long.",
+            "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long. It survives signing out of the browser it came from, not a new password or removing the person.",
           ),
           12,
         ),

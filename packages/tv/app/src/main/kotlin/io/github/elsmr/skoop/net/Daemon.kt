@@ -235,12 +235,15 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
 
   // Null when no fresh token came. Only the daemon refusing the refresh
   // token (400: revoked, replayed, gone) ends the session; a network failure
-  // keeps everything for next time.
-  private suspend fun refresh(): String? = refreshing.withLock {
+  // keeps everything for next time. `refused` is a token the daemon answered
+  // with a 401, which may have time left: a revoked sign-in ends before it does.
+  private suspend fun refresh(refused: String? = null): String? = refreshing.withLock {
     // Whoever held the lock before us may have done the work already.
-    fresh()?.let {
-      return@withLock it
-    }
+    fresh()
+      ?.takeIf { it != refused }
+      ?.let {
+        return@withLock it
+      }
     exchange()
   }
 
@@ -323,7 +326,7 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
           .build()
       val first = call(req) { Outcome.Ok(parse(it)) }
       if (first !is Outcome.Err || first.status != 401) return@withContext first
-      val again = refresh() ?: return@withContext Outcome.Err("signed out", 401)
+      val again = refresh(token) ?: return@withContext Outcome.Err("signed out", 401)
       call(req.newBuilder().header("Authorization", "Bearer $again").build()) { Outcome.Ok(parse(it)) }
     }
 

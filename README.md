@@ -254,8 +254,7 @@ look, are panels over the film. The daemon announces itself as
 `_skoop._tcp` over mDNS, with the first `daemon.origins` entry as the address when a proxy fronts
 it. Sign-in is RFC 8628 device authorization: the device gets a session as you, with your role.
 Only approve a code you can see on your own screen, because a code someone else sends you signs
-*their* device in as you. **Settings → Devices** lists your TVs and signs one out within
-`auth.access_minutes`.
+*their* device in as you. **Settings → Devices** lists your TVs and signs one out.
 
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS and hands the TV the same
 HLS or MP4 URL the page would play, so the Cast button works from any browser and no Google script

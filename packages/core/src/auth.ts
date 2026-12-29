@@ -3,7 +3,8 @@ import { type AuthScope, type Role, SCOPES } from "@skoop/contract";
 import { attemptAsync, type RA } from "@skoop/std/result";
 
 // Routes check a scope, never a role, so a token can carry less than its
-// user's role and a role change reaches every token at its next refresh.
+// user's role. A demotion takes scopes from the tokens already out at once; a
+// promotion reaches each at its next refresh.
 
 const VIEWER: readonly AuthScope[] = ["library:read", "media:read", "account", "watch"];
 const MANAGER: readonly AuthScope[] = [...VIEWER, "downloads:write", "follows:write", "library:write"];

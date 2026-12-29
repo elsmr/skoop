@@ -102,7 +102,7 @@ import {
   type User,
   verifyPassword,
 } from "@skoop/core";
-import { attempt, parseJson, type R } from "@skoop/std/result";
+import { attempt, ok, parseJson, type R } from "@skoop/std/result";
 import { crossOrigin, metadataUrl } from "./http";
 import * as v from "valibot";
 
@@ -131,6 +131,8 @@ const COOKIE = "skoop_as";
 const ACCESS_COOKIE = "skoop_at";
 const REFRESH_COOKIE = "skoop_rt";
 const TOKEN_PATH = "/oauth/token";
+// Under the refresh cookie's path, or a browser would not send it along.
+const LOGOUT_PATH = `${TOKEN_PATH}/logout`;
 // RFC 8628: how long a code shown on a TV stays claimable, and how often the TV may ask.
 const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
 const DEVICE_INTERVAL_S = 5;
@@ -297,8 +299,8 @@ const clientRepo = (
 };
 
 // Requested scopes are narrowed to what the client may have and to what the
-// user's role allows right now, so a demotion shows up at the next refresh
-// rather than the next login.
+// user's role allows right now, so a new role shows up at the next refresh
+// rather than the next login; `authenticate` applies a lower one before that.
 const scopeRepo = (db: Db): OAuthScopeRepository => ({
   getAllByIdentifiers: async (names) => scopeEntities(names.filter((n) => isScope(n) || OIDC_SCOPES.includes(n))),
   finalize: async (requested, grant, client, userId) => {
@@ -790,7 +792,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         !payload.sub
       )
         throw OAuthException.invalidGrant("subject token cannot read media");
-      // The JWT outlives a sign-out by minutes; what it is traded for would by hours.
+      // Checked here too: what it is traded for no longer belongs to the sign-in.
       if (typeof payload.jti !== "string" || !take(isSignInLive(db, payload.jti)))
         throw OAuthException.invalidGrant("subject token revoked");
       if (asked.some((s) => s.name !== "media:read"))
@@ -1267,8 +1269,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         failedAddresses.fail(address);
         const user = take(getUserByName(db, body.output.name));
         const hash = user?.passwordHash || undefined;
-        const ok = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
-        if (!user || !hash || !ok) {
+        const matches = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
+        if (!user || !hash || !matches) {
           log.warn("login refused", { name: body.output.name, known: user !== undefined });
           return json(401, { error: "wrong name or password" });
         }
@@ -1278,15 +1280,20 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
       },
     },
-    "/oauth/logout": {
+    "/oauth/logout": { POST: () => new Response(null, { status: 307, headers: { Location: LOGOUT_PATH } }) },
+    // Ends this browser's sign-in: its login session and the web app's tokens
+    // in it. The whole family, as a refresh still under way may have replaced
+    // the token sent here.
+    [LOGOUT_PATH]: {
       POST: (req: Request) => {
         const origin = at(req);
         if (!origin) return refused();
+        if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin logout refused" });
         const raw = cookieOf(req);
         if (raw) take(deleteSession(db, raw));
         const rt = cookieOf(req, REFRESH_COOKIE);
-        const token = rt ? take(getTokenByRefresh(db, rt)) : undefined;
-        if (token) take(revokeToken(db, token.id));
+        const family = rt ? take(getTokenByRefresh(db, rt))?.codeId : undefined;
+        if (family) take(revokeFamily(db, family));
         const headers = new Headers({ "content-type": "application/json" });
         for (const [name, path] of CLEAR_ALL) headers.append("Set-Cookie", cookieHeader(name, path, "", origin, 0));
         return new Response(JSON.stringify({ ok: true }), { headers });
@@ -1376,9 +1383,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       );
     }
   };
-  // Who is calling which of this server's resources, and with what scopes.
-  // The CLI's client-credentials token has no subject, so per-user routes
-  // must refuse `userId: undefined`; `user` is for withUser.
+  // Who is calling which of this server's resources, and with what scopes:
+  // the token's, as far as the person's role still allows them. The CLI's
+  // client-credentials token has no subject, so per-user routes must refuse
+  // `userId: undefined`; `user` is for withUser.
   const authenticate = async (req: Request, resource: Resource, o: { query?: boolean } = {}) => {
     const verified = await verify(req, o.query === true, resource);
     if (verified instanceof Response) return verified;
@@ -1387,23 +1395,29 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       return unauthorized(`token is not for ${origin}/${resource}`, resource, origin);
     const sub = Number(payload.sub);
     const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
-    // Best-effort: a lookup that fails costs the trace a name, not the request.
-    const name =
-      userId === undefined
-        ? undefined
-        : getUser(db, userId)
-            .map((u) => u?.name)
-            .unwrapOr(undefined);
+    // A cast's token has no row to look up: it ends with its person, not with a sign-in.
+    const live = payload.via === "cast" ? ok(true) : isSignInLive(db, String(payload.jti));
+    const looked = live.andThen((signedIn) =>
+      (signedIn && userId !== undefined ? getUser(db, userId) : ok(undefined)).map((person) => ({ signedIn, person })),
+    );
+    // Not a 401: a client would drop a sign-in that may be fine.
+    if (looked.isErr()) {
+      log.failure(looked.error, "error");
+      return json(503, { error: "cannot check the sign-in; try again" });
+    }
+    const { signedIn, person } = looked.value;
+    if (!signedIn || (!person && payload.cid !== CLIENTS.cli.id)) return unauthorized("signed out", resource, origin);
     const user = {
-      ...(userId === undefined ? {} : { "user.id": userId }),
-      ...(name === undefined ? {} : { "user.name": name }),
+      ...(person ? { "user.id": person.id, "user.name": person.name } : {}),
       ...(typeof payload.cid === "string" ? { "skoop.client": payload.cid } : {}),
       ...(payload.via === "cast" ? { "skoop.via": "cast" as const } : {}),
     };
     annotate(user);
     const client = typeof payload.cid === "string" ? payload.cid : undefined;
     const caller: Caller = { userId, origin, client };
-    const scopes: AuthScope[] = typeof payload.scope === "string" ? payload.scope.split(" ").filter(isScope) : [];
+    const allowed = person ? scopesOf(person.role) : SCOPES;
+    const granted = typeof payload.scope === "string" ? payload.scope.split(" ") : [];
+    const scopes: AuthScope[] = allowed.filter((s) => granted.includes(s));
     return { caller, scopes, user };
   };
   // An API route that needs `scope`. A handler that upgraded the request to

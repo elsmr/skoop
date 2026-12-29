@@ -12,6 +12,13 @@ import type { Grant } from "@skoop/contract";
 const CLIENT = "skoop-web";
 const PKCE_KEY = "skoop.pkce";
 const SESSION_KEY = "skoop.session";
+const TURN_KEY = "skoop.turn";
+const TURN_MS = 200;
+// Nobody waits for a timer, and after a wake-up, when every tab's is overdue,
+// what one tab writes can take longer to reach the others.
+const TIMER_TURN_MS = 3_000;
+// Longer than a refresh takes; a tab closed during one holds the others up for this long.
+const BUSY_MS = 15_000;
 const SCOPE = [
   "openid",
   "profile",
@@ -51,13 +58,16 @@ const isPkce = (x: unknown): x is Pkce =>
   "nonce" in x &&
   typeof x.nonce === "string";
 type Token = { value: string; until: number };
-// What the page knows about the access cookie it cannot read: when it lapses
-// and what it grants. Kept across loads so a reload inside the token's
-// lifetime renders without first asking the daemon.
-type Remembered = { until: number; scope: string };
+// What the page knows about the access cookie it cannot read: when it was
+// issued, when it lapses and what it grants. Kept across loads so a reload
+// inside the token's lifetime renders without first asking the daemon, and
+// across tabs, which share the cookies too.
+type Remembered = { at: number; until: number; scope: string };
 const isRemembered = (x: unknown): x is Remembered =>
   typeof x === "object" &&
   x !== null &&
+  "at" in x &&
+  typeof x.at === "number" &&
   "until" in x &&
   typeof x.until === "number" &&
   "scope" in x &&
@@ -72,16 +82,18 @@ const remember = (r: Remembered | undefined) =>
 
 const state: {
   media?: Token;
-  refreshing?: Promise<boolean>;
+  // The last refresh asked for; the next waits for it.
+  refreshing: Promise<unknown>;
   timer?: ReturnType<typeof setTimeout>;
   // What the daemon granted this session; less than SCOPE for a viewer or manager.
   granted: string;
-} = { granted: "" };
+} = { granted: "", refreshing: Promise.resolve() };
 
 // Whether this session may call routes guarded by `scope`; owner-only parts
 // of the UI hide behind it.
 export const can = (scope: string) => state.granted.split(" ").includes(scope);
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const b64url = (bytes: Uint8Array) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
 const fresh = (t: Token | undefined, slackMs: number) => (t && Date.now() + slackMs < t.until ? t : undefined);
 
@@ -127,17 +139,23 @@ export const login = async (returnTo = location.pathname + location.search): Pro
   return new Promise<never>(() => {});
 };
 
-// The access cookie expires with the token, so a refresh is scheduled just
-// ahead of that: a stream or a paused tab then never sees a 401. A refresh
-// that fails leaves the next request to find out and go to login.
-const schedule = (expiresIn: number) => {
+// The access cookie expires with the token, so a refresh is scheduled ahead of
+// that: a stream or a paused tab then never sees a 401. Each tab picks its own
+// moment between 60 and 90 % of the lifetime, one in the background after those
+// on screen, so that one refreshes and the rest find it done. A refresh that
+// fails leaves the next request to find out and go to login.
+const FIRST_DUE = 0.6;
+const adopt = (r: Remembered) => {
+  state.granted = r.scope;
+  const part = (document.hidden ? 0.75 : FIRST_DUE) + Math.random() * 0.15;
   clearTimeout(state.timer);
-  state.timer = setTimeout(() => void session(), Math.max(expiresIn - 60, 5) * 1000);
+  state.timer = setTimeout(() => void session(r.at, TIMER_TURN_MS), r.at + (r.until - r.at) * part - Date.now());
 };
 const granted = (issued: Issued) => {
-  state.granted = issued.scope;
-  schedule(issued.expires_in);
-  remember({ until: Date.now() + issued.expires_in * 1000, scope: issued.scope });
+  const now = Date.now();
+  const r = { at: now, until: now + issued.expires_in * 1000, scope: issued.scope };
+  remember(r);
+  adopt(r);
 };
 
 // The redirect_uri landing: exchanges the code, then restores the path the
@@ -165,19 +183,54 @@ const callback = async (): Promise<string | undefined> => {
   return returnTo.startsWith("/") && returnTo !== CALLBACK ? returnTo : "/";
 };
 
+// Whether some tab has refreshed after `since`, and lately enough to go on with.
+// A time still to come means the clock was set back, and says nothing.
+const takenOver = (since: number): boolean => {
+  const r = remembered();
+  const now = Date.now();
+  if (!r || r.at <= since || r.at > now || now >= r.at + (r.until - r.at) * FIRST_DUE) return false;
+  adopt(r);
+  return true;
+};
 // The refresh token is a cookie the daemon reads itself. Every use rotates
 // it; a failure means it was revoked, replayed or never there.
-export const session = (): Promise<boolean> => {
-  if (state.refreshing) return state.refreshing;
-  state.refreshing = (async () => {
-    const issued = await tokenRequest({ grant_type: "refresh_token" });
-    if (issued) granted(issued);
-    else remember(undefined);
-    return issued !== undefined;
-  })().finally(() => {
-    state.refreshing = undefined;
-  });
-  return state.refreshing;
+const refresh = async (): Promise<boolean> => {
+  const issued = await tokenRequest({ grant_type: "refresh_token" });
+  if (issued) granted(issued);
+  else remember(undefined);
+  return issued !== undefined;
+};
+// One tab at a time: two sending the same refresh token look like a thief to
+// the daemon, which then ends the sign-in. On a plain-HTTP LAN address browsers
+// have no locks; there a tab claims the turn in localStorage, with the time its
+// claim ends, and goes if the claim still stands once other tabs have had time
+// to see it. Of claims made at once the last one written stands. Nobody writes
+// over one they can see, or tabs could keep taking the turn from each other.
+const claimed = () => {
+  const left = Number.parseInt(localStorage.getItem(TURN_KEY) ?? "0", 10) - Date.now();
+  return left > 0 && left <= BUSY_MS;
+};
+const inTurn = async (since: number, turnMs: number): Promise<boolean> => {
+  const renew = () => takenOver(since) || refresh();
+  if (navigator.locks) return navigator.locks.request("skoop.refresh", renew);
+  if (!claimed()) {
+    const claim = `${Date.now() + turnMs + 1_000} ${Math.random()}`;
+    localStorage.setItem(TURN_KEY, claim);
+    await sleep(turnMs);
+    if (localStorage.getItem(TURN_KEY) === claim) {
+      localStorage.setItem(TURN_KEY, `${Date.now() + BUSY_MS} refreshing`);
+      return Promise.resolve(renew()).finally(() => localStorage.removeItem(TURN_KEY));
+    }
+  }
+  await sleep(1_000);
+  return takenOver(since) || inTurn(since, turnMs);
+};
+// Renews the session, unless any tab did after `since`: when the refused
+// request was sent, or the refresh that this one follows.
+export const session = (since = Date.now(), turnMs = TURN_MS): Promise<boolean> => {
+  const turn = state.refreshing.then(() => takenOver(since) || inTurn(since, turnMs));
+  state.refreshing = turn.catch(() => false);
+  return turn;
 };
 
 // Long-lived, media:read only, for URLs another device or program will
@@ -200,9 +253,10 @@ export const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"
 
 // fetch with the cookie attached by the browser; one refresh-and-retry on 401.
 export const authFetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
+  const sent = Date.now();
   const res = await fetch(input, init);
   if (res.status !== 401) return res;
-  return (await session()) ? fetch(input, init) : login();
+  return (await session(sent)) ? fetch(input, init) : login();
 };
 
 // Run once before the app renders: finish a callback, or make sure the
@@ -214,10 +268,8 @@ export const authFetch = async (input: string, init: RequestInit = {}): Promise<
 export const ready = async (): Promise<string> => {
   const back = await callback();
   const kept = back === undefined ? remembered() : undefined;
-  if (kept && kept.until - Date.now() > 60_000) {
-    state.granted = kept.scope;
-    schedule((kept.until - Date.now()) / 1000);
-  } else if (back === undefined && !(await session())) return login();
+  if (kept && kept.until - Date.now() > 60_000) adopt(kept);
+  else if (back === undefined && !(await session())) return login();
   void mediaToken();
   return back ?? location.pathname + location.search;
 };

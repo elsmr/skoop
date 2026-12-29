@@ -9,6 +9,7 @@ import {
   createUser,
   deleteUser,
   DEVICE_GRANT,
+  getSession,
   getUserByName,
   hashPassword,
   listAppGrants,
@@ -21,7 +22,7 @@ import {
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
 import { addressOf, failureWindow, oauth } from "./oauth";
-import { type DeviceAsk, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
+import { type DeviceAsk, type Role, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
@@ -591,15 +592,197 @@ test("from its own page the web app gets cookies, not tokens", async () => {
   const long: Tokens = await swapped.json();
   expect(long.access_token).toBeString();
   expect(swapped.headers.getSetCookie()).toEqual([]);
+});
 
-  const out = await fetch(`${origin}/oauth/logout`, { method: "POST", headers: { cookie: jar(rotated) } });
-  expect(
-    out.headers
-      .getSetCookie()
-      .map((c) => c.slice(0, c.indexOf("=")))
-      .toSorted(),
-  ).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
-  expect((await page({ grant_type: "refresh_token" }, jar(rotated))).status).toBe(400);
+// Keeps cookies as a browser does, each sent only to its own path, and follows a redirected POST.
+const browser = () => {
+  const kept = new Map<string, Bun.Cookie>();
+  const go = async (path: string, init: RequestInit = {}): Promise<Response> => {
+    const cookies = [...kept.values()].filter(
+      (c) => c.path === "/" || path === c.path || path.startsWith(`${c.path}/`),
+    );
+    const headers = new Headers(init.headers);
+    headers.set("sec-fetch-site", "same-origin");
+    headers.set("cookie", cookies.map((c) => `${c.name}=${c.value}`).join("; "));
+    const res = await fetch(`${origin}${path}`, { ...init, redirect: "manual", headers });
+    for (const c of res.headers.getSetCookie().map((raw) => Bun.Cookie.parse(raw)))
+      if (c.maxAge === 0) kept.delete(c.name + c.path);
+      else kept.set(c.name + c.path, c);
+    return res.status === 307 ? go(res.headers.get("location") ?? "", init) : res;
+  };
+  const token = (fields: Record<string, string>) =>
+    go("/oauth/token", { method: "POST", body: new URLSearchParams({ client_id: "skoop-web", ...fields }) });
+  return {
+    signIn: async (name: string) => {
+      const login = { method: "POST", body: JSON.stringify({ name, password: "correct horse" }) };
+      expect((await go("/oauth/login", login)).status).toBe(200);
+      const asked = await go(authorizeUrl(SCOPES.join(" ")).slice(origin.length));
+      const code = locationOf(asked).searchParams.get("code") ?? "";
+      const redeem = { redirect_uri: `${origin}/callback`, code_verifier: verifier };
+      expect((await token({ grant_type: "authorization_code", code, ...redeem })).status).toBe(200);
+    },
+    refresh: async () => (await token({ grant_type: "refresh_token" })).status,
+    logout: () => go("/oauth/logout", { method: "POST" }),
+    cookies: () => [...kept.keys()],
+    held: (name: string) => [...kept.values()].find((c) => c.name === name)?.value ?? "",
+  };
+};
+// What a token still does, whoever holds it.
+const refreshes = async (refresh_token: string) =>
+  (await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token })).status;
+
+test("logout: ends this browser's session and its whole token family, not the person's other browser", async () => {
+  unwrap(createUser(db, { name: "ines", role: "viewer", passwordHash: await hashPassword("correct horse") }));
+  const laptop = browser();
+  const phone = browser();
+  await laptop.signIn("ines");
+  await phone.signIn("ines");
+  const session = laptop.held("skoop_as");
+  const first = laptop.held("skoop_rt");
+  expect(await laptop.refresh()).toBe(200);
+  const second = laptop.held("skoop_rt");
+  expect(second).not.toBe(first);
+
+  expect((await laptop.logout()).status).toBe(200);
+  expect(laptop.cookies()).toEqual([]);
+  expect(unwrap(getSession(db, session))).toBeUndefined();
+  expect(await refreshes(second)).toBe(400);
+  expect(await phone.refresh()).toBe(200);
+
+  // Again, with nothing left to end.
+  expect((await laptop.logout()).status).toBe(200);
+});
+
+test("logout: a refresh answered just before does not leave the token it made alive", async () => {
+  const tab = browser();
+  await tab.signIn("ines");
+  const sent = `skoop_rt=${tab.held("skoop_rt")}`;
+  expect(await tab.refresh()).toBe(200);
+  const out = await fetch(`${origin}/oauth/token/logout`, {
+    method: "POST",
+    headers: { "sec-fetch-site": "same-origin", cookie: sent },
+  });
+  expect(out.status).toBe(200);
+  expect(await tab.refresh()).toBe(400);
+});
+
+test("logout: another site cannot sign someone out", async () => {
+  const tab = browser();
+  await tab.signIn("ines");
+  const jar = ["skoop_as", "skoop_rt"].map((name) => `${name}=${tab.held(name)}`).join("; ");
+  const foreign: Record<string, string>[] = [
+    { "sec-fetch-site": "cross-site" },
+    { "sec-fetch-site": "same-site" },
+    { origin: "http://evil" },
+  ];
+  for (const from of foreign) {
+    const res = await fetch(`${origin}/oauth/logout`, { method: "POST", headers: { ...from, cookie: jar } });
+    expect([res.status, res.headers.getSetCookie()]).toEqual([403, []]);
+  }
+  expect(await tab.refresh()).toBe(200);
+});
+
+// What `token` gets on routes needing library:read, downloads:write and media:read.
+const reaches = (token: string) =>
+  Promise.all(
+    [`${origin}/api/who`, `${origin}/api/thing`, `${origin}/media/x`].map(
+      async (at) => (await fetch(at, { headers: { authorization: `Bearer ${token}` } })).status,
+    ),
+  );
+const mediaOf = async (subject_token: string): Promise<string> => {
+  const swapped: Tokens = await (
+    await form("/oauth/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope: "media:read",
+    })
+  ).json();
+  return swapped.access_token;
+};
+const plays = async (token: string) => (await fetch(`${origin}/media/x?access_token=${token}`)).status;
+const signedIn = async (name: string, role: Role) => {
+  const user = unwrap(createUser(db, { name, role, passwordHash: await hashPassword("correct horse") }));
+  const tab = browser();
+  await tab.signIn(name);
+  const access = tab.held("skoop_at");
+  const cast = await o.mediaToken(origin, { userId: user.id });
+  return { user, tab, access, stream: await mediaOf(access), cast };
+};
+
+test("a deleted person's tokens are refused at once, those for media and a cast too", async () => {
+  const { user, access, stream, cast } = await signedIn("gone", "owner");
+  expect(await reaches(access)).toEqual([200, 200, 200]);
+  expect([await plays(stream), await plays(cast)]).toEqual([200, 200]);
+  unwrap(deleteUser(db, user.id));
+  expect(await reaches(access)).toEqual([401, 401, 401]);
+  expect([await plays(stream), await plays(cast)]).toEqual([401, 401]);
+});
+
+test("a demoted person's token keeps only what the new role allows; a promoted one's gains nothing until refreshed", async () => {
+  const { user, tab, access } = await signedIn("demoted", "owner");
+  unwrap(updateUser(db, user.id, { role: "viewer" }));
+  expect(await reaches(access)).toEqual([200, 403, 200]);
+  expect(await tab.refresh()).toBe(200);
+  const narrow = tab.held("skoop_at");
+  unwrap(updateUser(db, user.id, { role: "owner" }));
+  expect(await reaches(narrow)).toEqual([200, 403, 200]);
+});
+
+test("signing a browser out refuses its access token at once; its media tokens, a cast and another browser go on", async () => {
+  const { user, tab, access, stream, cast } = await signedIn("leaving", "owner");
+  const other = browser();
+  await other.signIn("leaving");
+  await tab.logout();
+  expect(await reaches(access)).toEqual([401, 401, 401]);
+  expect(await reaches(other.held("skoop_at"))).toEqual([200, 200, 200]);
+  expect([await plays(stream), await plays(cast)]).toEqual([200, 200]);
+
+  // What a new password does.
+  unwrap(revokeUserAuth(db, user.id));
+  expect(await reaches(other.held("skoop_at"))).toEqual([401, 401, 401]);
+  expect([await plays(stream), await plays(cast)]).toEqual([401, 200]);
+});
+
+test("a token replaced by a refresh works until it expires: a player may still be sending it", async () => {
+  const { tab, access } = await signedIn("watching", "owner");
+  expect(await tab.refresh()).toBe(200);
+  expect(await reaches(access)).toEqual([200, 200, 200]);
+});
+
+test("a replaced refresh token that comes back ends the whole sign-in at once, access token included", async () => {
+  const { tab } = await signedIn("robbed", "owner");
+  const stolen = tab.held("skoop_rt");
+  expect(await tab.refresh()).toBe(200);
+  expect(await refreshes(stolen)).toBe(400);
+  expect(await reaches(tab.held("skoop_at"))).toEqual([401, 401, 401]);
+  expect(await tab.refresh()).toBe(400);
+});
+
+test("a sign-in that cannot be looked up is refused, as a fault rather than a reason to sign in again", async () => {
+  const broken = unwrap(openDb(":memory:"));
+  const own = oauth({ db: broken, config, key, cliSecret: secret });
+  const user = unwrap(createUser(broken, { name: "elias", role: "owner" }));
+  const cast = await own.mediaToken(origin, { userId: user.id });
+  const basic = Buffer.from(`skoop-cli:${secret}`).toString("base64");
+  const issued = await own.routes["/oauth/token"].POST?.(
+    new Request(`${origin}/oauth/token`, {
+      method: "POST",
+      headers: { authorization: `Basic ${basic}` },
+      body: new URLSearchParams({ grant_type: "client_credentials", scope: "library:read" }),
+    }),
+    server,
+  );
+  const granting: Partial<Tokens> = issued ? await issued.json() : {};
+  const withRow = granting.access_token ?? "";
+  const ask = async (token: string) => {
+    const a = await own.authenticate(new Request(`${origin}/media/x?access_token=${token}`), "api", { query: true });
+    return a instanceof Response ? a.status : a.scopes;
+  };
+  expect([await ask(cast), await ask(withRow)]).toEqual([["media:read"], ["library:read"]]);
+  broken.$client.close();
+  expect([await ask(cast), await ask(withRow)]).toEqual([503, 503]);
 });
 
 test("origins: unknown hosts refused, forwarded headers honoured and normalised", async () => {

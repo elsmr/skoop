@@ -34,7 +34,7 @@ const ConnectedApps = () => {
   return (
     <>
       <h3 className="border-t pt-6 text-body font-medium">{msg.connected_apps()}</h3>
-      <p className="text-body text-muted-foreground">{msg.connected_apps_intro({ minutes: 15 })}</p>
+      <p className="text-body text-muted-foreground">{msg.connected_apps_intro()}</p>
       {rows === undefined ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (

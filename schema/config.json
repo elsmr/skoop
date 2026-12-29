@@ -1213,12 +1213,12 @@
         },
         "access_minutes": {
           "type": "number",
-          "description": "Lifetime of an access token. Role changes take effect within this window.",
+          "description": "Lifetime of an access token. Signing out, removing someone or lowering their role ends it at once; a higher role takes effect within this window.",
           "default": 15
         },
         "media_hours": {
           "type": "number",
-          "description": "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long.",
+          "description": "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long. It survives signing out of the browser it came from, not a new password or removing the person.",
           "default": 12
         }
       },

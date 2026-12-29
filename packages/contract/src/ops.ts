@@ -641,7 +641,7 @@ export const ops = {
     method: "DELETE",
     path: "/api/me/devices/:family",
     scope: "account",
-    summary: "Sign a TV out; it takes effect at its next token refresh.",
+    summary: "Sign a TV out, at once.",
     params: v.object({ family: v.string() }),
     output: v.object({ ok: v.literal(true) }),
   },
@@ -656,8 +656,7 @@ export const ops = {
     method: "DELETE",
     path: "/api/me/apps",
     scope: "account",
-    summary:
-      "Take an app's access away: its refresh tokens stop working at once, an access token it holds at its expiry.",
+    summary: "Take an app's access away: every token it holds stops working at once.",
     query: AppQuery,
     output: v.object({ ok: v.literal(true) }),
   },
