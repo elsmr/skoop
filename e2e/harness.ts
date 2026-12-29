@@ -536,6 +536,7 @@ export type Home = {
 // A throwaway SKOOP_HOME wired to the fakes and the in-process engine.
 // `origins`: the addresses the daemon accepts requests for beyond its own (the HMR server, an emulator).
 // `idp`: the provider people can sign in at, `fakes().idp`; with `groups`, their groups there decide their role.
+// `scim`: what that provider may send people with.
 export const home = async (
   fake: string,
   {
@@ -543,7 +544,14 @@ export const home = async (
     listen = `127.0.0.1:${freePort()}`,
     idp,
     groups = false,
-  }: { origins?: string[]; listen?: string; idp?: FakeOidc; groups?: boolean } = {},
+    scim,
+  }: {
+    origins?: string[];
+    listen?: string;
+    idp?: FakeOidc;
+    groups?: boolean;
+    scim?: { token: string; token_expires: string };
+  } = {},
 ): Promise<Home> => {
   const dir = await tempDir("home");
   const movies = join(dir, "Movies");
@@ -585,6 +593,7 @@ export const home = async (
             `client_id = ${JSON.stringify(idp.clientId)}`,
             `client_secret = ${JSON.stringify(idp.clientSecret)}`,
             ...(groups ? ['owner_groups = ["admins"]', 'manager_groups = ["crew"]', 'viewer_groups = ["family"]'] : []),
+            ...(scim ? ["[auth.scim]", `token = "${scim.token}"`, `token_expires = "${scim.token_expires}"`] : []),
           ]
         : []),
       "",

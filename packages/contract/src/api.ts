@@ -582,6 +582,13 @@ export const UserView = v.object({
   // `roleUpTo` if they have signed in there since groups were set.
   roleFromGroups: v.optional(v.picklist(["sets", "limits"])),
   roleUpTo: v.optional(v.picklist(ROLES)),
+  // Whether they can be here at all. `activeFrom` names what keeps them turned off, where
+  // an owner cannot turn them on: their groups at that provider, or the provider itself.
+  active: v.boolean(),
+  activeFrom: v.optional(v.picklist(["groups", "provider"])),
+  // The provider has sent them here over SCIM: it turns them off and on, and sends them
+  // again when they are removed here.
+  managed: v.optional(v.boolean()),
 });
 export type UserView = v.InferOutput<typeof UserView>;
 // GET /api/me: who the token belongs to.
@@ -593,6 +600,7 @@ export const UserPatch = v.object({
   name: v.optional(UserName),
   role: v.optional(v.picklist(ROLES)),
   password: v.optional(Password),
+  active: v.optional(v.boolean()),
 });
 export type UserPatch = v.InferInput<typeof UserPatch>;
 
@@ -741,8 +749,16 @@ export type OAuthStatus = v.InferOutput<typeof OAuthStatus>;
 // not good, `denied` it or the person said no, `ungrouped` it said nothing about
 // their groups, which decide who gets in, `expired` this browser has no such
 // sign-in under way, `insecure` this address is plain http, `throttled` too many
-// failures.
-export type SignInError = "unavailable" | "failed" | "denied" | "ungrouped" | "expired" | "insecure" | "throttled";
+// failures, `off` they are turned off here.
+export type SignInError =
+  | "unavailable"
+  | "failed"
+  | "denied"
+  | "ungrouped"
+  | "expired"
+  | "insecure"
+  | "throttled"
+  | "off";
 // GET /api/me/provider: what someone can do about signing in at the OpenID
 // provider themselves. No `provider` where that does not work on this address.
 export const ProviderLink = v.object({
@@ -753,6 +769,8 @@ export const ProviderLink = v.object({
   password: v.boolean(),
   // Once linked, their groups there limit their role.
   roleFromGroups: v.boolean(),
+  // The provider sent them over SCIM, so the two belong together and cannot be unlinked.
+  managed: v.boolean(),
 });
 export type ProviderLink = v.InferOutput<typeof ProviderLink>;
 // POST /oauth/oidc/link and /oauth/oidc/unlink.
@@ -762,8 +780,8 @@ export type ProviderLinkAsk = v.InferInput<typeof ProviderLinkAsk>;
 // `reauth` the provider did not ask who they are again, `taken` that account
 // signs in as someone else here, `linked` they have one already, `password` it
 // was wrong, `only_way_in` there would be no other, `raise` their groups there
-// would give them a higher role.
-export type LinkError = SignInError | "reauth" | "taken" | "linked" | "password" | "only_way_in" | "raise";
+// would give them a higher role, `managed` the provider looks after the account here.
+export type LinkError = SignInError | "reauth" | "taken" | "linked" | "password" | "only_way_in" | "raise" | "managed";
 // POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,
 // so this is the contract the web client checks against, not a type the server binds to.
 export const Grant = v.object({

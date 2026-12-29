@@ -1,6 +1,6 @@
 import { access, constants } from "node:fs/promises";
 import { buildAdapters, ffprobeCheck, subtitleProviders } from "../adapters";
-import { type Config, hookUrl, paths } from "../config";
+import { type Config, hookUrl, paths, TOKEN_NOTICE_DAYS, tokenDaysLeft } from "../config";
 import type { Db } from "../db";
 import { listFollows } from "../db";
 import { freeBytes, gb, hardlinks } from "../plan/disk";
@@ -122,6 +122,25 @@ const hookChecks = (config: Config, daemonUp: boolean, downloaders: Downloader[]
     ),
   );
 
+// Once the token is over, whoever is removed at the provider stays here.
+const scimCheck = ({ auth }: Config): Check[] => {
+  if (!auth.scim || !auth.oidc) return [];
+  const left = tokenDaysLeft(auth.scim.token_expires);
+  const last = auth.scim.token_expires.toString();
+  const renew = `put a new one in auth.scim.token, with its token_expires, and at ${auth.oidc.name}, then restart the daemon`;
+  return [
+    left < 0
+      ? {
+          name: "scim token",
+          ok: false,
+          detail: `expired on ${last}: people removed at ${auth.oidc.name} stay in Skoop; ${renew}`,
+        }
+      : left <= TOKEN_NOTICE_DAYS
+        ? { name: "scim token", ok: "warn", detail: `works until ${last}; ${renew}` }
+        : { name: "scim token", ok: true, detail: `works until ${last}` },
+  ];
+};
+
 // `remote: false` keeps to what this host can answer on its own — the web app
 // shows that on load and calls the services only when asked.
 export type DoctorInput = { config: Config; db: Db; daemonUp: boolean; remote: boolean };
@@ -205,6 +224,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
           ...grouped("setup", [
             { name: "config", ok: true, detail: paths.configFile },
             { name: "db", ok: true, detail: paths.db },
+            ...scimCheck(config),
             ...hooks,
           ]),
           ...grouped("download", hl),

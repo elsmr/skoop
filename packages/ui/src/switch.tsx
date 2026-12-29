@@ -6,12 +6,14 @@ function Switch({
   label,
   disabled,
   id,
+  describedBy,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   disabled?: boolean;
   id?: string;
+  describedBy?: string;
 }) {
   return (
     <button
@@ -20,6 +22,7 @@ function Switch({
       id={id}
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(

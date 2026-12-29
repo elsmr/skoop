@@ -6,18 +6,22 @@ import {
   CIMD_SCOPES,
   cliSecret,
   CLIENTS,
+  configureLog,
   createUser,
+  decideDeviceCode,
   deleteUser,
   DEVICE_GRANT,
   getSession,
   getUserByName,
   hashPassword,
+  linkIdentity,
   listAppGrants,
   listUsers,
   openDb,
   parseConfig,
   revokeUserAuth,
   signingKey,
+  signInIdentity,
   updateUser,
 } from "@skoop/core";
 import { unwrap } from "@skoop/core/test";
@@ -25,6 +29,10 @@ import { addressOf, failureWindow, oauth } from "./oauth";
 import { type DeviceAsk, type Role, SCOPE_GROUPS, SCOPES } from "@skoop/contract";
 
 const root = mkdtempSync(join(tmpdir(), "skoop-oauth-"));
+const lines: Record<string, unknown>[] = [];
+configureLog({ sinks: [(level, msg, fields) => lines.push({ level, msg, ...fields })], level: "debug" });
+afterAll(() => configureLog({ sinks: [], level: "info" }));
+const logged = (msg: string) => lines.filter((l) => l.msg === msg);
 const config = unwrap(parseConfig({ library: { movies: join(root, "m"), series: join(root, "s") } }));
 const db = unwrap(openDb(":memory:"));
 const key = unwrap(await signingKey(join(root, "oauth.pem")));
@@ -180,6 +188,8 @@ test("addressOf: X-Forwarded-For counts only behind origins and from a peer wher
   expect(addressOf(req, "172.18.0.2", true)).toBe("198.51.100.7");
   expect(addressOf(req, "8.8.8.8", true)).toBe("8.8.8.8");
   expect(addressOf(req, "127.0.0.1", false)).toBe("127.0.0.1");
+  const junk = new Request("http://x/", { headers: { "x-forwarded-for": "x".repeat(9000) } });
+  expect(addressOf(junk, "127.0.0.1", true)).toBe("127.0.0.1");
 });
 
 test("failureWindow: at its key limit it forgets the longest-quiet key; failures age out or are forgiven", async () => {
@@ -747,6 +757,72 @@ test("a deleted person's tokens are refused at once, those for media and a cast 
   unwrap(deleteUser(db, user.id));
   expect(await reaches(access)).toEqual([401, 401, 401]);
   expect([await plays(stream), await plays(cast)]).toEqual([401, 401]);
+});
+
+test("someone turned off: no way in and nothing they hold works, until they are on again", async () => {
+  const { user, tab, access, stream, cast } = await signedIn("off", "viewer");
+  const there = { issuer: "https://id.example", subject: "off" };
+  unwrap(linkIdentity(db, user.id, there));
+  const poll = (device_code: string) =>
+    form("/oauth/token", { grant_type: DEVICE_GRANT, client_id: "skoop-tv", device_code });
+  // A TV they have approved, which has not come for its tokens yet.
+  const approved = async (): Promise<string> => {
+    const asked: { device_code: string; user_code: string } = await (
+      await form("/oauth/device_authorization", { client_id: "skoop-tv" })
+    ).json();
+    unwrap(decideDeviceCode(db, asked.user_code.replace("-", ""), user.id, true));
+    return asked.device_code;
+  };
+  const swap = () =>
+    form("/oauth/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token: access,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    });
+  const held = async () => [
+    (await reaches(access))[0],
+    await plays(stream),
+    await plays(cast),
+    (await swap()).status,
+    locationOf(
+      await fetch(authorizeUrl("library:read"), {
+        redirect: "manual",
+        headers: { cookie: `skoop_as=${tab.held("skoop_as")}` },
+      }),
+    ).pathname,
+  ];
+  const enters = async () => [
+    (await post("/oauth/login", { name: "off", password: "correct horse" }, { "sec-fetch-site": "same-origin" }))
+      .status,
+    unwrap(signInIdentity(db, there)).kind,
+  ];
+  const offBy = (list: string) => db.$client.run(`UPDATE users SET off_by = '${list}' WHERE id = ${user.id}`);
+  const [first, second] = [await approved(), await approved()];
+  expect([await held(), await enters()]).toEqual([
+    [200, 200, 200, 200, "/callback"],
+    [200, "in"],
+  ]);
+
+  // By the mark alone, with every sign-in still on record: each way asks for itself.
+  offBy('["owner"]');
+  const shut = [401, 401, 401, 400, "/login"];
+  expect([await held(), await enters()]).toEqual([shut, [401, "off"]]);
+  expect((await poll(first)).status).not.toBe(200);
+  expect(await tab.refresh()).not.toBe(200);
+  expect(logged("login refused").at(-1)).toMatchObject({ name: "off", off_by: "owner" });
+  offBy("[]");
+  expect(await held()).toEqual([200, 200, 200, 200, "/callback"]);
+
+  expect(unwrap(updateUser(db, user.id, { turn: { off: "owner" } })).active).toBe(false);
+  expect([await held(), await enters()]).toEqual([shut, [401, "off"]]);
+  // On again they start over; only a cast's token, which is the person's and no sign-in's, goes on.
+  unwrap(updateUser(db, user.id, { turn: { on: ["owner"] } }));
+  expect([await held(), await enters()]).toEqual([
+    [401, 401, 200, 400, "/login"],
+    [200, "in"],
+  ]);
+  expect([(await poll(second)).status, await tab.refresh()]).toEqual([400, 400]);
 });
 
 test("a demoted person's token keeps only what the new role allows; a promoted one's gains nothing until refreshed", async () => {

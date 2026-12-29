@@ -175,6 +175,55 @@ test("auth.oidc.scopes: single words only, as they are joined by spaces", () => 
   expect(oidc({ ...OIDC, scopes: [""] })).toBeErr();
 });
 
+const SCIM = { token: "0123456789".repeat(4), token_expires: "2027-12-31" };
+const scim = (block: Record<string, unknown>, auth: Record<string, unknown> = { oidc: OIDC }) =>
+  parseConfig({ auth: { ...auth, scim: { ...SCIM, ...block } } }).map((c) => c.auth.scim);
+
+test("auth.scim: a long token, a last day, and the provider it belongs to are all needed; none is printed", () => {
+  expect(scim({})).toBeOk(expect.objectContaining({ token: SCIM.token, allow_http: false }));
+  expect(scim({ token: "a".repeat(32) })).toBeOk();
+  const wrong: [Record<string, unknown>, string][] = [
+    [{ token: "secret7".repeat(4) + "123" }, "auth.scim.token: must be 32 characters or more"],
+    [{ token: "secret7 ".repeat(5) }, "auth.scim.token: may hold only"],
+    [{ token: undefined }, "auth.scim.token: "],
+    [{ token_expires: undefined }, "auth.scim.token_expires: "],
+    ...["never", "2027-02-30", "31-12-2027", "2027-12-31T00:00:00Z", 20271231].map(
+      (token_expires): [Record<string, unknown>, string] => [
+        { token_expires },
+        "auth.scim.token_expires: must be a date",
+      ],
+    ),
+    [{ owner_groups: [] }, "auth.scim.owner_groups: must name a group"],
+    [{ tokn: "secret7" }, "auth.scim.tokn: unknown key"],
+  ];
+  for (const [block, says] of wrong) {
+    const message = scim(block).match(
+      () => "accepted",
+      (f) => JSON.stringify(f),
+    );
+    expect(message).toContain(says);
+    expect(message).not.toContain("secret7");
+  }
+  expect(scim({}, {})).toBeErr(
+    expect.objectContaining({ message: expect.stringContaining("auth.scim: needs auth.oidc") }),
+  );
+});
+
+test("auth.scim by environment: a token of digits stays text, and empty variables count as unset", () => {
+  const env = (vars: Record<string, string>) =>
+    parseConfig(
+      applyEnv(
+        { auth: { oidc: OIDC } },
+        Object.fromEntries(Object.entries(vars).map(([k, value]) => [`SKOOP_AUTH__SCIM__${k}`, value])),
+      ),
+    ).map((c) => c.auth.scim);
+  expect(
+    env({ TOKEN: SCIM.token, TOKEN_EXPIRES: "2027-12-31", OWNER_GROUPS: '["admins"]', ALLOW_HTTP: "true" }),
+  ).toBeOk(expect.objectContaining({ token: SCIM.token, owner_groups: ["admins"], allow_http: true }));
+  expect(env({ TOKEN: "", TOKEN_EXPIRES: "", OWNER_GROUPS: "" })).toBeOk(undefined);
+  expect(env({ TOKEN: SCIM.token })).toBeErr();
+});
+
 test("schema/config.json is generated from ConfigSchema (bun run schema)", async () => {
   const committed = await Bun.file(new URL("../../../schema/config.json", import.meta.url)).json();
   expect(committed).toEqual(configJsonSchema());

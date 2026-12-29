@@ -11,6 +11,7 @@ import {
   deleteUser,
   digest,
   getSession,
+  getUser,
   getUserByName,
   hashPassword,
   log,
@@ -54,6 +55,7 @@ type Options = {
   path?: string;
   clientSecret?: string;
   oidc?: Record<string, unknown> & { groups_claim?: string };
+  scim?: Record<string, unknown>;
   daemon?: Record<string, unknown>;
   // Sent with every request, as a proxy would.
   headers?: Record<string, string>;
@@ -68,6 +70,7 @@ const rig = ({
   path,
   clientSecret,
   oidc = {},
+  scim,
   daemon = {},
   headers = {},
   setupFile,
@@ -79,6 +82,7 @@ const rig = ({
       daemon,
       auth: {
         oidc: { issuer: idp.issuer, client_id: idp.clientId, client_secret: idp.clientSecret, ...oidc },
+        ...(scim && { scim: { token: "t".repeat(40), token_expires: "2999-12-31", ...scim } }),
       },
     }),
   );
@@ -382,12 +386,26 @@ test("groups: losing them all refuses the sign-in and ends every other one", asy
   const phone = browser();
   expect(errorOf(await phone.signIn())).toBe("denied");
   expect([phone.session(), unwrap(getSession(db, laptop.session()))]).toEqual(["", undefined]);
-  // What is left of them has the least a role can.
-  expect(roles()).toEqual({ elias: "owner", lena: "viewer" });
+  // Turned off, so that no other way in is left either.
+  expect(db.$client.query("SELECT off_by FROM users WHERE name = 'lena'").get()).toEqual({ off_by: '["groups"]' });
   expect(calls("token")).toHaveLength(2);
   give(["crew"]);
   expect(errorOf(await phone.signIn())).toBe("signed in, at /");
   expect(roles().lena).toBe("manager");
+  expect(logged("turned on")).toMatchObject([{ level: "info", "user.name": "lena", by: "groups" }]);
+});
+
+test("someone an owner turned off is told so at the provider's sign-in, and gets no session", async () => {
+  const { browser, db, elias } = grouped(["crew"]);
+  elias();
+  await browser().signIn();
+  const id = unwrap(getUserByName(db, "lena"))?.id ?? 0;
+  unwrap(updateUser(db, id, { turn: { off: "owner" } }));
+  const phone = browser();
+  expect([errorOf(await phone.signIn()), phone.session()]).toEqual(["off", ""]);
+  expect(logged("login refused")).toMatchObject([
+    { level: "warn", "user.name": "lena", why: expect.stringContaining("turned off by owner") },
+  ]);
 });
 
 test("groups: a malformed claim refuses, and changes nobody", async () => {
@@ -428,15 +446,24 @@ test("groups: no claim at all may be a mistake in the setup or no group, for som
   expect(unwrap(getSession(db, session))?.user.name).toBe("lena");
 });
 
+test("groups in auth.scim only: someone the provider has not sent is refused like one without a claim, and the log says why", async () => {
+  const { browser, names } = rig({ scim: { viewer_groups: ["family"] } });
+  const tab = browser();
+  expect([errorOf(await tab.signIn()), tab.session(), names()]).toEqual(["ungrouped", "", []]);
+  expect(logged("login refused")).toMatchObject([
+    { level: "warn", subject: "u-1", code: "ungrouped", why: expect.stringContaining("has not sent them over SCIM") },
+  ]);
+});
+
 test("groups: no claim at all means no group left for someone who got in by one, as Keycloak says it", async () => {
-  const { browser, db, give, roles, elias } = grouped(["crew"]);
+  const { browser, db, give, elias } = grouped(["crew"]);
   elias();
   const laptop = browser();
   await laptop.signIn();
   give(undefined);
   expect(errorOf(await browser().signIn())).toBe("denied");
   expect(unwrap(getSession(db, laptop.session()))).toBeUndefined();
-  expect(roles()).toEqual({ elias: "owner", lena: "viewer" });
+  expect(unwrap(getUserByName(db, "lena"))?.active).toBe(false);
   // Still so the time after, and over once they are in a group again.
   expect(errorOf(await browser().signIn())).toBe("denied");
   give(["family"]);
@@ -508,6 +535,7 @@ test("groups: the last owner is let in as owner whatever they say, with a warnin
   expect(errorOf(await browser().signIn())).toBe("signed in, at /");
   unwrap(createUser(db, { name: "elias", role: "owner", passwordHash: "x" }));
   expect(errorOf(await browser().signIn())).toBe("denied");
+  expect(unwrap(getUserByName(db, "lena"))?.active).toBe(false);
   expect(roles()).toEqual({ elias: "owner", ghost: "owner", lena: "viewer" });
 });
 
@@ -709,7 +737,7 @@ test("linking with groups set: the rules of a sign-in, and a refusal takes nothi
   // From then on a group's, so no claim means no group left.
   second.idp.twist({ claims: without("groups"), userinfo: without("groups") });
   expect(errorOf(await second.browser().signIn("crew"))).toBe("denied");
-  expect(second.role()).toBe("viewer");
+  expect(unwrap(getUser(second.db, second.elias.id))).toMatchObject({ role: "manager", active: false });
 });
 
 test("linking never raises a role: whoever is at the provider then may not be who asked", async () => {

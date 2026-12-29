@@ -84,6 +84,7 @@ const seed = await seeder();
 // Three minutes of video (~9 MB) at 60 kB/s: one of Tidewater's episodes
 // takes a few minutes to arrive, so there is something to play while it does.
 const trickle = await seeder({ seconds: 180, uploadBps: 60_000 });
+const scim = { token: crypto.randomUUID() + crypto.randomUUID(), token_expires: "2999-12-31" };
 const h = await home(fake.url, {
   listen: `${lan ? "0.0.0.0" : "127.0.0.1"}:${DAEMON_PORT}`,
   // The web app first: it is what setup hints point at. 10.0.2.2 is the Android emulator's
@@ -91,6 +92,7 @@ const h = await home(fake.url, {
   origins: [web, `http://localhost:${DAEMON_PORT}`, `http://10.0.2.2:${DAEMON_PORT}`],
   idp: fake.idp,
   groups: true,
+  scim,
 });
 const d = await daemon(h, ["bun", "--watch", "--no-clear-screen", MAIN]);
 if (!d.up) {
@@ -252,6 +254,7 @@ console.log(`
   provider:   "Sign in with Halden ID", a fake that asks who to be and in which groups: admins own, crew manages,
               family watches, no group is refused; mara has no groups claim at all, which is a mistake in the setup
               sign out there, one browser or everywhere: ${fake.idp.issuer}/sessions
+  scim:       ${d.url}/scim/v2, as the provider would with "Authorization: Bearer ${scim.token}"
   tv:         ${tvAt.join(" · ")}; its code is approved as ${USER.name}
   home:       ${h.dir}
   logs:       tail -f ${join(h.dir, "daemon.log")}

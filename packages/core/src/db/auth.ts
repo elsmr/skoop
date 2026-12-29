@@ -1,5 +1,21 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
-import { invalid, type Role, type Device, USER_NAME_MAX } from "@skoop/contract";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { invalid, OFF_REASONS, type OffReason, type Role, type Device, USER_NAME_MAX } from "@skoop/contract";
 import { CLIENTS, secret, userNameFrom } from "../auth";
 import type { Db } from "./index";
 import {
@@ -12,6 +28,9 @@ import {
   oauthCodes,
   oauthDeviceCodes,
   oauthTokens,
+  scimGroups,
+  scimMembers,
+  scimUsers,
   type Session,
   sessions,
   type User,
@@ -32,6 +51,18 @@ export const hasOwner = (db: Db): R<boolean> =>
 
 export const getUser = (db: Db, id: number): R<User | undefined> =>
   attempt(SCOPE, () => db.select().from(users).where(eq(users.id, id)).get());
+
+// Whether someone may be in here at all, whichever way they came. Every way in, and
+// every request of someone who is in, asks this and not whether the row is there.
+const isActive = eq(users.active, true);
+export const getActiveUser = (db: Db, id: number): R<User | undefined> =>
+  attempt(SCOPE, () =>
+    db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, id), isActive))
+      .get(),
+  );
 
 export const getUserByName = (db: Db, name: string): R<User | undefined> =>
   attempt(SCOPE, () => db.select().from(users).where(eq(users.name, name)).get());
@@ -59,35 +90,53 @@ export const claimOwner = (db: Db, u: { name: string; passwordHash: string }): R
       .immediate(),
   ).andThen((r) => r);
 
-// The install must keep someone who can manage it, so another owner counts only
-// with a way in: a password, or an identity at `issuer`, the provider in use.
+// The install must keep someone who can manage it, so an owner counts only while
+// turned on, and another one only with a way in: a password, or an identity at
+// `issuer`, the provider in use.
 // Only true inside the transaction that makes the change, as that owner may be
 // going at the same time.
-const isLastOwner = (db: Db, id: number, issuer?: string): boolean => {
-  const owners = db.select().from(users).where(eq(users.role, "owner")).all();
-  const hasWayIn = (u: User) =>
-    u.passwordHash !== null || (issuer !== undefined && hasIdentity(db, u.id, issuer).unwrapOr(false));
-  return owners.some((u) => u.id === id) && !owners.some((u) => u.id !== id && hasWayIn(u));
+export const isLastOwner = (db: Db, id: number, issuer?: string): boolean => {
+  const signsInThere =
+    issuer === undefined
+      ? undefined
+      : inArray(users.id, db.select({ id: identities.userId }).from(identities).where(eq(identities.issuer, issuer)));
+  const anOwner = (more: SQL | undefined) =>
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.role, "owner"), isActive, more))
+      .limit(1)
+      .get() !== undefined;
+  return anOwner(eq(users.id, id)) && !anOwner(and(ne(users.id, id), or(isNotNull(users.passwordHash), signsInThere)));
 };
-const lastOwner = () => err(invalid("the last owner cannot be removed or demoted", "last_owner"));
+const lastOwner = () => err(invalid("the last owner cannot be removed, demoted or turned off", "last_owner"));
+
+// Turning someone off signs them out everywhere; everything else of theirs stays.
+// They are on again once each who turned them off has taken it back.
+export type Turn = { off: OffReason } | { on: readonly OffReason[] };
+const turned = (offBy: OffReason[], turn: Turn): OffReason[] =>
+  "off" in turn ? [...new Set([...offBy, turn.off])] : offBy.filter((by) => !turn.on.includes(by));
 
 export const updateUser = (
   db: Db,
   id: number,
-  p: Partial<Pick<User, "name" | "role" | "passwordHash" | "prefs">>,
+  { turn, ...p }: Partial<Pick<User, "name" | "role" | "passwordHash" | "prefs">> & { turn?: Turn },
   issuer?: string,
 ): R<User> =>
   attempt(SCOPE, () =>
     db.$client
       .transaction((): R<User> => {
-        if (p.role !== undefined && p.role !== "owner" && isLastOwner(db, id, issuer)) return lastOwner();
+        const before = db.select().from(users).where(eq(users.id, id)).get();
+        if (!before) return err(fail(SCOPE, `no user ${id}`));
+        const goes = (p.role !== undefined && p.role !== "owner") || (turn !== undefined && "off" in turn);
+        if (goes && isLastOwner(db, id, issuer)) return lastOwner();
         const row = db
           .update(users)
-          .set({ ...p, updatedAt: now() })
+          .set({ ...p, ...(turn ? { offBy: turned(before.offBy, turn) } : {}), updatedAt: now() })
           .where(eq(users.id, id))
           .returning()
           .get();
-        return row ? ok(row) : err(fail(SCOPE, `no user ${id}`));
+        return before.active && !row.active ? revokeUserAuth(db, id).map(() => row) : ok(row);
       })
       .immediate(),
   ).andThen((r) => r);
@@ -111,32 +160,97 @@ export const deleteUser = (db: Db, id: number, issuer?: string): R<boolean> =>
 export type GroupRole = Role | null | "missing" | undefined;
 
 // `was`: the role before the groups gave another. `kept`: the groups say less
-// than owner, or nothing, but there is no other owner. `unsaid`: the claim is
-// missing for someone no group has let in before; nothing has changed.
+// than owner, or nothing, but there is no other owner. `on`: they were turned off
+// for want of a group. `unsaid`: the claim is missing for someone no group has let
+// in before; nothing has changed. `unsent`: the provider has not sent them over SCIM,
+// where only that says which groups they are in; nothing has changed either. `off`: turned off, and not by their groups.
 export type SignedIn =
-  | { kind: "in"; user: User; created: boolean; was?: Role; kept?: true }
+  | { kind: "in"; user: User; created: boolean; was?: Role; kept?: true; on?: true }
   | { kind: "refused"; user?: User }
-  | { kind: "unsaid"; user?: undefined };
+  | { kind: "off"; user: User }
+  | { kind: "unsaid"; user?: undefined }
+  | { kind: "unsent"; user?: undefined };
 
 // As the provider writes it, so it goes to screens and terminals without what could
 // steer them: control characters, and those that turn the direction of text around.
 const STEERING = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
-const calledThere = (name = ""): string | null =>
+export const printable = (name = ""): string | null =>
   [...name.slice(0, 1000).replace(STEERING, "").trim()].slice(0, USER_NAME_MAX).join("") || null;
 const RANK: Record<Role, number> = { viewer: 0, manager: 1, owner: 2 };
 export const outranks = (a: Role, b: Role): boolean => RANK[a] > RANK[b];
-// The user this identity belongs to, made the first time it is seen. An
-// existing user is never matched by name: whoever picks their name at the
-// provider would get in as them. A taken name gets a number instead.
+
+// What someone's groups say, done: turned off without one that lets them in, on again
+// with one, and their role along with it; without one that is the least there is, or
+// whoever turns them on by hand would give back what they had lost. A linked account's role is never raised, only
+// lowered: it may have been linked by someone else than its user (linkIdentity), who
+// would rise with every group its owner at the provider gets. The last owner stays one.
+// Someone off for another reason stays off, with the role their groups say meanwhile.
+export type Followed = { user: User; was?: Role; kept?: true; turned?: "on" | "off" };
+export const followGroups = (
+  db: Db,
+  known: User,
+  { allowed, linked = false, issuer }: { allowed: Role | null; linked?: boolean; issuer: string },
+): R<Followed> => {
+  if (allowed !== "owner" && isLastOwner(db, known.id, issuer)) return ok({ user: known, kept: true });
+  const lowest = allowed ?? (linked ? known.role : "viewer");
+  const role = linked && outranks(lowest, known.role) ? known.role : lowest;
+  const shut = known.offBy.includes("groups");
+  if (role === known.role && shut === (allowed === null)) return ok({ user: known });
+  const turn: Turn = allowed === null ? { off: "groups" } : { on: ["groups"] };
+  return updateUser(db, known.id, { role, turn }, issuer).map((user) => ({
+    user,
+    ...(role === known.role ? {} : { was: known.role }),
+    ...(user.active === known.active ? {} : { turned: user.active ? "on" : "off" }),
+  }));
+};
+
+// Someone new, by what the provider calls them. A taken name gets a number: an existing
+// user is never matched by name, as whoever picks their name at the provider would then
+// get in as them.
+export const addNamed = (db: Db, called: string, role: Role): User => {
+  const all = db.select({ name: users.name }).from(users).all();
+  const taken = new Set(all.map((u) => u.name.toLowerCase()));
+  const name = userNameFrom(called);
+  const free = Array.from({ length: taken.size + 1 }, (_, i) => (i === 0 ? "" : String(i + 1)))
+    .map((n) => name.slice(0, USER_NAME_MAX - n.length) + n)
+    .find((n) => !taken.has(n.toLowerCase()));
+  return db
+    .insert(users)
+    .values({ name: free ?? secret(8), role })
+    .returning()
+    .get();
+};
+
+// The role that groups by these names give; null where none of them lets anyone in.
+export type RoleOf = (groups: string[]) => Role | null;
+// The groups the provider at `issuer` has put them in over SCIM; undefined for someone it has not sent.
+export const scimGroupsOf = (db: Db, issuer: string, userId: number): R<string[] | undefined> =>
+  attempt(SCOPE, () => {
+    const rows = db
+      .select({ name: scimGroups.displayName })
+      .from(scimUsers)
+      .leftJoin(scimMembers, eq(scimMembers.memberId, scimUsers.id))
+      .leftJoin(scimGroups, eq(scimGroups.id, scimMembers.groupId))
+      .where(and(eq(scimUsers.issuer, issuer), eq(scimUsers.userId, userId)))
+      .all();
+    return rows.length === 0 ? undefined : rows.flatMap((g) => g.name ?? []);
+  });
+
+// The user this identity belongs to, made the first time it is seen (addNamed).
 // `role` is what the person's groups say; left out, someone new is a viewer and
-// the role is the owner's to set. With null they get in nowhere, and what they
-// had ends: also their role, or they would go on counting as an owner.
-// A linked account's role is never raised, only lowered: it may have been linked by
-// someone else than its user (linkIdentity), who would rise with every group its
-// owner at the provider gets.
+// the role is the owner's to set. With null they are turned off (followGroups).
+// `scimRole` is there when membership over SCIM decides instead: then what they say
+// at sign-in counts only for someone the provider has not sent, and where that says
+// nothing either, nobody but the last owner gets in.
 export const signInIdentity = (
   db: Db,
-  { issuer, subject, name, role: said }: { issuer: string; subject: string; name?: string; role?: GroupRole },
+  {
+    issuer,
+    subject,
+    name,
+    role: claimed,
+    scimRole,
+  }: { issuer: string; subject: string; name?: string; role?: GroupRole; scimRole?: RoleOf },
 ): R<SignedIn> =>
   attempt(SCOPE, () =>
     db.$client
@@ -149,40 +263,43 @@ export const signInIdentity = (
           .where(itself)
           .get();
         const known = found?.users;
+        const sent = known && scimRole ? scimGroupsOf(db, issuer, known.id) : ok(undefined);
+        if (sent.isErr()) return err(sent.error);
+        const unsent = scimRole !== undefined && !sent.value && claimed === undefined;
+        const said = scimRole && sent.value ? scimRole(sent.value) : unsent ? "missing" : claimed;
         // Also when the claim is missing because groups were only just turned on.
         const alone = known !== undefined && isLastOwner(db, known.id, issuer);
+        if (unsent && !alone) return ok({ kind: "unsent" });
         if (said === "missing" && !found?.identities.groupRole && !alone) return ok({ kind: "unsaid" });
         const allowed = said === "missing" ? null : said;
         if (known) {
           // Let in nowhere now, someone a group had let in may at most be what a refusal leaves.
           const groupRole = allowed === null ? found?.identities.groupRole && "viewer" : (allowed ?? null);
           db.update(identities)
-            .set({ name: calledThere(name), groupRole })
+            .set({ name: printable(name), groupRole })
             .where(itself)
             .run();
-          const raised = allowed && found?.identities.linked && outranks(allowed, known.role);
-          const role = raised ? known.role : allowed;
-          if (role === undefined || role === known.role) return ok({ kind: "in", user: known, created: false });
-          if (alone) return ok({ kind: "in", user: known, created: false, kept: true });
-          return updateUser(db, known.id, { role: role ?? "viewer" }, issuer).andThen((user): R<SignedIn> =>
-            role === null
-              ? revokeUserAuth(db, user.id).map(() => ({ kind: "refused", user }))
-              : ok({ kind: "in", user, created: false, was: known.role }),
-          );
+          return (
+            allowed === undefined
+              ? ok<Followed>({ user: known })
+              : followGroups(db, known, { allowed, linked: found?.identities.linked, issuer })
+          ).map(({ user, was, kept, turned: way }): SignedIn => {
+            if (allowed === null && !kept) return { kind: "refused", user };
+            if (!user.active) return { kind: "off", user };
+            return {
+              kind: "in",
+              user,
+              created: false,
+              ...(was && { was }),
+              ...(kept && { kept }),
+              ...(way === "on" ? { on: true as const } : {}),
+            };
+          });
         }
         if (allowed === null) return ok({ kind: "refused" });
-        const all = db.select({ name: users.name }).from(users).all();
-        const taken = new Set(all.map((u) => u.name.toLowerCase()));
-        const free = Array.from({ length: taken.size + 1 }, (_, i) => (i === 0 ? "" : String(i + 1)))
-          .map((n) => userNameFrom(name ?? "").slice(0, USER_NAME_MAX - n.length) + n)
-          .find((n) => !taken.has(n.toLowerCase()));
-        const user = db
-          .insert(users)
-          .values({ name: free ?? secret(8), role: allowed ?? "viewer" })
-          .returning()
-          .get();
+        const user = addNamed(db, name ?? "", allowed ?? "viewer");
         db.insert(identities)
-          .values({ issuer, subject, userId: user.id, name: calledThere(name), groupRole: allowed })
+          .values({ issuer, subject, userId: user.id, name: printable(name), groupRole: allowed })
           .run();
         return ok({ kind: "in", user, created: true });
       })
@@ -252,11 +369,17 @@ export const signOutAtProvider = (
 // would hand them their role.
 export type Linked =
   | { kind: "linked"; user: User; was?: Role; kept?: true }
-  | { kind: "refused" | "unsaid" | "taken" | "has-one" | "raise" };
+  | { kind: "refused" | "unsaid" | "unsent" | "taken" | "has-one" | "raise" };
 export const linkIdentity = (
   db: Db,
   userId: number,
-  { issuer, subject, name, role }: { issuer: string; subject: string; name?: string; role?: GroupRole },
+  {
+    issuer,
+    subject,
+    name,
+    role: claimed,
+    scimRole,
+  }: { issuer: string; subject: string; name?: string; role?: GroupRole; scimRole?: RoleOf },
 ): R<Linked> =>
   attempt(SCOPE, () =>
     db.$client
@@ -270,13 +393,18 @@ export const linkIdentity = (
           .all();
         if (at.some((i) => i.subject === subject && i.userId !== userId)) return ok({ kind: "taken" });
         if (at.length > 0) return ok({ kind: "has-one" });
+        const sent = scimRole ? scimGroupsOf(db, issuer, userId) : ok(undefined);
+        if (sent.isErr()) return err(sent.error);
+        if (scimRole && !sent.value && claimed === undefined && !isLastOwner(db, userId, issuer))
+          return ok({ kind: "unsent" });
+        const role = scimRole && sent.value ? scimRole(sent.value) : claimed;
         if (role === "missing") return ok({ kind: "unsaid" });
         if (role === null) return ok({ kind: "refused" });
         if (role !== undefined && outranks(role, user.role)) return ok({ kind: "raise" });
         const add = () =>
           db
             .insert(identities)
-            .values({ issuer, subject, userId, name: calledThere(name), linked: true, groupRole: role })
+            .values({ issuer, subject, userId, name: printable(name), linked: true, groupRole: role })
             .run();
         if (role === undefined || role === user.role) {
           add();
@@ -294,7 +422,7 @@ export const linkIdentity = (
       .immediate(),
   ).andThen((r) => r);
 
-// Takes the identity away again, and what came from it: its login sessions and
+// Takes the identity away again, with what the provider had sent of them, and what came from it: its login sessions and
 // the web app's tokens in them, except the browser this is done in (`keep`),
 // where the provider then has no more say. False when there was none.
 export const unlinkIdentity = (
@@ -308,6 +436,9 @@ export const unlinkIdentity = (
       .transaction(() => {
         const mine = and(eq(identities.issuer, issuer), eq(identities.userId, userId));
         if (db.delete(identities).where(mine).returning().all().length === 0) return false;
+        db.delete(scimUsers)
+          .where(and(eq(scimUsers.issuer, issuer), eq(scimUsers.userId, userId)))
+          .run();
         const fromIt = { issuer: null, sid: null };
         db.update(sessions).set(fromIt).where(eq(sessions.idHash, idHash)).run();
         if (keep.family)
@@ -335,7 +466,8 @@ export const hasIdentity = (db: Db, userId: number, issuer: string): R<boolean> 
   identityOf(db, userId, issuer).map((i) => i !== undefined);
 
 // The way back in for an owner who cannot sign in: whoever has a terminal on the
-// machine has the database anyway. Undefined when nobody of that name is an owner.
+// machine has the database anyway. Whoever had turned them off, they are on again.
+// Undefined when nobody of that name is an owner.
 export const resetOwnerPassword = (db: Db, name: string, passwordHash: string): R<User | undefined> =>
   attempt(SCOPE, () =>
     db.$client
@@ -346,7 +478,9 @@ export const resetOwnerPassword = (db: Db, name: string, passwordHash: string): 
           .where(and(eq(users.name, name), eq(users.role, "owner")))
           .get();
         return owner
-          ? revokeUserAuth(db, owner.id).andThen(() => updateUser(db, owner.id, { passwordHash }))
+          ? revokeUserAuth(db, owner.id).andThen(() =>
+              updateUser(db, owner.id, { passwordHash, turn: { on: OFF_REASONS } }),
+            )
           : ok(undefined);
       })
       .immediate(),
@@ -372,8 +506,8 @@ export const createSession = (
   });
 };
 
-// The same after a password was right: undefined when another took its place
-// meanwhile, as checking one takes a while.
+// The same after a password was right: undefined for someone turned off, and when
+// another took its place meanwhile, as checking one takes a while.
 export const createPasswordSession = (
   db: Db,
   checked: Pick<User, "id" | "passwordHash">,
@@ -382,7 +516,7 @@ export const createPasswordSession = (
   attempt(SCOPE, () =>
     db.$client
       .transaction(() =>
-        getUser(db, checked.id).andThen((user): R<string | undefined> =>
+        getActiveUser(db, checked.id).andThen((user): R<string | undefined> =>
           user?.passwordHash && user.passwordHash === checked.passwordHash
             ? createSession(db, user.id, ttl)
             : ok(undefined),
@@ -409,7 +543,7 @@ export const getSession = (db: Db, raw: string): R<(Session & { user: User }) | 
       .select()
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(and(eq(sessions.idHash, digest(raw)), gt(sessions.expiresAt, now())))
+      .where(and(eq(sessions.idHash, digest(raw)), gt(sessions.expiresAt, now()), isActive))
       .get();
     return row ? { ...row.sessions, user: row.users } : undefined;
   });

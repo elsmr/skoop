@@ -33,25 +33,31 @@ const SCOPE = "oidc";
 // Discovery is trusted this long; the keys have a shorter life inside the library.
 const KEPT_MS = 60 * 60_000;
 
-export type OidcOptions = {
+// Which groups give which role, in auth.oidc or in auth.scim.
+export type GroupNames = { owner_groups?: string[]; manager_groups?: string[]; viewer_groups?: string[] };
+export type OidcOptions = GroupNames & {
   issuer: string;
   client_id: string;
   client_secret: string;
   scopes: string[];
   allow_http: boolean;
   groups_claim: string;
-  owner_groups?: string[];
-  manager_groups?: string[];
-  viewer_groups?: string[];
 };
 // Whether the provider's groups decide who gets in, and as what.
-export const rolesFromGroups = (o: OidcOptions): boolean =>
+export const rolesFromGroups = (o: GroupNames): boolean =>
   (o.owner_groups ?? o.manager_groups ?? o.viewer_groups) !== undefined;
-const roleIn = (o: OidcOptions, groups: string[]): Role | null => {
+const roleIn = (o: GroupNames, groups: string[]): Role | null => {
   const within = (named: string[] = []) => named.some((g) => groups.includes(g));
   if (within(o.owner_groups)) return "owner";
   if (within(o.manager_groups)) return "manager";
   return within(o.viewer_groups) ? "viewer" : null;
+};
+// What membership over SCIM gives, where it decides roles.
+export const scimRoleOf = (config: {
+  auth: { scim?: GroupNames };
+}): ((groups: string[]) => Role | null) | undefined => {
+  const { scim } = config.auth;
+  return scim && rolesFromGroups(scim) ? (groups) => roleIn(scim, groups) : undefined;
 };
 // What ties an answer to the browser that asked.
 export type OidcAttempt = { state: string; nonce: string; verifier: string };

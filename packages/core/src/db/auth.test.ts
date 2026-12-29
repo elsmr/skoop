@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Role } from "@skoop/contract";
+import { OFF_REASONS, type Role } from "@skoop/contract";
 import { userNameFrom } from "../auth";
 import "../test";
 import { ok } from "@skoop/std/result";
@@ -407,6 +407,12 @@ test("identities: a number that makes a taken name free, compared without case a
 
 const byGroups = (db: Db, subject: string, role: Role | null) =>
   signInIdentity(db, { issuer: "i", subject, name: subject, role })._unsafeUnwrap();
+const offBy = (db: Db) =>
+  Object.fromEntries(
+    listUsers(db)
+      ._unsafeUnwrap()
+      .map((u) => [u.name, u.offBy]),
+  );
 const roles = (db: Db) =>
   Object.fromEntries(
     listUsers(db)
@@ -436,7 +442,9 @@ test("groups: only the last sign-in tells whether a missing claim means none", (
     "refused",
     "refused",
   ]);
-  // Groups were taken out of the config, and put back.
+  // Groups were taken out of the config: from then on it is an owner who turns them on. Then put back.
+  expect(signIn()).toBe("off");
+  updateUser(db, getUserByName(db, "lena")._unsafeUnwrap()?.id ?? 0, { turn: { on: ["groups"] } })._unsafeUnwrap();
   expect([signIn(), signIn("missing")]).toEqual(["in", "unsaid"]);
 });
 
@@ -449,11 +457,73 @@ test("groups: someone who lost them is signed out everywhere, and no longer coun
   expect(byGroups(db, "lena", null)).toMatchObject({ kind: "refused", user: { name: "lena" } });
   expect(getSession(db, session)._unsafeUnwrap()).toBeUndefined();
   expect(getTokenByRefresh(db, "r-tv")._unsafeUnwrap()).toBeUndefined();
-  expect(roles(db)).toEqual({ lena: "viewer", omar: "owner" });
+  expect(offBy(db)).toEqual({ lena: ["groups"], omar: [] });
   // Omar is the only owner now, whatever lena was.
   expect(byGroups(db, "omar", "viewer")).toMatchObject({ kind: "in", kept: true, user: { role: "owner" } });
-  expect(byGroups(db, "omar", null)).toMatchObject({ kind: "in", kept: true, user: { role: "owner" } });
-  expect(roles(db)).toEqual({ lena: "viewer", omar: "owner" });
+  expect(byGroups(db, "omar", null)).toMatchObject({ kind: "in", kept: true, user: { role: "owner", active: true } });
+  // A group lets her in again, as what it says.
+  expect(byGroups(db, "lena", "manager")).toMatchObject({
+    kind: "in",
+    on: true,
+    was: "viewer",
+    user: { active: true },
+  });
+  expect(roles(db)).toEqual({ lena: "manager", omar: "owner" });
+});
+
+test("groups: a linked account they shut out comes back no higher than it was", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const lena = createUser(db, { name: "lena", role: "manager", passwordHash: "x" })._unsafeUnwrap();
+  linkIdentity(db, lena.id, { issuer: "i", subject: "lena", role: "manager" })._unsafeUnwrap();
+  expect(byGroups(db, "lena", null)).toMatchObject({ kind: "refused", user: { active: false } });
+  expect(createPasswordSession(db, lena, Temporal.Duration.from({ days: 1 }))).toBeOk(undefined);
+  expect(byGroups(db, "lena", "owner")).toMatchObject({ kind: "in", on: true, user: { role: "manager" } });
+});
+
+test("turned off: each takes back only its own, and groups never undo what an owner did", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const id = byGroups(db, "lena", "viewer").user?.id ?? 0;
+  updateUser(db, id, { turn: { off: "owner" } })._unsafeUnwrap();
+  expect(byGroups(db, "lena", "manager")).toMatchObject({ kind: "off", user: { role: "manager", offBy: ["owner"] } });
+  expect(byGroups(db, "lena", null).kind).toBe("refused");
+  updateUser(db, id, { turn: { off: "groups" } })._unsafeUnwrap();
+  expect(offBy(db).lena).toEqual(["owner", "groups"]);
+  expect(updateUser(db, id, { turn: { on: ["owner"] } })._unsafeUnwrap().active).toBe(false);
+  expect(byGroups(db, "lena", "viewer")).toMatchObject({ kind: "in", on: true, user: { active: true } });
+});
+
+test("turned off: they are signed out everywhere, and keep everything else", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const lena = createUser(db, { name: "lena", role: "manager", passwordHash: "x" })._unsafeUnwrap();
+  updateUser(db, lena.id, { prefs: { sdh: true } })._unsafeUnwrap();
+  db.$client.run("INSERT INTO watch (user_id, imdb_id, key, position) VALUES (?, 'tt0000001', 'movie', 42)", [lena.id]);
+  createSession(db, lena.id, Temporal.Duration.from({ days: 1 }))._unsafeUnwrap();
+  grant(db, "tv", lena.id, { clientId: "skoop-tv" });
+  const off = updateUser(db, lena.id, { turn: { off: "owner" } })._unsafeUnwrap();
+  const { updatedAt: _, ...kept } = { ...lena, prefs: { sdh: true }, active: false, offBy: ["owner"] };
+  expect(off).toMatchObject(kept);
+  const rows = (table: string) => db.$client.query(`SELECT * FROM ${table} WHERE user_id = ?`).all(lena.id).length;
+  expect(["watch", "sessions", "oauth_tokens"].map(rows)).toEqual([1, 0, 0]);
+});
+
+test("the last owner: not turned off by anyone, and one who is off is no other owner", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const lastOwner = expect.objectContaining({ code: "last_owner" });
+  const [a, b] = ["a", "b"].map(
+    (name) => createUser(db, { name, role: "owner", passwordHash: "x" })._unsafeUnwrap().id,
+  );
+  if (a === undefined || b === undefined) return expect.unreachable();
+  expect(updateUser(db, a, { turn: { off: "owner" } })).toBeOk();
+  for (const by of OFF_REASONS) expect(updateUser(db, b, { turn: { off: by } })).toBeErr(lastOwner);
+  expect(updateUser(db, b, { role: "viewer" })).toBeErr(lastOwner);
+  expect(deleteUser(db, b)).toBeErr(lastOwner);
+  expect(offBy(db)).toEqual({ a: ["owner"], b: [] });
+  // The one who is off may go.
+  expect(updateUser(db, a, { role: "viewer" })).toBeOk();
+  expect(deleteUser(db, a)).toBeOk(true);
 });
 
 test("signing out everywhere also ends what was just then being made from a sign-in", () => {
@@ -527,10 +597,14 @@ test("a new password for an owner signs them out everywhere, and is for owners o
   const ines = byGroups(db, "ines", "owner").user;
   const lena = createUser(db, { name: "lena", role: "manager", passwordHash: "old" })._unsafeUnwrap();
   const day = Temporal.Duration.from({ days: 1 });
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  for (const by of OFF_REASONS) updateUser(db, ines?.id ?? 0, { turn: { off: by } })._unsafeUnwrap();
   const [hers, theirs] = [ines?.id ?? 0, lena.id].map((id) => createSession(db, id, day)._unsafeUnwrap());
   grant(db, "tv", ines?.id ?? 0, { clientId: "skoop-tv" });
 
-  expect(resetOwnerPassword(db, "ines", "new")).toBeOk(expect.objectContaining({ role: "owner", passwordHash: "new" }));
+  expect(resetOwnerPassword(db, "ines", "new")).toBeOk(
+    expect.objectContaining({ role: "owner", passwordHash: "new", active: true }),
+  );
   expect(getSession(db, hers ?? "")._unsafeUnwrap()).toBeUndefined();
   expect(getTokenByRefresh(db, "r-tv")._unsafeUnwrap()).toBeUndefined();
   // Still the person the provider knows.

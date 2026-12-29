@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
+import { isIP } from "node:net";
 import {
   AccessTokenVerifier,
   type AccessTokenPayload,
@@ -74,7 +75,7 @@ import {
   getRegisteredClient,
   getSession,
   getTokenByRefresh,
-  getUser,
+  getActiveUser,
   getUserByName,
   hasGrant,
   hasScope,
@@ -89,6 +90,7 @@ import {
   insertDeviceCode,
   insertToken,
   isClientIdUrl,
+  isInScim,
   isScope,
   isSignInLive,
   markClientUsed,
@@ -106,6 +108,7 @@ import {
   revokeCode,
   revokeFamily,
   revokeToken,
+  scimRoleOf,
   scopesOf,
   secret,
   type Session,
@@ -123,7 +126,7 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import { attempt, ok, parseJson, type R } from "@skoop/std/result";
-import { crossOrigin, metadataUrl, urlOf } from "./http";
+import { bodyWithin, crossOrigin, metadataUrl, urlOf } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
@@ -279,11 +282,11 @@ export const originOf = (req: Request, forwarded: boolean): string => {
 // proxy, whose callers then share one count: over-throttling, never a bypass.
 // The header is believed only from a peer on a loopback or private address,
 // where a proxy can be: a caller reaching the daemon from outside directly
-// would otherwise pick a fresh address per request.
+// would otherwise pick a fresh address per request. Nor is anything but an address one.
 export const addressOf = (req: Request, peer: string | undefined, forwarded: boolean): string => {
   const proxied = forwarded && peer !== undefined && isSpecialAddress(peer);
   const hop = proxied ? req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() : undefined;
-  return hop || peer || "unknown";
+  return (hop && isIP(hop) ? hop : peer) || "unknown";
 };
 // Failures per key over a sliding window, in memory. A failure is counted
 // before the work it guards, so parallel attempts cannot all slip under the
@@ -383,7 +386,7 @@ const scopeRepo = (db: Db): OAuthScopeRepository => ({
     // /authorize validates before anyone is logged in; the code exchange
     // and every refresh come back here with the user.
     if (userId === undefined) return asked;
-    const user = take(getUser(db, Number(userId)));
+    const user = take(getActiveUser(db, Number(userId)));
     if (!user) throw OAuthException.accessDenied("unknown user");
     const allowed = new Set<string>([...scopesOf(user.role), ...OIDC_SCOPES]);
     return asked.filter((s) => allowed.has(s.name));
@@ -392,7 +395,7 @@ const scopeRepo = (db: Db): OAuthScopeRepository => ({
 
 const userRepo = (db: Db): OAuthUserRepository => ({
   getUserByCredentials: async (id) => {
-    const u = take(getUser(db, Number(id)));
+    const u = take(getActiveUser(db, Number(id)));
     return u ? asUser(u) : undefined;
   },
 });
@@ -679,26 +682,11 @@ const repeated = (params: URLSearchParams) => {
 };
 const invalidRequest = (description: string) => json(400, { error: "invalid_request", error_description: description });
 const FORM_BYTES = 64 * 1024;
-// A form's text, or why not. Read part by part, as anyone may send one of any
-// size, and no further than it may be.
+// A form's text, or why not.
 const formText = async (req: Request): Promise<string | Response> => {
   if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
     return invalidRequest("expected an application/x-www-form-urlencoded body");
-  const reader = (req.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() })).getReader();
-  const parts: Uint8Array[] = [];
-  const read = { bytes: 0 };
-  for (;;) {
-    const part = await reader.read();
-    if (part.done) break;
-    read.bytes += part.value.byteLength;
-    if (read.bytes > FORM_BYTES) {
-      // Not awaited: of a cloned request it is done only once the other half is let go too.
-      void reader.cancel().catch(() => {});
-      return invalidRequest("body too large");
-    }
-    parts.push(part.value);
-  }
-  return Buffer.concat(parts).toString();
+  return (await bodyWithin(req, FORM_BYTES))?.toString() ?? invalidRequest("body too large");
 };
 // The token-side endpoints take a form (RFC 6749 §4.1.3, RFC 7009 §2.1,
 // RFC 8628 §3.1). The library also reads JSON, where a field can be an array
@@ -868,6 +856,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
 
   const { oidc: sso } = config.auth;
   const provider = sso && oidcProvider(sso);
+  const scimRole = scimRoleOf(config);
   const { pack: packed, unpack: pendingIn } = pendingCookies(key);
   if (sso) {
     redact(sso.client_secret);
@@ -903,7 +892,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           userinfoEndpoint: `${issuer}/oauth/userinfo`,
           jwksUri: `${issuer}/oauth/jwks`,
           getUserClaims: async (sub: string) => {
-            const u = take(getUser(db, Number(sub)));
+            const u = take(getActiveUser(db, Number(sub)));
             return u ? { sub, name: u.name, preferred_username: u.name, role: u.role } : { sub };
           },
           metadata: {
@@ -941,8 +930,10 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         throw OAuthException.invalidGrant("subject token revoked");
       if (asked.some((s) => s.name !== "media:read"))
         throw OAuthException.invalidScope("only media:read can be exchanged");
-      const u = take(getUser(db, Number(payload.sub)));
-      return u ? asUser(u) : undefined;
+      const u = take(getActiveUser(db, Number(payload.sub)));
+      // Without a user the library would mint a token for nobody.
+      if (!u) throw OAuthException.invalidGrant("subject token's user is gone or turned off");
+      return asUser(u);
     };
     const tokens = tokenRepo(db, clientsOf, config.auth.refresh_days);
     const scopes = scopeRepo(db);
@@ -1570,7 +1561,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const matches = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
         const raw = user && hash && matches ? take(createPasswordSession(db, user, sessionTtl)) : undefined;
         if (!user || !raw) {
-          log.warn("login refused", { name: body.output.name, known: user !== undefined });
+          log.warn("login refused", {
+            name: body.output.name,
+            known: user !== undefined,
+            ...(user?.active === false ? { off_by: user.offBy.join(" and ") } : {}),
+          });
           return json(401, { error: "wrong name or password" });
         }
         failedNames.clear(name);
@@ -1609,6 +1604,8 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         // Only what reaches the provider counts: any page can send people here without an attempt.
         failedOidc.fail(address);
         const unsaid = `the provider sent no ${JSON.stringify(sso?.groups_claim)} claim for them: either they are in no group there, which some providers say this way, or it is not set up to send one (add it there for Skoop, add the scope it needs to auth.oidc.scopes, or name its claim in auth.oidc.groups_claim)`;
+        const unsent =
+          "the provider has not sent them over SCIM, and only auth.scim has groups; list groups in auth.oidc too for whoever it does not send";
         const roleLog = (fields: Fields, done: { user: User; was?: Role; kept?: true }, role: OidcIdentity["role"]) => {
           if (done.was) log.info("role changed", { ...fields, from: done.was, to: done.user.role });
           if (done.kept)
@@ -1625,10 +1622,13 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
             return refuse("reauth", "the provider did not ask who they are again", who);
           const done =
             session?.userId === asked.user && session.idHash === asked.session
-              ? take(inSession(db, session, () => linkIdentity(db, asked.user, { issuer, subject, name, role })))
+              ? take(
+                  inSession(db, session, () => linkIdentity(db, asked.user, { issuer, subject, name, role, scimRole })),
+                )
               : undefined;
           if (!done) return refuse("expired", "whoever asked is no longer signed in here", who);
           if (done.kind === "unsaid") return refuse("ungrouped", unsaid, who);
+          if (done.kind === "unsent") return refuse("ungrouped", unsent, who);
           if (done.kind === "refused") return refuse("denied", "none of their groups is listed in auth.oidc", who);
           if (done.kind === "raise") return refuse("raise", "their groups there would raise their role", who);
           if (done.kind === "taken") return refuse("taken", "that account signs in as another user", who);
@@ -1644,21 +1644,24 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           if (endedSince(pending.at, who))
             return refuse("expired", "the provider ended that session before the sign-in was done", { subject });
           const claimable = unclaimed();
-          const done = take(signInIdentity(db, { issuer, subject, name, role }));
+          const done = take(signInIdentity(db, { issuer, subject, name, role, scimRole }));
           if (done.kind === "unsaid") return refuse("ungrouped", unsaid, { subject });
+          if (done.kind === "unsent") return refuse("ungrouped", unsent, { subject });
           if (done.kind === "refused")
             return refuse(
               "denied",
-              `none of their groups is listed in auth.oidc${done.user ? "; signed out everywhere" : ""}`,
-              {
-                subject,
-                // A password is a way in of its own, which only an owner here can take away.
-                ...(done.user ? { "user.name": done.user.name, has_password: done.user.passwordHash !== null } : {}),
-              },
+              `none of their groups is listed in ${scimRole ? "auth.scim or auth.oidc" : "auth.oidc"}${done.user ? "; turned off and signed out everywhere" : ""}`,
+              { subject, ...(done.user ? { "user.name": done.user.name } : {}) },
             );
+          if (done.kind === "off")
+            return refuse("off", `turned off by ${done.user.offBy.join(" and ")}`, {
+              subject,
+              "user.name": done.user.name,
+            });
           const { user } = done;
           const fields = { "user.name": user.name, issuer, subject };
           if (done.created) log.info("user made", { ...fields, role: user.role });
+          if (done.on) log.info("turned on", { ...fields, by: "groups" });
           roleLog(fields, done, role);
           if (claimable && user.role === "owner") {
             setSetup(undefined);
@@ -1752,6 +1755,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       POST: onOwnAccount(async ({ req, origin, session, issuer, no }) => {
         if (session.user.passwordHash === null)
           return no(409, "only_way_in", "without a password they could not sign in");
+        // Unlinked, they could sign in there as someone new, whom the provider cannot turn off.
+        if (config.auth.scim && take(isInScim(db, issuer, session.userId)))
+          return no(409, "managed", "the provider looks after this account over SCIM");
         // Which of the web app's sign-ins is this browser's own.
         const access = cookieOf(req, ACCESS_COOKIE);
         const token = access
@@ -1884,7 +1890,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     // A cast's token has no row to look up: it ends with its person, not with a sign-in.
     const signIn = () =>
       (payload.via === "cast" ? ok(true) : isSignInLive(db, String(payload.jti))).andThen((signedIn) =>
-        (signedIn && userId !== undefined ? getUser(db, userId) : ok(undefined)).map((person) => ({
+        (signedIn && userId !== undefined ? getActiveUser(db, userId) : ok(undefined)).map((person) => ({
           signedIn,
           person,
         })),

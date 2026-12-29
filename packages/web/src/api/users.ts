@@ -25,7 +25,7 @@ const provider = (path: "link" | "unlink", password: string | undefined): RA<{ u
 export const users = {
   list: () => call<UserView[]>("/api/users"),
   create: (u: { name: string; role: Role; password: string }) => call<UserView>("/api/users", json(u)),
-  update: (id: number, patch: { name?: string; role?: Role; password?: string }) =>
+  update: (id: number, patch: { name?: string; role?: Role; password?: string; active?: boolean }) =>
     call<UserView>(`/api/users/${id}`, json(patch, "PATCH")),
   remove: (id: number) => call<{ deleted: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
 };

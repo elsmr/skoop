@@ -859,6 +859,7 @@ data class ProviderLink(
   val linked: Linked? = null,
   val password: Boolean,
   val roleFromGroups: Boolean,
+  val managed: Boolean,
 )
 
 @Serializable data class ProviderLinkAsk(val password: String? = null)
@@ -1090,7 +1091,13 @@ data class TorrentFile(
 
 @Serializable data class TrackersView(val trackers: List<String>, val source: String)
 
-@Serializable data class UserPatch(val name: String? = null, val role: String? = null, val password: String? = null)
+@Serializable
+data class UserPatch(
+  val name: String? = null,
+  val role: String? = null,
+  val password: String? = null,
+  val active: Boolean? = null,
+)
 
 @Serializable
 data class UserPrefs(
@@ -1109,6 +1116,9 @@ data class UserView(
   val provider: String? = null,
   val roleFromGroups: String? = null,
   val roleUpTo: String? = null,
+  val active: Boolean,
+  val activeFrom: String? = null,
+  val managed: Boolean? = null,
 )
 
 @Serializable

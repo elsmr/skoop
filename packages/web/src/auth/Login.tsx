@@ -130,6 +130,7 @@ const REFUSED: Record<SignInError, (provider: { name: string }) => string> = {
   expired: () => msg.sso_expired(),
   insecure: () => msg.sso_insecure(),
   throttled: msg.sso_throttled,
+  off: () => msg.sso_off(),
 };
 const isRefused = (code: string): code is SignInError => Object.hasOwn(REFUSED, code);
 const refusedIn = (search: string): SignInError | undefined => {

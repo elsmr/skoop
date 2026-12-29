@@ -16,6 +16,8 @@ const REFUSALS: Record<string, (p: Record<string, string | number>) => string> =
   root_not_writable: (p) => msg.err_root_not_writable({ dir: p.dir ?? "" }),
   last_owner: () => msg.err_last_owner(),
   role_from_groups: () => msg.err_role_from_groups(),
+  active_from_groups: () => msg.err_active_from_groups(),
+  active_from_provider: () => msg.err_active_from_provider(),
   role_above_groups: () => msg.err_role_above_groups(),
   trackers_from_config: () => msg.err_trackers_from_config(),
   indexer_from_config: (p) => msg.err_indexer_from_config({ name: p.name ?? "" }),

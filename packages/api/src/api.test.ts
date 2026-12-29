@@ -19,7 +19,6 @@ import {
   linkIdentity,
   createUser,
   listUsers,
-  revokeUserAuth,
   upsertItem,
   CLIENTS_KEY,
   PLAYBACK_KEY,
@@ -676,10 +675,12 @@ test("health lists the instance and local checks; ?remote adds the services", as
 });
 
 test("users: create, change role, keep the last owner, delete", async () => {
-  const list: { id: number; name: string; role: string; createdAt: string }[] = await (
+  const list: { id: number; name: string; role: string; createdAt: string; active: boolean }[] = await (
     await fetch(url("/api/users"))
   ).json();
-  expect(list).toEqual([{ id: expect.any(Number), name: "owner", role: "owner", createdAt: expect.any(String) }]);
+  expect(list).toEqual([
+    { id: expect.any(Number), name: "owner", role: "owner", createdAt: expect.any(String), active: true },
+  ]);
   const owner = list[0]?.id ?? 0;
   expect(
     (await fetch(url("/api/users"), json("POST", { name: "kid", role: "viewer", password: "short" }))).status,
@@ -697,6 +698,26 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
 });
 
+test("users: an owner turns someone off and on, never the last owner", async () => {
+  const send = (id: number, body: unknown) => fetch(url(`/api/users/${id}`), json("PATCH", body));
+  const { id }: { id: number } = await (
+    await fetch(url("/api/users"), json("POST", { name: "sam", role: "viewer", password: "long enough" }))
+  ).json();
+  const token = await ownerTokenWith(url(""), "account", { name: "sam", password: "long enough" });
+  const me = async () =>
+    (await globalThis.fetch(url("/api/me"), { headers: { authorization: `Bearer ${token}` } })).status;
+  expect(await me()).toBe(200);
+  expect(await (await send(id, { active: false })).json()).toMatchObject({ name: "sam", active: false });
+  expect(await me()).toBe(401);
+  // Off already, so nothing to undo or do again.
+  expect(await (await send(id, { active: false, role: "manager" })).json()).toMatchObject({ active: false });
+  expect(await (await send(id, { active: true })).json()).toMatchObject({ role: "manager", active: true });
+  const owner = unwrap(listUsers(db)).find((u) => u.name === "owner")?.id ?? 0;
+  const refused = await send(owner, { active: false });
+  expect([refused.status, (await refused.json()).error.code]).toEqual([400, "last_owner"]);
+  expect((await fetch(url(`/api/users/${id}`), { method: "DELETE" })).status).toBe(200);
+});
+
 test("users: someone who signs in at the provider in config.toml is listed with its name", async () => {
   const added = ["https://id.example", "https://gone.example"].map(
     (issuer) => unwrap(signInIdentity(db, { issuer, subject: "s", name: "lena" })).user?.id,
@@ -711,7 +732,10 @@ test("users: someone who signs in at the provider in config.toml is listed with 
   for (const id of added) expect((await fetch(url(`/api/users/${id}`), { method: "DELETE" })).status).toBe(200);
 });
 
-test("an open /events stream ends with the sign-in it was opened with, not with a refresh of it", async () => {
+test.each([
+  ["their sign-in goes", "DELETE FROM oauth_tokens"],
+  ["they are turned off", `UPDATE users SET off_by = '["owner"]'`],
+])("an open /events stream ends when %s", async (_, way) => {
   const own = unwrap(openDb(":memory:"));
   const its = api({ pl, db: own, config, web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
@@ -725,7 +749,7 @@ test("an open /events stream ends with the sign-in it was opened with, not with 
   const still = () => Promise.race([ended, Bun.sleep(100).then(() => false)]);
   its.publish();
   expect(await still()).toBe(false);
-  unwrap(revokeUserAuth(own, unwrap(listUsers(own))[0]?.id ?? 0));
+  own.$client.run(way);
   its.publish();
   expect(await still()).toBe(true);
   its.close();
@@ -773,9 +797,26 @@ test("users: a role that follows the groups is not the owner's to change; everyt
   });
   // What each may do about it themselves.
   const mine = await (await send("/api/me/provider")).json();
-  expect(mine).toEqual({ provider: "Halden ID", password: true, roleFromGroups: true });
+  expect(mine).toEqual({ provider: "Halden ID", password: true, roleFromGroups: true, managed: false });
   const refused = await send(`/api/users/${lena}`, "PATCH", { role: "manager", name: "magda" });
   expect([refused.status, (await refused.json()).error.code]).toEqual([400, "role_from_groups"]);
+  // They can be turned off all the same, and on again unless their groups keep them off.
+  const turn = async (active: boolean) => {
+    const res = await send(`/api/users/${lena}`, "PATCH", { active });
+    const said = await res.json();
+    return res.ok ? [said.active, said.activeFrom] : said.error.code;
+  };
+  const signsIn = (role: Role | null) =>
+    unwrap(signInIdentity(own, { issuer: oidc.issuer, subject: "s", name: "lena", role })).kind;
+  expect(await turn(false)).toEqual([false, undefined]);
+  expect(signsIn("viewer")).toBe("off");
+  expect(await turn(true)).toEqual([true, undefined]);
+  expect(signsIn(null)).toBe("refused");
+  expect(await turn(true)).toBe("active_from_groups");
+  // Off for both reasons: a group takes back only its own.
+  expect(await turn(false)).toEqual([false, "groups"]);
+  expect(signsIn("viewer")).toBe("off");
+  expect([await turn(true), signsIn("viewer")]).toEqual([[true, undefined], "in"]);
   // The role they have is no change.
   expect((await send(`/api/users/${lena}`, "PATCH", { role: "viewer", name: "magda" })).status).toBe(200);
   expect((await send(`/api/users/${old}`, "PATCH", { role: "manager" })).status).toBe(200);
@@ -790,6 +831,64 @@ test("users: a role that follows the groups is not the owner's to change; everyt
   own.$client.run("UPDATE users SET role = 'owner' WHERE name = 'ines'");
   const me = unwrap(listUsers(own)).find((u) => u.name === "owner")?.id;
   expect((await send(`/api/users/${me}`, "PATCH", { role: "viewer" })).status).toBe(200);
+  its.close();
+  await srv.stop(true);
+});
+
+test("users: whom the provider sent over SCIM: an owner can turn them off, but not on again when the provider did", async () => {
+  const token = "t".repeat(40);
+  const managed = unwrap(
+    parseConfig({
+      auth: {
+        oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" },
+        scim: { token, token_expires: "2999-12-31", viewer_groups: ["family"] },
+      },
+    }),
+  );
+  const own = unwrap(openDb(":memory:"));
+  const its = api({ pl, db: own, config: managed, web, images: pictures, auth });
+  const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
+  const at = `http://localhost:${srv.port}`;
+  const mine = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
+  const send = async (as: string, path: string, method = "GET", body?: unknown) => {
+    const res = await globalThis.fetch(`${at}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${as}`, "content-type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, headers: res.headers, json: await res.json() };
+  };
+  // Never the web app's page, nor an ETag that a PUT may not have.
+  const unknown = await send(token, "/scim/v2/Nothing");
+  expect([unknown.status, unknown.headers.get("content-type")]).toEqual([404, "application/scim+json"]);
+  const list = await send(token, "/scim/v2/Users");
+  expect([list.status, list.headers.get("etag")]).toEqual([200, null]);
+
+  const made = await send(token, "/scim/v2/Users", "POST", { userName: "lena", externalId: "s" });
+  expect(made.headers.get("etag")).toBeNull();
+  const lena = async () => (await send(mine, "/api/users")).json.find((u: { name: string }) => u.name === "lena");
+  // In no group yet.
+  expect(await lena()).toMatchObject({
+    active: false,
+    activeFrom: "groups",
+    provider: "Halden ID",
+    managed: true,
+    roleFromGroups: "sets",
+  });
+  await send(token, "/scim/v2/Groups", "POST", { displayName: "family", members: [{ value: made.json.id }] });
+  const { id } = await lena();
+  const turn = async (active: boolean) => {
+    const { status, json: said } = await send(mine, `/api/users/${id}`, "PATCH", { active });
+    return status === 200 ? said.active : said.error.code;
+  };
+  const provider = (active: boolean) =>
+    send(token, `/scim/v2/Users/${made.json.id}`, "PUT", { userName: "lena", active });
+  expect([await turn(false), await turn(true)]).toEqual([false, true]);
+  await provider(false);
+  expect([await turn(true), (await lena()).activeFrom]).toEqual(["active_from_provider", "provider"]);
+  expect(await turn(false)).toBe(false);
+  await provider(true);
+  expect([(await lena()).active, await turn(true)]).toEqual([false, true]);
   its.close();
   await srv.stop(true);
 });
@@ -830,6 +929,18 @@ test("users: a linked account's role is the owner's to give, up to what its grou
     "ok",
     "ok",
   ]);
+
+  const turn = async (active: boolean) => {
+    const res = await globalThis.fetch(`${at}/api/users/${omar}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ active }),
+    });
+    return res.ok ? "ok" : (await res.json()).error.code;
+  };
+  expect([await turn(false), await turn(true)]).toEqual(["ok", "ok"]);
+  own.$client.run(`UPDATE users SET off_by = '["groups"]' WHERE name = 'omar'`);
+  expect(await turn(true)).toBe("active_from_groups");
 
   const owner = unwrap(listUsers(own)).find((u) => u.name === "owner")?.id ?? 0;
   expect(await get("/api/me/provider")).not.toHaveProperty("linked");
@@ -934,6 +1045,59 @@ const refreshApp = (refresh: string) =>
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "refresh_token", client_id: APP, refresh_token: refresh }),
   });
+
+test("a request whose body was held back until its sender was turned off does nothing", async () => {
+  // Sends the first half, and the rest when told.
+  const held = (path: string, method: string, token: string, body: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(body));
+    const { promise: told, resolve: finish } = Promise.withResolvers<void>();
+    const answer = globalThis.fetch(url(path), {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: new ReadableStream<Uint8Array>({
+        start: async (c) => {
+          c.enqueue(bytes.slice(0, 5));
+          await told;
+          c.enqueue(bytes.slice(5));
+          c.close();
+        },
+      }),
+    });
+    return { finish, status: () => answer.then((r) => r.status) };
+  };
+  const who = { name: "mallory", password: "long enough" };
+  const { id }: { id: number } = await (await fetch(url("/api/users"), json("POST", { ...who, role: "owner" }))).json();
+  const token = await ownerTokenWith(url(""), "users:read users:write", who);
+  const { access } = await appGrant(who.name, who.password);
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const back = { name: "backdoor", role: "owner", password: "long enough" };
+  const all = () => [
+    held(`/api/users/${id}`, "PATCH", token, { active: true, name: "mallory2" }),
+    held("/api/users", "POST", token, back),
+    held("/mcp", "POST", access, list),
+  ];
+  const [self, ...rest] = all();
+  self?.finish();
+  expect(await self?.status()).toBe(200);
+  const off = all();
+  await Bun.sleep(100);
+  expect((await fetch(url(`/api/users/${id}`), json("PATCH", { active: false }))).status).toBe(200);
+  for (const r of [...rest, ...off]) r.finish();
+  expect(await Promise.all([...rest, ...off].map((r) => r.status()))).toEqual([401, 401, 401, 401, 401]);
+  const users = unwrap(listUsers(db));
+  expect(users.find((u) => u.id === id)).toMatchObject({ name: "mallory2", active: false });
+  expect(users.some((u) => u.name === "backdoor")).toBe(false);
+  // An answer to the same, whole, is one.
+  expect((await fetch(url(`/api/users/${id}`), json("PATCH", { active: true }))).status).toBe(200);
+  const again = held("/mcp", "POST", (await appGrant("mallory2", who.password)).access, list);
+  again.finish();
+  expect(await again.status()).toBe(200);
+  expect((await fetch(url(`/api/users/${id}`), { method: "DELETE" })).status).toBe(200);
+});
 
 test("connected apps: a third-party grant is listed for its user and the owner, and revoking it ends its refresh token", async () => {
   const before = Temporal.Now.instant().round({ smallestUnit: "second", roundingMode: "floor" });

@@ -4,7 +4,14 @@ export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, daemonReason, isDaemonError } from "./adapters/daemon";
 export { isSecureUrl, underTest } from "./adapters/http";
-export { LOGOUT_AGE_S, type OidcIdentity, type OidcLogout, oidcProvider, rolesFromGroups } from "./adapters/oidc";
+export {
+  LOGOUT_AGE_S,
+  type OidcIdentity,
+  type OidcLogout,
+  oidcProvider,
+  rolesFromGroups,
+  scimRoleOf,
+} from "./adapters/oidc";
 export { clientMetadata, isClientIdUrl, isSpecialAddress, type ClientMetadata } from "./adapters/cimd";
 export {
   BACKDROPS as IMAGE_BACKDROPS,
@@ -32,6 +39,9 @@ export {
   parseConfig,
   parseToml,
   paths,
+  TOKEN_NOTICE_DAYS,
+  tokenDaysLeft,
+  tokenEnds,
   publicUrl,
   ownOrigin,
   isOwnOrigin,
@@ -39,6 +49,7 @@ export {
   listenPort,
   type Config,
 } from "./config";
+export * from "./db/scim";
 export * from "./db/settings";
 export * from "./db/watch";
 export { type User, type WatchRow, type Session, type OAuthCode, type OAuthToken, type IndexerRow } from "./db/schema";

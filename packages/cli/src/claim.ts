@@ -129,7 +129,7 @@ export const claim: Command = {
   summary: "create the owner of an install without one, or give an owner a new password",
   args: "[name]",
   description:
-    "A new install has no owner. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. With an owner already there, `skoop claim <owner>` sets a new password for them and signs them out everywhere: the way back in after a lost password, or when the provider they sign in at is down. In Docker: docker exec -it <container> skoop claim.",
+    "A new install has no owner. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. With an owner already there, `skoop claim <owner>` sets a new password for them, signs them out everywhere and turns them on if they were turned off: the way back in after a lost password, or when the provider they sign in at is down. In Docker: docker exec -it <container> skoop claim.",
   examples: ["skoop claim", "skoop claim elias", "docker exec -it skoop skoop claim"],
   run: (ctx) =>
     listUsers(ctx.db).asyncAndThen((users) => {

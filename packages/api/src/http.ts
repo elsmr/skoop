@@ -54,6 +54,24 @@ export const failure = (f: Failure) => {
   failures.set(res, f);
   return res;
 };
+// A request's body, or undefined for one over `max` bytes. Read part by part, as
+// anyone may send one of any size, and no further than it may be.
+export const bodyWithin = async (req: Request, max: number): Promise<Buffer | undefined> => {
+  const reader = (req.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() })).getReader();
+  const parts: Uint8Array[] = [];
+  const read = { bytes: 0 };
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) return Buffer.concat(parts);
+    read.bytes += part.value.byteLength;
+    if (read.bytes > max) {
+      // Not awaited: of a cloned request it is done only once the other half is let go too.
+      void reader.cancel().catch(() => {});
+      return undefined;
+    }
+    parts.push(part.value);
+  }
+};
 // Media is fetched cross-origin by cast receivers, hence the open CORS.
 export const passthrough = (ra: RA<Response>) =>
   ra.match((r) => {
@@ -182,14 +200,17 @@ export const parentOf = (req: Request) => {
     : req.headers;
 };
 // Refusals made outside `respond` (the auth guard, OAuth) carry their reason
-// only in the body: `{ error: "…" }` or `{ error: { message } }`.
+// only in the body: `{ error: "…" }`, `{ error: { message } }` or SCIM's
+// `{ scimType, detail }`, where a detail about a body may quote it.
 export const refusalOf = async (res: Response): Promise<string | undefined> => {
   if (res.status < 400 || res.status >= 500 || !res.headers.get("content-type")?.includes("json")) return undefined;
   const body: unknown = await res
     .clone()
     .json()
     .catch(() => undefined);
-  const e = typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  const said = typeof body === "object" && body !== null ? body : {};
+  const e =
+    "error" in said ? said.error : "scimType" in said ? said.scimType : "detail" in said ? said.detail : undefined;
   if (typeof e === "string") return e;
   return typeof e === "object" && e !== null && "message" in e && typeof e.message === "string" ? e.message : undefined;
 };
@@ -225,7 +246,8 @@ export const observed =
         };
         const f = failures.get(res);
         // A viewer who seeked away aborts its segment request; that 500 reached nobody.
-        if (res.status >= 500 && !req.signal.aborted) {
+        // And a 501 says that something is not offered, which is no fault.
+        if (res.status >= 500 && res.status !== 501 && !req.signal.aborted) {
           span.setStatus({ code: SpanStatusCode.ERROR, message: f?.message });
           log.error(f ? `${f.scope}: ${f.message}` : "request failed", {
             ...fields,

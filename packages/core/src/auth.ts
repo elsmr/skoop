@@ -53,6 +53,15 @@ export const userNameFrom = (given: string): string =>
     .replace(/^-+|-+$/g, "")
     .slice(0, USER_NAME_MAX) || "user";
 
+// A SCIM userName as it is compared: without case, whatever keyboard it was typed on.
+// RFC 8265 3.3 without its last two steps: which characters a name may hold, and
+// which way it runs, are the provider's to decide.
+export const comparableName = (userName: string): string =>
+  userName
+    .replace(/[\uff00-\uffef\u3000]/g, (c) => c.normalize("NFKC"))
+    .toLowerCase()
+    .normalize("NFC");
+
 // Opaque credentials: session ids, refresh ids, setup tokens, client secrets.
 export const secret = (bytes = 32) =>
   crypto.getRandomValues(new Uint8Array(bytes)).toBase64({ alphabet: "base64url", omitPadding: true });

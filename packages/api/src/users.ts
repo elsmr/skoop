@@ -7,13 +7,16 @@ import {
   getUser,
   hashPassword,
   identityOf,
+  isInScim,
   isScope,
   listAppGrants,
   listUsers,
+  log,
   outranks,
   revokeAppGrants,
   revokeUserAuth,
   rolesFromGroups,
+  scimRoleOf,
   updateUser,
   type User,
   listDeviceSessions,
@@ -62,20 +65,36 @@ export const userHandlers = (
   | "deleteUser"
 > => {
   const { db } = ctx;
-  const { oidc } = ctx.config.auth;
+  const { oidc, scim } = ctx.config.auth;
+  // Whether the provider has sent them over SCIM, and so turns them off and on.
+  const sentHere = (id: number) => (oidc && scim ? isInScim(db, oidc.issuer, id) : ok(false));
+  const byMembership = scimRoleOf(ctx.config) !== undefined;
   const userView = (u: User): R<T.UserView> =>
-    (oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined)).map((there) => ({
-      id: u.id,
-      name: u.name,
-      role: u.role,
-      createdAt: u.createdAt.toString(),
-      ...(oidc && there ? { provider: oidc.name } : {}),
-      ...(oidc && there && rolesFromGroups(oidc)
-        ? there.linked
-          ? { roleFromGroups: "limits" as const, ...(there.groupRole ? { roleUpTo: there.groupRole } : {}) }
-          : { roleFromGroups: "sets" as const }
-        : {}),
-    }));
+    Result.combine([oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined), sentHere(u.id)]).map(([there, sent]) => {
+      const grouped = oidc !== undefined && ((sent && byMembership) || (there !== undefined && rolesFromGroups(oidc)));
+      // An owner can turn anyone off, but turn on only whom nobody else still keeps off.
+      const held =
+        sent && u.offBy.includes("provider")
+          ? "provider"
+          : grouped && u.offBy.includes("groups")
+            ? "groups"
+            : undefined;
+      return {
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        createdAt: u.createdAt.toString(),
+        active: u.active,
+        ...(oidc && (there || sent) ? { provider: oidc.name } : {}),
+        ...(sent ? { managed: true } : {}),
+        ...(grouped
+          ? there?.linked
+            ? { roleFromGroups: "limits" as const, ...(there.groupRole ? { roleUpTo: there.groupRole } : {}) }
+            : { roleFromGroups: "sets" as const }
+          : {}),
+        ...(held ? { activeFrom: held } : {}),
+      };
+    });
   const user = (id: number): RA<User> =>
     lift(getUser(db, id)).andThen((u) => (u ? okAsync(u) : errAsync(missing(`no user ${id}`))));
   const hashed = (password: string | undefined): RA<string | undefined> =>
@@ -96,12 +115,15 @@ export const userHandlers = (
         .andThen((id) => lift(getUser(db, id)))
         .andThen((u) => (u ? okAsync(u) : errAsync(missing("no such user"))))
         .andThen((u) =>
-          lift(oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined)).map((there) => ({
-            ...(oidc && signsInAt(oidc, caller.origin) ? { provider: oidc.name } : {}),
-            ...(there ? { linked: there.name === null ? {} : { as: there.name } } : {}),
-            password: u.passwordHash !== null,
-            roleFromGroups: oidc !== undefined && rolesFromGroups(oidc),
-          })),
+          lift(Result.combine([oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined), sentHere(u.id)])).map(
+            ([there, sent]) => ({
+              ...(oidc && signsInAt(oidc, caller.origin) ? { provider: oidc.name } : {}),
+              ...(there ? { linked: there.name === null ? {} : { as: there.name } } : {}),
+              password: u.passwordHash !== null,
+              roleFromGroups: oidc !== undefined && (byMembership || rolesFromGroups(oidc)),
+              managed: sent,
+            }),
+          ),
         ),
     // The signed-in user's own choices; a partial body changes only the keys it names.
     getPrefs: ({ caller }) =>
@@ -145,7 +167,9 @@ export const userHandlers = (
     updateUser: ({ params, body: p }) =>
       user(params.id)
         .andThen((u) =>
-          userView(u).andThen(({ roleFromGroups, roleUpTo }) => {
+          userView(u).andThen(({ roleFromGroups, roleUpTo, activeFrom }) => {
+            if (activeFrom && p.active)
+              return err(invalid("the provider, or their groups there, keep them off", `active_from_${activeFrom}`));
             if (p.role === undefined || p.role === u.role) return ok(u);
             if (roleFromGroups === "sets")
               return err(invalid("this role follows the person's groups at the provider", "role_from_groups"));
@@ -169,13 +193,18 @@ export const userHandlers = (
                   // Unchanged, it is left out: hashing takes a while, and the groups may lower it meanwhile.
                   ...(p.role !== undefined && p.role !== u.role && { role: p.role }),
                   ...(passwordHash !== undefined && { passwordHash }),
+                  // Off already for another reason, they stay off once that one goes.
+                  ...(p.active === false && !u.offBy.includes("owner") && { turn: { off: "owner" } }),
+                  ...(p.active && !u.active && { turn: { on: u.offBy } }),
                 },
                 oidc?.issuer,
               ),
-            ).andThen((updated) =>
+            ).andThen((updated) => {
+              if (updated.offBy.length !== u.offBy.length)
+                log.info(updated.active ? "turned on" : "turned off", { person: updated.name, by: "owner" });
               // Whoever held the old password is signed out everywhere, this browser included.
-              passwordHash === undefined ? okAsync(updated) : lift(revokeUserAuth(db, u.id)).map(() => updated),
-            ),
+              return passwordHash === undefined ? okAsync(updated) : lift(revokeUserAuth(db, u.id)).map(() => updated);
+            }),
           ),
         )
         .andThen(userView),

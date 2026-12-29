@@ -92,9 +92,13 @@ export const opRoutes = ({ guard, respond }: Pick<Ctx, "guard" | "respond">, han
     const op: Op = ops[name];
     const handler = handlerOf(handlers, name);
     const methods = routes[op.path];
-    const route = guard(op.scope, (req: BunRequest, srv: Bun.Server<unknown>, caller) => {
+    const route = guard(op.scope, async (req: BunRequest, srv: Bun.Server<unknown>, caller) => {
       srv.timeout(req, 0);
-      return respond(requestOf(op, req, caller).andThen(handler));
+      const input = await requestOf(op, req, caller);
+      const run = () => respond(input.asyncAndThen(handler));
+      // A body can be held back for as long as its sender likes, and they may have been
+      // turned off or lost the role by the time it is all here.
+      return op.body === undefined ? run() : guard(op.scope, run)(req, srv);
     });
     const also = ALSO_NEEDS[name];
     return {

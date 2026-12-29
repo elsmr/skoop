@@ -1304,6 +1304,59 @@
           ],
           "additionalProperties": false,
           "description": "Sign in at an OpenID Connect provider as well as with a password. Someone new becomes a viewer, unless groups are set: then those decide. Set daemon.origins to the https address people use. ID tokens must be signed with the provider's key pair, not HS256."
+        },
+        "scim": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "type": "string",
+              "minLength": 32,
+              "pattern": "^[A-Za-z0-9._~+/-]+=*$",
+              "description": "What the provider signs in to /scim/v2 with, and good for nothing else. 32 random characters or more: `openssl rand -hex 32`. Whoever has it can turn people off and, with owner_groups set, make owners."
+            },
+            "token_expires": {
+              "type": "string",
+              "description": "The last day the token works, in UTC, like 2027-12-31. After it, people removed at the provider stay in Skoop until there is a new token; owners are warned from 30 days before."
+            },
+            "owner_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups whose members are owners, by the name the provider sends over SCIM, which may be another than in auth.oidc. With any of the three lists set, membership decides the role of everyone the provider sent, at once, and their groups at sign-in no longer count: the highest match wins, and someone in none of them is turned off. Whoever the provider has not sent gets in only by groups in auth.oidc. Compared exactly, case included."
+            },
+            "manager_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups whose members are managers; see owner_groups."
+            },
+            "viewer_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups whose members are viewers; see owner_groups."
+            },
+            "allow_http": {
+              "type": "boolean",
+              "description": "Allow the provider to call Skoop on plain http. Anyone on the network between can then read the token and use it, and SCIM forbids it (RFC 7644 7.4); the daemon warns at every start.",
+              "default": false
+            }
+          },
+          "required": [
+            "token",
+            "token_expires"
+          ],
+          "additionalProperties": false,
+          "description": "Let the provider in auth.oidc make, turn off and remove people here by itself, with SCIM 2.0 at <Skoop's address>/scim/v2. Needs auth.oidc: who the provider sends is who signs in there."
         }
       },
       "required": [],

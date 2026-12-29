@@ -127,6 +127,20 @@
       "when": 1798545419983,
       "tag": "0017_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798547676522,
+      "tag": "0018_user_active",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798548746996,
+      "tag": "0019_scim",
+      "breakpoints": true
     }
   ]
 }

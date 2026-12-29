@@ -18,6 +18,7 @@ import {
   ListRow,
   Select,
   Skeleton,
+  Switch,
 } from "@skoop/ui";
 import { useFetched, useTask, useTasks } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
@@ -128,6 +129,10 @@ const roleNote = (u: UserView, name: string) =>
     : u.roleUpTo === undefined
       ? msg.signs_in_with({ name })
       : msg.role_up_to({ name, role: ROLES[rankOf(u.roleUpTo)]?.label() ?? u.roleUpTo });
+const offNote = (u: UserView) =>
+  u.activeFrom === undefined
+    ? msg.user_off()
+    : (u.activeFrom === "groups" ? msg.user_off_groups : msg.user_off_provider)({ name: u.provider ?? "" });
 const since = (u: UserView) => msg.since({ date: new Date(u.createdAt).toLocaleDateString(getLocale()) });
 
 export const UsersTab = () => {
@@ -137,6 +142,7 @@ export const UsersTab = () => {
   const put = (u: UserView) =>
     setList((l) => (l?.some((x) => x.id === u.id) ? l.map((x) => (x.id === u.id ? u : x)) : [...(l ?? []), u]));
   const setRole = (u: UserView, role: Role) => run(u.id, () => users.update(u.id, { role }), put);
+  const setActive = (u: UserView, active: boolean) => run(u.id, () => users.update(u.id, { active }), put);
   const remove = (u: UserView) => {
     return run(
       u.id,
@@ -162,59 +168,81 @@ export const UsersTab = () => {
               icon={<Avatar name={u.name} />}
               title={u.name}
               sub={
-                u.provider === undefined ? (
-                  since(u)
-                ) : (
-                  // Wraps where the row would cut it: the provider's name comes last.
-                  <span id={`u-${u.id}-provider`} className="whitespace-normal">
-                    {since(u)} <Dot /> {roleNote(u, u.provider)}
-                  </span>
-                )
+                // Wraps where the row would cut it: what decides about them comes last.
+                <span id={`u-${u.id}-note`} className="whitespace-normal">
+                  {u.active ? since(u) : offNote(u)}
+                  {u.provider !== undefined && (u.active || u.activeFrom === undefined) && (
+                    <>
+                      {" "}
+                      <Dot /> {roleNote(u, u.provider)}
+                      {u.managed && (
+                        <>
+                          {" "}
+                          <Dot /> {msg.user_managed({ name: u.provider })}
+                        </>
+                      )}
+                    </>
+                  )}
+                </span>
               }
             >
-              <Select
-                size="sm"
-                aria-label={msg.role_of({ name: u.name })}
-                value={u.role}
-                aria-describedby={u.roleFromGroups === undefined ? undefined : `u-${u.id}-provider`}
-                disabled={busy !== undefined || u.roleFromGroups === "sets"}
-                onChange={(e) => isRole(e.target.value) && void setRole(u, e.target.value)}
-                className="w-auto"
-              >
-                {ROLES.map((r, i) => (
-                  <option key={r.id} value={r.id} disabled={r.id !== u.role && i > rankOf(u.roleUpTo ?? "owner")}>
-                    {r.label()}
-                  </option>
-                ))}
-              </Select>
-              <IconButton
-                size="sm"
-                label={msg.new_password_for({ name: u.name })}
-                onClick={() => setDialog({ forUser: u })}
-              >
-                <KeyRound className="size-4" />
-              </IconButton>
-              <ConfirmDialog
-                icon={<Trash2 />}
-                title={msg.remove_user_q({ name: u.name })}
-                description={
-                  u.provider !== undefined &&
-                  (u.roleFromGroups ? msg.remove_user_groups : msg.remove_user_provider)({ provider: u.provider })
-                }
-                cancel={msg.cancel()}
-                confirm={msg.remove()}
-                onConfirm={() => void remove(u)}
-              >
+              {/* Two lines on a phone, or the four of them leave no room for the name. */}
+              <div className="flex items-center justify-end gap-3 max-sm:w-36 max-sm:flex-wrap max-sm:gap-y-1">
+                <Switch
+                  checked={u.active}
+                  label={msg.user_on({ name: u.name })}
+                  describedBy={`u-${u.id}-note`}
+                  disabled={busy !== undefined || u.activeFrom !== undefined}
+                  onChange={(on) => void setActive(u, on)}
+                />
+                <Select
+                  size="sm"
+                  aria-label={msg.role_of({ name: u.name })}
+                  value={u.role}
+                  aria-describedby={u.roleFromGroups === undefined ? undefined : `u-${u.id}-note`}
+                  disabled={busy !== undefined || u.roleFromGroups === "sets"}
+                  onChange={(e) => isRole(e.target.value) && void setRole(u, e.target.value)}
+                  className="w-auto"
+                >
+                  {ROLES.map((r, i) => (
+                    <option key={r.id} value={r.id} disabled={r.id !== u.role && i > rankOf(u.roleUpTo ?? "owner")}>
+                      {r.label()}
+                    </option>
+                  ))}
+                </Select>
                 <IconButton
                   size="sm"
-                  className="text-muted-foreground hover:text-destructive"
-                  label={msg.remove_name({ name: u.name })}
-                  disabled={busy !== undefined}
-                  loading={busy === u.id}
+                  label={msg.new_password_for({ name: u.name })}
+                  onClick={() => setDialog({ forUser: u })}
                 >
-                  <Trash2 />
+                  <KeyRound className="size-4" />
                 </IconButton>
-              </ConfirmDialog>
+                <ConfirmDialog
+                  icon={<Trash2 />}
+                  title={msg.remove_user_q({ name: u.name })}
+                  description={
+                    u.provider !== undefined &&
+                    (u.managed
+                      ? msg.remove_user_managed
+                      : u.roleFromGroups
+                        ? msg.remove_user_groups
+                        : msg.remove_user_provider)({ provider: u.provider })
+                  }
+                  cancel={msg.cancel()}
+                  confirm={msg.remove()}
+                  onConfirm={() => void remove(u)}
+                >
+                  <IconButton
+                    size="sm"
+                    className="text-muted-foreground hover:text-destructive"
+                    label={msg.remove_name({ name: u.name })}
+                    disabled={busy !== undefined}
+                    loading={busy === u.id}
+                  >
+                    <Trash2 />
+                  </IconButton>
+                </ConfirmDialog>
+              </div>
             </ListRow>
           ))}
         </List>

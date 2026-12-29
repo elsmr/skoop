@@ -3,7 +3,12 @@ import { type Browser, type BrowserContext, chromium, type Locator, type Page } 
 import { daemon, fakes, home, removeTempDirs, skoopTyped } from "./harness";
 
 const fake = fakes();
-const h = await home(fake.url, { idp: fake.idp });
+// Its end is near, which an owner is told.
+const SCIM = {
+  token: crypto.randomUUID() + crypto.randomUUID(),
+  token_expires: Temporal.Now.plainDateISO().add({ days: 20 }).toString(),
+};
+const h = await home(fake.url, { idp: fake.idp, scim: SCIM });
 const d = await daemon(h);
 // Another, where groups decide the roles, and nobody owns it yet.
 const groupedHome = await home(fake.url, { idp: fake.idp, groups: true });
@@ -201,6 +206,31 @@ test("Settings › Users says who signs in at the provider, and that removing th
   });
 });
 
+test("Settings › Users turns someone off, who is out at once and told why at the provider's sign-in, and on again", async () => {
+  await inBrowser(async (p) => {
+    await p.goto(`${d.url}/settings/users`);
+    await passwordSignIn(p);
+    const row = p.getByRole("listitem").filter({ hasText: "lena" });
+    const onOff = row.getByRole("switch", { name: "lena can use Skoop" });
+    await visible(onOff);
+    await inBrowser(async (theirs, context) => {
+      await theirs.goto(d.url);
+      await signIn(theirs);
+      await visible(theirs.getByRole("button", { name: "Your account" }));
+      await onOff.click();
+      await visible(row.getByText("Turned off"));
+      expect(await whoIs(context)).toBe(null);
+      await theirs.goto(d.url);
+      await signIn(theirs);
+      await visible(theirs.getByRole("alert").filter({ hasText: "Your account here is turned off" }));
+      await onOff.click();
+      await visible(row.getByText("Signs in with Halden ID"));
+      await signIn(theirs);
+      await visible(theirs.getByRole("button", { name: "Your account" }));
+    });
+  });
+});
+
 test("Settings › General links one's own account with the password, and unlinks it again", async () => {
   await inBrowser(async (p, context) => {
     await p.goto(`${d.url}/settings`);
@@ -300,6 +330,50 @@ test("signing out at the provider ends that browser here, or all of them and the
   });
 });
 
+test("SCIM: the provider makes someone, who signs in as them; turned off or removed there, they are out here", async () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${d.url}/scim/v2${path}`, {
+      method,
+      headers: { authorization: `Bearer ${SCIM.token}`, "content-type": "application/scim+json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, body: res.status === 204 ? undefined : await res.json() };
+  };
+  const kai = { userName: "kai", externalId: "person-4" };
+  const made = await send("POST", "/Users", kai);
+  expect(made.status).toBe(201);
+  await inBrowser(async (p) => {
+    await p.goto(d.url);
+    await passwordSignIn(p);
+    // On the home page, where every owner comes by.
+    await visible(p.getByRole("region", { name: "Your sign-in provider soon can’t tell Skoop who has left" }));
+    await p.goto(`${d.url}/settings/users`);
+    const row = p.getByRole("listitem").filter({ hasText: "kai" });
+    await visible(row.getByText("Halden ID can turn them off"));
+    await inBrowser(async (theirs, context) => {
+      await theirs.goto(d.url);
+      await signIn(theirs, "Sign in as kai");
+      await visible(theirs.getByRole("button", { name: "Your account" }));
+      await send("PUT", `/Users/${made.body.id}`, { ...kai, active: false });
+      expect(await whoIs(context)).toBe(null);
+      await p.reload();
+      const onOff = row.getByRole("switch", { name: "kai can use Skoop", description: "Turned off at Halden ID" });
+      await visible(onOff);
+      expect(await onOff.isDisabled()).toBe(true);
+      await send("PUT", `/Users/${made.body.id}`, { ...kai, active: true });
+      await theirs.goto(d.url);
+      await signIn(theirs, "Sign in as kai");
+      await visible(theirs.getByRole("button", { name: "Your account" }));
+      expect((await send("DELETE", `/Users/${made.body.id}`)).status).toBe(204);
+      expect(await whoIs(context)).toBe(null);
+      await theirs.goto(d.url);
+      await signIn(theirs, "Sign in as kai");
+      await visible(theirs.getByRole("alert").filter({ hasText: "Your account here is turned off" }));
+    });
+  });
+  expect(d.logs()).not.toContain(SCIM.token);
+});
+
 test("groups: the claim page offers the provider, and one of the owners' group takes the install there", async () => {
   await inBrowser(async (p) => {
     await p.goto(`${grouped.url}/claim`);
@@ -351,13 +425,17 @@ test("groups: Settings › Users shows their role as not the owner's to set, and
   await inBrowser(async (p) => {
     await p.goto(`${grouped.url}/settings/users`);
     await signIn(p, "Sign in as ines");
+    const held = async (name: string, description: RegExp) => {
+      const row = p.getByRole("listitem").filter({ hasText: name });
+      const role = row.getByRole("combobox", { name: `Role of ${name}`, description });
+      await visible(role);
+      const onOff = row.getByRole("switch", { name: `${name} can use Skoop`, description });
+      return [await role.isDisabled(), await onOff.isDisabled(), await onOff.isChecked()];
+    };
+    expect(await held("ines", /Halden ID groups set the role and who gets in/)).toEqual([true, false, true]);
+    // Lost his groups in a test above.
+    expect(await held("omar", /Turned off: in no Halden ID group that gives access/)).toEqual([true, true, false]);
     const row = p.getByRole("listitem").filter({ hasText: "omar" });
-    const role = row.getByRole("combobox", {
-      name: "Role of omar",
-      description: /Halden ID groups set the role/,
-    });
-    await visible(role);
-    expect(await role.isDisabled()).toBe(true);
     await row.getByRole("button", { name: "Remove omar" }).click();
     await visible(
       p.getByText("They can come back only while they are in one of the groups Skoop accepts from Halden ID."),

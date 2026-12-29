@@ -58,6 +58,17 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
   );
 };
 
+// Said where every owner comes by, from 30 days before: once it is over, nobody hears of it any more.
+const ScimToken = ({ check }: { check: Check }) => (
+  // Above the home page's spotlight, which reaches up under the header.
+  <Callout tone="warning" role="region" aria-labelledby="h-scim" className="relative z-(--z-raised) mb-6">
+    <CalloutTitle asChild>
+      <h2 id="h-scim">{check.ok === false ? msg.scim_token_over() : msg.scim_token_soon()}</h2>
+    </CalloutTitle>
+    <p>{msg.scim_token_detail({ detail: check.detail ?? "" })}</p>
+  </Callout>
+);
+
 export const Setup = () => {
   const [report, setReport] = useState<HealthReport>();
   const [library, setLibrary] = useState<LibraryView>();
@@ -68,17 +79,23 @@ export const Setup = () => {
     void roots.get().map(setLibrary);
   }, [allowed]);
   const blocked = report?.checks.filter((c) => c.required && c.ok === false) ?? [];
-  if (!report || !blocked.length) return null;
+  const token = report?.checks.find((c) => c.name === "scim token" && c.ok !== true);
+  if (!report) return null;
   return (
-    <Callout tone="error" role="region" aria-labelledby="h-setup" className="mb-6">
-      <CalloutTitle asChild>
-        <h2 id="h-setup">{msg.finish_setting_up()}</h2>
-      </CalloutTitle>
-      <ul className="space-y-1.5">
-        {blocked.map((c) => (
-          <Row key={c.name} check={c} configFile={report.instance.configFile} library={library} />
-        ))}
-      </ul>
-    </Callout>
+    <>
+      {token && <ScimToken check={token} />}
+      {blocked.length > 0 && (
+        <Callout tone="error" role="region" aria-labelledby="h-setup" className="mb-6">
+          <CalloutTitle asChild>
+            <h2 id="h-setup">{msg.finish_setting_up()}</h2>
+          </CalloutTitle>
+          <ul className="space-y-1.5">
+            {blocked.map((c) => (
+              <Row key={c.name} check={c} configFile={report.instance.configFile} library={library} />
+            ))}
+          </ul>
+        </Callout>
+      )}
+    </>
   );
 };

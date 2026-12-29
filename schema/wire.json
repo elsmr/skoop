@@ -4156,11 +4156,15 @@
         },
         "roleFromGroups": {
           "type": "boolean"
+        },
+        "managed": {
+          "type": "boolean"
         }
       },
       "required": [
         "password",
-        "roleFromGroups"
+        "roleFromGroups",
+        "managed"
       ]
     },
     "ProviderLinkAsk": {
@@ -5330,6 +5334,9 @@
         "password": {
           "type": "string",
           "minLength": 8
+        },
+        "active": {
+          "type": "boolean"
         }
       },
       "required": []
@@ -5405,13 +5412,27 @@
             "owner"
           ],
           "type": "string"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "activeFrom": {
+          "enum": [
+            "groups",
+            "provider"
+          ],
+          "type": "string"
+        },
+        "managed": {
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "name",
         "role",
-        "createdAt"
+        "createdAt",
+        "active"
       ]
     },
     "WatchMark": {

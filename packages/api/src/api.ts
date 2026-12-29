@@ -28,6 +28,7 @@ import { mediaRoutes } from "./streams";
 import { organizeHandlers } from "./organize";
 import { otelApi, type OtlpRelay } from "./otel";
 import { castApi } from "./cast";
+import { scim } from "./scim";
 import { settingsHandlers } from "./settings";
 import { statusApi } from "./status";
 import { userHandlers } from "./users";
@@ -202,7 +203,15 @@ export const api = ({
     })),
   );
   return {
-    routes: { ...observe({ ...compressed(routes), ...auth_.routes, ...mcp.routes }), ...otel.relay },
+    routes: {
+      ...observe({
+        ...compressed(routes),
+        ...auth_.routes,
+        ...scim({ db, config, at: auth_.at }).routes,
+        ...mcp.routes,
+      }),
+      ...otel.relay,
+    },
     fallback: observed("*", web.fallback),
     health,
     web: web.present,

@@ -37,7 +37,7 @@ Ports are per worktree (`.dev/slot`): 5173 and 5701 in the first, +10 for each w
 A TV that asks to sign in is approved as `dev` without anyone typing its code. "Sign in with Halden ID"
 goes to a fake OpenID provider (`packages/core/src/fakeoidc.ts`) whose page asks who to be and in which groups
 (`admins` owner, `crew` manager, `family` viewer, none refused), or lets you decline. The banner has the address
-of its page to sign people out there.
+of its page to sign people out there, and the address and token with which a provider sends people over SCIM.
 
 Daemon (`bun --watch`) and UI (HMR) reload on edit; `SKOOP_DAEMON__LOG_LEVEL=debug` shows every
 decision. For traces, see "Logs, traces and metrics" in `CONTRIBUTING.md`. Everything under

@@ -15,6 +15,7 @@ import {
   type ImdbId,
   IndexerSpec,
   MediaItem,
+  OFF_REASONS,
   Release,
   ROLES,
   RUN_KINDS,
@@ -225,6 +226,14 @@ export const users = sqliteTable("users", {
   prefs: json(UserPrefs)()
     .notNull()
     .default(sql`'{}'`),
+  // Everything that keeps them turned off; `active` is whether nothing does. Nobody
+  // gets in, or stays in, without it: see `getActiveUser` in db/auth.ts.
+  offBy: json(v.array(v.picklist(OFF_REASONS)))("off_by")
+    .notNull()
+    .default(sql`'[]'`),
+  active: integer({ mode: "boolean" })
+    .notNull()
+    .generatedAlwaysAs(sql`off_by = '[]'`, { mode: "virtual" }),
   ...stamps,
 });
 
@@ -248,6 +257,62 @@ export const identities = sqliteTable(
     groupRole: text("group_role", { enum: ROLES }),
   },
   (t) => [primaryKey({ columns: [t.issuer, t.subject] }), uniqueIndex("identities_user").on(t.issuer, t.userId)],
+);
+
+// ---- SCIM --------------------------------------------------------------------
+// The people and groups the provider at `issuer` has sent, as it sent them. A person
+// is here only once it has, apart from who they are in `users`; taken back, the row
+// goes and the user stays, turned off. `id` is what the provider knows them by: never
+// given twice, nor to a person and a group both.
+
+const millis = customType<{ data: Temporal.Instant; driverData: number }>({
+  dataType: () => "integer",
+  toDriver: (i) => i.epochMilliseconds,
+  fromDriver: (ms) => Temporal.Instant.fromEpochMilliseconds(ms),
+});
+const scimResource = {
+  id: text()
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  issuer: text().notNull(),
+  externalId: text("external_id"),
+  created: millis().notNull(),
+  // Moves only with a change the provider would see.
+  modified: millis().notNull(),
+};
+export const scimUsers = sqliteTable(
+  "scim_users",
+  {
+    ...scimResource,
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userName: text("user_name").notNull(),
+    // As it is compared (auth.ts comparableName).
+    userNameKey: text("user_name_key").notNull(),
+  },
+  (t) => [
+    uniqueIndex("scim_users_user").on(t.issuer, t.userId),
+    uniqueIndex("scim_users_name").on(t.issuer, t.userNameKey),
+    uniqueIndex("scim_users_external").on(t.issuer, t.externalId),
+  ],
+);
+export const scimGroups = sqliteTable(
+  "scim_groups",
+  { ...scimResource, displayName: text("display_name").notNull() },
+  (t) => [uniqueIndex("scim_groups_external").on(t.issuer, t.externalId)],
+);
+export const scimMembers = sqliteTable(
+  "scim_members",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => scimGroups.id, { onDelete: "cascade" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => scimUsers.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.memberId] }), index("scim_members_member").on(t.memberId)],
 );
 
 // The provider sign-in a session came from, so that the provider can end it:
@@ -379,6 +444,8 @@ export const watchHidden = sqliteTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type ScimUserRow = typeof scimUsers.$inferSelect;
+export type ScimGroupRow = typeof scimGroups.$inferSelect;
 export type WatchRow = typeof watch.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type OAuthCode = typeof oauthCodes.$inferSelect;

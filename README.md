@@ -296,14 +296,15 @@ docker compose run --rm skoop claim elias # in Docker, while the container is st
 ```
 
 It asks for the password twice and signs that owner out everywhere. It works whether the daemon runs or
-not, also for an owner who never had a password. Anyone else gets a new password from an owner, under
+not, also for an owner who never had a password or was turned off: it turns them on again. Anyone else gets a new password from an owner, under
 Settings → Users. An account at your provider still signs them in too. If it isn't theirs, unlink it
 under Settings → General, then remove TVs and apps they don't know under Settings → Devices: those stay.
 
 #### Sign in with your own provider
 
 People can also sign in at an OpenID Connect provider, such as Authentik, Keycloak or Pocket ID.
-Passwords keep working beside it.
+Passwords keep working beside it. With SCIM the provider can also make and turn off people here by itself: see
+"People from your provider" below.
 
 ```toml
 [daemon]
@@ -347,8 +348,10 @@ sign in on. If it asks for a back-channel logout address, see "Signing out at th
   in the same place, and needs a password to be left as your way in.
 - **The first owner** is made with the setup code, or by `owner_groups` (below).
 - **Skoop asks the provider only at sign-in.** Unless the provider reports a sign-out (below), someone you
-  remove there stays signed in here until you remove them in Skoop too. Without groups, someone you remove
-  only in Skoop can come back as a new viewer, for as long as they have an account at the provider.
+  remove there stays signed in here until you turn them off in Settings → Users: that signs them out
+  everywhere and lets them in no more, with a password or at the provider, and keeps what they watched.
+  Without groups, someone you remove in Skoop instead can come back as a new viewer, for as long as they have
+  an account at the provider.
 
 **Roles from groups.** Add any of these to `[auth.oidc]` and the provider's groups decide who gets in,
 and as what:
@@ -364,10 +367,12 @@ In `.env`: `SKOOP_AUTH__OIDC__OWNER_GROUPS='["skoop-admins"]'`, and so on.
 
 - The highest match counts, and names are compared exactly, case included. Someone in none of the groups
   doesn't get in, so with only `owner_groups` set, nobody but owners does.
-- Groups are read at each sign-in and only then. Someone you took out of all of them is refused at their
-  next sign-in, and signed out everywhere; a cast already playing can go on for `auth.media_hours`. To put
-  them out at once, remove them in Skoop as well: without a group they can't come back.
-- Settings → Users can't change the role of someone the provider's sign-in made. For an account that was here
+- Groups are read at each sign-in and only then. Someone you took out of all of them is turned off at their
+  next sign-in: refused, signed out everywhere, and a password doesn't let them in either. What they watched
+  stays, and once a group lets them in again, their next sign-in turns them on. To put
+  someone out at once, turn them off in Settings → Users: no group undoes that, only an owner does.
+- Settings → Users can't change the role of someone the provider's sign-in made, or turn on someone their
+  groups turned off. For an account that was here
   first and then linked, groups can lower the role or shut the person out, never raise it: an owner gives a
   higher role in Settings → Users, up to what their groups allowed at their last sign-in. Someone who unlinks
   keeps the role they had.
@@ -376,8 +381,8 @@ In `.env`: `SKOOP_AUTH__OIDC__OWNER_GROUPS='["skoop-admins"]'`, and so on.
   refused: run `skoop claim <owner>`, or take the groups out of the config.
 - On an install without an owner, the first of `owner_groups` to sign in becomes the owner, without the
   setup code. The button is then on the claim page too.
-- A password, set in Settings → Users or with `skoop claim`, is a way in of its own, which the groups don't
-  close.
+- A password, set in Settings → Users or with `skoop claim`, is a second way in for as long as the groups
+  let the person in: Skoop only looks at them when someone signs in at the provider.
 - If the provider sends no list of groups for someone new, they are refused, and the log says why that can be:
   they are in no group there, or the provider isn't set up to send groups. What to set differs: some need a
   scope for it, others a setting on the client and refuse a scope they don't know (see the notes below). For
@@ -398,10 +403,75 @@ message is signed. What it ends depends on what the provider reports:
   was. TVs and connected apps stay, and a film playing in that browser can run on for up to `auth.media_hours`.
 - **The whole person signed out:** all of their browsers, TVs and connected apps; a cast already playing can go
   on for up to `auth.media_hours`. Not every provider reports
-  this, so to be sure someone is out, remove them in Skoop.
+  this, so to be sure someone is out, turn them off or remove them in Skoop.
+
+**People from your provider (SCIM).** Above, Skoop hears of someone only when they sign in. A provider that can
+send SCIM 2.0 also tells Skoop who there is and who has left: it makes people here before they first sign in,
+turns them off at once, TVs and casts included (a file already open plays to its end), and can set their role
+from its groups. Add to `config.toml`,
+next to `[auth.oidc]`, which it needs:
+
+```toml
+[auth.scim]
+token = "…"                               # make one with: openssl rand -hex 32
+token_expires = "2027-12-31"              # the last day it works, in UTC; after it, make a new one
+# owner_groups = ["Skoop admins"]         # later, once everyone is sent: see "Roles" and the order below
+# manager_groups = ["Skoop managers"]
+# viewer_groups = ["Family"]
+```
+
+In `.env`: `SKOOP_AUTH__SCIM__TOKEN='…'`, `SKOOP_AUTH__SCIM__TOKEN_EXPIRES='2027-12-31'`, and so on. At the
+provider, enter `https://skoop.example.com/scim/v2` as the address and the token as the bearer token.
+
+- **Skoop shows the provider only whom it sent.** Your local accounts, and people who only ever signed in, are
+  not listed, so no sync can remove them. The provider sends each person's `externalId`: if that is who signs in
+  here already, it takes over that account, with everything in it. Nobody is matched by name or email.
+- **Turned off or removed there, they are turned off here**: signed out everywhere and let in no more, also not
+  with a password. What they watched stays, and they get it back when the provider sends them again. An owner can
+  turn people off too; the provider doesn't undo that. Someone you remove in Skoop instead comes back as someone
+  new, at the next sync or as soon as they sign in.
+- **Someone who left before you set this up is unknown to the provider**, so it says nothing about them: turn
+  them off in Settings → Users.
+- **Roles.** Without groups in `[auth.scim]`, nothing changes about roles. With any of the three lists, being in
+  such a group decides at once, for everyone the provider sent, and their groups at sign-in no longer count. The
+  highest match wins; someone in none of them is turned off. Someone the provider hasn't sent can then sign in
+  at the provider only if `[auth.oidc]` has groups too, and by those; without them only the last owner can. A
+  password isn't affected by that. Moving someone signs them out if they leave one group before they are in the
+  next. For an account you linked yourself, groups lower the role or shut it out, never raise it. The last owner
+  stays owner, with a warning in the log. Take the lists out again, and whoever they had turned off stays off
+  until an owner turns them on.
+- **Set it up in this order**, so that nobody is signed out on the way: people link their own account; add
+  `[auth.scim]` without the three lists; let the provider sync, groups too; then add the lists and restart. With
+  the lists there from the start, the first sync signs out everyone it takes over, as people are sent before
+  their groups.
+- **The token has an end**, so that a lost one doesn't work forever. From 30 days before, owners see it on the
+  home page and it is in the log and in `skoop doctor`. After it, nobody is turned off until there is a new one.
+  Whoever has the token can turn off everyone it sent and, with `owner_groups` set, make owners: keep it like a
+  password.
+- **It needs https**, as sign-in does; only `localhost` may do without. Behind a reverse proxy, list the https
+  address in `daemon.origins`, or Skoop can't tell what came over https; the proxy must offer TLS 1.2 or later,
+  and keep its own hop to Skoop on the same machine or a private network. `allow_http = true` lifts this; then
+  anyone on the network can take the token. Some providers look people up by `userName` in the address, which a
+  proxy may write to its log.
+- Not offered: PATCH, bulk changes, sorting. Skoop says so at `/scim/v2/ServiceProviderConfig`.
+
+What to enter at the provider:
+
+- **Pocket ID** (3.5.0, tried on `localhost`): turn on **SCIM provisioning** under Configuration → Features. Then
+  Clients → Skoop → SCIM: the address, starting with `https://`, the token, and **Enable provisioning**. Under
+  Access you choose who is sent. The groups in `[auth.scim]` are their friendly names, not the names in
+  `[auth.oidc]`. A change arrives within 5 minutes, and everything is sent again every hour; press **Sync now**
+  to have someone out at once. It deletes in Skoop whoever it doesn't know, which is only ever someone who came
+  through SCIM. If the last owner is turned off there, Skoop refuses, and Pocket ID calls the sync failed until
+  there is another owner.
+- **Authentik** (from reading its source, not tried): make a SCIM provider with the address as its URL and the
+  token, and add it to Skoop's application as a backchannel provider. Leave the subject mode of the OpenID
+  provider at "Based on the User's hashed ID": with another, everyone gets a second account. By default it deletes
+  who loses access, which turns them off here.
+- **Keycloak** doesn't send SCIM. Turn people off in Skoop too.
 
 When a sign-in fails, `skoop daemon logs` has the reason, on a line with `login refused`; for a sign-out from
-the provider it says `sign-out from the provider refused`.
+the provider it says `sign-out from the provider refused`, and for SCIM `scim refused`.
 
 Keycloak 26.8.4 and Pocket ID 3.5.0 were tried with Skoop, on `localhost`:
 
@@ -414,7 +484,7 @@ Keycloak 26.8.4 and Pocket ID 3.5.0 were tried with Skoop, on `localhost`:
 | A group is written as | `/admin`, its full path | its name, not its friendly name |
 | Logout address | turn "Front channel logout" off, and the field for it appears. Leave "Backchannel logout session required" on, or every sign-out there also signs out that person's TVs | under Advanced on the client |
 | Signing out everywhere | browsers only, never TVs and apps | browsers, TVs and apps |
-| Someone disabled or deleted | **stays signed in**: remove them in Skoop too | signed out of everything |
+| Someone disabled or deleted | **stays signed in**: turn them off in Skoop too, or remove them | signed out of everything |
 
 - **Keycloak:** leave ID token encryption off. Leave "Full group path" on in the mapper: with it off, a
   subgroup anywhere with the same last name counts too. Someone only in `/family/kids` is not in `/family`, so
@@ -430,7 +500,7 @@ Authentik has not been tried; this comes from reading its source:
   them the Skoop account. The issuer ends in a slash by default and follows the address you open
   Authentik on, so use one address everywhere. Groups come with the `profile` scope. It reports each
   session that ends, never a whole person: turn someone off there and their TVs stay signed in until you
-  remove them in Skoop.
+  turn them off or remove them in Skoop.
 
 ### HTTP API
 

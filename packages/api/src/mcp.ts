@@ -111,15 +111,22 @@ export const mcpApi = (o: {
     // A tool call can outlast Bun's idle timeout (indexers, provider retries);
     // only a caller with a valid token gets to hold the socket that long.
     server.timeout(req, 0);
-    const resource = new URL("/mcp", who.caller.origin);
+    // Asked again once the whole body is here: it can be held back until after they were turned off.
+    const body = req.body ? await req.arrayBuffer() : undefined;
+    const still = body ? await o.authenticate(req, "mcp") : who;
+    if (still instanceof Response) return still;
+    const whole = body
+      ? new Request(req.url, { method: req.method, headers: req.headers, body, signal: req.signal })
+      : req;
+    const resource = new URL("/mcp", still.caller.origin);
     // Stateless: every request gets a server built for its own token.
-    return createMcpHandler(() => serverFor(who.caller, who.scopes)).fetch(req, {
+    return createMcpHandler(() => serverFor(still.caller, still.scopes)).fetch(whole, {
       authInfo: {
         token: "",
-        clientId: who.caller.client ?? "",
-        scopes: [...who.scopes],
+        clientId: still.caller.client ?? "",
+        scopes: [...still.scopes],
         resource,
-        resourceMetadataUrl: metadataUrl(who.caller.origin, "mcp"),
+        resourceMetadataUrl: metadataUrl(still.caller.origin, "mcp"),
       },
     });
   };

@@ -29,6 +29,8 @@ const REFUSED: Record<LinkError, (provider: { name: string }) => string> = {
   password: () => msg.link_wrong_password(),
   only_way_in: msg.link_only_way_in,
   raise: msg.link_raise,
+  managed: msg.link_managed,
+  off: () => msg.sso_off(),
 };
 const isRefused = (code: string): code is LinkError => Object.hasOwn(REFUSED, code);
 const wordOf = (code: string | undefined) => REFUSED[code !== undefined && isRefused(code) ? code : "failed"];
@@ -146,13 +148,16 @@ export const ProviderAccount = () => {
           <p className="mt-0.5 text-2xs text-muted-foreground">
             {!link.linked
               ? msg.link_hint({ name })
-              : link.password
-                ? msg.linked_hint({ name })
-                : msg.link_only_way_in({ name })}
+              : link.managed
+                ? msg.link_managed({ name })
+                : link.password
+                  ? msg.linked_hint({ name })
+                  : msg.link_only_way_in({ name })}
           </p>
         </div>
         {link.linked ? (
-          link.password && (
+          link.password &&
+          !link.managed && (
             <Button variant="outline" size="sm" onClick={() => setChange("unlink")}>
               {msg.unlink()}
             </Button>

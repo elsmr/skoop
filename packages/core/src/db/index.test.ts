@@ -166,7 +166,7 @@ test("a library root saved as one folder reads back as a list of one", () => {
   });
 });
 
-test("0017_identities leaves every row there was as it was", () => {
+test("0017_identities and what came after leave every row there was as it was, everyone turned on", () => {
   const dir = mkdtempSync(join(tmpdir(), "skoop-migrate-"));
   const file = join(dir, "skoop.db");
   const before = new Database(file, { create: true, strict: true });
@@ -191,6 +191,10 @@ test("0017_identities leaves every row there was as it was", () => {
   // toMatchObject: what is new on a row is null, checked below.
   expect(rows(db.$client)).toMatchObject(old);
   expect(rows(db.$client).map((r) => r.length)).toEqual([2, 2, 1, 2, 2, 1]);
+  expect(db.$client.query("SELECT active, off_by FROM users").all()).toEqual([
+    { active: 1, off_by: "[]" },
+    { active: 1, off_by: "[]" },
+  ]);
   for (const t of ["sessions", "oauth_codes", "oauth_tokens"])
     expect(db.$client.query(`SELECT 1 FROM ${t} WHERE issuer IS NOT NULL OR sid IS NOT NULL`).all()).toEqual([]);
   expect(db.$client.query("PRAGMA foreign_key_check").all()).toEqual([]);

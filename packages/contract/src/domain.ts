@@ -422,6 +422,11 @@ export const UserPrefs = v.object({
 });
 export type UserPrefs = v.InferOutput<typeof UserPrefs>;
 
+// What can keep someone turned off: an owner here, their groups at the sign-in
+// provider, or that provider itself (SCIM). Each takes back only its own.
+export const OFF_REASONS = ["owner", "groups", "provider"] as const;
+export type OffReason = (typeof OFF_REASONS)[number];
+
 // What a TV says about itself when it asks to sign in (extra fields on RFC
 // 8628's request). `id` is minted once per install so a re-pair replaces the
 // old entry; `name` is what the person calls it, `model` what the maker does.
