@@ -18,6 +18,8 @@
     "@skoop/rqbit": "workspace:*",
     "@skoop/std": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "jose": "^6.3.1",
+    "openid-client": "^6.9.1",
     "pupa": "^3.3.1",
     "unhomoglyph": "^1.0.6",
     "valibot": "^1.6.0"

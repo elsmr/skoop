@@ -730,7 +730,7 @@ data class MediaSummary(
 
 @Serializable data class User(val name: String, val role: String)
 
-@Serializable data class OAuthStatus(val claimable: Boolean, val user: User? = null)
+@Serializable data class OAuthStatus(val claimable: Boolean, val user: User? = null, val provider: String? = null)
 
 @Serializable data class OrganizeAccepted(val path: String, val imdbId: String? = null)
 
@@ -850,6 +850,18 @@ data class ProfileLayer(
   val bitrate: Map<String, Bitrate>? = null,
   val mb_per_min: JsonElement? = null,
 )
+
+@Serializable data class Linked(val `as`: String? = null)
+
+@Serializable
+data class ProviderLink(
+  val provider: String? = null,
+  val linked: Linked? = null,
+  val password: Boolean,
+  val roleFromGroups: Boolean,
+)
+
+@Serializable data class ProviderLinkAsk(val password: String? = null)
 
 @Serializable data class QualityOverlay(val profile: String? = null, val profiles: Map<String, ProfileLayer>)
 
@@ -1088,7 +1100,16 @@ data class UserPrefs(
   val ratings: List<String>? = null,
 )
 
-@Serializable data class UserView(val id: Double, val name: String, val role: String, val createdAt: String)
+@Serializable
+data class UserView(
+  val id: Double,
+  val name: String,
+  val role: String,
+  val createdAt: String,
+  val provider: String? = null,
+  val roleFromGroups: String? = null,
+  val roleUpTo: String? = null,
+)
 
 @Serializable
 data class WatchState(

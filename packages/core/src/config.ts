@@ -4,6 +4,7 @@ import { posix, win32 } from "node:path";
 import * as v from "valibot";
 import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSchema } from "@skoop/contract";
 import { enrichSchemas } from "./adapters/enrichers";
+import { isSecureUrl } from "./adapters/http";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
 import { attempt, attemptAsync, err, fail, ok, type R, type RA } from "@skoop/std/result";
 
@@ -47,6 +48,81 @@ const builtin = v.strictObject({
     ),
   ),
 });
+
+// Every message is our own: the validator's would quote the value, and one of them is a secret.
+const filled = v.pipe(v.string("must be text, in quotes"), v.nonEmpty("is empty"));
+// Not empty: `[]` could mean nobody as well as not set.
+const groups = (what: string) =>
+  v.optional(
+    doc(
+      v.pipe(v.array(filled, 'must be a list, like ["admins"]'), v.minLength(1, "must name a group, or be left out")),
+      what,
+    ),
+  );
+const oidc = v.pipe(
+  v.strictObject({
+    issuer: doc(
+      v.pipe(
+        filled,
+        v.check((s) => /^https?:\/\/[^\s?#]+$/.test(s) && URL.canParse(s), "must be an http(s) URL without ? or #"),
+        v.check(
+          (s) => !URL.canParse(s) || new URL(s).username + new URL(s).password === "",
+          "must not hold a password",
+        ),
+        v.check((s) => !s.includes("/.well-known/"), "must be the issuer, without /.well-known/…"),
+      ),
+      "The provider's issuer URL, exactly as it calls itself, final slash included. Its discovery document is read from there at the first sign-in.",
+    ),
+    client_id: doc(filled, "The client id the provider gave Skoop."),
+    client_secret: doc(
+      filled,
+      "The client secret the provider gave Skoop. As its redirect address, give the provider <Skoop's address>/oauth/oidc/callback.",
+    ),
+    name: v.optional(
+      doc(
+        v.pipe(filled, v.trim(), v.nonEmpty("is empty"), v.maxLength(40, "must be 40 characters at most")),
+        "What people call the provider, for the sign-in button.",
+      ),
+      "OpenID Connect",
+    ),
+    scopes: v.optional(
+      doc(
+        v.array(
+          v.pipe(
+            v.string("must be text, in quotes"),
+            v.regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/, "must be one scope per entry"),
+          ),
+          'must be a list, like ["openid", "groups"]',
+        ),
+        "Scopes to ask for; openid is always asked for, offline_access never.",
+      ),
+      ["openid", "profile"],
+    ),
+    owner_groups: groups(
+      "Groups at the provider whose members are owners here, with full control. With any of the three lists set, the groups decide everyone's role, at each sign-in at the provider: the highest match counts, and someone in none of them does not get in. Compared exactly, case included.",
+    ),
+    manager_groups: groups("Groups whose members are managers; see owner_groups."),
+    viewer_groups: groups("Groups whose members are viewers; see owner_groups."),
+    groups_claim: v.optional(
+      doc(filled, "The claim that lists someone's groups, in the ID token or in UserInfo."),
+      "groups",
+    ),
+    allow_http: v.optional(
+      doc(
+        v.boolean("must be true or false"),
+        "Allow a provider, and Skoop's own address, on plain http. Anyone on the network between can then sign in as someone else, and OAuth forbids it (RFC 9700 2.6); the daemon warns at every start.",
+      ),
+      false,
+    ),
+  }),
+  v.forward(
+    v.check(
+      (o) => o.allow_http || !URL.canParse(o.issuer) || isSecureUrl(o.issuer),
+      "must be https (or set allow_http, and read what it says)",
+    ),
+    ["issuer"],
+  ),
+);
 
 const optionalRecord = <T extends v.GenericSchema>(s: T) => v.optional(v.record(v.string(), s), {});
 
@@ -342,8 +418,14 @@ const Raw = v.strictObject({
           ),
           12,
         ),
+        oidc: v.optional(
+          doc(
+            oidc,
+            "Sign in at an OpenID Connect provider as well as with a password. Someone new becomes a viewer, unless groups are set: then those decide. Set daemon.origins to the https address people use. ID tokens must be signed with the provider's key pair, not HS256.",
+          ),
+        ),
       }),
-      "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+      "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints, or someone in auth.oidc.owner_groups signs in.",
     ),
     {},
   ),
@@ -554,24 +636,54 @@ const NOT_CONFIG = new Set([
 const isSet = (e: [string, string | undefined]): e is [string, string] =>
   e[0].startsWith(ENV_PREFIX) && !NOT_CONFIG.has(e[0]) && e[1] !== undefined;
 
+// auth.oidc by environment: its text is never read as JSON, or an id or secret
+// of digits only would come out as a number; and an empty variable, which is
+// what compose makes of one that is not set, counts as unset.
+const OIDC_ENV = `${ENV_PREFIX}AUTH__OIDC__`;
+const OIDC_JSON = new Set(
+  ["SCOPES", "ALLOW_HTTP", "OWNER_GROUPS", "MANAGER_GROUPS", "VIEWER_GROUPS"].map((k) => OIDC_ENV + k),
+);
+const envValue = (key: string, raw: string) => (key.startsWith(OIDC_ENV) && !OIDC_JSON.has(key) ? raw : coerce(raw));
+const withoutBlankOidc = (raw: Record<string, unknown>): Record<string, unknown> => {
+  const { auth } = raw;
+  if (!isTable(auth) || !isTable(auth.oidc) || Object.values(auth.oidc).some((x) => x !== "")) return raw;
+  const { oidc: _, ...rest } = auth;
+  return { ...raw, auth: rest };
+};
+
 // SKOOP_CLIENTS__TRANSMISSION__PASS=x → clients.transmission.pass; double
 // underscore nests so keys like min_free_gb stay intact.
 export const applyEnv = (raw: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env) =>
-  Object.entries(env)
-    .filter(isSet)
-    .reduce((acc, [k, val]) => setPath(acc, k.slice(ENV_PREFIX.length).toLowerCase().split("__"), coerce(val)), raw);
+  withoutBlankOidc(
+    Object.entries(env)
+      .filter(isSet)
+      .filter(([k, val]) => !(k.startsWith(OIDC_ENV) && val === ""))
+      .reduce(
+        (acc, [k, val]) => setPath(acc, k.slice(ENV_PREFIX.length).toLowerCase().split("__"), envValue(k, val)),
+        raw,
+      ),
+  );
 
 export const parseConfig = (raw: unknown): R<Config> => {
   const result = v.safeParse(ConfigSchema, raw);
   if (result.success) return ok(result.output);
-  const issues = result.issues.map(
-    (i) => `  ${v.getDotPath(i) ?? "(root)"}: ${i.type === "strict_object" ? "unknown key" : i.message}`,
-  );
+  const complaint = (i: (typeof result.issues)[number]) =>
+    i.type !== "strict_object"
+      ? i.message
+      : i.expected === "never"
+        ? "unknown key"
+        : i.received === "undefined"
+          ? "missing"
+          : "must be a section";
+  const issues = result.issues.map((i) => `  ${v.getDotPath(i) ?? "(root)"}: ${complaint(i)}`);
   return err(fail("config", `invalid config:\n${issues.join("\n")}`));
 };
 
 export const parseToml = (text: string): R<Record<string, unknown>> =>
-  attempt("config", () => Bun.TOML.parse(text)).andThen(parse("config", Table));
+  attempt("config", () => Bun.TOML.parse(text))
+    // `Strings must be quoted: "…"` quotes the value, which may be a secret.
+    .mapErr((f) => fail("config", f.message.replace(/: ".*$/s, "")))
+    .andThen(parse("config", Table));
 
 export const loadConfig = (file = paths.configFile): RA<Config> =>
   attemptAsync("config", Bun.file(file).exists())

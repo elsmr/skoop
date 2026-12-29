@@ -61,6 +61,7 @@ import {
   TrackersView,
   UserPatch,
   UserView,
+  ProviderLink,
   WatchMark,
   WatchReport,
   WatchState,
@@ -614,6 +615,13 @@ export const ops = {
     scope: "account",
     summary: "The signed-in user's name and role.",
     output: Me,
+  },
+  getProvider: {
+    method: "GET",
+    path: "/api/me/provider",
+    scope: "account",
+    summary: "Whether the signed-in user can sign in at the OpenID provider, and whether they could link or unlink it.",
+    output: ProviderLink,
   },
   getPrefs: {
     method: "GET",

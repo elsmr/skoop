@@ -19,11 +19,19 @@ const UA = "skoop/0.1 (+https://github.com/elsmr/skoop)";
 
 // Headers as a plain record: spread into a new one, a Headers or tuple list would silently drop its entries.
 export type FetchInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
-export type HttpInit = FetchInit & { timeoutMs?: number; retries?: number };
+// `anyStatus`: a response of any status is a success, for a protocol whose errors have a body to read.
+export type HttpInit = FetchInit & { timeoutMs?: number; retries?: number; anyStatus?: boolean };
 
 type Retry = { attempts: number; baseMs: number; maxMs: number };
 const DEFAULT_RETRY: Retry = { attempts: 4, baseMs: 500, maxMs: 15000 };
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+// Whether what is sent to `url` stays unread on the way: https, or this machine.
+export const isSecureUrl = (url: string) => {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" || (protocol === "http:" && LOOPBACK.test(hostname));
+};
 
 const host = (url: string) => new URL(url).host;
 
@@ -71,7 +79,7 @@ const redacted = (url: string) => {
 const once = (
   scope: string,
   url: string,
-  { timeoutMs = 8000, retries: _, ...init }: HttpInit,
+  { timeoutMs = 8000, retries: _, anyStatus = false, ...init }: HttpInit,
   attempt: number,
 ): ResultAsync<Response, HttpFailure> => {
   const method = (init.method ?? "GET").toUpperCase();
@@ -101,7 +109,7 @@ const once = (
       .orTee((f) => done(f.message.includes("timed out") ? "timeout" : "network"))
       .andThen((res) => {
         done(res.status);
-        return res.ok ? ok(res) : err(httpFailure(scope, url, res));
+        return res.ok || anyStatus ? ok(res) : err(httpFailure(scope, url, res));
       });
   });
 };

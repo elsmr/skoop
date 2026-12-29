@@ -228,11 +228,40 @@ export const users = sqliteTable("users", {
   ...stamps,
 });
 
+// Who a user is at an OpenID provider. `subject` alone says nothing: only
+// together with the issuer that gave it does it name one person. One account
+// there per person.
+export const identities = sqliteTable(
+  "identities",
+  {
+    issuer: text().notNull(),
+    subject: text().notNull(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // What they are called there, so that they can tell which account it is.
+    name: text(),
+    // Linked to a user who was here already, rather than having made them.
+    linked: integer({ mode: "boolean" }).notNull().default(false),
+    // The role their groups gave at the last sign-in; null when no group had a say in
+    // it. For someone who has one, no claim about groups means they are in none.
+    groupRole: text("group_role", { enum: ROLES }),
+  },
+  (t) => [primaryKey({ columns: [t.issuer, t.subject] }), uniqueIndex("identities_user").on(t.issuer, t.userId)],
+);
+
+// The provider sign-in a session came from, so that the provider can end it:
+// its issuer, and its own id for the session (`sid`) if it sent one. Null for a
+// password. Copied to the session's codes and along each token family, as those
+// outlive the session's row.
+const provider = { issuer: text(), sid: text() };
+
 export const sessions = sqliteTable("sessions", {
   idHash: text("id_hash").primaryKey(),
   userId: integer("user_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
+  ...provider,
   expiresAt: instant("expires_at").notNull(),
   createdAt: instant("created_at").notNull().default(now),
 });
@@ -253,6 +282,7 @@ export const oauthCodes = sqliteTable("oauth_codes", {
   // RFC 8707: the resources the grant is for, space-separated like `scope`.
   // Null for the first-party clients, whose tokens carry no audience.
   resource: text(),
+  ...provider,
   expiresAt: instant("expires_at").notNull(),
   revokedAt: instant("revoked_at"),
 });
@@ -300,6 +330,7 @@ export const oauthTokens = sqliteTable(
     scope: text().notNull(),
     // The family's grant, copied from its authorization code: what refresh may give back.
     resource: text(),
+    ...provider,
     codeId: text("code_id"),
     accessExpiresAt: instant("access_expires_at").notNull(),
     refreshExpiresAt: instant("refresh_expires_at"),

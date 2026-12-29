@@ -1,5 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as v from "valibot";
 import {
   emit,
@@ -161,6 +164,38 @@ test("a library root saved as one folder reads back as a list of one", () => {
     movies: ["/a/Movies"],
     series: ["/b/Series"],
   });
+});
+
+test("0017_identities leaves every row there was as it was", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skoop-migrate-"));
+  const file = join(dir, "skoop.db");
+  const before = new Database(file, { create: true, strict: true });
+  before.run("PRAGMA foreign_keys = ON");
+  migrations.slice(0, 17).forEach((m) => m.split("--> statement-breakpoint").forEach((stmt) => before.run(stmt)));
+  before.run("PRAGMA user_version = 17");
+  for (const stmt of [
+    "INSERT INTO users (id, name, role, password_hash) VALUES (1, 'elias', 'owner', 'h'), (4294967299, 'lena', 'viewer', NULL)",
+    "INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ('s1', 1, 9999999999), ('s2', 4294967299, 9999999999)",
+    "INSERT INTO oauth_codes (code, client_id, user_id, scope, expires_at) VALUES ('c1', 'skoop-web', 1, 'openid', 9999999999)",
+    "INSERT INTO oauth_tokens (id, refresh_id, client_id, user_id, scope, code_id, access_expires_at) VALUES ('t1', 'r1', 'skoop-web', 1, 'openid', 'c1', 9999999999), ('t2', 'r2', 'skoop-tv', 4294967299, 'watch', 'd1', 9999999999)",
+    "INSERT INTO watch (user_id, imdb_id, key, position) VALUES (1, 'tt0000001', 'movie', 42), (4294967299, 'tt0000002', 'S01E01', 7)",
+    "INSERT INTO watch_hidden (user_id, imdb_id) VALUES (1, 'tt0000002')",
+  ])
+    before.run(stmt);
+  const tables = ["users", "sessions", "oauth_codes", "oauth_tokens", "watch", "watch_hidden"];
+  const rows = (db: Database) => tables.map((t) => db.query(`SELECT * FROM ${t} ORDER BY rowid`).all());
+  const old = rows(before);
+  before.close();
+
+  const db = unwrap(openDb(file));
+  // toMatchObject: what is new on a row is null, checked below.
+  expect(rows(db.$client)).toMatchObject(old);
+  expect(rows(db.$client).map((r) => r.length)).toEqual([2, 2, 1, 2, 2, 1]);
+  for (const t of ["sessions", "oauth_codes", "oauth_tokens"])
+    expect(db.$client.query(`SELECT 1 FROM ${t} WHERE issuer IS NOT NULL OR sid IS NOT NULL`).all()).toEqual([]);
+  expect(db.$client.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.$client.close();
+  rmSync(dir, { recursive: true });
 });
 
 test("every generated migration is imported", async () => {

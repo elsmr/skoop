@@ -3,7 +3,8 @@ export * from "./auth";
 export * from "./db/auth";
 export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, daemonReason, isDaemonError } from "./adapters/daemon";
-export { underTest } from "./adapters/http";
+export { isSecureUrl, underTest } from "./adapters/http";
+export { LOGOUT_AGE_S, type OidcIdentity, type OidcLogout, oidcProvider, rolesFromGroups } from "./adapters/oidc";
 export { clientMetadata, isClientIdUrl, isSpecialAddress, type ClientMetadata } from "./adapters/cimd";
 export {
   BACKDROPS as IMAGE_BACKDROPS,

@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { type AuthScope, type Role, SCOPES } from "@skoop/contract";
+import { type AuthScope, type Role, SCOPES, USER_NAME_MAX } from "@skoop/contract";
 import { attemptAsync, type RA } from "@skoop/std/result";
 
 // Routes check a scope, never a role, so a token can carry less than its
@@ -42,6 +42,16 @@ export const CLIENTS = {
 
 export const hashPassword = (plain: string) => Bun.password.hash(plain, { algorithm: "argon2id" });
 export const verifyPassword = (plain: string, hash: string) => Bun.password.verify(plain, hash);
+
+// What a provider calls someone, as a user name Skoop takes (contract USER_NAME):
+// often an email address, whose domain says nothing in one household.
+export const userNameFrom = (given: string): string =>
+  (given.slice(0, 256).split("@")[0] ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\w.-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, USER_NAME_MAX) || "user";
 
 // Opaque credentials: session ids, refresh ids, setup tokens, client secrets.
 export const secret = (bytes = 32) =>

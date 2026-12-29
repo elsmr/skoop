@@ -286,6 +286,152 @@ opened on more than one address, list them all in `daemon.origins`. The daemon t
 proxy's `X-Forwarded-Host`/`-Proto` and refuses any other host, which also shuts out DNS rebinding.
 Each origin is its own issuer, so you sign in once per address.
 
+**Locked out?** An owner who lost their password, or whose provider is down, gets a new one from a
+terminal on the machine Skoop runs on:
+
+```sh
+skoop claim elias                         # `skoop claim` alone says who the owners are
+docker exec -it skoop skoop claim elias   # in Docker
+docker compose run --rm skoop claim elias # in Docker, while the container is stopped
+```
+
+It asks for the password twice and signs that owner out everywhere. It works whether the daemon runs or
+not, also for an owner who never had a password. Anyone else gets a new password from an owner, under
+Settings → Users. An account at your provider still signs them in too. If it isn't theirs, unlink it
+under Settings → General, then remove TVs and apps they don't know under Settings → Devices: those stay.
+
+#### Sign in with your own provider
+
+People can also sign in at an OpenID Connect provider, such as Authentik, Keycloak or Pocket ID.
+Passwords keep working beside it.
+
+```toml
+[daemon]
+origins = ["https://skoop.example.com"]   # every address people open Skoop on
+
+[auth.oidc]
+name = "Pocket ID"                        # the button says "Sign in with Pocket ID"
+issuer = "https://id.example.com"         # exactly as the provider writes it, final slash included
+client_id = "…"
+client_secret = "…"
+# scopes = ["openid", "profile"]          # the default
+```
+
+In Docker, the same in `.env`. Keep the single quotes; an empty one counts as not set:
+
+```sh
+SKOOP_DAEMON__ORIGINS='["https://skoop.example.com"]'
+SKOOP_AUTH__OIDC__NAME='Pocket ID'
+SKOOP_AUTH__OIDC__ISSUER='https://id.example.com'
+SKOOP_AUTH__OIDC__CLIENT_ID='…'
+SKOOP_AUTH__OIDC__CLIENT_SECRET='…'
+```
+
+Restart the daemon after a change. The exact issuer is the `issuer` line in the provider's
+`<issuer>/.well-known/openid-configuration`.
+
+At the provider, make a client with a secret (a "confidential" one) for the authorization code flow. Its
+redirect address is `https://skoop.example.com/oauth/oidc/callback`: add one for each address people
+sign in on. If it asks for a back-channel logout address, see "Signing out at the provider" below.
+
+- **It needs https**, for the provider and for Skoop; only `localhost` may do without. On any other plain
+  http address the button is not there. `allow_http = true` lifts this, but then anyone on that network can
+  take over a sign-in.
+- **Someone new becomes a viewer.** The owner changes that in Settings → Users, or groups decide it (below).
+  A sign-in is never joined to an existing user of the same name: it makes a second one, with a number
+  after the name.
+- **If you already have a Skoop account**, link it under Settings → General before you first sign in with the
+  provider, or you get a second one. Linking asks for your password and then has you sign in at the provider;
+  your password keeps working. It never gives you a higher role: if your groups there would, an owner raises
+  your role first. If a second account is there already, an owner removes it first. Unlinking is
+  in the same place, and needs a password to be left as your way in.
+- **The first owner** is made with the setup code, or by `owner_groups` (below).
+- **Skoop asks the provider only at sign-in.** Unless the provider reports a sign-out (below), someone you
+  remove there stays signed in here until you remove them in Skoop too. Without groups, someone you remove
+  only in Skoop can come back as a new viewer, for as long as they have an account at the provider.
+
+**Roles from groups.** Add any of these to `[auth.oidc]` and the provider's groups decide who gets in,
+and as what:
+
+```toml
+owner_groups = ["skoop-admins"]           # full control of Skoop: users, settings, everything
+manager_groups = ["skoop-managers"]
+viewer_groups = ["family"]
+# groups_claim = "groups"                 # what the provider calls its list of groups
+```
+
+In `.env`: `SKOOP_AUTH__OIDC__OWNER_GROUPS='["skoop-admins"]'`, and so on.
+
+- The highest match counts, and names are compared exactly, case included. Someone in none of the groups
+  doesn't get in, so with only `owner_groups` set, nobody but owners does.
+- Groups are read at each sign-in and only then. Someone you took out of all of them is refused at their
+  next sign-in, and signed out everywhere; a cast already playing can go on for `auth.media_hours`. To put
+  them out at once, remove them in Skoop as well: without a group they can't come back.
+- Settings → Users can't change the role of someone the provider's sign-in made. For an account that was here
+  first and then linked, groups can lower the role or shut the person out, never raise it: an owner gives a
+  higher role in Settings → Users, up to what their groups allowed at their last sign-in. Someone who unlinks
+  keeps the role they had.
+- The last owner who has a way to sign in always gets in as owner, whatever the groups say; the log warns
+  about it. With two owners who both have no password, and no list of groups from the provider yet, both are
+  refused: run `skoop claim <owner>`, or take the groups out of the config.
+- On an install without an owner, the first of `owner_groups` to sign in becomes the owner, without the
+  setup code. The button is then on the claim page too.
+- A password, set in Settings → Users or with `skoop claim`, is a way in of its own, which the groups don't
+  close.
+- If the provider sends no list of groups for someone new, they are refused, and the log says why that can be:
+  they are in no group there, or the provider isn't set up to send groups. What to set differs: some need a
+  scope for it, others a setting on the client and refuse a scope they don't know (see the notes below). For
+  someone a group let in before, no list means they are in no group any more. So if the provider stops
+  sending groups altogether, everyone who then signs in is refused, except the last owner.
+
+**Signing out at the provider.** To have that sign you out of Skoop too, give the provider this as its
+back-channel logout address (OpenID Connect Back-Channel Logout):
+
+```
+https://skoop.example.com/oauth/oidc/backchannel-logout
+```
+
+The provider itself must reach it. An internal `http://skoop:5700/oauth/oidc/backchannel-logout` is fine: the
+message is signed. What it ends depends on what the provider reports:
+
+- **One session signed out:** the browser that was signed in with it, if the provider says which session it
+  was. TVs and connected apps stay, and a film playing in that browser can run on for up to `auth.media_hours`.
+- **The whole person signed out:** all of their browsers, TVs and connected apps; a cast already playing can go
+  on for up to `auth.media_hours`. Not every provider reports
+  this, so to be sure someone is out, remove them in Skoop.
+
+When a sign-in fails, `skoop daemon logs` has the reason, on a line with `login refused`; for a sign-out from
+the provider it says `sign-out from the provider refused`.
+
+Keycloak 26.8.4 and Pocket ID 3.5.0 were tried with Skoop, on `localhost`:
+
+| | Keycloak | Pocket ID |
+| --- | --- | --- |
+| `issuer` | the realm's URL, on the address you open Keycloak on: use one everywhere | the app's URL; a separate internal URL must be https too |
+| Who gets in | everyone in the realm | nobody at first: under Access on the client, choose all users or some groups |
+| To send groups | Clients → your client → Client scopes → `<client>-dedicated` → Configure a new mapper → Group Membership, with Token Claim Name `groups` | `scopes = ["openid", "profile", "groups"]` |
+| `scopes` | leave as it is: with `groups` in it, every sign-in fails | as above |
+| A group is written as | `/admin`, its full path | its name, not its friendly name |
+| Logout address | turn "Front channel logout" off, and the field for it appears. Leave "Backchannel logout session required" on, or every sign-out there also signs out that person's TVs | under Advanced on the client |
+| Signing out everywhere | browsers only, never TVs and apps | browsers, TVs and apps |
+| Someone disabled or deleted | **stays signed in**: remove them in Skoop too | signed out of everything |
+
+- **Keycloak:** leave ID token encryption off. Leave "Full group path" on in the mapper: with it off, a
+  subgroup anywhere with the same last name counts too. Someone only in `/family/kids` is not in `/family`, so
+  list both.
+- **Pocket ID:** someone who signs in there with "Don't stay signed in" has no session to report, so only
+  signing out everywhere ends that browser here. When the client is for some groups only, losing the last
+  of them signs a person out of everything at once.
+
+Authentik has not been tried; this comes from reading its source:
+
+- **Authentik:** set a signing key on the provider, or its tokens are signed in a way Skoop refuses. Leave
+  encryption off. Keep the subject mode away from username and email: those can change hands, and with
+  them the Skoop account. The issuer ends in a slash by default and follows the address you open
+  Authentik on, so use one address everywhere. Groups come with the `profile` scope. It reports each
+  session that ends, never a whole person: turn someone off there and their TVs stay signed in until you
+  remove them in Skoop.
+
 ### HTTP API
 
 The web app talks to a JSON API on the same listener: `/api/status`, `/api/library`,
@@ -329,7 +475,7 @@ title (`skoop library ls` lists them).
 | `quality [profile]` | list profiles or show one |
 | `quality pin` / `unpin <title>` | pin a title to a profile |
 | `init` | interactive setup, ending with `doctor` |
-| `claim [name]` | create the owner account, or show the setup code |
+| `claim [name]` | create the owner account, or show the setup code; `claim <owner>` sets a new password for an owner |
 | `doctor` | check config, disks and every integration, live |
 | `daemon` | run the background service |
 | `daemon install` / `uninstall` / `logs` | the daemon as a user service |

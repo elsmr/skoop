@@ -82,7 +82,7 @@ matters.
 bun test packages         # unit tests, colocated *.test.ts
 bun run e2e               # builds the binary, then drives it black-box against the same fakes
 bun run e2e <file> -t <name>  # one file or test of it
-bun run e2e:affected      # only the e2e files a change reaches (web alone: web.test.ts); nothing for docs or tv
+bun run e2e:affected      # only the e2e files a change reaches (web alone: web.test.ts, oidc.test.ts); nothing for docs or tv
 bun run e2e:docker        # the suite inside the Playwright image
 bun run bench             # parsers and ffmpeg passes on synthetic fixtures; CI tracks p50 per push to main
 ```

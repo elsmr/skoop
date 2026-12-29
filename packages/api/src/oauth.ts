@@ -43,6 +43,9 @@ import {
   type OAuthStatus,
   RESOURCES,
   type Resource,
+  type LinkError,
+  ProviderLinkAsk,
+  type Role,
   SCOPE_GROUPS,
   SCOPES,
 } from "@skoop/contract";
@@ -52,6 +55,7 @@ import {
   clientMetadata,
   CLIENTS,
   type Config,
+  createPasswordSession,
   createSession,
   type Db,
   decideDeviceCode,
@@ -59,7 +63,9 @@ import {
   deleteSession,
   DEVICE_GRANT,
   digest,
+  type Fields,
   annotate,
+  annotateCode,
   withUser,
   formatSetupCode,
   log,
@@ -72,8 +78,13 @@ import {
   getUserByName,
   hasGrant,
   hasScope,
+  inSession,
   hashPassword,
   hasOwner,
+  hasIdentity,
+  familyOf,
+  linkIdentity,
+  unlinkIdentity,
   insertCode,
   insertDeviceCode,
   insertToken,
@@ -82,20 +93,29 @@ import {
   isSignInLive,
   markClientUsed,
   normalizeSetupCode,
+  LOGOUT_AGE_S,
+  type OidcIdentity,
+  type OidcLogout,
+  oidcProvider,
   pendingDeviceCodes,
   pollDeviceCode,
+  type ProviderSession,
   publicUrl,
+  redact,
   registerClient,
   revokeCode,
   revokeFamily,
   revokeToken,
   scopesOf,
   secret,
+  type Session,
+  signInIdentity,
+  signOutAtProvider,
   SETUP_CODE_LENGTH,
   isOwnOrigin,
+  isSecureUrl,
   isSpecialAddress,
   setupCode,
-  setCodeResource,
   setRefresh,
   setTokenDevice,
   revokeDeviceFamilies,
@@ -103,13 +123,18 @@ import {
   verifyPassword,
 } from "@skoop/core";
 import { attempt, ok, parseJson, type R } from "@skoop/std/result";
-import { crossOrigin, metadataUrl } from "./http";
+import { crossOrigin, metadataUrl, urlOf } from "./http";
 import * as v from "valibot";
 
 // `origin` is the daemon's address the caller came through: the issuer of
 // any token minted for them, and where a TV that connected fetches from.
 // `client` is the OAuth client the token was issued to.
-export type Caller = { userId?: number; origin: string; client?: string };
+// `live` tells whether the sign-in behind it still stands, for an answer that goes on for long.
+export type Caller = { userId?: number; origin: string; client?: string; live: () => boolean };
+
+// Whether signing in at the provider works on this address. RFC 9700 §2.6: its
+// answer must not cross the network in clear.
+export const signsInAt = (oidc: { allow_http: boolean }, origin: string) => oidc.allow_http || isSecureUrl(origin);
 
 export type OAuthDeps = {
   db: Db;
@@ -136,8 +161,60 @@ const LOGOUT_PATH = `${TOKEN_PATH}/logout`;
 // RFC 8628: how long a code shown on a TV stays claimable, and how often the TV may ask.
 const DEVICE_TTL = Temporal.Duration.from({ minutes: 10 });
 const DEVICE_INTERVAL_S = 5;
+// Sign-in at an OpenID provider. Each attempt is a cookie of its own, named by
+// its state, so that two tabs do not undo each other; only the paths under
+// OIDC_PATH ever get them. PENDING_BYTES and PENDING_MAX keep one under a
+// browser's 4 kB and all of them under the 8 kB many proxies allow a header.
+const OIDC_PATH = "/oauth/oidc";
+// The web app's page with "Link …" on it, where linking comes back to.
+const LINK_PATH = "/settings";
+const PENDING_COOKIE = "skoop_oidc_";
+const PENDING_TTL_S = 10 * 60;
+const PENDING_MAX = 3;
+const PENDING_BYTES = 2200;
+const Pending = v.object({
+  // The user it is to be linked to and the hash of the session they asked in, so
+  // that it ends with that; absent for a sign-in.
+  link: v.optional(v.object({ user: v.number(), session: v.string() })),
+  state: v.string(),
+  nonce: v.string(),
+  verifier: v.string(),
+  back: v.string(),
+  at: v.number(),
+});
+type Pending = v.InferOutput<typeof Pending>;
+const PENDING_NAME = new RegExp(`^${PENDING_COOKIE}[\\w-]{12}$`);
+const pendingName = (state: string) => (/^[\w-]{43}$/.test(state) ? PENDING_COOKIE + state.slice(0, 12) : undefined);
+// In constant time. By bytes, which timingSafeEqual throws over when they differ
+// in number, as they can where the characters do not.
+const same = (a: string, b: string) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+// Sealed with the server's key: an attempt to link was asked a password, so a
+// sign-in must not be turned into one by editing the cookie in a borrowed browser.
+const pendingCookies = (key: string) => {
+  const seal = (body: string) => new Bun.CryptoHasher("sha256", key).update(`skoop oidc ${body}`).digest("base64url");
+  return {
+    pack: (p: Pending) => {
+      const body = Buffer.from(JSON.stringify(p)).toString("base64url");
+      return `${body}.${seal(body)}`;
+    },
+    unpack: (raw: string | undefined): Pending | undefined => {
+      const [body = "", mac = ""] = (raw ?? "").split(".");
+      if (!same(mac, seal(body))) return undefined;
+      return parseJson(Buffer.from(body, "base64url").toString())
+        .map((x) => (v.is(Pending, x) ? x : undefined))
+        .unwrapOr(undefined);
+    },
+  };
+};
+// Up to four requests to the provider, 8 s each, where Bun gives an answer 10 s.
+const OIDC_ANSWER_S = 40;
+// Core §3.1.2.6: what a provider says that will not, or cannot, ask who someone is.
+const NOT_AGAIN = new Set(["login_required", "interaction_required"]);
+const CLOCK_SLACK_S = 30;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 // The web app's page where a person approves a third-party client.
 const CONSENT_PATH = "/consent";
 // Third-party client documents held at once; a full cache just starts over.
@@ -247,10 +324,6 @@ const throttled = (seconds: number, body: unknown = { error: "too many failed at
 // the same argon2 as a wrong password and the timing does not tell them apart.
 let unknownNameHash: Promise<string> | undefined;
 const hashForUnknownName = () => (unknownNameHash ??= hashPassword(secret()));
-const secureContext = (origin: string) => {
-  const u = new URL(origin);
-  return u.protocol === "https:" || LOOPBACK.test(u.hostname);
-};
 
 // Anything but the three first-party ids is a client identified by its
 // metadata document or registered at /oauth/register, which `thirdParty` resolves.
@@ -281,7 +354,6 @@ const clientRepo = (
     allowedGrants: [...CLIENTS.tv.grants],
     scopes: scopeEntities([...CLIENTS.tv.scopes, ...OIDC_SCOPES]),
   };
-  const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
   return {
     getByIdentifier: async (id) => {
       if (id === web.id) return web;
@@ -383,8 +455,8 @@ const tokenRepo = (db: Db, clients: OAuthClientRepository, refreshTtl: Temporal.
     user,
     scopes: granted,
   }),
-  persist: async (t) =>
-    take(
+  persist: async (t) => {
+    const kept = take(
       insertToken(db, {
         id: t.accessToken,
         refreshId: null,
@@ -395,7 +467,9 @@ const tokenRepo = (db: Db, clients: OAuthClientRepository, refreshTtl: Temporal.
         accessExpiresAt: instant(t.accessTokenExpiresAt),
         refreshExpiresAt: null,
       }),
-    ),
+    );
+    if (!kept) throw OAuthException.invalidGrant("signed out");
+  },
   issueRefreshToken: async (t) => {
     const refreshId = secret();
     const expires = Temporal.Now.instant().toZonedDateTimeISO("UTC").add(refreshTtl).toInstant();
@@ -516,11 +590,11 @@ const cookieHeader = (name: string, path: string, value: string, origin: string,
   }).serialize();
 const cookieOf = (req: Request, name = COOKIE) =>
   new Bun.CookieMap(req.headers.get("cookie") ?? "").get(name) ?? undefined;
-const CLEAR_ALL: [string, string][] = [
-  [COOKIE, "/oauth"],
+const APP_COOKIES: [string, string][] = [
   [ACCESS_COOKIE, "/"],
   [REFRESH_COOKIE, TOKEN_PATH],
 ];
+const CLEAR_ALL: [string, string][] = [[COOKIE, "/oauth"], ...APP_COOKIES];
 
 // A browser can only cause a state change here from this origin; the cookie
 // alone does not suffice.
@@ -549,6 +623,8 @@ const deviceOf = (body: Record<string, unknown>): Device | null => {
 const DEVICE_PENDING_MAX = 20;
 // Nor would one address fill most of it, each code a prompt to every signed-in person.
 const DEVICE_PENDING_PER_ADDRESS = 5;
+// Deciding on one makes room for the next; this ends that too.
+const DEVICE_ASKS_PER_ADDRESS = 20;
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   Response.json(body, { status, headers });
 const oauthError = (e: unknown) => responseToVanilla(handleVanillaError(e));
@@ -602,15 +678,37 @@ const repeated = (params: URLSearchParams) => {
   return [...params.keys()].find((k) => k !== "resource" && (seen.has(k) || !seen.add(k)));
 };
 const invalidRequest = (description: string) => json(400, { error: "invalid_request", error_description: description });
-const FORM_CHARS = 64 * 1024;
+const FORM_BYTES = 64 * 1024;
+// A form's text, or why not. Read part by part, as anyone may send one of any
+// size, and no further than it may be.
+const formText = async (req: Request): Promise<string | Response> => {
+  if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
+    return invalidRequest("expected an application/x-www-form-urlencoded body");
+  const reader = (req.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() })).getReader();
+  const parts: Uint8Array[] = [];
+  const read = { bytes: 0 };
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    read.bytes += part.value.byteLength;
+    if (read.bytes > FORM_BYTES) {
+      // Not awaited: of a cloned request it is done only once the other half is let go too.
+      void reader.cancel().catch(() => {});
+      return invalidRequest("body too large");
+    }
+    parts.push(part.value);
+  }
+  return Buffer.concat(parts).toString();
+};
 // The token-side endpoints take a form (RFC 6749 §4.1.3, RFC 7009 §2.1,
 // RFC 8628 §3.1). The library also reads JSON, where a field can be an array
 // this file sees as absent and the library as its first element.
 const formOnly = async (req: Request): Promise<Response | undefined> => {
-  if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
-    return invalidRequest("expected an application/x-www-form-urlencoded body");
-  const text = await req.clone().text();
-  if (text.length > FORM_CHARS) return invalidRequest("body too large");
+  const text = await formText(req.clone());
+  if (text instanceof Response) {
+    void req.body?.cancel().catch(() => {});
+    return text;
+  }
   const twice = repeated(new URLSearchParams(text)) ?? repeated(new URL(req.url).searchParams);
   return twice ? invalidRequest(`${twice} given more than once`) : undefined;
 };
@@ -655,7 +753,32 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
   const failedAddresses = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
   // A code is pending at most DEVICE_TTL, so the codes an address asked for
   // within it bound how many it has pending.
-  const deviceAsks = failureWindow(DEVICE_PENDING_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
+  const deviceAsks = failureWindow(DEVICE_ASKS_PER_ADDRESS, DEVICE_TTL.total("milliseconds"), THROTTLED_KEYS);
+  // User code → the address that asked for it, for the codes still waiting.
+  const deviceAskers = new Map<string, string>();
+  // Apart from the passwords' count: a provider in trouble must not lock those out.
+  const failedOidc = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  const warnedOidc = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  // Of its own, or a stranger's junk would take the reasons of failed sign-ins out of the log.
+  const warnedLogouts = failureWindow(ADDRESS_FAILURES, LOGIN_WINDOW_MS, THROTTLED_KEYS);
+  const spentStates = failureWindow(1, PENDING_TTL_S * 1000, THROTTLED_KEYS);
+  const seenLogouts = failureWindow(1, (LOGOUT_AGE_S + 60) * 1000, THROTTLED_KEYS);
+  // When the provider ended what, by `sid` or a person's `sub`, for as long as a
+  // sign-in from before it could still be on its way here.
+  const ended = new Map<string, { at: number; subject?: string }>();
+  const markEnded = ({ sid, subject }: OidcLogout) => {
+    const now = Date.now();
+    for (const [k, e] of ended) if (now - e.at > (PENDING_TTL_S + OIDC_ANSWER_S) * 1000) ended.delete(k);
+    ended.set(sid === undefined ? `sub ${subject}` : `sid ${sid}`, { at: now, subject });
+  };
+  const endedSince = (begun: number, { sid, subject }: OidcIdentity): boolean => {
+    const session = sid === null ? undefined : ended.get(`sid ${sid}`);
+    const hits = [
+      session?.subject === undefined || session.subject === subject ? session : undefined,
+      ended.get(`sub ${subject}`),
+    ];
+    return hits.some((e) => e !== undefined && e.at >= begun);
+  };
   const registrations = failureWindow(REGISTRATIONS_PER_ADDRESS, REGISTRATION_WINDOW_MS, THROTTLED_KEYS);
   const accessTtl = new DateInterval(`${config.auth.access_minutes.total("minutes")}m`);
   // Issued at start while there is no owner; claiming consumes it. Five misses rotate
@@ -743,12 +866,27 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return client;
   };
 
+  const { oidc: sso } = config.auth;
+  const provider = sso && oidcProvider(sso);
+  const { pack: packed, unpack: pendingIn } = pendingCookies(key);
+  if (sso) {
+    redact(sso.client_secret);
+    if (sso.allow_http)
+      log.warn("auth.oidc.allow_http is on: anyone on the network can read a sign-in on plain http and take it over");
+    if (!origins)
+      log.warn(
+        "auth.oidc without daemon.origins: list the https address people use, or a proxy in front hides it from Skoop",
+      );
+    else if (!sso.allow_http && !origins.some(isSecureUrl))
+      log.warn("auth.oidc is off for everyone: no address in daemon.origins is https", { origins });
+  }
+
   // One server per origin: the issuer is the origin, so tokens minted on
   // localhost do not verify on the LAN name and vice versa.
   const server = (issuer: string): Server => {
     const cached = servers.get(issuer);
     if (cached) return cached;
-    const oidc = secureContext(issuer);
+    const oidc = isSecureUrl(issuer);
     const options: AuthorizationServerOptions = {
       ...DEFAULT_AUTHORIZATION_SERVER_OPTIONS,
       issuer,
@@ -835,15 +973,28 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     return built;
   };
 
-  const sessionUser = (req: Request): User | undefined => {
+  const sessionOf = (req: Request): (Session & { user: User }) | undefined => {
     const raw = cookieOf(req);
-    return raw ? take(getSession(db, raw))?.user : undefined;
+    return raw ? take(getSession(db, raw)) : undefined;
   };
-  const login = (user: User, origin: string, headers: Headers = new Headers()) => {
-    const ttl = config.auth.session_days;
-    const raw = take(createSession(db, user.id, ttl));
-    headers.append("Set-Cookie", cookieHeader(COOKIE, "/oauth", raw, origin, ttl.total("seconds")));
+  const sessionUser = (req: Request): User | undefined => sessionOf(req)?.user;
+  const authTime = (s: Session) => Math.floor(s.createdAt.epochMilliseconds / 1000);
+  const sessionTtl = config.auth.session_days;
+  const withSession = (raw: string, origin: string, headers: Headers = new Headers()) => {
+    headers.append("Set-Cookie", cookieHeader(COOKIE, "/oauth", raw, origin, sessionTtl.total("seconds")));
     return headers;
+  };
+  const login = (user: User, origin: string, headers?: Headers, from?: ProviderSession) =>
+    withSession(take(createSession(db, user.id, sessionTtl, from)), origin, headers);
+  // Stamps a new code with the sign-in it comes from. One whose sign-in ended
+  // meanwhile is never handed out.
+  const stampCode = (redirect: string, session: Session, resource?: string) => {
+    const code = new URL(redirect).searchParams.get("code") ?? "";
+    const { issuer, sid } = session;
+    const stamped = inSession(db, session, () => annotateCode(db, code, { issuer, sid, resource }).map(() => true));
+    if (take(stamped)) return;
+    take(revokeCode(db, code));
+    throw OAuthException.accessDenied("signed out");
   };
 
   const via =
@@ -880,6 +1031,126 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       ? { auth, resource: [...new Set(asked)] }
       : invalidTarget(origin);
   };
+  // Where a provider sign-in goes on to: an authorization on this server, or the start page.
+  const backOf = (raw: string, origin: string): string => {
+    const u = URL.canParse(raw, origin) ? new URL(raw, origin) : undefined;
+    return u?.origin === origin && u.pathname === "/oauth/authorize" ? u.pathname + u.search : "/";
+  };
+  const moved = (to: string, headers: Headers = new Headers()) => {
+    headers.set("Location", to);
+    headers.set("Cache-Control", "no-store");
+    return new Response(null, { status: 302, headers });
+  };
+  const keepAttempt = (req: Request, origin: string, headers: Headers, asked: Omit<Pending, "at">) => {
+    const held = [...new Bun.CookieMap(req.headers.get("cookie") ?? "")]
+      .filter(([name]) => PENDING_NAME.test(name))
+      .map(([name, value]) => ({ name, at: pendingIn(value)?.at ?? 0 }))
+      .toSorted((a, b) => b.at - a.at);
+    for (const { name } of held.slice(PENDING_MAX - 1))
+      headers.append("Set-Cookie", cookieHeader(name, OIDC_PATH, "", origin, 0));
+    const kept = { ...asked, at: Date.now() };
+    const whole = packed(kept);
+    const value = whole.length <= PENDING_BYTES ? whole : packed({ ...kept, back: "/" });
+    const name = pendingName(asked.state) ?? PENDING_COOKIE;
+    headers.append("Set-Cookie", cookieHeader(name, OIDC_PATH, value, origin, PENDING_TTL_S));
+  };
+  // Whether this is the user's password, counted with the login page's misses.
+  const passwordOf = async (
+    user: User,
+    given: string | undefined,
+    address: string,
+  ): Promise<"right" | "wrong" | number> => {
+    if (user.passwordHash === null) return "right";
+    const name = user.name.toLowerCase();
+    const wait = Math.max(failedNames.retryAfter(name) ?? 0, failedAddresses.retryAfter(address) ?? 0);
+    if (wait > 0) return wait;
+    failedNames.fail(name);
+    failedAddresses.fail(address);
+    if (!(await verifyPassword(given ?? "", user.passwordHash))) return "wrong";
+    failedNames.clear(name);
+    failedAddresses.forgive(address);
+    return "right";
+  };
+  // What linking and unlinking share: from this page, by someone signed in, who
+  // proves it is them with their password. It ends in what the page is told.
+  type OwnStep = {
+    req: Request;
+    origin: string;
+    session: Session & { user: User };
+    provider: NonNullable<typeof provider>;
+    issuer: string;
+    no: (status: number, code: LinkError, why: string, headers?: Record<string, string>) => Response;
+  };
+  const onOwnAccount =
+    (step: (s: OwnStep) => Promise<Response>) =>
+    async (req: Request, srv: Bun.Server<unknown>): Promise<Response> => {
+      const origin = at(req);
+      if (!origin) return refused();
+      if (!sso || !provider) return json(404, { error: "sign-in at a provider is not set up" });
+      if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin change refused" });
+      const session = sessionOf(req);
+      const no: OwnStep["no"] = (status, code, why, headers) => {
+        log.warn("link refused", { "user.name": session?.user.name, issuer: sso.issuer, code, why });
+        return json(status, { error: why, code }, headers);
+      };
+      if (!signsInAt(sso, origin)) return no(403, "insecure", `${origin} is not https`);
+      if (!session) return json(401, { error: "sign in" });
+      const body = v.safeParse(ProviderLinkAsk, await req.json().catch(() => undefined));
+      if (!body.success) return json(400, { error: "password expected" });
+      const checked = await passwordOf(session.user, body.output.password, callerAddress(req, srv));
+      if (checked === "wrong") return no(403, "password", "wrong password");
+      if (checked !== "right")
+        return no(429, "throttled", "too many failed attempts", { "Retry-After": String(checked) });
+      srv.timeout(req, OIDC_ANSWER_S);
+      return step({ req, origin, session, provider, issuer: sso.issuer, no });
+    };
+  // What the start and the callback of a provider sign-in share. The attempt a
+  // callback names is over whatever comes of it, so its cookie goes with every
+  // answer. A refusal ends on the login page, with a code for the page and the
+  // reason in the log: as a warning, until an address has had its share of those.
+  type OidcStep = {
+    req: Request;
+    origin: string;
+    address: string;
+    provider: NonNullable<typeof provider>;
+    pending?: Pending;
+    // Checked here, as the query and the cookie are both the browser's to write.
+    back: string;
+    headers: Headers;
+    refuse: (code: LinkError, why: string, who?: Fields) => Response;
+  };
+  const atProvider =
+    (step: (s: OidcStep) => Promise<Response>) =>
+    async (req: Request, srv: Bun.Server<unknown>): Promise<Response> => {
+      const origin = at(req);
+      if (!origin) return refused();
+      if (!sso || !provider) return json(404, { error: "sign-in at a provider is not set up" });
+      const address = callerAddress(req, srv);
+      const { searchParams } = urlOf(req);
+      const name = pendingName(searchParams.get("state") ?? "");
+      const raw = name && cookieOf(req, name);
+      const pending = pendingIn(raw);
+      const back = backOf(pending?.back ?? searchParams.get("return") ?? "/", origin);
+      const headers = new Headers();
+      if (name && raw) headers.append("Set-Cookie", cookieHeader(name, OIDC_PATH, "", origin, 0));
+      const linking = pending?.link !== undefined;
+      const refuse = (code: LinkError, why: string, who: Fields = {}) => {
+        const level = warnedOidc.retryAfter(address) === undefined ? "warn" : "debug";
+        warnedOidc.fail(address);
+        log[level](linking ? "link refused" : "login refused", { issuer: sso.issuer, ...who, code, why, address });
+        return moved(
+          linking
+            ? `${LINK_PATH}?${new URLSearchParams({ link: code })}`
+            : `/login?${new URLSearchParams({ error: code, ...(back === "/" ? {} : { return: back }) })}`,
+          headers,
+        );
+      };
+      if (failedOidc.retryAfter(address) !== undefined) return refuse("throttled", "too many failures");
+      if (!signsInAt(sso, origin))
+        return refuse("insecure", `${origin} is not https; use an https address, listed in daemon.origins`);
+      srv.timeout(req, OIDC_ANSWER_S);
+      return step({ req, origin, address, provider, pending, back, headers, refuse });
+    };
   const redirectOf = (res: OAuthResponse) => responseToVanilla(res).headers.get("location") ?? "";
 
   // The token's audience for a third-party client (RFC 8707 §2.2): the
@@ -920,14 +1191,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const url = new URL(req.url);
         const twice = repeated(url.searchParams);
         if (twice) return invalidRequest(`${twice} given more than once`);
-        const user = sessionUser(req);
+        const session = sessionOf(req);
         const toLogin = () => {
           const back = new URL("/login", origin);
           back.searchParams.set("return", url.pathname + url.search);
           return Response.redirect(back.toString(), 302);
         };
         if (isThirdParty(url.searchParams.get("client_id") ?? "")) {
-          if (!user) return toLogin();
+          if (!session) return toLogin();
           const asked = await thirdPartyRequest(as, url.search, origin);
           return asked instanceof Response ? asked : Response.redirect(`${origin}${CONSENT_PATH}${url.search}`, 302);
         }
@@ -938,11 +1209,12 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         if (auth.client.id !== CLIENTS.web.id) throw OAuthException.invalidClient();
         if (auth.redirectUri !== `${origin}/callback`)
           throw OAuthException.invalidParameter("redirect_uri", "Must be this origin's /callback");
-        if (!user) return toLogin();
-        auth.user = asUser(user);
+        if (!session) return toLogin();
+        auth.user = asUser(session.user);
         auth.isAuthorizationApproved = true;
-        auth.authTime = Math.floor(Date.now() / 1000);
+        auth.authTime = authTime(session);
         const code = redirectOf(await as.completeAuthorizationRequest(auth));
+        stampCode(code, session);
         return Response.redirect(withParams(code, { iss: origin }), 302);
       }),
     },
@@ -967,7 +1239,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
           verified,
           clientHost: verified ? new URL(asked.auth.client.id).host : "",
           redirectHost: redirect.host,
-          loopback: redirect.protocol === "http:" && LOOPBACK.test(redirect.hostname),
+          loopback: redirect.protocol === "http:" && isSecureUrl(redirect.href),
           scopes,
           resources: reachedBy(asked.resource, origin),
           groups: SCOPE_GROUPS.map((g) => ({
@@ -978,8 +1250,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
       }),
       POST: via(async (as, req, origin) => {
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin approval refused" });
-        const user = sessionUser(req);
-        if (!user) return json(401, { error: "sign in" });
+        const session = sessionOf(req);
+        if (!session) return json(401, { error: "sign in" });
+        const { user } = session;
         const body = v.safeParse(ConsentDecision, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "request and approve expected" });
         const asked = await thirdPartyRequest(as, body.output.request, origin);
@@ -998,11 +1271,11 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         auth.scopes = auth.scopes.filter((s) => chosen.has(s.name) && role.has(s.name));
         auth.user = asUser(user);
         auth.isAuthorizationApproved = true;
-        auth.authTime = Math.floor(Date.now() / 1000);
+        auth.authTime = authTime(session);
         const code = redirectOf(await as.completeAuthorizationRequest(auth));
         // The library issues the code without its resources; the client has
         // not seen it yet, so nothing can redeem it before they are set.
-        take(setCodeResource(db, new URL(code).searchParams.get("code") ?? "", resource.join(" ")));
+        stampCode(code, session, resource.join(" "));
         if (isRegistered(auth.client.id)) take(markClientUsed(db, auth.client.id));
         log.info("consent", { ...fields, scope: scopeString(auth.scopes) });
         return json(200, { redirect: withParams(code, { iss: origin }) } satisfies ConsentRedirect);
@@ -1187,15 +1460,26 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         noteClient(req, raw.body);
         if (raw.body.client_id !== CLIENTS.tv.id) throw OAuthException.invalidClient();
         const address = callerAddress(req, srv);
+        const pending = take(pendingDeviceCodes(db));
+        const codes = new Set(pending.map((c) => c.userCode));
+        for (const code of deviceAskers.keys()) if (!codes.has(code)) deviceAskers.delete(code);
+        const waiting = pending.filter((c) => deviceAskers.get(c.userCode) === address);
+        if (waiting.length >= DEVICE_PENDING_PER_ADDRESS) {
+          const first = Math.min(...waiting.map((c) => c.expiresAt.epochMilliseconds));
+          return throttled(Math.max(1, Math.ceil((first - Date.now()) / 1000)), {
+            error: "slow_down",
+            error_description: `${DEVICE_PENDING_PER_ADDRESS} sign-ins are already waiting from this address`,
+          });
+        }
         const wait = deviceAsks.retryAfter(address);
         if (wait !== undefined)
           return throttled(wait, {
             error: "slow_down",
-            error_description: `${DEVICE_PENDING_PER_ADDRESS} sign-ins are already waiting from this address`,
+            error_description: "too many sign-ins were asked for from this address",
           });
         const asked: unknown = raw.body.scope;
         const scope = typeof asked === "string" && asked ? asked : [...CLIENTS.tv.scopes, ...OIDC_SCOPES].join(" ");
-        if (take(pendingDeviceCodes(db)).length >= DEVICE_PENDING_MAX)
+        if (pending.length >= DEVICE_PENDING_MAX)
           throw OAuthException.badRequest("too many devices are waiting to sign in; try again in a few minutes");
         const deviceCode = secret();
         const userCode = setupCode();
@@ -1203,6 +1487,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const device = deviceOf(raw.body);
         take(insertDeviceCode(db, { deviceCode, userCode, clientId: CLIENTS.tv.id, scope, expiresAt, device }));
         deviceAsks.fail(address);
+        deviceAskers.set(userCode, address);
         onDevicePending?.(deviceAsk(userCode, device));
         const base = config.daemon.origins ? publicUrl(config) : origin;
         return json(200, {
@@ -1235,13 +1520,15 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const origin = at(req);
         if (!origin) return refused();
         if (!sameOrigin(req, origin)) return json(403, { error: "cross-origin approval refused" });
-        const user = sessionUser(req);
-        if (!user) return json(401, { error: "sign in" });
+        const session = sessionOf(req);
+        if (!session) return json(401, { error: "sign in" });
         const body = v.safeParse(DeviceDecision, await req.json().catch(() => undefined));
         if (!body.success) return json(400, { error: "code and approve expected" });
+        const { code, approve, name } = body.output;
         const done = take(
-          decideDeviceCode(db, normalizeSetupCode(body.output.code), user.id, body.output.approve, body.output.name),
+          inSession(db, session, () => decideDeviceCode(db, normalizeSetupCode(code), session.userId, approve, name)),
         );
+        if (done === undefined) return json(401, { error: "sign in" });
         return done ? new Response(null, { status: 204 }) : json(404, { error: "no TV is waiting on that code" });
       },
     },
@@ -1250,9 +1537,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     "/oauth/status": {
       GET: (req: Request) => {
         const user = sessionUser(req);
+        const origin = at(req);
+        const claimable = unclaimed();
+        // On the claim page it is a way to own the install, which only a group gives.
+        const offered = sso && origin && signsInAt(sso, origin) && (!claimable || sso.owner_groups);
         return json(200, {
-          claimable: unclaimed(),
+          claimable,
           user: user ? { name: user.name, role: user.role } : null,
+          ...(offered ? { provider: sso.name } : {}),
         } satisfies OAuthStatus);
       },
     },
@@ -1276,15 +1568,203 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const user = take(getUserByName(db, body.output.name));
         const hash = user?.passwordHash || undefined;
         const matches = await verifyPassword(body.output.password, hash ?? (await hashForUnknownName()));
-        if (!user || !hash || !matches) {
+        const raw = user && hash && matches ? take(createPasswordSession(db, user, sessionTtl)) : undefined;
+        if (!user || !raw) {
           log.warn("login refused", { name: body.output.name, known: user !== undefined });
           return json(401, { error: "wrong name or password" });
         }
         failedNames.clear(name);
         failedAddresses.forgive(address);
         log.info("login", { "user.name": user.name, origin });
-        return json(200, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
+        return json(200, { name: user.name, role: user.role }, Object.fromEntries(withSession(raw, origin)));
       },
+    },
+    // Sign-in at the OpenID provider. The start is a link, as the page's CSP
+    // keeps a form from being redirected off this origin. Another site may link
+    // here too (Core §4), but not change who is signed in.
+    [`${OIDC_PATH}/start`]: {
+      GET: atProvider(async ({ req, origin, provider: idp, back, headers, refuse }) => {
+        const site = req.headers.get("sec-fetch-site");
+        const elsewhere = site !== null && site !== "same-origin" && site !== "none";
+        if (elsewhere && sessionOf(req)) return moved("/", headers);
+        return idp.begin(`${origin}${OIDC_PATH}/callback`).match(
+          ({ url, attempt: asked }) => {
+            keepAttempt(req, origin, headers, { ...asked, back });
+            return moved(url, headers);
+          },
+          (f) => refuse(f.code, f.message),
+        );
+      }),
+    },
+    // Only this browser's own attempt is taken up, once. It ends in the session
+    // a password makes, and always in a redirect, which takes the code out of
+    // the address.
+    [`${OIDC_PATH}/callback`]: {
+      GET: atProvider(async ({ req, origin, address, provider: idp, pending, back, headers, refuse }) => {
+        const { search, searchParams } = urlOf(req);
+        const fresh = pending?.state === searchParams.get("state") && Date.now() - pending.at < PENDING_TTL_S * 1000;
+        if (!pending || !fresh || spentStates.retryAfter(pending.state) !== undefined)
+          return refuse("expired", "no sign-in under way in this browser with that state");
+        spentStates.fail(pending.state);
+        // Only what reaches the provider counts: any page can send people here without an attempt.
+        failedOidc.fail(address);
+        const unsaid = `the provider sent no ${JSON.stringify(sso?.groups_claim)} claim for them: either they are in no group there, which some providers say this way, or it is not set up to send one (add it there for Skoop, add the scope it needs to auth.oidc.scopes, or name its claim in auth.oidc.groups_claim)`;
+        const roleLog = (fields: Fields, done: { user: User; was?: Role; kept?: true }, role: OidcIdentity["role"]) => {
+          if (done.was) log.info("role changed", { ...fields, from: done.was, to: done.user.role });
+          if (done.kept)
+            log.warn("last owner kept", { ...fields, role: role === "missing" ? "no claim" : (role ?? "none") });
+        };
+        const link = (
+          asked: NonNullable<Pending["link"]>,
+          { issuer, subject, name, role, authAge }: OidcIdentity,
+        ): Response => {
+          const session = sessionOf(req);
+          const who = { subject, ...(session ? { "user.name": session.user.name } : {}) };
+          // Core §3.1.2.1: prompt=login must have them prove who they are, which some providers skip.
+          if (authAge !== undefined && authAge > (Date.now() - pending.at) / 1000 + CLOCK_SLACK_S)
+            return refuse("reauth", "the provider did not ask who they are again", who);
+          const done =
+            session?.userId === asked.user && session.idHash === asked.session
+              ? take(inSession(db, session, () => linkIdentity(db, asked.user, { issuer, subject, name, role })))
+              : undefined;
+          if (!done) return refuse("expired", "whoever asked is no longer signed in here", who);
+          if (done.kind === "unsaid") return refuse("ungrouped", unsaid, who);
+          if (done.kind === "refused") return refuse("denied", "none of their groups is listed in auth.oidc", who);
+          if (done.kind === "raise") return refuse("raise", "their groups there would raise their role", who);
+          if (done.kind === "taken") return refuse("taken", "that account signs in as another user", who);
+          if (done.kind !== "linked") return refuse("linked", "they have an account there already", who);
+          const fields = { "user.name": done.user.name, issuer, subject };
+          log.info("linked", fields);
+          roleLog(fields, done, role);
+          failedOidc.forgive(address);
+          return moved(`${LINK_PATH}?link=ok`, headers);
+        };
+        const enter = (who: OidcIdentity) => {
+          const { issuer, subject, sid, name, role } = who;
+          if (endedSince(pending.at, who))
+            return refuse("expired", "the provider ended that session before the sign-in was done", { subject });
+          const claimable = unclaimed();
+          const done = take(signInIdentity(db, { issuer, subject, name, role }));
+          if (done.kind === "unsaid") return refuse("ungrouped", unsaid, { subject });
+          if (done.kind === "refused")
+            return refuse(
+              "denied",
+              `none of their groups is listed in auth.oidc${done.user ? "; signed out everywhere" : ""}`,
+              {
+                subject,
+                // A password is a way in of its own, which only an owner here can take away.
+                ...(done.user ? { "user.name": done.user.name, has_password: done.user.passwordHash !== null } : {}),
+              },
+            );
+          const { user } = done;
+          const fields = { "user.name": user.name, issuer, subject };
+          if (done.created) log.info("user made", { ...fields, role: user.role });
+          roleLog(fields, done, role);
+          if (claimable && user.role === "owner") {
+            setSetup(undefined);
+            log.info("claimed", fields);
+          }
+          // The web app goes on with the tokens it has, which may be someone else's.
+          for (const [cookie, path] of APP_COOKIES)
+            headers.append("Set-Cookie", cookieHeader(cookie, path, "", origin, 0));
+          login(user, origin, headers, { issuer, sid });
+          failedOidc.forgive(address);
+          log.info("login", { ...fields, origin });
+          return moved(back, headers);
+        };
+        return idp
+          .finish(new URL(`${origin}${OIDC_PATH}/callback${search}`), pending)
+          .match(
+            (who) => (pending.link === undefined ? enter(who) : link(pending.link, who)),
+            (f) =>
+              refuse(
+                pending.link !== undefined && NOT_AGAIN.has(String(f.params?.answer)) ? "reauth" : f.code,
+                f.message,
+                f.params,
+              ),
+          )
+          .catch(() => refuse("failed", "the sign-in could not be stored"));
+      }),
+    },
+    // OpenID Connect Back-Channel Logout 1.0: the provider says that someone signed
+    // out there. Its own address is not checked, as it may come in on an internal
+    // one: the signed token is the proof. Every failure is a 400, ours too (§2.8),
+    // and none is throttled: whoever shares the provider's address could otherwise
+    // keep its sign-outs from getting here.
+    [`${OIDC_PATH}/backchannel-logout`]: {
+      POST: async (req: Request, srv: Bun.Server<unknown>): Promise<Response> => {
+        if (!sso || !provider) return json(404, { error: "sign-in at a provider is not set up" });
+        const address = callerAddress(req, srv);
+        const noStore = { "Cache-Control": "no-store" };
+        const no = (why: string) => {
+          const level = warnedLogouts.retryAfter(address) === undefined ? "warn" : "debug";
+          warnedLogouts.fail(address);
+          log[level]("sign-out from the provider refused", { issuer: sso.issuer, why, address });
+          return json(400, { error: "invalid_request", error_description: why }, noStore);
+        };
+        srv.timeout(req, OIDC_ANSWER_S);
+        const text = await formText(req).catch(() => "");
+        const [token, ...more] = new URLSearchParams(typeof text === "string" ? text : "").getAll("logout_token");
+        if (!token || more.length > 0) return no("expected a form with one logout_token");
+        return provider
+          .logout(token)
+          .andThen((who) => {
+            // Resent, as its answer got lost: it is done.
+            if (seenLogouts.retryAfter(who.jti) !== undefined) return ok(undefined);
+            markEnded(who);
+            return signOutAtProvider(db, sso.issuer, who).map((done) => {
+              seenLogouts.fail(who.jti);
+              log.info("signed out at the provider", {
+                issuer: sso.issuer,
+                ...(done?.user ? { "user.name": done.user } : {}),
+                sessions: done?.sessions ?? 0,
+                everywhere: who.sid === undefined,
+              });
+            });
+          })
+          .match(
+            () => new Response(null, { status: 200, headers: noStore }),
+            (f) => no(f.scope === "oidc" ? f.message : "the sign-out could not be stored"),
+          )
+          .catch(() => no("the token could not be checked"));
+      },
+    },
+    // Someone's own account, linked to the one they have at the provider. The page
+    // is told where to go, as only it can leave this origin.
+    [`${OIDC_PATH}/link`]: {
+      POST: onOwnAccount(async ({ req, origin, session, provider: idp, issuer, no }) => {
+        if (take(hasIdentity(db, session.userId, issuer))) return no(409, "linked", "linked already");
+        return idp.begin(`${origin}${OIDC_PATH}/callback`, { again: true }).match(
+          ({ url, attempt: asked }) => {
+            const headers = new Headers({ "content-type": "application/json", "Cache-Control": "no-store" });
+            keepAttempt(req, origin, headers, {
+              ...asked,
+              back: "/",
+              link: { user: session.userId, session: session.idHash },
+            });
+            return new Response(JSON.stringify({ url }), { headers });
+          },
+          (f) => no(502, f.code, f.message),
+        );
+      }),
+    },
+    [`${OIDC_PATH}/unlink`]: {
+      POST: onOwnAccount(async ({ req, origin, session, issuer, no }) => {
+        if (session.user.passwordHash === null)
+          return no(409, "only_way_in", "without a password they could not sign in");
+        // Which of the web app's sign-ins is this browser's own.
+        const access = cookieOf(req, ACCESS_COOKIE);
+        const token = access
+          ? await server(origin)
+              .verifier.verify(access)
+              .catch(() => undefined)
+          : undefined;
+        const family = typeof token?.jti === "string" ? take(familyOf(db, token.jti)) : undefined;
+        const done = take(inSession(db, session, () => unlinkIdentity(db, session, issuer, { family })));
+        if (done === undefined) return json(401, { error: "sign in" });
+        if (done) log.info("unlinked", { "user.name": session.user.name, issuer });
+        return new Response(null, { status: 204 });
+      }),
     },
     "/oauth/logout": { POST: () => new Response(null, { status: 307, headers: { Location: LOGOUT_PATH } }) },
     // Ends this browser's sign-in: its login session and the web app's tokens
@@ -1402,10 +1882,14 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     const sub = Number(payload.sub);
     const userId = Number.isInteger(sub) && sub > 0 ? sub : undefined;
     // A cast's token has no row to look up: it ends with its person, not with a sign-in.
-    const live = payload.via === "cast" ? ok(true) : isSignInLive(db, String(payload.jti));
-    const looked = live.andThen((signedIn) =>
-      (signedIn && userId !== undefined ? getUser(db, userId) : ok(undefined)).map((person) => ({ signedIn, person })),
-    );
+    const signIn = () =>
+      (payload.via === "cast" ? ok(true) : isSignInLive(db, String(payload.jti))).andThen((signedIn) =>
+        (signedIn && userId !== undefined ? getUser(db, userId) : ok(undefined)).map((person) => ({
+          signedIn,
+          person,
+        })),
+      );
+    const looked = signIn();
     // Not a 401: a client would drop a sign-in that may be fine.
     if (looked.isErr()) {
       log.failure(looked.error, "error");
@@ -1420,7 +1904,13 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
     };
     annotate(user);
     const client = typeof payload.cid === "string" ? payload.cid : undefined;
-    const caller: Caller = { userId, origin, client };
+    // The CLI's token has no sign-in to end, and its row goes long before a stream of it does.
+    const live = () =>
+      userId === undefined ||
+      signIn()
+        .map((found) => found.signedIn && found.person !== undefined)
+        .unwrapOr(true);
+    const caller: Caller = { userId, origin, client, live };
     const allowed = person ? scopesOf(person.role) : SCOPES;
     const granted = typeof payload.scope === "string" ? payload.scope.split(" ") : [];
     const scopes: AuthScope[] = allowed.filter((s) => granted.includes(s));

@@ -15,6 +15,8 @@ const REFUSALS: Record<string, (p: Record<string, string | number>) => string> =
   roots_nested: () => msg.err_roots_nested(),
   root_not_writable: (p) => msg.err_root_not_writable({ dir: p.dir ?? "" }),
   last_owner: () => msg.err_last_owner(),
+  role_from_groups: () => msg.err_role_from_groups(),
+  role_above_groups: () => msg.err_role_above_groups(),
   trackers_from_config: () => msg.err_trackers_from_config(),
   indexer_from_config: (p) => msg.err_indexer_from_config({ name: p.name ?? "" }),
   download_not_downloading: (p) => msg.err_download_not_downloading({ id: p.id ?? "", state: p.state ?? "" }),

@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Dot,
   Field,
   Input,
   List,
@@ -65,7 +66,14 @@ const PasswordDialog = ({
       <DialogContent closeLabel={msg.close()} className="sm:max-w-96">
         <DialogHeader>
           <DialogTitle>{forUser ? msg.new_password_for({ name: forUser.name }) : msg.add_user()}</DialogTitle>
-          <DialogDescription>{forUser ? msg.new_password_hint() : msg.add_user_hint()}</DialogDescription>
+          <DialogDescription>
+            {forUser
+              ? [
+                  msg.new_password_hint(),
+                  ...(forUser.provider === undefined ? [] : [msg.new_password_provider({ name: forUser.provider })]),
+                ].join(" ")
+              : msg.add_user_hint()}
+          </DialogDescription>
         </DialogHeader>
         <form
           className="space-y-3"
@@ -112,6 +120,16 @@ const PasswordDialog = ({
   );
 };
 
+// ROLES goes from least to most.
+const rankOf = (role: Role) => ROLES.findIndex((r) => r.id === role);
+const roleNote = (u: UserView, name: string) =>
+  u.roleFromGroups === "sets"
+    ? msg.role_from_groups({ name })
+    : u.roleUpTo === undefined
+      ? msg.signs_in_with({ name })
+      : msg.role_up_to({ name, role: ROLES[rankOf(u.roleUpTo)]?.label() ?? u.roleUpTo });
+const since = (u: UserView) => msg.since({ date: new Date(u.createdAt).toLocaleDateString(getLocale()) });
+
 export const UsersTab = () => {
   const [list, setList] = useFetched(() => users.list());
   const [dialog, setDialog] = useState<{ forUser?: UserView }>();
@@ -143,18 +161,28 @@ export const UsersTab = () => {
               key={u.id}
               icon={<Avatar name={u.name} />}
               title={u.name}
-              sub={msg.since({ date: new Date(u.createdAt).toLocaleDateString(getLocale()) })}
+              sub={
+                u.provider === undefined ? (
+                  since(u)
+                ) : (
+                  // Wraps where the row would cut it: the provider's name comes last.
+                  <span id={`u-${u.id}-provider`} className="whitespace-normal">
+                    {since(u)} <Dot /> {roleNote(u, u.provider)}
+                  </span>
+                )
+              }
             >
               <Select
                 size="sm"
                 aria-label={msg.role_of({ name: u.name })}
                 value={u.role}
-                disabled={busy !== undefined}
+                aria-describedby={u.roleFromGroups === undefined ? undefined : `u-${u.id}-provider`}
+                disabled={busy !== undefined || u.roleFromGroups === "sets"}
                 onChange={(e) => isRole(e.target.value) && void setRole(u, e.target.value)}
                 className="w-auto"
               >
-                {ROLES.map((r) => (
-                  <option key={r.id} value={r.id}>
+                {ROLES.map((r, i) => (
+                  <option key={r.id} value={r.id} disabled={r.id !== u.role && i > rankOf(u.roleUpTo ?? "owner")}>
                     {r.label()}
                   </option>
                 ))}
@@ -169,6 +197,10 @@ export const UsersTab = () => {
               <ConfirmDialog
                 icon={<Trash2 />}
                 title={msg.remove_user_q({ name: u.name })}
+                description={
+                  u.provider !== undefined &&
+                  (u.roleFromGroups ? msg.remove_user_groups : msg.remove_user_provider)({ provider: u.provider })
+                }
                 cancel={msg.cancel()}
                 confirm={msg.remove()}
                 onConfirm={() => void remove(u)}

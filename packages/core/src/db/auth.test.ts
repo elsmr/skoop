@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
+import type { Role } from "@skoop/contract";
+import { userNameFrom } from "../auth";
+import "../test";
+import { ok } from "@skoop/std/result";
 import {
   openDb,
   createUser,
   hasOwner,
   createSession,
+  createPasswordSession,
+  inSession,
+  getUserByName,
+  signInIdentity,
+  linkIdentity,
+  identityOf,
   getSession,
   insertToken,
   setRefresh,
@@ -25,18 +35,36 @@ import {
   revokeDeviceFamilies,
   listAppGrants,
   revokeAppGrants,
+  resetOwnerPassword,
   revokeUserAuth,
   revokeToken,
   deleteUser,
+  updateUser,
   getUser,
   listUsers,
   getCode as codeOf,
-  setCodeResource,
+  annotateCode,
   registerClient,
   getRegisteredClient,
   markClientUsed,
   type Db,
 } from "../index";
+
+// A token follows from the code that opened its family.
+const code = (db: Db, id: string, userId: number, o: { clientId?: string; scope?: string } = {}) =>
+  insertCode(db, {
+    code: id,
+    clientId: o.clientId ?? "skoop-web",
+    userId,
+    scope: o.scope ?? "library:read",
+    redirectUri: null,
+    codeChallenge: null,
+    codeChallengeMethod: null,
+    nonce: null,
+    authTime: null,
+    maxAge: null,
+    expiresAt: Temporal.Now.instant().add({ hours: 720 }),
+  })._unsafeUnwrap();
 
 test("auth tables and queries round-trip", () => {
   const db = openDb(":memory:")._unsafeUnwrap();
@@ -46,6 +74,7 @@ test("auth tables and queries round-trip", () => {
   expect(getSession(db, raw)._unsafeUnwrap()?.user.name).toBe("elias");
   expect(getSession(db, "nope")._unsafeUnwrap()).toBeUndefined();
   const t = Temporal.Now.instant().add({ minutes: 15 });
+  code(db, "c1", u.id);
   insertToken(db, {
     id: "a1",
     refreshId: null,
@@ -60,19 +89,6 @@ test("auth tables and queries round-trip", () => {
   const byRefresh = getTokenByRefresh(db, "r1")._unsafeUnwrap();
   expect(byRefresh?.user?.role).toBe("owner");
   expect(byRefresh?.refreshId).not.toBe("r1");
-  insertCode(db, {
-    code: "c1",
-    clientId: "skoop-web",
-    userId: u.id,
-    scope: "library:read",
-    redirectUri: null,
-    codeChallenge: null,
-    codeChallengeMethod: null,
-    nonce: null,
-    authTime: null,
-    maxAge: null,
-    expiresAt: t,
-  })._unsafeUnwrap();
   const byCode = getCode(db, "c1")._unsafeUnwrap();
   expect(byCode?.user.name).toBe("elias");
   expect(byCode?.code).not.toBe("c1");
@@ -151,6 +167,7 @@ test("a TV's device follows its token family and only its owner can revoke it", 
     accessExpiresAt: t,
     refreshExpiresAt: null,
   };
+  code(db, "fam", u.id);
   insertToken(db, { ...base, id: "t1" })._unsafeUnwrap();
   setRefresh(db, "t1", "r1", t)._unsafeUnwrap();
   setTokenDevice(db, "t1", { id: "box", name: "Living room" })._unsafeUnwrap();
@@ -172,6 +189,7 @@ test("signing a TV in again replaces only that user's earlier sessions from the 
   const other = createUser(db, { name: "guest", role: "viewer" })._unsafeUnwrap();
   const t = Temporal.Now.instant().add({ hours: 720 });
   const session = (id: string, userId: number, deviceId: string, clientId = "skoop-tv") => {
+    code(db, id, userId);
     insertToken(db, {
       id,
       refreshId: null,
@@ -213,20 +231,8 @@ const grant = (
 ) => {
   const clientId = o.clientId ?? APP;
   const t = Temporal.Now.instant().add({ hours: 720 });
-  insertCode(db, {
-    code: id,
-    clientId,
-    userId,
-    scope: o.scope ?? "library:read",
-    redirectUri: null,
-    codeChallenge: null,
-    codeChallengeMethod: null,
-    nonce: null,
-    authTime: null,
-    maxAge: null,
-    expiresAt: t,
-  })._unsafeUnwrap();
-  if (o.resource) setCodeResource(db, id, o.resource)._unsafeUnwrap();
+  code(db, id, userId, { clientId, scope: o.scope });
+  if (o.resource) annotateCode(db, id, { issuer: null, sid: null, resource: o.resource })._unsafeUnwrap();
   insertToken(db, {
     id,
     refreshId: null,
@@ -302,7 +308,7 @@ test("a new password ends every session, family and unredeemed code of that user
   expect(getSession(db, mine)._unsafeUnwrap()).toBeUndefined();
   expect(getSession(db, theirs)._unsafeUnwrap()?.user.name).toBe("guest");
   for (const id of ["web", "tv", "app"]) {
-    expect(getTokenByRefresh(db, `r-${id}`)._unsafeUnwrap()?.revokedAt).not.toBeNull();
+    expect(getTokenByRefresh(db, `r-${id}`)._unsafeUnwrap()).toBeUndefined();
     expect(codeOf(db, id)._unsafeUnwrap()?.revokedAt).not.toBeNull();
   }
   expect(getTokenByRefresh(db, "r-guest-web")._unsafeUnwrap()?.revokedAt).toBeNull();
@@ -363,4 +369,214 @@ test("registered clients: a day-old one nobody used is pruned by the next regist
   expect(getRegisteredClient(db, "dcr_old")._unsafeUnwrap()).toBeUndefined();
   expect(getRegisteredClient(db, "dcr_used")._unsafeUnwrap()?.usedAt).toBeInstanceOf(Temporal.Instant);
   expect(getRegisteredClient(db, "dcr_new")._unsafeUnwrap()?.redirectUris).toEqual(["http://127.0.0.1/cb"]);
+});
+
+test("identities: one person per issuer and subject, each compared as written", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const signIn = (issuer: string, subject: string) =>
+    signInIdentity(db, { issuer, subject, name: "lena" })._unsafeUnwrap();
+  const a = signIn("https://id.example", "Abc");
+  expect(a).toMatchObject({ kind: "in", created: true, user: { name: "lena", role: "viewer", passwordHash: null } });
+  expect(signIn("https://id.example", "Abc")).toMatchObject({ kind: "in", created: false, user: a.user });
+  const others = [
+    signIn("https://id.example", "abc"),
+    signIn("https://id.example/", "Abc"),
+    signIn("https://other.example", "Abc"),
+  ];
+  expect(others.map((o) => [o.kind === "in" && o.created, o.user?.name])).toEqual([
+    [true, "lena2"],
+    [true, "lena3"],
+    [true, "lena4"],
+  ]);
+  expect(() =>
+    db.$client.run("INSERT INTO identities (issuer, subject, user_id) VALUES ('https://id.example', 'Abc', ?)", [
+      others[0]?.user?.id ?? 0,
+    ]),
+  ).toThrow("UNIQUE");
+});
+
+test("identities: a number that makes a taken name free, compared without case and within the length", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const long = "n".repeat(64);
+  for (const name of ["LENA", "lena2", long]) createUser(db, { name, role: "viewer" })._unsafeUnwrap();
+  const named = (name: string) =>
+    signInIdentity(db, { issuer: "i", subject: crypto.randomUUID(), name })._unsafeUnwrap().user?.name;
+  expect(named("lena")).toBe("lena3");
+  expect(named(long)).toBe(`${"n".repeat(63)}2`);
+});
+
+const byGroups = (db: Db, subject: string, role: Role | null) =>
+  signInIdentity(db, { issuer: "i", subject, name: subject, role })._unsafeUnwrap();
+const roles = (db: Db) =>
+  Object.fromEntries(
+    listUsers(db)
+      ._unsafeUnwrap()
+      .map((u) => [u.name, u.role]),
+  );
+
+test("groups: the role follows them at every sign-in, and without a match nobody is made", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap();
+  expect(byGroups(db, "kai", null)).toEqual({ kind: "refused" });
+  expect(byGroups(db, "lena", "manager")).toMatchObject({ kind: "in", created: true, user: { role: "manager" } });
+  expect(byGroups(db, "lena", "viewer")).toMatchObject({ kind: "in", was: "manager", user: { role: "viewer" } });
+  expect(byGroups(db, "lena", "owner")).toMatchObject({ kind: "in", was: "viewer", user: { role: "owner" } });
+  expect(byGroups(db, "lena", "owner")).toMatchObject({ kind: "in", created: false });
+  expect(roles(db)).toEqual({ elias: "owner", lena: "owner" });
+});
+
+test("groups: only the last sign-in tells whether a missing claim means none", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const signIn = (role?: Role | null | "missing") =>
+    signInIdentity(db, { issuer: "i", subject: "lena", name: "lena", role })._unsafeUnwrap().kind;
+  expect([signIn("missing"), signIn("viewer"), signIn("missing"), signIn("missing")]).toEqual([
+    "unsaid",
+    "in",
+    "refused",
+    "refused",
+  ]);
+  // Groups were taken out of the config, and put back.
+  expect([signIn(), signIn("missing")]).toEqual(["in", "unsaid"]);
+});
+
+test("groups: someone who lost them is signed out everywhere, and no longer counts as an owner", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const lena = byGroups(db, "lena", "owner").user;
+  byGroups(db, "omar", "owner");
+  const session = createSession(db, lena?.id ?? 0, Temporal.Duration.from({ days: 1 }))._unsafeUnwrap();
+  grant(db, "tv", lena?.id ?? 0, { clientId: "skoop-tv" });
+  expect(byGroups(db, "lena", null)).toMatchObject({ kind: "refused", user: { name: "lena" } });
+  expect(getSession(db, session)._unsafeUnwrap()).toBeUndefined();
+  expect(getTokenByRefresh(db, "r-tv")._unsafeUnwrap()).toBeUndefined();
+  expect(roles(db)).toEqual({ lena: "viewer", omar: "owner" });
+  // Omar is the only owner now, whatever lena was.
+  expect(byGroups(db, "omar", "viewer")).toMatchObject({ kind: "in", kept: true, user: { role: "owner" } });
+  expect(byGroups(db, "omar", null)).toMatchObject({ kind: "in", kept: true, user: { role: "owner" } });
+  expect(roles(db)).toEqual({ lena: "viewer", omar: "owner" });
+});
+
+test("signing out everywhere also ends what was just then being made from a sign-in", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const u = createUser(db, { name: "elias", role: "owner", passwordHash: "old" })._unsafeUnwrap();
+  const day = Temporal.Duration.from({ days: 1 });
+  const raw = createSession(db, u.id, day)._unsafeUnwrap();
+  const session = getSession(db, raw)._unsafeUnwrap();
+  if (!session) return expect.unreachable();
+  grant(db, "web", u.id, { clientId: "skoop-web" });
+  const t = Temporal.Now.instant().add({ hours: 1 });
+  const next = {
+    id: "next",
+    refreshId: null,
+    clientId: "skoop-web",
+    userId: u.id,
+    scope: "openid",
+    codeId: "web",
+    accessExpiresAt: t,
+    refreshExpiresAt: null,
+  };
+  // A refresh has just retired the token before it.
+  revokeToken(db, "web")._unsafeUnwrap();
+  expect(inSession(db, session, () => ok("done"))).toBeOk("done");
+  expect(insertToken(db, next)).toBeOk(true);
+
+  revokeUserAuth(db, u.id)._unsafeUnwrap();
+  updateUser(db, u.id, { passwordHash: "new" })._unsafeUnwrap();
+  expect(insertToken(db, { ...next, id: "late" })).toBeOk(false);
+  expect(inSession(db, session, () => ok("done"))).toBeOk(undefined);
+  // The password was the right one when it was checked.
+  expect(createPasswordSession(db, u, day)).toBeOk(undefined);
+  expect(createPasswordSession(db, { ...u, passwordHash: "new" }, day)).toBeOk(expect.any(String));
+});
+
+test("the last owner: one who has no way to sign in does not count as another", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  // From a provider that has since been changed for another.
+  signInIdentity(db, { issuer: "old", subject: "s", name: "lena", role: "owner" })._unsafeUnwrap();
+  const current = signInIdentity(db, { issuer: "i", subject: "s", name: "lena", role: "owner" })._unsafeUnwrap().user;
+  expect(signInIdentity(db, { issuer: "i", subject: "s", name: "lena", role: null })).toBeOk(
+    expect.objectContaining({ kind: "in", kept: true }),
+  );
+  const lastOwner = expect.objectContaining({ code: "last_owner" });
+  expect(updateUser(db, current?.id ?? 0, { role: "viewer" }, "i")).toBeErr(lastOwner);
+  expect(deleteUser(db, current?.id ?? 0, "i")).toBeErr(lastOwner);
+  // The one who cannot get in may go.
+  const stale = getUserByName(db, "lena")._unsafeUnwrap();
+  expect(deleteUser(db, stale?.id ?? 0, "i")).toBeOk(true);
+  // Without a provider, only a password is a way in.
+  createUser(db, { name: "elias", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  expect(updateUser(db, current?.id ?? 0, { role: "viewer" })).toBeOk();
+});
+
+test("the last owner: not demoted or deleted by anyone; anything else about them may change", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const a = createUser(db, { name: "a", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const b = createUser(db, { name: "b", role: "owner", passwordHash: "x" })._unsafeUnwrap();
+  const lastOwner = expect.objectContaining({ code: "last_owner" });
+  expect(updateUser(db, a.id, { role: "viewer" })).toBeOk();
+  expect(updateUser(db, b.id, { role: "viewer" })).toBeErr(lastOwner);
+  expect(deleteUser(db, b.id)).toBeErr(lastOwner);
+  expect(updateUser(db, b.id, { name: "bee", role: "owner" })).toBeOk();
+  expect(roles(db)).toEqual({ a: "viewer", bee: "owner" });
+  expect(deleteUser(db, a.id)).toBeOk(true);
+  expect(deleteUser(db, a.id)).toBeOk(false);
+});
+
+test("a new password for an owner signs them out everywhere, and is for owners only", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const ines = byGroups(db, "ines", "owner").user;
+  const lena = createUser(db, { name: "lena", role: "manager", passwordHash: "old" })._unsafeUnwrap();
+  const day = Temporal.Duration.from({ days: 1 });
+  const [hers, theirs] = [ines?.id ?? 0, lena.id].map((id) => createSession(db, id, day)._unsafeUnwrap());
+  grant(db, "tv", ines?.id ?? 0, { clientId: "skoop-tv" });
+
+  expect(resetOwnerPassword(db, "ines", "new")).toBeOk(expect.objectContaining({ role: "owner", passwordHash: "new" }));
+  expect(getSession(db, hers ?? "")._unsafeUnwrap()).toBeUndefined();
+  expect(getTokenByRefresh(db, "r-tv")._unsafeUnwrap()).toBeUndefined();
+  // Still the person the provider knows.
+  expect(byGroups(db, "ines", "owner").user?.id).toBe(ines?.id);
+
+  for (const name of ["lena", "INES", "nobody"]) expect(resetOwnerPassword(db, name, "new")).toBeOk(undefined);
+  expect(getUser(db, lena.id)._unsafeUnwrap()?.passwordHash).toBe("old");
+  expect(getSession(db, theirs ?? "")._unsafeUnwrap()?.user.name).toBe("lena");
+});
+
+test("identities: the name there is kept for someone new, refreshed at each sign-in, cut and safe to print", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const named = (name?: string) => {
+    const id = signInIdentity(db, { issuer: "i", subject: "s", name })._unsafeUnwrap().user?.id ?? 0;
+    return identityOf(db, id, "i")._unsafeUnwrap()?.name;
+  };
+  expect(named("Lena Berg")).toBe("Lena Berg");
+  expect(named("lena@example.com")).toBe("lena@example.com");
+  expect(named("é".repeat(70))).toBe("é".repeat(64));
+  // Whole characters: half of one is none.
+  expect(named("😀".repeat(70))).toBe("😀".repeat(64));
+  expect(named("a\u001b[31mb\r\n\u0000c\u009b\u007fd\u202ee\u2066f\u200fg")).toBe("a[31mbcdefg");
+  expect(named(" \u202e ")).toBeNull();
+  expect(named()).toBeNull();
+  const linked = createUser(db, { name: "elias", role: "owner" })._unsafeUnwrap().id;
+  linkIdentity(db, linked, { issuer: "i", subject: "e", name: "e\u001bl" })._unsafeUnwrap();
+  expect(identityOf(db, linked, "i")._unsafeUnwrap()?.name).toBe("el");
+});
+
+test("identities: removing the person removes theirs", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  const { user } = signInIdentity(db, { issuer: "i", subject: "s", name: "lena" })._unsafeUnwrap();
+  deleteUser(db, user?.id ?? 0)._unsafeUnwrap();
+  expect(db.$client.query("SELECT * FROM identities").all()).toEqual([]);
+});
+
+test("userNameFrom: what a provider calls someone, as a name Skoop takes", () => {
+  for (const [given, name] of [
+    ["lena", "lena"],
+    ["lena@example.com", "lena"],
+    ["José Ñandú", "Jose-Nandu"],
+    ["  a / b  ", "a-b"],
+    ["@home", "user"],
+    ["李", "user"],
+    ["", "user"],
+    ["x".repeat(300), "x".repeat(64)],
+  ] as const)
+    expect([given, userNameFrom(given)]).toEqual([given, name]);
 });

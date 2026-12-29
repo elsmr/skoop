@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { localUrl } from "@skoop/core";
-import { torrentFor } from "@skoop/core/test";
+import { type FakeOidc, fakeOidc, torrentFor } from "@skoop/core/test";
 import { RqbitSession } from "@skoop/rqbit";
 
 export const ROOT = resolve(import.meta.dir, "..");
@@ -283,12 +283,16 @@ export const fakes = () => {
   const releases: FakeRelease[] = [];
   const torrents = new Map<string, Uint8Array>();
   const server = Bun.serve({
+    // On every address, the port may be one that another program has on this one.
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       const u = new URL(req.url);
       const segs = u.pathname.split("/").filter(Boolean);
       if (segs[0]?.includes(".")) segs.shift();
       const [head, ...rest] = segs;
+      // The browser comes here directly, the daemon through the rewrite.
+      if (head === "oidc") return idp.handle(req);
       if (head === "catalog") {
         const [type, , file = ""] = rest;
         const q = decodeURIComponent(file.replace(/^search=/, "").replace(/\.json$/, "")).toLowerCase();
@@ -349,6 +353,17 @@ export const fakes = () => {
     },
   });
   const url = `http://127.0.0.1:${server.port}`;
+  const idp = fakeOidc({
+    issuer: `${url}/oidc`,
+    people: [
+      { sub: "person-1", preferred_username: "lena", groups: ["family"] },
+      { sub: "person-2", preferred_username: "omar", groups: ["family", "crew"] },
+      { sub: "person-3", preferred_username: "ines", groups: ["admins"] },
+      { sub: "person-4", preferred_username: "kai", groups: [] },
+      // As from a provider that was never told to send groups.
+      { sub: "person-5", preferred_username: "mara" },
+    ],
+  });
   // A torrent no peer has: stays at 0% for as long as a test needs. Not zeros:
   // rqbit preallocates with zeros, and after a restart its check of that file
   // would pass every piece.
@@ -362,7 +377,7 @@ export const fakes = () => {
     const e4 = SHOW.videos[3];
     if (e4) e4.released = daysAgo(1);
   };
-  return { url, releases, stalled, air, stop: () => server.stop(true) };
+  return { url, idp, releases, stalled, air, stop: () => server.stop(true) };
 };
 
 // Two seconds of test pattern: small, but a real Matroska for probe and
@@ -520,9 +535,15 @@ export type Home = {
 
 // A throwaway SKOOP_HOME wired to the fakes and the in-process engine.
 // `origins`: the addresses the daemon accepts requests for beyond its own (the HMR server, an emulator).
+// `idp`: the provider people can sign in at, `fakes().idp`; with `groups`, their groups there decide their role.
 export const home = async (
   fake: string,
-  { origins = [], listen = `127.0.0.1:${freePort()}` }: { origins?: string[]; listen?: string } = {},
+  {
+    origins = [],
+    listen = `127.0.0.1:${freePort()}`,
+    idp,
+    groups = false,
+  }: { origins?: string[]; listen?: string; idp?: FakeOidc; groups?: boolean } = {},
 ): Promise<Home> => {
   const dir = await tempDir("home");
   const movies = join(dir, "Movies");
@@ -556,6 +577,16 @@ export const home = async (
       "[daemon]",
       `listen = "${listen}"`,
       ...(origins.length ? [`origins = ${JSON.stringify(origins)}`] : []),
+      ...(idp
+        ? [
+            "[auth.oidc]",
+            'name = "Halden ID"',
+            `issuer = ${JSON.stringify(idp.issuer)}`,
+            `client_id = ${JSON.stringify(idp.clientId)}`,
+            `client_secret = ${JSON.stringify(idp.clientSecret)}`,
+            ...(groups ? ['owner_groups = ["admins"]', 'manager_groups = ["crew"]', 'viewer_groups = ["family"]'] : []),
+          ]
+        : []),
       "",
     ].join("\n"),
   );
@@ -596,6 +627,27 @@ export const skoop = async (h: Home, ...args: string[]): Promise<Run> => {
     p.exited,
   ]);
   return { code, stdout, stderr, json: () => JSON.parse(stdout) };
+};
+
+// The same at a terminal, where it asks: each answer is typed once its question is on the screen.
+export const skoopTyped = async (h: Home, args: string[], answers: [question: string, answer: string][]) => {
+  const screen = { text: "", next: 0 };
+  const p = Bun.spawn([...BIN, ...args], {
+    env: { ...inherited, ...h.env },
+    terminal: {
+      cols: 200,
+      data: (terminal, bytes) => {
+        screen.text += new TextDecoder().decode(bytes);
+        const [question, answer] = answers[screen.next] ?? [];
+        if (question === undefined || !screen.text.includes(question)) return;
+        screen.next++;
+        terminal.write(`${answer}\r`);
+      },
+    },
+  });
+  const code = await p.exited;
+  p.terminal?.close();
+  return { code, screen: screen.text };
 };
 
 // Polls until `fn` yields a value; resolves undefined on timeout so the

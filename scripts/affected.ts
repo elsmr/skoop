@@ -167,7 +167,7 @@ const e2eSteps = (): Step[] => {
     if (ROOT_CONFIG.includes(f)) return ["all"];
     const owner = ownerOf(f);
     if (owner === undefined || /\.test\.tsx?$/.test(f)) return [];
-    return server.has(owner) ? ["all"] : served.has(owner) ? ["e2e/web.test.ts"] : [];
+    return server.has(owner) ? ["all"] : served.has(owner) ? ["e2e/web.test.ts", "e2e/oidc.test.ts"] : [];
   });
   const run: Step[] = files.includes("all")
     ? [{ why: "the change reaches the daemon or CLI", cmd: ["bun", "run", "e2e"] }]

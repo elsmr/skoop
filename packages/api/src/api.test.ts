@@ -16,13 +16,18 @@ import {
   trickplayPaths,
   enqueue,
   insertDownload,
+  linkIdentity,
+  createUser,
+  listUsers,
+  revokeUserAuth,
   upsertItem,
   CLIENTS_KEY,
   PLAYBACK_KEY,
   deleteSetting,
   putSetting,
+  signInIdentity,
 } from "@skoop/core";
-import { API_LEVEL, type AppGrantView, type Follow } from "@skoop/contract";
+import { API_LEVEL, type AppGrantView, type Follow, type Role } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
@@ -60,6 +65,7 @@ const config = unwrap(
     library: { movies: join(root, "m"), series: join(root, "s") },
     clients: { builtin: { download_dir: root } },
     enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
+    auth: { oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" } },
   }),
 );
 const db = unwrap(openDb(":memory:"));
@@ -689,6 +695,179 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect((await fetch(url(`/api/users/${owner}`), json("PATCH", { role: "viewer" }))).status).toBe(400);
   expect((await fetch(url(`/api/users/${owner}`), { method: "DELETE" })).status).toBe(400);
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
+});
+
+test("users: someone who signs in at the provider in config.toml is listed with its name", async () => {
+  const added = ["https://id.example", "https://gone.example"].map(
+    (issuer) => unwrap(signInIdentity(db, { issuer, subject: "s", name: "lena" })).user?.id,
+  );
+  const list: { id: number; provider?: string }[] = await (await fetch(url("/api/users"))).json();
+  const provider = (id?: number) => list.find((u) => u.id === id)?.provider;
+  expect(added.map(provider)).toEqual(["Halden ID", undefined]);
+  expect(list.filter((u) => u.provider !== undefined)).toHaveLength(1);
+  // A change answers with the same row, which the page puts in the place of the old one.
+  const patched = await fetch(url(`/api/users/${added[0]}`), json("PATCH", { role: "manager" }));
+  expect(await patched.json()).toMatchObject({ role: "manager", provider: "Halden ID" });
+  for (const id of added) expect((await fetch(url(`/api/users/${id}`), { method: "DELETE" })).status).toBe(200);
+});
+
+test("an open /events stream ends with the sign-in it was opened with, not with a refresh of it", async () => {
+  const own = unwrap(openDb(":memory:"));
+  const its = api({ pl, db: own, config, web, images: pictures, auth });
+  const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
+  const at = `http://127.0.0.1:${srv.port}`;
+  const token = await ownerToken(at, its.setupToken() ?? "", "library:read");
+  const res = await globalThis.fetch(`${at}/events`, { headers: { authorization: `Bearer ${token}` } });
+  const reader = res.body?.getReader();
+  const ended = (async () => {
+    for (;;) if ((await reader?.read())?.done !== false) return true;
+  })();
+  const still = () => Promise.race([ended, Bun.sleep(100).then(() => false)]);
+  its.publish();
+  expect(await still()).toBe(false);
+  unwrap(revokeUserAuth(own, unwrap(listUsers(own))[0]?.id ?? 0));
+  its.publish();
+  expect(await still()).toBe(true);
+  its.close();
+  await srv.stop(true);
+});
+
+test("an open /events stream of the CLI goes on after its short token's row is gone", async () => {
+  const asked = await globalThis.fetch(url("/oauth/token"), {
+    method: "POST",
+    headers: { authorization: `Basic ${Buffer.from(`skoop-cli:${auth.cliSecret}`).toString("base64")}` },
+    body: new URLSearchParams({ grant_type: "client_credentials", scope: "library:read" }),
+  });
+  const { access_token: token }: { access_token: string } = await asked.json();
+  const res = await globalThis.fetch(url("/events"), { headers: { authorization: `Bearer ${token}` } });
+  const reader = res.body?.getReader();
+  await reader?.read();
+  db.$client.run("DELETE FROM oauth_tokens WHERE client_id = 'skoop-cli'");
+  a.publish();
+  const next = await reader?.read();
+  expect(next?.done).toBe(false);
+  await reader?.cancel();
+});
+
+test("users: a role that follows the groups is not the owner's to change; everything else about them is", async () => {
+  const oidc = { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" };
+  const grouped = unwrap(parseConfig({ auth: { oidc: { ...oidc, viewer_groups: ["family"] } } }));
+  const own = unwrap(openDb(":memory:"));
+  const its = api({ pl, db: own, config: grouped, web, images: pictures, auth });
+  const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
+  const at = `http://127.0.0.1:${srv.port}`;
+  const token = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
+  const send = (path: string, method = "GET", body?: unknown) =>
+    globalThis.fetch(`${at}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const person = (issuer: string, name: string) => unwrap(signInIdentity(own, { issuer, subject: "s", name })).user?.id;
+  const [lena, old] = [person(oidc.issuer, "lena"), person("https://gone.example", "old")];
+  const list: { name: string; provider?: string; roleFromGroups?: string }[] = await (await send("/api/users")).json();
+  expect(Object.fromEntries(list.map((u) => [u.name, [u.provider, u.roleFromGroups]]))).toEqual({
+    owner: [undefined, undefined],
+    lena: ["Halden ID", "sets"],
+    old: [undefined, undefined],
+  });
+  // What each may do about it themselves.
+  const mine = await (await send("/api/me/provider")).json();
+  expect(mine).toEqual({ provider: "Halden ID", password: true, roleFromGroups: true });
+  const refused = await send(`/api/users/${lena}`, "PATCH", { role: "manager", name: "magda" });
+  expect([refused.status, (await refused.json()).error.code]).toEqual([400, "role_from_groups"]);
+  // The role they have is no change.
+  expect((await send(`/api/users/${lena}`, "PATCH", { role: "viewer", name: "magda" })).status).toBe(200);
+  expect((await send(`/api/users/${old}`, "PATCH", { role: "manager" })).status).toBe(200);
+  expect(Object.fromEntries(unwrap(listUsers(own)).map((u) => [u.name, u.role]))).toEqual({
+    magda: "viewer",
+    old: "manager",
+    owner: "owner",
+  });
+  expect((await send(`/api/users/${lena}`, "DELETE")).status).toBe(200);
+  // An owner who signs in at the provider in use counts as one who can.
+  person(oidc.issuer, "ines");
+  own.$client.run("UPDATE users SET role = 'owner' WHERE name = 'ines'");
+  const me = unwrap(listUsers(own)).find((u) => u.name === "owner")?.id;
+  expect((await send(`/api/users/${me}`, "PATCH", { role: "viewer" })).status).toBe(200);
+  its.close();
+  await srv.stop(true);
+});
+
+test("users: a linked account's role is the owner's to give, up to what its groups allowed the last time", async () => {
+  const oidc = { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" };
+  const grouped = unwrap(parseConfig({ auth: { oidc: { ...oidc, viewer_groups: ["family"] } } }));
+  const own = unwrap(openDb(":memory:"));
+  const its = api({ pl, db: own, config: grouped, web, images: pictures, auth });
+  const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
+  const at = `http://127.0.0.1:${srv.port}`;
+  const token = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const get = async (path: string) => (await globalThis.fetch(`${at}${path}`, { headers })).json();
+  const give = async (id: number, role: Role) => {
+    const res = await globalThis.fetch(`${at}/api/users/${id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ role }),
+    });
+    return res.ok ? "ok" : (await res.json()).error;
+  };
+  const add = (name: string, role: Role, there: { name?: string; role?: Role }) => {
+    const { id } = unwrap(createUser(own, { name, role, passwordHash: "x" }));
+    expect(unwrap(linkIdentity(own, id, { issuer: oidc.issuer, subject: name, ...there })).kind).toBe("linked");
+    return id;
+  };
+  const omar = add("omar", "manager", { name: "omar.there", role: "manager" });
+  // Before groups were set; they have not signed in there since.
+  const nora = add("nora", "viewer", {});
+  const list: { name: string; roleFromGroups?: string; roleUpTo?: string }[] = await get("/api/users");
+  const seen = (name: string) => list.filter((u) => u.name === name).map((u) => [u.roleFromGroups, u.roleUpTo]);
+  expect([seen("omar"), seen("nora")]).toEqual([[["limits", "manager"]], [["limits", undefined]]]);
+
+  expect(await give(omar, "owner")).toMatchObject({ code: "role_above_groups", params: { role: "manager" } });
+  expect([await give(omar, "viewer"), await give(omar, "manager"), await give(nora, "manager")]).toEqual([
+    "ok",
+    "ok",
+    "ok",
+  ]);
+
+  const owner = unwrap(listUsers(own)).find((u) => u.name === "owner")?.id ?? 0;
+  expect(await get("/api/me/provider")).not.toHaveProperty("linked");
+  unwrap(linkIdentity(own, owner, { issuer: oidc.issuer, subject: "me" }));
+  expect(await get("/api/me/provider")).toMatchObject({ linked: {} });
+  // Refreshed at each sign-in there.
+  unwrap(signInIdentity(own, { issuer: oidc.issuer, subject: "me", name: "me.there" }));
+  expect(await get("/api/me/provider")).toMatchObject({ linked: { as: "me.there" } });
+  its.close();
+  await srv.stop(true);
+});
+
+test("users: two owners who demote each other at once leave one", async () => {
+  const own = unwrap(openDb(":memory:"));
+  const two = api({ pl: boot(config, own).pipeline, db: own, config, web, images: pictures, auth });
+  const srv = Bun.serve({ port: 0, routes: two.routes, fetch: two.fallback });
+  const at = `http://127.0.0.1:${srv.port}`;
+  const first = await ownerToken(at, two.setupToken() ?? "", "users:read users:write");
+  const send = (token: string, path: string, method: string, body: unknown) =>
+    globalThis.fetch(`${at}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const who = { name: "second", password: "long enough" };
+  expect((await send(first, "/api/users", "POST", { ...who, role: "owner" })).status).toBe(200);
+  const second = await ownerTokenWith(at, "users:write", who);
+  const id = (name: string) => unwrap(listUsers(own)).find((u) => u.name === name)?.id;
+  // Hashing the new password takes a while: time for the other to slip in between a check and a change.
+  const demote = { role: "viewer", password: "another one" };
+  const answers = await Promise.all([
+    send(first, `/api/users/${id("second")}`, "PATCH", demote),
+    send(second, `/api/users/${id("owner")}`, "PATCH", demote),
+  ]);
+  expect(answers.map((r) => r.status).toSorted((x, y) => x - y)).toEqual([200, 400]);
+  expect(unwrap(listUsers(own)).filter((u) => u.role === "owner")).toHaveLength(1);
+  two.close();
+  await srv.stop(true);
 });
 
 test("a deleted user's token does not act as the user added next", async () => {

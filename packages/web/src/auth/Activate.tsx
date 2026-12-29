@@ -92,13 +92,14 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
   // oxlint-disable-next-line react/set-state-in-effect -- look sets state only once its fetch answers
   useEffect(() => onOpen(), []);
 
-  const decide = async (approve: boolean) => {
+  // `shown`: the code on the page. The one in state may since be the part of it the daemon's prompt carries.
+  const decide = async (shown: string, approve: boolean) => {
     start();
     const r = await call(
       fetch("/oauth/device", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code, approve, ...(approve && name.trim() ? { name: name.trim() } : {}) }),
+        body: JSON.stringify({ code: shown, approve, ...(approve && name.trim() ? { name: name.trim() } : {}) }),
       }),
     );
     if (!r) return;
@@ -158,10 +159,10 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
           <p className="text-body text-muted-foreground">{msg.sign_this_tv_in()}</p>
           <p className="text-body text-muted-foreground">{msg.only_your_own_tv()}</p>
           <div className="flex gap-2">
-            <Button className="flex-1" loading={busy} onClick={() => void decide(true)}>
+            <Button className="flex-1" loading={busy} onClick={() => void decide(step.device.code, true)}>
               {msg.sign_in()}
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+            <Button variant="outline" disabled={busy} onClick={() => void decide(step.device.code, false)}>
               {msg.decline()}
             </Button>
           </div>

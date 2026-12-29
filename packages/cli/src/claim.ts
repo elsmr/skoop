@@ -4,12 +4,16 @@ import { PASSWORD_MIN, USER_NAME, USER_NAME_MAX } from "@skoop/contract";
 import {
   claimOwner,
   type Config,
+  emit,
   formatSetupCode,
   hashPassword,
   hasOwner,
+  identityOf,
   listUsers,
+  log,
   paths,
   publicUrl,
+  resetOwnerPassword,
 } from "@skoop/core";
 import { type Command, type Ctx, EXIT } from "./main";
 import { isTty, password, text } from "./prompt";
@@ -64,6 +68,11 @@ const validName = (v: string) =>
         : "letters, digits, . _ - only";
 const validPassword = (v: string) => (v.length < PASSWORD_MIN ? `${PASSWORD_MIN} characters or more` : undefined);
 
+const askPassword = (what: string): RA<string> =>
+  password(`${what} (${PASSWORD_MIN}+ characters)`, validPassword).andThen((pw) =>
+    password("Once more", (v) => (v === pw ? undefined : "does not match")),
+  );
+
 const create = (ctx: Ctx, name: string, plain: string): RA<string> =>
   attemptAsync("claim", hashPassword(plain))
     .andThen((passwordHash) => claimOwner(ctx.db, { name, passwordHash }))
@@ -90,25 +99,57 @@ export const askOwner = (ctx: Ctx, given?: string): RA<string> => {
     ? okAsync(given)
     : text("Owner name", { initialValue: process.env.USER ?? "", validate: validName });
   return name
-    .andThen((n) =>
-      password(`Password (${PASSWORD_MIN}+ characters)`, validPassword).andThen((pw) =>
-        password("Once more", (v) => (v === pw ? undefined : "does not match")).map(() => [n, pw] as const),
-      ),
-    )
+    .andThen((n) => askPassword("Password").map((pw) => [n, pw] as const))
     .andThen(([n, pw]) => (validName(n) ? errAsync(fail("claim", `name: ${validName(n)}`)) : create(ctx, n, pw)));
 };
 
+const NEEDS_TERMINAL = "run this in a terminal";
+// The CLI has no log of its own. The event stays in the database, and a running daemon
+// writes it to its log at its next pass.
+const reset = (ctx: Ctx, name: string, owners: string): RA<string> =>
+  askPassword("New password")
+    .andThen((pw) => attemptAsync("claim", hashPassword(pw)))
+    .andThen((passwordHash) => resetOwnerPassword(ctx.db, name, passwordHash))
+    .andThen((user) => (user ? ok(user) : err(notAnOwner(name, owners))))
+    .andThen((user) => emit(ctx.db, "owner.password_reset", { name: user.name }).map(() => user))
+    .map((user) => {
+      log.info("owner password reset", { "user.name": user.name });
+      const { oidc } = ctx.config.auth;
+      const there = oidc && identityOf(ctx.db, user.id, oidc.issuer).unwrapOr(undefined);
+      const line = `${mark.ok} ${user.name} has a new password and is signed out everywhere — sign in at ${publicUrl(ctx.config)}`;
+      return there
+        ? `${line}\n${mark.warn} The ${oidc.name} account${there.name ? ` "${there.name}"` : ""} still signs them in too. If that is not theirs, unlink it under Settings › General, and remove TVs and apps they do not know under Devices`
+        : line;
+    });
+const notAnOwner = (name: string, owners: string) =>
+  fail("claim", `${name} is not an owner, and only an owner gets a new password here; ${owners}`);
+
 export const claim: Command = {
   name: "claim",
-  summary: "create the owner account of an install without one, or show its setup code",
+  summary: "create the owner of an install without one, or give an owner a new password",
   args: "[name]",
   description:
-    "A new install has no owner. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. In Docker: docker exec -it <container> skoop claim.",
+    "A new install has no owner. Anyone at this terminal already controls the data directory, so the owner is created here without a code; the setup code is shown too for claiming from a browser instead. With an owner already there, `skoop claim <owner>` sets a new password for them and signs them out everywhere: the way back in after a lost password, or when the provider they sign in at is down. In Docker: docker exec -it <container> skoop claim.",
   examples: ["skoop claim", "skoop claim elias", "docker exec -it skoop skoop claim"],
   run: (ctx) =>
     listUsers(ctx.db).asyncAndThen((users) => {
-      const owner = users.find((u) => u.role === "owner");
-      if (owner) return errAsync(fail("claim", `already claimed: ${owner.name} is the owner`));
+      const [first, ...others] = users.filter((u) => u.role === "owner").map((u) => u.name);
+      if (first !== undefined) {
+        const owners = others.length ? `${[first, ...others].join(" and ")} are the owners` : `${first} is the owner`;
+        const name = ctx.positionals[0];
+        if (name === undefined)
+          return errAsync(
+            fail("claim", `already claimed: ${owners}. Locked out? skoop claim ${first} sets a new password`),
+          );
+        if (name !== first && !others.includes(name)) return errAsync(notAnOwner(name, owners));
+        if (!isTty())
+          return errAsync(fail("claim", `nothing changed; ${NEEDS_TERMINAL} to set a new password for ${name}`));
+        p.intro(`skoop claim ${name}`);
+        return reset(ctx, name, owners).map((line) => {
+          p.outro(line);
+          return EXIT.ok;
+        });
+      }
       return setupCode().andThen((code) => {
         p.intro("skoop claim");
         // The browser route needs a running daemon; without one only this terminal can claim.
@@ -117,9 +158,7 @@ export const claim: Command = {
             `From a browser: open ${c.bold(claimUrl(ctx.config, code))} and enter ${c.bold(formatSetupCode(code))}`,
           );
         if (!isTty()) {
-          p.outro(
-            code ? "or run this in a terminal to create the owner here" : "run this in a terminal to create the owner",
-          );
+          p.outro(code ? `or ${NEEDS_TERMINAL} to create the owner here` : `${NEEDS_TERMINAL} to create the owner`);
           return okAsync(EXIT.ok);
         }
         return askOwner(ctx, ctx.positionals[0]).map((line) => {

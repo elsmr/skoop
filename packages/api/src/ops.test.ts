@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ops } from "@skoop/contract";
 import { fromText, inputOf } from "./ops";
 
-const caller = { userId: 1, origin: "http://localhost" };
+const caller = { userId: 1, origin: "http://localhost", live: () => true };
 const season = (n: string) =>
   inputOf(ops.deleteSeason, { params: fromText(ops.deleteSeason.params, { imdb: "tt0000001", n }) }, caller);
 const keepFiles = (text: string) =>

@@ -30,6 +30,7 @@ import {
 } from "@/prefs";
 
 import { LanguageTags } from "./LanguageTags";
+import { ProviderAccount } from "./ProviderAccount";
 import { SubtitleStyleForm } from "./SubtitleStyleForm";
 import type { RatingSource } from "@skoop/contract";
 import { useLive } from "@/api/status";
@@ -200,6 +201,7 @@ export const GeneralTab = () => {
       <Tier label={msg.your_account()}>
         <LanguageTags label={msg.audio_languages()} value={audio} onChange={(v) => void setMe({ audio: v })} />
         <RatingsOrder />
+        <ProviderAccount />
       </Tier>
     </div>
   );

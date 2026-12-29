@@ -1,6 +1,6 @@
 import { attempt } from "@skoop/std/result";
 
-type Client = ReadableStreamDefaultController<Uint8Array>;
+type Client = { to: ReadableStreamDefaultController<Uint8Array>; live: () => boolean };
 
 const encoder = new TextEncoder();
 
@@ -9,8 +9,15 @@ const encoder = new TextEncoder();
 // `greet` is what a client that just connected needs to hear, since it missed every earlier publish.
 export const channel = (greet: () => readonly (readonly [string, unknown])[] = () => []) => {
   const clients = new Set<Client>();
-  const send = (c: Client, text: string) =>
-    attempt("sse", () => c.enqueue(encoder.encode(text))).mapErr(() => clients.delete(c));
+  const end = (c: Client) => {
+    clients.delete(c);
+    attempt("sse", () => c.to.close());
+  };
+  // Asked each time: a stream outlasts the check it was opened with, and must not outlast the sign-in.
+  const send = (c: Client, text: string) => {
+    if (!c.live()) return end(c);
+    attempt("sse", () => c.to.enqueue(encoder.encode(text))).mapErr(() => clients.delete(c));
+  };
   const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   const publish = (event: string, data: unknown) => {
     const msg = frame(event, data);
@@ -19,17 +26,15 @@ export const channel = (greet: () => readonly (readonly [string, unknown])[] = (
   const heartbeat = setInterval(() => {
     for (const c of clients) send(c, ": ping\n\n");
   }, 30_000);
-  const handler = (req: Request) =>
+  const handler = (req: Request, live: () => boolean = () => true) =>
     new Response(
       new ReadableStream<Uint8Array>({
-        start: (c) => {
+        start: (to) => {
+          const c = { to, live };
           clients.add(c);
           send(c, ": connected\n\n");
           for (const [event, data] of greet()) send(c, frame(event, data));
-          req.signal.addEventListener("abort", () => {
-            clients.delete(c);
-            attempt("sse", () => c.close());
-          });
+          req.signal.addEventListener("abort", () => end(c));
         },
         cancel: () => undefined,
       }),

@@ -21,6 +21,7 @@ import oauthResource from "../../drizzle/0013_oauth_resource.sql" with { type: "
 import oauthGrantedAt from "../../drizzle/0014_oauth_granted_at.sql" with { type: "text" };
 import oauthClients from "../../drizzle/0015_oauth_clients.sql" with { type: "text" };
 import downloadDir from "../../drizzle/0016_download_dir.sql" with { type: "text" };
+import identities from "../../drizzle/0017_identities.sql" with { type: "text" };
 import type {
   Enrichment,
   EnrichmentRun,
@@ -64,6 +65,7 @@ export const migrations = [
   oauthGrantedAt,
   oauthClients,
   downloadDir,
+  identities,
 ];
 
 // Every statement drizzle prepares runs in a span while a trace is active:

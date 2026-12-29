@@ -1,6 +1,7 @@
 // Result matchers and `unwrap` live with Result in @skoop/std; this adds core fixtures.
 import { sep } from "node:path";
 export { unwrap } from "@skoop/std/test";
+export { type FakeOidc, fakeOidc, type LogoutTwist, type Person, serveFakeOidc, type Twist } from "./fakeoidc";
 
 // Expected paths in tests are written POSIX; this makes a native one comparable.
 export const posix = (path: string) => path.replaceAll(sep, "/");

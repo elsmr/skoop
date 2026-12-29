@@ -570,7 +570,19 @@ const Password = v.pipe(v.string(), v.minLength(PASSWORD_MIN));
 // PATCH /api/me/prefs
 export const PrefsPatch = v.partial(UserPrefs);
 export type PrefsPatch = v.InferInput<typeof PrefsPatch>;
-export const UserView = v.object({ id: v.number(), name: v.string(), role: v.picklist(ROLES), createdAt: v.string() });
+export const UserView = v.object({
+  id: v.number(),
+  name: v.string(),
+  role: v.picklist(ROLES),
+  createdAt: v.string(),
+  // What people call the OpenID provider, for someone who signs in there.
+  provider: v.optional(v.string()),
+  // What their groups at that provider do to the role: `sets` it, so nobody here
+  // can; or, for an account linked to one that was here already, `limits` it, to
+  // `roleUpTo` if they have signed in there since groups were set.
+  roleFromGroups: v.optional(v.picklist(["sets", "limits"])),
+  roleUpTo: v.optional(v.picklist(ROLES)),
+});
 export type UserView = v.InferOutput<typeof UserView>;
 // GET /api/me: who the token belongs to.
 export const Me = v.pick(UserView, ["name", "role"]);
@@ -720,8 +732,38 @@ export type ClientRegistration = v.InferOutput<typeof ClientRegistration>;
 export const OAuthStatus = v.object({
   claimable: v.boolean(),
   user: v.nullable(v.object({ name: v.string(), role: v.picklist(ROLES) })),
+  // What people call the OpenID provider, where signing in there works on this address.
+  provider: v.optional(v.string()),
 });
 export type OAuthStatus = v.InferOutput<typeof OAuthStatus>;
+// `error` on /login after a sign-in at the provider that did not work out:
+// `unavailable` the provider is down or set up wrong, `failed` its answer was
+// not good, `denied` it or the person said no, `ungrouped` it said nothing about
+// their groups, which decide who gets in, `expired` this browser has no such
+// sign-in under way, `insecure` this address is plain http, `throttled` too many
+// failures.
+export type SignInError = "unavailable" | "failed" | "denied" | "ungrouped" | "expired" | "insecure" | "throttled";
+// GET /api/me/provider: what someone can do about signing in at the OpenID
+// provider themselves. No `provider` where that does not work on this address.
+export const ProviderLink = v.object({
+  provider: v.optional(v.string()),
+  // The account there that signs in as them, and what it is called if the provider says.
+  linked: v.optional(v.object({ as: v.optional(v.string()) })),
+  // Whether they have a password, asked for before either change.
+  password: v.boolean(),
+  // Once linked, their groups there limit their role.
+  roleFromGroups: v.boolean(),
+});
+export type ProviderLink = v.InferOutput<typeof ProviderLink>;
+// POST /oauth/oidc/link and /oauth/oidc/unlink.
+export const ProviderLinkAsk = v.object({ password: v.optional(v.string()) });
+export type ProviderLinkAsk = v.InferInput<typeof ProviderLinkAsk>;
+// Why one of those did not work out, or `link` on /settings after the provider:
+// `reauth` the provider did not ask who they are again, `taken` that account
+// signs in as someone else here, `linked` they have one already, `password` it
+// was wrong, `only_way_in` there would be no other, `raise` their groups there
+// would give them a higher role.
+export type LinkError = SignInError | "reauth" | "taken" | "linked" | "password" | "only_way_in" | "raise";
 // POST /oauth/token (RFC 6749 §5.1). The body is written by @jmondi/oauth2-server,
 // so this is the contract the web client checks against, not a type the server binds to.
 export const Grant = v.object({

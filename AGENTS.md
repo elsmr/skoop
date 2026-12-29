@@ -34,7 +34,10 @@ bun run dev:docker         # the stack on the image's Debian + ffmpeg; PORT= to 
 The banner prints the web and daemon URLs, the users (`dev` / `dev-password` owner, `guest` /
 `guest-password` viewer), where a TV connects, `SKOOP_HOME`, the log's `tail -f` and a CLI line.
 Ports are per worktree (`.dev/slot`): 5173 and 5701 in the first, +10 for each worktree after.
-A TV that asks to sign in is approved as `dev` without anyone typing its code.
+A TV that asks to sign in is approved as `dev` without anyone typing its code. "Sign in with Halden ID"
+goes to a fake OpenID provider (`packages/core/src/fakeoidc.ts`) whose page asks who to be and in which groups
+(`admins` owner, `crew` manager, `family` viewer, none refused), or lets you decline. The banner has the address
+of its page to sign people out there.
 
 Daemon (`bun --watch`) and UI (HMR) reload on edit; `SKOOP_DAEMON__LOG_LEVEL=debug` shows every
 decision. For traces, see "Logs, traces and metrics" in `CONTRIBUTING.md`. Everything under

@@ -89,6 +89,8 @@ const h = await home(fake.url, {
   // The web app first: it is what setup hints point at. 10.0.2.2 is the Android emulator's
   // name for this machine; localhost is a device's own, forwarded here by `adb reverse`.
   origins: [web, `http://localhost:${DAEMON_PORT}`, `http://10.0.2.2:${DAEMON_PORT}`],
+  idp: fake.idp,
+  groups: true,
 });
 const d = await daemon(h, ["bun", "--watch", "--no-clear-screen", MAIN]);
 if (!d.up) {
@@ -247,6 +249,9 @@ console.log(`
   web (HMR):  ${web}
   daemon:     ${d.url}${lan ? "  (on every interface: dev / dev-password work from the whole network)" : ""}
   sign in:    ${USER.name} / ${USER.password} (owner) · ${GUEST.name} / ${GUEST.password} (viewer)
+  provider:   "Sign in with Halden ID", a fake that asks who to be and in which groups: admins own, crew manages,
+              family watches, no group is refused; mara has no groups claim at all, which is a mistake in the setup
+              sign out there, one browser or everywhere: ${fake.idp.issuer}/sessions
   tv:         ${tvAt.join(" · ")}; its code is approved as ${USER.name}
   home:       ${h.dir}
   logs:       tail -f ${join(h.dir, "daemon.log")}

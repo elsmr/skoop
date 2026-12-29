@@ -1,7 +1,7 @@
 import { configJsonSchema, WIRE_JSON, WIRE_KT, wireJsonSchema, wireKotlin } from "../scripts/schema";
 import { expect, test } from "bun:test";
 import { buildAdapters } from "./adapters";
-import { applyEnv, LIBRARY_DEFAULTS, parseConfig, paths, resolvePaths } from "./config";
+import { applyEnv, LIBRARY_DEFAULTS, parseConfig, parseToml, paths, resolvePaths } from "./config";
 import { unwrap } from "./test";
 
 const minimal = { library: { movies: "/m", series: "/s" } };
@@ -37,6 +37,142 @@ test("invalid config reports dotted paths", () => {
   expect(r).toBeErr(
     expect.objectContaining({ message: expect.stringMatching(/library.series.*\n.*handoff.strategy/s) }),
   );
+});
+
+const OIDC = { issuer: "https://id.example.com", client_id: "skoop", client_secret: "s3cr3t" };
+const oidc = (block: unknown) => parseConfig({ auth: { oidc: block } });
+const oidcEnv = (env: Record<string, string>, raw: Record<string, unknown> = {}) =>
+  parseConfig(
+    applyEnv(raw, Object.fromEntries(Object.entries(env).map(([k, value]) => [`SKOOP_AUTH__OIDC__${k}`, value]))),
+  ).map((c) => c.auth.oidc);
+
+test("auth.oidc: absent is off; its defaults", () => {
+  expect(unwrap(parseConfig({})).auth.oidc).toBeUndefined();
+  expect(unwrap(oidc(OIDC)).auth.oidc).toEqual({
+    ...OIDC,
+    name: "OpenID Connect",
+    scopes: ["openid", "profile"],
+    groups_claim: "groups",
+    allow_http: false,
+  });
+});
+
+test("auth.oidc groups: by file and environment as lists, kept as written; an empty or misspelt one is refused", () => {
+  const groups = { owner_groups: ["/Admins"], manager_groups: ["a", "A"], viewer_groups: ["family", "12"] };
+  expect(unwrap(oidc({ ...OIDC, ...groups, groups_claim: "https://x/roles" })).auth.oidc).toMatchObject(groups);
+  const env = {
+    OWNER_GROUPS: '["/Admins"]',
+    MANAGER_GROUPS: '["a", "A"]',
+    VIEWER_GROUPS: '["family", "12"]',
+    GROUPS_CLAIM: "123",
+  };
+  expect(oidcEnv(env, { auth: { oidc: OIDC } })).toBeOk(expect.objectContaining({ ...groups, groups_claim: "123" }));
+  // An empty list would read as "nobody" to one person and "not set" to another.
+  for (const bad of [[], [""], [1], "admins", { admins: true }])
+    expect([bad, oidc({ ...OIDC, owner_groups: bad }).isErr()]).toEqual([bad, true]);
+  expect(oidcEnv({ OWNER_GROUPS: "admins" }, { auth: { oidc: OIDC } })).toBeErr(
+    expect.objectContaining({ message: expect.stringContaining('must be a list, like ["admins"]') }),
+  );
+});
+
+test("auth.oidc by environment: text stays text, all digits or JSON included; scopes and allow_http are JSON", () => {
+  const env = {
+    ISSUER: "https://id.example.com",
+    CLIENT_ID: "123456789012345678901234567890",
+    CLIENT_SECRET: "0012",
+    NAME: "true",
+    SCOPES: '["openid", "groups"]',
+    ALLOW_HTTP: "true",
+  };
+  expect(oidcEnv(env)).toBeOk({
+    issuer: "https://id.example.com",
+    client_id: "123456789012345678901234567890",
+    client_secret: "0012",
+    name: "true",
+    scopes: ["openid", "groups"],
+    groups_claim: "groups",
+    allow_http: true,
+  });
+});
+
+test("auth.oidc by environment: empty variables count as unset", () => {
+  const empty = { ISSUER: "", CLIENT_ID: "", CLIENT_SECRET: "", NAME: "", SCOPES: "", ALLOW_HTTP: "" };
+  expect(oidcEnv(empty)).toBeOk(undefined);
+  expect(oidcEnv(empty, { auth: { oidc: OIDC } })).toBeOk(expect.objectContaining(OIDC));
+  expect(
+    unwrap(parseConfig(applyEnv({ auth: { oidc: { issuer: "", client_id: "" } } }, {}))).auth.oidc,
+  ).toBeUndefined();
+  expect(oidcEnv({ ...empty, ISSUER: OIDC.issuer, CLIENT_ID: "1", CLIENT_SECRET: "2" })).toBeOk(
+    expect.objectContaining({ issuer: OIDC.issuer, client_id: "1", client_secret: "2", allow_http: false }),
+  );
+});
+
+test("auth.oidc half filled is an error that names what is missing and never prints the secret", () => {
+  const message = (r: ReturnType<typeof oidcEnv>) =>
+    r.match(
+      () => "accepted",
+      (f) => `${f.message} ${JSON.stringify(f)}`,
+    );
+  const half = message(oidcEnv({ CLIENT_SECRET: "31337", CLIENT_ID: "skoop", ISSUER: "" }));
+  expect(half).toContain("auth.oidc.issuer: missing");
+  expect(message(oidcEnv({ ISSUER: OIDC.issuer }))).toMatch(/client_id: missing.*client_secret: missing/s);
+  const wrong = [
+    { ...OIDC, client_secret: 31337 },
+    { ...OIDC, client_secret: ["31337"] },
+    { ...OIDC, client_secret: "31337", issuer: "nope" },
+    { ...OIDC, client_secret: "31337", client_secert: "31337" },
+    "31337",
+  ].map((block) => message(oidc(block).map((c) => c.auth.oidc)));
+  const unquoted = message(parseToml("[auth.oidc]\nclient_secret = s31337").map(() => undefined));
+  for (const m of [half, unquoted, ...wrong]) {
+    expect(m).not.toBe("accepted");
+    expect(m).not.toContain("31337");
+  }
+});
+
+test("auth.oidc.issuer: https, or http on this machine, kept as written; anything else is refused", () => {
+  const issuer = (value: string, more = {}) =>
+    oidc({ ...OIDC, issuer: value, ...more }).match(
+      (c) => c.auth.oidc?.issuer,
+      () => "refused",
+    );
+  for (const good of [
+    "https://id.example.com",
+    "https://id.example.com/",
+    "https://id.example.com/a",
+    "https://id.example.com/a/",
+    "http://localhost:9000/oidc",
+    "http://127.0.0.1:9000",
+    "http://[::1]:9000",
+  ])
+    expect(issuer(good)).toBe(good);
+  for (const bad of [
+    "",
+    "id.example.com",
+    "http://id.example.com",
+    "http://localhost.example.com",
+    "ftp://id.example.com",
+    "https://id.example.com?x=1",
+    "https://id.example.com/?",
+    "https://id.example.com#x",
+    "https://id.example.com/#",
+    "https://id.example.com/.well-known/openid-configuration",
+    "https://user:pass@id.example.com",
+    " https://id.example.com",
+  ])
+    expect([bad, issuer(bad)]).toEqual([bad, "refused"]);
+  expect(issuer("http://id.example.com", { allow_http: true })).toBe("http://id.example.com");
+  expect(issuer("ftp://id.example.com", { allow_http: true })).toBe("refused");
+});
+
+test("auth.oidc.name: fits a button, and is not blank", () => {
+  expect(unwrap(oidc({ ...OIDC, name: " Halden ID " })).auth.oidc?.name).toBe("Halden ID");
+  for (const name of ["  ", "x".repeat(41)]) expect(oidc({ ...OIDC, name })).toBeErr();
+});
+
+test("auth.oidc.scopes: single words only, as they are joined by spaces", () => {
+  expect(oidc({ ...OIDC, scopes: ["openid profile"] })).toBeErr();
+  expect(oidc({ ...OIDC, scopes: [""] })).toBeErr();
 });
 
 test("schema/config.json is generated from ConfigSchema (bun run schema)", async () => {

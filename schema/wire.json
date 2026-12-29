@@ -3442,6 +3442,9 @@
               "type": "null"
             }
           ]
+        },
+        "provider": {
+          "type": "string"
         }
       },
       "required": [
@@ -4132,6 +4135,42 @@
       },
       "required": [],
       "additionalProperties": false
+    },
+    "ProviderLink": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "linked": {
+          "type": "object",
+          "properties": {
+            "as": {
+              "type": "string"
+            }
+          },
+          "required": []
+        },
+        "password": {
+          "type": "boolean"
+        },
+        "roleFromGroups": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "password",
+        "roleFromGroups"
+      ]
+    },
+    "ProviderLinkAsk": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": []
     },
     "QualityOverlay": {
       "type": "object",
@@ -5347,6 +5386,24 @@
           "type": "string"
         },
         "createdAt": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "roleFromGroups": {
+          "enum": [
+            "sets",
+            "limits"
+          ],
+          "type": "string"
+        },
+        "roleUpTo": {
+          "enum": [
+            "viewer",
+            "manager",
+            "owner"
+          ],
           "type": "string"
         }
       },

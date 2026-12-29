@@ -248,6 +248,23 @@ test("login: ten failures lock a name from any address, counted before argon2 so
   expect(right.status).toBe(429);
 }, 60_000);
 
+test("login: a password replaced while it was being checked no longer gets anyone in", async () => {
+  const own = unwrap(openDb(":memory:"));
+  const user = unwrap(createUser(own, { name: "eve", role: "owner", passwordHash: await hashPassword("stolen one") }));
+  const srv = Bun.serve({ port: 0, routes: oauth({ db: own, config, key, cliSecret: secret }).routes });
+  const answer = fetch(`http://localhost:${srv.port}/oauth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ name: "eve", password: "stolen one" }),
+  });
+  await Bun.sleep(10);
+  unwrap(updateUser(own, user.id, { passwordHash: "another" }));
+  unwrap(revokeUserAuth(own, user.id));
+  expect((await answer).status).toBe(401);
+  expect(own.$client.query("SELECT * FROM sessions").all()).toEqual([]);
+  await srv.stop(true);
+});
+
 test("login: a success clears its name's count", async () => {
   const send = serveFresh();
   unwrap(createUser(db, { name: "lou", role: "viewer", passwordHash: await hashPassword("correct horse") }));
@@ -373,7 +390,8 @@ test("guard: header bearer, scope check, query only where allowed", async () => 
 
 test("refresh rotates, replay revokes the family, demotion narrows scope", async () => {
   const { refresh_token } = granted();
-  unwrap(updateUser(db, idOf("elias") ?? 0, { role: "viewer" }));
+  // By hand: they are the only owner, whom updateUser would keep.
+  db.$client.run("UPDATE users SET role = 'viewer' WHERE name = 'elias'");
   const first = await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token });
   expect(first.status).toBe(200);
   const next: Tokens = await first.json();
@@ -390,6 +408,17 @@ test("refresh rotates, replay revokes the family, demotion narrows scope", async
     refresh_token: next.refresh_token,
   });
   expect(burned.status).toBe(400);
+});
+
+test("client_credentials: a wrong secret of the right length is refused, also one that is not ASCII", async () => {
+  for (const wrong of ["x", "é"]) {
+    const res = await form("/oauth/token", {
+      grant_type: "client_credentials",
+      client_id: "skoop-cli",
+      client_secret: wrong.repeat(secret.length),
+    });
+    expect([wrong, res.status]).toEqual([wrong, 401]);
+  }
 });
 
 test("client_credentials: the cli gets its own scopes and nothing else", async () => {
@@ -712,7 +741,7 @@ const signedIn = async (name: string, role: Role) => {
 };
 
 test("a deleted person's tokens are refused at once, those for media and a cast too", async () => {
-  const { user, access, stream, cast } = await signedIn("gone", "owner");
+  const { user, access, stream, cast } = await signedIn("gone", "manager");
   expect(await reaches(access)).toEqual([200, 200, 200]);
   expect([await plays(stream), await plays(cast)]).toEqual([200, 200]);
   unwrap(deleteUser(db, user.id));
@@ -721,7 +750,7 @@ test("a deleted person's tokens are refused at once, those for media and a cast 
 });
 
 test("a demoted person's token keeps only what the new role allows; a promoted one's gains nothing until refreshed", async () => {
-  const { user, tab, access } = await signedIn("demoted", "owner");
+  const { user, tab, access } = await signedIn("demoted", "manager");
   unwrap(updateUser(db, user.id, { role: "viewer" }));
   expect(await reaches(access)).toEqual([200, 403, 200]);
   expect(await tab.refresh()).toBe(200);
@@ -981,6 +1010,61 @@ test("device code: an address may have five sign-ins waiting; a sixth is told to
   expect(retryAfter(sixth)).toBeLessThanOrEqual(10 * 60);
   expect(prompts.length).toBe(5);
   expect((await ask("198.51.100.8")).status).toBe(200);
+});
+
+test("device code: approved, denied, collected and expired ones wait no more, but asking itself has a limit", async () => {
+  const own = unwrap(openDb(":memory:"));
+  unwrap(createUser(own, { name: "elias", role: "owner", passwordHash: await hashPassword("correct horse") }));
+  const srv = Bun.serve({ port: 0, routes: oauth({ db: own, config, key, cliSecret: secret }).routes });
+  freshServers.push(srv);
+  const send = (path: string, init: RequestInit) =>
+    fetch(`http://localhost:${srv.port}${path}`, { method: "POST", ...init });
+  const page = (path: string, body: unknown, cookies = "") =>
+    send(path, { body: JSON.stringify(body), headers: { "sec-fetch-site": "same-origin", cookie: cookies } });
+  const login = await page("/oauth/login", { name: "elias", password: "correct horse" });
+  const session = login.headers.get("set-cookie")?.split(";")[0];
+  const ask = async () => {
+    const res = await send("/oauth/device_authorization", { body: new URLSearchParams({ client_id: "skoop-tv" }) });
+    const body: { user_code: string; device_code: string } = await res.json();
+    return { status: res.status, wait: retryAfter(res), ...body };
+  };
+  const decide = async (code: string, approve: boolean) =>
+    expect((await page("/oauth/device", { code, approve }, session)).status).toBe(204);
+  const first = [];
+  for (let i = 0; i < 5; i++) first.push(await ask());
+  expect((await ask()).status).toBe(429);
+
+  // Each that is decided makes room for exactly one.
+  const [approved, denied, collected, expired] = first;
+  if (!approved || !denied || !collected || !expired) return expect.unreachable();
+  await decide(approved.user_code, true);
+  expect([(await ask()).status, (await ask()).status]).toEqual([200, 429]);
+  await decide(denied.user_code, false);
+  expect([(await ask()).status, (await ask()).status]).toEqual([200, 429]);
+  await decide(collected.user_code, true);
+  const body = new URLSearchParams({
+    client_id: "skoop-tv",
+    grant_type: DEVICE_GRANT,
+    device_code: collected.device_code,
+  });
+  expect((await send("/oauth/token", { body })).status).toBe(200);
+  expect([(await ask()).status, (await ask()).status]).toEqual([200, 429]);
+  own.$client.run("UPDATE oauth_device_codes SET expires_at = 1 WHERE user_code = ?", [
+    expired.user_code.replace("-", ""),
+  ]);
+  const next = await ask();
+  expect([next.status, (await ask()).status]).toEqual([200, 429]);
+
+  // Whoever denies every one is not asked without end.
+  const more: number[] = [];
+  for (let last = next; last.status === 200 && more.length < 50;) {
+    await decide(last.user_code, false);
+    last = await ask();
+    more.push(last.status);
+  }
+  expect(first.length + 4 + more.filter((s) => s === 200).length).toBe(20);
+  const stopped = await ask();
+  expect([stopped.status, stopped.wait > 0 && stopped.wait <= 600]).toEqual([429, true]);
 });
 
 // ---- third-party clients: CIMD, consent, resource-bound tokens ---------------

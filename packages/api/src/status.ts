@@ -102,9 +102,9 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
       "/health": () => Response.json(health()),
       "/events": guard(
         "library:read",
-        (req: Request, server: Bun.Server<unknown>) => {
+        (req: Request, server: Bun.Server<unknown>, caller) => {
           server.timeout(req, 0);
-          return sse.handler(req);
+          return sse.handler(req, caller.live);
         },
         { query: true },
       ),

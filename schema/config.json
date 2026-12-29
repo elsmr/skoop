@@ -1220,11 +1220,95 @@
           "type": "number",
           "description": "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long. It survives signing out of the browser it came from, not a new password or removing the person.",
           "default": 12
+        },
+        "oidc": {
+          "type": "object",
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The provider's issuer URL, exactly as it calls itself, final slash included. Its discovery document is read from there at the first sign-in."
+            },
+            "client_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The client id the provider gave Skoop."
+            },
+            "client_secret": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The client secret the provider gave Skoop. As its redirect address, give the provider <Skoop's address>/oauth/oidc/callback."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "What people call the provider, for the sign-in button.",
+              "default": "OpenID Connect"
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$"
+              },
+              "description": "Scopes to ask for; openid is always asked for, offline_access never.",
+              "default": [
+                "openid",
+                "profile"
+              ]
+            },
+            "owner_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups at the provider whose members are owners here, with full control. With any of the three lists set, the groups decide everyone's role, at each sign-in at the provider: the highest match counts, and someone in none of them does not get in. Compared exactly, case included."
+            },
+            "manager_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups whose members are managers; see owner_groups."
+            },
+            "viewer_groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "description": "Groups whose members are viewers; see owner_groups."
+            },
+            "groups_claim": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The claim that lists someone's groups, in the ID token or in UserInfo.",
+              "default": "groups"
+            },
+            "allow_http": {
+              "type": "boolean",
+              "description": "Allow a provider, and Skoop's own address, on plain http. Anyone on the network between can then sign in as someone else, and OAuth forbids it (RFC 9700 2.6); the daemon warns at every start.",
+              "default": false
+            }
+          },
+          "required": [
+            "issuer",
+            "client_id",
+            "client_secret"
+          ],
+          "additionalProperties": false,
+          "description": "Sign in at an OpenID Connect provider as well as with a password. Someone new becomes a viewer, unless groups are set: then those decide. Set daemon.origins to the https address people use. ID tokens must be signed with the provider's key pair, not HS256."
         }
       },
       "required": [],
       "additionalProperties": false,
-      "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints.",
+      "description": "Who may use the web app and API. The daemon is its own OAuth 2.1 / OpenID Connect server; the first visitor claims the owner account with the setup token the daemon prints, or someone in auth.oidc.owner_groups signs in.",
       "default": {}
     },
     "playback": {

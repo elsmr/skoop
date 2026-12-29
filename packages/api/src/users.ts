@@ -6,11 +6,14 @@ import {
   deleteUser,
   getUser,
   hashPassword,
+  identityOf,
   isScope,
   listAppGrants,
   listUsers,
+  outranks,
   revokeAppGrants,
   revokeUserAuth,
+  rolesFromGroups,
   updateUser,
   type User,
   listDeviceSessions,
@@ -19,15 +22,9 @@ import {
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { me, missing } from "./http";
+import { signsInAt } from "./oauth";
 import type { Handlers } from "./ops";
-import { attemptAsync, errAsync, fail, lift, okAsync, type RA } from "@skoop/std/result";
-
-const userView = (u: User): T.UserView => ({
-  id: u.id,
-  name: u.name,
-  role: u.role,
-  createdAt: u.createdAt.toString(),
-});
+import { attemptAsync, err, errAsync, fail, lift, ok, okAsync, type R, type RA, Result } from "@skoop/std/result";
 
 // A grant's resources were checked against this server's at the token
 // endpoint, so the path alone names one; the origin itself names them all.
@@ -50,6 +47,7 @@ export const userHandlers = (
 ): Pick<
   Handlers,
   | "me"
+  | "getProvider"
   | "getPrefs"
   | "updatePrefs"
   | "listDevices"
@@ -64,17 +62,22 @@ export const userHandlers = (
   | "deleteUser"
 > => {
   const { db } = ctx;
+  const { oidc } = ctx.config.auth;
+  const userView = (u: User): R<T.UserView> =>
+    (oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined)).map((there) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt.toString(),
+      ...(oidc && there ? { provider: oidc.name } : {}),
+      ...(oidc && there && rolesFromGroups(oidc)
+        ? there.linked
+          ? { roleFromGroups: "limits" as const, ...(there.groupRole ? { roleUpTo: there.groupRole } : {}) }
+          : { roleFromGroups: "sets" as const }
+        : {}),
+    }));
   const user = (id: number): RA<User> =>
     lift(getUser(db, id)).andThen((u) => (u ? okAsync(u) : errAsync(missing(`no user ${id}`))));
-  // The install must keep someone who can manage it.
-  const keepsAnOwner = (id: number, nextRole?: T.UserView["role"]): RA<void> =>
-    lift(listUsers(db)).andThen((all) => {
-      const owners = all.filter((u) => u.role === "owner");
-      const losing = owners.some((u) => u.id === id) && nextRole !== "owner";
-      return losing && owners.length === 1
-        ? errAsync(invalid("the last owner cannot be removed or demoted", "last_owner"))
-        : okAsync();
-    });
   const hashed = (password: string | undefined): RA<string | undefined> =>
     password === undefined ? okAsync(undefined) : attemptAsync("api", hashPassword(password));
   const apps = (id: number) => lift(listAppGrants(db, id)).map((all) => all.map(appView));
@@ -88,6 +91,18 @@ export const userHandlers = (
       me(caller)
         .andThen((id) => lift(getUser(db, id)))
         .andThen((u) => (u ? okAsync({ name: u.name, role: u.role }) : errAsync(missing("no such user")))),
+    getProvider: ({ caller }) =>
+      me(caller)
+        .andThen((id) => lift(getUser(db, id)))
+        .andThen((u) => (u ? okAsync(u) : errAsync(missing("no such user"))))
+        .andThen((u) =>
+          lift(oidc ? identityOf(db, u.id, oidc.issuer) : ok(undefined)).map((there) => ({
+            ...(oidc && signsInAt(oidc, caller.origin) ? { provider: oidc.name } : {}),
+            ...(there ? { linked: there.name === null ? {} : { as: there.name } } : {}),
+            password: u.passwordHash !== null,
+            roleFromGroups: oidc !== undefined && rolesFromGroups(oidc),
+          })),
+        ),
     // The signed-in user's own choices; a partial body changes only the keys it names.
     getPrefs: ({ caller }) =>
       me(caller)
@@ -122,33 +137,51 @@ export const userHandlers = (
     revokeApp: ({ caller, query }) => me(caller).andThen((id) => revokeApp(id, query.client)),
     listUserApps: ({ params }) => user(params.id).andThen((u) => apps(u.id)),
     revokeUserApp: ({ params, query }) => user(params.id).andThen((u) => revokeApp(u.id, query.client)),
-    listUsers: () => lift(listUsers(db)).map((all) => all.map(userView)),
+    listUsers: () => lift(listUsers(db).andThen((all) => Result.combine(all.map(userView)))),
     createUser: ({ body: p }) =>
       attemptAsync("api", hashPassword(p.password))
         .andThen((passwordHash) => lift(createUser(db, { name: p.name, role: p.role, passwordHash })))
-        .map(userView),
+        .andThen(userView),
     updateUser: ({ params, body: p }) =>
       user(params.id)
         .andThen((u) =>
-          keepsAnOwner(u.id, p.role ?? u.role)
-            .andThen(() => hashed(p.password))
-            .andThen((passwordHash) =>
-              lift(
-                updateUser(db, u.id, {
-                  ...(p.name !== undefined && { name: p.name }),
-                  ...(p.role !== undefined && { role: p.role }),
-                  ...(passwordHash !== undefined && { passwordHash }),
-                }),
-              ).andThen((updated) =>
-                // Whoever held the old password is signed out everywhere, this browser included.
-                passwordHash === undefined ? okAsync(updated) : lift(revokeUserAuth(db, u.id)).map(() => updated),
-              ),
-            ),
+          userView(u).andThen(({ roleFromGroups, roleUpTo }) => {
+            if (p.role === undefined || p.role === u.role) return ok(u);
+            if (roleFromGroups === "sets")
+              return err(invalid("this role follows the person's groups at the provider", "role_from_groups"));
+            return roleUpTo && outranks(p.role, roleUpTo)
+              ? err(
+                  invalid(`the person's groups at the provider allow up to ${roleUpTo}`, "role_above_groups", {
+                    role: roleUpTo,
+                  }),
+                )
+              : ok(u);
+          }),
         )
-        .map(userView),
+        .andThen((u) =>
+          hashed(p.password).andThen((passwordHash) =>
+            lift(
+              updateUser(
+                db,
+                u.id,
+                {
+                  ...(p.name !== undefined && { name: p.name }),
+                  // Unchanged, it is left out: hashing takes a while, and the groups may lower it meanwhile.
+                  ...(p.role !== undefined && p.role !== u.role && { role: p.role }),
+                  ...(passwordHash !== undefined && { passwordHash }),
+                },
+                oidc?.issuer,
+              ),
+            ).andThen((updated) =>
+              // Whoever held the old password is signed out everywhere, this browser included.
+              passwordHash === undefined ? okAsync(updated) : lift(revokeUserAuth(db, u.id)).map(() => updated),
+            ),
+          ),
+        )
+        .andThen(userView),
     deleteUser: ({ params }) =>
       user(params.id)
-        .andThen((u) => keepsAnOwner(u.id).andThen(() => lift(deleteUser(db, u.id))))
+        .andThen((u) => deleteUser(db, u.id, oidc?.issuer))
         .map((deleted) => ({ deleted })),
   };
 };

@@ -1,5 +1,5 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
-import type { OAuthStatus } from "@skoop/contract";
+import type { OAuthStatus, SignInError } from "@skoop/contract";
 import { Check, CircleHelp } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
@@ -120,6 +120,29 @@ const WhereElse = () => {
   );
 };
 
+// Why a sign-in at the provider came back here, from the address: the daemon's
+// code or anything someone put there, so only a text of ours is ever shown.
+const REFUSED: Record<SignInError, (provider: { name: string }) => string> = {
+  unavailable: msg.sso_unavailable,
+  failed: msg.sso_failed,
+  denied: msg.sso_denied,
+  ungrouped: msg.sso_ungrouped,
+  expired: () => msg.sso_expired(),
+  insecure: () => msg.sso_insecure(),
+  throttled: msg.sso_throttled,
+};
+const isRefused = (code: string): code is SignInError => Object.hasOwn(REFUSED, code);
+const refusedIn = (search: string): SignInError | undefined => {
+  const code = new URLSearchParams(search).get("error");
+  return code === null ? undefined : isRefused(code) ? code : "failed";
+};
+const REFUSAL_ID = "refusal";
+// The daemon checks where it goes on to.
+const providerHref = (search: string) => {
+  const back = new URLSearchParams(search).get("return");
+  return `/oauth/oidc/start${back === null ? "" : `?${new URLSearchParams({ return: back })}`}`;
+};
+
 type Step = "code" | "account";
 const slide = {
   initial: (dir: number) => ({ x: dir * 48, opacity: 0 }),
@@ -154,6 +177,18 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
   const row = (i: number) => (entered ? spring : { ...spring, delay: DUR.slow + i * 0.07 });
 
   const claim = status?.claimable ?? false;
+  const [refused] = useState(() => refusedIn(location.search));
+  // Someone who never saw the button did not come from there.
+  const refusal =
+    (claim && status?.provider === undefined) || error || !refused
+      ? undefined
+      : REFUSED[refused]({ name: status?.provider ?? msg.sso_provider() });
+  // Said once: a reload or a bookmark would repeat what is long over.
+  useEffect(() => {
+    const here = new URL(location.href);
+    here.searchParams.delete("error");
+    if (here.href !== location.href) history.replaceState(null, "", here);
+  }, []);
 
   const check = async (value: string) => {
     setVerdict("checking");
@@ -259,12 +294,25 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
     : msg.welcome_back();
   const lede = claim
     ? step === "code"
-      ? msg.claim_lede()
+      ? status.provider === undefined
+        ? msg.claim_lede()
+        : msg.claim_lede_provider({ name: status.provider })
       : welcome
         ? msg.create_your_account_lede()
         : msg.owner_lede()
     : msg.sign_in_lede();
 
+  // A link: the page's CSP lets no form end up at another origin.
+  const viaProvider = (i: number) =>
+    status.provider !== undefined && (
+      <m.div variants={rise} transition={row(i)}>
+        <Button asChild variant="outline" size="lg" className="h-11 w-full text-body">
+          <a href={providerHref(location.search)}>
+            <span className="min-w-0 truncate">{msg.sign_in_with({ name: status.provider })}</span>
+          </a>
+        </Button>
+      </m.div>
+    );
   const codeStep = (
     <>
       <m.div variants={rise} transition={row(0)}>
@@ -283,6 +331,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
         )}
         {verdict === "typing" && (error ? <span className="text-destructive">{error}</span> : <WhereElse />)}
       </m.div>
+      {viaProvider(2)}
     </>
   );
   const accountStep = (
@@ -291,6 +340,7 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
         <Input
           className={field}
           aria-label={msg.name()}
+          aria-describedby={refusal && REFUSAL_ID}
           placeholder={msg.name()}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -317,11 +367,12 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
           {claim ? (welcome ? msg.create_account() : msg.create_owner_account_button()) : msg.sign_in()}
         </Button>
       </m.div>
+      {!claim && viaProvider(3)}
     </>
   );
 
   return (
-    <main className="glow relative grid min-h-dvh place-items-center overflow-hidden p-6">
+    <main className="glow relative grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center overflow-hidden p-6">
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
       <m.form
         initial="initial"
@@ -346,6 +397,12 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
             <p className="text-body text-balance text-muted-foreground">{lede}</p>
           </div>
         </div>
+        {/* Above the fields: it is why the person is back here, and a low screen ends below them. */}
+        {refusal && (
+          <p id={REFUSAL_ID} role="alert" className="text-center text-body text-balance text-destructive">
+            {refusal}
+          </p>
+        )}
         {/* Padding inside the clip so focus rings are not cut off. */}
         <div className="-mx-2 overflow-x-clip px-2">
           <AnimatePresence mode="wait" initial={false} custom={dir}>
