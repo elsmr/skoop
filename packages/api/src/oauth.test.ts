@@ -1662,3 +1662,17 @@ test("discovery advertises the registration endpoint", async () => {
     expect(meta.registration_endpoint).toBe(`${at}/oauth/register`);
   }
 });
+
+test("a form of many fields is refused at once: nobody without a sign-in can hold the daemon up", async () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `${i}=`).join("&");
+  const headers = { "content-type": "application/x-www-form-urlencoded" };
+  for (const path of ["/oauth/token", "/oauth/revoke", "/oauth/device_authorization"]) {
+    const started = performance.now();
+    const big = await fetch(`${origin}${path}`, { method: "POST", headers, body: many(40_000) });
+    expect(big.status).toBe(400);
+    expect(await big.json()).toMatchObject({ error: "invalid_request" });
+    const twice = await fetch(`${origin}${path}`, { method: "POST", headers, body: `${many(8_000)}&7=` });
+    expect(await twice.json()).toMatchObject({ error_description: "7 given more than once" });
+    expect(performance.now() - started).toBeLessThan(500);
+  }
+});

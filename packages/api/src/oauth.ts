@@ -596,16 +596,22 @@ const audienceAccepts = (aud: unknown, cid: unknown, origin: string, resource: R
 // RFC 6749 §3.1: a parameter appears at most once (RFC 8707 lets `resource`
 // repeat). The library keeps the last of a repeated one and this file reads
 // the first, so a request naming two clients is refused, not reconciled.
-const repeated = (params: URLSearchParams) =>
-  [...new Set(params.keys())].find((k) => k !== "resource" && params.getAll(k).length > 1);
+// One pass: anyone may send this, with as many names as fit.
+const repeated = (params: URLSearchParams) => {
+  const seen = new Set<string>();
+  return [...params.keys()].find((k) => k !== "resource" && (seen.has(k) || !seen.add(k)));
+};
 const invalidRequest = (description: string) => json(400, { error: "invalid_request", error_description: description });
+const FORM_CHARS = 64 * 1024;
 // The token-side endpoints take a form (RFC 6749 §4.1.3, RFC 7009 §2.1,
 // RFC 8628 §3.1). The library also reads JSON, where a field can be an array
 // this file sees as absent and the library as its first element.
 const formOnly = async (req: Request): Promise<Response | undefined> => {
   if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded"))
     return invalidRequest("expected an application/x-www-form-urlencoded body");
-  const twice = repeated(new URLSearchParams(await req.clone().text())) ?? repeated(new URL(req.url).searchParams);
+  const text = await req.clone().text();
+  if (text.length > FORM_CHARS) return invalidRequest("body too large");
+  const twice = repeated(new URLSearchParams(text)) ?? repeated(new URL(req.url).searchParams);
   return twice ? invalidRequest(`${twice} given more than once`) : undefined;
 };
 // What a grant reaches, for the consent page.
