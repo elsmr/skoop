@@ -16,12 +16,12 @@ export const ownerToken = async (
   return tokenFor(origin, claim.headers.get("set-cookie")?.split(";")[0] ?? "", scope);
 };
 
-// Another bearer for the owner `ownerToken` claimed, with only `scope`.
-export const ownerTokenWith = async (origin: string, scope: string) => {
+// Another bearer with only `scope`, for the owner `ownerToken` claimed or for `who`.
+export const ownerTokenWith = async (origin: string, scope: string, who = OWNER) => {
   const login = await fetch(`${origin}/oauth/login`, {
     method: "POST",
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-    body: JSON.stringify(OWNER),
+    body: JSON.stringify(who),
   });
   if (login.status !== 200) return Promise.reject(new Error(`login failed: ${login.status} ${await login.text()}`));
   return tokenFor(origin, login.headers.get("set-cookie")?.split(";")[0] ?? "", scope);

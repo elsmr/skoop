@@ -28,6 +28,8 @@ import {
   revokeUserAuth,
   revokeToken,
   deleteUser,
+  getUser,
+  listUsers,
   getCode as codeOf,
   setCodeResource,
   registerClient,
@@ -315,6 +317,32 @@ test("deleting a user takes their sessions, codes and tokens with them", () => {
   expect(getSession(db, raw)._unsafeUnwrap()).toBeUndefined();
   expect(codeOf(db, "app")._unsafeUnwrap()).toBeUndefined();
   expect(getTokenByRefresh(db, "r-app")._unsafeUnwrap()).toBeUndefined();
+});
+
+test("a deleted user's id is not given again, one deleted before ids were random included", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  db.$client.run("INSERT INTO users (id, name, role) VALUES (1, 'elias', 'owner'), (2, 'gone', 'viewer')");
+  expect(deleteUser(db, 2)._unsafeUnwrap()).toBe(true);
+  const ids = ["a", "b", "c"].map((name) => {
+    const { id } = createUser(db, { name, role: "viewer" })._unsafeUnwrap();
+    expect(getUser(db, id)._unsafeUnwrap()?.name).toBe(name);
+    expect(deleteUser(db, id)._unsafeUnwrap()).toBe(true);
+    return id;
+  });
+  expect(new Set([1, 2, ...ids]).size).toBe(5);
+  expect(ids.every((id) => Number.isSafeInteger(id))).toBe(true);
+});
+
+test("users are listed oldest first, by name when added in the same second", () => {
+  const db = openDb(":memory:")._unsafeUnwrap();
+  db.$client.run(
+    "INSERT INTO users (id, name, role, created_at) VALUES (3, 'last', 'viewer', 30), (9, 'first', 'owner', 10), (5, 'b', 'viewer', 20), (7, 'a', 'viewer', 20)",
+  );
+  expect(
+    listUsers(db)
+      ._unsafeUnwrap()
+      .map((u) => u.name),
+  ).toEqual(["first", "a", "b", "last"]);
 });
 
 test("registered clients: a day-old one nobody used is pruned by the next registration, and the table has a cap", () => {

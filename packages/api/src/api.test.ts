@@ -691,6 +691,21 @@ test("users: create, change role, keep the last owner, delete", async () => {
   expect(await (await fetch(url(`/api/users/${kid.id}`), { method: "DELETE" })).json()).toEqual({ deleted: true });
 });
 
+test("a deleted user's token does not act as the user added next", async () => {
+  const add = async (name: string): Promise<{ id: number }> =>
+    (await fetch(url("/api/users"), json("POST", { name, role: "viewer", password: "long enough" }))).json();
+  const leaver = await add("leaver");
+  const token = await ownerTokenWith(url(""), "account", { name: "leaver", password: "long enough" });
+  const me = () => globalThis.fetch(url("/api/me"), { headers: { authorization: `Bearer ${token}` } });
+  expect(await (await me()).json()).toEqual({ name: "leaver", role: "viewer" });
+
+  expect((await fetch(url(`/api/users/${leaver.id}`), { method: "DELETE" })).status).toBe(200);
+  const joiner = await add("joiner");
+  const after = await me();
+  expect([after.status, await after.json()]).toMatchObject([404, { error: { message: "no such user" } }]);
+  expect((await fetch(url(`/api/users/${joiner.id}`), { method: "DELETE" })).status).toBe(200);
+});
+
 // Signs `name` in on the login page and lets the third-party client at APP
 // reach /mcp as them: the login cookie and the client's tokens.
 const appGrant = async (name: string, password: string, at = url) => {

@@ -7,6 +7,7 @@ import {
   cliSecret,
   CLIENTS,
   createUser,
+  deleteUser,
   DEVICE_GRANT,
   getUserByName,
   hashPassword,
@@ -14,6 +15,7 @@ import {
   listUsers,
   openDb,
   parseConfig,
+  revokeUserAuth,
   signingKey,
   updateUser,
 } from "@skoop/core";
@@ -69,6 +71,7 @@ type Tokens = { access_token: string; refresh_token: string; id_token?: string; 
 const state: { cookie?: string; tokens?: Tokens } = {};
 const cookie = () => ({ cookie: state.cookie ?? "" });
 const granted = () => state.tokens ?? { access_token: "", refresh_token: "", scope: "" };
+const idOf = (name: string) => unwrap(getUserByName(db, name))?.id;
 const locationOf = (res: Response) => new URL(res.headers.get("location") ?? "", origin);
 
 test("claim: 8-symbol code, five misses rotate it, typed loosely it still matches", async () => {
@@ -358,7 +361,7 @@ test("guard: header bearer, scope check, query only where allowed", async () => 
   expect(ok.status).toBe(200);
   expect(
     await (await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${access_token}` } })).json(),
-  ).toEqual({ userId: 1, origin, client: "skoop-web" });
+  ).toEqual({ userId: idOf("elias"), origin, client: "skoop-web" });
   const q = await fetch(`${origin}/api/thing?access_token=${access_token}`);
   expect(q.status).toBe(401);
   expect((await fetch(`${origin}/media/x?access_token=${access_token}`)).status).toBe(403);
@@ -369,7 +372,7 @@ test("guard: header bearer, scope check, query only where allowed", async () => 
 
 test("refresh rotates, replay revokes the family, demotion narrows scope", async () => {
   const { refresh_token } = granted();
-  unwrap(updateUser(db, 1, { role: "viewer" }));
+  unwrap(updateUser(db, idOf("elias") ?? 0, { role: "viewer" }));
   const first = await form("/oauth/token", { grant_type: "refresh_token", client_id: "skoop-web", refresh_token });
   expect(first.status).toBe(200);
   const next: Tokens = await first.json();
@@ -454,6 +457,65 @@ test("token exchange: a long media-only token for stream URLs", async () => {
     (await fetch(`${origin}/api/thing`, { headers: { authorization: `Bearer ${long.access_token}` } })).status,
   ).toBe(403);
   expect((await swap("media:read", long.access_token)).status).toBe(400);
+});
+
+test("token exchange: refused once the sign-in was revoked or its user deleted, not when a refresh came just before", async () => {
+  const noor = unwrap(
+    createUser(db, { name: "noor", role: "viewer", passwordHash: await hashPassword("correct horse") }),
+  );
+  const signedIn = async (): Promise<Tokens> => {
+    const login = await post("/oauth/login", { name: "noor", password: "correct horse" });
+    const res = await fetch(authorizeUrl("library:read media:read"), {
+      redirect: "manual",
+      headers: { cookie: login.headers.get("set-cookie")?.split(";")[0] ?? "" },
+    });
+    const code = locationOf(res).searchParams.get("code") ?? "";
+    const redeem = { redirect_uri: `${origin}/callback`, code_verifier: verifier };
+    return (
+      await form("/oauth/token", { grant_type: "authorization_code", client_id: "skoop-web", code, ...redeem })
+    ).json();
+  };
+  const refresh = async (t: Tokens): Promise<Tokens> =>
+    (
+      await form("/oauth/token", {
+        grant_type: "refresh_token",
+        client_id: "skoop-web",
+        refresh_token: t.refresh_token,
+      })
+    ).json();
+  const swap = async (t: Tokens) => {
+    const res = await form("/oauth/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      client_id: "skoop-web",
+      subject_token: t.access_token,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      scope: "media:read",
+    });
+    const body: { error?: string } = await res.json();
+    return body.error ?? res.status;
+  };
+
+  const laptop = await signedIn();
+  const phone = await signedIn();
+  const phoneNext = await refresh(phone);
+  expect([await swap(phone), await swap(phoneNext)]).toEqual([200, 200]);
+
+  // Signing the phone out ends its whole line, and only its.
+  await form("/oauth/revoke", { client_id: "skoop-web", token: phoneNext.refresh_token });
+  expect([await swap(phone), await swap(phoneNext), await swap(laptop)]).toEqual([
+    "invalid_grant",
+    "invalid_grant",
+    200,
+  ]);
+
+  // What a new password does.
+  unwrap(revokeUserAuth(db, noor.id));
+  expect(await swap(laptop)).toBe("invalid_grant");
+
+  const last = await signedIn();
+  expect(await swap(last)).toBe(200);
+  unwrap(deleteUser(db, noor.id));
+  expect(await swap(last)).toBe("invalid_grant");
 });
 
 test("from its own page the web app gets cookies, not tokens", async () => {
@@ -602,7 +664,7 @@ test("a TV on the daemon's own address: the origin is welcome unlisted, with a t
   const own = `http://${ip}:5700`;
   const tv = { host: `${ip}:5700` };
   try {
-    const minted = await strict.mediaToken(own, { userId: 1 });
+    const minted = await strict.mediaToken(own, { userId: idOf("elias") });
     expect((await fetch(`${at}/media/x?access_token=${minted}`, { headers: tv })).status).toBe(200);
     const elsewhere = await fetch(`${at}/media/x?access_token=${minted}`, {
       headers: { host: "skoop.example.com", "x-forwarded-proto": "https" },
@@ -666,7 +728,7 @@ test("device code: the TV polls, a signed-in person types the code, tokens follo
     ["account", "library:read", "media:read", "openid", "profile", "watch"].toSorted(),
   );
   const who = await fetch(`${origin}/api/who`, { headers: { authorization: `Bearer ${tokens.access_token}` } });
-  expect(await who.json()).toEqual({ userId: 1, origin, client: "skoop-tv" });
+  expect(await who.json()).toEqual({ userId: idOf("elias"), origin, client: "skoop-tv" });
   expect((await poll()).status).toBe(400);
   const refreshed = await form("/oauth/token", {
     grant_type: "refresh_token",

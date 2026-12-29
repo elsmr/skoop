@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Role, Device } from "@skoop/contract";
 import { CLIENTS, secret } from "../auth";
 import type { Db } from "./index";
@@ -35,7 +35,8 @@ export const getUser = (db: Db, id: number): R<User | undefined> =>
 export const getUserByName = (db: Db, name: string): R<User | undefined> =>
   attempt(SCOPE, () => db.select().from(users).where(eq(users.name, name)).get());
 
-export const listUsers = (db: Db): R<User[]> => attempt(SCOPE, () => db.select().from(users).all());
+export const listUsers = (db: Db): R<User[]> =>
+  attempt(SCOPE, () => db.select().from(users).orderBy(asc(users.createdAt), asc(users.name)).all());
 
 export const createUser = (db: Db, u: { name: string; role: Role; passwordHash?: string | null }): R<User> =>
   attempt(SCOPE, () => db.insert(users).values(u).returning().get());
@@ -521,6 +522,17 @@ export const getTokenByRefresh = (db: Db, refreshId: string): R<(OAuthToken & { 
       .where(eq(oauthTokens.refreshId, digest(refreshId)))
       .get();
     return row ? { ...row.oauth_tokens, user: row.users } : undefined;
+  });
+
+// Whether the sign-in an access token came from still stands. A refresh revokes
+// the token before it, which a page may just then be sending, so a revoked one
+// counts for as long as its family has a live token.
+export const isSignInLive = (db: Db, id: string): R<boolean> =>
+  attempt(SCOPE, () => {
+    const token = db.select().from(oauthTokens).where(eq(oauthTokens.id, id)).get();
+    if (!token?.codeId) return token?.revokedAt === null;
+    const live = and(eq(oauthTokens.codeId, token.codeId), isNull(oauthTokens.revokedAt));
+    return db.select({ id: oauthTokens.id }).from(oauthTokens).where(live).get() !== undefined;
   });
 
 export const revokeToken = (db: Db, id: string): R<void> =>

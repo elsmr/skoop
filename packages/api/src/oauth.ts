@@ -79,6 +79,7 @@ import {
   insertToken,
   isClientIdUrl,
   isScope,
+  isSignInLive,
   markClientUsed,
   normalizeSetupCode,
   pendingDeviceCodes,
@@ -789,6 +790,9 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         !payload.sub
       )
         throw OAuthException.invalidGrant("subject token cannot read media");
+      // The JWT outlives a sign-out by minutes; what it is traded for would by hours.
+      if (typeof payload.jti !== "string" || !take(isSignInLive(db, payload.jti)))
+        throw OAuthException.invalidGrant("subject token revoked");
       if (asked.some((s) => s.name !== "media:read"))
         throw OAuthException.invalidScope("only media:read can be exchanged");
       const u = take(getUser(db, Number(payload.sub)));

@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import * as v from "valibot";
@@ -211,8 +212,13 @@ export const settings = sqliteTable("settings", {
 // access tokens whose `jti` is an `oauth_tokens` row; the refresh token is the
 // same row's `refresh_id`. Secrets are stored hashed; a leaked db yields nothing.
 
+// Access and media tokens name their user by id alone and outlive the row, so
+// an id is never given twice. SQLite's own would be: it hands out the highest
+// plus one. Random ones start above any it ever gave, and stay whole numbers in JS.
 export const users = sqliteTable("users", {
-  id: integer().primaryKey(),
+  id: integer()
+    .primaryKey()
+    .$defaultFn(() => randomInt(2 ** 32, 2 ** 48)),
   name: text().notNull().unique(),
   role: text({ enum: ROLES }).notNull(),
   passwordHash: text("password_hash"),
