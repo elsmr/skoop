@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until, writeUntagged } from "./harness";
@@ -33,22 +33,28 @@ afterAll(async () => {
 });
 
 // A page as packages/desktop shows it: the shell's init script and IPC, with
-// server_info naming `window.shellCode` as the built-in server's current code.
+// server_info naming `window.shellCode` as the built-in server's current code
+// and `fresh` as where a new library goes.
 // Every text the page shows is recorded in `window.seen`.
-const asDesktop = async (url: string) => {
+const asDesktop = async (url: string, fresh?: { movies: string; series: string }) => {
   const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await shell.addInitScript(() => {
+  await shell.addInitScript((library) => {
     const seen: string[] = [];
     const invoke = async (cmd: string) =>
       cmd === "server_info"
-        ? { mode: "this-computer", url: location.origin, setup_code: Reflect.get(window, "shellCode") }
+        ? {
+            mode: "this-computer",
+            url: location.origin,
+            fresh: library,
+            setup_code: Reflect.get(window, "shellCode"),
+          }
         : null;
     Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
     new MutationObserver(() => {
       const text = document.body?.innerText ?? "";
       if (text !== seen.at(-1)) seen.push(text);
     }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
+  }, fresh);
   const p = await shell.newPage();
   await p.goto(url);
   const seen = async () => {
@@ -84,6 +90,34 @@ test("desktop: a refused code is retried with the shell's current one, and never
   await own.stop();
   expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
 });
+
+test("desktop: Home has no folder warning after the media step, and one for a missing folder goes once it is back", async () => {
+  const fresh = await home(fake.url);
+  const config = Bun.file(join(fresh.dir, "config.toml"));
+  // No [library], as the app writes it: the folders start at the defaults, which do not exist here.
+  await config.write((await config.text()).replace(/\[library\]\n.*\n.*\n/, ""));
+  const own = await daemon(fresh);
+  const folders = { movies: join(fresh.dir, "Skoop", "Movies"), series: join(fresh.dir, "Skoop", "Series") };
+  const { shell, p } = await asDesktop(`${own.url}/claim?token=${own.setupCode}`, folders);
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Create account" }).click();
+  const warning = p.getByText("not writable or missing").first();
+  // Home is already there, under the media step, and has asked about the defaults.
+  await warning.waitFor({ state: "attached", timeout: 10_000 });
+  await p.getByRole("button", { name: "Continue" }).click();
+  await p.waitForURL(`${own.url}/`);
+  await warning.waitFor({ state: "detached", timeout: 5_000 });
+
+  await rm(folders.movies, { recursive: true });
+  await p.reload();
+  await visible(p.getByText(`${folders.movies} not writable or missing`));
+  await mkdir(folders.movies);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await warning.waitFor({ state: "detached", timeout: 5_000 });
+  await shell.close();
+  await own.stop();
+}, 60_000);
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
