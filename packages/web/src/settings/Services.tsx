@@ -81,10 +81,10 @@ export const ServicePicker = ({ label, services, inUse }: { label: string; servi
             </div>
             {/* A key that is not in use can still be removed. */}
             {(on || (fixed && complete(s))) && (
-              // The form's heading repeats the card's name, which only a screen reader needs twice.
-              <div className="pl-7 [&_h3]:sr-only">
+              <div className="pl-7">
                 <SettingsForm
                   title={s.name}
+                  heading={false}
                   service={{ id: s.id, name: s.name, refused: s.refused?.() }}
                   clears={s.keys}
                 >

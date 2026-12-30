@@ -57,11 +57,7 @@ export const TrackersTab = () => {
           )}
         </div>
         {locked ? (
-          <Locked
-            tip={msg.set_in_config_toml()}
-            label={msg.name_set_in_config_toml({ name: msg.trackers() })}
-            size="sm"
-          />
+          <Locked tip={msg.setting_locked_file()} label={msg.name_locked({ name: msg.trackers() })} size="sm" />
         ) : (
           <Button size="sm" disabled={!dirty || bad.length > 0} loading={busy} onClick={() => void save()}>
             {msg.save()}

@@ -149,6 +149,7 @@ test("every key has a field in the web app's settings", () => {
   // What the pages put into a key they build.
   const parts: Record<string, string[]> = {
     OPENSUBTITLES: ["enrich.subtitles.opensubtitles"],
+    IN_USE: ["enrich.subtitles.providers"],
     OIDC: ["auth.oidc"],
     SCIM: ["auth.scim"],
     at: ["auth.oidc", "auth.scim"],
@@ -166,8 +167,12 @@ test("every key has a field in the web app's settings", () => {
   const fields = readdirSync(pages)
     .filter((f) => f.endsWith(".tsx"))
     .map((f) => readFileSync(join(pages, f), "utf8"))
-    .flatMap((page) => [...page.matchAll(/\bk=(?:"([^"]+)"|\{`([^`]+)`\})/g)])
-    .flatMap(([, plain, built]) => expand(plain ?? built ?? ""));
+    // A field's own key, or the ones a service in Services.tsx gets a field for.
+    .flatMap((page) => [
+      ...page.matchAll(/\bk=(?:"([^"]+)"|\{`([^`]+)`\}|\{(\w+)\})/g),
+      ...[...page.matchAll(/\bkeys: \[([^\]]+)\]/g)].flatMap(([list]) => [...list.matchAll(/"([^"]+)"|`([^`]+)`/g)]),
+    ])
+    .flatMap(([, plain, built, name]) => expand(plain ?? built ?? `\${${name}}`));
   const keys = SETTINGS.map((k) => k.path.join("."));
   expect(keys.filter((k) => !fields.includes(k) && !otherwise.test(k))).toEqual([]);
 });

@@ -100,7 +100,7 @@ export const hwaccel = (cfg: HwaccelConfig, ffmpeg: string | undefined, platform
   };
 
   const test = (): Promise<Check> => {
-    if (cfg.mode === "off") return Promise.resolve({ name: SCOPE, ok: true, detail: "off by config" });
+    if (cfg.mode === "off") return Promise.resolve({ name: SCOPE, ok: true, detail: "off" });
     if (ffmpeg === undefined) return Promise.resolve({ name: SCOPE, ok: "warn", detail: "ffmpeg not found" });
     return detect().match(
       ({ active, rejected }): Check => {

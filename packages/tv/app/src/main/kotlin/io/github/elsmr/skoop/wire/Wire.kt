@@ -619,7 +619,6 @@ data class Instance(
   val pid: Double,
   val startedAt: String,
   val listen: String,
-  val configFile: String,
   val dbFile: String,
 )
 
