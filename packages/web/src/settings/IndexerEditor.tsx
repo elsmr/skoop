@@ -1,8 +1,12 @@
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   Button,
   Checkbox,
+  ConfirmDialog,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
   Field,
   Input,
   Select,
@@ -21,7 +25,7 @@ import { indexers } from "@/api/settings";
 
 // The form's shape: strings throughout, turned into a spec on save. Empty
 // optional fields are dropped so the daemon sees the same thing config.toml
-// would give it.
+// would give it. `trackers` has no field here and is only carried along.
 export type Draft = {
   name: string;
   kind: "custom" | "torznab";
@@ -39,8 +43,9 @@ export type Draft = {
   size: string;
   seeders: string;
   apiKey: string;
+  trackers: string[];
 };
-export const BLANK: Draft = {
+const BLANK: Draft = {
   name: "",
   kind: "custom",
   url: "",
@@ -57,8 +62,9 @@ export const BLANK: Draft = {
   size: "",
   seeders: "",
   apiKey: "",
+  trackers: [],
 };
-export const draftOf = (x: IndexerView): Draft =>
+export const draftOf = (x: Pick<IndexerView, "name" | "spec">): Draft =>
   x.spec.kind === "torznab"
     ? { ...BLANK, name: x.name, kind: "torznab", url: x.spec.url, apiKey: x.spec.api_key }
     : {
@@ -77,7 +83,13 @@ export const draftOf = (x: IndexerView): Draft =>
         link: x.spec.link ?? "",
         size: x.spec.size ?? "",
         seeders: x.spec.seeders ?? "",
+        trackers: x.spec.trackers,
       };
+// A pasted line Skoop could make nothing of: its address, for the rest to be filled in.
+export const draftFrom = (line: string): Draft => {
+  const url = line.replace(/#.*$/, "").trim();
+  return { ...BLANK, url, kind: /\/torznab(\/|$)/i.test(url) ? "torznab" : "custom" };
+};
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 const specOf = (d: Draft): IndexerSpec =>
   d.kind === "torznab"
@@ -88,7 +100,7 @@ const specOf = (d: Draft): IndexerSpec =>
         format: d.format,
         kinds: [...(d.movie ? (["movie"] as const) : []), ...(d.series ? (["series"] as const) : [])],
         cat: opt(d.catMovie) || opt(d.catSeries) ? { movie: opt(d.catMovie), series: opt(d.catSeries) } : undefined,
-        trackers: [],
+        trackers: d.trackers,
         items: opt(d.items),
         title: opt(d.title),
         hash: opt(d.hash),
@@ -108,43 +120,86 @@ const problem = (d: Draft): string | undefined => {
   return undefined;
 };
 
-export const CheckMark = ({ check }: { check?: Check }) =>
-  check && (
-    <span className={cn("flex items-center gap-1 text-meta", check.ok === true ? "text-success" : "text-destructive")}>
-      <StatusIcon status={check.ok === true ? "ok" : "bad"} className="size-3.5 text-current" /> {check.detail}
+// What is wrong and what to do about it, by the daemon's code for it.
+const ADVICE: Record<string, (p: Record<string, string>) => string> = {
+  indexer_unreachable: (p) => msg.ix_unreachable({ host: p.host ?? "" }),
+  indexer_refused: (p) => msg.ix_refused({ host: p.host ?? "" }),
+  indexer_not_there: (p) => msg.ix_not_there({ host: p.host ?? "" }),
+  indexer_http: (p) => msg.ix_http({ host: p.host ?? "", status: p.status ?? "" }),
+  indexer_web_page: () => msg.ix_web_page(),
+  indexer_said: (p) => msg.ix_said({ host: p.host ?? "", said: p.said ?? "" }),
+  indexer_no_results: (p) => msg.ix_no_results({ word: p.word ?? "" }),
+  indexer_no_sample: (p) => msg.ix_no_sample({ word: p.word ?? "" }),
+  indexer_no_fields: () => msg.ix_no_fields(),
+  indexer_not_understood: () => msg.ix_not_understood(),
+  indexer_bad_url: () => msg.ix_bad_url(),
+  indexer_no_query: () => msg.ix_no_query(),
+  indexer_needs_key: () => msg.ix_needs_key(),
+  indexer_bad_option: (p) => msg.ix_bad_option({ key: p.key ?? "" }),
+};
+const said = ({ code, params, detail }: Check) =>
+  (code === undefined ? undefined : ADVICE[code])?.(
+    Object.fromEntries(Object.entries(params ?? {}).map(([k, x]) => [k, String(x)])),
+  ) ?? detail;
+
+export const CheckMark = ({ check }: { check: Check }) => (
+  <span className="flex items-start gap-1.5 text-meta whitespace-normal">
+    <StatusIcon
+      status={check.ok === true ? "ok" : check.ok === "warn" ? "warn" : "bad"}
+      label={check.ok === true ? msg.ix_works() : check.ok === "warn" ? msg.check_warning() : msg.state_failed()}
+      className="mt-0.5 size-3.5"
+    />
+    <span className={cn("min-w-0 wrap-anywhere", check.ok === true ? "text-muted-foreground" : "text-foreground")}>
+      {said(check)}
     </span>
-  );
+  </span>
+);
 
 export const IndexerEditor = ({
   initial,
+  taken,
   onClose,
   onSaved,
+  onRemoved,
 }: {
   initial: Draft & { isNew: boolean };
+  taken: string[];
   onClose: () => void;
   onSaved: (x: IndexerView) => void;
+  onRemoved: (name: string) => void;
 }) => {
   const [d, setD] = useState<Draft>(initial);
-  const [busy, run] = useTasks<"test" | "save">();
+  const [busy, run] = useTasks<"test" | "save" | "remove">();
   const [check, setCheck] = useState<Check>();
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const setText = (k: keyof Draft, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const bad = problem(d);
+  type TextKey = Exclude<keyof Draft, "kind" | "format" | "movie" | "series" | "trackers">;
+  const setText = (k: TextKey, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
+  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d);
   const test = () => run("test", () => indexers.test(d.name, specOf(d)), setCheck);
   const save = () =>
     run(
       "save",
-      () => indexers.save(d.name, specOf(d)),
+      // An update leaves one that is turned off so.
+      () => (initial.isNew ? indexers.save(d.name, specOf(d)) : indexers.update(d.name, { spec: specOf(d) })),
       (x) => {
         onSaved(x);
         onClose();
       },
     );
-  const text = (k: keyof Draft, label: string, hint: string, placeholder?: string) => (
+  const remove = () =>
+    run(
+      "remove",
+      () => indexers.remove(d.name),
+      () => {
+        onRemoved(d.name);
+        onClose();
+      },
+    );
+  const text = (k: TextKey, label: string, hint: string, placeholder?: string) => (
     <Field label={label} hint={hint} htmlFor={`ix-${k}`}>
       <Input
         id={`ix-${k}`}
-        value={String(d[k])}
+        value={d[k]}
         placeholder={placeholder}
         onChange={(e) => setText(k, e.target.value)}
         className="font-mono text-meta"
@@ -156,33 +211,19 @@ export const IndexerEditor = ({
       <SheetContent closeLabel={msg.close()} className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>{initial.isNew ? msg.add_indexer() : msg.edit_name({ name: initial.name })}</SheetTitle>
-          <SheetDescription>
-            {msg.ix_description()} {msg.same_fields_as()} <code>[indexers.custom.*]</code> {msg.in_config_toml()}
-          </SheetDescription>
+          <SheetDescription>{msg.ix_description()}</SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4 pb-6">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={msg.name()} htmlFor="ix-name">
-              <Input
-                id="ix-name"
-                value={d.name}
-                disabled={!initial.isNew}
-                // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
-                placeholder="example"
-                onChange={(e) => set("name", e.target.value)}
-              />
-            </Field>
-            <Field label={msg.kind()} htmlFor="ix-kind">
-              <Select
-                id="ix-kind"
-                value={d.kind}
-                onChange={(e) => set("kind", e.target.value === "torznab" ? "torznab" : "custom")}
-              >
-                <option value="custom">{msg.json_rss_site()}</option>
-                <option value="torznab">Torznab</option>
-              </Select>
-            </Field>
-          </div>
+          <Field label={msg.name()} htmlFor="ix-name">
+            <Input
+              id="ix-name"
+              value={d.name}
+              disabled={!initial.isNew}
+              // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
+              placeholder="example"
+              onChange={(e) => set("name", e.target.value)}
+            />
+          </Field>
           {d.kind === "torznab" ? (
             <>
               {text(
@@ -194,77 +235,102 @@ export const IndexerEditor = ({
               {text("apiKey", msg.api_key(), msg.ix_api_key_hint())}
             </>
           ) : (
-            <>
-              {text(
-                "url",
-                msg.search_url(),
-                msg.ix_search_url_hint(),
-                "https://json.example/search?q={query}&cat={cat}",
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <Field label={msg.format()} htmlFor="ix-format">
-                  <Select
-                    id="ix-format"
-                    value={d.format}
-                    onChange={(e) => set("format", e.target.value === "rss" ? "rss" : "json")}
-                  >
-                    <option value="json">JSON</option>
-                    <option value="rss">RSS</option>
-                  </Select>
-                </Field>
-                <Field label={msg.searched_for()}>
-                  <div className="flex h-9 items-center gap-4 text-body">
-                    <Checkbox checked={d.movie} onCheckedChange={(on) => set("movie", on === true)}>
-                      {msg.movies()}
-                    </Checkbox>
-                    <Checkbox checked={d.series} onCheckedChange={(on) => set("series", on === true)}>
-                      {msg.series()}
-                    </Checkbox>
-                  </div>
-                </Field>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "movies")}
-                {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "tv")}
-              </div>
-              <fieldset className="space-y-3 rounded-lg border p-3">
-                <legend className="px-1 text-2xs text-muted-foreground">
-                  {d.format === "json" ? msg.ix_fields_json() : msg.ix_fields_rss()}
-                </legend>
-                {d.format === "json" && text("items", msg.items(), msg.ix_items_hint(), "results")}
-                {text(
-                  "title",
-                  msg.title(),
-                  msg.default_value({ value: d.format === "json" ? "title" : "<title>" }),
-                  "name",
-                )}
-                <div className="grid grid-cols-2 gap-3">
-                  {text("hash", msg.info_hash(), msg.ix_hash_hint(), "info_hash")}
-                  {text("magnet", msg.magnet(), d.format === "rss" ? msg.ix_magnet_rss_hint() : "", "magnet")}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {text(
-                    "link",
-                    msg.torrent_url(),
-                    d.format === "rss" ? msg.default_value({ value: "<enclosure>" }) : "",
-                    "download",
-                  )}
-                  {text(
-                    "size",
-                    msg.size(),
-                    d.format === "rss" ? msg.ix_size_rss_hint() : msg.ix_size_json_hint(),
-                    "size",
-                  )}
-                </div>
-                {text("seeders", msg.seeders(), d.format === "rss" ? msg.ix_seeders_rss_hint() : "", "seeders")}
-              </fieldset>
-            </>
+            text("url", msg.search_url(), msg.ix_search_url_hint(), "https://json.example/search?q={query}&cat={cat}")
           )}
+          <Disclosure defaultOpen={initial.isNew}>
+            <DisclosureTrigger>{msg.ix_advanced()}</DisclosureTrigger>
+            <DisclosureContent className="space-y-4 pt-4">
+              <Field label={msg.kind()} htmlFor="ix-kind">
+                <Select
+                  id="ix-kind"
+                  value={d.kind}
+                  onChange={(e) => set("kind", e.target.value === "torznab" ? "torznab" : "custom")}
+                >
+                  <option value="custom">{msg.json_rss_site()}</option>
+                  <option value="torznab">Torznab</option>
+                </Select>
+              </Field>
+              {d.kind === "custom" && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label={msg.format()} htmlFor="ix-format">
+                      <Select
+                        id="ix-format"
+                        value={d.format}
+                        onChange={(e) => set("format", e.target.value === "rss" ? "rss" : "json")}
+                      >
+                        <option value="json">JSON</option>
+                        <option value="rss">RSS</option>
+                      </Select>
+                    </Field>
+                    <Field label={msg.searched_for()}>
+                      <div className="flex h-9 items-center gap-4 text-body">
+                        <Checkbox checked={d.movie} onCheckedChange={(on) => set("movie", on === true)}>
+                          {msg.movies()}
+                        </Checkbox>
+                        <Checkbox checked={d.series} onCheckedChange={(on) => set("series", on === true)}>
+                          {msg.series()}
+                        </Checkbox>
+                      </div>
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {text("catMovie", msg.category_movies(), msg.ix_cat_movies_hint(), "movies")}
+                    {text("catSeries", msg.category_series(), msg.ix_cat_series_hint(), "tv")}
+                  </div>
+                  <fieldset className="space-y-3 rounded-lg border p-3">
+                    <legend className="px-1 text-2xs text-muted-foreground">
+                      {d.format === "json" ? msg.ix_fields_json() : msg.ix_fields_rss()}
+                    </legend>
+                    {d.format === "json" && text("items", msg.items(), msg.ix_items_hint(), "results")}
+                    {text(
+                      "title",
+                      msg.title(),
+                      msg.default_value({ value: d.format === "json" ? "title" : "<title>" }),
+                      "name",
+                    )}
+                    <div className="grid grid-cols-2 gap-3">
+                      {text("hash", msg.info_hash(), msg.ix_hash_hint(), "info_hash")}
+                      {text("magnet", msg.magnet(), d.format === "rss" ? msg.ix_magnet_rss_hint() : "", "magnet")}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      {text(
+                        "link",
+                        msg.torrent_url(),
+                        d.format === "rss" ? msg.default_value({ value: "<enclosure>" }) : "",
+                        "download",
+                      )}
+                      {text(
+                        "size",
+                        msg.size(),
+                        d.format === "rss" ? msg.ix_size_rss_hint() : msg.ix_size_json_hint(),
+                        "size",
+                      )}
+                    </div>
+                    {text("seeders", msg.seeders(), d.format === "rss" ? msg.ix_seeders_rss_hint() : "", "seeders")}
+                  </fieldset>
+                </>
+              )}
+            </DisclosureContent>
+          </Disclosure>
           <div className="flex items-center justify-between gap-3 pt-2">
             <div className="min-w-0 text-meta">
-              {bad ? <span className="text-muted-foreground">{bad}</span> : <CheckMark check={check} />}
+              {bad ? <span className="text-muted-foreground">{bad}</span> : check && <CheckMark check={check} />}
             </div>
             <div className="flex shrink-0 gap-2">
+              {!initial.isNew && (
+                <ConfirmDialog
+                  icon={<Trash2 />}
+                  title={msg.remove_indexer_q({ name: initial.name })}
+                  cancel={msg.cancel()}
+                  confirm={msg.remove()}
+                  onConfirm={() => void remove()}
+                >
+                  <Button variant="ghost" size="sm" disabled={busy !== undefined} loading={busy === "remove"}>
+                    {msg.remove()}
+                  </Button>
+                </ConfirmDialog>
+              )}
               <Button
                 variant="outline"
                 size="sm"

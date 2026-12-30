@@ -127,7 +127,7 @@ const inRss = (xml: string, options: Options): Fields | "empty" => {
   const enclosed = items.some((i) => i.enclosure?.startsWith("http"));
   return {
     title: f.title === "title" ? undefined : f.title,
-    hash: f.hash,
+    hash: items.some((i) => i.attr("infohash") !== undefined) ? undefined : f.hash,
     magnet: magnet ? undefined : f.magnet,
     link: enclosed ? undefined : f.link,
     size: f.size === "size" ? undefined : f.size,
