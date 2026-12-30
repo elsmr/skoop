@@ -28,7 +28,14 @@ const PACKAGES = {
     ],
   },
   web: {
-    deps: ["@skoop/contract/ids", "@skoop/contract/keys", "@skoop/std/backoff", "@skoop/std/result", "@skoop/subtitles", "@skoop/ui"],
+    deps: [
+      "@skoop/contract/ids",
+      "@skoop/contract/keys",
+      "@skoop/std/backoff",
+      "@skoop/std/result",
+      "@skoop/subtitles",
+      "@skoop/ui",
+    ],
     types: ["@skoop/contract"],
   },
   receiver: { deps: ["@skoop/subtitles"], types: ["@skoop/contract"] },
