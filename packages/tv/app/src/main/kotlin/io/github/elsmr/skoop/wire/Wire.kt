@@ -207,7 +207,17 @@ data class ClientsRequest(
   val download_dir: String? = null,
 )
 
-@Serializable data class ClientsView(val source: String, val external: ClientsOverlay? = null)
+@Serializable
+data class External(
+  val kind: String,
+  val url: String,
+  val user: String? = null,
+  val pass: String? = null,
+  val download_dir: String? = null,
+  val pass_saved: Boolean? = null,
+)
+
+@Serializable data class ClientsView(val source: String, val external: External? = null)
 
 @Serializable data class ConsentDecision(val request: String, val approve: Boolean, val scopes: List<String>? = null)
 
@@ -971,6 +981,22 @@ data class SearchQuery(
 )
 
 @Serializable data class SeasonDeleted(val removed: List<String>, val abandoned: Double, val skipped: Double)
+
+@Serializable data class SettingsView(val settings: List<SettingView>)
+
+@Serializable
+data class SettingView(
+  val key: String,
+  val value: JsonElement? = null,
+  val default: JsonElement? = null,
+  val source: String,
+  val locked: Boolean,
+  val where: String? = null,
+  val secret: Boolean,
+  val set: Boolean,
+  val restart: Boolean,
+  val pending: Boolean,
+)
 
 @Serializable
 data class Skip(

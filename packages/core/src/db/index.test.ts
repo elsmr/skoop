@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as v from "valibot";
@@ -216,4 +216,17 @@ test("an item written without answers keeps them only while its data is unchange
   expect(getAnswers(db, "tt0000001")).toBeOk(answered);
   unwrap(upsertItem(db, { ...item, year: 1989 }));
   expect(getAnswers(db, "tt0000001")).toBeOk(undefined);
+});
+
+test.skipIf(process.platform === "win32")("only its owner can read the database, one from before included", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "skoop-db-")), "skoop.db");
+  const files = [path, `${path}-wal`, `${path}-shm`];
+  const modes = () => files.map((f) => (statSync(f).mode & 0o777).toString(8));
+  const db = unwrap(openDb(path));
+  expect(modes()).toEqual(["600", "600", "600"]);
+  for (const f of files) chmodSync(f, 0o644);
+  const again = unwrap(openDb(path));
+  expect(modes()).toEqual(["600", "600", "600"]);
+  again.$client.close();
+  db.$client.close();
 });

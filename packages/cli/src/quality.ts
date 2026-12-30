@@ -3,7 +3,7 @@ import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile } from "@s
 import { resolveTitle } from "./title";
 import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { c, titled } from "./style";
-import { attemptAsync, errAsync, okAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
 
 const describe = (p: Profile) =>
   [
@@ -63,6 +63,9 @@ const setTitle = (toml: string, imdbId: string, profile: string | undefined): st
 
 const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number> => {
   if (profile && !namedProfile(profile, effective(ctx).profiles)) return errAsync(unknown(ctx, profile));
+  const saved = ctx.settings.view().settings.find((s) => s.key === `titles.${item.imdbId}.quality`);
+  if (!profile && saved?.source === "web")
+    return errAsync(fail("quality", `${titled(item)} is pinned in the web app; take it off there`));
   return attemptAsync("quality", Bun.file(paths.configFile).text())
     .andThen((toml) => attemptAsync("quality", Bun.write(paths.configFile, setTitle(toml, item.imdbId, profile))))
     .map(() => {

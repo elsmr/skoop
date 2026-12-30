@@ -207,7 +207,7 @@ const REANNOUNCE_MIN_MS = 5 * 60_000;
 const stem = (f: string) => basename(f).replace(/\.[^.]+$/, "");
 
 export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Images, staging = home.staging) => {
-  const uncached = cached(db, metadataService(adapters.metadata), images);
+  const uncached = cached(db, metadataService(adapters), images);
   // Not persisted (episode lists grow). One request asks for the same list
   // once to plan seasons and once more per season to score; a minute covers
   // that, and a daemon that runs for weeks still sees episodes listed since.
@@ -232,7 +232,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       return effectiveLibrary(config, db).unwrapOr(config.library).series;
     },
   };
-  const templates = templatesFrom(config.naming);
+  const templates = () => templatesFrom(config.naming);
 
   // `flag` is --quality; a title pinned in [titles] wins over it.
   const profileFor = (w: Want, flag?: string): R<{ name: string; profile: Profile }> =>
@@ -333,16 +333,16 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       downloads.reduce((sum, j) => sum + (j.release.sizeBytes ?? 0), 0),
     );
 
-  const keep = config.disk.min_free_gb * 1e9;
+  const keep = () => config.disk.min_free_gb * 1e9;
   // Where `d` downloads `bytes` of `w`: undefined for its own dir, else the
   // builtin engine's folder on the drive the import will hardlink into.
   const downloadTo = (d: Downloader, w: Want, bytes: number): RA<string | undefined> => {
-    const on = d.name === "builtin" && config.clients.builtin.per_drive && strategy === "hardlink";
+    const on = d.name === "builtin" && config.clients.builtin.per_drive && strategy() === "hardlink";
     return d
       .downloadDir()
       .andThen((base) =>
         (on ? foldersOf(lib, w.item) : okAsync([]))
-          .andThen((held) => downloadDirFor(on, base, rootsOf(lib, w.item.kind), held, bytes, keep))
+          .andThen((held) => downloadDirFor(on, base, rootsOf(lib, w.item.kind), held, bytes, keep()))
           .map((dir) => (dir === base ? undefined : dir)),
       );
   };
@@ -356,7 +356,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // `keep` also leaves room for the copy fallback when the library sits on
   // another filesystem. A release of unknown size counts as nothing, for want
   // of anything better.
-  const fits = (free: number | undefined, s: Scored) => free === undefined || free - (s.release.sizeBytes ?? 0) >= keep;
+  const fits = (free: number | undefined, s: Scored) =>
+    free === undefined || free - (s.release.sizeBytes ?? 0) >= keep();
 
   // The best acceptable release that fits, the better ones passed over for
   // space, and where it goes (see `downloadTo`), decided for the best one.
@@ -372,7 +373,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         const chosen = i < 0 ? undefined : acceptable[i];
         return chosen
           ? { chosen, passed: acceptable.slice(0, i), dir }
-          : { reason: `no release fits: ${gb(free ?? 0)} free, ${gb(keep)} kept free` };
+          : { reason: `no release fits: ${gb(free ?? 0)} free, ${gb(keep())} kept free` };
       }),
     );
   };
@@ -391,7 +392,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // and the torrent stays with it.
   const addDownload = (w: Want, chosen: Scored, clientName?: string, dir?: string): RA<Download> =>
     downloader(clientName).andThen((d) =>
-      d.add(chosen.release, { seedRatio: config.handoff.seed_ratio, dir }).andThen((clientId) =>
+      ResultAsync.combine([
+        d.add(chosen.release, { seedRatio: config.handoff.seed_ratio, dir }),
+        // Stored even when it is the usual one, which may be another by the next start.
+        d.name === "builtin" && dir === undefined ? d.downloadDir() : okAsync(dir),
+      ]).andThen(([clientId, at]) =>
         upsertItem(db, w.item)
           .andThen(() =>
             insertDownload(db, {
@@ -400,7 +405,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               release: chosen.release,
               client: d.name,
               clientId,
-              downloadDir: dir,
+              downloadDir: at,
             }).orElse((f) => {
               const held = active()
                 .unwrapOr([])
@@ -430,7 +435,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   const existing = (w: Want): R<Download | undefined> =>
     listDownloads(db, ["downloading", "imported"], w.item.imdbId).map((downloads) => downloads.find(sameWant(w)));
 
-  const strategy: Strategy = config.handoff.strategy;
+  const strategy = (): Strategy => config.handoff.strategy;
 
   const refreshPlayers = (paths: string[]) =>
     settle(
@@ -494,13 +499,13 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andTee(release);
   };
 
-  const enricherNames = adapters.enrichers.map((e) => e.name);
+  const enricherNames = () => adapters.enrichers.map((e) => e.name);
 
   const enqueueFor = (download: Download, item: MediaItem, applied: Applied[]): R<Enrichment[]> =>
     enqueue(
       db,
       { kind: "import", label: runLabel(download, item), downloadId: download.id },
-      enrichmentsFor(download, enricherNames, applied),
+      enrichmentsFor(download, enricherNames(), applied),
     ).map((q) => q.rows.filter((r) => r.state === "pending"));
 
   // The library directory as a person names it: relative to the root's
@@ -514,11 +519,11 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // is written. Rows still pending move to this run whoever queued them
   // first (see upsertEnrichment).
   const planEnrich = (req: EnrichRequest): RA<EnrichPlan> => {
-    const names = req.only ?? enricherNames;
-    const unknown = names.filter((n) => !enricherNames.includes(n));
+    const names = req.only ?? enricherNames();
+    const unknown = names.filter((n) => !enricherNames().includes(n));
     if (unknown.length)
       return errAsync(
-        fail("enrich", `unknown enricher ${unknown.join(", ")}; configured: ${enricherNames.join(", ")}`),
+        fail("enrich", `unknown enricher ${unknown.join(", ")}; configured: ${enricherNames().join(", ")}`),
       );
     const mine = (rs: Enrichment[]) => rs.filter((r) => names.includes(r.enricher));
     const manual = (label: string, downloadId: number | null): NewRun => ({ kind: "manual", label, downloadId });
@@ -662,7 +667,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                   fits(free, picked)
                     ? addChosen(w, o, picked, undefined, dir)
                     : okAsync({
-                        reason: `${what}: needs ${gb(picked.release.sizeBytes ?? 0)}, ${gb(free ?? 0)} free, ${gb(keep)} kept free`,
+                        reason: `${what}: needs ${gb(picked.release.sizeBytes ?? 0)}, ${gb(free ?? 0)} free, ${gb(keep())} kept free`,
                         code: "no_space" as const,
                       }),
                 ),
@@ -730,7 +735,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       listDownloads(db, ["downloading", "imported"], id).map((downloads) => downloads.map((j) => j.episodeKey)),
     grab: grabFor,
     lib,
-    config: config.follow,
+    get config() {
+      return config.follow;
+    },
   };
 
   // Search results carry no release dates (cinemeta's catalog omits them);
@@ -995,7 +1002,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // `rows` are what this import queued, for the caller to enrich; empty when
   // another arrival had already imported the download.
   const importDownload = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
-    inSpan("import", { attributes: { ...downloadAttributes(download), "skoop.import.strategy": strategy } }, () =>
+    inSpan("import", { attributes: { ...downloadAttributes(download), "skoop.import.strategy": strategy() } }, () =>
       placeDownload(d, download, t),
     );
   // The root this import writes into (see pickRoot); `files` are what it
@@ -1004,8 +1011,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     const roots = rootsOf(lib, item.kind);
     const bytes = files.reduce((n, f) => n + f.bytes, 0);
     return foldersOf(lib, item)
-      .andThen((held) => rootFacts(roots, t.downloadDir, strategy, held, download.paths))
-      .map((facts) => pickRoot(facts, bytes, keep))
+      .andThen((held) => rootFacts(roots, t.downloadDir, strategy(), held, download.paths))
+      .map((facts) => pickRoot(facts, bytes, keep()))
       .andThen((root) =>
         root ? okAsync(root) : errAsync(fail("import", `none of ${roots.join(", ")} exists; is the drive connected?`)),
       );
@@ -1020,12 +1027,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         annotate({ "skoop.title": item.title });
         const sizes = new Map(t.files.map((f) => [join(t.downloadDir, f.path), f.bytes]));
         return destination(download, item, t, t.files).andThen((root) => {
-          const plan = planImport({ root, templates }, item, t.name, [...sizes.keys()], (f) => sizes.get(f));
+          const plan = planImport({ root, templates: templates() }, item, t.name, [...sizes.keys()], (f) =>
+            sizes.get(f),
+          );
           if (plan.moves.length === 0)
             return errAsync(
               fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
             );
-          return applyPlan(strategy, plan, [root]).andThen((applied) => {
+          return applyPlan(strategy(), plan, [root]).andThen((applied) => {
             const paths = applied.map((a) => a.dst);
             const record = () =>
               emit(
@@ -1064,7 +1073,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // files from under the client, so it waits for the end.
   const placeFinished = (download: Download, t: Torrent): RA<Advanced> =>
     lift(getItem(db, download.imdbId)).andThen((item): RA<Advanced> => {
-      if (strategy === "move" || item?.kind !== "series") return okAsync({ download, rows: [] });
+      if (strategy() === "move" || item?.kind !== "series") return okAsync({ download, rows: [] });
       const finished = t.files.filter(
         (f) =>
           f.bytes > 0 && f.doneBytes === f.bytes && episodeKeyOf(t.name, join(t.downloadDir, f.path)) !== undefined,
@@ -1072,7 +1081,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       if (finished.length === 0) return okAsync({ download, rows: [] });
       return destination(download, item, t, finished).andThen((root) => {
         const files = finished.map((f) => join(t.downloadDir, f.path));
-        const moves = planImport({ root, templates }, item, t.name, files).moves.filter(
+        const moves = planImport({ root, templates: templates() }, item, t.name, files).moves.filter(
           (m) => !download.paths.includes(m.dst),
         );
         if (moves.length === 0) return okAsync({ download, rows: [] });
@@ -1081,12 +1090,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           {
             attributes: {
               ...downloadAttributes(download),
-              "skoop.import.strategy": strategy,
+              "skoop.import.strategy": strategy(),
               "skoop.import.partial": true,
             },
           },
           () =>
-            applyPlan(strategy, { moves, skipped: [] }, [root]).andThen((applied) => {
+            applyPlan(strategy(), { moves, skipped: [] }, [root]).andThen((applied) => {
               const fresh = applied.map((a) => a.dst);
               const paths = [...download.paths, ...fresh];
               return keepInflight(download, t, applied)
@@ -1112,7 +1121,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   const finishDownload = (d: Downloader, download: Download): RA<Download> =>
     d
-      .remove(download.clientId, strategy !== "move")
+      .remove(download.clientId, strategy() !== "move")
       .andThen(() => transition(db, download.id, "imported", "done"))
       .andThen((won) => (won ? emit(db, "download.done", {}, download.id) : ok(undefined)))
       .andThen(() => requireDownload(db, download.id));
@@ -1123,7 +1132,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         (t.seeded ? finishDownload(d, j) : okAsync(j)).map((done) => ({ download: done, rows })),
       );
     if (download.state === "downloading") return placeFinished(download, t);
-    if (download.state === "imported" && (t.seeded || strategy === "move"))
+    if (download.state === "imported" && (t.seeded || strategy() === "move"))
       return finishDownload(d, download).map((j) => ({ download: j, rows: [] }));
     return okAsync({ download, rows: [] });
   };
@@ -1345,15 +1354,15 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       : okAsync(j);
   };
 
-  const stuckAfter = config.handoff.stuck_after_min.total("minutes");
+  const stuckAfter = () => config.handoff.stuck_after_min.total("minutes");
   const stuck = (j: Download, t: Torrent) =>
-    stuckAfter > 0 &&
+    stuckAfter() > 0 &&
     j.state === "downloading" &&
     !t.paused &&
     !t.downloaded &&
     Temporal.Instant.from(j.progressAt ?? j.createdAt)
       .until(Temporal.Now.instant())
-      .total("minutes") >= stuckAfter;
+      .total("minutes") >= stuckAfter();
 
   // Any failure but an answered search with nothing left leaves the download
   // for the next pass, which does not say it is stuck again.
@@ -1362,14 +1371,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       listEvents(db, j.id).andThen((es) =>
         es.at(-1)?.type === "download.stuck"
           ? ok(undefined)
-          : emit(db, "download.stuck", { minutes: stuckAfter }, j.id),
+          : emit(db, "download.stuck", { minutes: stuckAfter() }, j.id),
       ),
     )
-      .andThen(() => swap(j, { reason: `stuck ${stuckAfter} min` }))
+      .andThen(() => swap(j, { reason: `stuck ${stuckAfter()} min` }))
       .andThen(() => requireDownload(db, j.id))
       .orElse((f) =>
         f.code === "nothing_to_swap"
-          ? drop(j, true, "download.failed", { reason: `stuck ${stuckAfter} min; no other release` })
+          ? drop(j, true, "download.failed", { reason: `stuck ${stuckAfter()} min; no other release` })
           : errAsync(f),
       );
 
@@ -1570,7 +1579,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     diskGate,
     room,
     downloadTo,
-    keep,
+    get keep() {
+      return keep();
+    },
     existing,
     facts,
     downloader,
@@ -1578,7 +1589,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     processAll,
     refreshPlayers,
     organize,
-    players: adapters.players.map((p) => p.name),
+    get players() {
+      return adapters.players.map((p) => p.name);
+    },
     enrich,
     planEnrich,
     queueEnrich,
@@ -1586,7 +1599,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     claimed: (id: number) => claimed.has(id),
     inFlight: (): InFlight => running,
     watchEnrich,
-    enrichers: adapters.enrichers,
+    get enrichers() {
+      return adapters.enrichers;
+    },
     follow,
     dated,
     previewFollow: previewFollowNow,

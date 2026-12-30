@@ -7,12 +7,14 @@ import {
   daemonClient,
   type Db,
   inSpan,
-  loadConfig,
+  loadSources,
   log,
   openDb,
-  parseConfig,
+  openSettings,
   localUrl,
   paths,
+  type Settings,
+  type Sources,
 } from "@skoop/core";
 import * as v from "valibot";
 import { version as VERSION } from "../package.json";
@@ -31,6 +33,7 @@ export const flag = (ctx: Ctx, name: string): string | undefined => {
 
 export type Ctx = {
   config: Config;
+  settings: Settings;
   db: Db;
   json: boolean;
   verbose: boolean;
@@ -210,8 +213,9 @@ const parse = (cmd: Command, args: string[]): R<Parsed> => {
   return attempt("usage", () => parseArgs(config)).map(({ values, positionals }) => ({ values, positionals }));
 };
 
-const buildCtx = (config: Config, db: Db, p: Parsed): Ctx => ({
-  config,
+const buildCtx = (settings: Settings, db: Db, p: Parsed): Ctx => ({
+  config: settings.config,
+  settings,
   db,
   json: p.values.json === true,
   verbose: p.values.verbose === true,
@@ -221,12 +225,11 @@ const buildCtx = (config: Config, db: Db, p: Parsed): Ctx => ({
 
 // Commands that run before a config exists (init) still get a Ctx; the
 // schema defaults stand in for a file.
-const loadFor = (cmd: Command, p: Parsed): RA<Config> => {
+const loadFor = (cmd: Command, p: Parsed): RA<Sources> => {
   const file = typeof p.values.config === "string" ? p.values.config : paths.configFile;
-  if (cmd.needsConfig === false)
-    return okAsync(undefined).andThen(() => parseConfig({ library: { movies: "", series: "" } }));
+  if (cmd.needsConfig === false) return okAsync({ path: file, file: { library: { movies: "", series: "" } }, env: {} });
   const ready = cmd.bootstrap && file === paths.configFile ? cmd.bootstrap() : okAsync(undefined);
-  return ready.andThen(() => loadConfig(file));
+  return ready.andThen(() => loadSources(file));
 };
 
 // --verbose is debug for anyone. A service then follows daemon.log_level once
@@ -308,18 +311,20 @@ export const resolve = (commands: Command[], argv: string[]): { cmd: Command; re
 
 const execute = (cmd: Command, go: Run, p: Parsed): RA<number> =>
   loadFor(cmd, p)
-    .andThen((config) => openDb(paths.db).map((db) => ({ config, db })))
-    .andTee(({ config }) => {
-      if (cmd.service && p.values.verbose !== true) configureLog({ level: config.daemon.log_level });
+    .andThen((sources) =>
+      openDb(paths.db).andThen((db) => openSettings(sources, db).map((settings) => ({ settings, db }))),
+    )
+    .andTee(({ settings }) => {
+      if (cmd.service && p.values.verbose !== true) configureLog({ level: settings.config.daemon.log_level });
     })
-    .andThen(({ config, db }) =>
+    .andThen(({ settings, db }) =>
       // One trace per command, so everything `skoop download` did hangs together; the
       // daemon is the exception, its requests and passes are traces of their own.
       (cmd.service
-        ? go(buildCtx(config, db, p))
+        ? go(buildCtx(settings, db, p))
         : inSpan(`skoop ${cmd.name}`, {}, () =>
             // The terminal gets it from main(); this is the line an operator finds later.
-            go(buildCtx(config, db, p)).orTee(
+            go(buildCtx(settings, db, p)).orTee(
               (f) => f.scope !== "usage" && log.with({ command: cmd.name }).failure(f, "error"),
             ),
           )

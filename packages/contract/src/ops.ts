@@ -77,6 +77,8 @@ import {
   PlaybackView,
   QualityOverlay,
   QualityView,
+  SettingsPatch,
+  SettingsView,
 } from "./settings";
 
 type Schema = v.GenericSchema;
@@ -519,6 +521,23 @@ export const ops = {
     summary: "Remove an indexer managed here.",
     params: v.object({ name: v.string() }),
     output: Deletion,
+  },
+  getSettings: {
+    method: "GET",
+    path: "/api/settings",
+    scope: "settings:read",
+    summary:
+      "Every key of config.toml without a route of its own: its value, where it is set, whether that locks it here, and whether a change waits for a restart. Secrets say only whether they are set.",
+    output: SettingsView,
+  },
+  setSettings: {
+    method: "PATCH",
+    path: "/api/settings",
+    scope: "settings:write",
+    summary:
+      "Save settings by key, all of them or none; null goes back to the default. Refused where the environment or config.toml sets one, and for a value the daemon could not start with.",
+    body: SettingsPatch,
+    output: SettingsView,
   },
   getTrackers: {
     method: "GET",

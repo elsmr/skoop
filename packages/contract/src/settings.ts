@@ -81,9 +81,11 @@ export const Client = v.strictObject({
 // The external torrent client set from the web app.
 export const ClientsOverlay = v.object({ kind: v.picklist(["transmission", "qbittorrent"]), ...Client.entries });
 export type ClientsOverlay = v.InferInput<typeof ClientsOverlay>;
+// `pass` is never sent back; `pass_saved` says there is one. A save that names
+// none keeps it while the address and user stay the same.
 export const ClientsView = v.object({
   source: v.picklist(["config", "web", "builtin"]),
-  external: v.optional(ClientsOverlay),
+  external: v.optional(v.object({ ...ClientsOverlay.entries, pass_saved: v.optional(v.boolean()) })),
 });
 export type ClientsView = v.InferOutput<typeof ClientsView>;
 
@@ -113,6 +115,33 @@ export type LibrarySource = (typeof LIBRARY_SOURCES)[number];
 export const LibraryRoots = v.object({ paths: v.array(v.string()), source: v.picklist(LIBRARY_SOURCES) });
 export const LibraryView = v.object({ movies: LibraryRoots, series: LibraryRoots });
 export type LibraryView = v.InferOutput<typeof LibraryView>;
+
+// One key of config.toml by its dotted path ("metadata.tmdb.api_key"), as GET
+// /api/settings lists it. What has a route of its own (library, indexers,
+// quality profiles, the external client, playback) is not among them.
+export const SettingView = v.object({
+  key: v.string(),
+  // As written in config.toml; absent when nothing is set, and always for a secret.
+  value: v.optional(v.unknown()),
+  default: v.optional(v.unknown()),
+  source: v.picklist(LIBRARY_SOURCES),
+  // Set by the environment or config.toml, so not to be changed here; `where`
+  // is the variable or the file.
+  locked: v.boolean(),
+  where: v.optional(v.string()),
+  // `set` says whether a secret has a value.
+  secret: v.boolean(),
+  set: v.boolean(),
+  // Read only when the daemon starts; `pending` while a saved change waits for that.
+  restart: v.boolean(),
+  pending: v.boolean(),
+});
+export type SettingView = v.InferOutput<typeof SettingView>;
+export const SettingsView = v.object({ settings: v.array(SettingView) });
+export type SettingsView = v.InferOutput<typeof SettingsView>;
+// Values by key, saved together or not at all; null goes back to the default.
+export const SettingsPatch = v.record(v.string(), v.unknown());
+export type SettingsPatch = v.InferInput<typeof SettingsPatch>;
 
 export const Trackers = v.array(v.pipe(v.string(), v.regex(/^(udp|https?|wss?):\/\/\S+$/, "announce URL")));
 

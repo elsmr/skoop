@@ -31,7 +31,7 @@ import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import { missing } from "./http";
 import type { Handlers } from "./ops";
-import { attemptAsync, fromSafe, errAsync, lift, type RA } from "@skoop/std/result";
+import { attemptAsync, fromSafe, errAsync, lift, okAsync, type RA } from "@skoop/std/result";
 
 export const settingsHandlers = (
   ctx: Ctx,
@@ -44,6 +44,8 @@ export const settingsHandlers = (
   | "testIndexer"
   | "updateIndexer"
   | "deleteIndexer"
+  | "getSettings"
+  | "setSettings"
   | "getTrackers"
   | "setTrackers"
   | "getClients"
@@ -58,7 +60,7 @@ export const settingsHandlers = (
   | "listDirs"
   | "health"
 > => {
-  const { db, config, health, version } = ctx;
+  const { db, config, settings, health, version } = ctx;
   // Last live test per indexer in this process; a save or a Test refreshes it.
   const checks = new Map<string, T.IndexerView["check"]>();
   const testIndexer = (name: string, spec: T.IndexerSpec): RA<T.Check> =>
@@ -155,6 +157,9 @@ export const settingsHandlers = (
       webIndexer(params.name)
         .andThen((e) => lift(deleteIndexer(db, e.name)))
         .map((deleted) => ({ deleted })),
+    getSettings: () => okAsync(settings.view()),
+    // The status page and the players and languages it lists follow a save.
+    setSettings: ({ body }) => settings.save(body).andTee(() => ctx.publish()),
     // `source` says where the list in force comes from; a list in config.toml is read-only here.
     getTrackers: () => trackersView(),
     setTrackers: ({ body: p }) =>

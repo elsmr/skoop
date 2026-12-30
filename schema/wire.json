@@ -896,7 +896,37 @@
           "type": "string"
         },
         "external": {
-          "$ref": "#/$defs/ClientsOverlay"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "transmission",
+                "qbittorrent"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "description": "RPC / WebUI URL, e.g. http://127.0.0.1:9091"
+            },
+            "user": {
+              "type": "string"
+            },
+            "pass": {
+              "type": "string"
+            },
+            "download_dir": {
+              "type": "string",
+              "description": "Override the client's download directory as seen from this machine."
+            },
+            "pass_saved": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ]
         }
       },
       "required": [
@@ -4729,6 +4759,73 @@
         "removed",
         "abandoned",
         "skipped"
+      ]
+    },
+    "SettingsPatch": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "SettingsView": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingView"
+          }
+        }
+      },
+      "required": [
+        "settings"
+      ]
+    },
+    "SettingView": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {},
+        "default": {},
+        "source": {
+          "enum": [
+            "env",
+            "config",
+            "web",
+            "default"
+          ],
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "where": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "set": {
+          "type": "boolean"
+        },
+        "restart": {
+          "type": "boolean"
+        },
+        "pending": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "locked",
+        "secret",
+        "set",
+        "restart",
+        "pending"
       ]
     },
     "Skip": {

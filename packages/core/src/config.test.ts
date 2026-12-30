@@ -1,7 +1,10 @@
 import { configJsonSchema, WIRE_JSON, WIRE_KT, wireJsonSchema, wireKotlin } from "../scripts/schema";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { buildAdapters } from "./adapters";
-import { applyEnv, LIBRARY_DEFAULTS, parseConfig, parseToml, paths, resolvePaths } from "./config";
+import { applyEnv, LIBRARY_DEFAULTS, loadSources, parseConfig, parseToml, paths, resolvePaths } from "./config";
 import { unwrap } from "./test";
 
 const minimal = { library: { movies: "/m", series: "/s" } };
@@ -15,6 +18,19 @@ test("defaults fill in", () => {
   expect(c.handoff.strategy).toBe("hardlink");
   expect(c.metadata.order).toEqual(["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]);
   expect(c.disk.min_free_gb).toBe(20);
+});
+
+test("a duration that is not a whole number is reported, not thrown", () => {
+  for (const stuck_after_min of [1.5, 1e300])
+    expect(parseConfig({ handoff: { stuck_after_min } })).toBeErr(
+      expect.objectContaining({ message: expect.stringContaining("handoff.stuck_after_min: ") }),
+    );
+});
+
+test("what init wrote does not count as set; changed by hand, it does", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "skoop-config-")), "config.toml");
+  await Bun.write(path, '[handoff]\nstrategy = "hardlink"\nseed_ratio = 2\n[quality]\nprofile = "uhd"\n');
+  expect(unwrap(await loadSources(path)).file).toEqual({ handoff: { seed_ratio: 2 }, quality: {} });
 });
 
 test("env overrides nest on double underscore and coerce", () => {

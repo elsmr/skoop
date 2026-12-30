@@ -32,7 +32,14 @@ export const effectiveLibrary = (config: Config, db: Db): R<Config["library"]> =
   libraryView(config, db).map((view) => ({ movies: view.movies.paths, series: view.series.paths }));
 
 // Created if missing (a bind mount is usually empty at first), then the
-// same writability test doctor runs. Locked roots say where to edit instead.
+// same writability test doctor runs.
+export const usableDir = (dir: string): RA<void> =>
+  attemptAsync(
+    "library",
+    mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
+  ).mapErr(() => invalid(`${dir}: cannot create or not writable by the daemon`, "root_not_writable", { dir }));
+
+// Locked roots say where to edit instead.
 export const saveLibrary = (
   config: Config,
   db: Db,
@@ -57,14 +64,9 @@ export const saveLibrary = (
           "roots_nested",
         ),
       );
-    const usable = (dir: string) =>
-      attemptAsync(
-        "library",
-        mkdir(dir, { recursive: true }).then(() => access(dir, constants.W_OK)),
-      ).mapErr(() => invalid(`${dir}: cannot create or not writable by the daemon`, "root_not_writable", { dir }));
     return traverse(
       keys.flatMap((k) => next[k]),
-      usable,
+      usableDir,
     ).andThen(() =>
       lift(
         getSetting(db, LIBRARY_KEY, LibraryOverlay)

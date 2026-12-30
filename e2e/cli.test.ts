@@ -1,6 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, tempDir, TWINS, until } from "./harness";
 
@@ -40,6 +41,47 @@ test("init --yes writes a config without prompting", async () => {
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(await Bun.file(file).text()).toStartWith("#:schema");
   expect(r.stdout + r.stderr).not.toContain("?");
+});
+
+test("a fresh install locks no setting; one saved survives a restart, and one that no longer parses does not stop it", async () => {
+  type View = { settings: { key: string; value?: unknown; source: string; locked: boolean; pending: boolean }[] };
+  const bare = await home(fake.url);
+  await unlink(join(bare.dir, "config.toml"));
+  const own = { ...bare, env: { ...bare.env, SKOOP_DAEMON__LISTEN: bare.listen } };
+  const first = await daemon(own);
+  await first.claim("owner", "correct horse");
+  const scope = "settings:read settings:write";
+  await first.asUser("owner", "correct horse", scope);
+  const fresh = await first.api<View>("/api/settings");
+  expect(fresh.settings.filter((s) => s.source !== "default")).toMatchObject([
+    { key: "daemon.listen", value: bare.listen, source: "env", locked: true, where: "SKOOP_DAEMON__LISTEN" },
+  ]);
+  const saved = await first.api<View>("/api/settings", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ "daemon.log_level": "debug", "handoff.seed_ratio": 2 }),
+  });
+  const web = (v: View) => v.settings.filter((s) => s.source === "web").map((s) => [s.key, s.value, s.pending]);
+  expect(web(saved)).toEqual([
+    ["handoff.seed_ratio", 2, false],
+    ["daemon.log_level", "debug", true],
+  ]);
+  expect(first.logs()).not.toContain("level=debug");
+  await first.stop();
+
+  const db = new Database(join(bare.dir, "skoop.db"));
+  db.run("UPDATE settings SET value = json_set(value, '$.\"handoff.strategy\"', 'teleport') WHERE key = 'config'");
+  db.close();
+  const second = await daemon(own);
+  expect(second.up).toBe(true);
+  await second.asUser("owner", "correct horse", scope);
+  expect(web(await second.api<View>("/api/settings"))).toEqual([
+    ["handoff.seed_ratio", 2, false],
+    ["daemon.log_level", "debug", false],
+  ]);
+  expect(second.logs()).toContain("handoff.strategy");
+  expect(second.logs()).toContain("level=debug");
+  await second.stop();
 });
 
 test("a daemon whose address is taken, by another Skoop or anything else, exits 4; any other failure is 1", async () => {

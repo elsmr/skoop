@@ -1,6 +1,6 @@
 import "./sql";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { and, asc, desc, eq, gt, inArray, lt, lte, max, sql } from "drizzle-orm";
 import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
@@ -39,6 +39,7 @@ import type {
 } from "@skoop/contract";
 import { activeTraceId, SpanKind, startSpan } from "../telemetry";
 import { type Answers, enrichmentRuns, enrichments, events, follows, items, downloads } from "./schema";
+import { log } from "../log";
 import { attempt, err, fail, ok, type R } from "@skoop/std/result";
 
 export type Db = BunSQLiteDatabase & { $client: Database };
@@ -108,9 +109,24 @@ class TracedDatabase extends Database {
   }
 }
 
+// It holds keys and secrets, like config.toml. SQLite gives -wal and -shm the
+// mode of the database, so that comes first. On Windows the user's own data
+// folder already keeps others out, and a mode means nothing there.
+const ownerOnly = (path: string) => {
+  if (process.platform === "win32") return;
+  // Never on one that exists: closing it would drop the locks this process has on it.
+  if (!existsSync(path)) closeSync(openSync(path, "a", 0o600));
+  // Best effort: a database that belongs to another user still opens.
+  for (const file of [path, `${path}-wal`, `${path}-shm`])
+    if (existsSync(file)) attempt(SCOPE, () => chmodSync(file, 0o600)).mapErr((f) => log.failure(f));
+};
+
 export const openDb = (path: string): R<Db> =>
   attempt(SCOPE, () => {
-    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+    if (path !== ":memory:") {
+      mkdirSync(dirname(path), { recursive: true });
+      ownerOnly(path);
+    }
     const sqlite = new TracedDatabase(path, { create: true, strict: true });
     sqlite.run("PRAGMA journal_mode = WAL");
     sqlite.run("PRAGMA synchronous = NORMAL");

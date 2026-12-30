@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 import type { IndexerSpec } from "@skoop/contract";
 import type { Db } from "./index";
-import { type IndexerRow, indexers, settings } from "./schema";
+import { downloads, type IndexerRow, indexers, settings } from "./schema";
 import { attempt, type R } from "@skoop/std/result";
 
 const SCOPE = "db.settings";
@@ -61,6 +61,23 @@ export const deleteSetting = (db: Db, key: string): R<void> =>
     db.delete(settings).where(eq(settings.key, key)).run();
   });
 
+// The engine's downloads from before their folder was stored with each: they are
+// in `dir`, wherever clients.builtin.download_dir points later.
+export const placeDownloads = (db: Db, dir: string): R<void> =>
+  attempt(SCOPE, () => {
+    db.update(downloads)
+      .set({ downloadDir: dir })
+      .where(
+        and(
+          eq(downloads.client, "builtin"),
+          isNull(downloads.downloadDir),
+          inArray(downloads.state, ["downloading", "imported"]),
+        ),
+      )
+      .run();
+  });
+
+export const CONFIG_KEY = "config";
 export const TRACKERS_KEY = "trackers";
 export const LIBRARY_KEY = "library";
 export const CLIENTS_KEY = "clients";
