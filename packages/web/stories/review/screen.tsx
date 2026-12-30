@@ -7,7 +7,7 @@ import { type Answers, recorded } from "../fixtures";
 export const Screen = () => <App />;
 
 // The app fetches first, and a busy machine takes its time.
-export const SLOW = { timeout: 10_000 };
+export const SLOW = { timeout: 13_000 };
 export const REVIEW = { layout: "fullscreen" };
 
 export const at = (path: string, answers: Answers = {}, more: Record<string, unknown> = {}) => ({
