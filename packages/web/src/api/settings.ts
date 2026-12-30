@@ -76,7 +76,9 @@ export const organize = {
 
 export const settings = {
   get: () => call<SettingsView>("/api/settings"),
-  set: (patch: SettingsPatch) => call<SettingsView>("/api/settings", json(patch, "PATCH")),
+  // `unchecked`: also when a new sign-in provider does not answer.
+  set: (patch: SettingsPatch, unchecked = false) =>
+    call<SettingsView>(`/api/settings${unchecked ? "?unchecked=true" : ""}`, json(patch, "PATCH")),
 };
 
 // Tries a saved key; undefined when there is none of that name.

@@ -1,5 +1,14 @@
 import { Trash2 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useState,
+} from "react";
 import type { Check, SettingsPatch, SettingsView, SettingView } from "@skoop/contract";
 import {
   Button,
@@ -19,9 +28,13 @@ import {
   Switch,
   toast,
 } from "@skoop/ui";
+import type { Failure } from "@skoop/std/result";
 import { checkService, settings } from "@/api/settings";
+import { me } from "@/api/users";
+import { shellServer } from "@/player/native";
 import { m as msg } from "@/paraglide/messages";
 import { useFetched } from "@/shared/hooks";
+import type { Saving } from "./cutoff";
 import { PathInput } from "./PathInput";
 
 // Settings by the key config.toml has for them. A page is a <SettingsPage> around one
@@ -35,8 +48,10 @@ type Form = {
   // "" is the way back to the default.
   set: (key: string, value: unknown) => void;
   error?: { key?: string; why: string };
+  // A field says it is there, until what it returns is called.
+  shows: (key: string) => () => void;
 };
-const FormContext = createContext<Form>({ value: () => undefined, set: () => {} });
+const FormContext = createContext<Form>({ value: () => undefined, set: () => {}, shows: () => () => {} });
 
 // A key with a name in it, like titles.tt0000001.quality, is listed only once it is set.
 const unset = (key: string): SettingView => ({
@@ -84,6 +99,15 @@ export const changes = (drafts: Record<string, unknown>, of: Store["of"]): Setti
       }),
   );
 
+// Why the daemon refused, in this page's words where it speaks of config.toml.
+const refusal = ({ code, message, params }: Failure, secret: "again" | undefined) => {
+  const why = message.replace(`${params?.key}: `, "");
+  if (secret) return msg.setting_secret_again();
+  if (code === "provider_misnamed") return msg.provider_misnamed({ itself: params?.itself ?? "" });
+  if (why.includes("set allow_http")) return msg.provider_issuer_http();
+  return why === "missing" ? msg.setting_missing() : why;
+};
+
 type Service = {
   // As /api/health calls it.
   id: string;
@@ -109,7 +133,29 @@ const Tried = ({ service, check }: { service: Service; check: Check | "busy" }) 
   );
 };
 
-type Question = { title: string; description: string; confirm: string };
+type Question = { title: string; description: ReactNode; confirm: string; icon?: ReactNode };
+
+// Who is saving, for what a change may do to them; nothing until that is known.
+export const useSaving = (): Saving | undefined => {
+  const [who] = useFetched(() => me.get());
+  const [link] = useFetched(() => me.provider());
+  const [server] = useFetched(() => shellServer().map((s) => ({ app: s?.local === true })));
+  return who && link && server && { name: who.name, link, app: server.app };
+};
+
+// The question to ask about a change with `risks`; none without.
+export const risksOf = (risks: string[]): Question | undefined =>
+  risks.length === 0
+    ? undefined
+    : {
+        title: msg.risk_title(),
+        description: risks.map((r) => (
+          <span key={r} className="mb-2 block last:mb-0">
+            {r}
+          </span>
+        )),
+        confirm: msg.save_anyway(),
+      };
 
 // Fields saved together. Save shows once something changed. With a `service`,
 // saving tries it. `clears` are the keys Remove takes away at once. `ask` says
@@ -119,6 +165,7 @@ export const SettingsForm = ({
   about,
   service,
   clears = [],
+  removing,
   ask,
   children,
 }: {
@@ -126,6 +173,8 @@ export const SettingsForm = ({
   about?: ReactNode;
   service?: Service;
   clears?: string[];
+  // Asked before Remove does it, with what `ask` says about that.
+  removing?: Pick<Question, "title" | "description">;
   ask?: (patch: SettingsPatch) => Question | undefined;
   children: ReactNode;
 }) => {
@@ -134,7 +183,12 @@ export const SettingsForm = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Form["error"]>();
   const [check, setCheck] = useState<Check | "busy">();
-  const [question, setQuestion] = useState<Question>();
+  const [question, setQuestion] = useState<Question & { yes: () => void }>();
+  const [shown, setShown] = useState<readonly string[]>([]);
+  const shows = useCallback((key: string) => {
+    setShown((all) => [...all, key]);
+    return () => setShown((all) => all.toSpliced(all.indexOf(key), 1));
+  }, []);
   const id = useId();
   const patch = changes(drafts, of);
   const keys = Object.keys(patch);
@@ -145,19 +199,32 @@ export const SettingsForm = ({
     setError(undefined);
     setCheck(undefined);
   };
-  const save = async (next: SettingsPatch, trying: boolean) => {
+  const save = async (next: SettingsPatch, trying: boolean, unchecked = false) => {
     setBusy(true);
     setError(undefined);
-    const saved = await settings.set(next);
+    const saved = await settings.set(next, unchecked);
     setBusy(false);
     if (saved.isErr()) {
-      const { message, params } = saved.error;
+      const { code, params } = saved.error;
       const key = typeof params?.key === "string" ? params.key : undefined;
-      setError({ key, why: key === undefined ? message : message.replace(`${key}: `, "") });
+      if (code === "provider_unreachable")
+        setQuestion({
+          title: msg.provider_silent_q(),
+          description: msg.provider_silent({ why: params?.why ?? "" }),
+          confirm: msg.save_anyway(),
+          yes: () => void save(next, trying, true),
+        });
+      else {
+        // Set, and yet refused without being sent: what it is for has moved.
+        const again = key !== undefined && of(key).secret && of(key).set && !(key in next);
+        // A list names the entry too: daemon.origins.0.
+        setError({ key: key?.replace(/\.\d+$/, ""), why: refusal(saved.error, again ? "again" : undefined) });
+      }
       return;
     }
     put(saved.value);
-    setDrafts({});
+    // Not what was typed while it was being saved.
+    setDrafts((now) => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== drafts[k])));
     setCheck(undefined);
     if (!service || !trying) {
       const waits = saved.value.settings.some((s) => s.pending && s.key in next);
@@ -172,8 +239,23 @@ export const SettingsForm = ({
       ),
     );
   };
+  const askToRemove = () => {
+    const none = Object.fromEntries(clears.map((k) => [k, null]));
+    setQuestion({
+      title: removing?.title ?? msg.setting_remove_q({ name: title ?? "" }),
+      description: (
+        <>
+          <span className="mb-2 block last:mb-0">{removing?.description ?? msg.setting_remove_hint()}</span>
+          {ask?.(none)?.description}
+        </>
+      ),
+      confirm: msg.remove(),
+      icon: <Trash2 />,
+      yes: () => void save(none, false),
+    });
+  };
   return (
-    <FormContext value={{ value, set, error }}>
+    <FormContext value={{ value, set, error, shows }}>
       <form
         aria-labelledby={title === undefined ? undefined : id}
         className="space-y-4"
@@ -181,7 +263,7 @@ export const SettingsForm = ({
           e.preventDefault();
           if (keys.length === 0 || busy) return;
           const asked = ask?.(patch);
-          if (asked) setQuestion(asked);
+          if (asked) setQuestion({ ...asked, yes: () => void save(patch, true) });
           else void save(patch, true);
         }}
       >
@@ -189,11 +271,12 @@ export const SettingsForm = ({
           <ConfirmDialog
             open
             onOpenChange={(open) => !open && setQuestion(undefined)}
+            icon={question.icon}
             title={question.title}
             description={question.description}
             cancel={msg.cancel()}
             confirm={question.confirm}
-            onConfirm={() => void save(patch, true)}
+            onConfirm={question.yes}
           />
         )}
         {title !== undefined && (
@@ -206,7 +289,7 @@ export const SettingsForm = ({
         )}
         {children}
         {service && check && <Tried service={service} check={check} />}
-        {error && error.key === undefined && (
+        {error && !(error.key !== undefined && shown.includes(error.key)) && (
           <p role="alert" className="text-meta text-destructive">
             {error.why}
           </p>
@@ -217,18 +300,9 @@ export const SettingsForm = ({
               <span className="mr-auto text-2xs text-muted-foreground">{msg.setting_restart()}</span>
             )}
             {removable && (
-              <ConfirmDialog
-                icon={<Trash2 />}
-                title={msg.setting_remove_q({ name: title ?? "" })}
-                description={msg.setting_remove_hint()}
-                cancel={msg.cancel()}
-                confirm={msg.remove()}
-                onConfirm={() => void save(Object.fromEntries(clears.map((k) => [k, null])), false)}
-              >
-                <Button variant="ghost" size="sm" disabled={busy}>
-                  {msg.remove()}
-                </Button>
-              </ConfirmDialog>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={askToRemove}>
+                {msg.remove()}
+              </Button>
             )}
             {keys.length > 0 && (
               <Button type="submit" size="sm" loading={busy}>
@@ -246,8 +320,13 @@ export const SettingsForm = ({
 export const Advanced = ({ children }: { children: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const { error } = useContext(FormContext);
+  const [seen, setSeen] = useState(error);
+  if (error !== seen) {
+    setSeen(error);
+    if (error?.key !== undefined) setOpen(true);
+  }
   return (
-    <Disclosure open={open || error?.key !== undefined} onOpenChange={setOpen}>
+    <Disclosure open={open} onOpenChange={setOpen}>
       <DisclosureTrigger>{msg.ix_advanced()}</DisclosureTrigger>
       <DisclosureContent className="space-y-4 pt-4">{children}</DisclosureContent>
     </Disclosure>
@@ -260,9 +339,11 @@ type Control = {
   set: (value: unknown) => void;
   locked: boolean;
   describedBy?: string;
+  invalid: boolean;
 };
 type As =
   | { as?: "text"; placeholder?: string; mono?: boolean }
+  | { as: "date" }
   | { as: "number"; unit?: string; step?: number | "any"; placeholder?: string }
   | { as: "switch" }
   | { as: "choice"; options: readonly { value: string; label: string }[] }
@@ -271,11 +352,36 @@ type As =
   | { as: "path"; placeholder?: string }
   | { as: "own"; children: (c: Control) => ReactNode };
 
-const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
+export const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
 export const texts = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
 
+// What is typed stays as typed while it means the value: 1.0 on the way to 1.05.
+const NumberInput = ({
+  value,
+  onValue,
+  ...input
+}: Pick<ComponentProps<typeof Input>, "id" | "step" | "readOnly" | "placeholder"> & {
+  value: unknown;
+  onValue: (value: number | "") => void;
+}) => {
+  const [typing, setTyping] = useState("");
+  return (
+    <Input
+      {...input}
+      type="number"
+      min={0}
+      value={typing !== "" && Number(typing) === value ? typing : text(value)}
+      onChange={(e) => {
+        setTyping(e.target.value);
+        onValue(e.target.value === "" ? "" : Number(e.target.value));
+      }}
+      className="w-28"
+    />
+  );
+};
+
 const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView; label: string }) => {
-  const shared = { id: c.id, "aria-describedby": c.describedBy };
+  const shared = { id: c.id, "aria-describedby": c.describedBy, "aria-invalid": c.invalid || undefined };
   const fallback = text(entry.default);
   switch (as.as) {
     case "switch":
@@ -307,20 +413,27 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
     case "number":
       return (
         <div className="flex items-center gap-2">
-          <Input
+          <NumberInput
             {...shared}
-            type="number"
-            min={0}
             step={as.step ?? 1}
-            value={text(c.value)}
+            value={c.value}
             readOnly={c.locked}
             placeholder={as.placeholder ?? fallback}
-            onChange={(e) => c.set(e.target.value === "" ? "" : Number(e.target.value))}
-            className="w-28"
+            onValue={c.set}
           />
           {/* As wide with a unit as without, so that the fields of a page line up. */}
           <span className="w-14 text-meta text-muted-foreground">{as.unit}</span>
         </div>
+      );
+    case "date":
+      return (
+        <Input
+          {...shared}
+          type="date"
+          value={text(c.value)}
+          readOnly={c.locked}
+          onChange={(e) => c.set(e.target.value)}
+        />
       );
     case "lines":
       return (
@@ -339,6 +452,7 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
       return (
         <PathInput
           label={label}
+          describedBy={c.describedBy}
           value={text(c.value)}
           readOnly={c.locked}
           placeholder={as.placeholder ?? fallback}
@@ -368,12 +482,22 @@ export const lockedBy = ({ source, where }: SettingView) =>
   source === "env" ? msg.setting_locked_env({ where: where ?? "" }) : msg.setting_locked_file();
 
 // One setting, whichever it is: its value, a lock in place of the way to change
-// it, a saved secret that is never shown, and whether a change waits for a restart.
-export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; hint?: ReactNode } & As) => {
+// it (`lock` says why, if not the usual), a saved secret that is never shown,
+// whether a change waits for a restart, and why it was refused (`wrong`, where
+// the daemon would only quote its own rule).
+export const Setting = ({
+  k,
+  label,
+  hint,
+  lock,
+  wrong,
+  ...as
+}: { k: string; label: string; hint?: ReactNode; lock?: string; wrong?: string } & As) => {
   const id = useId();
   const entry = useStore().of(k);
-  const { value, set, error } = useContext(FormContext);
-  const why = error?.key === k ? error.why : undefined;
+  const { value, set, error, shows } = useContext(FormContext);
+  useLayoutEffect(() => shows(k), [shows, k]);
+  const why = error?.key === k ? (wrong ?? error.why) : undefined;
   const note = `${id}-note`;
   const noted = why !== undefined || entry.pending;
   const c = {
@@ -382,6 +506,7 @@ export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; h
     set: (next: unknown) => set(k, next),
     locked: entry.locked,
     describedBy: noted ? note : undefined,
+    invalid: why !== undefined,
   };
   const inline = as.as === "switch" || as.as === "number";
   return (
@@ -391,7 +516,9 @@ export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; h
           <div className={inline ? undefined : "min-w-0 flex-1"}>
             <Body c={c} as={as} entry={entry} label={label} />
           </div>
-          {entry.locked && <Locked tip={lockedBy(entry)} label={lockedBy(entry)} size={inline ? "sm" : "default"} />}
+          {entry.locked && (
+            <Locked tip={lock ?? lockedBy(entry)} label={lock ?? lockedBy(entry)} size={inline ? "sm" : "default"} />
+          )}
         </div>
       </Field>
       {noted && (

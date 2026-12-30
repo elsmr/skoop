@@ -1,8 +1,9 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import type { SettingsPatch } from "@skoop/contract";
+import { errAsync, fail } from "@skoop/std/result";
 import type { Table } from "../config";
 import { openDb } from "../db";
 import { CONFIG_KEY, putSetting, QUALITY_KEY } from "../db/settings";
@@ -144,6 +145,33 @@ test("every key of the schema is settable here, or listed with where it is", () 
   expect(Object.keys(ELSEWHERE)).toHaveLength(10);
 });
 
+test("every key has a field in the web app's settings", () => {
+  // What the pages put into a key they build.
+  const parts: Record<string, string[]> = {
+    OPENSUBTITLES: ["enrich.subtitles.opensubtitles"],
+    OIDC: ["auth.oidc"],
+    SCIM: ["auth.scim"],
+    at: ["auth.oidc", "auth.scim"],
+    scope: ["quality", "quality.movie", "quality.episode"],
+    "r.key": ["resolutions", "hdr", "codecs", "sources"],
+    resolution: ["*"],
+  };
+  const expand = (key: string): string[] => {
+    const [whole, name = ""] = /\$\{([^}]+)\}/.exec(key) ?? [];
+    return whole === undefined ? [key] : (parts[name] ?? [name]).flatMap((part) => expand(key.replace(whole, part)));
+  };
+  // Pinned titles have a list of their own; a label and a base mean something in a profile only.
+  const otherwise = /^titles\.\*\.quality$|^quality\.((movie|episode)\.)?(label|base)$/;
+  const pages = join(import.meta.dir, "../../../web/src/settings");
+  const fields = readdirSync(pages)
+    .filter((f) => f.endsWith(".tsx"))
+    .map((f) => readFileSync(join(pages, f), "utf8"))
+    .flatMap((page) => [...page.matchAll(/\bk=(?:"([^"]+)"|\{`([^`]+)`\})/g)])
+    .flatMap(([, plain, built]) => expand(plain ?? built ?? ""));
+  const keys = SETTINGS.map((k) => k.path.join("."));
+  expect(keys.filter((k) => !fields.includes(k) && !otherwise.test(k))).toEqual([]);
+});
+
 test.each(Object.entries(TABLE))(
   "%s: saved, listed, in force now or after a restart, cleared",
   async (pattern, row) => {
@@ -220,6 +248,7 @@ test("a value the daemon could not start or be reached with is refused", async (
   const cases: [string, unknown, (string | RegExp)?][] = [
     ["daemon.listen", "nowhere", "host:port"],
     ["daemon.listen", "[::1]:5700", "host:port"],
+    ["daemon.listen", "localhost:5700", "127.0.0.1"],
     ["daemon.listen", "127.0.0.1:99999", "host:port"],
     ["daemon.listen", `127.0.0.1:${taken.port}`, "cannot listen there"],
     ["daemon.listen", "203.0.113.1:5700", "cannot listen there"],
@@ -277,6 +306,20 @@ test("a secret refused is not quoted, and one saved goes only where it was saved
   const moved = { "players.jellyfin.url": "http://elsewhere:8096" };
   expect(await s.save(moved)).toBeErr(refusal("players.jellyfin.api_key", "needed again"));
   expect(await s.save({ ...moved, "players.jellyfin.api_key": "k2" })).toBeOk(expect.anything());
+});
+
+test("whoever is asked about a save hears what would be in force, only once the rest is right, and can refuse it", async () => {
+  const s = open();
+  const heard: (string | undefined)[] = [];
+  const no = (next: { auth: { oidc?: { issuer: string } } }) => {
+    heard.push(next.auth.oidc?.issuer);
+    return errAsync(fail("test", "no"));
+  };
+  expect(await s.save({ ...oidc, "auth.access_minutes": 0 }, no)).toBeErr(refusal("auth.access_minutes"));
+  expect(heard).toEqual([]);
+  expect(await s.save(oidc, no)).toBeErr(expect.objectContaining({ message: "no" }));
+  expect(heard).toEqual(["https://id.example"]);
+  expect(entry(s, "auth.oidc.issuer")?.set).toBe(false);
 });
 
 test("saved values that no longer parse are left out by block, with a warning; the rest stays", () => {

@@ -9,6 +9,8 @@ import {
   saveQuality,
   webIndexer as webIndexerOf,
   checkService,
+  type Config,
+  oidcProvider,
   collectChecks,
   defaultTrackers,
   clientsView,
@@ -114,6 +116,12 @@ export const settingsHandlers = (
         at: Temporal.Now.instant().toString(),
       }),
     );
+  const providerAnswers =
+    (patch: T.SettingsPatch) =>
+    ({ auth }: Config): RA<unknown> =>
+      auth.oidc && ["auth.oidc.issuer", "auth.oidc.allow_http"].some((key) => key in patch)
+        ? oidcProvider(auth.oidc).test()
+        : okAsync(undefined);
   const trackersView = (): RA<T.TrackersView> =>
     lift(defaultTrackers(config, db)).map((trackers) => ({
       trackers,
@@ -179,7 +187,8 @@ export const settingsHandlers = (
         .map((deleted) => ({ deleted })),
     getSettings: () => okAsync(settings.view()),
     // The status page and the players and languages it lists follow a save.
-    setSettings: ({ body }) => settings.save(body).andTee(() => ctx.publish()),
+    setSettings: ({ body, query }) =>
+      settings.save(body, query.unchecked ? undefined : providerAnswers(body)).andTee(() => ctx.publish()),
     // `source` says where the list in force comes from; a list in config.toml is read-only here.
     getTrackers: () => trackersView(),
     setTrackers: ({ body: p }) =>
