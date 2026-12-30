@@ -57,6 +57,25 @@ test("findReleases reports each indexer: count, failure, or nothing for this tit
   ]);
 });
 
+test("one torrent from two indexers has the seeder count of the one that gives it, a zero as well", async () => {
+  const same = (title: string, infoHash: string, seeders?: number) => ({ ...rel(title), infoHash, seeders });
+  const [alive, dead] = ["Harbor.Lights.2017.2160p.WEB-DL", "Harbor.Lights.2017.1080p.WEB-DL"];
+  const found = await findReleases({
+    indexers: [
+      indexer("plain", [same(alive, "AA"), same(dead, "BB")]),
+      indexer("counts", [same(alive, "aa", 100), same(dead, "bb", 0)]),
+    ],
+    want: { item: movie },
+    profile,
+    minutes: 100,
+  });
+  const { scored } = found._unsafeUnwrap();
+  expect(scored.map((s) => [s.release.title, s.release.seeders, s.rejected])).toEqual([
+    [alive, 100, undefined],
+    [dead, 0, "0 seeders < 5"],
+  ]);
+});
+
 test("findReleases with no indexers is empty, not an error", async () => {
   const found = await findReleases({ indexers: [], want: { item: movie }, profile, minutes: 100 });
   expect(found._unsafeUnwrap()).toEqual({ scored: [], outcomes: [] });

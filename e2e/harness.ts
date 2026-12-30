@@ -322,11 +322,10 @@ export const fakes = () => {
         const id = file.replace(/\.json$/, "");
         return json({ meta: CATALOGUE.find((m) => m.type === type && m.imdb_id === id) ?? null });
       }
-      // A feed that gives a .torrent link and no info hash.
+      // A plain feed: a .torrent link, no info hash and no seeder count.
       if (head === "links") {
         const items = releases.map(
-          (r) =>
-            `<item><title>${r.title}</title><enclosure url="${r.url}" length="${r.sizeBytes}"/><torznab:attr name="seeders" value="50"/></item>`,
+          (r) => `<item><title>${r.title}</title><enclosure url="${r.url}" length="${r.sizeBytes}"/></item>`,
         );
         return new Response(`<rss><channel>${items.join("")}</channel></rss>`);
       }

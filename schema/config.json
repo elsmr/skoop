@@ -201,7 +201,7 @@
               },
               "min_seeders": {
                 "type": "number",
-                "description": "Releases with fewer seeders are rejected."
+                "description": "Releases with fewer seeders are rejected; one whose indexer gives no count is not, but ranks lower."
               },
               "bitrate": {
                 "type": "object",
@@ -319,7 +319,7 @@
         },
         "min_seeders": {
           "type": "number",
-          "description": "Releases with fewer seeders are rejected."
+          "description": "Releases with fewer seeders are rejected; one whose indexer gives no count is not, but ranks lower."
         },
         "bitrate": {
           "type": "object",
@@ -433,7 +433,7 @@
             },
             "min_seeders": {
               "type": "number",
-              "description": "Releases with fewer seeders are rejected."
+              "description": "Releases with fewer seeders are rejected; one whose indexer gives no count is not, but ranks lower."
             },
             "bitrate": {
               "type": "object",
@@ -553,7 +553,7 @@
             },
             "min_seeders": {
               "type": "number",
-              "description": "Releases with fewer seeders are rejected."
+              "description": "Releases with fewer seeders are rejected; one whose indexer gives no count is not, but ranks lower."
             },
             "bitrate": {
               "type": "object",

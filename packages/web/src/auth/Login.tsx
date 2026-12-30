@@ -326,7 +326,10 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
 
   return (
     <main className="glow relative grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center overflow-hidden p-6">
-      <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
+      <div
+        data-tauri-drag-region
+        className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block titlebar:block"
+      />
       <m.form
         initial="initial"
         animate="animate"

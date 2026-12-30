@@ -35,7 +35,10 @@ export const ProfileLayer = v.partial(
       'Wanted audio languages as ISO 639-1 codes, e.g. ["en", "nl"]. Tagged releases with one of them (or MULTi) score +40; tagged with none -100; untagged releases are the original language and neutral.',
     ),
     reject: doc(v.array(v.string()), "Words that reject a release outright when they appear as a token in its name."),
-    min_seeders: doc(v.number(), "Releases with fewer seeders are rejected."),
+    min_seeders: doc(
+      v.number(),
+      "Releases with fewer seeders are rejected; one whose indexer gives no count is not, but ranks lower.",
+    ),
     bitrate: doc(v.record(v.picklist(RESOLUTIONS), window), "Per-resolution bitrate windows in Mbps."),
     mb_per_min: doc(
       v.never('mb_per_min is gone: use bitrate = { "1080p" = { min = 2, max = 25 } } in Mbps'),

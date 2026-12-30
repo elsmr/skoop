@@ -3,7 +3,7 @@
 import type { IndexerSpec, Release } from "@skoop/contract";
 import { fail, type Failure, lift, ok, okAsync, parseJson, type RA } from "@skoop/std/result";
 import { rssItems } from "../rss";
-import { ask } from "./answer";
+import { ask, seedersIn } from "./answer";
 import { fill, isObject, releasesIn, str } from "./custom";
 import type { Options } from "./line";
 
@@ -65,7 +65,9 @@ const fieldsOf = (columns: Column[]): Fields => ({
   link: best(columns, linkScore),
   size: best(columns, sizeScore),
   seeders: best(columns, (c) =>
-    all(c, (x) => /^\d+$/.test(x)) && (SEEDERS.test(own(c.name)) || SEEDERS.test(letters(c.name))) ? 1 : 0,
+    share(c, (x) => seedersIn(x) !== undefined) >= 0.5 && (SEEDERS.test(own(c.name)) || SEEDERS.test(letters(c.name)))
+      ? 1
+      : 0,
   ),
 });
 const located = (f: Fields) => f.hash !== undefined || f.magnet !== undefined || f.link !== undefined;
