@@ -50,7 +50,7 @@ export const OpenLight: Story = { args: { defaultOpen: true }, globals: { theme:
 
 export const WithoutDescription: Story = {
   args: {
-    title: "Remove indexer Halden?",
+    title: "Remove indexer halden?",
     description: undefined,
     confirm: "Remove",
     cancel: "Cancel",

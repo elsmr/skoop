@@ -178,7 +178,7 @@ carries `skoop-tv.apk`. There is no Play Store listing.
 Step 2 of [Building it yourself](#building-the-tv-app-yourself) connects adb to the box.
 
 Open Skoop on the TV. It lists the servers it hears on the network, or takes an address, and shows
-a code. Approve it under **⋯ → Sign in a TV** in the web app. Casting works on any Chromecast or
+a code. Approve it under **Settings → Devices** in the web app. Casting works on any Chromecast or
 Google TV without the app.
 
 ## How it works

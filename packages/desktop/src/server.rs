@@ -835,7 +835,7 @@ mod tests {
         let address = Ipv4Addr::new(192, 168, 1, 7);
         let (instance, host) = ("attic-ab12cd._skoop._tcp.local", "attic-ab12cd.local");
         let full = [
-            ("id", "44fb15a0"),
+            ("id", "ab12cd34"),
             ("name", "media"),
             ("version", "0.4.0"),
             ("api", "1"),
@@ -844,7 +844,7 @@ mod tests {
         assert_eq!(
             server(instance, host, address, 5700, &txt(&full)),
             serde_json::json!({
-                "id": "44fb15a0", "name": "media", "host": host, "address": "192.168.1.7",
+                "id": "ab12cd34", "name": "media", "host": host, "address": "192.168.1.7",
                 "port": 5700, "version": "0.4.0", "api": 1, "url": "https://skoop.example",
             })
         );
