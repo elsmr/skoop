@@ -18,7 +18,11 @@ use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::url::UrlPattern;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
@@ -634,6 +638,29 @@ fn open_licences(app: &AppHandle) {
     }
 }
 
+// Anything else could start a program, and the page may be a remote server's.
+fn is_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+// A link out of Skoop. The address is one argument and no shell sees it.
+fn open_in_browser(url: &Url) {
+    if !is_web(url) {
+        return eprintln!("not opened: {url}");
+    }
+    #[cfg(target_os = "macos")]
+    let mut opener = std::process::Command::new("open");
+    #[cfg(target_os = "linux")]
+    let mut opener = std::process::Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut opener = std::process::Command::new("rundll32");
+    #[cfg(windows)]
+    opener.arg("url.dll,FileProtocolHandler");
+    if let Err(e) = opener.arg(url.as_str()).spawn() {
+        eprintln!("browser: {url}: {e}");
+    }
+}
+
 // The web app's own settings page, on whichever server the window shows.
 fn open_settings(app: &AppHandle) {
     let base = app
@@ -768,7 +795,14 @@ fn main() {
             }
         })
         .setup(move |app| {
-            let window = app.get_webview_window("main").ok_or("no main window")?;
+            // "create": false in tauri.conf.json, as only a builder takes this handler.
+            let config = app.config().app.windows.first().ok_or("no main window")?;
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)?
+                .on_new_window(|url, _| {
+                    open_in_browser(&url);
+                    NewWindowResponse::Deny
+                })
+                .build()?;
             #[cfg(target_os = "macos")]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
             #[cfg(target_os = "linux")]
@@ -1028,6 +1062,23 @@ mod tests {
     #[test]
     fn an_address_no_pattern_can_cover_is_an_error() {
         assert!(pages(&Url::parse("data:text/html,skoop").unwrap()).is_err());
+    }
+
+    #[test]
+    fn only_web_addresses_leave_for_the_browser() {
+        let web = |url: &str| is_web(&Url::parse(url).unwrap());
+        assert!(web("https://www.imdb.com/title/tt0000001/?a=1&b=2"));
+        assert!(web("HTTP://192.168.1.2:9117/"));
+        for other in [
+            "file:///Applications/Calculator.app",
+            "ms-msdt:/id",
+            "smb://host/share",
+            "javascript:alert(1)",
+            "vlc://https://skoop.example/",
+            "about:blank",
+        ] {
+            assert!(!web(other), "{other}");
+        }
     }
 
     #[test]
