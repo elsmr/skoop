@@ -16,9 +16,7 @@ afterEach(() => {
 const idx = torznab("x", { url: "https://nab.example/", api_key: "K" });
 
 test("a test searches, so a wrong key shows", async () => {
-  serve(
-    `<rss><channel><item><title>A</title><enclosure url="https://nab.example/a.torrent"/><torznab:attr name="infohash" value="1"/></item></channel></rss>`,
-  );
+  serve(`<rss><channel><item><title>A</title><enclosure url="https://nab.example/a.torrent"/></item></channel></rss>`);
   expect(await idx.test()).toEqual({ name: "x", ok: true, detail: '1 result for "1080p"' });
   expect(asked).toEqual(["https://nab.example/api?apikey=K&t=search&q=1080p"]);
   serve(`<?xml version="1.0"?><error code="100" description="Invalid API Key"/>`);

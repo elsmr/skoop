@@ -3,6 +3,8 @@ import { log } from "../../log";
 import { parse, type Downloader, type Hook, type Release, type Swarm, type Torrent } from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
+import { keyOf } from "./builtin";
+import { fetchTorrent } from "./torrent";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA } from "@skoop/std/result";
 
 type Cfg = { url: string; user?: string; pass?: string; download_dir?: string };
@@ -61,12 +63,12 @@ const client = (cfg: Cfg) => {
       if (!res.ok || !cookie) return err(fail(SCOPE, "invalid credentials"));
       return ok(cookie);
     });
-  const call = (path: string, body?: URLSearchParams): RA<Response> =>
+  const call = (path: string, body?: URLSearchParams | FormData): RA<Response> =>
     inSpan(`qbittorrent ${path.split("?")[0]}`, { kind: SpanKind.CLIENT }, () => {
       log.debug("qbittorrent.api", { path: path.split("?")[0] });
       return authed(path, body);
     });
-  const authed = (path: string, body?: URLSearchParams): RA<Response> =>
+  const authed = (path: string, body?: URLSearchParams | FormData): RA<Response> =>
     login().andThen((cookie) =>
       attemptAsync(
         SCOPE,
@@ -78,11 +80,11 @@ const client = (cfg: Cfg) => {
         }),
       ).andThen((res) => (res.ok ? ok(res) : err(fail(SCOPE, `${path}: HTTP ${res.status}`)))),
     );
-  const json = <T>(path: string, schema: v.GenericSchema<unknown, T>, body?: URLSearchParams): RA<T> =>
+  const json = <T>(path: string, schema: v.GenericSchema<unknown, T>, body?: URLSearchParams | FormData): RA<T> =>
     call(path, body)
       .andThen((res) => attemptAsync<unknown>(SCOPE, res.json()))
       .andThen(parse(SCOPE, schema));
-  const text = (path: string, body?: URLSearchParams): RA<string> =>
+  const text = (path: string, body?: URLSearchParams | FormData): RA<string> =>
     call(path, body).andThen((res) => attemptAsync(SCOPE, res.text()));
   return { json, text };
 };
@@ -153,14 +155,20 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
     name: SCOPE,
     add: (release: Release, opts) => {
       const url = release.magnet ?? release.url;
-      const { infoHash } = release;
+      const key = keyOf(release);
+      // qBittorrent lists a torrent by its hash in hex; a magnet may have it in base32.
+      const infoHash = key?.length === 40 ? key : undefined;
+      const ratioLimit = String(opts.seedRatio);
       if (!url) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-      if (!infoHash) return errAsync(fail(SCOPE, "release has no info hash; qBittorrent returns none on add"));
-      const form = new URLSearchParams({
-        urls: url,
-        ratioLimit: String(opts.seedRatio),
+      if (infoHash) return api.text("torrents/add", new URLSearchParams({ urls: url, ratioLimit })).map(() => infoHash);
+      if (!release.url) return errAsync(fail(SCOPE, "release has no info hash; qBittorrent returns none on add"));
+      // Handed over as the file just read: a link may be good for one download only.
+      return fetchTorrent(SCOPE, release.url).andThen((t) => {
+        const form = new FormData();
+        form.set("torrents", new Blob([t.bytes], { type: "application/x-bittorrent" }), "skoop.torrent");
+        form.set("ratioLimit", ratioLimit);
+        return api.text("torrents/add", form).map(() => t.infoHash);
       });
-      return api.text("torrents/add", form).map(() => infoHash.toLowerCase());
     },
     list: () =>
       api

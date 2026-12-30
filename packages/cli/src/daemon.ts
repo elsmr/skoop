@@ -174,7 +174,11 @@ const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
       downloads
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
         .map((j) =>
-          eng.restore(j.release, { seedRatio: ctx.config.handoff.seed_ratio, dir: j.downloadDir ?? undefined }),
+          // The engine's id for a torrent is its info hash, which the release may not have had.
+          eng.restore(
+            { ...j.release, infoHash: j.release.infoHash ?? j.clientId },
+            { seedRatio: ctx.config.handoff.seed_ratio, dir: j.downloadDir ?? undefined },
+          ),
         ),
       log.failure,
     ),

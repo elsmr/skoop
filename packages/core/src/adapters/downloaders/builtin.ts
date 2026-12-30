@@ -15,6 +15,7 @@ import {
   type TorrentReader,
 } from "@skoop/contract";
 import { toCheck } from "../check";
+import { fetchTorrent } from "./torrent";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
 
 export type BuiltinCfg = {
@@ -276,10 +277,16 @@ export const engine = (
       // on, so the next `restore` makes another.
       // overwrite is rqbit's "may reuse files already on disk", which a
       // re-add after restart and a hardlinked import both rely on.
-      const start = (key: string, source: string, release: Release, { seedRatio, dir }: AddOpts): Promise<number> => {
+      const start = (
+        key: string,
+        source: string | Buffer,
+        release: Release,
+        { seedRatio, dir }: AddOpts,
+      ): Promise<number> => {
         entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
+        const how = { overwrite: true, initialPeers: peersOf(release.magnet), baseFolder: dir };
         const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true })).then(() =>
-          session.addTorrent(source, { overwrite: true, initialPeers: peersOf(release.magnet), baseFolder: dir }),
+          typeof source === "string" ? session.addTorrent(source, how) : session.addTorrentBuffer(source, how),
         );
         const timer = setTimeout(() => {
           settled(key, undefined);
@@ -299,8 +306,15 @@ export const engine = (
       const add: Engine["add"] = (release, opts) => {
         const key = keyOf(release);
         const source = release.magnet ?? release.url;
-        if (!key) return errAsync(fail(SCOPE, `no info hash for ${release.title}`));
         if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
+        if (key) return addAs(key, source, release, opts);
+        return release.url === undefined
+          ? errAsync(fail(SCOPE, `no info hash for ${release.title}`))
+          : fetchTorrent(SCOPE, release.url).andThen(({ bytes, infoHash }) =>
+              addAs(infoHash, bytes, { ...release, infoHash }, opts),
+            );
+      };
+      const addAs = (key: string, source: string | Buffer, release: Release, opts: AddOpts): RA<string> => {
         const e = entries.get(key);
         if (e?.id !== undefined || e?.adding) return okAsync(key);
         const attempt = start(key, source, release, opts);

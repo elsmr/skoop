@@ -303,6 +303,14 @@ export const fakes = () => {
         const id = file.replace(/\.json$/, "");
         return json({ meta: CATALOGUE.find((m) => m.type === type && m.imdb_id === id) ?? null });
       }
+      // A feed that gives a .torrent link and no info hash.
+      if (head === "links") {
+        const items = releases.map(
+          (r) =>
+            `<item><title>${r.title}</title><enclosure url="${r.url}" length="${r.sizeBytes}"/><torznab:attr name="seeders" value="50"/></item>`,
+        );
+        return new Response(`<rss><channel>${items.join("")}</channel></rss>`);
+      }
       if (head === "torznab") {
         const body = u.searchParams.get("t") === "caps" ? "<caps/>" : rss(releases);
         return new Response(body, { headers: { "content-type": "application/xml" } });

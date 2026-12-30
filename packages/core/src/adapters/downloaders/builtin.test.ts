@@ -106,6 +106,22 @@ else {
     expect(await Bun.file(join(leechDir, "blob.bin")).exists()).toBe(false);
   }, 40_000);
 
+  test("a release with only a .torrent link is fetched, known by the hash in it, and downloads", async () => {
+    // Where the rewrite in adapters/http.ts sends every address.
+    process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${server.port}`;
+    const added = await eng.add({ indexer: "test", title: "blob", url: release.url }, { seedRatio: 0 });
+    process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
+    expect(added).toBeOk(infoHash);
+    expect(await eng.addPeer(infoHash, `127.0.0.1:${seedPort}`)).toBeOk();
+    const deadline = Date.now() + 30_000;
+    const done = async (): Promise<Torrent | undefined> => {
+      const [t] = unwrap(await eng.list());
+      return t?.downloaded || Date.now() > deadline ? t : (await Bun.sleep(200), done());
+    };
+    expect(await done()).toMatchObject({ clientId: infoHash, downloaded: true });
+    expect(await eng.remove(infoHash, true)).toBeOk();
+  }, 40_000);
+
   test("restore: a failed add stays listed as queued until a later restore succeeds", async () => {
     const dead = { ...release, magnet: undefined, infoHash, url: "http://127.0.0.1:9/blob.torrent" };
     expect(await eng.restore(dead, { seedRatio: 0 })).toBeErr();
