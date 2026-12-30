@@ -3,6 +3,7 @@ import {
   Clapperboard,
   Download,
   FolderOpen,
+  Gem,
   Laptop,
   Library,
   type LucideIcon,
@@ -29,6 +30,7 @@ import { LibraryTab } from "./Library";
 import { MediaServersTab } from "./MediaServers";
 import { MetadataTab } from "./Metadata";
 import { PlaybackTab } from "./Playback";
+import { QualityTab } from "./Quality";
 import { ServerTab } from "./Server";
 import { SubtitleSearchTab } from "./SubtitleSearch";
 import { SystemTab } from "./System";
@@ -48,6 +50,7 @@ export const SETTINGS_TABS = [
   "subtitle-search",
   "media-servers",
   "downloads",
+  "quality",
   "playback",
   "indexers",
   "trackers",
@@ -77,6 +80,7 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
       { id: "subtitle-search", label: msg.subs_search, Icon: TextSearch, scope: "settings:read" },
       { id: "media-servers", label: msg.media_servers, Icon: Library, scope: "settings:read" },
       { id: "downloads", label: msg.downloads, Icon: Download, scope: "settings:read" },
+      { id: "quality", label: msg.quality, Icon: Gem, scope: "settings:read" },
       { id: "playback", label: msg.playback, Icon: Play, scope: "settings:read" },
       { id: "indexers", label: msg.indexers, Icon: Search, scope: "settings:read" },
       { id: "trackers", label: msg.trackers, Icon: Radio, scope: "settings:read" },
@@ -147,6 +151,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "subtitle-search" && <SubtitleSearchTab />}
           {tab === "media-servers" && <MediaServersTab />}
           {tab === "downloads" && <DownloadsTab />}
+          {tab === "quality" && <QualityTab />}
           {tab === "playback" && <PlaybackTab />}
           {tab === "indexers" && <IndexersTab />}
           {tab === "trackers" && <TrackersTab />}

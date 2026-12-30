@@ -7,6 +7,7 @@ import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
+import { Advanced, Setting, SettingsForm, SettingsPage } from "./Setting";
 import type { LibraryView } from "@skoop/contract";
 import { roots } from "@/api/settings";
 
@@ -21,7 +22,7 @@ const lockedBy = (key: Key, source: LibraryView["movies"]["source"]) =>
 const cleaned = (paths: string[]) => paths.map((p) => p.trim()).filter(Boolean);
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 
-export const LibraryTab = () => {
+const Folders = () => {
   const [view, setView] = useFetched(() => roots.get());
   // The kinds the user edited; the rest show what is saved.
   const [edits, setDraft] = useState<Partial<Record<Key, string[]>>>({});
@@ -117,3 +118,49 @@ export const LibraryTab = () => {
     </div>
   );
 };
+
+// As vocabulary/naming.ts in core fills them in.
+const FIELDS = "title, year, imdb, tmdb, tvdb, ext";
+const EPISODE_FIELDS = `series, s00e00, season, s00, episode, e00, episodeTitle, ${FIELDS}`;
+
+export const LibraryTab = () => (
+  <div className="space-y-8">
+    <Folders />
+    <SettingsPage>
+      <SettingsForm title={msg.naming_title()} about={msg.naming_hint()}>
+        <Setting
+          k="naming.preset"
+          label={msg.naming_like()}
+          as="choice"
+          options={[
+            { value: "jellyfin", label: "Jellyfin" },
+            { value: "plex", label: "Plex" },
+          ]}
+        />
+        <Advanced>
+          <Setting
+            k="naming.movie"
+            label={msg.naming_movie()}
+            hint={msg.naming_own_hint({ fields: FIELDS })}
+            mono
+            placeholder="{title | clean} ({year})/{title | clean} ({year}).{ext}"
+          />
+          <Setting
+            k="naming.episode"
+            label={msg.naming_episode()}
+            hint={msg.naming_own_hint({ fields: EPISODE_FIELDS })}
+            mono
+            placeholder="{series | clean}/Season {s00}/{series | clean} {s00e00}.{ext}"
+          />
+          <Setting
+            k="images.cache_mb"
+            label={msg.images_cache()}
+            hint={msg.images_cache_hint()}
+            as="number"
+            unit={msg.unit_mb()}
+          />
+        </Advanced>
+      </SettingsForm>
+    </SettingsPage>
+  </div>
+);

@@ -3,7 +3,7 @@ import { toast, Button, Field, Locked, Select, Skeleton, Input } from "@skoop/ui
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
-import { QualitySection } from "./Quality";
+import { Advanced, Setting, SettingsForm, SettingsPage } from "./Setting";
 import type { ClientsView } from "@skoop/contract";
 import { clients } from "@/api/settings";
 
@@ -18,7 +18,7 @@ const empty = (kind: External["kind"]): External => ({ kind, url: "" });
 
 // Saving an external client tests it first; the daemon refuses one that does
 // not answer, since it would take every download from then on.
-export const DownloadsTab = () => {
+const Client = () => {
   const [view, setView] = useFetched(() => clients.get());
   // Undefined until the user edits; then their client, or none for the built-in engine.
   const [edit, setEdit] = useState<{ external: External | undefined }>();
@@ -97,6 +97,7 @@ export const DownloadsTab = () => {
                 value={draft.pass ?? ""}
                 readOnly={locked}
                 autoComplete="new-password"
+                placeholder={view.external?.pass_saved ? msg.setting_secret_saved() : undefined}
                 onChange={(e) => set({ pass: e.target.value })}
               />
             </Field>
@@ -112,15 +113,136 @@ export const DownloadsTab = () => {
           </Field>
         </>
       )}
-      {!locked && (
+      {!locked && dirty && (
         <div className="flex justify-end">
-          <Button size="sm" disabled={!dirty || !valid} loading={busy} onClick={() => void save()}>
+          <Button size="sm" disabled={!valid} loading={busy} onClick={() => void save()}>
             {draft ? msg.test_and_save() : msg.save()}
           </Button>
         </div>
       )}
-      <h3 className="border-t pt-6 text-body font-medium">{msg.quality()}</h3>
-      <QualitySection />
     </div>
   );
 };
+
+const OwnClient = () => (
+  <SettingsForm title={msg.engine_title()} about={msg.engine_about()}>
+    <Setting k="clients.builtin.download_dir" label={msg.download_folder()} hint={msg.engine_folder_hint()} as="path" />
+    <Setting
+      k="clients.builtin.download_kbs"
+      label={msg.engine_down()}
+      as="number"
+      unit={msg.unit_kbs()}
+      placeholder={msg.no_limit()}
+    />
+    <Setting
+      k="clients.builtin.upload_kbs"
+      label={msg.engine_up()}
+      as="number"
+      unit={msg.unit_kbs()}
+      placeholder={msg.no_limit()}
+    />
+    <Advanced>
+      <Setting
+        k="clients.builtin.per_drive"
+        label={msg.engine_per_drive()}
+        hint={msg.engine_per_drive_hint()}
+        as="switch"
+      />
+      <Setting
+        k="clients.builtin.listen_port"
+        label={msg.engine_port()}
+        hint={msg.engine_port_hint()}
+        as="number"
+        placeholder={msg.engine_port_auto()}
+      />
+      <Setting
+        k="clients.builtin.trackers"
+        label={msg.engine_trackers()}
+        hint={msg.engine_trackers_hint()}
+        as="lines"
+        placeholder="udp://tracker.example:1337/announce"
+      />
+    </Advanced>
+  </SettingsForm>
+);
+
+const AfterDownload = () => (
+  <SettingsForm
+    title={msg.after_download()}
+    ask={(patch) =>
+      patch["handoff.strategy"] === "move"
+        ? { title: msg.handoff_move_q(), description: msg.handoff_move_warning(), confirm: msg.handoff_move_confirm() }
+        : undefined
+    }
+  >
+    <Setting
+      k="handoff.strategy"
+      label={msg.handoff_title()}
+      hint={msg.handoff_hint()}
+      as="choice"
+      options={[
+        { value: "hardlink", label: msg.handoff_hardlink() },
+        { value: "copy", label: msg.handoff_copy() },
+        { value: "move", label: msg.handoff_move() },
+      ]}
+    />
+    <Setting
+      k="handoff.seed_ratio"
+      label={msg.seed_ratio()}
+      hint={msg.seed_ratio_hint()}
+      as="number"
+      step="any"
+      unit={msg.unit_times()}
+    />
+    <Setting
+      k="disk.min_free_gb"
+      label={msg.keep_free()}
+      hint={msg.keep_free_hint()}
+      as="number"
+      step="any"
+      unit={msg.unit_gb()}
+    />
+    <Advanced>
+      <Setting
+        k="handoff.stuck_after_min"
+        label={msg.stuck_after()}
+        hint={msg.stuck_after_hint()}
+        as="number"
+        unit={msg.unit_minutes()}
+      />
+    </Advanced>
+  </SettingsForm>
+);
+
+const AutoDownload = () => (
+  <SettingsForm title={msg.auto_download()}>
+    <Setting
+      k="follow.check_hours"
+      label={msg.follow_check()}
+      hint={msg.follow_check_hint()}
+      as="number"
+      unit={msg.unit_hours()}
+    />
+    <Advanced>
+      <Setting
+        k="follow.movie_wait_days"
+        label={msg.follow_movie_wait()}
+        hint={msg.follow_movie_wait_hint()}
+        as="number"
+        unit={msg.unit_days()}
+      />
+      <Setting k="follow.stale_days" label={msg.follow_stale()} as="number" unit={msg.unit_days()} />
+    </Advanced>
+  </SettingsForm>
+);
+
+export const DownloadsTab = () => (
+  <div className="space-y-8">
+    <Client />
+    <SettingsPage>
+      <OwnClient />
+      <AfterDownload />
+      <AutoDownload />
+    </SettingsPage>
+  </div>
+);

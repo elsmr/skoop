@@ -27,7 +27,7 @@ import { PathInput } from "./PathInput";
 // Settings by the key config.toml has for them. A page is a <SettingsPage> around one
 // <SettingsForm> per group that is saved together, with a <Setting> per key in it.
 
-type Store = { of: (key: string) => SettingView; put: (view: SettingsView) => void };
+type Store = { all: SettingView[]; of: (key: string) => SettingView; put: (view: SettingsView) => void };
 const StoreContext = createContext<Store | undefined>(undefined);
 
 type Form = {
@@ -48,14 +48,14 @@ const unset = (key: string): SettingView => ({
   restart: false,
   pending: false,
 });
-const NONE: Store = { of: unset, put: () => {} };
+const NONE: Store = { all: [], of: unset, put: () => {} };
 
 export const SettingsPage = ({ lede, children }: { lede?: string; children: ReactNode }) => {
   const [view, put] = useFetched(() => settings.get());
   if (!view) return <Skeleton className="h-40" />;
   const of = (key: string) => view.settings.find((s) => s.key === key) ?? unset(key);
   return (
-    <StoreContext value={{ of, put }}>
+    <StoreContext value={{ all: view.settings, of, put }}>
       <div className="space-y-8">
         {lede && <p className="text-body text-muted-foreground">{lede}</p>}
         {children}
@@ -109,19 +109,24 @@ const Tried = ({ service, check }: { service: Service; check: Check | "busy" }) 
   );
 };
 
+type Question = { title: string; description: string; confirm: string };
+
 // Fields saved together. Save shows once something changed. With a `service`,
-// saving tries it. `clears` are the keys Remove takes away at once.
+// saving tries it. `clears` are the keys Remove takes away at once. `ask` says
+// what to have confirmed before a change is saved, if anything.
 export const SettingsForm = ({
   title,
   about,
   service,
   clears = [],
+  ask,
   children,
 }: {
   title?: string;
   about?: ReactNode;
   service?: Service;
   clears?: string[];
+  ask?: (patch: SettingsPatch) => Question | undefined;
   children: ReactNode;
 }) => {
   const { of, put } = useStore();
@@ -129,6 +134,7 @@ export const SettingsForm = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Form["error"]>();
   const [check, setCheck] = useState<Check | "busy">();
+  const [question, setQuestion] = useState<Question>();
   const id = useId();
   const patch = changes(drafts, of);
   const keys = Object.keys(patch);
@@ -173,9 +179,23 @@ export const SettingsForm = ({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (keys.length > 0 && !busy) void save(patch, true);
+          if (keys.length === 0 || busy) return;
+          const asked = ask?.(patch);
+          if (asked) setQuestion(asked);
+          else void save(patch, true);
         }}
       >
+        {question && (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => !open && setQuestion(undefined)}
+            title={question.title}
+            description={question.description}
+            cancel={msg.cancel()}
+            confirm={question.confirm}
+            onConfirm={() => void save(patch, true)}
+          />
+        )}
         {title !== undefined && (
           <div>
             <h3 id={id} className="text-body font-medium">
@@ -243,7 +263,7 @@ type Control = {
 };
 type As =
   | { as?: "text"; placeholder?: string; mono?: boolean }
-  | { as: "number"; unit?: string; step?: number; placeholder?: string }
+  | { as: "number"; unit?: string; step?: number | "any"; placeholder?: string }
   | { as: "switch" }
   | { as: "choice"; options: readonly { value: string; label: string }[] }
   // One per line.
@@ -312,7 +332,7 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
           spellCheck={false}
           placeholder={as.placeholder}
           onChange={(e) => c.set(e.target.value === "" ? "" : e.target.value.split("\n"))}
-          className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-body outline-none read-only:text-muted-foreground focus-visible:border-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring pointer-coarse:text-field"
+          className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-body outline-none placeholder:text-muted-foreground read-only:text-muted-foreground focus-visible:border-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring pointer-coarse:text-field"
         />
       );
     case "path":
@@ -344,7 +364,7 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
   }
 };
 
-const lockedBy = ({ source, where }: SettingView) =>
+export const lockedBy = ({ source, where }: SettingView) =>
   source === "env" ? msg.setting_locked_env({ where: where ?? "" }) : msg.setting_locked_file();
 
 // One setting, whichever it is: its value, a lock in place of the way to change

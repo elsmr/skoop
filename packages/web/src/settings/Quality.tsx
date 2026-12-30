@@ -1,5 +1,5 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   toast,
   Button,
@@ -17,13 +17,17 @@ import {
   Input,
   List,
   ListRow,
+  Segmented,
   Select,
   Skeleton,
 } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import type { ProfileLayer, QualityOverlay, QualityView } from "@skoop/contract";
-import { quality } from "@/api/settings";
+import { quality, settings } from "@/api/settings";
+import { useLive } from "@/api/status";
+import { LanguageInput } from "./LanguageTags";
+import { Advanced, lockedBy, Setting, SettingsForm, SettingsPage, texts, useStore } from "./Setting";
 
 // Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
 // order offered, the order picked is the preference.
@@ -64,25 +68,42 @@ const Ranked = ({
   onChange: (next: string[] | undefined) => void;
 }) => (
   <Field label={label} hint={value ? msg.ranked_hint() : msg.as_the_base_profile()}>
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {all.map((x) => {
-        const rank = value?.indexOf(x) ?? -1;
-        return (
-          <Chip
-            key={x}
-            pressed={rank >= 0}
-            onClick={() => {
-              const next = rank >= 0 ? (value ?? []).filter((v) => v !== x) : [...(value ?? []), x];
-              onChange(next.length ? next : undefined);
-            }}
-          >
-            {rank >= 0 && <span className="tabular-nums text-background/60">{rank + 1}</span>}
-            {x}
-          </Chip>
-        );
-      })}
-    </div>
+    <Ranks label={label} all={all} value={value} onChange={onChange} />
   </Field>
+);
+
+const Ranks = ({
+  label,
+  all,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  all: readonly string[];
+  value: string[] | undefined;
+  disabled?: boolean;
+  onChange: (next: string[] | undefined) => void;
+}) => (
+  <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    {all.map((x) => {
+      const rank = value?.indexOf(x) ?? -1;
+      return (
+        <Chip
+          key={x}
+          pressed={rank >= 0}
+          disabled={disabled}
+          onClick={() => {
+            const next = rank >= 0 ? (value ?? []).filter((v) => v !== x) : [...(value ?? []), x];
+            onChange(next.length ? next : undefined);
+          }}
+        >
+          {rank >= 0 && <span className="tabular-nums text-background/60">{rank + 1}</span>}
+          {x}
+        </Chip>
+      );
+    })}
+  </div>
 );
 
 const Editor = ({
@@ -197,7 +218,7 @@ const Editor = ({
 
 // Web profiles sit next to the builtins and any from config.toml; only the
 // web ones are editable here, and the default only while config.toml leaves it unset.
-export const QualitySection = () => {
+const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) => {
   const [view, setView] = useFetched(() => quality.get());
   const [editor, setEditor] = useState<{ id?: string }>();
   const [busy, run] = useTask();
@@ -284,6 +305,176 @@ export const QualitySection = () => {
         ))}
       </List>
       {editor && <Editor view={view} id={editor.id} onClose={() => setEditor(undefined)} onSaved={setView} />}
+      {children(view)}
     </div>
   );
 };
+
+const SCOPES = [
+  { value: "quality", label: msg.tweaks_all },
+  { value: "quality.movie", label: msg.movies },
+  { value: "quality.episode", label: msg.title_episodes },
+] as const;
+
+// [quality], [quality.movie] and [quality.episode]: over every profile. Their
+// `label` and `base` are not here, since those mean something in a profile only.
+const Tweaks = () => {
+  const [scope, setScope] = useState<(typeof SCOPES)[number]["value"]>("quality");
+  return (
+    <SettingsForm>
+      <Advanced>
+        <p className="text-meta text-muted-foreground">{msg.tweaks_intro()}</p>
+        <Segmented
+          label={msg.tweaks_for()}
+          value={scope}
+          options={SCOPES.map(({ value, label }) => ({ value, label: label() }))}
+          onChange={setScope}
+        />
+        {RANKED.map((r) => (
+          <Setting key={r.key} k={`${scope}.${r.key}`} label={r.label()} as="own">
+            {({ value, set, locked }) => (
+              <>
+                <Ranks
+                  label={r.label()}
+                  all={r.all}
+                  value={texts(value).length ? texts(value) : undefined}
+                  disabled={locked}
+                  onChange={(next) => set(next ?? "")}
+                />
+                <p className="mt-1 text-2xs text-muted-foreground">
+                  {texts(value).length ? msg.ranked_hint() : msg.as_the_profile()}
+                </p>
+              </>
+            )}
+          </Setting>
+        ))}
+        <Setting k={`${scope}.audio`} label={msg.audio_wanted()} hint={msg.audio_wanted_hint()} as="own">
+          {({ id, value, set, locked }) => (
+            <LanguageInput
+              id={id}
+              value={texts(value)}
+              onChange={(next) => set(next.length ? next : "")}
+              disabled={locked}
+            />
+          )}
+        </Setting>
+        <Setting
+          k={`${scope}.reject`}
+          label={msg.reject_words()}
+          hint={msg.reject_words_hint()}
+          as="lines"
+          placeholder={msg.as_the_profile()}
+        />
+        <Setting k={`${scope}.min_seeders`} label={msg.min_seeders()} as="number" placeholder={msg.as_the_profile()} />
+        <fieldset>
+          <legend className="mb-1.5 text-body">{msg.bitrate_range()}</legend>
+          <div className="space-y-2">
+            {RANKED[0].all.map((resolution) => (
+              <div key={resolution} className="grid gap-2 sm:grid-cols-2">
+                <Setting
+                  k={`${scope}.bitrate.${resolution}.min`}
+                  label={msg.bitrate_from({ resolution })}
+                  as="number"
+                  step="any"
+                />
+                <Setting
+                  k={`${scope}.bitrate.${resolution}.max`}
+                  label={msg.bitrate_to({ resolution })}
+                  as="number"
+                  step="any"
+                />
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      </Advanced>
+    </SettingsForm>
+  );
+};
+
+const PIN = /^titles\.(tt\d+)\.quality$/;
+
+// Titles that download by a profile of their own, whatever the default is.
+const Pins = ({ profiles }: { profiles: QualityView["profiles"] }) => {
+  const { all, put } = useStore();
+  const library = useLive((l) => l.library) ?? [];
+  const [busy, run] = useTask();
+  const pins = all.flatMap((s) => {
+    const id = PIN.exec(s.key)?.[1];
+    return id === undefined ? [] : [{ ...s, id }];
+  });
+  const nameOf = (id: string) => library.find((r) => r.imdbId === id)?.item?.title ?? id;
+  const set = (id: string, profile: string | null) =>
+    run(() => settings.set({ [`titles.${id}.quality`]: profile }), put);
+  const free = library
+    .flatMap((r) => (r.item && !pins.some((p) => p.id === r.imdbId) ? [{ id: r.imdbId, title: r.item.title }] : []))
+    .toSorted((a, b) => a.title.localeCompare(b.title));
+  return (
+    <div className="space-y-4">
+      <h3 className="text-body font-medium">{msg.pins_title()}</h3>
+      {pins.length > 0 && (
+        <List>
+          {pins.map((p) => (
+            <ListRow key={p.key} title={nameOf(p.id)}>
+              <Select
+                size="sm"
+                className="w-40"
+                aria-label={msg.pins_of({ title: nameOf(p.id) })}
+                value={String(p.value)}
+                disabled={p.locked || busy}
+                onChange={(e) => void set(p.id, e.target.value)}
+              >
+                {profiles.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </Select>
+              {p.locked ? (
+                <Locked tip={lockedBy(p)} label={lockedBy(p)} size="sm" />
+              ) : (
+                <IconButton
+                  size="sm"
+                  className="text-muted-foreground hover:text-destructive"
+                  label={msg.remove_name({ name: nameOf(p.id) })}
+                  disabled={busy}
+                  onClick={() => void set(p.id, null)}
+                >
+                  <Trash2 className="size-4" />
+                </IconButton>
+              )}
+            </ListRow>
+          ))}
+        </List>
+      )}
+      {free.length > 0 && (
+        <Select
+          aria-label={msg.pins_add()}
+          value=""
+          disabled={busy}
+          onChange={(e) => void set(e.target.value, profiles[0]?.id ?? "")}
+        >
+          <option value="" disabled>
+            {msg.pins_add()}…
+          </option>
+          {free.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.title}
+            </option>
+          ))}
+        </Select>
+      )}
+    </div>
+  );
+};
+
+export const QualityTab = () => (
+  <Profiles>
+    {({ profiles }) => (
+      <SettingsPage>
+        <Tweaks />
+        <Pins profiles={profiles} />
+      </SettingsPage>
+    )}
+  </Profiles>
+);
