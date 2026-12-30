@@ -1265,6 +1265,7 @@
   "continue": "Continue",
   "setup_step": "Step {n} of {total}",
   "setup_skip": "Skip",
+  "setup_kind_goes": "{kind} go in a new folder:",
   "setup_no_folders": "Downloads need both folders. Without them, nothing can be added.",
   "setup_no_indexer": "Without an indexer, Skoop finds nothing to download.",
   "setup_no_tmdb": "Without a key, episodes have no pictures and followed movies are found later.",

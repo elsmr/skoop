@@ -34,27 +34,36 @@ afterAll(async () => {
 
 // A page as packages/desktop shows it: the shell's init script and IPC, with
 // server_info naming `window.shellCode` as the built-in server's current code
-// and `fresh` as where a new library goes.
+// and `fresh` as where a new library goes. The folder picker answers `picks`.
 // Every text the page shows is recorded in `window.seen`.
-const asDesktop = async (url: string, fresh?: { movies: string; series: string }) => {
+const asDesktop = async (
+  url: string,
+  fresh?: { movies: string; series: string },
+  picks: { path: string; kind: "movies" | "series"; copies: boolean }[] = [],
+) => {
   const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await shell.addInitScript((library) => {
-    const seen: string[] = [];
-    const invoke = async (cmd: string) =>
-      cmd === "server_info"
-        ? {
-            mode: "this-computer",
-            url: location.origin,
-            fresh: library,
-            setup_code: Reflect.get(window, "shellCode"),
-          }
-        : null;
-    Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
-    new MutationObserver(() => {
-      const text = document.body?.innerText ?? "";
-      if (text !== seen.at(-1)) seen.push(text);
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  }, fresh);
+  await shell.addInitScript(
+    ([library, folders]) => {
+      const seen: string[] = [];
+      const invoke = async (cmd: string) =>
+        cmd === "server_info"
+          ? {
+              mode: "this-computer",
+              url: location.origin,
+              fresh: library,
+              setup_code: Reflect.get(window, "shellCode"),
+            }
+          : cmd === "pick_folders"
+            ? folders
+            : null;
+      Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
+      new MutationObserver(() => {
+        const text = document.body?.innerText ?? "";
+        if (text !== seen.at(-1)) seen.push(text);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    },
+    [fresh, picks] as const,
+  );
   const p = await shell.newPage();
   await p.goto(url);
   const seen = async () => {
@@ -199,7 +208,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await claimIn(p, own);
   for (const [step, cost, button] of [
     ["Your media", "Without them, nothing can be added", "Skip"],
-    ["Indexers", "Skoop finds nothing to download", "Continue"],
+    ["Indexers", "Skoop finds nothing to download", "Skip"],
     ["Title info", "episodes have no pictures", "Skip"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
@@ -244,6 +253,34 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await Promise.all([viewer.close(), other.close()]);
   await own.stop();
 }, 90_000);
+
+test("desktop: the Videos folder itself can be picked, and what was not picked goes beside it, as the page says", async () => {
+  const fresh = await bare();
+  const own = await daemon(fresh);
+  const videos = join(fresh.dir, "Videos");
+  await mkdir(videos);
+  const { shell, p } = await asDesktop(
+    `${own.url}/claim?token=${own.setupCode}`,
+    { movies: join(videos, "Skoop", "Movies"), series: join(videos, "Skoop", "Series") },
+    [{ path: videos, kind: "movies", copies: false }],
+  );
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.getByRole("radio", { name: /I have media/ }).click();
+  await visible(p.getByText(videos, { exact: true }));
+  const seriesBeside = join(fresh.dir, "Skoop", "Series");
+  await visible(p.getByText(`Series go in a new folder: ${seriesBeside}`));
+  await p.getByRole("button", { name: "Continue", exact: true }).click();
+  await visible(p.getByRole("heading", { name: "Indexers", level: 1 }));
+  await own.asUser("me", "correct horse", "settings:read");
+  const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
+  expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
+  await p.getByRole("button", { name: "Back", exact: true }).click();
+  await visible(p.getByText(seriesBeside, { exact: true }));
+  await shell.close();
+  await own.stop();
+}, 60_000);
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);

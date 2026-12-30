@@ -4,21 +4,14 @@ import { FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LibraryView } from "@skoop/contract";
 import { roots } from "@/api/settings";
-import { type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
+import { type PickedRoot, pickFolders, shellServer } from "@/player/native";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
-import { settable } from "./onboarding";
+import { type Fresh, KINDS, libraryOf, settable } from "./onboarding";
 import { PathInput } from "./PathInput";
 
-type Fresh = NonNullable<ShellServer["fresh"]>;
+const NAME = { movies: msg.movies, series: msg.series };
 type Choice = "fresh" | "media";
-
-// Where the folders go when nothing of a kind was picked.
-const libraryOf = (fresh: Fresh, choice: Choice, picked: PickedRoot[]) => {
-  const of = (kind: PickedRoot["kind"]) => picked.filter((r) => r.kind === kind).map((r) => r.path);
-  const pick = (kind: PickedRoot["kind"]) => (choice === "media" && of(kind).length > 0 ? of(kind) : [fresh[kind]]);
-  return { movies: pick("movies"), series: pick("series") };
-};
 
 const Option = ({ value, title, hint }: { value: Choice; title: string; hint: string }) => (
   <Radio
@@ -67,7 +60,6 @@ const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: Picke
 
 type Props = { library: LibraryView; onSaved: (now: LibraryView) => void; onSkip: () => void };
 
-const KINDS = ["movies", "series"] as const;
 // The folders chosen here before, for someone who comes back to the step.
 const chosen = (library: LibraryView, fresh: Fresh): PickedRoot[] => {
   const picked = KINDS.flatMap((kind) =>
@@ -100,7 +92,7 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
     pick(pickFolders, (found) =>
       setPicked((was) => [...was, ...found.filter((r) => !was.some((x) => x.path === r.path))]),
     );
-  const folders = libraryOf(fresh, choice, picked);
+  const folders = libraryOf(fresh, choice === "media" ? picked : []);
   const open = KINDS.filter((k) => settable(library[k]));
   const choose = (next: string) => {
     setChoice(next === "media" ? "media" : "fresh");
@@ -120,6 +112,14 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
       {choice === "media" && (
         <div className="space-y-3">
           <Picked rows={picked} onChange={setPicked} />
+          {picked.length > 0 &&
+            open
+              .filter((k) => !picked.some((r) => r.kind === k))
+              .map((k) => (
+                <p key={k} className="text-meta break-words text-muted-foreground">
+                  {msg.setup_kind_goes({ kind: NAME[k]() })} <span className="text-foreground">{folders[k][0]}</span>
+                </p>
+              ))}
           <Button size="sm" variant="secondary" icon={<FolderPlus />} loading={picking} onClick={() => void add()}>
             {msg.add_folders()}
           </Button>
@@ -134,8 +134,6 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
     </>
   );
 };
-
-const NAME = { movies: msg.movies, series: msg.series };
 
 // Paths on the server, which a browser cannot pick from.
 const Typed = ({ library, onSaved, onSkip }: Props) => {
