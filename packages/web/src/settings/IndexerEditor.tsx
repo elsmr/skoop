@@ -21,6 +21,7 @@ import {
 import { useTasks } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import type { Check, IndexerSpec, IndexerView } from "@skoop/contract";
+import { fillSpec, HIDDEN } from "@skoop/contract/keys";
 import { indexers } from "@/api/settings";
 
 // The form's shape: strings throughout, turned into a spec on save. Empty
@@ -85,9 +86,19 @@ export const draftOf = (x: Pick<IndexerView, "name" | "spec">): Draft =>
         seeders: x.spec.seeders ?? "",
         trackers: x.spec.trackers,
       };
-// A pasted line Skoop could make nothing of: its address, for the rest to be filled in.
-export const draftFrom = (line: string): Draft => {
+// A pasted line that did not work: as much as the daemon could tell, which it sends without the API
+// keys, so those come from the line; else its address, for the rest to be filled in.
+export const draftFrom = (line: string, spec?: IndexerSpec): Draft => {
   const url = line.replace(/#.*$/, "").trim();
+  if (spec) {
+    const api_key = URL.canParse(url)
+      ? [...new URL(url).searchParams].find(([k]) => k.toLowerCase() === "apikey")?.[1]
+      : undefined;
+    const trackers = new URLSearchParams(line.slice(line.indexOf("#") + 1)).getAll("tracker");
+    const pasted: IndexerSpec =
+      spec.kind === "torznab" ? { kind: "torznab", url, api_key: api_key ?? "" } : { ...spec, url, trackers };
+    return draftOf({ name: "", spec: fillSpec(spec, pasted) });
+  }
   return { ...BLANK, url, kind: /\/torznab(\/|$)/i.test(url) ? "torznab" : "custom" };
 };
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
@@ -110,10 +121,10 @@ const specOf = (d: Draft): IndexerSpec =>
         seeders: opt(d.seeders),
       };
 // What the daemon would refuse, said before the round trip.
-const problem = (d: Draft): string | undefined => {
+const problem = (d: Draft, isNew: boolean): string | undefined => {
   if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return msg.ix_bad_name();
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
-  if (d.kind === "torznab") return d.apiKey.trim() ? undefined : msg.ix_needs_api_key();
+  if (d.kind === "torznab") return d.apiKey.trim() || !isNew ? undefined : msg.ix_needs_api_key();
   if (!d.url.includes("{query}")) return msg.ix_needs_query();
   if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
@@ -174,7 +185,7 @@ export const IndexerEditor = ({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   type TextKey = Exclude<keyof Draft, "kind" | "format" | "movie" | "series" | "trackers">;
   const setText = (k: TextKey, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d);
+  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d, initial.isNew);
   const test = () => run("test", () => indexers.test(d.name, specOf(d)), setCheck);
   const save = () =>
     run(
@@ -232,10 +243,15 @@ export const IndexerEditor = ({
                 msg.ix_torznab_url_hint(),
                 "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab",
               )}
-              {text("apiKey", msg.api_key(), msg.ix_api_key_hint())}
+              {text("apiKey", msg.api_key(), initial.isNew ? msg.ix_api_key_hint() : msg.ix_api_key_keep())}
             </>
           ) : (
-            text("url", msg.search_url(), msg.ix_search_url_hint(), "https://json.example/search?q={query}&cat={cat}")
+            text(
+              "url",
+              msg.search_url(),
+              d.url.includes(HIDDEN) ? msg.ix_url_keep({ hidden: HIDDEN }) : msg.ix_search_url_hint(),
+              "https://json.example/search?q={query}&cat={cat}",
+            )
           )}
           <Disclosure defaultOpen={initial.isNew}>
             <DisclosureTrigger>{msg.ix_advanced()}</DisclosureTrigger>

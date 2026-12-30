@@ -130,7 +130,7 @@ package stays in that package.
 
 Which package may import which, and inside core which layer may import which, is one table in
 `lint/skoop.js` (`skoop/layers`); `import/no-cycle` refuses cycles. The web app and the receiver
-take only types from the contract (and the valibot-free `@skoop/contract/ids`) plus `@skoop/std`, so no
+take only types from the contract (and the valibot-free `@skoop/contract/ids` and `/keys`) plus `@skoop/std`, so no
 schema or server code reaches a browser bundle. Core's layers:
 
 ```

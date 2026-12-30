@@ -31,6 +31,7 @@ import {
   FollowResult,
   FollowUpdate,
   HealthReport,
+  IndexerExport,
   IndexerImport,
   IndexerImported,
   IndexerPatch,
@@ -475,7 +476,8 @@ export const ops = {
     method: "GET",
     path: "/api/indexers",
     scope: "settings:read",
-    summary: "Every indexer, from config.toml or added here, with its last test in this daemon process.",
+    summary:
+      "Every indexer, from config.toml or added here, with its last test in this daemon process. API keys are left out.",
     output: v.array(IndexerView),
   },
   saveIndexer: {
@@ -485,6 +487,13 @@ export const ops = {
     summary: "Add or replace an indexer managed here, and test it.",
     body: IndexerSave,
     output: IndexerView,
+  },
+  exportIndexers: {
+    method: "GET",
+    path: "/api/indexers/export",
+    scope: "settings:write",
+    summary: "Every indexer as a line of text, for importing elsewhere. The one answer with their API keys in it.",
+    output: IndexerExport,
   },
   importIndexers: {
     method: "POST",

@@ -224,6 +224,21 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.getByRole("button", { name: "Test" }).click();
   await visible(page.getByRole("dialog").getByText(/\d+ results? for/));
   await page.getByRole("button", { name: "Close" }).click();
+  // The page never has an API key: saved without one, the key stays; the copy has it.
+  await box.fill("http://nab.fake/torznab/api?apikey=k3y");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await visible(page.getByRole("switch", { name: "nab enabled" }));
+  await page.getByRole("button", { name: "Edit nab" }).click();
+  expect(await page.getByLabel("API key").inputValue()).toBe("");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy all" }).click();
+  await visible(page.getByText("The list holds your API keys", { exact: false }));
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "http://nab.fake/torznab/api?apikey=k3y#",
+  );
+  await page.getByRole("switch", { name: "nab enabled" }).click();
   await page.getByRole("switch", { name: "json enabled" }).click();
   await page.getByRole("switch", { name: "xml enabled" }).click();
   await until(async () => ((await outcomes()).length === 1 ? true : undefined), 10_000);

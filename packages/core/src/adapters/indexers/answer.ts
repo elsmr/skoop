@@ -1,4 +1,4 @@
-import type { Check, Release } from "@skoop/contract";
+import { type Check, keysIn, type Release } from "@skoop/contract";
 import { err, errAsync, type Failure, ok, type R, type RA } from "@skoop/std/result";
 import { toCheck } from "../check";
 import { getText, type HttpInit, statusOf } from "../http";
@@ -40,10 +40,13 @@ const readable =
           host: hostOf(url),
         }),
       );
-    const said = /^\s*(?:<\?xml[^>]*>\s*)?<error\b[^>]*\bdescription="([^"]*)"/i.exec(text)?.[1];
-    return said === undefined
-      ? ok(text)
-      : err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));
+    const words = /^\s*(?:<\?xml[^>]*>\s*)?<error\b[^>]*\bdescription="([^"]*)"/i.exec(text)?.[1];
+    if (words === undefined) return ok(text);
+    // Some repeat the key they refuse.
+    const said = keysIn(url)
+      .filter((key) => key.length > 3)
+      .reduce((s, key) => s.replaceAll(key, "***"), words);
+    return err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));
   };
 
 export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string> =>

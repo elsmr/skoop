@@ -15,7 +15,7 @@ import { probeCache, scanner } from "./scan";
 import type * as T from "@skoop/contract";
 import type { Ctx } from "./api";
 import type { Media } from "./media";
-import { subsOf } from "./downloads";
+import { subsOf, withoutKeys } from "./downloads";
 import { type Handlers, pageOf } from "./ops";
 import * as v from "valibot";
 import { lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
@@ -80,7 +80,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
             .orElse(() => okAsync(undefined))
             .map((free) => ({
               quality: name,
-              candidates: found.scored,
+              candidates: found.scored.map(withoutKeys),
               outcomes: found.outcomes,
               reason: found.scored.every((s) => s.rejected) ? pl.emptyReason(found) : undefined,
               free,

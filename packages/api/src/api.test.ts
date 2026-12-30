@@ -26,7 +26,7 @@ import {
   putSetting,
   signInIdentity,
 } from "@skoop/core";
-import { API_LEVEL, type AppGrantView, type Follow, type Role } from "@skoop/contract";
+import { ops, API_LEVEL, type AppGrantView, type Follow, type Role } from "@skoop/contract";
 import { unwrap } from "@skoop/core/test";
 import { api } from "./api";
 import { maskTokens } from "./otel";
@@ -42,8 +42,14 @@ const offline = Bun.serve({
   port: 0,
   fetch: async (req) => {
     if (new URL(req.url).pathname.includes("search=slow")) await Bun.sleep(SLOW_MS);
-    if (new URL(req.url).pathname === "/site.example/s")
-      return Response.json([{ name: "Harbor.Lights.2017.1080p", info_hash: "a1".repeat(20) }]);
+    // Refuses with the key it was asked with, as some do; the other hands it on in its links.
+    const key = new URL(req.url).searchParams.get("apikey");
+    if (new URL(req.url).pathname.startsWith("/nab.example/"))
+      return new Response(`<error code="100" description="Wrong key ${key}"/>`);
+    if (new URL(req.url).pathname.startsWith("/site.example/s/"))
+      return Response.json([
+        { name: "Harbor.Lights.2017.1080p", info_hash: "a1".repeat(20), dl: `https://site.example/dl?apikey=${key}` },
+      ]);
     return new URL(req.url).pathname === "/client.example/mcp.json"
       ? Response.json({
           client_id: APP,
@@ -613,19 +619,83 @@ test("candidates with no indexers says so; a web-managed one takes part at once"
   expect((await fetch(url("/api/indexers/local"), { method: "DELETE" })).status).toBe(404);
 });
 
-test("indexers: lines are imported or answered for, and the list gives them back as lines", async () => {
-  type Imported = { line: string; check: { ok: unknown; code?: string }; indexer?: { name: string; line: string } }[];
-  const send = async (lines: string[]) => fetch(url("/api/indexers/import"), json("POST", { lines }));
-  expect((await send([])).status).toBe(400);
-  const got: Imported = await (await send(["https://site.example/s?q=x#name=pasted", "nonsense"])).json();
+test("indexers: their API keys leave only in the export, which takes settings:write, and an edit without one keeps it", async () => {
+  const KEYS = {
+    torznab: "torznabkey1",
+    custom: "customkey2",
+    path: "a1b2c3d4e5f6a7b8c9",
+    tracker: "f0e1d2c3b4a5968778",
+  };
+  const custom = `https://site.example/s/${KEYS.path}?q={query}&apikey=${KEYS.custom}`;
+  const lines = [
+    `https://nab.example/api?apikey=${KEYS.torznab}#name=nab&format=torznab`,
+    `${custom}#name=site&format=json&title=name&hash=info_hash&link=dl&tracker=${encodeURIComponent(`https://t.example/${KEYS.tracker}/announce`)}`,
+    // Refused, with what could be told of it.
+    `https://nab.example/other/api?apikey=${KEYS.torznab}`,
+    "nonsense",
+  ];
+  const answers: string[] = [];
+  const ask = async (path: string, init?: Parameters<typeof fetch>[1]) => {
+    const text = await (await fetch(url(path), init)).text();
+    answers.push(text);
+    return JSON.parse(text);
+  };
+  expect((await fetch(url("/api/indexers/import"), json("POST", { lines: [] }))).status).toBe(400);
+  const got = await ask("/api/indexers/import", json("POST", { lines }));
   expect(got).toMatchObject([
-    { check: { ok: true }, indexer: { name: "pasted", source: "web", spec: { format: "json", hash: "info_hash" } } },
-    { line: "nonsense", check: { ok: false, code: "indexer_bad_url" } },
+    { indexer: { name: "nab", source: "web", spec: { api_key: "" } }, check: { ok: false } },
+    {
+      indexer: { name: "site", spec: { url: "https://site.example/s/***?q={query}&apikey=***" } },
+      check: { ok: true },
+    },
+    { check: { ok: false }, spec: { kind: "torznab", api_key: "" } },
+    { check: { ok: false, code: "indexer_bad_url" } },
   ]);
-  const listed: { name: string; line: string }[] = await (await fetch(url("/api/indexers"))).json();
-  expect(listed.map((x) => x.line)).toEqual([got[0]?.indexer?.line ?? ""]);
-  expect((await fetch(url("/api/indexers/pasted"), { method: "DELETE" })).status).toBe(200);
-});
+
+  // Edited as the page does it: with what it was sent.
+  for (const { indexer } of got.slice(0, 2)) {
+    await ask(`/api/indexers/${indexer.name}`, json("PATCH", { spec: indexer.spec }));
+    await ask("/api/indexers/test", json("POST", { name: indexer.name, spec: indexer.spec }));
+    await ask("/api/indexers", json("POST", { name: indexer.name, spec: indexer.spec }));
+  }
+  const exported = () => fetch(url("/api/indexers/export")).then((r) => r.json());
+  expect((await exported()).lines).toEqual(
+    lines.slice(0, 2).map((l) => expect.stringContaining(l.split("#")[0] ?? "")),
+  );
+  expect((await exported()).lines[1]).toContain(KEYS.tracker);
+  const stray = await fetch(url("/api/indexers"), json("POST", { name: "new", spec: got[1].indexer.spec }));
+  expect([stray.status, (await stray.json()).error.code]).toEqual([400, "indexer_key_missing"]);
+
+  // The releases' own links carry it as well; a download of one is in every list from here on.
+  upsertItem(db, { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} })._unsafeUnwrap();
+  const found = await ask("/api/items/tt0000001/candidates");
+  expect(found.candidates[0].release.title).toBe("Harbor.Lights.2017.1080p");
+  const release = {
+    indexer: "site",
+    title: "Linked.2017",
+    url: `https://site.example/dl?apikey=${KEYS.custom}`,
+    magnet: `magnet:?xt=urn:btih:${"2".repeat(40)}&tr=https%3A%2F%2Ft.example%2F${KEYS.tracker}%2Fannounce`,
+  };
+  const row = unwrap(
+    insertDownload(db, { imdbId: "tt0000001", episodeKey: null, release, client: "builtin", clientId: "2".repeat(40) }),
+  );
+  await ask(`/api/downloads/${row.id}`);
+  const reads = Object.values(ops).filter(
+    (o) => o.method === "GET" && !o.path.includes(":") && o.path !== "/api/indexers/export",
+  );
+  for (const o of reads) answers.push(await (await fetch(url(o.path))).text());
+  answers.push(await (await fetch(url("/api/health?remote"))).text());
+  await ask(`/api/downloads/${row.id}`, { method: "DELETE" });
+  expect(answers.join("\n")).toContain("Linked.2017");
+  for (const key of Object.values(KEYS)) expect(answers.filter((t) => t.includes(key))).toEqual([]);
+
+  const reader = await ownerTokenWith(`http://127.0.0.1:${server.port}`, "settings:read");
+  const as = { headers: { authorization: `Bearer ${reader}` } };
+  expect((await fetch(url("/api/indexers"), as)).status).toBe(200);
+  expect((await fetch(url("/api/indexers/export"), as)).status).toBe(403);
+  for (const n of ["nab", "site"])
+    expect((await fetch(url(`/api/indexers/${n}`), { method: "DELETE" })).status).toBe(200);
+}, 30_000);
 
 test("trackers: with none in config the web list is in force; an empty PUT clears it", async () => {
   const initial: { source: string } = await (await fetch(url("/api/settings/trackers"))).json();

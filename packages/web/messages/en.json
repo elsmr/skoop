@@ -186,6 +186,8 @@
   "ix_torznab_url_hint": "The indexer's Torznab endpoint.",
   "api_key": "API key",
   "ix_api_key_hint": "From the site, or from Jackett or Prowlarr.",
+  "ix_api_key_keep": "Saved. Leave it empty to keep it.",
+  "ix_url_keep": "{hidden} stands for the saved key: leave it to keep the key, or type a new one there.",
   "search_url": "Search URL",
   "ix_search_url_hint": "\\{query} is replaced by the search term, \\{cat} by the category for the kind.",
   "format": "Format",

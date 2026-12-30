@@ -1,6 +1,15 @@
 import { basename } from "node:path";
 import type { BunRequest } from "bun";
-import { DownloadRow, invalid, isHookEvent, parse, type Download, type Enrichment } from "@skoop/contract";
+import {
+  DownloadRow,
+  hideKeys,
+  hideMagnetKeys,
+  invalid,
+  isHookEvent,
+  parse,
+  type Download,
+  type Enrichment,
+} from "@skoop/contract";
 import {
   annotate,
   ClientAdd,
@@ -66,7 +75,7 @@ export const rowsOf = (db: Db) => {
   const fullOf = ({ download, item, torrent, subs, stream }: DownloadView) => {
     const { resolution, source, codec, hdr } = parseRelease(download.release.title);
     return {
-      ...download,
+      ...withoutKeys(download),
       item,
       torrent,
       subs,
@@ -93,6 +102,13 @@ export const rowsOf = (db: Db) => {
     );
   return { fullOf, rowsFor };
 };
+
+// An indexer's link to a .torrent has the API key or passkey it was asked with, a private tracker's
+// address the passkey too, and whoever sees a download need not be allowed to see those.
+export const withoutKeys = <X extends { release: T.Release }>(x: X): X => ({
+  ...x,
+  release: { ...x.release, url: undefined, magnet: x.release.magnet && hideMagnetKeys(x.release.magnet) },
+});
 
 export const downloadHandlers = (
   ctx: Ctx,
@@ -136,7 +152,7 @@ export const downloadHandlers = (
           .downloader(j.client)
           .andThen((d) =>
             (d.swarm ? d.swarm(j.clientId).orElse((f) => quiet(f, undefined)) : okAsync(undefined)).map((swarm) => ({
-              swarm,
+              swarm: swarm && { ...swarm, trackers: swarm.trackers.map((t) => ({ ...t, url: hideKeys(t.url) })) },
               reannounce: d.reannounce !== undefined,
               addPeer: d.addPeer !== undefined,
             })),
@@ -150,11 +166,13 @@ export const downloadHandlers = (
     addDownload: ({ body: { imdbId, ...r }, caller }) =>
       item(imdbId)
         .andThen((i) => pl.request(i, { ...r, by: { via: viaOf(caller.client) } }))
+        .map((added) => ({ ...added, downloads: added.downloads.map(withoutKeys) }))
         .andTee(publish),
     getDownload: ({ params }) => downloadDetail(params.id),
     removeDownload: ({ params, query }) =>
       download(params.id)
         .andThen((j) => pl.abandon(j, !query.keepFiles))
+        .map(withoutKeys)
         .andTee(publish),
     pauseDownload: ({ params, body: p }) =>
       download(params.id)
@@ -168,10 +186,12 @@ export const downloadHandlers = (
               )
             : pl.pause(j, p.paused),
         )
+        .map(withoutKeys)
         .andTee(publish),
     swapRelease: ({ params, body: s }) =>
       download(params.id)
         .andThen((j) => pl.swap(j, { release: s.release, force: s.force, reason: "manual" }))
+        .map(withoutKeys)
         .andTee(publish),
     reannounce: ({ params }) =>
       download(params.id)
@@ -194,7 +214,11 @@ export const downloadHandlers = (
         .andThen((j) => lift(listEnrichments(db, { downloadId: j.id, state: "pending" })))
         .andThen(pl.enrich)
         .andTee(publish),
-    processAll: () => pl.processAll().andTee(publish),
+    processAll: () =>
+      pl
+        .processAll()
+        .map((all) => all.map(withoutKeys))
+        .andTee(publish),
   };
 };
 

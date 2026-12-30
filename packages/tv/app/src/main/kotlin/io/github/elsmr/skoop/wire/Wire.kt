@@ -543,11 +543,12 @@ data class HlsQuery(
 
 @Serializable data class IndexerEntry(val name: String, val source: String, val enabled: Boolean, val spec: IndexerSpec)
 
+@Serializable data class IndexerExport(val lines: List<String>)
+
 @Serializable data class IndexerImport(val lines: List<String>)
 
 @Serializable
 data class IndexerImported(
-  val line: String,
   val check: Check,
   val indexer: IndexerView? = null,
   val spec: IndexerSpec? = null,
@@ -588,7 +589,6 @@ data class IndexerView(
   val source: String,
   val enabled: Boolean,
   val spec: IndexerSpec,
-  val line: String,
   val check: Check? = null,
 )
 
