@@ -51,6 +51,21 @@ export const Arriving: Story = {
   },
 };
 
+// The daemon lists season 0 first; its tab is the last.
+export const Specials: Story = {
+  args: {
+    seasons: [
+      {
+        season: 0,
+        episodes: quiet
+          .flatMap((s) => s.episodes.slice(0, 1))
+          .map((e) => ({ ...e, season: 0, key: "S00E01", title: "Before the Signal" })),
+      },
+      ...quiet,
+    ],
+  },
+};
+
 // Nothing in the library: the episodes are there to add, not missing.
 export const Catalogue: Story = {
   args: {

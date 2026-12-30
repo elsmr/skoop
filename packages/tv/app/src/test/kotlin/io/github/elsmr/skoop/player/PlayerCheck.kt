@@ -1,5 +1,6 @@
 package io.github.elsmr.skoop.player
 
+import io.github.elsmr.skoop.net.nextAfter
 import io.github.elsmr.skoop.wire.Skip
 
 private fun <T> same(what: String, got: T, want: T) = check(got == want) { "$what: got $got, want $want" }
@@ -34,5 +35,11 @@ fun main() {
   val growing = "#EXTM3U\n#EXTINF:6.000,\n0.m4s\n#EXTINF:5.500,\n1.m4s\n"
   same("the front is what the playlist lists", downloadFront(growing), 11.5)
   same("a playlist that ends has none", downloadFront("$growing#EXT-X-ENDLIST\n"), null)
+
+  val keys = listOf("S00E01", "S00E02", "S02E01", "S01E01", "S01E03", "movie")
+  same("next skips what is missing", nextAfter(keys, "S01E01"), "S01E03")
+  same("next goes on to the next season", nextAfter(keys, "S01E03"), "S02E01")
+  same("the specials follow the last regular episode", nextAfter(keys, "S02E01"), "S00E01")
+  same("the last special ends it", nextAfter(keys, "S00E02"), null)
   println("player: ok")
 }

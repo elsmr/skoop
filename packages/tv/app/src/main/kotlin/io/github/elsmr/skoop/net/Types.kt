@@ -6,6 +6,7 @@ import io.github.elsmr.skoop.wire.CardTitle
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.SearchHit
+import io.github.elsmr.skoop.wire.Season
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.WatchState
 import io.github.elsmr.skoop.wire.WatchView
@@ -52,6 +53,16 @@ fun iso3(code: String): String =
 // The file a title's card opens: a movie, or the show's next episode (else its first on disk).
 fun targetKey(t: LibraryRow, watch: WatchState?): String? =
   if (!t.onDisk) null else if (t.kind == "movie") "movie" else watch?.next?.get(t.imdbId) ?: t.episodes?.firstOwned
+
+// Episode keys in the order to watch them, specials last, as the daemon has them (core byAiring).
+val byAiring: Comparator<String> = compareBy({ it.startsWith("S00") }, { it })
+
+// The episode on disk to play after `key`, whatever is missing between.
+fun nextAfter(keys: List<String>, key: String): String? =
+  keys.filter { it != "movie" && byAiring.compare(it, key) > 0 }.minWithOrNull(byAiring)
+
+// A title's seasons as they are listed: the specials after the rest.
+fun specialsLast(seasons: List<Season>): List<Season> = seasons.sortedBy { it.season == 0 }
 
 fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRow> {
   val byId = rows.associateBy { it.imdbId }

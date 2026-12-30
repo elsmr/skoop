@@ -667,7 +667,7 @@ fun EpisodesPanel(
   LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
   val target = season?.episodes?.let { list -> list.firstOrNull { it.key == playing } ?: list.firstOrNull() }?.key
   Panel(stringResource(R.string.episodes), modifier) {
-    val title = season?.let { stringResource(R.string.season_n, it.season) } ?: stringResource(R.string.loading)
+    val title = season?.let { seasonName(it.season) } ?: stringResource(R.string.loading)
     if (seasons.size > 1)
       StepRow(
         stringResource(R.string.season),

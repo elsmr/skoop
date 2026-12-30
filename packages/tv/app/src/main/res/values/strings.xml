@@ -153,6 +153,7 @@
   <string name="processing">Processing</string>
   <string name="processing_failed">Couldn\'t process</string>
   <string name="indexing_failed">Indexing failed</string>
+  <string name="specials">Specials</string>
   <string name="season_n">Season %1$d</string>
   <string name="next_up">Next up</string>
   <string name="cast">Cast</string>

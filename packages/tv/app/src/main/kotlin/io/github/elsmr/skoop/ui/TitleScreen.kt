@@ -87,11 +87,13 @@ import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Primary
 import io.github.elsmr.skoop.net.Secondary
 import io.github.elsmr.skoop.net.brings
+import io.github.elsmr.skoop.net.byAiring
 import io.github.elsmr.skoop.net.heroActions
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.playNow
 import io.github.elsmr.skoop.net.playNowSource
 import io.github.elsmr.skoop.net.runtime
+import io.github.elsmr.skoop.net.specialsLast
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.year
 import io.github.elsmr.skoop.player.clock
@@ -171,6 +173,10 @@ private class Lead(val label: String, val icon: ImageVector, val extra: String? 
 
 private val Active = setOf("downloading", "imported")
 
+// A season's name on its tab and in the player's panel.
+@Composable
+fun seasonName(n: Int): String = if (n == 0) stringResource(R.string.specials) else stringResource(R.string.season_n, n)
+
 // "S01E04" → "S1 E4", as the web's episode labels read.
 fun episodeLabel(key: String): String =
   Regex("S(\\d+)E(\\d+)").matchEntire(key)?.let { "S${it.groupValues[1].toInt()} E${it.groupValues[2].toInt()}" } ?: key
@@ -233,13 +239,13 @@ fun TitleScreen(
     if (kind == "movie") (if ("movie" in owned) "movie" else null)
     else
       watch?.next?.get(imdbId)?.takeIf { it in owned }
-        ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(compareBy({ it.startsWith("S00") }, { it }))
+        ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(byAiring)
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
   val nextCard = next?.takeIf { it.still != null || it.overview != null }
   // The season shown: the viewer's pick, else the one the Play button points at.
   var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-  val seasons = detail?.seasons ?: emptyList()
+  val seasons = specialsLast(detail?.seasons ?: emptyList())
   val season = picked ?: next?.season ?: seasons.firstOrNull()?.season ?: 1
   val watchedKeys = watch?.rows?.filter { it.imdbId == imdbId && it.watched }?.map { it.key }?.toSet() ?: emptySet()
   val allWatched =
@@ -868,7 +874,7 @@ private fun Seasons(
   ) {
     seasons.forEach { n ->
       TabPill(
-        stringResource(R.string.season_n, n),
+        seasonName(n),
         selected = n == shown,
         onClick = { onPick(n) },
         modifier = Modifier.focusRequester(pills.getValue(n)).onFocusChanged { if (it.isFocused) onPick(n) },

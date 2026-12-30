@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@skoop/ui";
 import { useFetched } from "@/shared/hooks";
-import { lastAired, ownTitle, shortKey } from "@/shared/format";
+import { byAiring, lastAired, ownTitle, shortKey } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { Preparing } from "@/player/Overlays";
@@ -179,8 +179,8 @@ export const PlayerPage = ({
   const episodes = seasons.flatMap((s) => s.episodes);
   // One still downloading plays once its index and first seconds are here.
   const ready = all.filter((f) => f.downloading?.ready ?? true);
-  // Keys sort as S01E02 strings; the next on disk, whatever is missing between.
-  const after = ready.filter((f) => f.key > fileKey).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+  // The next on disk, whatever is missing between.
+  const after = ready.filter((f) => byAiring(f.key, fileKey) > 0).toSorted((a, b) => byAiring(a.key, b.key))[0];
   const coming = episodes.find((e) => e.key === after?.key);
   const next = after && {
     seasonLeft: ready.filter((f) => f.key > fileKey && f.key.slice(0, 3) === fileKey.slice(0, 3)).length,
