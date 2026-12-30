@@ -51,6 +51,10 @@ const readable =
     return err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));
   };
 
+// Blank, "N/A" or -1 is a site that does not know.
+export const seedersIn = (text: string | undefined): number | undefined =>
+  text !== undefined && /^\s*\d+\s*$/.test(text) ? Number(text) : undefined;
+
 export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string> =>
   URL.canParse(url)
     ? getText(scope, url, init)

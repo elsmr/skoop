@@ -2,7 +2,7 @@ import type { Indexer, Kind, Release } from "@skoop/contract";
 import type { HttpInit } from "../http";
 import { parseSize, rssItems } from "../rss";
 import { fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
-import { ask, PROBE, resultCheck } from "./answer";
+import { ask, PROBE, resultCheck, seedersIn } from "./answer";
 
 export type CustomIndexer = {
   url: string;
@@ -48,7 +48,7 @@ const toRelease = (name: string, cfg: CustomIndexer, f: Fields): Release[] => {
       magnet,
       url: f.link,
       sizeBytes: parseSize(f.size),
-      seeders: f.seeders === undefined ? undefined : Number(f.seeders),
+      seeders: seedersIn(f.seeders),
     },
   ];
 };

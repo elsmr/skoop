@@ -65,6 +65,22 @@ test("compact rejects 2160p and x264, caps 1080p at 6 Mbps", () => {
   expect(score({ profile: compact, ...movie, release: rel("H.2017.1080p.WEB-DL.x265", 4) }).rejected).toBeUndefined();
 });
 
+test("a release whose indexer gives no seeder count is acceptable, below the same one with enough; a known low count is not", () => {
+  const named = (group: string) => rel(`H.2017.1080p.WEB-DL.x264-${group}`, 8);
+  const releases = [
+    { ...named("UNKNOWN"), seeders: undefined },
+    { ...named("NONE"), seeders: 0 },
+    { ...named("FEW"), seeders: 4 },
+    { ...named("ENOUGH"), seeders: 5 },
+  ];
+  const ranked = rank({ profile: uhd, ...movie, releases });
+  expect(ranked.filter((s) => !s.rejected).map((s) => s.release.title.split("-").at(-1))).toEqual([
+    "ENOUGH",
+    "UNKNOWN",
+  ]);
+  expect(ranked.filter((s) => s.rejected).map((s) => s.rejected)).toEqual(["0 seeders < 5", "4 seeders < 5"]);
+});
+
 test("rejects cam, low seeders, reject words", () => {
   expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.HDTS", 4) }).rejected).toMatch(/reject word|cam/);
   expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB", 8, 1) }).rejected).toMatch(/seeders/);
