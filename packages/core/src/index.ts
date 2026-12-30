@@ -54,7 +54,7 @@ export * from "./db/scim";
 export * from "./db/settings";
 export * from "./db/watch";
 export { type User, type WatchRow, type Session, type OAuthCode, type OAuthToken, type IndexerRow } from "./db/schema";
-export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
+export { byGroup, checkService, collectChecks, type DoctorInput } from "./flow/doctor";
 export {
   activeIndexers,
   defaultTrackers,

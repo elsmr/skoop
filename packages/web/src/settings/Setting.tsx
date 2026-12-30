@@ -1,0 +1,487 @@
+import { Trash2 } from "lucide-react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import type { Check, SettingsPatch, SettingsView, SettingView } from "@skoop/contract";
+import {
+  Button,
+  ConfirmDialog,
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  Field,
+  Input,
+  Locked,
+  Select,
+  Skeleton,
+  Sortable,
+  SortableItem,
+  SortableMove,
+  StatusIcon,
+  Switch,
+  toast,
+} from "@skoop/ui";
+import { checkService, settings } from "@/api/settings";
+import { m as msg } from "@/paraglide/messages";
+import { useFetched } from "@/shared/hooks";
+import { PathInput } from "./PathInput";
+
+// Settings by the key config.toml has for them. A page is a <SettingsPage> around one
+// <SettingsForm> per group that is saved together, with a <Setting> per key in it.
+
+type Store = { of: (key: string) => SettingView; put: (view: SettingsView) => void };
+const StoreContext = createContext<Store | undefined>(undefined);
+
+type Form = {
+  value: (key: string) => unknown;
+  // "" is the way back to the default.
+  set: (key: string, value: unknown) => void;
+  error?: { key?: string; why: string };
+};
+const FormContext = createContext<Form>({ value: () => undefined, set: () => {} });
+
+// A key with a name in it, like titles.tt0000001.quality, is listed only once it is set.
+const unset = (key: string): SettingView => ({
+  key,
+  source: "default",
+  locked: false,
+  secret: false,
+  set: false,
+  restart: false,
+  pending: false,
+});
+const NONE: Store = { of: unset, put: () => {} };
+
+export const SettingsPage = ({ lede, children }: { lede?: string; children: ReactNode }) => {
+  const [view, put] = useFetched(() => settings.get());
+  if (!view) return <Skeleton className="h-40" />;
+  const of = (key: string) => view.settings.find((s) => s.key === key) ?? unset(key);
+  return (
+    <StoreContext value={{ of, put }}>
+      <div className="space-y-8">
+        {lede && <p className="text-body text-muted-foreground">{lede}</p>}
+        {children}
+      </div>
+    </StoreContext>
+  );
+};
+export const useStore = () => useContext(StoreContext) ?? NONE;
+
+// What is typed, as it is saved. A password may start or end in a space; nothing else means to.
+const typed = (key: string, value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map((x) => (typeof x === "string" ? x.trim() : x)).filter((x) => x !== "");
+  if (typeof value !== "string") return value;
+  const text = key.endsWith(".pass") ? value : value.trim();
+  return text === "" ? null : text;
+};
+export const changes = (drafts: Record<string, unknown>, of: Store["of"]): SettingsPatch =>
+  Object.fromEntries(
+    Object.entries(drafts)
+      .map(([key, draft]) => [key, typed(key, draft)] as const)
+      .filter(([key, value]) => {
+        const saved = of(key);
+        // An emptied secret field is one left alone; Remove takes a secret away.
+        if (value === null) return !saved.secret && saved.source !== "default";
+        return saved.secret || JSON.stringify(value) !== JSON.stringify(saved.value);
+      }),
+  );
+
+type Service = {
+  // As /api/health calls it.
+  id: string;
+  name: string;
+  // Said when it refuses what was saved.
+  refused?: string;
+};
+
+const Tried = ({ service, check }: { service: Service; check: Check | "busy" }) => {
+  const [status, text] =
+    check === "busy"
+      ? (["busy", msg.service_trying({ name: service.name })] as const)
+      : check.ok === true
+        ? (["ok", msg.service_works({ name: service.name })] as const)
+        : check.code === "key_refused"
+          ? (["bad", service.refused ?? msg.service_refused({ name: service.name })] as const)
+          : (["bad", msg.service_failed({ name: service.name, detail: check.detail ?? "" })] as const);
+  return (
+    <p role={status === "bad" ? "alert" : "status"} className="flex items-start gap-1.5 text-meta">
+      <StatusIcon status={status} className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">{text}</span>
+    </p>
+  );
+};
+
+// Fields saved together. Save shows once something changed. With a `service`,
+// saving tries it. `clears` are the keys Remove takes away at once.
+export const SettingsForm = ({
+  title,
+  about,
+  service,
+  clears = [],
+  children,
+}: {
+  title?: string;
+  about?: ReactNode;
+  service?: Service;
+  clears?: string[];
+  children: ReactNode;
+}) => {
+  const { of, put } = useStore();
+  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Form["error"]>();
+  const [check, setCheck] = useState<Check | "busy">();
+  const id = useId();
+  const patch = changes(drafts, of);
+  const keys = Object.keys(patch);
+  const removable = clears.some((k) => of(k).source === "web") && !clears.some((k) => of(k).locked);
+  const value = (key: string) => (Object.hasOwn(drafts, key) ? drafts[key] : of(key).value);
+  const set = (key: string, next: unknown) => {
+    setDrafts((d) => ({ ...d, [key]: next }));
+    setError(undefined);
+    setCheck(undefined);
+  };
+  const save = async (next: SettingsPatch, trying: boolean) => {
+    setBusy(true);
+    setError(undefined);
+    const saved = await settings.set(next);
+    setBusy(false);
+    if (saved.isErr()) {
+      const { message, params } = saved.error;
+      const key = typeof params?.key === "string" ? params.key : undefined;
+      setError({ key, why: key === undefined ? message : message.replace(`${key}: `, "") });
+      return;
+    }
+    put(saved.value);
+    setDrafts({});
+    setCheck(undefined);
+    if (!service || !trying) {
+      const waits = saved.value.settings.some((s) => s.pending && s.key in next);
+      toast.success(waits ? msg.setting_saved_restart() : msg.setting_saved());
+      return;
+    }
+    setCheck("busy");
+    setCheck(
+      await checkService(service.id).match(
+        (c) => c,
+        (f): Check => ({ name: service.id, ok: false, detail: f.message }),
+      ),
+    );
+  };
+  return (
+    <FormContext value={{ value, set, error }}>
+      <form
+        aria-labelledby={title === undefined ? undefined : id}
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (keys.length > 0 && !busy) void save(patch, true);
+        }}
+      >
+        {title !== undefined && (
+          <div>
+            <h3 id={id} className="text-body font-medium">
+              {title}
+            </h3>
+            {about && <p className="mt-0.5 text-meta text-muted-foreground">{about}</p>}
+          </div>
+        )}
+        {children}
+        {service && check && <Tried service={service} check={check} />}
+        {error && error.key === undefined && (
+          <p role="alert" className="text-meta text-destructive">
+            {error.why}
+          </p>
+        )}
+        {(keys.length > 0 || removable) && (
+          <div className="flex items-center justify-end gap-2">
+            {keys.some((k) => of(k).restart) && (
+              <span className="mr-auto text-2xs text-muted-foreground">{msg.setting_restart()}</span>
+            )}
+            {removable && (
+              <ConfirmDialog
+                icon={<Trash2 />}
+                title={msg.setting_remove_q({ name: title ?? "" })}
+                description={msg.setting_remove_hint()}
+                cancel={msg.cancel()}
+                confirm={msg.remove()}
+                onConfirm={() => void save(Object.fromEntries(clears.map((k) => [k, null])), false)}
+              >
+                <Button variant="ghost" size="sm" disabled={busy}>
+                  {msg.remove()}
+                </Button>
+              </ConfirmDialog>
+            )}
+            {keys.length > 0 && (
+              <Button type="submit" size="sm" loading={busy}>
+                {service ? msg.test_and_save() : msg.save()}
+              </Button>
+            )}
+          </div>
+        )}
+      </form>
+    </FormContext>
+  );
+};
+
+// What few people change. Opens by itself when a save was refused, since the field may be in here.
+export const Advanced = ({ children }: { children: ReactNode }) => {
+  const [open, setOpen] = useState(false);
+  const { error } = useContext(FormContext);
+  return (
+    <Disclosure open={open || error?.key !== undefined} onOpenChange={setOpen}>
+      <DisclosureTrigger>{msg.ix_advanced()}</DisclosureTrigger>
+      <DisclosureContent className="space-y-4 pt-4">{children}</DisclosureContent>
+    </Disclosure>
+  );
+};
+
+type Control = {
+  id: string;
+  value: unknown;
+  set: (value: unknown) => void;
+  locked: boolean;
+  describedBy?: string;
+};
+type As =
+  | { as?: "text"; placeholder?: string; mono?: boolean }
+  | { as: "number"; unit?: string; step?: number; placeholder?: string }
+  | { as: "switch" }
+  | { as: "choice"; options: readonly { value: string; label: string }[] }
+  // One per line.
+  | { as: "lines"; placeholder?: string }
+  | { as: "path"; placeholder?: string }
+  | { as: "own"; children: (c: Control) => ReactNode };
+
+const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
+export const texts = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+
+const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView; label: string }) => {
+  const shared = { id: c.id, "aria-describedby": c.describedBy };
+  const fallback = text(entry.default);
+  switch (as.as) {
+    case "switch":
+      return (
+        <Switch
+          id={c.id}
+          label={label}
+          checked={c.value === true}
+          disabled={c.locked}
+          describedBy={c.describedBy}
+          onChange={c.set}
+        />
+      );
+    case "choice":
+      return (
+        <Select
+          {...shared}
+          value={text(c.value ?? entry.default)}
+          disabled={c.locked}
+          onChange={(e) => c.set(e.target.value)}
+        >
+          {as.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+      );
+    case "number":
+      return (
+        <div className="flex items-center gap-2">
+          <Input
+            {...shared}
+            type="number"
+            min={0}
+            step={as.step ?? 1}
+            value={text(c.value)}
+            readOnly={c.locked}
+            placeholder={as.placeholder ?? fallback}
+            onChange={(e) => c.set(e.target.value === "" ? "" : Number(e.target.value))}
+            className="w-28"
+          />
+          {/* As wide with a unit as without, so that the fields of a page line up. */}
+          <span className="w-14 text-meta text-muted-foreground">{as.unit}</span>
+        </div>
+      );
+    case "lines":
+      return (
+        <textarea
+          {...shared}
+          value={texts(c.value).join("\n")}
+          readOnly={c.locked}
+          rows={Math.max(2, texts(c.value).length + 1)}
+          spellCheck={false}
+          placeholder={as.placeholder}
+          onChange={(e) => c.set(e.target.value === "" ? "" : e.target.value.split("\n"))}
+          className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-body outline-none read-only:text-muted-foreground focus-visible:border-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring pointer-coarse:text-field"
+        />
+      );
+    case "path":
+      return (
+        <PathInput
+          label={label}
+          value={text(c.value)}
+          readOnly={c.locked}
+          placeholder={as.placeholder ?? fallback}
+          onChange={c.set}
+        />
+      );
+    case "own":
+      return as.children(c);
+    default:
+      return (
+        <Input
+          {...shared}
+          type={entry.secret ? "password" : "text"}
+          autoComplete={entry.secret ? "new-password" : "off"}
+          spellCheck={false}
+          value={text(c.value)}
+          readOnly={c.locked}
+          placeholder={entry.secret && entry.set ? msg.setting_secret_saved() : (as.placeholder ?? fallback)}
+          onChange={(e) => c.set(e.target.value)}
+          className={as.mono ? "font-mono text-meta" : undefined}
+        />
+      );
+  }
+};
+
+const lockedBy = ({ source, where }: SettingView) =>
+  source === "env" ? msg.setting_locked_env({ where: where ?? "" }) : msg.setting_locked_file();
+
+// One setting, whichever it is: its value, a lock in place of the way to change
+// it, a saved secret that is never shown, and whether a change waits for a restart.
+export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; hint?: ReactNode } & As) => {
+  const id = useId();
+  const entry = useStore().of(k);
+  const { value, set, error } = useContext(FormContext);
+  const why = error?.key === k ? error.why : undefined;
+  const note = `${id}-note`;
+  const noted = why !== undefined || entry.pending;
+  const c = {
+    id,
+    value: value(k),
+    set: (next: unknown) => set(k, next),
+    locked: entry.locked,
+    describedBy: noted ? note : undefined,
+  };
+  const inline = as.as === "switch" || as.as === "number";
+  return (
+    <div>
+      <Field label={label} hint={hint} htmlFor={as.as === "path" ? undefined : id} inline={inline}>
+        <div className="flex items-start gap-2">
+          <div className={inline ? undefined : "min-w-0 flex-1"}>
+            <Body c={c} as={as} entry={entry} label={label} />
+          </div>
+          {entry.locked && <Locked tip={lockedBy(entry)} label={lockedBy(entry)} size={inline ? "sm" : "default"} />}
+        </div>
+      </Field>
+      {noted && (
+        <p
+          id={note}
+          role={why === undefined ? undefined : "alert"}
+          className={why === undefined ? "mt-1 text-2xs text-muted-foreground" : "mt-1 text-2xs text-destructive"}
+        >
+          {why ?? msg.setting_pending()}
+        </p>
+      )}
+    </div>
+  );
+};
+
+// Some of `all`, in the order they are asked; the ones left out are not used.
+export const OrderSetting = ({
+  k,
+  label,
+  hint,
+  all,
+}: {
+  k: string;
+  label: string;
+  hint?: string;
+  all: Record<string, string>;
+}) => (
+  <Setting k={k} label={label} hint={hint} as="own">
+    {({ value, set, locked }) => {
+      const on = texts(value).filter((x) => Object.hasOwn(all, x));
+      const row = (x: string, moves?: ReactNode) => (
+        <>
+          <span className={moves ? "flex-1" : "flex-1 text-muted-foreground"}>{all[x]}</span>
+          {moves}
+          <Switch
+            label={msg.setting_use({ name: all[x] ?? x })}
+            checked={on.includes(x)}
+            onChange={(use) => set(use ? [...on, x] : on.filter((o) => o !== x))}
+          />
+        </>
+      );
+      if (locked) return <p className="text-body text-muted-foreground">{on.map((x) => all[x]).join(", ")}</p>;
+      return (
+        <>
+          <Sortable
+            label={label}
+            values={on}
+            onValuesChange={set}
+            announce={(x, position, count) => msg.rating_position({ name: all[x] ?? x, position, count })}
+          >
+            {(x) => (
+              <SortableItem value={x}>
+                {row(
+                  x,
+                  <>
+                    <SortableMove direction="back" label={msg.rating_move_up({ name: all[x] ?? x })} />
+                    <SortableMove direction="forward" label={msg.rating_move_down({ name: all[x] ?? x })} />
+                  </>,
+                )}
+              </SortableItem>
+            )}
+          </Sortable>
+          {on.length < Object.keys(all).length && (
+            <ul className="mt-1 flex flex-col gap-1">
+              {Object.keys(all)
+                .filter((x) => !on.includes(x))
+                .map((x) => (
+                  <li key={x} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-body">
+                    {row(x)}
+                  </li>
+                ))}
+            </ul>
+          )}
+        </>
+      );
+    }}
+  </Setting>
+);
+
+export const Away = ({ href, children }: { href: string; children: string }) => (
+  <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+    {children}
+  </a>
+);
+
+// A service that needs one key and nothing else.
+export const ServiceKey = ({
+  id,
+  name,
+  k,
+  about,
+  href,
+}: {
+  id: string;
+  name: string;
+  k: string;
+  about: string;
+  // Where the key comes from.
+  href: string;
+}) => (
+  <SettingsForm
+    title={name}
+    about={
+      <>
+        {about} <Away href={href}>{msg.get_free_key()}</Away>
+      </>
+    }
+    service={{ id, name }}
+    clears={[k]}
+  >
+    <Setting k={k} label={msg.api_key()} />
+  </SettingsForm>
+);

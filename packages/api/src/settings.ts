@@ -8,6 +8,7 @@ import {
   saveLibrary,
   saveQuality,
   webIndexer as webIndexerOf,
+  checkService,
   collectChecks,
   defaultTrackers,
   clientsView,
@@ -81,20 +82,22 @@ export const settingsHandlers = (
         viewOf({ name: row.name, source: "web", enabled: row.enabled, spec: row.spec }),
       ),
     );
-  const healthReport = (remote: boolean): RA<T.HealthReport> =>
-    collectChecks({ config, db, daemonUp: true, remote }).map((all) => ({
-      instance: {
-        version,
-        webVersion,
-        pid: process.pid,
-        startedAt: health().startedAt,
-        listen: config.daemon.listen,
-        configFile: paths.configFile,
-        dbFile: paths.db,
-      },
-      checks: all,
-      at: Temporal.Now.instant().toString(),
-    }));
+  const healthReport = (remote: boolean, only: string | undefined): RA<T.HealthReport> =>
+    (only === undefined ? collectChecks({ config, db, daemonUp: true, remote }) : checkService(config, only)).map(
+      (all) => ({
+        instance: {
+          version,
+          webVersion,
+          pid: process.pid,
+          startedAt: health().startedAt,
+          listen: config.daemon.listen,
+          configFile: paths.configFile,
+          dbFile: paths.db,
+        },
+        checks: all,
+        at: Temporal.Now.instant().toString(),
+      }),
+    );
   const trackersView = (): RA<T.TrackersView> =>
     lift(defaultTrackers(config, db)).map((trackers) => ({
       trackers,
@@ -186,6 +189,6 @@ export const settingsHandlers = (
     // Browsing the host's folders is the owner's business, like setting them.
     listDirs: ({ query }) => fromSafe(dirs(query.path)),
     // Local checks only unless ?remote: those call every configured service.
-    health: ({ query }) => healthReport(query.remote === true),
+    health: ({ query }) => healthReport(query.remote === true, query.only),
   };
 };

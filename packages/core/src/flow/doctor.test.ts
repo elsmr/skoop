@@ -1,10 +1,10 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { parseConfig } from "../config";
 import { openDb } from "../db";
 import { unwrap } from "../test";
-import { collectChecks } from "./doctor";
+import { checkService, collectChecks } from "./doctor";
 
 const run = async (enrich: Record<string, unknown>, auth?: Record<string, unknown>, name = "subtitles") => {
   const dir = await mkdtemp(`${tmpdir()}/skoop-doctor-`);
@@ -19,6 +19,21 @@ test("subtitles: a warning when languages are wanted but no provider can fetch t
   expect(await run({})).toMatchObject({ ok: "warn", group: "media" });
   expect(await run({ subtitles: { languages: [] } })).toBeUndefined();
   expect(await run({ subtitles: { subdl: { api_key: "k" } } })).toBeUndefined();
+});
+
+test("one service is tried by name, also when the order leaves it out; a refused key has a code", async () => {
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => new Response("no", { status: 401 }), { preconnect: () => {} }),
+  );
+  const config = unwrap(
+    parseConfig({ metadata: { order: ["cinemeta"], tmdb: { api_key: "k" }, omdb: { api_key: "k" } } }),
+  );
+  expect(await checkService(config, "tmdb")).toBeOk([
+    expect.objectContaining({ name: "tmdb", ok: false, code: "key_refused" }),
+  ]);
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(await checkService(config, "plex")).toBeOk([]);
+  fetched.mockRestore();
 });
 
 afterEach(() => {

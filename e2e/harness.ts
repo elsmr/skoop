@@ -276,6 +276,16 @@ const rss = (releases: FakeRelease[]) =>
 
 const json = (body: unknown) => Response.json(body);
 
+const SERVICES: Record<string, unknown> = {
+  "3/configuration": {},
+  "": { Response: "True" },
+  "imdb/any/tt0111161": {},
+  "api/v1/login": { token: "t" },
+  "api/v1/infos/user": { data: { allowed_downloads: 20, remaining_downloads: 20 } },
+  "System/Info": { Version: "10.11.0" },
+  "library/sections": { MediaContainer: { Directory: [] } },
+};
+
 // One server plays every upstream. Requests arrive through the
 // SKOOP_E2E_UPSTREAM rewrite in adapters/http.ts (leading /<host>/) or
 // directly (torrent files fetched by the engine).
@@ -291,6 +301,15 @@ export const fakes = () => {
       const segs = u.pathname.split("/").filter(Boolean);
       if (segs[0]?.includes(".")) segs.shift();
       const [head, ...rest] = segs;
+      const key =
+        ["api_key", "apikey"].map((k) => u.searchParams.get(k)).find((k) => k !== null) ??
+        req.headers.get("x-plex-token") ??
+        req.headers.get("api-key") ??
+        /Token="([^"]*)"/.exec(req.headers.get("authorization") ?? "")?.[1];
+      // What each service that wants a key says to a wrong one, and to any other when it is only tried.
+      if (key === "wrong") return new Response("no", { status: 401 });
+      const tried = SERVICES[segs.join("/")];
+      if (tried && key !== undefined) return json(tried);
       // The browser comes here directly, the daemon through the rewrite.
       if (head === "oidc") return idp.handle(req);
       if (head === "catalog") {
