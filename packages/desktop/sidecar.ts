@@ -37,4 +37,6 @@ await (given
     : $`bun run --cwd ${dir}/../.. build:web && bun build --compile --minify --target=${target} src/main.ts --outfile ${out}`.cwd(
         cli,
       ));
+// One built elsewhere has it already.
+if (exe && !given) await $`bun windows-version.ts ${out}`.cwd(cli);
 console.log(out);
