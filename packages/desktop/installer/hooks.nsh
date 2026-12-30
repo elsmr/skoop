@@ -22,7 +22,10 @@
 Var SkoopOneClick
 ; 1 when a version is installed already.
 Var SkoopOverInstalled
-; 1 once files are being replaced, when the label no longer follows the steps.
+; Our label in place of NSIS's, which names every file and command and is only
+; shown for the reason of an abort.
+Var SkoopLabel
+; 1 once files are being replaced: from there an abort gives no reason.
 Var SkoopCopying
 Var SkoopDpi
 
@@ -154,26 +157,35 @@ Caption "$(^Name)" ; without NSIS's " Setup"
     !insertmacro SkoopPlace $5 124 44 112 112
 
     ; Without its theme the bar takes our colours and loses its bevel.
-    System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w "", w "")'
+    System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w " ", w " ")'
     System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.ProgressBar, i -20, i 0)' ; GWL_EXSTYLE
     System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.ProgressBar, i -16, i 0x50000001)' ; WS_CHILD | WS_VISIBLE | PBS_SMOOTH
     SendMessage $mui.InstFilesPage.ProgressBar 0x2001 0 ${SKOOP_TRACK_BGR} ; PBM_SETBKCOLOR
     SendMessage $mui.InstFilesPage.ProgressBar 0x0409 0 ${SKOOP_BAR_BGR} ; PBM_SETBARCOLOR
     !insertmacro SkoopPlace $mui.InstFilesPage.ProgressBar 70 188 220 4
 
+    System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "", i 0x50000081, i 0, i 0, i 0, i 0, p $mui.InstFilesPage, p 0, p 0, p 0) p .s' ; WS_CHILD | WS_VISIBLE | SS_NOPREFIX | SS_CENTER
+    Pop $SkoopLabel
     CreateFont $6 "Segoe UI" 10
+    SendMessage $SkoopLabel ${WM_SETFONT} $6 1
+    SetCtlColors $SkoopLabel ${SKOOP_FOREGROUND} ${SKOOP_BACKGROUND}
+    !insertmacro SkoopPlace $SkoopLabel 24 208 312 60
+    SendMessage $SkoopLabel ${WM_SETTEXT} 0 "STR:Installing ${PRODUCTNAME}${U+2026}"
     SendMessage $mui.InstFilesPage.Text ${WM_SETFONT} $6 1
     SetCtlColors $mui.InstFilesPage.Text ${SKOOP_FOREGROUND} ${SKOOP_BACKGROUND}
-    System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.Text, i -16, i 0x50000081)' ; WS_CHILD | WS_VISIBLE | SS_NOPREFIX | SS_CENTER
+    System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.Text, i -16, i 0x40000081)' ; SS_NOPREFIX | SS_CENTER
     !insertmacro SkoopPlace $mui.InstFilesPage.Text 24 208 312 60
-    SendMessage $mui.InstFilesPage.Text ${WM_SETTEXT} 0 "STR:Installing ${PRODUCTNAME}${U+2026}"
+    ShowWindow $mui.InstFilesPage.Text ${SW_HIDE}
   FunctionEnd
 
   Function SkoopAfter
     IfAbort 0 done
     ShowWindow $mui.InstFilesPage.ProgressBar ${SW_HIDE}
     ${If} $SkoopCopying = 1
-      SendMessage $mui.InstFilesPage.Text ${WM_SETTEXT} 0 "STR:${PRODUCTNAME} was not installed. Close this window and try again."
+      SendMessage $SkoopLabel ${WM_SETTEXT} 0 "STR:${PRODUCTNAME} was not installed. Close this window and try again."
+    ${Else}
+      ShowWindow $SkoopLabel ${SW_HIDE}
+      ShowWindow $mui.InstFilesPage.Text ${SW_SHOW}
     ${EndIf}
     done:
   FunctionEnd
@@ -214,18 +226,15 @@ Caption "$(^Name)" ; without NSIS's " Setup"
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  DetailPrint "Installing ${PRODUCTNAME}${U+2026}"
   !insertmacro SkoopStop
   ${If} $SkoopOverInstalled = 1
     ; Back to an update: a desktop shortcut someone removed stays removed.
     StrCpy $UpdateMode 1
   ${EndIf}
   StrCpy $SkoopCopying 1
-  SetDetailsPrint listonly ; not a line per file
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  SetDetailsPrint both
   ${If} $SkoopOneClick = 1
     Call RunMainBinary
   ${EndIf}
