@@ -33,7 +33,8 @@ const LOCAL: &str = "http://tauri.localhost";
 const LOCAL: &str = "tauri://localhost";
 
 // The page's side of the IPC (packages/web player/native.ts) uses the shell
-// only at this level or above; bump it when a command or event changes shape.
+// only at this level or above; bump it when a command or event changes shape,
+// or mpv.rs lets more through.
 const IPC_LEVEL: u32 = 1;
 
 // What the window is connected to. Dropping the sidecar stops the built-in server.
@@ -177,24 +178,55 @@ fn switch_server(app: AppHandle) {
     let _ = app.clone().run_on_main_thread(move || show_connect(&app));
 }
 
+fn connected_to(app: &AppHandle) -> Option<String> {
+    let server = app.state::<Server>();
+    let server = server.0.lock().ok()?;
+    server.as_ref().map(|c| c.url.clone())
+}
+
+// A debug build's player test page, which is the shell's own, may do anything.
+fn let_through(window: &WebviewWindow, answer: Result<(), String>) -> Result<(), String> {
+    let Err(why) = answer else { return Ok(()) };
+    let test_page = format!("{LOCAL}/player-test.html");
+    if cfg!(debug_assertions) && window.url().is_ok_and(|u| u.as_str() == test_page) {
+        return Ok(());
+    }
+    eprintln!("refused: {why}");
+    Err(why)
+}
+
 // Async so they run off the main thread: mpv calls can wait on its core,
 // which may itself be waiting for a frame to be drawn.
 #[tauri::command]
-async fn mpv_command(mpv: State<'_, Arc<Mpv>>, args: Vec<String>) -> Result<(), String> {
+async fn mpv_command(
+    window: WebviewWindow,
+    mpv: State<'_, Arc<Mpv>>,
+    args: Vec<String>,
+) -> Result<(), String> {
+    let origin = connected_to(window.app_handle());
+    let_through(&window, mpv::may_run(&args, origin.as_deref()))?;
     mpv.command(&args)
 }
 
 #[tauri::command]
-async fn mpv_set(mpv: State<'_, Arc<Mpv>>, name: String, value: String) -> Result<(), String> {
+async fn mpv_set(
+    window: WebviewWindow,
+    mpv: State<'_, Arc<Mpv>>,
+    name: String,
+    value: String,
+) -> Result<(), String> {
+    let_through(&window, mpv::may_set(&name))?;
     mpv.set(&name, &value)
 }
 
 // Many properties in one IPC round trip; missing ones come back as null.
 #[tauri::command]
 async fn mpv_get(
+    window: WebviewWindow,
     mpv: State<'_, Arc<Mpv>>,
     names: Vec<String>,
 ) -> Result<Vec<Option<String>>, String> {
+    let_through(&window, names.iter().try_for_each(|n| mpv::may_get(n)))?;
     Ok(names.iter().map(|n| mpv.get(n)).collect())
 }
 
@@ -663,15 +695,9 @@ fn open_in_browser(url: &Url) {
 
 // The web app's own settings page, on whichever server the window shows.
 fn open_settings(app: &AppHandle) {
-    let base = app
-        .state::<Server>()
-        .0
-        .lock()
-        .ok()
-        .and_then(|s| s.as_ref().map(|c| c.url.clone()));
     if let (Some(window), Some(Ok(url))) = (
         app.get_webview_window("main"),
-        base.map(|b| Url::parse(&format!("{b}/settings"))),
+        connected_to(app).map(|b| Url::parse(&format!("{b}/settings"))),
     ) {
         let _ = window.navigate(url);
     }
@@ -823,6 +849,8 @@ fn main() {
                 ("keep-open", "yes"),
                 ("idle", "yes"),
                 ("input-default-bindings", "no"),
+                // A playlist in place of a film could name files on other servers.
+                ("access-references", "no"),
                 ("terminal", "yes"),
                 ("msg-level", "all=info"),
             ]);
