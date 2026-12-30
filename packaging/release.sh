@@ -27,7 +27,8 @@ for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
   rm -r "$out/$t"
 done
 # Windows (experimental) gets a zip, which Explorer opens; the formula never lists it.
-(cd packages/cli && bun build --compile --minify --target=bun-windows-x64 src/main.ts --outfile dist/release/windows-x64/skoop.exe)
+(cd packages/cli && bun build --compile --minify --target=bun-windows-x64 src/main.ts --outfile dist/release/windows-x64/skoop.exe &&
+  bun windows-version.ts dist/release/windows-x64/skoop.exe)
 (cd "$out/windows-x64" && zip -q -X ../skoop-windows-x64.zip skoop.exe)
 rm -r "$out/windows-x64"
 (cd "$out" && shasum -a 256 skoop-*.tar.gz skoop-windows-x64.zip > SHA256SUMS && cat SHA256SUMS)
