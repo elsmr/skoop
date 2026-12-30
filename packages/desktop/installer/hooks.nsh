@@ -52,6 +52,11 @@ Caption "$(^Name)" ; without NSIS's " Setup"
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW SkoopProgress
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE SkoopAfter
   !insertmacro MUI_PAGE_INIT
+  ; The white "verifying installer" box, shown when the checksum takes over a
+  ; second. Without the dialog NSIS still checks, unseen, and still refuses a
+  ; damaged file; CRCCheck off would find it halfway through copying, or crash.
+  ; After MUI_PAGE_INIT, which puts the dialog in.
+  PERemoveResource "#Dialog" "#111" "ALL"
   !insertmacro MUI_PAGEDECLARATION_INSTFILES
   !insertmacro SkoopFunctions
 !macroend
