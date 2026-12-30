@@ -2,7 +2,7 @@
 // expects an externalBin: binaries/skoop-<rust target triple>[.exe].
 // `bun sidecar.ts [triple]`: this host's, or another target's, cross-compiled
 // by Bun with that target's rqbit addon (`bun run build:rqbit <triple>`).
-// The Windows installer from macOS (NSIS only; MSI needs WiX on Windows), with
+// The Windows installer from macOS, with
 // cargo-xwin, Homebrew's llvm, lld and nsis on PATH:
 //   bun sidecar.ts x86_64-pc-windows-msvc && bun deps.ts x86_64-pc-windows-msvc &&
 //   bunx @tauri-apps/cli@2 build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --config tauri.bundle.conf.json
