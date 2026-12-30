@@ -16,6 +16,7 @@ import {
   hashPassword,
   log,
   listUsers,
+  oidcProvider,
   openDb,
   parseConfig,
   revokeUserAuth,
@@ -2114,4 +2115,25 @@ test("logout: a sign-in under way when its session ends does not outlive it; one
     await Bun.sleep(2);
     expect(errorOf(await tab.signIn("u-1"))).toBe("signed in, at /");
   }
+});
+
+test("before it is saved, a provider that is silent and one that calls itself something else are told apart", async () => {
+  const idp = serveFakeOidc({ people: PEOPLE });
+  const at = (issuer: string) =>
+    oidcProvider({
+      issuer,
+      client_id: idp.clientId,
+      client_secret: idp.clientSecret,
+      scopes: [],
+      allow_http: false,
+      groups_claim: "groups",
+    }).test();
+  expect((await at(idp.issuer)).isOk()).toBe(true);
+  expect(await at(`${idp.issuer}/`)).toMatchObject({
+    error: { code: "provider_misnamed", params: { key: "auth.oidc.issuer", itself: idp.issuer } },
+  });
+  await idp.stop();
+  expect(await at(idp.issuer)).toMatchObject({
+    error: { code: "provider_unreachable", params: { key: "auth.oidc.issuer" } },
+  });
 });

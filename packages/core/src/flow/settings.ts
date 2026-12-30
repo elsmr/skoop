@@ -264,7 +264,8 @@ export type Settings = {
   // Always what is in force: read from it at each use, and a save counts.
   config: Config;
   view: () => SettingsView;
-  save: (patch: Patch) => RA<SettingsView>;
+  // `vet` hears what would be in force, once everything here lets it through.
+  save: (patch: Patch, vet?: (next: Config) => RA<unknown>) => RA<SettingsView>;
 };
 
 export const openSettings = (sources: Sources, db: Db): R<Settings> => {
@@ -350,7 +351,7 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
           );
       };
 
-      const save = (patch: Patch): RA<SettingsView> => {
+      const save: Settings["save"] = (patch, vet = () => okAsync(undefined)) => {
         const entries = Object.entries(patch);
         const bad = entries
           .map(([key, value]) => keyWhy(key, value) ?? sentElsewhere(key, patch))
@@ -363,7 +364,7 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
               const w = why({ key, value, next, running: state.config, db });
               return w === undefined ? [] : [refused(key, w)];
             })[0];
-            return wrong ? lift(err(wrong)) : okAsync(undefined);
+            return wrong ? lift(err(wrong)) : vet(next);
           })
           .andThen(() =>
             traverse(

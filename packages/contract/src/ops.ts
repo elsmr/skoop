@@ -535,7 +535,8 @@ export const ops = {
     path: "/api/settings",
     scope: "settings:write",
     summary:
-      "Save settings by key, all of them or none; null goes back to the default. Refused where the environment or config.toml sets one, and for a value the daemon could not start with.",
+      "Save settings by key, all of them or none; null goes back to the default. Refused where the environment or config.toml sets one, and for a value the daemon could not start with. A new OpenID provider is asked first, unless `unchecked`.",
+    query: v.object({ unchecked: v.optional(v.boolean()) }),
     body: SettingsPatch,
     output: SettingsView,
   },

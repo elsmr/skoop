@@ -342,7 +342,7 @@ const Tweaks = () => {
                   onChange={(next) => set(next ?? "")}
                 />
                 <p className="mt-1 text-2xs text-muted-foreground">
-                  {texts(value).length ? msg.ranked_hint() : msg.as_the_profile()}
+                  {texts(value).length ? msg.ranked_hint() : msg.tweaks_unset()}
                 </p>
               </>
             )}

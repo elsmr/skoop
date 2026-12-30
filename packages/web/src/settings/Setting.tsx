@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useState } from "react";
 import type { Check, SettingsPatch, SettingsView, SettingView } from "@skoop/contract";
 import {
   Button,
@@ -19,6 +19,7 @@ import {
   Switch,
   toast,
 } from "@skoop/ui";
+import type { Failure } from "@skoop/std/result";
 import { checkService, settings } from "@/api/settings";
 import { m as msg } from "@/paraglide/messages";
 import { useFetched } from "@/shared/hooks";
@@ -35,8 +36,10 @@ type Form = {
   // "" is the way back to the default.
   set: (key: string, value: unknown) => void;
   error?: { key?: string; why: string };
+  // A field says it is there, until what it returns is called.
+  shows: (key: string) => () => void;
 };
-const FormContext = createContext<Form>({ value: () => undefined, set: () => {} });
+const FormContext = createContext<Form>({ value: () => undefined, set: () => {}, shows: () => () => {} });
 
 // A key with a name in it, like titles.tt0000001.quality, is listed only once it is set.
 const unset = (key: string): SettingView => ({
@@ -84,6 +87,14 @@ export const changes = (drafts: Record<string, unknown>, of: Store["of"]): Setti
       }),
   );
 
+// Why the daemon refused, for the field it names.
+const refusal = ({ code, message, params }: Failure, again: boolean) =>
+  again
+    ? msg.setting_secret_again()
+    : code === "provider_misnamed"
+      ? msg.provider_misnamed({ itself: params?.itself ?? "" })
+      : message.replace(`${params?.key}: `, "");
+
 type Service = {
   // As /api/health calls it.
   id: string;
@@ -109,7 +120,21 @@ const Tried = ({ service, check }: { service: Service; check: Check | "busy" }) 
   );
 };
 
-type Question = { title: string; description: string; confirm: string };
+type Question = { title: string; description: ReactNode; confirm: string };
+
+// The question to ask about a change with `risks`; none without.
+export const risksOf = (risks: string[]): Question | undefined =>
+  risks.length === 0
+    ? undefined
+    : {
+        title: msg.risk_title(),
+        description: risks.map((r) => (
+          <span key={r} className="mb-2 block last:mb-0">
+            {r}
+          </span>
+        )),
+        confirm: msg.save_anyway(),
+      };
 
 // Fields saved together. Save shows once something changed. With a `service`,
 // saving tries it. `clears` are the keys Remove takes away at once. `ask` says
@@ -119,6 +144,7 @@ export const SettingsForm = ({
   about,
   service,
   clears = [],
+  removing,
   ask,
   children,
 }: {
@@ -126,6 +152,8 @@ export const SettingsForm = ({
   about?: ReactNode;
   service?: Service;
   clears?: string[];
+  // Said before Remove does it.
+  removing?: string;
   ask?: (patch: SettingsPatch) => Question | undefined;
   children: ReactNode;
 }) => {
@@ -134,7 +162,12 @@ export const SettingsForm = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Form["error"]>();
   const [check, setCheck] = useState<Check | "busy">();
-  const [question, setQuestion] = useState<Question>();
+  const [question, setQuestion] = useState<Question & { yes: () => void }>();
+  const [shown, setShown] = useState<readonly string[]>([]);
+  const shows = useCallback((key: string) => {
+    setShown((all) => [...all, key]);
+    return () => setShown((all) => all.toSpliced(all.indexOf(key), 1));
+  }, []);
   const id = useId();
   const patch = changes(drafts, of);
   const keys = Object.keys(patch);
@@ -145,15 +178,22 @@ export const SettingsForm = ({
     setError(undefined);
     setCheck(undefined);
   };
-  const save = async (next: SettingsPatch, trying: boolean) => {
+  const save = async (next: SettingsPatch, trying: boolean, unchecked = false) => {
     setBusy(true);
     setError(undefined);
-    const saved = await settings.set(next);
+    const saved = await settings.set(next, unchecked);
     setBusy(false);
     if (saved.isErr()) {
-      const { message, params } = saved.error;
+      const { code, params } = saved.error;
       const key = typeof params?.key === "string" ? params.key : undefined;
-      setError({ key, why: key === undefined ? message : message.replace(`${key}: `, "") });
+      if (code === "provider_unreachable")
+        setQuestion({
+          title: msg.provider_silent_q(),
+          description: msg.provider_silent({ why: params?.why ?? "" }),
+          confirm: msg.save_anyway(),
+          yes: () => void save(next, trying, true),
+        });
+      else setError({ key, why: refusal(saved.error, key !== undefined && of(key).secret && !(key in next)) });
       return;
     }
     put(saved.value);
@@ -173,7 +213,7 @@ export const SettingsForm = ({
     );
   };
   return (
-    <FormContext value={{ value, set, error }}>
+    <FormContext value={{ value, set, error, shows }}>
       <form
         aria-labelledby={title === undefined ? undefined : id}
         className="space-y-4"
@@ -181,7 +221,7 @@ export const SettingsForm = ({
           e.preventDefault();
           if (keys.length === 0 || busy) return;
           const asked = ask?.(patch);
-          if (asked) setQuestion(asked);
+          if (asked) setQuestion({ ...asked, yes: () => void save(patch, true) });
           else void save(patch, true);
         }}
       >
@@ -193,7 +233,7 @@ export const SettingsForm = ({
             description={question.description}
             cancel={msg.cancel()}
             confirm={question.confirm}
-            onConfirm={() => void save(patch, true)}
+            onConfirm={question.yes}
           />
         )}
         {title !== undefined && (
@@ -206,7 +246,7 @@ export const SettingsForm = ({
         )}
         {children}
         {service && check && <Tried service={service} check={check} />}
-        {error && error.key === undefined && (
+        {error && !(error.key !== undefined && shown.includes(error.key)) && (
           <p role="alert" className="text-meta text-destructive">
             {error.why}
           </p>
@@ -220,7 +260,7 @@ export const SettingsForm = ({
               <ConfirmDialog
                 icon={<Trash2 />}
                 title={msg.setting_remove_q({ name: title ?? "" })}
-                description={msg.setting_remove_hint()}
+                description={removing ?? msg.setting_remove_hint()}
                 cancel={msg.cancel()}
                 confirm={msg.remove()}
                 onConfirm={() => void save(Object.fromEntries(clears.map((k) => [k, null])), false)}
@@ -263,6 +303,7 @@ type Control = {
 };
 type As =
   | { as?: "text"; placeholder?: string; mono?: boolean }
+  | { as: "date" }
   | { as: "number"; unit?: string; step?: number | "any"; placeholder?: string }
   | { as: "switch" }
   | { as: "choice"; options: readonly { value: string; label: string }[] }
@@ -271,7 +312,7 @@ type As =
   | { as: "path"; placeholder?: string }
   | { as: "own"; children: (c: Control) => ReactNode };
 
-const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
+export const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
 export const texts = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
 
 const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView; label: string }) => {
@@ -322,6 +363,16 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
           <span className="w-14 text-meta text-muted-foreground">{as.unit}</span>
         </div>
       );
+    case "date":
+      return (
+        <Input
+          {...shared}
+          type="date"
+          value={text(c.value)}
+          readOnly={c.locked}
+          onChange={(e) => c.set(e.target.value)}
+        />
+      );
     case "lines":
       return (
         <textarea
@@ -368,11 +419,18 @@ export const lockedBy = ({ source, where }: SettingView) =>
   source === "env" ? msg.setting_locked_env({ where: where ?? "" }) : msg.setting_locked_file();
 
 // One setting, whichever it is: its value, a lock in place of the way to change
-// it, a saved secret that is never shown, and whether a change waits for a restart.
-export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; hint?: ReactNode } & As) => {
+// it (`lock` says why, if not the usual), a saved secret that is never shown, and whether a change waits for a restart.
+export const Setting = ({
+  k,
+  label,
+  hint,
+  lock,
+  ...as
+}: { k: string; label: string; hint?: ReactNode; lock?: string } & As) => {
   const id = useId();
   const entry = useStore().of(k);
-  const { value, set, error } = useContext(FormContext);
+  const { value, set, error, shows } = useContext(FormContext);
+  useLayoutEffect(() => shows(k), [shows, k]);
   const why = error?.key === k ? error.why : undefined;
   const note = `${id}-note`;
   const noted = why !== undefined || entry.pending;
@@ -391,7 +449,9 @@ export const Setting = ({ k, label, hint, ...as }: { k: string; label: string; h
           <div className={inline ? undefined : "min-w-0 flex-1"}>
             <Body c={c} as={as} entry={entry} label={label} />
           </div>
-          {entry.locked && <Locked tip={lockedBy(entry)} label={lockedBy(entry)} size={inline ? "sm" : "default"} />}
+          {entry.locked && (
+            <Locked tip={lock ?? lockedBy(entry)} label={lock ?? lockedBy(entry)} size={inline ? "sm" : "default"} />
+          )}
         </div>
       </Field>
       {noted && (

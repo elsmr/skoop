@@ -327,6 +327,58 @@ test("settings: moving asks first, a refused value says why beside its field, a 
   await d.asUser("owner", "correct horse");
 });
 
+test("settings: a provider is asked before it is saved and works after a restart; what would shut the owner out is asked about", async () => {
+  const mine = await home(fake.url);
+  const first = await daemon(mine);
+  await first.claim("me", "correct horse");
+  const context = await browser.newContext();
+  const p = await context.newPage();
+  await p.goto(`${first.url}/settings/sign-in`);
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Sign in" }).click();
+  await p.getByRole("button", { name: "Set up" }).click();
+  const provider = p.getByRole("form", { name: "Sign in with your own provider" });
+  const save = provider.getByRole("button", { name: "Save" });
+  const question = p.getByRole("alertdialog");
+  const answer = (name: string) => question.getByRole("button", { name }).click();
+  await provider.getByLabel("Its address").fill(`${fake.url}/nobody-here`);
+  await provider.getByLabel("Client ID").fill(fake.idp.clientId);
+  await provider.getByLabel("Client secret").fill(fake.idp.clientSecret);
+  await save.click();
+  await visible(question.getByText("Everyone with an account at"));
+  await answer("Save anyway");
+  await visible(question.getByText("The provider did not answer as one"));
+  await answer("Cancel");
+
+  await provider.getByLabel("Its address").fill(`${fake.idp.issuer}/`);
+  await save.click();
+  await answer("Save anyway");
+  await visible(provider.getByRole("alert").filter({ hasText: `This provider calls itself ${fake.idp.issuer}` }));
+
+  await provider.getByLabel("Its address").fill(fake.idp.issuer);
+  await save.click();
+  await answer("Save anyway");
+  await visible(provider.getByText("Saved, and waiting for Skoop to restart.").first());
+
+  await p.goto(`${first.url.replace("127.0.0.1", "localhost")}/settings/network`);
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Sign in" }).click();
+  await p.getByLabel("Addresses people open Skoop on").fill("https://skoop.example");
+  await p.getByRole("button", { name: "Save" }).click();
+  await visible(question.getByText(`Skoop then refuses ${new URL(p.url()).origin}`));
+  await answer("Cancel");
+  await first.stop();
+
+  const second = await daemon(mine);
+  await context.clearCookies();
+  await p.goto(`${second.url}/login`);
+  await visible(p.getByRole("button", { name: /^Sign in with/ }).or(p.getByRole("link", { name: /^Sign in with/ })));
+  await context.close();
+  await second.stop();
+}, 90_000);
+
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.

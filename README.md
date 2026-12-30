@@ -308,6 +308,11 @@ not, also for an owner who never had a password or was turned off: it turns them
 Settings → Users. An account at your provider still signs them in too. If it isn't theirs, unlink it
 under Settings → General, then remove TVs and apps they don't know under Settings → Devices: those stay.
 
+Locked out by an address set under Settings → Network instead? On the machine itself, open
+`http://127.0.0.1:5700` (your port, or the address in `daemon.listen`): Skoop's own IP addresses are let in
+whatever `daemon.origins` says. If it listens somewhere nobody can reach, start it with
+`SKOOP_DAEMON__LISTEN=127.0.0.1:5700`, which wins over what was saved in the app.
+
 #### Sign in with your own provider
 
 People can also sign in at an OpenID Connect provider, such as Authentik, Keycloak or Pocket ID.
