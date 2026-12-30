@@ -80,8 +80,6 @@ export const Quality = tab("quality", {
   },
 });
 export const Playback = tab("playback");
-export const Indexers = tab("indexers");
-export const NoIndexers = tab("indexers", { "/api/indexers": [] });
 export const Trackers = tab("trackers", {
   "/api/settings/trackers": { trackers: ["udp://tracker.example.org:1337/announce"], source: "web" },
 });
