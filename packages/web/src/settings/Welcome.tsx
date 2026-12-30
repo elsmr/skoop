@@ -213,7 +213,11 @@ const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode;
 };
 
 const Steps = ({ wanted }: { wanted?: string }) => {
-  const [, navigate] = useLocation();
+  const [path, navigate] = useLocation();
+  const here = useRef(path);
+  useEffect(() => {
+    here.current = path;
+  }, [path]);
   const [library, setLibrary] = useFetched(() => roots.get());
   const steps = library && stepsFor(library);
   const last = setupAt();
@@ -228,7 +232,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
   const leave = (how: Outcome) => {
     saveOutcome(step, how);
     // A save that took long may end after the step was left.
-    if (location.pathname !== welcomePath(step)) return;
+    if (here.current !== welcomePath(step)) return;
     navigate(welcomePath(steps[steps.indexOf(step) + 1] ?? step));
   };
   const ways: Ways = {

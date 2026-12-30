@@ -66,7 +66,7 @@ const NAV: [string, () => string][] = [
 
 export const ShortcutsDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent closeLabel={msg.close()} className="sm:max-w-lg">
+    <DialogContent closeLabel={msg.close()} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{msg.keyboard_shortcuts()}</DialogTitle>
         <DialogDescription>{msg.shortcuts_description()}</DialogDescription>
