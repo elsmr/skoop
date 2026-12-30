@@ -11,7 +11,7 @@ import { cap } from "@/shared/format";
 import { Help } from "@/shared/Help";
 import { m as msg } from "@/paraglide/messages";
 import { desktop, shellServer } from "@/player/native";
-import { WELCOME } from "@/routes";
+import { saveSetup } from "@/settings/onboarding";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -108,8 +108,7 @@ const field = "h-11 text-field md:text-field";
 // Checking feels like something happened even when the daemon answers instantly.
 const CHECK_MS = 1000;
 
-// `next`: where to go once signed in, when not where the user came from.
-export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
+export const Login = ({ onDone }: { onDone: () => void }) => {
   // The desktop app opens its own fresh server with the setup code in the
   // URL; app and server ship together, so only the account is asked for.
   const [welcome] = useState(() => desktop() !== undefined && new URLSearchParams(location.search).has("token"));
@@ -228,7 +227,10 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
         : undefined;
     const err = current ? await claimWith(current) : first;
     setBusy(false);
-    if (!err) return onDone(claim && welcome ? WELCOME : undefined);
+    if (!err) {
+      if (claim) saveSetup("folders");
+      return onDone();
+    }
     // The desktop app's own server never asks for its code; the button retries.
     if (welcome && err.status === 403) return setError(msg.account_not_created());
     // The code was accepted a moment ago; if it is refused now it rotated under us.

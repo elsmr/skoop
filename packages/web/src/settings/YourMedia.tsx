@@ -1,20 +1,20 @@
-import { Button, IconButton, Radio, RadioGroup, Select, toast } from "@skoop/ui";
-import { FolderPlus, Trash2 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
-import { useLocation } from "wouter";
-import { roots } from "@/api/settings";
 import { okAsync } from "@skoop/std/result";
-import { can } from "@/auth/session";
-import { desktop, type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
-import { ORGANIZE, WELCOME } from "@/routes";
-import { useTask } from "@/shared/hooks";
+import { Button, IconButton, Radio, RadioGroup, Select } from "@skoop/ui";
+import { FolderPlus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import type { LibraryView } from "@skoop/contract";
+import { roots } from "@/api/settings";
+import { type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
+import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
+import { settable } from "./onboarding";
+import { PathInput } from "./PathInput";
 
 type Fresh = NonNullable<ShellServer["fresh"]>;
 type Choice = "fresh" | "media";
 
 // Where the folders go when nothing of a kind was picked.
-const library = (fresh: Fresh, choice: Choice, picked: PickedRoot[]) => {
+const libraryOf = (fresh: Fresh, choice: Choice, picked: PickedRoot[]) => {
   const of = (kind: PickedRoot["kind"]) => picked.filter((r) => r.kind === kind).map((r) => r.path);
   const pick = (kind: PickedRoot["kind"]) => (choice === "media" && of(kind).length > 0 ? of(kind) : [fresh[kind]]);
   return { movies: pick("movies"), series: pick("series") };
@@ -65,101 +65,120 @@ const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: Picke
   </ul>
 );
 
-const Steps = ({ fresh }: { fresh: Fresh }) => {
-  const [, navigate] = useLocation();
-  const [choice, setChoice] = useState<Choice>("fresh");
-  const [picked, setPicked] = useState<PickedRoot[]>([]);
+type Props = { library: LibraryView; onSaved: (now: LibraryView) => void; onSkip: () => void };
+
+const KINDS = ["movies", "series"] as const;
+// The folders chosen here before, for someone who comes back to the step.
+const chosen = (library: LibraryView, fresh: Fresh): PickedRoot[] => {
+  const picked = KINDS.flatMap((kind) =>
+    library[kind].source === "web" ? library[kind].paths.map((path) => ({ path, kind, copies: false })) : [],
+  );
+  return picked.every((r) => r.path === fresh[r.kind]) ? [] : picked;
+};
+
+type FootProps = { disabled: boolean; saving: boolean; onSave: () => void; onSkip: () => void };
+const Foot = ({ disabled, saving, onSave, onSkip }: FootProps) => (
+  <div className="space-y-3">
+    <p className="text-meta text-muted-foreground">{msg.setup_no_folders()}</p>
+    <div className="grid grid-cols-2 gap-3">
+      <Button size="lg" variant="secondary" className="h-11 text-body" onClick={onSkip}>
+        {msg.setup_skip()}
+      </Button>
+      <Button size="lg" className="h-11 text-body" disabled={disabled} loading={saving} onClick={onSave}>
+        {msg.continue()}
+      </Button>
+    </div>
+  </div>
+);
+
+const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) => {
+  const [picked, setPicked] = useState(() => chosen(library, fresh));
+  const [choice, setChoice] = useState<Choice>(picked.length > 0 ? "media" : "fresh");
   const [picking, pick] = useTask();
   const [saving, save] = useTask();
   const add = () =>
     pick(pickFolders, (found) =>
-      setPicked((now) => [...now, ...found.filter((r) => !now.some((x) => x.path === r.path))]),
+      setPicked((was) => [...was, ...found.filter((r) => !was.some((x) => x.path === r.path))]),
     );
+  const folders = libraryOf(fresh, choice, picked);
+  const open = KINDS.filter((k) => settable(library[k]));
   const choose = (next: string) => {
     setChoice(next === "media" ? "media" : "fresh");
     if (next === "media" && picked.length === 0) void add();
   };
-  const done = () =>
-    save(
-      () => roots.set(library(fresh, choice, picked)),
-      () => navigate(choice === "media" ? ORGANIZE : "/", { replace: true }),
-    );
   return (
-    <main className="glow relative grid min-h-dvh place-items-center p-6">
-      <title>{msg.a11y_page_title({ page: msg.your_media() })}</title>
-      <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
-      <div className="w-full max-w-md space-y-6 rounded-xl border bg-background/60 px-8 pt-10 pb-8 shadow-float glass">
-        <div className="space-y-2 text-center">
-          <h1 className="text-title font-semibold">{msg.your_media()}</h1>
-          <p className="text-body text-balance text-muted-foreground">{msg.your_media_lede()}</p>
+    <>
+      <p className="text-body text-muted-foreground">{msg.your_media_lede()}</p>
+      <RadioGroup label={msg.your_media()} value={choice} onValueChange={choose}>
+        <Option
+          value="fresh"
+          title={msg.start_fresh()}
+          hint={msg.start_fresh_hint({ movies: fresh.movies, series: fresh.series })}
+        />
+        <Option value="media" title={msg.i_have_media()} hint={msg.i_have_media_hint()} />
+      </RadioGroup>
+      {choice === "media" && (
+        <div className="space-y-3">
+          <Picked rows={picked} onChange={setPicked} />
+          <Button size="sm" variant="secondary" icon={<FolderPlus />} loading={picking} onClick={() => void add()}>
+            {msg.add_folders()}
+          </Button>
         </div>
-        <RadioGroup label={msg.your_media()} value={choice} onValueChange={choose}>
-          <Option
-            value="fresh"
-            title={msg.start_fresh()}
-            hint={msg.start_fresh_hint({ movies: fresh.movies, series: fresh.series })}
-          />
-          <Option value="media" title={msg.i_have_media()} hint={msg.i_have_media_hint()} />
-        </RadioGroup>
-        {choice === "media" && (
-          <div className="space-y-3">
-            <Picked rows={picked} onChange={setPicked} />
-            <Button size="sm" variant="secondary" icon={<FolderPlus />} loading={picking} onClick={() => void add()}>
-              {msg.add_folders()}
-            </Button>
-          </div>
-        )}
-        <Button
-          size="lg"
-          className="h-11 w-full text-body"
-          disabled={choice === "media" && picked.length === 0}
-          loading={saving}
-          onClick={() => void done()}
-        >
-          {msg.continue()}
-        </Button>
-      </div>
-    </main>
+      )}
+      <Foot
+        disabled={choice === "media" && picked.length === 0}
+        saving={saving}
+        onSave={() => void save(() => roots.set(Object.fromEntries(open.map((k) => [k, folders[k]]))), onSaved)}
+        onSkip={onSkip}
+      />
+    </>
   );
 };
 
-// The desktop app's first run on its own server, right after the account:
-// where the library lives. Elsewhere there is nothing to ask; home instead.
-export const YourMediaPage = () => {
-  const [, navigate] = useLocation();
-  const [fresh, setFresh] = useState<Fresh | null>();
-  useEffect(() => {
-    void shellServer().match(
-      (s) => setFresh(s?.local && s.fresh ? s.fresh : null),
-      (f) => {
-        toast.error(f.message);
-        setFresh(null);
-      },
-    );
-  }, []);
-  useEffect(() => {
-    if (fresh === null) navigate("/", { replace: true });
-  }, [fresh, navigate]);
-  return fresh ? <Steps fresh={fresh} /> : null;
+const NAME = { movies: msg.movies, series: msg.series };
+
+// Paths on the server, which a browser cannot pick from.
+const Typed = ({ library, onSaved, onSkip }: Props) => {
+  const open = KINDS.filter((k) => settable(library[k]));
+  const [paths, setPaths] = useState({ movies: library.movies.paths, series: library.series.paths });
+  const [saving, save] = useTask();
+  const entered = open.map((k) => [k, paths[k].map((p) => p.trim()).filter(Boolean)] as const);
+  return (
+    <>
+      <p className="text-body text-muted-foreground">{msg.your_media_lede()}</p>
+      {open.map((k) => (
+        <div key={k} className="space-y-1.5">
+          <span aria-hidden className="block text-body">
+            {NAME[k]()}
+          </span>
+          {paths[k].map((path, i) => (
+            <PathInput
+              key={i}
+              label={msg.kind_folder({ kind: NAME[k]() }) + (paths[k].length > 1 ? ` ${i + 1}` : "")}
+              value={path}
+              onChange={(next) => setPaths((was) => ({ ...was, [k]: was[k].with(i, next) }))}
+            />
+          ))}
+        </div>
+      ))}
+      <Foot
+        disabled={entered.some(([, all]) => all.length === 0)}
+        saving={saving}
+        onSave={() => void save(() => roots.set(Object.fromEntries(entered)), onSaved)}
+        onSkip={onSkip}
+      />
+    </>
+  );
 };
 
-const OFFERED = "skoop.your-media-offered";
-
-// The step again for an owner on the built-in server whose library is still
-// at the defaults (the app closed before it was answered). Once per launch:
-// sessionStorage lasts as long as the app's window.
-export const useOfferYourMedia = () => {
-  const [path, navigate] = useLocation();
-  const offer = useEffectEvent(() => {
-    if (!desktop() || !can("settings:write") || path === WELCOME || sessionStorage.getItem(OFFERED)) return;
-    sessionStorage.setItem(OFFERED, "1");
-    void shellServer()
-      .andThen((s) =>
-        s?.local && s.fresh
-          ? roots.get().map((v) => v.movies.source === "default" && v.series.source === "default")
-          : okAsync(false),
-      )
-      .map((unset) => unset && navigate(WELCOME));
-  });
-  useEffect(() => offer(), []);
+// Where the library lives. The desktop app on its own server picks folders natively and knows
+// where new ones go; anywhere else they are typed.
+export const YourMedia = (props: Props) => {
+  const [shell] = useFetched(() =>
+    shellServer()
+      .map((s) => ({ fresh: s?.local ? s.fresh : undefined }))
+      .orElse(() => okAsync({ fresh: undefined })),
+  );
+  if (!shell) return null;
+  return shell.fresh ? <Native {...props} fresh={shell.fresh} /> : <Typed {...props} />;
 };

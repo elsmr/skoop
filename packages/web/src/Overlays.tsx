@@ -5,14 +5,14 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { useLocation, useRoute, useSearch } from "wouter";
 import { ActivatePage } from "@/auth/Activate";
 import { OrganizePage } from "@/settings/Organize";
-import { YourMediaPage } from "@/settings/YourMedia";
 import { Settings, settingsPath } from "@/settings/Settings";
+import { WelcomePage } from "@/settings/Welcome";
 import { asSeed, seedOf } from "@/title/seed";
 import { type Landing, TitlePage } from "@/title/TitlePage";
 import type { Title } from "@/library/model";
 import type { PlayerOver } from "@/player/PlayerLayer";
 import { DUR, EASE, cn } from "@skoop/ui";
-import { ACTIVATE, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath, WELCOME } from "@/routes";
+import { ACTIVATE, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath, WELCOME_ROUTE } from "@/routes";
 
 // Reduced motion keeps only short crossfades.
 const REDUCED = { duration: DUR.base };
@@ -79,13 +79,14 @@ export const useOverlay = (playerOver: PlayerOver) => {
   const settings = onSettings ? (settingsRoute?.tab ?? "general") : undefined;
   const activate = path === ACTIVATE;
   const organize = path === ORGANIZE;
-  const welcome = path === WELCOME;
+  const [welcome, welcomeRoute] = useRoute(WELCOME_ROUTE);
   return {
     titleId,
     activate,
     settings,
     organize,
     welcome,
+    step: welcomeRoute?.step,
     open: titleId !== undefined || activate || onSettings || organize || welcome,
   };
 };
@@ -157,7 +158,7 @@ type Props = {
 };
 
 export const Overlays = ({
-  overlay: { open, titleId, activate, settings, organize, welcome },
+  overlay: { open, titleId, activate, settings, organize, welcome, step },
   titles,
   libUrl,
   covered,
@@ -201,7 +202,7 @@ export const Overlays = ({
       )}
       {welcome && (
         <Page key="welcome">
-          <YourMediaPage />
+          <WelcomePage step={step} />
         </Page>
       )}
       {organize && (
