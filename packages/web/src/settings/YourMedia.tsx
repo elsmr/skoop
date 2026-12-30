@@ -87,7 +87,10 @@ const Steps = ({ fresh }: { fresh: Fresh }) => {
   return (
     <main className="glow relative grid min-h-dvh place-items-center p-6">
       <title>{msg.a11y_page_title({ page: msg.your_media() })}</title>
-      <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
+      <div
+        data-tauri-drag-region
+        className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block titlebar:block"
+      />
       <div className="w-full max-w-md space-y-6 rounded-xl border bg-background/60 px-8 pt-10 pb-8 shadow-float glass">
         <div className="space-y-2 text-center">
           <h1 className="text-title font-semibold">{msg.your_media()}</h1>

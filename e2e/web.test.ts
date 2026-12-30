@@ -395,6 +395,91 @@ test("desktop: the wheel scrolls Home with the pointer over a row or the genres,
   await p.close();
 });
 
+// What packages/desktop's init script puts in a page on Windows, `tag` as an
+// older server's page is without. `calls` is every command the page sent.
+const onWindows = async (path: string, tag = true) => {
+  const context = await browser.newContext({
+    viewport: { width: 720, height: 600 },
+    storageState: await page.context().storageState(),
+  });
+  if (!tag)
+    await context.route(`${d.url}${path}`, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/<meta name="skoop-title-bar"[^>]*>/, "");
+      await route.fulfill({ response, body });
+    });
+  await context.addInitScript(() => {
+    const calls: string[] = [];
+    const invoke = async (cmd: string) => {
+      calls.push(cmd);
+    };
+    Object.assign(window, {
+      calls,
+      skoopDesktop: { ipc: 1, version: "e2e" },
+      __TAURI__: { core: { invoke }, event: { listen: async () => () => {} } },
+      __TAURI_INTERNALS__: { invoke },
+    });
+    document.addEventListener("readystatechange", () => (document.documentElement.dataset.desktop = "windows"), {
+      once: true,
+    });
+  });
+  await context.addInitScript(await Bun.file(join(import.meta.dir, "../packages/desktop/src/titlebar.js")).text());
+  const p = await context.newPage();
+  const refused: string[] = [];
+  p.on("console", (m) => {
+    if (/Content[- ]Security[- ]Policy/i.test(m.text())) refused.push(m.text());
+  });
+  await p.goto(d.url + path);
+  const calls = async () => {
+    const seen: unknown = await p.evaluate(() => Reflect.get(window, "calls"));
+    return Array.isArray(seen) ? seen.map(String) : [];
+  };
+  return { context, p, calls, refused };
+};
+
+test("desktop: on Windows the page has the window's buttons, and its own top bar leaves room for them", async () => {
+  const { context, p, calls, refused } = await onWindows("/");
+  const button = (name: string) => p.getByRole("button", { name, exact: true });
+  await visible(button("Your account"));
+  expect(await calls()).toContain("own_title_bar");
+  const edges = await Promise.all(
+    ["Your account", "Skoop menu", "Minimize", "Maximize", "Close"].map((name) => button(name).boundingBox()),
+  );
+  edges.slice(1).forEach((box, i) => {
+    const before = edges[i];
+    expect((before?.x ?? 0) + (before?.width ?? 0)).toBeLessThanOrEqual(box?.x ?? 0);
+  });
+  // The corner itself closes.
+  await p.mouse.click(719, 0);
+  for (const name of ["Skoop menu", "Minimize", "Maximize"]) await button(name).click();
+  expect((await calls()).filter((c) => /app_menu|window\|(?!is_)/.test(c))).toEqual([
+    "plugin:window|close",
+    "app_menu",
+    "plugin:window|minimize",
+    "plugin:window|internal_toggle_maximize",
+  ]);
+  await p.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
+  const back = await button("Close player").boundingBox();
+  expect(back?.x).toBeLessThan(100);
+  expect(refused).toEqual([]);
+  await context.close();
+});
+
+test("desktop: an older server's page asks for no title bar of its own, and still has the app's shortcuts", async () => {
+  const { context, p, calls } = await onWindows("/", false);
+  await visible(p.getByRole("button", { name: "Your account" }));
+  await p.keyboard.press("Control+,");
+  await p.keyboard.press("Control+Shift+S");
+  expect(await p.getByRole("button", { name: "Minimize", exact: true }).count()).toBe(0);
+  const sent = await calls();
+  expect(sent).not.toContain("own_title_bar");
+  expect(sent.filter((c) => c === "open_settings" || c === "switch_server")).toEqual([
+    "open_settings",
+    "switch_server",
+  ]);
+  await context.close();
+});
+
 test("a page over the library has its scroll bar at the window's edge, and the library under it stays put", async () => {
   const classic = await chromium.launch({
     ignoreDefaultArgs: ["--hide-scrollbars"],

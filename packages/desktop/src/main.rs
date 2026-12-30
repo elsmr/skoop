@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod mpv;
 mod server;
+#[cfg(windows)]
+mod sysmenu_windows;
 #[cfg(target_os = "linux")]
 mod video_linux;
 #[cfg(target_os = "macos")]
@@ -12,16 +14,17 @@ mod video_windows;
 use mpv::Mpv;
 use server::{Dirs, Root, Settings, Sidecar};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::ipc::CapabilityBuilder;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::url::UrlPattern;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, RunEvent, State, Url, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
@@ -169,6 +172,136 @@ async fn context_menu(
     tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
         .await
         .map_err(|e| e.to_string())
+}
+
+// Which page of the window's, counted from launch, is showing, and which last
+// said it leaves room for the window's buttons (titlebar.js).
+#[derive(Default)]
+struct TitleBar {
+    page: AtomicU32,
+    owned: AtomicU32,
+}
+
+// With the system's frame, or with the page's own title bar in its place. Linux
+// keeps the system's either way, and with it only the menu bar comes and goes.
+fn system_frame(window: &WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    let done = window.set_decorations(on);
+    #[cfg(target_os = "linux")]
+    let done = if on {
+        window.show_menu()
+    } else {
+        window.hide_menu()
+    };
+    #[cfg(target_os = "macos")]
+    let done: tauri::Result<()> = {
+        let _ = (window, on);
+        Ok(())
+    };
+    if let Err(e) = done {
+        eprintln!("window frame: {e}");
+    }
+}
+
+#[tauri::command]
+fn own_title_bar(title_bar: State<TitleBar>, window: WebviewWindow) {
+    let page = title_bar.page.load(Ordering::SeqCst);
+    title_bar.owned.store(page, Ordering::SeqCst);
+    system_frame(&window, false);
+}
+
+// An older server's page and the webview's own error page never ask for the
+// title bar, and without the system's the window could not be moved or closed.
+fn on_page_load(app: &AppHandle, event: PageLoadEvent) {
+    let page = &app.state::<TitleBar>().page;
+    if event == PageLoadEvent::Started {
+        page.fetch_add(1, Ordering::SeqCst);
+        return;
+    }
+    let (page, app) = (page.load(Ordering::SeqCst), app.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        // A page asks before it has loaded, but its call may arrive after.
+        std::thread::sleep(Duration::from_millis(500));
+        let main = app.clone();
+        // Where own_title_bar runs too, so neither acts on what the other just changed.
+        let _ = app.run_on_main_thread(move || {
+            let title_bar = main.state::<TitleBar>();
+            let showing = title_bar.page.load(Ordering::SeqCst) == page;
+            let owned = title_bar.owned.load(Ordering::SeqCst) == page;
+            if showing
+                && !owned
+                && let Some(window) = main.get_webview_window("main")
+            {
+                system_frame(&window, true);
+            }
+        });
+    });
+}
+
+fn entries(app: &AppHandle) -> tauri::Result<[MenuItem<tauri::Wry>; 3]> {
+    let item = |id, label, keys| MenuItem::with_id(app, id, label, true, keys);
+    Ok([
+        item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
+        item("switch", "Switch Server…", Some("CmdOrCtrl+Shift+S"))?,
+        item("licences", "Open Source Licences", None)?,
+    ])
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "switch" => show_connect(app),
+        "settings" => open_settings(app.clone()),
+        "licences" => open_licences(app),
+        "quit" => app.exit(0),
+        _ => {
+            if let Some(choice) = id.strip_prefix("ctx:") {
+                answer_context_menu(app, Some(choice.to_string()));
+            }
+        }
+    }
+}
+
+// The menu bar's stand-in where there is none, so it has all that bar had.
+#[tauri::command]
+fn app_menu(app: AppHandle, window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    let menu = || {
+        let [settings, switch, licences] = entries(&app)?;
+        let info = app.package_info();
+        let about = AboutMetadata {
+            name: Some(info.name.clone()),
+            version: Some(info.version.to_string()),
+            ..Default::default()
+        };
+        Menu::with_items(
+            &app,
+            &[
+                &settings,
+                &switch,
+                &PredefinedMenuItem::separator(&app)?,
+                &licences,
+                &PredefinedMenuItem::about(&app, None, Some(about))?,
+                &PredefinedMenuItem::separator(&app)?,
+                &MenuItem::with_id(&app, "quit", "Quit Skoop", true, None::<&str>)?,
+            ],
+        )
+    };
+    let menu = menu().map_err(|e| e.to_string())?;
+    // GTK counts from the corner of the window, whose own title bar and shadow
+    // can be inside it (Wayland), and the page from its own.
+    #[cfg(target_os = "linux")]
+    let (x, y) = {
+        use gtk::prelude::WidgetExt;
+        let page = window
+            .default_vbox()
+            .map_err(|e| e.to_string())?
+            .allocation();
+        (x + f64::from(page.x()), y + f64::from(page.y()))
+    };
+    // After this call returns, as the menu holds the main thread while it is open.
+    app.run_on_main_thread(move || {
+        let _ = window.popup_menu_at(&menu, LogicalPosition::new(x, y));
+    })
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -392,8 +525,14 @@ async fn connect(
         .permission("allow-server-info")
         .permission("allow-switch-server")
         .permission("allow-context-menu")
+        .permission("allow-own-title-bar")
+        .permission("allow-app-menu")
+        .permission("allow-open-settings")
         .permission("core:window:allow-start-dragging")
         .permission("core:window:allow-internal-toggle-maximize")
+        .permission("core:window:allow-is-maximized")
+        .permission("core:window:allow-minimize")
+        .permission("core:window:allow-close")
         .permission("core:event:allow-listen")
         .permission("core:event:allow-unlisten");
     // The built-in server's first run asks for media.
@@ -662,7 +801,8 @@ fn open_in_browser(url: &Url) {
 }
 
 // The web app's own settings page, on whichever server the window shows.
-fn open_settings(app: &AppHandle) {
+#[tauri::command]
+fn open_settings(app: AppHandle) {
     let base = app
         .state::<Server>()
         .0
@@ -737,7 +877,36 @@ fn main() {
         .find(|a| *a != "--hidden")
         .filter(|a| a.starts_with("--server=") || cfg!(debug_assertions))
         .cloned();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Not on Windows, which would draw it as a bar of its own under the title
+    // bar; there and on Linux the page's title bar has the entries (app_menu).
+    #[cfg(not(windows))]
+    let builder = builder.menu(|app| {
+        let menu = Menu::default(app)?;
+        let [settings, switch, licences] = entries(app)?;
+        // Where macOS users look for them: the app menu, after About.
+        #[cfg(target_os = "macos")]
+        if let Some(tauri::menu::MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
+            let separator = PredefinedMenuItem::separator(app)?;
+            app_menu.insert_items(&[&licences, &separator, &settings, &switch], 1)?;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(tauri::menu::MenuItemKind::Submenu(help)) =
+                menu.get(tauri::menu::HELP_SUBMENU_ID)
+            {
+                help.append(&licences)?;
+            }
+            menu.append(&tauri::menu::Submenu::with_items(
+                app,
+                "Server",
+                true,
+                &[&settings, &switch],
+            )?)?;
+        }
+        Ok(menu)
+    });
+    builder
         // First, so a second launch exits before it sets anything up.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_notification::init())
@@ -757,52 +926,32 @@ fn main() {
                 .js_init_script(format!(
                     "(() => {{ window.skoopDesktop = {{ ipc: {IPC_LEVEL}, version: {version:?} }}; \
                      const mark = () => document.documentElement && (document.documentElement.dataset.desktop = {:?}); \
-                     if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();",
-                    std::env::consts::OS
+                     if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();\n{}",
+                    std::env::consts::OS,
+                    include_str!("titlebar.js")
                 ))
+                .on_page_load(|webview, load| on_page_load(webview.app_handle(), load.event()))
                 .build(),
         )
         .manage(Server::default())
         .manage(Connecting::default())
         .manage(Launched(launch.is_some()))
         .manage(ContextMenu::default())
-        .menu(|app| {
-            let menu = Menu::default(app)?;
-            let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
-            let switch = MenuItem::with_id(app, "switch", "Switch Server…", true, Some("CmdOrCtrl+Shift+S"))?;
-            let licences = MenuItem::with_id(app, "licences", "Open Source Licences", true, None::<&str>)?;
-            // Where macOS users look for them: the app menu, after About.
-            #[cfg(target_os = "macos")]
-            if let Some(tauri::menu::MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
-                let separator = PredefinedMenuItem::separator(app)?;
-                app_menu.insert_items(&[&licences, &separator, &settings, &switch], 1)?;
-                return Ok(menu);
-            }
-            if let Some(tauri::menu::MenuItemKind::Submenu(help)) = menu.get(tauri::menu::HELP_SUBMENU_ID) {
-                help.append(&licences)?;
-            }
-            menu.append(&Submenu::with_items(app, "Server", true, &[&settings, &switch])?)?;
-            Ok(menu)
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "switch" => show_connect(app),
-            "settings" => open_settings(app),
-            "licences" => open_licences(app),
-            id => {
-                if let Some(choice) = id.strip_prefix("ctx:") {
-                    answer_context_menu(app, Some(choice.to_string()));
-                }
-            }
-        })
+        .manage(TitleBar::default())
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(move |app| {
             // "create": false in tauri.conf.json, as only a builder takes this handler.
             let config = app.config().app.windows.first().ok_or("no main window")?;
-            let window = WebviewWindowBuilder::from_config(app.handle(), config)?
-                .on_new_window(|url, _| {
-                    open_in_browser(&url);
-                    NewWindowResponse::Deny
-                })
-                .build()?;
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)?.on_new_window(|url, _| {
+                open_in_browser(&url);
+                NewWindowResponse::Deny
+            });
+            // The connect page, which is first, has its own title bar.
+            #[cfg(windows)]
+            let window = window.decorations(false);
+            let window = window.build()?;
+            #[cfg(windows)]
+            sysmenu_windows::attach(&window, app.handle())?;
             #[cfg(target_os = "macos")]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
             #[cfg(target_os = "linux")]
@@ -928,6 +1077,9 @@ fn main() {
             mpv_get,
             server_info,
             switch_server,
+            open_settings,
+            own_title_bar,
+            app_menu,
             context_menu,
             connect,
             pick_folders,
