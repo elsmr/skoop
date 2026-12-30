@@ -106,7 +106,12 @@ export const summarize = (files: { file: MediaFile; size: number; info?: MediaIn
 // One pass over the library: probe every file (cached), count episodes on
 // disk against what has aired. Runs in the background; `download` answers from
 // the last pass, `onProgress` fires as titles complete so the UI can fill in.
-export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: () => void) => {
+export const scanner = (
+  pl: Pick<Pipeline, "lib"> & { meta: Pick<Pipeline["meta"], "episodes"> },
+  db: Db,
+  probes: ProbeCache,
+  onProgress: () => void,
+) => {
   const media = new Map<string, T.MediaSummary>();
   const episodes = new Map<string, T.EpisodeStats>();
   const extras = new Map<string, number>();
@@ -134,7 +139,8 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
             const have = new Set(fs.map((f) => f.key));
             const aired = eps.filter((e) => e.aired !== undefined && Temporal.PlainDate.compare(e.aired, today) <= 0);
             const owned = aired.filter((e) => have.has(episodeKey(e.season, e.episode)));
-            const first = owned.toSorted((a, b) => a.season - b.season || a.episode - b.episode)[0];
+            // From the files alone: metadata can lack an episode, or be down.
+            const keys = fs.map((f) => f.key).toSorted();
             const latest = aired
               .flatMap((e) => (e.aired ? [e.aired] : []))
               .toSorted((a, b) => Temporal.PlainDate.compare(b, a))[0];
@@ -143,7 +149,7 @@ export const scanner = (pl: Pipeline, db: Db, probes: ProbeCache, onProgress: ()
               owned: owned.length,
               seasons: new Set(eps.map((e) => e.season)).size,
               latestAired: latest?.toString(),
-              firstOwned: first && episodeKey(first.season, first.episode),
+              firstOwned: keys.find((k) => !k.startsWith("S00")) ?? keys[0],
             };
           }),
         );

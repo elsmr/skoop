@@ -191,6 +191,51 @@ test("library wall shows the imported title", async () => {
   await visible(page.getByRole("link", { name: /^Harbor Lights 2017\b.*, Movie, In library/ }));
 });
 
+test("home: a title no browser decodes has Play at the top, and in the desktop app on its card too", async () => {
+  for (const desktop of [false, true]) {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      storageState: await page.context().storageState(),
+    });
+    // The daemon pushes the listing as it really is.
+    await context.addInitScript(() => {
+      const add = EventSource.prototype.addEventListener;
+      Object.assign(EventSource.prototype, {
+        addEventListener(this: EventSource, ...args: Parameters<typeof add>) {
+          if (args[0] !== "library") add.apply(this, args);
+        },
+      });
+    });
+    if (desktop)
+      await context.addInitScript(() =>
+        Object.assign(window, {
+          skoopDesktop: { ipc: 1, version: "e2e" },
+          __TAURI__: { core: { invoke: async () => null } },
+        }),
+      );
+    await context.route(/\/api\/library/, async (route) => {
+      const response = await route.fetch();
+      const listed: { rows: object[] } = await response.json();
+      const media = { files: 1, probed: 1, sizeBytes: 1, hdr: false, dv: false, video: ["mpeg2video"], audio: [] };
+      const rows = listed.rows.map((row) => ({ ...row, media: { ...media, dolby: false, subs: "none" } }));
+      await route.fulfill({ response, json: { ...listed, rows } });
+    });
+    const p = await context.newPage();
+    await p.goto(d.url);
+    const top = p.getByRole("region", { name: MOVIE.name });
+    await visible(top.getByRole("link", { name: "Details" }));
+    expect(await top.locator("[data-row]").getByRole("link").allInnerTexts()).toEqual(["Play", "Details"]);
+    await p.locator(".title-card").first().hover();
+    await p
+      .getByRole("button", { name: `More for ${MOVIE.name}` })
+      .first()
+      .click();
+    await visible(p.getByRole("menuitem", { name: "Mark watched" }));
+    expect(await p.getByRole("menuitem", { name: `Play ${MOVIE.name}` }).count()).toBe(desktop ? 1 : 0);
+    await context.close();
+  }
+});
+
 test("⌘K finds a catalogue title; its page offers releases by profile and Download adds a download", async () => {
   fake.releases.push(fake.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP"));
   await page.goto(d.url);

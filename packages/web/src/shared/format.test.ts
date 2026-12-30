@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { left, shortKey, size } from "./format";
+import { episodeInWords, left, shortKey, size } from "./format";
 
 test("left: seconds, minutes, then hours and minutes", () => {
   expect(left(40)).toBe("40s");
@@ -26,4 +26,10 @@ test("shortKey: an episode as the TV writes it, anything else as is", () => {
   expect(shortKey("S12E104")).toBe("S12:E104");
   expect(shortKey("S01")).toBe("S01");
   expect(shortKey("movie")).toBe("movie");
+});
+
+test("episodeInWords: season and episode, a special by its own number, and no title that only repeats it", () => {
+  expect(episodeInWords("S02E05", "The Long Way Down")).toBe("season 2, episode 5, The Long Way Down");
+  expect(episodeInWords("S02E05", "Episode 5")).toBe("season 2, episode 5");
+  expect(episodeInWords("S00E03")).toBe("special 3");
 });

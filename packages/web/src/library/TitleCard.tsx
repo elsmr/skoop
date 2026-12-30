@@ -23,7 +23,7 @@ import { Link } from "wouter";
 import { navigate } from "wouter/use-browser-location";
 import { can } from "@/auth/session";
 import { chordOf, hint, SHORTCUTS, type ShortcutId } from "@/keys";
-import { isActive, type Title } from "@/library/model";
+import { isActive, targetKey, type Title } from "@/library/model";
 import { RemoveDialog, removeTitle } from "@/title/MoreMenu";
 import { useArtColour } from "@/shared/art";
 import { Poster, posterId } from "@/shared/Poster";
@@ -101,6 +101,26 @@ const glide = (card: HTMLElement, active: boolean) => {
 const useOrigin = create<{ card?: string; taken?: boolean }>(() => ({}));
 export const taken = () => useOrigin.setState({ taken: true });
 
+// Episode names live only in a title's detail, so whatever names one asks for
+// it; undefined until it lands, and for a movie.
+export const useEpisodeTitle = (imdbId: string, key: string | undefined) => {
+  const [found, setFound] = useState<{ of: string; title?: string }>();
+  const of = `${imdbId} ${key}`;
+  useEffect(() => {
+    if (!key || key === "movie") return;
+    let live = true;
+    void items
+      .get(imdbId)
+      .map(
+        (d) => live && setFound({ of, title: d.seasons.flatMap((s) => s.episodes).find((e) => e.key === key)?.title }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [imdbId, key, of]);
+  return found?.of === of ? found?.title : undefined;
+};
+
 type Action = {
   id: string;
   label: string;
@@ -137,9 +157,8 @@ export const TitleCard = memo(
     const pick = () => useOrigin.setState({ card: id, taken: false });
     // Rating sources to show on hover; unset = all.
     const ratings = useMe((s) => s.me?.ratings);
-    // Episode names live only in the title's detail, so a Continue watching
-    // card asks for it; the key alone is the caption until it lands.
-    const [episodeTitle, setEpisodeTitle] = useState<string>();
+    // The key alone is the caption until its name lands.
+    const episodeTitle = useEpisodeTitle(t.imdbId, resume ? targetKey(t, watch) : undefined);
     const {
       target,
       key,
@@ -158,16 +177,6 @@ export const TitleCard = memo(
       imdb,
       meta,
     } = cardView(t, watch, { resume, direct, ratings, episodeTitle });
-    useEffect(() => {
-      if (!resume || !target || target === "movie") return;
-      let live = true;
-      void items
-        .get(t.imdbId)
-        .map((d) => live && setEpisodeTitle(d.seasons.flatMap((s) => s.episodes).find((e) => e.key === target)?.title));
-      return () => {
-        live = false;
-      };
-    }, [resume, target, t.imdbId]);
     const put = (said: string, p: () => RA<unknown>, o?: { hidden?: boolean }) =>
       void undoable(said, () => markUndoable(t.imdbId, p, o), { after: refreshWatch });
     const name = { name: t.title };
