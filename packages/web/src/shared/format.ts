@@ -4,13 +4,14 @@ import { getLocale } from "@/paraglide/runtime";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// S01E03 as a person reads it, the way the TV writes it: S1:E3. Anything else, a season pack's S01 included, as is.
-export const shortKey = (key: string) => key.replace(/^S0*(\d+)E0*(\d+)$/, "S$1:E$2");
+// S01E03 as a person reads it, the way the TV writes it: S1 E3; a season pack's S01 is S1, anything else as is.
+export const shortKey = (key: string) => key.replace(/^S0*(\d+)$/, "S$1").replace(/^S0*(\d+)E0*(\d+)$/, "S$1 E$2");
 // Episode keys in the order to watch them, specials last, as the daemon has them (core byAiring).
 export const byAiring = (a: string, b: string) =>
   Number(a.startsWith("S00")) - Number(b.startsWith("S00")) || a.localeCompare(b);
-// The same episode in a sentence: "season 1, episode 3, The Long Way Down".
-// Providers call an episode without a title "Episode 3", which would only say it twice.
+// Providers call an episode without a title "Episode 3", which beside its number would only say it twice.
+export const ownTitle = (title: string | undefined) => (title && !/^episode \d+$/i.test(title) ? title : undefined);
+// The same episode read aloud: "season 1, episode 3, The Long Way Down".
 export const episodeInWords = (key: string, title?: string) => {
   const [, season, episode] = /^S(\d+)E(\d+)$/.exec(key) ?? [];
   if (season === undefined || episode === undefined) return key;
@@ -18,7 +19,8 @@ export const episodeInWords = (key: string, title?: string) => {
     Number(season) === 0
       ? msg.special_in_words({ episode: Number(episode) })
       : msg.episode_in_words({ season: Number(season), episode: Number(episode) });
-  return title && !/^episode \d+$/i.test(title) ? msg.episode_in_words_titled({ episode: place, title }) : place;
+  const own = ownTitle(title);
+  return own ? msg.episode_in_words_titled({ episode: place, title: own }) : place;
 };
 
 // "2008–2013" for a show that ended, "2008–" while it runs; a bare year otherwise.

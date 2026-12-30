@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@skoop/ui";
 import { useFetched } from "@/shared/hooks";
-import { lastAired, shortKey } from "@/shared/format";
+import { lastAired, ownTitle, shortKey } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { Player } from "@/player/Player";
 import { Preparing } from "@/player/Overlays";
@@ -194,7 +194,7 @@ export const PlayerPage = ({
       key={String(playable)}
       imdbId={imdbId}
       title={detail?.item.title ?? ""}
-      label={fileKey === "movie" ? undefined : `${shortKey(fileKey)}${ep?.title ? ` · ${ep.title}` : ""}`}
+      label={fileKey === "movie" ? undefined : [shortKey(fileKey), ownTitle(ep?.title)].filter(Boolean).join(" · ")}
       item={detail?.item}
       lastAired={lastAired(detail)}
       file={file}

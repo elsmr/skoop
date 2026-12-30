@@ -4,22 +4,39 @@ import { useMemo } from "react";
 import { Link } from "wouter";
 import { useWatch } from "@/api/watch";
 import { can } from "@/auth/session";
-import { artOf } from "@/library/card";
+import { artOf, metaOf } from "@/library/card";
 import { partwayMark, targetKey, type Title } from "@/library/model";
-import { programme, type Section, type Spotlight as Chosen, why } from "@/library/programme";
+import { programme, type Section, type Spotlight as Chosen } from "@/library/programme";
 import { TitleCard, useEpisodeTitle } from "@/library/TitleCard";
 import { rowKeyNav } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 import { usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
-import { left } from "@/shared/format";
+import { episodeInWords, left, ownTitle, shortKey } from "@/shared/format";
 import { useArtColour } from "@/shared/art";
 import { Poster } from "@/shared/Poster";
-import { Button, Chip, EmptyState, Heading, ProgressLine, Skeleton } from "@skoop/ui";
+import { Button, Chip, EmptyState, Heading, ProgressLine, Skeleton, Text } from "@skoop/ui";
 import { Row } from "@/shared/row";
 import { seedOf } from "@/title/seed";
 
 type Watch = WatchState | undefined;
+
+const REASON: Record<Exclude<Chosen["reason"], "resume">, () => string> = {
+  // Of the show; Play opens the one this person is at, which can be an earlier one.
+  new: msg.new_episode_this_week,
+  fresh: msg.recently_added,
+};
+
+// The episode Play opens: its number, then its name once that is known.
+const Episode = ({ of, title }: { of: string; title?: string }) => (
+  <p className="mt-2 text-body">
+    <span className="sr-only">{episodeInWords(of, title)}</span>
+    <span aria-hidden className="flex gap-2.5">
+      <span className="shrink-0 font-semibold tabular-nums">{shortKey(of)}</span>
+      <span className="truncate text-muted-foreground">{ownTitle(title)}</span>
+    </span>
+  </p>
+);
 
 // The one thing best watched next, across the top of the page under the
 // header: no carousel, no autoplay. Its art sits to the right and dissolves
@@ -32,6 +49,7 @@ const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
   const key = targetKey(t, watch);
   const mark = partwayMark(t, watch, key);
   const episodeTitle = useEpisodeTitle(t.imdbId, key);
+  const facts = metaOf(t).join(" · ");
   const src = artOf(t, "backdrop");
   const art = useArtColour(src);
   return (
@@ -58,10 +76,17 @@ const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
       </Link>
       <div aria-hidden className="spotlight-scrim pointer-events-none absolute inset-0" />
       <div className="relative md:w-[min(--spacing(130),48%)]">
+        <Text variant="eyebrow" className="mb-1.5">
+          {pick.reason !== "resume" ? REASON[pick.reason]() : mark ? msg.continue_watching() : msg.home_up_next()}
+        </Text>
         <h2 id="spotlight" className="text-display-sm font-semibold md:text-display">
           {t.title}
         </h2>
-        <p className="mt-3 max-w-[46ch] text-body">{why(pick, watch, episodeTitle)}</p>
+        {key === undefined || key === "movie" ? (
+          facts && <p className="mt-2 text-body text-muted-foreground">{facts}</p>
+        ) : (
+          <Episode of={key} title={episodeTitle} />
+        )}
         {mark?.duration ? (
           <div className="mt-3.5 flex items-center gap-3 text-meta text-muted-foreground">
             <ProgressLine value={mark.position / mark.duration} className="w-42" />

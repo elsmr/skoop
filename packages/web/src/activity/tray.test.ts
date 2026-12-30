@@ -34,7 +34,7 @@ const stalled = job({ id: 1, imdbId: "ttorbital", progressAt: null }, { progress
 
 test("a season pack says how many episodes are ready and which plays now", () => {
   const [t] = gettingReady(snap(pack), NONE_HIDDEN);
-  expect(t && inFlightWords(t, "S1:E4", NOW).text).toBe("3 of 4 episodes ready · S1:E4 plays now · about 4m left");
+  expect(t && inFlightWords(t, "S1 E4", NOW).text).toBe("3 of 4 episodes ready · S1 E4 plays now · about 4m left");
 });
 
 test("a download nobody shares is waiting, not downloading", () => {

@@ -1,18 +1,9 @@
 import type { WatchState } from "@skoop/contract";
 import { NO_FILTERS, view } from "@/library/filters";
-import {
-  cardStatus,
-  continueWatching,
-  freshEpisode,
-  isFollowing,
-  partwayMark,
-  targetKey,
-  type Title,
-} from "@/library/model";
+import { cardStatus, continueWatching, freshEpisode, isFollowing, type Title } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { SavedShelf } from "@/prefs";
 import { libraryPath, parseLibrary } from "@/routes";
-import { ago, episodeInWords, percent } from "@/shared/format";
 
 // Home as a programme: at most one spotlight, then rows. Every generated row is
 // a plain filter over the library, so it never goes stale.
@@ -66,31 +57,6 @@ const pick = (titles: readonly Title[], w: WatchState | undefined, resumed: Titl
     .filter((t) => ready(t, now) && !(w?.rows.some((r) => r.imdbId === t.imdbId) ?? false))
     .toSorted(byAdded)[0];
   return unwatched ? ({ t: unwatched, reason: "fresh" } as const) : undefined;
-};
-
-// Why the spotlight is on this title, naming the episode its Play opens.
-export const why = ({ t, reason }: Spotlight, watch: WatchState | undefined, episodeTitle?: string, now?: number) => {
-  const key = targetKey(t, watch);
-  const episode = key === undefined || key === "movie" ? undefined : episodeInWords(key, episodeTitle);
-  const line = () => {
-    if (reason === "fresh") {
-      const when = ago(t.addedAt ?? "", now);
-      return episode ? msg.home_spotlight_fresh_episode({ when, episode }) : msg.home_spotlight_fresh({ when });
-    }
-    if (reason === "new") {
-      const when = ago(t.episodes?.latestAired ?? "", now);
-      return episode ? msg.home_spotlight_new_episode({ when, episode }) : msg.home_spotlight_new({ when });
-    }
-    const mark = partwayMark(t, watch, key);
-    if (!mark && episode) return msg.home_spotlight_resume_next({ episode });
-    if (!mark?.duration) return episode ? msg.home_spotlight_resume_episode({ episode }) : msg.home_spotlight_resume();
-    const at = percent(mark.position / mark.duration);
-    return episode
-      ? msg.home_spotlight_resume_episode_at({ percent: at, episode })
-      : msg.home_spotlight_resume_at({ percent: at });
-  };
-  // The sentence ends with the title, which can bring its own full stop.
-  return line().replace(/([.!?…])\.$/, "$1");
 };
 
 export const programme = (

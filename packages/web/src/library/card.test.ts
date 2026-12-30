@@ -61,7 +61,7 @@ test("a catalogue hit reads like the library card of the same title", () => {
 
 test("a Continue watching card names the episode instead of the years", () => {
   const v = cardView(show, watch([], { tt2: "S01E03" }), { ...none, resume: true, episodeTitle: "The Long Night" });
-  expect(v.meta).toEqual(["S1:E3", "The Long Night"]);
+  expect(v.meta).toEqual(["S1 E3", "The Long Night"]);
   expect(cardView(movie, undefined, { ...none, resume: true }).meta).toEqual(metaOf(movie));
   expect(v.extra).toStartWith("2019, Series");
 });

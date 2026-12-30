@@ -475,7 +475,9 @@ const InFlight = ({
           {t.downloads.map((j) => (
             <div key={j.id} className="pt-2 text-meta">
               <div className="font-mono text-muted-foreground">
-                {[t.downloads.length > 1 ? j.episodeKey : "", numbers(j)].filter(Boolean).join(" · ")}
+                {[t.downloads.length > 1 && j.episodeKey ? shortKey(j.episodeKey) : "", numbers(j)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </div>
               <div className="truncate font-mono text-muted-foreground" title={j.release.title}>
                 {j.release.title}

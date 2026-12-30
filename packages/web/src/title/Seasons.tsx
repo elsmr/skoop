@@ -22,7 +22,7 @@ import {
   ProgressLine,
 } from "@skoop/ui";
 import { can } from "@/auth/session";
-import { date, list, percent, runtime, some } from "@/shared/format";
+import { date, list, percent, runtime, shortKey, some } from "@/shared/format";
 import { isActive, today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { arrivingPlays } from "./Arrival";
@@ -70,7 +70,7 @@ export const seasonDeletion = (s: Season, downloads: DownloadRow[], follows: Fol
       j.episodeKey === prefix
         ? [msg.season_n({ n: s.season })]
         : j.episodeKey?.startsWith(`${prefix}E`)
-          ? [j.episodeKey]
+          ? [shortKey(j.episodeKey)]
           : [],
     ),
     wholeShow: live.filter((j) => j.episodeKey === null).length,
@@ -156,7 +156,8 @@ const Row = ({
 >) => {
   const remove = async () => {
     await items.removeEpisode(imdbId, e.key).match(
-      (d) => toast(msg.deleted({ name: e.key }), { description: msg.files_count({ count: d.removed.length }) }),
+      (d) =>
+        toast(msg.deleted({ name: shortKey(e.key) }), { description: msg.files_count({ count: d.removed.length }) }),
       (f) => toast.error(f.message),
     );
     onChanged();
@@ -175,7 +176,7 @@ const Row = ({
     <>
       {first && (
         <span className="sr-only">
-          {first.label} {e.key},{" "}
+          {first.label} {shortKey(e.key)},{" "}
         </span>
       )}
       <span aria-hidden className="text-center text-body text-muted-foreground tabular-nums max-md:hidden">
@@ -184,7 +185,7 @@ const Row = ({
       <Art src={e.still} radius="md" className={cn("shadow-raised", off && "*:[img]:brightness-75 *:[img]:grayscale")}>
         {!e.still && (
           <span aria-hidden className="absolute top-1.5 left-2 font-mono text-2xs text-muted-foreground">
-            {e.key}
+            {shortKey(e.key)}
           </span>
         )}
         {plays && (
@@ -263,7 +264,7 @@ const Row = ({
             <IconButton
               size="sm"
               className="text-muted-foreground opacity-0 transition-opacity group-hover/ep:opacity-100 group-has-[:focus-visible]/ep:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100 md:self-center"
-              label={msg.more_for({ key: e.key })}
+              label={msg.more_for({ key: shortKey(e.key) })}
             >
               <MoreHorizontal aria-hidden />
             </IconButton>
