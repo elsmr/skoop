@@ -7,11 +7,13 @@ import { at, REVIEW, Screen } from "./screen";
 
 // These pages read the address bar itself, so a story's query goes there and leaves with it.
 const query = (o: Record<string, string>) => () => {
-  const url = new URL(location.href);
-  const before = url.href;
-  for (const [k, v] of Object.entries(o)) url.searchParams.set(k, v);
-  history.replaceState(null, "", url);
-  return () => history.replaceState(null, "", before);
+  const change = (how: (p: URLSearchParams, key: string, value: string) => void) => {
+    const url = new URL(location.href);
+    for (const [k, v] of Object.entries(o)) how(url.searchParams, k, v);
+    history.replaceState(null, "", url);
+  };
+  change((p, k, v) => p.set(k, v));
+  return () => change((p, k) => p.delete(k));
 };
 const server = (status: object, more: Answers = {}) => ({
   answers: { "/oauth/status": { user: null, claimable: false, ...status }, ...more },
@@ -61,7 +63,7 @@ export const FirstAccount: Story = {
 // The same in the desktop app, which hands the code over itself.
 export const FirstAccountInTheApp: Story = {
   ...FirstAccount,
-  globals: { platform: "windows" },
+  parameters: { ...FirstAccount.parameters, inApp: true },
 };
 
 export const SignInATv: Story = { render: () => <Screen />, ...at("/activate") };

@@ -35,10 +35,7 @@ export const Devices = tab("devices", {
 });
 export const NoDevices = tab("devices");
 // Only the desktop app has it.
-const servers = (connections: object): Story => ({
-  parameters: { ...tab("server").parameters, shell: { connections } },
-  globals: { platform: "windows" },
-});
+const servers = (connections: object): Story => at("/settings/server", OWN, { inApp: true, shell: { connections } });
 const NAS = { name: "Living room NAS", url: "http://nas.local:5700" };
 const AWAY = { name: "skoop.example.com", url: "https://skoop.example.com" };
 export const Server = servers({ builtin: true, servers: [NAS, AWAY], current: "this-computer" });
@@ -119,6 +116,15 @@ export const NetworkBeforeARiskyChange: Story = {
     await userEvent.click(page.getByRole("button", { name: "Save" }));
   },
 };
+const pressing =
+  (name: string): Story["play"] =>
+  async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("button", { name }, SLOW));
+    await expect(await body.findByRole("dialog", {}, SLOW)).toBeInTheDocument();
+  };
+export const AddAUser: Story = { ...Users, play: pressing("Add") };
+export const QualityProfile: Story = { ...Quality, play: pressing("Edit living-room") };
 // Most of it from the config file, which the app cannot change.
 export const FromTheConfigFile: Story = at("/settings/downloads");
 export const Loading = tab("metadata", { "/api/settings": never });

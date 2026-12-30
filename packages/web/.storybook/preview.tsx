@@ -1,7 +1,7 @@
 import { withThemeByClassName } from "@storybook/addon-themes";
 import type { Preview } from "@storybook/react-vite";
 import { TooltipProvider } from "@skoop/ui";
-import { useLayoutEffect } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { domMax, LazyMotion, MotionConfig, MotionGlobalConfig } from "motion/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
@@ -14,9 +14,17 @@ import "../src/index.css";
 // axe would otherwise measure contrast on text that is still fading in.
 MotionGlobalConfig.skipAnimations = navigator.webdriver;
 
-// What main.tsx and App mount around every screen, with the URL in memory:
-// a story's links and navigations stay inside it. `parameters.path` is the
-// URL a story starts on.
+// The URL in memory: a story's links and navigations stay inside it, and it
+// stays where they led when the toolbar changes.
+const Url = ({ start, children }: { start: string; children: ReactNode }) => {
+  const [url] = useState(() => memoryLocation({ path: start }));
+  return (
+    <Router hook={url.hook} searchHook={url.searchHook}>
+      {children}
+    </Router>
+  );
+};
+
 // The toolbar's Width is the window's; what the app changes at 640 and 1024 shows.
 const width = (px: number, height: number, name: string) => ({
   name,
@@ -53,23 +61,25 @@ const preview: Preview = {
   },
   beforeEach: seed,
   decorators: [
-    (Story, { parameters, globals }) => {
-      const platform = isPlatform(globals.platform) ? globals.platform : "browser";
+    // What main.tsx and App mount around every screen. `parameters.path` is the
+    // URL a story starts on; `inApp` is for a screen that only the desktop app has.
+    (Story, { id, parameters, globals }) => {
+      const chosen = isPlatform(globals.platform) ? globals.platform : "browser";
+      const platform = chosen === "browser" && parameters.inApp ? "windows" : chosen;
       applyPlatform(platform, parameters.shell);
       // The app sets the theme from its own setting, so the toolbar's goes there too.
       const theme = globals.theme === "light" ? "light" : "dark";
       useLayoutEffect(() => usePrefs.setState({ theme }), [theme]);
-      const url = memoryLocation({ path: typeof parameters.path === "string" ? parameters.path : "/" });
       return (
-        <LazyMotion key={platform} strict features={domMax}>
-          <MotionConfig reducedMotion="user">
-            <Router hook={url.hook} searchHook={url.searchHook}>
+        <Url key={id} start={typeof parameters.path === "string" ? parameters.path : "/"}>
+          <LazyMotion key={platform} strict features={domMax}>
+            <MotionConfig reducedMotion="user">
               <TooltipProvider>
                 <Story />
               </TooltipProvider>
-            </Router>
-          </MotionConfig>
-        </LazyMotion>
+            </MotionConfig>
+          </LazyMotion>
+        </Url>
       );
     },
     withThemeByClassName({ themes: { light: "", dark: "dark" }, defaultTheme: "dark" }),
