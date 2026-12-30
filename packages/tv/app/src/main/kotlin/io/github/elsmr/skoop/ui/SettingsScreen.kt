@@ -288,7 +288,7 @@ private fun ThisTvSection(live: Live, device: Device, onSignedOut: () -> Unit) {
   var busy by remember { mutableStateOf(false) }
   var confirm by remember { mutableStateOf(false) }
   Fact(stringResource(R.string.signed_in_as_label), live.daemon.userName ?: "—")
-  Fact(stringResource(R.string.daemon_label), live.daemon.base ?: "—")
+  Fact(stringResource(R.string.server_label), live.daemon.base ?: "—")
   Fact(
     stringResource(R.string.this_tv_label),
     listOfNotNull(device.name, device.model?.takeIf { it != device.name }).joinToString(" · "),

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until, writeUntagged } from "./harness";
@@ -1312,6 +1312,25 @@ test("skipping: presses add up on the bar and land once, Escape goes back; the v
   await page.waitForFunction(() => document.querySelector("video")?.volume === 0.95, undefined, { timeout: 10_000 });
   expect(cspViolations).toEqual([]);
 }, 90_000);
+
+test("specials come last: Next goes on to one after the last episode, and ends there", async () => {
+  const show = join(h.dir, "Series", "Quiet Signal (2021) [imdbid-tt0000002]");
+  const special = join(show, "Season 00", "Quiet Signal S00E01.mkv");
+  const keys = async () => (await d.api<{ key: string }[]>(`/api/items/${SHOW.imdb_id}/files`)).map((f) => f.key);
+  await mkdir(join(show, "Season 00"));
+  await copyFile(join(show, "Season 01", "Quiet Signal S01E03.mkv"), special);
+  expect(await until(async () => ((await keys()).includes("S00E01") ? true : undefined), 20_000)).toBe(true);
+
+  await page.goto(`${d.url}/title/${SHOW.imdb_id}/play/S01E03`);
+  await page.getByRole("button", { name: /^Next episode/ }).waitFor({ state: "attached", timeout: 15_000 });
+  await page.keyboard.press("n");
+  await page.waitForURL(/\/play\/S00E01/);
+  await page.getByRole("button", { name: "Subtitles" }).first().waitFor({ state: "attached", timeout: 15_000 });
+  expect(await page.getByRole("button", { name: /^Next episode/ }).count()).toBe(0);
+
+  await rm(join(show, "Season 00"), { recursive: true });
+  expect(await until(async () => ((await keys()).includes("S00E01") ? undefined : true), 20_000)).toBe(true);
+}, 60_000);
 
 test("delete season: the season menu asks first, then the episodes on disk go", async () => {
   const files = () => d.api<{ downloading?: unknown }[]>(`/api/items/${SHOW.imdb_id}/files`);

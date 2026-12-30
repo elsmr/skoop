@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,13 +88,17 @@ import io.github.elsmr.skoop.net.Outcome
 import io.github.elsmr.skoop.net.Primary
 import io.github.elsmr.skoop.net.Secondary
 import io.github.elsmr.skoop.net.brings
+import io.github.elsmr.skoop.net.byAiring
 import io.github.elsmr.skoop.net.heroActions
+import io.github.elsmr.skoop.net.left
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.playNow
 import io.github.elsmr.skoop.net.playNowSource
 import io.github.elsmr.skoop.net.runtime
+import io.github.elsmr.skoop.net.specialsLast
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.year
+import io.github.elsmr.skoop.net.years
 import io.github.elsmr.skoop.player.clock
 import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.AddResult
@@ -171,6 +176,10 @@ private class Lead(val label: String, val icon: ImageVector, val extra: String? 
 
 private val Active = setOf("downloading", "imported")
 
+// A season's name on its tab and in the player's panel.
+@Composable
+fun seasonName(n: Int): String = if (n == 0) stringResource(R.string.specials) else stringResource(R.string.season_n, n)
+
 // "S01E04" → "S1 E4", as the web's episode labels read.
 fun episodeLabel(key: String): String =
   Regex("S(\\d+)E(\\d+)").matchEntire(key)?.let { "S${it.groupValues[1].toInt()} E${it.groupValues[2].toInt()}" } ?: key
@@ -233,13 +242,13 @@ fun TitleScreen(
     if (kind == "movie") (if ("movie" in owned) "movie" else null)
     else
       watch?.next?.get(imdbId)?.takeIf { it in owned }
-        ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(compareBy({ it.startsWith("S00") }, { it }))
+        ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(byAiring)
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
   val nextCard = next?.takeIf { it.still != null || it.overview != null }
   // The season shown: the viewer's pick, else the one the Play button points at.
   var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-  val seasons = detail?.seasons ?: emptyList()
+  val seasons = specialsLast(detail?.seasons ?: emptyList())
   val season = picked ?: next?.season ?: seasons.firstOrNull()?.season ?: 1
   val watchedKeys = watch?.rows?.filter { it.imdbId == imdbId && it.watched }?.map { it.key }?.toSet() ?: emptySet()
   val allWatched =
@@ -371,7 +380,12 @@ fun TitleScreen(
                 if (year != null) {
                   Spacer(Modifier.width(12.dp))
                   Text(
-                    "$year",
+                    years(
+                      kind,
+                      year,
+                      meta?.status ?: card?.status,
+                      episodes.mapNotNull { it.aired }.maxOrNull() ?: row?.episodes?.latestAired,
+                    ),
                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
                     color = Palette.mutedForeground,
                   )
@@ -381,9 +395,12 @@ fun TitleScreen(
               Text(
                 dots(
                   listOfNotNull(
-                      stringResource(if (kind == "series") R.string.series else R.string.movie),
-                      meta?.status ?: card?.status,
-                      runtime(meta?.runtimeMin ?: card?.runtimeMin),
+                      if (kind == "movie") runtime(meta?.runtimeMin ?: card?.runtimeMin)
+                      else
+                        seasons
+                          .count { it.season > 0 }
+                          .takeIf { it > 0 }
+                          ?.let { pluralStringResource(R.plurals.n_seasons, it, it) },
                       (meta?.genres ?: card?.genres)?.take(3)?.joinToString(", "),
                     )
                     .joinToString("  ·  "),
@@ -524,6 +541,17 @@ fun TitleScreen(
                 if (target != null)
                   IconPill(Lucide.Ellipsis, stringResource(R.string.more), onClick = { titleMenu = true })
               }
+              val left = partway?.left()
+              if (partway?.duration != null && left != null)
+                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                  WatchLine((partway.position / partway.duration).toFloat(), Modifier.width(176.dp).clip(CircleShape))
+                  Spacer(Modifier.width(12.dp))
+                  Text(
+                    stringResource(R.string.time_left, left),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.mutedForeground,
+                  )
+                }
               val state =
                 when {
                   notOut ->
@@ -557,7 +585,7 @@ fun TitleScreen(
       if (kind == "series" && seasons.isNotEmpty()) {
         if (nextCard != null)
           item(key = "next") {
-            NextUp(nextCard, daemon::url, Modifier.padding(top = 32.dp)) { onPlay(nextCard.key, null) }
+            NextUp(nextCard, partway != null, daemon::url, Modifier.padding(top = 32.dp)) { onPlay(nextCard.key, null) }
           }
         item(key = "seasons") {
           // The pills' own padding hangs into the margin, as the back button's does.
@@ -751,15 +779,15 @@ private fun Still(
       Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
         Text(badge, style = MaterialTheme.typography.labelSmall, color = Palette.scrimForeground, maxLines = 1)
       }
-    if (progress != null)
-      Box(
-        Modifier.align(Alignment.BottomStart)
-          .fillMaxWidth()
-          .height(3.dp)
-          .background(Palette.scrimForeground.copy(alpha = 0.3f)),
-      ) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Palette.primary))
-      }
+    if (progress != null) WatchLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+  }
+}
+
+// How far into a file the person is.
+@Composable
+private fun WatchLine(progress: Float, modifier: Modifier = Modifier) {
+  Box(modifier.height(3.dp).background(Palette.scrimForeground.copy(alpha = 0.3f))) {
+    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Palette.primary))
   }
 }
 
@@ -797,7 +825,13 @@ private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modi
 
 // TitlePage.tsx NextUp: the episode to watch next with what it takes to choose it.
 @Composable
-private fun NextUp(e: EpisodeView, url: (String) -> String, modifier: Modifier = Modifier, onPlay: () -> Unit) {
+private fun NextUp(
+  e: EpisodeView,
+  partway: Boolean,
+  url: (String) -> String,
+  modifier: Modifier = Modifier,
+  onPlay: () -> Unit,
+) {
   Surface(
     onClick = onPlay,
     shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
@@ -820,7 +854,7 @@ private fun NextUp(e: EpisodeView, url: (String) -> String, modifier: Modifier =
       Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
         Text(
-          stringResource(R.string.next_up).uppercase(),
+          stringResource(if (partway) R.string.continue_watching else R.string.up_next).uppercase(),
           style = MaterialTheme.typography.labelSmall,
           color = Palette.mutedForeground,
         )
@@ -868,7 +902,7 @@ private fun Seasons(
   ) {
     seasons.forEach { n ->
       TabPill(
-        stringResource(R.string.season_n, n),
+        seasonName(n),
         selected = n == shown,
         onClick = { onPick(n) },
         modifier = Modifier.focusRequester(pills.getValue(n)).onFocusChanged { if (it.isFocused) onPick(n) },
@@ -910,7 +944,7 @@ private fun EpisodeRow(
   ) {
     val date = e.aired?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val aired = date != null && !date.isAfter(LocalDate.now())
-    val left = mark?.duration?.let { runtime(((it - mark.position) / 60).toInt().coerceAtLeast(1)) }
+    val left = mark?.left()
     Row(Modifier.fillMaxWidth().padding(Inset), verticalAlignment = Alignment.CenterVertically) {
       Still(
         still,
@@ -934,7 +968,7 @@ private fun EpisodeRow(
             Spacer(Modifier.width(10.dp))
             Pill {
               Text(
-                stringResource(R.string.next_up).uppercase(),
+                stringResource(R.string.up_next).uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.foreground,
               )

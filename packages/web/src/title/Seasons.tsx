@@ -78,6 +78,10 @@ export const seasonDeletion = (s: Season, downloads: DownloadRow[], follows: Fol
   };
 };
 
+// The tabs in the order to watch them: the specials after the rest.
+export const specialsLast = (seasons: Season[]) =>
+  seasons.toSorted((a, b) => Number(a.season === 0) - Number(b.season === 0));
+
 type Props = {
   imdbId: string;
   seasons: Season[];
@@ -325,7 +329,7 @@ const startSeason = (seasons: Season[], next?: string) =>
 // whole season sits at the right of the pills.
 export const Seasons = ({
   imdbId,
-  seasons,
+  seasons: listed,
   downloads,
   follows,
   busy,
@@ -339,6 +343,7 @@ export const Seasons = ({
   onMarkSeason,
   catalogue,
 }: Props) => {
+  const seasons = specialsLast(listed);
   const [picked, setPicked] = useState(() => startSeason(seasons, next));
   const s = seasons.find((x) => x.season === picked) ?? seasons[0];
   const [deleting, setDeleting] = useState<number>();
@@ -406,7 +411,7 @@ export const Seasons = ({
             <TabsList label={msg.title_episodes()} className="min-w-0 flex-1 gap-1.5 overflow-x-auto">
               {seasons.map((x) => (
                 <TabsTrigger key={x.season} value={String(x.season)} size="sm">
-                  {msg.season_n({ n: x.season })}
+                  {x.season === 0 ? msg.specials() : msg.season_n({ n: x.season })}
                 </TabsTrigger>
               ))}
             </TabsList>

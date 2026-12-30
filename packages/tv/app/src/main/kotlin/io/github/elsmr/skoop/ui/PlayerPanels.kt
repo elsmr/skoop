@@ -84,6 +84,7 @@ import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.language
+import io.github.elsmr.skoop.net.left
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.player.PGS
 import io.github.elsmr.skoop.player.SUBTITLE_BACKDROPS
@@ -667,7 +668,7 @@ fun EpisodesPanel(
   LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
   val target = season?.episodes?.let { list -> list.firstOrNull { it.key == playing } ?: list.firstOrNull() }?.key
   Panel(stringResource(R.string.episodes), modifier) {
-    val title = season?.let { stringResource(R.string.season_n, it.season) } ?: stringResource(R.string.loading)
+    val title = season?.let { seasonName(it.season) } ?: stringResource(R.string.loading)
     if (seasons.size > 1)
       StepRow(
         stringResource(R.string.season),
@@ -776,8 +777,7 @@ private fun episodeNote(e: EpisodeView, playable: Boolean, mark: WatchView?): St
   return downloadNote(e)
     ?: when {
       mark?.watched == true -> stringResource(R.string.watched)
-      mark?.duration != null && mark.position > 0 ->
-        stringResource(R.string.time_left, runtime(((mark.duration - mark.position) / 60).toInt().coerceAtLeast(1))!!)
+      mark?.duration != null && mark.position > 0 -> stringResource(R.string.time_left, mark.left()!!)
       playable -> runtime(e.runtimeMin).orEmpty()
       date == null -> stringResource(R.string.tba)
       !date.isAfter(today) -> stringResource(R.string.missing)

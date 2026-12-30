@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields seasonDeletion reads */
 import { expect, test } from "bun:test";
 import type { DownloadRow, Follow, ItemDetail } from "@skoop/contract";
-import { seasonDeletion } from "./Seasons";
+import { seasonDeletion, specialsLast } from "./Seasons";
 
 type Season = ItemDetail["seasons"][number];
 const season = (n: number, aired: (string | undefined)[]) =>
@@ -9,6 +9,11 @@ const season = (n: number, aired: (string | undefined)[]) =>
 const download = (episodeKey: string | null, state: DownloadRow["state"] = "downloading") =>
   ({ episodeKey, state }) as DownloadRow;
 const follow = (scope: string, o: Partial<Follow> = {}) => ({ scope, since: null, state: "active", ...o }) as Follow;
+
+test("the specials come after every season", () => {
+  const of = [0, 1, 2].map((n) => season(n, []));
+  expect(specialsLast(of).map((s) => s.season)).toEqual([1, 2, 0]);
+});
 
 const S1 = season(1, ["2021-01-01", "2021-01-08", undefined]);
 

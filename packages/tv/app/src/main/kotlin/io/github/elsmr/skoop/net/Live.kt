@@ -58,7 +58,8 @@ class Live(val daemon: Daemon) {
     launch { (daemon.playbackSetting() as? Outcome.Ok)?.let { streams.value = it.value.streamWhileDownloading } }
   }
 
-  // Loads, then stays on the stream; a reconnect reloads what pushes may have missed.
+  // Loads, then stays on the stream; a reconnect reloads what pushes may have missed, and so does
+  // the first connection when the server was not there for the load.
   // A reload starts both over, for a stream that went quiet without dropping.
   suspend fun run() = reloads.collectLatest {
     coroutineScope {
@@ -68,7 +69,7 @@ class Live(val daemon: Daemon) {
         onLibrary = { rows.value = it },
         onStatus = { snapshot.value = it },
         onOpen = {
-          if (opened) launch { load() }
+          if (opened || rows.value == null || error.value != null) launch { load() }
           opened = true
         },
       )
