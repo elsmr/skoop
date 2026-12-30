@@ -70,6 +70,14 @@ test("rejects cam, low seeders, reject words", () => {
   expect(score({ profile: uhd, ...movie, release: rel("H.2017.1080p.WEB", 8, 1) }).rejected).toMatch(/seeders/);
 });
 
+test("a reject word is text, not a pattern; a bitrate window from 0 still gives a score", () => {
+  const picky = { ...uhd, reject: ["(", "h.264"], bitrate: { "1080p": { min: 0, max: 25 } } };
+  const of = (title: string) => score({ profile: picky, ...movie, release: rel(title, 8) });
+  expect(of("H.2017.1080p.WEB.H.264-GRP").rejected).toMatch(/reject word "h.264"/);
+  expect(of("H.2017.1080p.WEB.HX264-GRP").rejected).toBeUndefined();
+  expect(of("H.2017.1080p.WEB.x264-GRP").score).toBeGreaterThan(0);
+});
+
 test("season pack divides size by episode count", () => {
   const pack = rel("Quiet.Signal.S01.1080p.WEB", 80, 50, 45); // 80 Mbps as one episode, 8 as ten
   expect(score({ profile: uhd, minutes: 450, release: pack }).mbps).toBeCloseTo(8, 1);

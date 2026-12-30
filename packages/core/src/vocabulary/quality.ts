@@ -161,7 +161,7 @@ const rankScore = (list: string[], value: string | undefined, weight: number) =>
 
 const rejectWord = (title: string, words: string[]) => {
   const lower = title.toLowerCase();
-  return words.find((w) => new RegExp(`(^|[ ._\\-\\[(])${w}([ ._\\-\\])]|$)`, "i").test(lower));
+  return words.find((w) => new RegExp(`(^|[ ._\\-\\[(])${RegExp.escape(w)}([ ._\\-\\])]|$)`, "i").test(lower));
 };
 
 export type ScoreInput = {
@@ -177,9 +177,9 @@ export type ScoreInput = {
 const BITRATE_POINTS = 40;
 
 // Higher bitrate inside the window is better, log-scaled: the step from 5 to
-// 10 Mbps is worth as much as 10 to 20.
+// 10 Mbps is worth as much as 10 to 20. A window open at the bottom has no such scale.
 const bitrateScore = (mbps: number, w: Window) =>
-  Math.round((BITRATE_POINTS * Math.log(mbps / w.min)) / Math.log(w.max / w.min));
+  w.min <= 0 || w.max <= w.min ? 0 : Math.round((BITRATE_POINTS * Math.log(mbps / w.min)) / Math.log(w.max / w.min));
 
 // Untagged = original language, neutral. Tagged with something wanted (or
 // MULTi): bonus. Tagged only with unwanted languages: heavy penalty, not a
