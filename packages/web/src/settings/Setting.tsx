@@ -102,6 +102,10 @@ export const changes = (drafts: Record<string, unknown>, of: Store["of"]): Setti
 // Why the daemon refused, in this page's words where it speaks of config.toml.
 const refusal = ({ code, message, params }: Failure, secret: "again" | undefined) => {
   const why = message.replace(`${params?.key}: `, "");
+  if (code === "setting_locked") {
+    const where = String(params?.where);
+    return lockedBy({ source: where.startsWith("SKOOP_") ? "env" : "config", where });
+  }
   if (secret) return msg.setting_secret_again();
   if (code === "provider_misnamed") return msg.provider_misnamed({ itself: params?.itself ?? "" });
   if (why.includes("set allow_http")) return msg.provider_issuer_http();
@@ -162,6 +166,7 @@ export const risksOf = (risks: string[]): Question | undefined =>
 // what to have confirmed before a change is saved, if anything.
 export const SettingsForm = ({
   title,
+  heading = true,
   about,
   service,
   clears = [],
@@ -170,6 +175,8 @@ export const SettingsForm = ({
   children,
 }: {
   title?: string;
+  // Off where the title is on the page already: the form then only has it as its name.
+  heading?: boolean;
   about?: ReactNode;
   service?: Service;
   clears?: string[];
@@ -257,7 +264,8 @@ export const SettingsForm = ({
   return (
     <FormContext value={{ value, set, error, shows }}>
       <form
-        aria-labelledby={title === undefined ? undefined : id}
+        aria-labelledby={title !== undefined && heading ? id : undefined}
+        aria-label={heading ? undefined : title}
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -279,7 +287,7 @@ export const SettingsForm = ({
             onConfirm={question.yes}
           />
         )}
-        {title !== undefined && (
+        {title !== undefined && heading && (
           <div>
             <h3 id={id} className="text-body font-medium">
               {title}
@@ -478,7 +486,7 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
   }
 };
 
-export const lockedBy = ({ source, where }: SettingView) =>
+export const lockedBy = ({ source, where }: Pick<SettingView, "source" | "where">) =>
   source === "env" ? msg.setting_locked_env({ where: where ?? "" }) : msg.setting_locked_file();
 
 // One setting, whichever it is: its value, a lock in place of the way to change

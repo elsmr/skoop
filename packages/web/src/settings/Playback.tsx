@@ -34,7 +34,7 @@ const WhileDownloading = () => {
       htmlFor="pb-stream"
     >
       <div className="flex items-center gap-2">
-        {locked && <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} />}
+        {locked && <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} />}
         <Switch
           id="pb-stream"
           label={msg.stream_while_downloading_title()}

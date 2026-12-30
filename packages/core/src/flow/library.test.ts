@@ -37,11 +37,11 @@ test("library: env wins even when it names the default path", () => {
 test("library: a root from config.toml or env is refused, nested roots too", async () => {
   const db = fresh();
   expect(await saveLibrary(cfg({ ...LIBRARY_DEFAULTS, movies: "/toml/Movies" }), db, { movies: ["/web"] }, {})).toBeErr(
-    expect.objectContaining({ scope: "invalid", message: "movies comes from config.toml; edit it there" }),
+    expect.objectContaining({ scope: "invalid", message: "movies is set in the config file" }),
   );
   const env = { SKOOP_LIBRARY__SERIES: "/env/Series" };
   expect(await saveLibrary(cfg(LIBRARY_DEFAULTS, env), db, { series: ["/web"] }, env)).toBeErr(
-    expect.objectContaining({ scope: "invalid", message: "series comes from SKOOP_LIBRARY__SERIES; edit it there" }),
+    expect.objectContaining({ scope: "invalid", message: "series is set in SKOOP_LIBRARY__SERIES" }),
   );
   expect(await saveLibrary(cfg(LIBRARY_DEFAULTS), db, { movies: ["/lib"], series: ["/lib/Series"] }, {})).toBeErr(
     expect.objectContaining({ code: "roots_nested" }),

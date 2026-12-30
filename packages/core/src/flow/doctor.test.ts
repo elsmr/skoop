@@ -36,6 +36,23 @@ test("one service is tried by name, also when the order leaves it out; a refused
   fetched.mockRestore();
 });
 
+test("no check sends anyone to the config file, since the web app shows them too", async () => {
+  const config = unwrap(
+    parseConfig({
+      hwaccel: { mode: "off" },
+      auth: {
+        oidc: { issuer: "https://id.example", client_id: "x", client_secret: "y" },
+        scim: { token: "t".repeat(32), token_expires: "2020-01-01" },
+      },
+    }),
+  );
+  const checks = unwrap(await collectChecks({ config, db: unwrap(openDb(":memory:")), daemonUp: true, remote: false }));
+  expect(checks.filter((c) => c.ok !== true).map((c) => c.name)).toEqual(
+    expect.arrayContaining(["indexers", "subtitles", "scim token"]),
+  );
+  expect(checks.filter((c) => /config|toml|\b[a-z]+\.[a-z]+_[a-z]+|\[\w/.test(c.detail ?? ""))).toEqual([]);
+});
+
 afterEach(() => {
   setSystemTime();
 });

@@ -487,7 +487,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
 
   await page.goto(`${d.url}/settings/subtitle-search`);
   const subdl = page.getByRole("form", { name: "SubDL" });
-  await visible(subdl.getByLabel("Set in the config file; change it there"));
+  await visible(subdl.getByLabel("Set in the config file"));
   expect(await subdl.getByLabel("API key").getAttribute("readonly")).not.toBeNull();
   // A site shows its fields once it is picked; one left out is not asked, and keeps its key.
   const open = page.getByRole("form", { name: "OpenSubtitles" });
@@ -504,7 +504,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   await visible(picked);
   expect(await picked.isChecked()).toBe(false);
   await picked.check();
-  await visible(subdl.getByLabel("Set in the config file; change it there"));
+  await visible(subdl.getByLabel("Set in the config file"));
 });
 
 test("settings: moving asks first, a refused value says why beside its field, a title gets a profile of its own", async () => {
@@ -601,7 +601,7 @@ test("settings: a provider is asked before it is saved and works after a restart
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
-  await visible(page.getByLabel("fake is set in config.toml"));
+  await visible(page.getByLabel("fake is set in the config file"));
   const box = page.getByLabel("Paste indexer addresses, one per line");
   await box.fill(
     [

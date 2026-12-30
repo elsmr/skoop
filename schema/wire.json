@@ -2890,9 +2890,6 @@
         "listen": {
           "type": "string"
         },
-        "configFile": {
-          "type": "string"
-        },
         "dbFile": {
           "type": "string"
         }
@@ -2903,7 +2900,6 @@
         "pid",
         "startedAt",
         "listen",
-        "configFile",
         "dbFile"
       ]
     },

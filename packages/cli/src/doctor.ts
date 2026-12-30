@@ -1,5 +1,5 @@
 import type { Check } from "@skoop/contract";
-import { byGroup, collectChecks as coreChecks } from "@skoop/core";
+import { byGroup, collectChecks as coreChecks, paths } from "@skoop/core";
 import { type Command, type Ctx, EXIT, print } from "./main";
 import type { Health } from "@skoop/contract";
 import { health, lingerHint } from "./service";
@@ -32,7 +32,8 @@ export const collectChecks = (ctx: Ctx): RA<Check[]> =>
       coreChecks({ config: ctx.config, db: ctx.db, daemonUp: h !== undefined, remote: true }).map((checks) => {
         const at = checks.findIndex((check) => check.name === "hooks");
         const row = daemonRow(ctx, h, linger);
-        return byGroup(at === -1 ? [...checks, row] : [...checks.slice(0, at), row, ...checks.slice(at)]);
+        const file: Check = { name: "config", ok: true, detail: paths.configFile, group: "setup" };
+        return byGroup([file, ...(at === -1 ? [...checks, row] : [...checks.slice(0, at), row, ...checks.slice(at)])]);
       }),
     );
 

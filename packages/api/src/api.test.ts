@@ -822,7 +822,7 @@ test("health lists the instance and local checks; ?remote adds the services", as
   };
   const h: Report = await (await fetch(url("/api/health"))).json();
   expect(h.instance).toMatchObject({ pid: process.pid, version: "dev", webVersion: "dev" });
-  expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["config", "db", "movies", "indexers"]));
+  expect(h.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["db", "movies", "indexers"]));
   expect(h.checks.map((c) => c.name)).not.toContain("cinemeta");
   const r: Report = await (await fetch(url("/api/health?remote"))).json();
   expect(r.checks.map((c) => c.name)).toContain("cinemeta");

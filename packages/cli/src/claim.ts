@@ -80,7 +80,7 @@ const create = (ctx: Ctx, name: string, plain: string): RA<string> =>
       user === "claimed"
         ? err(fail("claim", "already claimed"))
         : user === "name-taken"
-          ? err(fail("claim", `a user named ${name} already exists; choose another name`))
+          ? err(fail("claim", `a user named ${name} already exists; choose another username`))
           : ok(user),
     )
     .andThen((user) =>
