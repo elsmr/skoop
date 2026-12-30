@@ -13,6 +13,7 @@ import type {
   WatchState,
 } from "@skoop/contract";
 import { type Hidden, isRecentFailure } from "@/activity/dismissed";
+import { desktop } from "@/player/native";
 import { SOURCE } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 
@@ -40,7 +41,8 @@ export type Title = {
   indexing: Indexing[];
 };
 
-// Whether this browser can decode every video codec of the title's files.
+// Whether every video codec of the title's files plays here: any does in the
+// desktop app, whose mpv the webview's own answer says nothing about.
 // Audio is not a blocker: the daemon re-encodes it.
 const VIDEO_MIME: Record<string, string> = {
   h264: 'video/mp4; codecs="avc1.640028"',
@@ -52,14 +54,24 @@ const VIDEO_MIME: Record<string, string> = {
 const tester = typeof document === "undefined" ? undefined : document.createElement("video");
 export const playable = (m: MediaSummary | undefined) =>
   m !== undefined &&
-  m.video.length > 0 &&
-  m.video.every((c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "");
+  m.files > 0 &&
+  (desktop() !== undefined ||
+    (m.video.length > 0 &&
+      m.video.every(
+        (c) => tester !== undefined && VIDEO_MIME[c] !== undefined && tester.canPlayType(VIDEO_MIME[c]) !== "",
+      )));
 // The file the card stands for: the movie, or where this user left off in
-// the show, else the first episode on disk.
+// the show, else the first episode on disk. A tagged folder can be empty.
 export const targetKey = (t: Title, watch?: WatchState) =>
-  !t.onDisk ? undefined : t.kind === "movie" ? "movie" : (watch?.next[t.imdbId] ?? t.episodes?.firstOwned);
-// The file the card's Play opens, when this browser can play it.
-export const playKey = (t: Title, watch?: WatchState) => (playable(t.media) ? targetKey(t, watch) : undefined);
+  !t.onDisk || t.media?.files === 0
+    ? undefined
+    : t.kind === "movie"
+      ? "movie"
+      : (watch?.next[t.imdbId] ?? t.episodes?.firstOwned);
+// The file the card's Play opens, unless this browser is known not to play it:
+// the daemon's scan can take a while to reach a title after it starts.
+export const playKey = (t: Title, watch?: WatchState) =>
+  t.media === undefined || playable(t.media) ? targetKey(t, watch) : undefined;
 // This user's partway row for the file the card would play.
 export const partwayMark = (t: Title, watch: WatchState | undefined, key: string | undefined) =>
   watch?.rows.find((r) => r.imdbId === t.imdbId && r.key === key && !r.watched && r.position > 0);

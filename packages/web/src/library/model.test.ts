@@ -1,8 +1,8 @@
 /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields merge reads */
-import { expect, test } from "bun:test";
-import type { DownloadRow, LibraryRow, Snapshot } from "@skoop/contract";
+import { afterEach, expect, test } from "bun:test";
+import type { DownloadRow, LibraryRow, MediaSummary, Snapshot } from "@skoop/contract";
 import { NONE_HIDDEN } from "../activity/dismissed";
-import { cardStatus, merge, type Title } from "./model";
+import { cardStatus, merge, playable, playKey, type Title } from "./model";
 
 const row = { imdbId: "tt1", kind: "movie", folder: "A [imdbid-tt1]", addedAt: "2024-01-01" } as LibraryRow;
 const row2 = { ...row, imdbId: "tt2", folder: "B [imdbid-tt2]" } as LibraryRow;
@@ -99,4 +99,23 @@ test("paused and waiting on metadata read as such, not as stalled", () => {
   const old = new Date(NOW - 600_000).toISOString();
   expect(cardStatus(titleWith(active({ paused: true, progressAt: old })), NOW)).toMatchObject({ hold: "paused" });
   expect(cardStatus(titleWith(active({ queued: true, progressAt: old })), NOW)).toMatchObject({ hold: "metadata" });
+});
+
+const hevc = { files: 1, video: ["hevc"] } as MediaSummary;
+const film = (media?: MediaSummary) => ({ imdbId: "tt1", kind: "movie", onDisk: true, media }) as Title;
+afterEach(() => Reflect.deleteProperty(globalThis, "window"));
+
+test("the desktop app plays any codec, whatever its webview decodes; a browser only its own", () => {
+  expect(playable(hevc)).toBe(false);
+  expect(playKey(film(hevc))).toBeUndefined();
+  Object.assign(globalThis, { window: { __TAURI__: {}, skoopDesktop: { ipc: 1, version: "0.1.0" } } });
+  expect(playable(hevc)).toBe(true);
+  expect(playKey(film(hevc))).toBe("movie");
+  expect(playable(undefined)).toBe(false);
+});
+
+test("a title on disk the scan has not reached yet has Play, one not on disk does not", () => {
+  expect(playKey(film())).toBe("movie");
+  expect(playKey({ ...film(), onDisk: false })).toBeUndefined();
+  expect(playKey(film({ ...hevc, files: 0, video: [] }))).toBeUndefined();
 });

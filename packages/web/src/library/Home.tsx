@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Link } from "wouter";
 import { useWatch } from "@/api/watch";
 import { artOf } from "@/library/card";
-import { partwayMark, playKey, targetKey, type Title } from "@/library/model";
+import { partwayMark, targetKey, type Title } from "@/library/model";
 import { programme, type Section, type Spotlight as Chosen } from "@/library/programme";
 import { TitleCard } from "@/library/TitleCard";
 import { rowKeyNav } from "@/keys";
@@ -36,8 +36,10 @@ const why = ({ t, reason }: Chosen, watch: Watch) => {
 // so the arrow keys reach it from the rows below.
 const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
   const { t } = pick;
-  const key = playKey(t, watch);
-  const mark = key === undefined ? undefined : partwayMark(t, watch, key);
+  // Offered whatever this browser decodes, as on the title page: the player
+  // says why it cannot play a file and what else can.
+  const key = targetKey(t, watch);
+  const mark = partwayMark(t, watch, key);
   const src = artOf(t, "backdrop");
   const art = useArtColour(src);
   return (
