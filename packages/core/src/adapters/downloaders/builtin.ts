@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TorrentFile as RqbitFile, TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
@@ -15,8 +15,20 @@ import {
   type TorrentReader,
 } from "@skoop/contract";
 import { toCheck } from "../check";
-import { fetchTorrent } from "./torrent";
-import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA, settle } from "@skoop/std/result";
+import { type Fetched, fetchTorrent, infoHashOf, keyOf } from "./torrent";
+import {
+  attemptAsync,
+  err,
+  errAsync,
+  fail,
+  failure,
+  fromSafe,
+  ok,
+  okAsync,
+  present,
+  type RA,
+  settle,
+} from "@skoop/std/result";
 
 export type BuiltinCfg = {
   download_dir: string;
@@ -29,14 +41,9 @@ export type BuiltinCfg = {
 const SCOPE = "builtin";
 const MIB = 1024 * 1024;
 
-// One torrent's identity across daemon restarts: rqbit's per-session ids are
-// not stable, the release's info hash is.
-export const keyOf = (r: Release): string | undefined =>
-  (r.infoHash ?? /urn:btih:([0-9a-z]{32,40})/i.exec(r.magnet ?? "")?.[1])?.toLowerCase();
-
 // rqbit ignores a magnet's x.pe peer hints; pass them along explicitly.
-const peersOf = (magnet: string | undefined) =>
-  magnet !== undefined && URL.canParse(magnet) ? new URL(magnet).searchParams.getAll("x.pe") : undefined;
+const peersOf = (magnet: string | Buffer) =>
+  typeof magnet === "string" && URL.canParse(magnet) ? new URL(magnet).searchParams.getAll("x.pe") : undefined;
 
 const hook: Hook = {
   install: () => okAsync([]),
@@ -279,15 +286,17 @@ export const engine = (
       // re-add after restart and a hardlinked import both rely on.
       const start = (
         key: string,
-        source: string | Buffer,
+        source: () => Promise<string | Buffer>,
         release: Release,
         { seedRatio, dir }: AddOpts,
       ): Promise<number> => {
         entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
-        const how = { overwrite: true, initialPeers: peersOf(release.magnet), baseFolder: dir };
-        const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true })).then(() =>
-          typeof source === "string" ? session.addTorrent(source, how) : session.addTorrentBuffer(source, how),
-        );
+        const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true }))
+          .then(source)
+          .then((from) => {
+            const how = { overwrite: true, initialPeers: peersOf(from), baseFolder: dir };
+            return typeof from === "string" ? session.addTorrent(from, how) : session.addTorrentBuffer(from, how);
+          });
         const timer = setTimeout(() => {
           settled(key, undefined);
           log.warn("builtin: no metadata yet; the next pass adds it again", { torrent: key, ms: attemptMs });
@@ -303,18 +312,59 @@ export const engine = (
         return attempt;
       };
 
+      // The .torrent is kept: its link may have expired, or be good for one download, when a restart
+      // needs it again. Only under a hash read from a file, never one an indexer wrote.
+      const keptAt = (key: string) =>
+        /^[0-9a-f]{40}$/.test(key) ? join(stateDir, "torrents", `${key}.torrent`) : undefined;
+      const keep = async ({ infoHash, source }: Fetched) => {
+        const file = keptAt(infoHash);
+        if (file === undefined || typeof source === "string") return;
+        await mkdir(join(stateDir, "torrents"), { recursive: true });
+        // A private site's names the user's passkey.
+        await writeFile(file, source, { mode: 0o600 });
+      };
+      const kept = async (key: string): Promise<Buffer | undefined> => {
+        const file = keptAt(key);
+        if (file === undefined || !(await Bun.file(file).exists())) return undefined;
+        const bytes = Buffer.from(await Bun.file(file).arrayBuffer());
+        return infoHashOf(bytes) === key ? bytes : undefined;
+      };
+      const forget = (key: string) => {
+        const file = keptAt(key);
+        if (file !== undefined) void rm(file, { force: true }).catch(() => undefined);
+      };
+      const fetched = (url: string): RA<Fetched> =>
+        fetchTorrent(SCOPE, url).andTee((f) => void keep(f).catch((e) => log.failure(failure(SCOPE)(e))));
+      const known = async (key: string, url: string): Promise<string | Buffer> =>
+        (await kept(key).catch(() => undefined)) ??
+        fetched(url).match(
+          (f) =>
+            keptAt(key) === undefined || f.infoHash === key
+              ? f.source
+              : Promise.reject(new Error("the .torrent link leads to another torrent now")),
+          (f) => Promise.reject(new Error(f.message)),
+        );
+
       const add: Engine["add"] = (release, opts) => {
         const key = keyOf(release);
-        const source = release.magnet ?? release.url;
-        if (!source) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-        if (key) return addAs(key, source, release, opts);
-        return release.url === undefined
-          ? errAsync(fail(SCOPE, `no info hash for ${release.title}`))
-          : fetchTorrent(SCOPE, release.url).andThen(({ bytes, infoHash }) =>
-              addAs(infoHash, bytes, { ...release, infoHash }, opts),
+        const { magnet, url } = release;
+        if (magnet && key) return addAs(key, () => Promise.resolve(magnet), release, opts);
+        if (!url)
+          return errAsync(
+            fail(SCOPE, magnet ? `no info hash for ${release.title}` : "release has neither magnet nor url"),
+          );
+        return key
+          ? addAs(key, () => known(key, url), release, opts)
+          : fetched(url).andThen(({ source, infoHash }) =>
+              addAs(infoHash, () => Promise.resolve(source), { ...release, infoHash }, opts),
             );
       };
-      const addAs = (key: string, source: string | Buffer, release: Release, opts: AddOpts): RA<string> => {
+      const addAs = (
+        key: string,
+        source: () => Promise<string | Buffer>,
+        release: Release,
+        opts: AddOpts,
+      ): RA<string> => {
         const e = entries.get(key);
         if (e?.id !== undefined || e?.adding) return okAsync(key);
         const attempt = start(key, source, release, opts);
@@ -342,6 +392,7 @@ export const engine = (
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
           const gone = () => {
+            forget(key);
             entries.delete(key);
             looks.delete(key);
           };

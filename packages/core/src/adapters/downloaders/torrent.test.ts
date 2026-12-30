@@ -31,6 +31,11 @@ test.each([
   ["a dictionary without end", "d4:infod6:pieces1:x"],
   ["a stray end", "de4:info"],
   ["very deep nesting", `d1:a${"l".repeat(3_000_000)}`],
+  // rqbit reads the whole file, so what follows `info` counts as well.
+  [
+    "nesting after info that crashes rqbit",
+    `${Buffer.from(bytes).toString("latin1").slice(0, -1)}2:zz${"l".repeat(10_000)}${"e".repeat(10_000)}e`,
+  ],
 ])("not a torrent: %s", (_, text) => {
   expect(infoHashOf(buf(text))).toBeUndefined();
 });
@@ -39,6 +44,39 @@ const serve = (answer: () => Promise<Response>) =>
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(answer, { preconnect: fetch.preconnect }));
 afterEach(() => mock.restore());
 const get = () => fetchTorrent("builtin", "https://s.example/get?passkey=SECRET");
+
+test("a file made to be slow to read is read at once", () => {
+  const started = performance.now();
+  expect(infoHashOf(buf(`d1:al${"0:".repeat(MAX_BYTES / 2)}`))).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+test("a link that redirects is followed, to the file or to a magnet", async () => {
+  const hops: Record<string, string> = { "/get": "/file", "/file": "https://cdn.example/a" };
+  const serveHops = (last: Response) => {
+    const answer = (url: string | URL | Request) => {
+      const to = hops[new URL(url instanceof Request ? url.url : url).pathname];
+      return Promise.resolve(to ? new Response(null, { status: 302, headers: { location: to } }) : last);
+    };
+    spyOn(globalThis, "fetch").mockImplementation(Object.assign(answer, { preconnect: fetch.preconnect }));
+  };
+  serveHops(new Response(Buffer.from(bytes)));
+  expect(await get()).toBeOk(expect.objectContaining({ infoHash }));
+  const magnet = `magnet:?xt=urn:btih:${infoHash.toUpperCase()}`;
+  serveHops(new Response(null, { status: 301, headers: { location: magnet } }));
+  expect(await get()).toBeOk({ infoHash, source: magnet });
+  serveHops(new Response(null, { status: 302, headers: { location: "https://s.example/get" } }));
+  expect(await get()).toBeErr(expect.objectContaining({ message: expect.stringContaining("redirects without end") }));
+});
+
+test.each(["file:///etc/hosts", "/relative.torrent", "ftp://s.example/a.torrent"])(
+  "only a web address is fetched: %s",
+  async (link) => {
+    expect(await fetchTorrent("builtin", link)).toBeErr(
+      expect.objectContaining({ message: "the .torrent link is not a web address" }),
+    );
+  },
+);
 
 test("too large is given up on while it arrives, though it announces no length", async () => {
   const pulled = { bytes: 0 };
@@ -63,6 +101,7 @@ test.each<[string, () => Promise<Response>]>([
     "could not get the .torrent from s.example: no answer",
     () => Promise.reject(new Error('ZlibError fetching "https://s.example/get?passkey=SECRET"')),
   ],
+  ["what s.example gave is not a torrent file", () => Promise.resolve(new Response(null, { status: 204 }))],
   ["what s.example gave is not a torrent file", () => Promise.resolve(new Response("<html></html>"))],
 ])("says why, and never the passkey: %s", async (message, answer) => {
   serve(answer);

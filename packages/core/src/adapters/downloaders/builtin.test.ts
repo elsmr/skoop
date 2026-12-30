@@ -1,10 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent, Torrent } from "@skoop/contract";
 import { PIECE, posix, torrentFor, unwrap } from "../../test";
-import { engine, keyOf, peerLook } from "./builtin";
+import { engine, peerLook } from "./builtin";
+import { keyOf } from "./torrent";
 
 // Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
 const rqbit = await import("@skoop/rqbit").then((m) => m.RqbitSession).catch(() => undefined);
@@ -25,7 +26,12 @@ test("peerLook: a peer's rate is its bytes since the last look; looks within a s
 if (!rqbit) test.skip("the rqbit addon is not built for this host (bun run build:rqbit)", () => {});
 else {
   // The engine joins no real swarm under test; the seeder is handed over as a magnet peer.
-  process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
+  // The rewrite in adapters/http.ts puts the address asked for in the path; this one takes it out again.
+  const upstream = Bun.serve({
+    port: 0,
+    fetch: (req) => fetch(`http:/${new URL(req.url).pathname}`).catch(() => new Response("", { status: 502 })),
+  });
+  process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${upstream.port}`;
   // A port the OS just handed out, for an engine, which takes a number.
   const port = () => {
     const s = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data: () => {} } });
@@ -56,6 +62,7 @@ else {
   afterAll(async () => {
     await Promise.all([eng.stop(), seeder.stop()]);
     await server.stop(true);
+    await upstream.stop(true);
     delete process.env.SKOOP_E2E_UPSTREAM;
   });
 
@@ -107,10 +114,7 @@ else {
   }, 40_000);
 
   test("a release with only a .torrent link is fetched, known by the hash in it, and downloads", async () => {
-    // Where the rewrite in adapters/http.ts sends every address.
-    process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${server.port}`;
     const added = await eng.add({ indexer: "test", title: "blob", url: release.url }, { seedRatio: 0 });
-    process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
     expect(added).toBeOk(infoHash);
     expect(await eng.addPeer(infoHash, `127.0.0.1:${seedPort}`)).toBeOk();
     const deadline = Date.now() + 30_000;
@@ -119,8 +123,27 @@ else {
       return t?.downloaded || Date.now() > deadline ? t : (await Bun.sleep(200), done());
     };
     expect(await done()).toMatchObject({ clientId: infoHash, downloaded: true });
+
+    // The daemon again, the link dead: the file it kept is enough.
+    const held = join(leechDir, "torrents", `${infoHash}.torrent`);
+    expect((await stat(held)).mode & 0o777).toBe(0o600);
+    const again = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, leechDir));
+    const gone = { indexer: "test", title: "blob", infoHash, url: "http://127.0.0.1:9/blob.torrent" };
+    expect(await again.restore(gone, { seedRatio: 0 })).toBeOk(infoHash);
+    expect(unwrap(await again.list())[0]?.name).toBe("blob.bin");
+    await again.stop();
+
     expect(await eng.remove(infoHash, true)).toBeOk();
+    await Bun.sleep(100);
+    expect(await Bun.file(held).exists()).toBe(false);
   }, 40_000);
+
+  test("a link that leads to another torrent than it did is not taken for the first", async () => {
+    const other = { indexer: "test", title: "other", infoHash: "b".repeat(40), url: release.url };
+    const added = await eng.add(other, { seedRatio: 0 });
+    expect(added).toBeErr(expect.objectContaining({ message: "the .torrent link leads to another torrent now" }));
+    expect(await eng.list()).toBeOk([]);
+  });
 
   test("restore: a failed add stays listed as queued until a later restore succeeds", async () => {
     const dead = { ...release, magnet: undefined, infoHash, url: "http://127.0.0.1:9/blob.torrent" };
