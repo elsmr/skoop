@@ -10,6 +10,7 @@ import {
   listDownloads,
   log,
   type Pipeline,
+  type Settings,
 } from "@skoop/core";
 import { media } from "./media";
 import { oauth, type OAuthDeps } from "./oauth";
@@ -39,7 +40,8 @@ import { errAsync, okAsync, type RA } from "@skoop/std/result";
 export type ApiDeps = {
   pl: Pipeline;
   db: Db;
-  config: Config;
+  // Its `config` is the one `pl` was made with.
+  settings: Settings;
   // Where ffprobe results persist between runs; memory only when absent.
   probeCache?: string;
   // The web app's files by name (web/dist/embed.js), served at /; API only when absent.
@@ -64,6 +66,7 @@ export type Ctx = {
   pl: Pipeline;
   db: Db;
   config: Config;
+  settings: Settings;
   guard: ReturnType<typeof oauth>["guard"];
   respond: <V>(ra: RA<V>) => Promise<Response>;
   sse: ReturnType<typeof channel>;
@@ -82,7 +85,7 @@ export type Ctx = {
 export const api = ({
   pl,
   db,
-  config,
+  settings,
   probeCache: cacheFile,
   web: webFiles,
   images: pictures,
@@ -93,6 +96,7 @@ export const api = ({
   serverId,
   otlp,
 }: ApiDeps) => {
+  const { config } = settings;
   const raw = channel(() =>
     auth_.pendingAsks().match(
       (asks) => asks.map((d) => ["device", d] as const),
@@ -126,7 +130,19 @@ export const api = ({
   const essential = new Set(pl.enrichers.filter((e) => e.essential).map((e) => e.name));
   const files = media(pl, item, probes, probe);
 
-  const status = statusApi({ pl, db, config, guard: auth_.guard, respond, sse, item, essential, health, version });
+  const status = statusApi({
+    pl,
+    db,
+    config,
+    settings,
+    guard: auth_.guard,
+    respond,
+    sse,
+    item,
+    essential,
+    health,
+    version,
+  });
   // Whatever changed the snapshot may have changed what is on disk: an import, a deleted episode.
   const publish = () => {
     status.publish();
@@ -136,6 +152,7 @@ export const api = ({
     pl,
     db,
     config,
+    settings,
     guard: auth_.guard,
     respond,
     sse,

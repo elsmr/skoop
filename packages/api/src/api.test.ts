@@ -11,7 +11,8 @@ import {
   ffprobe,
   images,
   openDb,
-  parseConfig,
+  type Db,
+  openSettings,
   signingKey,
   trickplayPaths,
   enqueue,
@@ -59,15 +60,17 @@ process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${offline.port}`;
 // clients configured: enough to exercise routing, validation and joins.
 const root = mkdtempSync(join(tmpdir(), "skoop-api-"));
 // Only the essential enricher: these tests watch the keyframe index land.
-const config = unwrap(
-  parseConfig({
-    library: { movies: join(root, "m"), series: join(root, "s") },
-    clients: { builtin: { download_dir: root } },
-    enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
-    auth: { oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" } },
-  }),
-);
+const file = {
+  library: { movies: join(root, "m"), series: join(root, "s") },
+  clients: { builtin: { download_dir: root } },
+  enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
+  auth: { oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" } },
+};
+const settingsOf = (over: Db, raw: Record<string, unknown> = file) =>
+  unwrap(openSettings({ path: "/config.toml", file: raw, env: {} }, over));
 const db = unwrap(openDb(":memory:"));
+const settings = settingsOf(db);
+const { config } = settings;
 const { pipeline: pl } = boot(config, db);
 const webDir = join(root, "web");
 mkdirSync(webDir, { recursive: true });
@@ -81,7 +84,7 @@ const auth = {
   cliSecret: unwrap(await cliSecret(join(root, "cli"))),
 };
 const pictures = images(join(root, "images"), { cache_mb: 64 }, null);
-const a = api({ pl, db, config, web, images: pictures, auth });
+const a = api({ pl, db, settings, web, images: pictures, auth });
 const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
 const bearer = await ownerToken(
@@ -647,6 +650,47 @@ test("quality: web profiles join the builtins; taken ids, base loops and a vanis
   expect((await put({ profiles: {} })).status).toBe(200);
 });
 
+test("settings: an owner saves by key and a change counts at once; secrets only say they are set", async () => {
+  type View = { settings: { key: string; source: string; set: boolean; [more: string]: unknown }[] };
+  const patch = (body: unknown) => fetch(url("/api/settings"), json("PATCH", body));
+  const of = async (res: Response, key: string) => {
+    const view: View = await res.json();
+    return view.settings.find((s) => s.key === key);
+  };
+  expect(await of(await fetch(url("/api/settings")), "auth.oidc.client_secret")).toEqual({
+    key: "auth.oidc.client_secret",
+    source: "config",
+    where: "/config.toml",
+    locked: true,
+    secret: true,
+    set: true,
+    restart: true,
+    pending: false,
+  });
+  const saved = await patch({ "metadata.tmdb.api_key": "tmdb-secret", "handoff.seed_ratio": 3 });
+  const text = await saved.clone().text();
+  expect(await of(saved, "metadata.tmdb.api_key")).toMatchObject({ source: "web", set: true });
+  expect(text + (await (await fetch(url("/api/settings"))).text())).not.toMatch(/tmdb-secret|never sent/);
+  expect(pl.meta.names("movie")).toContain("tmdb");
+  expect(await (await fetch(url("/api/status"))).json()).toMatchObject({ seedRatio: 3 });
+  const locked = await patch({ "auth.oidc.issuer": "https://other.example", "handoff.seed_ratio": 4 });
+  expect([locked.status, await locked.json()]).toMatchObject([400, { error: { code: "setting_locked" } }]);
+  expect(await (await fetch(url("/api/status"))).json()).toMatchObject({ seedRatio: 3 });
+  expect((await patch({ "metadata.tmdb.api_key": null, "handoff.seed_ratio": null })).status).toBe(200);
+  expect(pl.meta.names("movie")).not.toContain("tmdb");
+});
+
+test("settings: what a manager may do does not reach them", async () => {
+  const narrow = await ownerTokenWith(url(""), "library:read downloads:write follows:write library:write");
+  const as = (method: string) =>
+    globalThis.fetch(url("/api/settings"), {
+      method,
+      headers: { authorization: `Bearer ${narrow}`, "content-type": "application/json" },
+      ...(method === "PATCH" && { body: "{}" }),
+    });
+  expect([(await as("GET")).status, (await as("PATCH")).status]).toEqual([403, 403]);
+});
+
 test("clients: an unreachable client is refused, not saved", async () => {
   const initial = await (await fetch(url("/api/settings/clients"))).json();
   expect(initial).toEqual({ source: "builtin" });
@@ -737,7 +781,7 @@ test.each([
   ["they are turned off", `UPDATE users SET off_by = '["owner"]'`],
 ])("an open /events stream ends when %s", async (_, way) => {
   const own = unwrap(openDb(":memory:"));
-  const its = api({ pl, db: own, config, web, images: pictures, auth });
+  const its = api({ pl, db: own, settings: settingsOf(own), web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
   const at = `http://127.0.0.1:${srv.port}`;
   const token = await ownerToken(at, its.setupToken() ?? "", "library:read");
@@ -775,9 +819,9 @@ test("an open /events stream of the CLI goes on after its short token's row is g
 
 test("users: a role that follows the groups is not the owner's to change; everything else about them is", async () => {
   const oidc = { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" };
-  const grouped = unwrap(parseConfig({ auth: { oidc: { ...oidc, viewer_groups: ["family"] } } }));
   const own = unwrap(openDb(":memory:"));
-  const its = api({ pl, db: own, config: grouped, web, images: pictures, auth });
+  const grouped = settingsOf(own, { auth: { oidc: { ...oidc, viewer_groups: ["family"] } } });
+  const its = api({ pl, db: own, settings: grouped, web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
   const at = `http://127.0.0.1:${srv.port}`;
   const token = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
@@ -837,16 +881,14 @@ test("users: a role that follows the groups is not the owner's to change; everyt
 
 test("users: whom the provider sent over SCIM: an owner can turn them off, but not on again when the provider did", async () => {
   const token = "t".repeat(40);
-  const managed = unwrap(
-    parseConfig({
-      auth: {
-        oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" },
-        scim: { token, token_expires: "2999-12-31", viewer_groups: ["family"] },
-      },
-    }),
-  );
   const own = unwrap(openDb(":memory:"));
-  const its = api({ pl, db: own, config: managed, web, images: pictures, auth });
+  const managed = settingsOf(own, {
+    auth: {
+      oidc: { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" },
+      scim: { token, token_expires: "2999-12-31", viewer_groups: ["family"] },
+    },
+  });
+  const its = api({ pl, db: own, settings: managed, web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
   const at = `http://localhost:${srv.port}`;
   const mine = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
@@ -895,9 +937,9 @@ test("users: whom the provider sent over SCIM: an owner can turn them off, but n
 
 test("users: a linked account's role is the owner's to give, up to what its groups allowed the last time", async () => {
   const oidc = { issuer: "https://id.example", client_id: "x", client_secret: "never sent", name: "Halden ID" };
-  const grouped = unwrap(parseConfig({ auth: { oidc: { ...oidc, viewer_groups: ["family"] } } }));
   const own = unwrap(openDb(":memory:"));
-  const its = api({ pl, db: own, config: grouped, web, images: pictures, auth });
+  const grouped = settingsOf(own, { auth: { oidc: { ...oidc, viewer_groups: ["family"] } } });
+  const its = api({ pl, db: own, settings: grouped, web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: its.routes, fetch: its.fallback });
   const at = `http://127.0.0.1:${srv.port}`;
   const token = await ownerToken(at, its.setupToken() ?? "", "users:read users:write account");
@@ -955,7 +997,7 @@ test("users: a linked account's role is the owner's to give, up to what its grou
 
 test("users: two owners who demote each other at once leave one", async () => {
   const own = unwrap(openDb(":memory:"));
-  const two = api({ pl: boot(config, own).pipeline, db: own, config, web, images: pictures, auth });
+  const two = api({ pl: boot(config, own).pipeline, db: own, settings: settingsOf(own), web, images: pictures, auth });
   const srv = Bun.serve({ port: 0, routes: two.routes, fetch: two.fallback });
   const at = `http://127.0.0.1:${srv.port}`;
   const first = await ownerToken(at, two.setupToken() ?? "", "users:read users:write");

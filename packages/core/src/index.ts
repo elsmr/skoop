@@ -34,7 +34,7 @@ export {
   SCHEMA_URL,
   hookUrl,
   LIBRARY_DEFAULTS,
-  loadConfig,
+  loadSources,
   localUrl,
   parseConfig,
   parseToml,
@@ -48,6 +48,7 @@ export {
   lanAddresses,
   listenPort,
   type Config,
+  type Sources,
 } from "./config";
 export * from "./db/scim";
 export * from "./db/settings";
@@ -58,6 +59,7 @@ export { activeIndexers, defaultTrackers, indexerEntries, saveIndexer, webIndexe
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
 export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
 export { effectiveQuality, qualityView, saveQuality } from "./flow/quality";
+export { openSettings, type Settings } from "./flow/settings";
 export { playbackView, savePlayback } from "./flow/playback";
 export { indexerFrom } from "./adapters";
 export {

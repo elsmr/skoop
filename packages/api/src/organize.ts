@@ -16,7 +16,6 @@ const reasonOf = (p: Proposal) => p.note ?? (p.skipped.map((s) => s.reason).join
 
 export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "applyOrganize"> => {
   const { pl, config, sse, publish } = ctx;
-  const templates = templatesFrom(config.naming);
   // Two applies over the same roots would each move what the other planned.
   const applying = { now: false };
   const release = () => {
@@ -29,7 +28,7 @@ export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "app
         : scanLibrary(pl.lib, query)
             .andThen((scanned) =>
               proposeAll(
-                templates,
+                templatesFrom(config.naming),
                 pl.meta,
                 scanned.flatMap((s) => s.entries),
               ),
@@ -59,7 +58,7 @@ export const organizeHandlers = (ctx: Ctx): Pick<Handlers, "planOrganize" | "app
               .filter((path) => !found.some((e) => e.path === path))
               .map((path) => ({ path, reason: "not an entry in a library root" }));
             return proposeAll(
-              templates,
+              templatesFrom(config.naming),
               pl.meta,
               looked.flatMap((l) => (l.unknown ? [] : [l.entry])),
             ).andThen((proposals) =>

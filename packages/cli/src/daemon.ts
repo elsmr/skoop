@@ -216,7 +216,7 @@ const start = (
   const a: Api = api({
     pl,
     db: ctx.db,
-    config: ctx.config,
+    settings: ctx.settings,
     probeCache: join(paths.dataDir, "probes.json"),
     web,
     images: pictures,
@@ -271,7 +271,11 @@ const start = (
     }),
   ).mapErr((f) => ({
     ...f,
-    message: `cannot listen on ${ctx.config.daemon.listen}: ${f.message} (change daemon.listen)`,
+    message: `cannot listen on ${ctx.config.daemon.listen}: ${f.message} (${
+      ctx.settings.view().settings.find((s) => s.key === "daemon.listen")?.source === "web"
+        ? "saved in the web app; SKOOP_DAEMON__LISTEN overrides it"
+        : "change daemon.listen"
+    })`,
     cause: f.cause instanceof Error && "code" in f.cause && f.cause.code === "EADDRINUSE" ? EXIT.taken : f.cause,
   }));
 

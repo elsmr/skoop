@@ -64,7 +64,13 @@ export const saveQuality = (config: Config, db: Db, p: QualityOverlay): R<Qualit
       ),
     );
   const all = { ...p.profiles, ...config.quality.profiles };
-  const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile])].find(
+  // A pinned title could no longer be downloaded without its profile.
+  const pinned = effectiveQuality(config, db)
+    .map(({ profiles }) =>
+      Object.values(config.titles).flatMap((t) => (namedProfile(t.quality, profiles) ? [t.quality] : [])),
+    )
+    .unwrapOr([]);
+  const unresolved = [...Object.keys(p.profiles), ...(p.profile === undefined ? [] : [p.profile]), ...pinned].find(
     (id) => !namedProfile(id, all),
   );
   if (unresolved)

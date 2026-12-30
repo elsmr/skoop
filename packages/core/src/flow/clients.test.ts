@@ -33,6 +33,33 @@ test("clients: a web-saved client goes in front of builtin", () => {
   ).toEqual(["qbittorrent", "builtin"]);
 });
 
+test("clients: a saved password is never shown; leaving it out keeps it for the same address and user only", async () => {
+  const db = fresh();
+  const seen: (string | null)[] = [];
+  const web = Bun.serve({
+    port: 0,
+    fetch: (req) => {
+      seen.push(req.headers.get("authorization"));
+      return Response.json({ result: "success", arguments: { version: "4", "download-dir": "/d" } });
+    },
+  });
+  const at: ClientsOverlay = { kind: "transmission", url: `http://127.0.0.1:${web.port}`, user: "u" };
+  const basic = (pass: string) => `Basic ${btoa(`u:${pass}`)}`;
+  const first = await saveClients(cfg(), db, { ...at, pass: "hunter2" });
+  expect(first).toBeOk({ source: "web", external: { ...at, pass_saved: true } });
+  expect(await saveClients(cfg(), db, { ...at, download_dir: "/d" })).toBeOk(expect.anything());
+  expect(new Set(seen)).toEqual(new Set([basic("hunter2")]));
+  const other = await saveClients(cfg(), db, { ...at, url: `http://localhost:${web.port}` });
+  expect(other).toBeOk({ source: "web", external: { ...at, url: `http://localhost:${web.port}` } });
+  expect(seen.at(-1)).not.toBe(basic("hunter2"));
+  await web.stop(true);
+  expect(await saveClients(cfg(), db, { ...at, url: "http://u:hunter2@nas:9091" })).toBeErr(
+    expect.objectContaining({ scope: "invalid" }),
+  );
+  unwrap(putSetting(db, CLIENTS_KEY, { ...at, url: "http://u:hunter2@nas:9091" }));
+  expect(unwrap(clientsView(cfg(), db)).external?.url).toBe("http://nas:9091");
+});
+
 test("clients: config.toml locks the client and the web overlay is ignored", () => {
   const db = fresh();
   putSetting(db, CLIENTS_KEY, saved)._unsafeUnwrap();

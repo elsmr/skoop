@@ -38,11 +38,12 @@ const supports = (p: Metadata, kind?: Kind) => kind === undefined || p.kinds.inc
 
 type Lookup = { item?: MediaItem; answered: Answers };
 
-export const metadataService = (providers: Metadata[]) => {
+// Reads the providers at each call: a key saved in the app adds one.
+export const metadataService = (from: { metadata: Metadata[] }) => {
   const as = (imdbId: ImdbId, kind: Kind): RA<Lookup> =>
     fromSafe(
       Promise.all(
-        providers
+        from.metadata
           .filter((p) => supports(p, kind))
           .map((p) =>
             p.get(imdbId, kind).match(
@@ -79,15 +80,15 @@ export const metadataService = (providers: Metadata[]) => {
     // ranks first when titles tie.
     search: (query: string, kind?: Kind) =>
       settle(
-        providers.filter((p) => supports(p, kind)).map((p) => p.search(query, kind)),
+        from.metadata.filter((p) => supports(p, kind)).map((p) => p.search(query, kind)),
         log.failure,
       ).map(mergeAll),
     get,
     fresh: get,
     lookup,
-    names: (kind: Kind) => providers.filter((p) => supports(p, kind)).map((p) => p.name),
+    names: (kind: Kind) => from.metadata.filter((p) => supports(p, kind)).map((p) => p.name),
     episodes: (imdbId: ImdbId) =>
-      providers
+      from.metadata
         .filter((p) => supports(p, "series"))
         .reduce<RA<Episode[]>>(
           (acc, p) =>

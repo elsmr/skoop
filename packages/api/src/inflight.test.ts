@@ -11,7 +11,7 @@ import {
   insertDownload,
   keyframesPath,
   openDb,
-  parseConfig,
+  openSettings,
   signingKey,
   upsertItem,
 } from "@skoop/core";
@@ -64,21 +64,21 @@ else {
     ),
   );
 
-  const config = unwrap(
-    parseConfig({
-      library: { movies: join(root, "m"), series: join(root, "s") },
-      clients: { builtin: { download_dir: join(root, "downloads"), listen_port: port(), download_kbs: 200 } },
-      enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
-    }),
-  );
-  const eng = unwrap(await builtinEngine(config.clients.builtin, root));
+  const file = {
+    library: { movies: join(root, "m"), series: join(root, "s") },
+    clients: { builtin: { download_dir: join(root, "downloads"), listen_port: port(), download_kbs: 200 } },
+    enrich: { skips: { enabled: false }, subtitle_timing: { enabled: false } },
+  };
   const db = unwrap(openDb(":memory:"));
+  const settings = unwrap(openSettings({ path: "/config.toml", file, env: {} }, db));
+  const { config } = settings;
+  const eng = unwrap(await builtinEngine(config.clients.builtin, root));
   const { pipeline: pl } = boot(config, db, eng);
   const auth = {
     key: unwrap(await signingKey(join(root, "k.pem"))),
     cliSecret: unwrap(await cliSecret(join(root, "cli"))),
   };
-  const a = api({ pl, db, config, images: images(join(root, "images"), { cache_mb: 64 }, null), auth });
+  const a = api({ pl, db, settings, images: images(join(root, "images"), { cache_mb: 64 }, null), auth });
   const server = Bun.serve({ port: 0, routes: a.routes, fetch: a.fallback });
   const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
   const bearer = await ownerToken(`http://127.0.0.1:${server.port}`, a.setupToken() ?? "", "library:read media:read");

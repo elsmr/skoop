@@ -5,6 +5,7 @@ import {
   getDownload,
   getFollow,
   insertDownload,
+  listDownloads,
   listEnrichments,
   listEvents,
   listFollows,
@@ -18,8 +19,9 @@ import type { Strategy } from "../plan/import";
 import { unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
 import { keyframesPath, readKeyframes } from "../plan/keyframes";
-import { PLAYBACK_KEY, putSetting } from "../db/settings";
+import { placeDownloads, PLAYBACK_KEY, putSetting } from "../db/settings";
 import { pipeline } from "./pipeline";
+import { openSettings } from "./settings";
 import { attemptAsync, fromSafe, okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
@@ -128,6 +130,7 @@ const world = async (
     series?: string | string[];
     strategy?: Strategy;
     external?: boolean | "only";
+    engine?: true;
     subtitles?: Enricher;
   } = {},
 ) => {
@@ -143,7 +146,7 @@ const world = async (
   const removed: string[] = [];
   const reannounced: string[] = [];
   const client: Downloader = {
-    name: "fake",
+    name: o.engine ? "builtin" : "fake",
     add: (r) => {
       const clientId = r.infoHash ?? r.title;
       torrents.set(clientId, {
@@ -187,28 +190,28 @@ const world = async (
     downloadDir: () => okAsync(dir),
     test: () => Promise.resolve({ name: "fake", ok: true }),
   };
-  const config = unwrap(
-    parseConfig({
-      library: {
-        movies: mkdtempSync(join(tmpdir(), "skoop-movies-")),
-        series: o.series ?? mkdtempSync(join(tmpdir(), "skoop-series-")),
-      },
-      ...(o.strategy && { handoff: { strategy: o.strategy } }),
-      ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
-      indexers: {
-        custom: {
-          fake: {
-            url: "https://indexer.example/s?q={query}",
-            format: "json",
-            hash: "hash",
-            size: "size",
-            seeders: "seeders",
-          },
+  const file = {
+    library: {
+      movies: mkdtempSync(join(tmpdir(), "skoop-movies-")),
+      series: o.series ?? mkdtempSync(join(tmpdir(), "skoop-series-")),
+    },
+    ...(o.strategy && { handoff: { strategy: o.strategy } }),
+    ...(free !== undefined && o.room !== undefined ? { disk: { min_free_gb: (free - o.room) / 1e9 } } : {}),
+    indexers: {
+      custom: {
+        fake: {
+          url: "https://indexer.example/s?q={query}",
+          format: "json",
+          hash: "hash",
+          size: "size",
+          seeders: "seeders",
         },
       },
-    }),
-  );
+    },
+  };
   const db = unwrap(openDb(":memory:"));
+  const settings = unwrap(openSettings({ path: "/config.toml", file, env: {} }, db));
+  const { config } = settings;
   const metadata: Metadata = {
     name: "fake",
     kinds: ["series"],
@@ -257,7 +260,22 @@ const world = async (
   const state = (d: Download) => unwrap(getDownload(db, d.id))?.state;
   const events = (d: Download) => unwrap(listEvents(db, d.id));
   const later = (minutes: number) => setSystemTime(new Date(Date.now() + minutes * 60_000));
-  return { pl, db, indexer, torrents, removed, reannounced, enriched, staging, grab, progress, state, events, later };
+  return {
+    pl,
+    db,
+    settings,
+    indexer,
+    torrents,
+    removed,
+    reannounced,
+    enriched,
+    staging,
+    grab,
+    progress,
+    state,
+    events,
+    later,
+  };
 };
 
 test("a stream goes to the client that can read a file in flight; a grab to the client in front; each view says whether its client streams", async () => {
@@ -605,6 +623,40 @@ test("partial import: a pack's finished episode is placed, queued and recorded w
   expect(w.events(w.pack).filter((e) => e.type === "download.partial")).toEqual([
     expect.objectContaining({ payload: { paths, strategy: "hardlink" } }),
   ]);
+});
+
+test("settings saved while it runs count for the next import, follow and pass", async () => {
+  const w = await packWorld();
+  unwrap(
+    await w.settings.save({
+      "naming.episode": "{series}/{s00e00} mine.{ext}",
+      "handoff.strategy": "copy",
+      "handoff.stuck_after_min": 5,
+      "follow.movie_wait_days": 10,
+    }),
+  );
+  w.arrive(1, "one!");
+  w.torrent([4, 2]);
+  unwrap(await w.pl.processAll());
+  expect(w.download()?.paths).toEqual([join(w.series, "Quiet Signal", "S01E01 mine.mkv")]);
+  expect(w.events(w.pack).find((e) => e.type === "download.partial")?.payload).toMatchObject({ strategy: "copy" });
+
+  const soon = { ...HARBOR, released: { theatrical: "2999-01-01" } };
+  expect(unwrap(await w.pl.previewFollow(soon, { kind: "all" })).releasableAt).toBe("2999-01-11");
+
+  const stuck = await w.grab(HARBOR, "AAA");
+  w.later(6);
+  unwrap(await w.pl.processAll());
+  expect(w.state(stuck)).toBe("failed");
+});
+
+test("the engine's downloads keep the folder they started in", async () => {
+  const w = await world({ engine: true });
+  unwrap(await w.settings.save({ "clients.builtin.per_drive": false }));
+  expect((await w.grab(HARBOR, "AAA")).downloadDir).toBe("/nonexistent");
+  w.db.$client.run("UPDATE downloads SET download_dir = NULL");
+  unwrap(placeDownloads(w.db, "/before"));
+  expect(unwrap(listDownloads(w.db)).map((d) => d.downloadDir)).toEqual(["/before"]);
 });
 
 test("partial import: when the pack finishes every episode is placed once and only the new one is enriched", async () => {

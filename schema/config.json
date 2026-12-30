@@ -72,7 +72,8 @@
           "default": 1
         },
         "stuck_after_min": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Minutes without a new byte (fetching metadata included, paused excluded) before a download is swapped for another release, or failed when there is none. 0: never.",
           "default": 30
         }
@@ -969,7 +970,8 @@
       "type": "object",
       "properties": {
         "deadline_days": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "default": 30
         },
         "subtitles": {
@@ -1121,17 +1123,20 @@
       "type": "object",
       "properties": {
         "movie_wait_days": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Days after theatrical release before a followed movie is searched, when no digital date is known.",
           "default": 60
         },
         "check_hours": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Hours between searches for a followed title. Hourly while something aired in the last 14 days.",
           "default": 6
         },
         "stale_days": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "A follow wanting something this long with nothing found is flagged in status and doctor.",
           "default": 60
         }
@@ -1169,7 +1174,8 @@
           "description": "URL the client's hook scripts call. Only needed when the client cannot reach `listen` (e.g. http://host.docker.internal:5700)."
         },
         "reconcile_min": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Minutes between safety-net passes over active downloads; hooks and inotify do the real-time work.",
           "default": 15
         },
@@ -1202,22 +1208,26 @@
       "type": "object",
       "properties": {
         "session_days": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "How long a browser stays signed in to the login page without re-authenticating.",
           "default": 30
         },
         "refresh_days": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Lifetime of a refresh token; each use issues a new one and retires the old.",
           "default": 30
         },
         "access_minutes": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Lifetime of an access token. Signing out, removing someone or lowering their role ends it at once; a higher role takes effect within this window.",
           "default": 15
         },
         "media_hours": {
-          "type": "number",
+          "type": "integer",
+          "maximum": 100000000,
           "description": "Lifetime of the media-only token a player exchanges its access token for (RFC 8693); it rides in stream URLs, so it is as narrow as it is long. It survives signing out of the browser it came from, not a new password or removing the person.",
           "default": 12
         },

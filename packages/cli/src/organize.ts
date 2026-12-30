@@ -163,7 +163,7 @@ const resolveConflicts = (proposals: Proposal[]): RA<Proposal[]> =>
   );
 
 const metaOf = (ctx: Ctx) => {
-  const m = cached(ctx.db, metadataService(buildAdapters(ctx.config).metadata));
+  const m = cached(ctx.db, metadataService(buildAdapters(ctx.config)));
   return ctx.flags.refresh === true ? { ...m, get: m.fresh } : m;
 };
 

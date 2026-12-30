@@ -566,7 +566,9 @@ Docker. The database and keys live in the data dir: `~/.local/share/skoop` on Li
 (`$XDG_DATA_HOME`), the same Application Support folder on macOS, `%LOCALAPPDATA%\skoop` on Windows.
 A macOS or Windows install that already has `~/.config/skoop` or `~/.local/share/skoop` keeps using
 it. `SKOOP_CONFIG_DIR` and `SKOOP_DATA_DIR` set either dir, `SKOOP_HOME` both. Any key can also be set as `SKOOP_<SECTION>__<KEY>=value`. The library, downloads, indexers
-and trackers are editable under Settings in the web app too.
+and trackers are editable under Settings in the web app too, and every other key over
+`/api/settings`. A variable wins over the file, and the file over what was saved in the app. The
+defaults `init` writes do not count as set, so to pin one of those use a variable.
 
 `init` writes a fully commented file starting with a `#:schema` line, which gives Taplo-based
 editors (VS Code *Even Better TOML*, Zed, Helix, Neovim) completion and hover docs from

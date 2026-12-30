@@ -6,12 +6,15 @@ import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSc
 import { enrichSchemas } from "./adapters/enrichers";
 import { isSecureUrl } from "./adapters/http";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
-import { attempt, attemptAsync, err, fail, ok, type R, type RA } from "@skoop/std/result";
+import { attempt, attemptAsync, err, fail, ok, type R, type RA, type Result } from "@skoop/std/result";
 
-// Users write plain numbers in the unit the key names; code gets a Duration.
+// Users write plain numbers in the unit the key names; code gets a Duration,
+// which throws on a fraction and past what it can hold.
 const duration = (unit: "minutes" | "hours" | "days") =>
   v.pipe(
     v.number(),
+    v.integer("must be a whole number"),
+    v.maxValue(100_000_000, "is too large"),
     v.transform((n) => Temporal.Duration.from({ [unit]: n })),
   );
 
@@ -177,6 +180,20 @@ export const SCHEMA_URL = "https://raw.githubusercontent.com/elsmr/skoop/main/sc
 // finds no media folders. A [library] still at these values is treated as
 // unset, so the web app may point it elsewhere (flow/library.ts).
 export const LIBRARY_DEFAULTS = { movies: ["/media/Movies"], series: ["/media/Series"] };
+
+// What `skoop init` and the first start write besides, whoever is asked. Still
+// at these values, nobody chose them, so they do not lock the setting in the app.
+const INIT_DEFAULTS: Record<string, unknown> = {
+  "handoff.strategy": "hardlink",
+  "handoff.seed_ratio": 1,
+  "naming.preset": "jellyfin",
+  "quality.profile": "uhd",
+  "disk.min_free_gb": 20,
+  "metadata.order": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
+  "enrich.subtitles.languages": ["en"],
+  "daemon.listen": "127.0.0.1:5700",
+  "daemon.reconcile_min": 15,
+};
 
 // One folder, or a list of them (one per drive); read as a list.
 const roots = (text: string) =>
@@ -550,6 +567,11 @@ export const ConfigSchema = v.pipe(
   })),
 );
 
+// http://user:password@host, which no response may repeat.
+const LOGIN = /^(https?:\/\/)[^/?#]*@/i;
+export const holdsLogin = (url: string) => LOGIN.test(url);
+export const withoutLogin = (url: string) => url.replace(LOGIN, "$1");
+
 export const hookUrl = (c: Config) => c.daemon.hook_url ?? `http://${c.daemon.listen}`;
 
 // The address of this machine a phone on the same network would use. A guess:
@@ -667,9 +689,13 @@ const ENV_PREFIX = "SKOOP_";
 const coerce = (raw: string): unknown => attempt("env", (): unknown => JSON.parse(raw)).unwrapOr(raw);
 
 const Table = v.record(v.string(), v.unknown());
-const isTable = (x: unknown): x is Record<string, unknown> => v.is(Table, x);
+export type Table = v.InferOutput<typeof Table>;
+export const isTable = (x: unknown): x is Table => typeof x === "object" && !Array.isArray(x) && v.is(Table, x);
 
-const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): Record<string, unknown> => {
+export const getPath = (x: unknown, [head, ...rest]: string[]): unknown =>
+  head === undefined ? x : isTable(x) && Object.hasOwn(x, head) ? getPath(x[head], rest) : undefined;
+
+export const setPath = (obj: Table, keys: string[], value: unknown): Table => {
   const [head, ...rest] = keys;
   if (head === undefined) return obj;
   const child = obj[head];
@@ -677,6 +703,16 @@ const setPath = (obj: Record<string, unknown>, keys: string[], value: unknown): 
     ...obj,
     [head]: rest.length === 0 ? value : setPath(isTable(child) ? child : {}, rest, value),
   };
+};
+
+const dropPath = (obj: Table, [head, ...rest]: string[]): Table => {
+  if (head === undefined) return obj;
+  const child = obj[head];
+  return Object.fromEntries(
+    Object.entries(obj).flatMap(([k, x]) =>
+      k !== head ? [[k, x]] : rest.length && isTable(child) ? [[k, dropPath(child, rest)]] : [],
+    ),
+  );
 };
 
 // Process-level knobs that share the prefix but are not config.
@@ -700,7 +736,7 @@ const envValue = (key: string, raw: string) => {
   return name !== undefined && !PROVIDER_JSON.has(name) ? raw : coerce(raw);
 };
 const isBlank = (x: unknown) => isTable(x) && Object.values(x).every((value) => value === "");
-const withoutBlankProvider = (raw: Record<string, unknown>): Record<string, unknown> => {
+const withoutBlankProvider = (raw: Table): Table => {
   const { auth } = raw;
   if (!isTable(auth)) return raw;
   const kept = Object.entries(auth).filter(([k, x]) => !((k === "oidc" || k === "scim") && isBlank(x)));
@@ -709,7 +745,7 @@ const withoutBlankProvider = (raw: Record<string, unknown>): Record<string, unkn
 
 // SKOOP_CLIENTS__TRANSMISSION__PASS=x → clients.transmission.pass; double
 // underscore nests so keys like min_free_gb stay intact.
-export const applyEnv = (raw: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env) =>
+export const applyEnv = (raw: Table, env: NodeJS.ProcessEnv = process.env) =>
   withoutBlankProvider(
     Object.entries(env)
       .filter(isSet)
@@ -720,7 +756,9 @@ export const applyEnv = (raw: Record<string, unknown>, env: NodeJS.ProcessEnv = 
       ),
   );
 
-export const parseConfig = (raw: unknown): R<Config> => {
+export type ConfigIssue = { key: string; why: string };
+
+export const checkConfig = (raw: unknown): Result<Config, ConfigIssue[]> => {
   const result = v.safeParse(ConfigSchema, raw);
   if (result.success) return ok(result.output);
   const complaint = (i: (typeof result.issues)[number]) =>
@@ -731,28 +769,41 @@ export const parseConfig = (raw: unknown): R<Config> => {
         : i.received === "undefined"
           ? "missing"
           : "must be a section";
-  const issues = result.issues.map((i) => `  ${v.getDotPath(i) ?? "(root)"}: ${complaint(i)}`);
-  return err(fail("config", `invalid config:\n${issues.join("\n")}`));
+  return err(result.issues.map((i) => ({ key: v.getDotPath(i) ?? "(root)", why: complaint(i) })));
 };
 
-export const parseToml = (text: string): R<Record<string, unknown>> =>
+export const parseConfig = (raw: unknown): R<Config> =>
+  checkConfig(raw).mapErr((issues) =>
+    fail("config", `invalid config:\n${issues.map((i) => `  ${i.key}: ${i.why}`).join("\n")}`),
+  );
+
+export const parseToml = (text: string): R<Table> =>
   attempt("config", () => Bun.TOML.parse(text))
     // `Strings must be quoted: "…"` quotes the value, which may be a secret.
     .mapErr((f) => fail("config", f.message.replace(/: ".*$/s, "")))
     .andThen(parse("config", Table));
 
-export const loadConfig = (file = paths.configFile): RA<Config> =>
-  attemptAsync("config", Bun.file(file).exists())
+const withoutInitDefaults = (file: Table): Table =>
+  Object.entries(INIT_DEFAULTS).reduce((acc, [key, value]) => {
+    const path = key.split(".");
+    return Bun.deepEquals(getPath(acc, path), value) ? dropPath(acc, path) : acc;
+  }, file);
+
+// What the operator set, before defaults: the file's tables and the environment.
+// flow/settings.ts puts what was saved in the app underneath.
+export type Sources = { path: string; file: Table; env: NodeJS.ProcessEnv };
+
+export const loadSources = (path = paths.configFile): RA<Sources> =>
+  attemptAsync("config", Bun.file(path).exists())
     .andThen((exists) =>
       exists
-        ? attemptAsync("config", Bun.file(file).text())
+        ? attemptAsync("config", Bun.file(path).text())
         : err(
             fail(
               "config",
-              `no config at ${file}\n  skoop init        set up interactively\n  skoop init --yes  write defaults (Docker, scripts); override with SKOOP_<SECTION>__<KEY> env`,
+              `no config at ${path}\n  skoop init        set up interactively\n  skoop init --yes  write defaults (Docker, scripts); override with SKOOP_<SECTION>__<KEY> env`,
             ),
           ),
     )
     .andThen(parseToml)
-    .map((raw) => applyEnv(raw))
-    .andThen(parseConfig);
+    .map((file) => ({ path, file: withoutInitDefaults(file), env: process.env }));
