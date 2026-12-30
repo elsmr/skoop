@@ -154,7 +154,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByRole("combobox", { name: "Series folder" }).fill(fresh.series);
   await leave(p, "Your media", "Continue");
 
-  await p.getByLabel("Paste addresses, one per line").fill("http://torznab.fake/torznab?apikey=x");
+  await p.getByLabel("Paste indexer addresses, one per line").fill("http://torznab.fake/torznab?apikey=x");
   await p.getByRole("button", { name: "Add", exact: true }).click();
   await visible(p.getByRole("switch", { name: /enabled$/ }));
   await leave(p, "Indexers", "Continue");
@@ -470,7 +470,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
   await visible(page.getByLabel("fake is set in config.toml"));
-  const box = page.getByLabel("Paste addresses, one per line");
+  const box = page.getByLabel("Paste indexer addresses, one per line");
   await box.fill(
     [
       "http://json.fake/json-search?q=harbor",
@@ -481,10 +481,12 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await visible(page.getByRole("switch", { name: "json enabled" }));
   await visible(page.getByRole("switch", { name: "xml enabled" }));
-  // The one that cannot work says why, and is back in the box to be put right.
-  await visible(page.getByText("This is a web page, not results Skoop can read."));
-  expect(await box.inputValue()).toBe("http://page.fake/web-page?q=harbor");
-  expect(await page.getByLabel("Info hash").count()).toBe(0);
+  // The one that cannot work is there once, with why in a few words; nothing else on the page explains anything.
+  const refused = page.getByRole("button", { name: /^page\.fake.* Only a web page$/ });
+  await visible(refused);
+  expect(await page.getByRole("listitem").filter({ hasText: "page.fake" }).count()).toBe(1);
+  expect(await box.inputValue()).toBe("");
+  expect(await page.getByText("This is a web page").count()).toBe(0);
   // No restart: the next search already asks all three, and each has the same releases.
   type Outcomes = { outcomes: { indexer: string; releases: number; error?: string }[] };
   const outcomes = async () =>
@@ -497,7 +499,43 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   expect(new Set(all.map((o) => o.releases)).size).toBe(1);
   expect(all[0]?.releases).toBeGreaterThan(0);
 
-  await page.getByRole("button", { name: "Edit json" }).click();
+  // By keyboard: the line opens the whole story, Escape goes back to it, Enter tries the address as corrected.
+  await refused.focus();
+  await page.keyboard.press("Enter");
+  await visible(page.getByRole("dialog").getByText("This is a web page, not results Skoop can read."));
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  expect(await refused.evaluate((el) => el === document.activeElement)).toBe(true);
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Address", { exact: true }).fill("http://fixed.fake/json-search?q=harbor");
+  await page.keyboard.press("Enter");
+  await visible(page.getByRole("switch", { name: "fixed enabled" }));
+  expect(await refused.count()).toBe(0);
+  const remove = async (name: string) => {
+    await page.getByRole("button", { name: `${name} Works` }).click();
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("switch", { name: `${name} enabled` }).waitFor({ state: "detached" });
+  };
+  await remove("fixed");
+
+  // What Skoop cannot make out is set up by hand.
+  await box.fill("http://odd.fake/browse");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: /^odd\.fake.* Not a search$/ }).click();
+  await page.getByRole("button", { name: "Set up by hand" }).click();
+  await page.getByLabel("Name").fill("odd");
+  await page.getByLabel("Search URL").fill("http://odd.fake/json-search?q={query}");
+  await page.getByLabel("Items").fill("data.torrents");
+  await page.getByLabel("Title", { exact: true }).fill("name");
+  await page.getByLabel("Info hash").fill("info_hash");
+  await page.getByRole("button", { name: "Save" }).click();
+  await visible(page.getByRole("switch", { name: "odd enabled" }));
+  expect(await page.getByText("odd.fake").count()).toBe(0);
+  await remove("odd");
+
+  await page.getByRole("button", { name: "json Works" }).click();
+  expect(await page.getByLabel("Info hash").count()).toBe(0);
   await page.getByRole("button", { name: "Advanced" }).click();
   expect(await page.getByLabel("Info hash").inputValue()).toBe("info_hash");
   await page.getByRole("button", { name: "Test" }).click();
@@ -507,7 +545,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await box.fill("http://nab.fake/torznab/api?apikey=k3y");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await visible(page.getByRole("switch", { name: "nab enabled" }));
-  await page.getByRole("button", { name: "Edit nab" }).click();
+  await page.getByRole("button", { name: "nab Works" }).click();
   expect(await page.getByLabel("API key").inputValue()).toBe("");
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("dialog").waitFor({ state: "detached" });

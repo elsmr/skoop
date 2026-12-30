@@ -25,7 +25,7 @@ import { m as msg } from "@/paraglide/messages";
 import { GeneralTab, SubtitlesTab } from "./Browser";
 import { DevicesTab } from "./Devices";
 import { DownloadsTab } from "./Downloads";
-import { IndexersTab } from "./Indexers";
+import { IndexersHelp, IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
 import { MediaServersTab } from "./MediaServers";
 import { MetadataTab } from "./Metadata";
@@ -140,6 +140,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
         <TabsContent value={tab} className="sm:max-w-2xl">
           <div className="mb-6 flex items-center gap-2">
             <h2 className="text-title font-medium">{current?.label()}</h2>
+            {tab === "indexers" && <IndexersHelp />}
             {tab === "trackers" && <TrackersHelp />}
           </div>
           {tab === "general" && <GeneralTab />}
@@ -153,7 +154,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "downloads" && <DownloadsTab />}
           {tab === "quality" && <QualityTab />}
           {tab === "playback" && <PlaybackTab />}
-          {tab === "indexers" && <IndexersTab />}
+          {tab === "indexers" && <IndexersTab titled />}
           {tab === "trackers" && <TrackersTab />}
           {tab === "system" && <SystemTab />}
           {tab === "users" && <UsersTab />}
