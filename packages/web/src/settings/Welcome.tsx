@@ -217,6 +217,9 @@ const Steps = ({ wanted }: { wanted?: string }) => {
   const here = useRef(path);
   useEffect(() => {
     here.current = path;
+    return () => {
+      here.current = "";
+    };
   }, [path]);
   const [library, setLibrary] = useFetched(() => roots.get());
   const steps = library && stepsFor(library);

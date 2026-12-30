@@ -11,7 +11,7 @@ import { roots } from "@/api/settings";
 const DEBOUNCE_MS = 150;
 
 // cmdk has the field name a list that is always open; it is only there while the popover is.
-const CLOSED = { "aria-expanded": false, "aria-controls": undefined };
+const CLOSED = { "aria-expanded": false, "aria-controls": undefined, "aria-activedescendant": undefined };
 
 // cmdk owns the input's id, so the name comes by aria-label.
 export const PathInput = ({

@@ -1168,7 +1168,7 @@
   "episode_in_words": "season {season}, episode {episode}",
   "special_in_words": "special {episode}",
   "episode_in_words_titled": "{episode}, {title}",
-  "home_empty": "Find a movie or series, and Skoop downloads it for you.",
+  "home_empty": "Find a movie or series to add to your library.",
   "home_getting_ready": "Getting ready",
   "home_top_rated": "Top rated",
   "home_browse_by_genre": "Browse by genre",

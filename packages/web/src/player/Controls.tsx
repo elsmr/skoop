@@ -214,8 +214,9 @@ export const TotalTime = ({
     <Tip above={ABOVE} label={label} keys={keysOf("player.left")}>
       <button
         type="button"
-        // The time is what it shows, so a voice can press it by that (WCAG 2.5.3).
-        aria-label={`${shown}, ${label}`}
+        // The time is what it shows, so a voice can press it by that (WCAG 2.5.3). Not the
+        // time left: a name that changes every second would be read out every second.
+        aria-label={left ? label : `${shown}, ${label}`}
         onClick={() => useCarry.setState({ left: !left })}
         className={cn(TIME, "text-scrim-foreground/70", !left && !apart && "before:content-['/_']", className)}
       >
