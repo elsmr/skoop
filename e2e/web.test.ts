@@ -266,6 +266,36 @@ test("⌘K finds a catalogue title; its page offers releases by profile and Down
   await visible(page.getByRole("link", { name: /^Northern Lights\b.*\b2010, Movie, Downloading/ }));
 });
 
+test("settings: a key is tried when it is saved and never shown again; what config.toml sets has a lock", async () => {
+  await page.goto(`${d.url}/settings/metadata`);
+  const tmdb = page.getByRole("form", { name: "TMDB" });
+  const key = tmdb.getByLabel("API key");
+  await key.fill("wrong");
+  await tmdb.getByRole("button", { name: "Test and save" }).click();
+  await visible(tmdb.getByRole("alert").filter({ hasText: "TMDB says this key is wrong" }));
+  await key.fill("a-real-key");
+  await tmdb.getByRole("button", { name: "Test and save" }).click();
+  await visible(tmdb.getByText("TMDB accepts it."));
+  await page.reload();
+  await visible(tmdb.getByPlaceholder("Saved, not shown"));
+  expect(await page.content()).not.toContain("a-real-key");
+  await tmdb.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await tmdb.getByPlaceholder("Saved, not shown").waitFor({ state: "detached" });
+
+  await page.goto(`${d.url}/settings/media-servers`);
+  const plex = page.getByRole("form", { name: "Plex" });
+  await plex.getByLabel("Address").fill("nas:32400");
+  await plex.getByLabel("Token").fill("t");
+  await plex.getByRole("button", { name: "Test and save" }).click();
+  await visible(plex.getByRole("alert").filter({ hasText: "must be an http(s) URL" }));
+
+  await page.goto(`${d.url}/settings/subtitle-search`);
+  const subdl = page.getByRole("form", { name: "SubDL" });
+  await visible(subdl.getByLabel("Set in the config file; change it there"));
+  expect(await subdl.getByLabel("API key").getAttribute("readonly")).not.toBeNull();
+});
+
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.

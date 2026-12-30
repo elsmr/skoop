@@ -239,6 +239,17 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
     );
 };
 
+// One service with a key of its own, also when the order that would use it leaves it out.
+export const checkService = (config: Config, name: string): RA<Check[]> => {
+  const { metadata, players } = buildAdapters({
+    ...config,
+    metadata: { ...config.metadata, order: ["tmdb", "omdb", "mdblist"] },
+  });
+  const subtitles = subtitleProviders({ ...config.enrich.subtitles, providers: ["subdl", "opensubtitles"] });
+  const named = [...metadata, ...players, ...subtitles].filter((s) => s.name === name);
+  return fromSafe(Promise.all(named.map((s) => s.test())));
+};
+
 // Stable within a group, groups in pipeline order; the cli and the web app
 // print in the order they receive.
 export const byGroup = (checks: Check[]): Check[] => {

@@ -13,6 +13,8 @@ import type {
   PlaybackView,
   QualityOverlay,
   QualityView,
+  SettingsPatch,
+  SettingsView,
   TrackersView,
 } from "@skoop/contract";
 import { call, json } from "@/api/http";
@@ -70,5 +72,14 @@ export const organize = {
       f.scope === "busy" ? { ...f, message: msg.organize_busy() } : f,
     ),
 };
+
+export const settings = {
+  get: () => call<SettingsView>("/api/settings"),
+  set: (patch: SettingsPatch) => call<SettingsView>("/api/settings", json(patch, "PATCH")),
+};
+
+// Tries a saved key; undefined when there is none of that name.
+export const checkService = (name: string) =>
+  call<HealthReport>(`/api/health?only=${encodeURIComponent(name)}`).map(({ checks }) => checks[0]);
 
 export const health = (remote: boolean) => call<HealthReport>(`/api/health${remote ? "?remote" : ""}`);

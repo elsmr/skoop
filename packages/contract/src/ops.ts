@@ -635,8 +635,9 @@ export const ops = {
     method: "GET",
     path: "/api/health",
     scope: "settings:read",
-    summary: "This instance and its local checks; with `remote`, every configured service is called too.",
-    query: v.object({ remote: v.optional(v.boolean()) }),
+    summary:
+      "This instance and its local checks; with `remote`, every configured service is called too. `only` calls one service that has a key (tmdb, subdl, jellyfin, …) and checks nothing else.",
+    query: v.object({ remote: v.optional(v.boolean()), only: v.optional(v.string()) }),
     output: HealthReport,
   },
   me: {

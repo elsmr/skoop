@@ -1,14 +1,17 @@
 import {
   Captions,
+  Clapperboard,
   Download,
   FolderOpen,
   Laptop,
+  Library,
   type LucideIcon,
   Play,
   Radio,
   Search,
   Server,
   SlidersHorizontal,
+  TextSearch,
   Tv,
   Users as UsersIcon,
 } from "lucide-react";
@@ -23,8 +26,11 @@ import { DevicesTab } from "./Devices";
 import { DownloadsTab } from "./Downloads";
 import { IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
+import { MediaServersTab } from "./MediaServers";
+import { MetadataTab } from "./Metadata";
 import { PlaybackTab } from "./Playback";
 import { ServerTab } from "./Server";
+import { SubtitleSearchTab } from "./SubtitleSearch";
 import { SystemTab } from "./System";
 import { TrackersHelp, TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
@@ -38,6 +44,9 @@ export const SETTINGS_TABS = [
   "devices",
   "server",
   "library",
+  "metadata",
+  "subtitle-search",
+  "media-servers",
   "downloads",
   "playback",
   "indexers",
@@ -64,6 +73,9 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
     group: msg.skoop,
     entries: [
       { id: "library", label: msg.library, Icon: FolderOpen, scope: "settings:read" },
+      { id: "metadata", label: msg.metadata, Icon: Clapperboard, scope: "settings:read" },
+      { id: "subtitle-search", label: msg.subs_search, Icon: TextSearch, scope: "settings:read" },
+      { id: "media-servers", label: msg.media_servers, Icon: Library, scope: "settings:read" },
       { id: "downloads", label: msg.downloads, Icon: Download, scope: "settings:read" },
       { id: "playback", label: msg.playback, Icon: Play, scope: "settings:read" },
       { id: "indexers", label: msg.indexers, Icon: Search, scope: "settings:read" },
@@ -131,6 +143,9 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "devices" && <DevicesTab />}
           {tab === "server" && <ServerTab />}
           {tab === "library" && <LibraryTab />}
+          {tab === "metadata" && <MetadataTab />}
+          {tab === "subtitle-search" && <SubtitleSearchTab />}
+          {tab === "media-servers" && <MediaServersTab />}
           {tab === "downloads" && <DownloadsTab />}
           {tab === "playback" && <PlaybackTab />}
           {tab === "indexers" && <IndexersTab />}
