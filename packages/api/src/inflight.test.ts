@@ -112,6 +112,7 @@ else {
       indexer: "test",
       title: "Film.2021.1080p",
       magnet: `magnet:?xt=urn:btih:${infoHash}&x.pe=127.0.0.1:${seedPort}`,
+      url: "https://site.example/dl?apikey=SECRETKEY",
     };
     unwrap(
       insertDownload(db, { imdbId: "tt0000002", episodeKey: null, release, client: "builtin", clientId: infoHash }),
@@ -151,7 +152,10 @@ else {
 
     const ended = await until(async () => ((p) => (p.includes("#EXT-X-ENDLIST") ? p : undefined))(await m3u8()), 600);
     expect(ended).toContain("#EXT-X-PLAYLIST-TYPE:VOD");
-    expect((await globalThis.fetch(url(`/hooks/builtin/${infoHash}/downloaded`), { method: "POST" })).status).toBe(200);
+    // It takes no sign-in, so it says nothing of the indexer's key either.
+    const hook = await globalThis.fetch(url(`/hooks/builtin/${infoHash}/downloaded`), { method: "POST" });
+    const said = await hook.text();
+    expect([hook.status, said.includes(infoHash), said.includes("SECRETKEY")]).toEqual([200, true, false]);
     const imported = await until(async () => (await files()).find((f) => !f.downloading));
     expect(imported).toMatchObject({ key: "movie", indexed: true });
     const library = join(root, "m", "Film (2021) [imdbid-tt0000002]", "Film (2021).mkv");

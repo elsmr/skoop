@@ -116,8 +116,13 @@ const Row = ({
 // A pasted line on its way: being asked while it has no `check`, else refused for the reason in it.
 type Pasted = { line: string; check?: Check; spec?: IndexerSpec };
 
-export const IndexersTab = () => {
+// `onList`: for a page around this one that goes by what is there, told when it loads or changes.
+export const IndexersTab = ({ onList }: { onList?: (list: IndexerView[]) => void }) => {
   const [list, setList] = useFetched(() => indexers.list());
+  const onChanged = useEffectEvent((now: IndexerView[]) => onList?.(now));
+  useEffect(() => {
+    if (list) onChanged(list);
+  }, [list]);
   const [editing, setEditing] = useState<{ draft: Draft & { isNew: boolean }; line?: string }>();
   const [text, setText] = useState("");
   const [pasted, setPasted] = useState<Pasted[]>([]);

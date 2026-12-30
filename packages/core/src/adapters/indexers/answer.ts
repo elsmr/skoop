@@ -34,7 +34,8 @@ const unreached = (url: string, f: Failure): Failure => {
 const readable =
   (scope: string, url: string) =>
   (text: string): R<string> => {
-    if (/^\s*(<!--[\s\S]*?-->\s*)*<(!doctype html|html)\b/i.test(text))
+    const start = text.slice(0, 5000).replace(/<!--[\s\S]*?-->/g, "");
+    if (/^\s*<(!doctype html|html)\b/i.test(start))
       return err(
         refusal(scope, "indexer_web_page", `${hostOf(url)} answered with a web page, not JSON or RSS`, {
           host: hostOf(url),
@@ -44,6 +45,7 @@ const readable =
     if (words === undefined) return ok(text);
     // Some repeat the key they refuse.
     const said = keysIn(url)
+      .flatMap((key) => [key, new URLSearchParams(`k=${key}`).get("k") ?? key])
       .filter((key) => key.length > 3)
       .reduce((s, key) => s.replaceAll(key, "***"), words);
     return err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));

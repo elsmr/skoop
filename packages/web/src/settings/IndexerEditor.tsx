@@ -97,7 +97,9 @@ export const draftFrom = (line: string, spec?: IndexerSpec): Draft => {
     const trackers = new URLSearchParams(line.slice(line.indexOf("#") + 1)).getAll("tracker");
     const pasted: IndexerSpec =
       spec.kind === "torznab" ? { kind: "torznab", url, api_key: api_key ?? "" } : { ...spec, url, trackers };
-    return draftOf({ name: "", spec: fillSpec(spec, pasted) });
+    const draft = draftOf({ name: "", spec: fillSpec(spec, pasted) });
+    // One it has from an indexer that is here already: its key is not in the line, and there is no field for it.
+    return { ...draft, trackers: draft.trackers.filter((t) => !t.includes(HIDDEN)) };
   }
   return { ...BLANK, url, kind: /\/torznab(\/|$)/i.test(url) ? "torznab" : "custom" };
 };
@@ -121,10 +123,10 @@ const specOf = (d: Draft): IndexerSpec =>
         seeders: opt(d.seeders),
       };
 // What the daemon would refuse, said before the round trip.
-const problem = (d: Draft, isNew: boolean): string | undefined => {
+const problem = (d: Draft, keySaved: boolean): string | undefined => {
   if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return msg.ix_bad_name();
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
-  if (d.kind === "torznab") return d.apiKey.trim() || !isNew ? undefined : msg.ix_needs_api_key();
+  if (d.kind === "torznab") return d.apiKey.trim() || keySaved ? undefined : msg.ix_needs_api_key();
   if (!d.url.includes("{query}")) return msg.ix_needs_query();
   if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
@@ -145,6 +147,7 @@ const ADVICE: Record<string, (p: Record<string, string>) => string> = {
   indexer_not_understood: () => msg.ix_not_understood(),
   indexer_bad_url: () => msg.ix_bad_url(),
   indexer_no_query: () => msg.ix_no_query(),
+  indexer_key_missing: () => msg.ix_key_missing({ hidden: HIDDEN }),
   indexer_needs_key: () => msg.ix_needs_key(),
   indexer_bad_option: (p) => msg.ix_bad_option({ key: p.key ?? "" }),
 };
@@ -185,7 +188,8 @@ export const IndexerEditor = ({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   type TextKey = Exclude<keyof Draft, "kind" | "format" | "movie" | "series" | "trackers">;
   const setText = (k: TextKey, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d, initial.isNew);
+  const keySaved = !initial.isNew && initial.kind === "torznab";
+  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d, keySaved);
   const test = () => run("test", () => indexers.test(d.name, specOf(d)), setCheck);
   const save = () =>
     run(
@@ -243,7 +247,7 @@ export const IndexerEditor = ({
                 msg.ix_torznab_url_hint(),
                 "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab",
               )}
-              {text("apiKey", msg.api_key(), initial.isNew ? msg.ix_api_key_hint() : msg.ix_api_key_keep())}
+              {text("apiKey", msg.api_key(), keySaved ? msg.ix_api_key_keep() : msg.ix_api_key_hint())}
             </>
           ) : (
             text(

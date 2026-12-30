@@ -242,6 +242,7 @@
   "ix_not_understood": "The answer is not a list of results in JSON, RSS or Torznab. Check that this is the search address.",
   "ix_no_query": "There is no search in this address. Copy the address of a search, or put \\{query} where the search word goes.",
   "ix_needs_key": "A Torznab address needs its API key: add ?apikey= and the key to the end.",
+  "ix_key_missing": "{hidden} stands where a key was. Type the key there.",
   "ix_bad_option": "“{key}” after the # is not a field Skoop knows.",
   "add": "Add",
   "ix_empty": "No indexers yet, so searches find nothing.",

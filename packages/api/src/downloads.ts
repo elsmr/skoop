@@ -247,7 +247,7 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
         // A matched hook shows up as its `hook.*` event; only the miss needs a line.
         if (!matched) log.warn("hook ignored: no download for this torrent", { client, torrent, event, from });
         afterHook?.();
-        return Response.json({ download: matched ?? null });
+        return Response.json({ download: matched ? withoutKeys(matched) : null });
       },
       (f) => {
         afterHook?.();

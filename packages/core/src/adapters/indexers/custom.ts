@@ -1,7 +1,7 @@
 import type { Indexer, Kind, Release } from "@skoop/contract";
 import type { HttpInit } from "../http";
 import { parseSize, rssItems } from "../rss";
-import { ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
+import { fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
 import { ask, PROBE, resultCheck } from "./answer";
 
 export type CustomIndexer = {
@@ -90,7 +90,12 @@ const fromRss = (name: string, cfg: CustomIndexer, xml: string): Release[] =>
 
 // The releases in an answer, read by the indexer's mapping.
 export const releasesIn = (name: string, cfg: CustomIndexer, body: string): R<Release[]> =>
-  cfg.format === "json" ? parseJson(body, name).map((x) => fromJson(name, cfg, x)) : ok(fromRss(name, cfg, body));
+  cfg.format === "json"
+    ? parseJson(body, name)
+        // The parser quotes the body, which may repeat the API key.
+        .mapErr(() => ({ ...fail(name, "the answer is not JSON"), code: "indexer_not_understood" }))
+        .map((x) => fromJson(name, cfg, x))
+    : ok(fromRss(name, cfg, body));
 
 export const fill = (cfg: Pick<CustomIndexer, "url" | "cat">, query: string, kind: Kind) =>
   cfg.url.replace("{query}", encodeURIComponent(query)).replace("{cat}", encodeURIComponent(cfg.cat?.[kind] ?? ""));

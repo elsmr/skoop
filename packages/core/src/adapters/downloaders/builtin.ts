@@ -294,13 +294,21 @@ export const engine = (
         const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true }))
           .then(source)
           .then(async (from) => {
+            const keeping = () =>
+              from === release.magnet || !entries.has(key)
+                ? undefined
+                : keep(key, from)
+                    // Removed while it was being written.
+                    .then(() => (entries.has(key) ? undefined : forget(key)))
+                    .catch((e: unknown) => log.failure(failure(SCOPE)(e)));
+            // A magnet's metadata may take longer than the daemon runs.
+            if (typeof from === "string") await keeping();
             const how = { overwrite: true, initialPeers: peersOf(from), baseFolder: dir };
             const id = await (typeof from === "string"
               ? session.addTorrent(from, how)
               : session.addTorrentBuffer(from, how));
-            // Only one that rqbit took and nobody removed meanwhile: nothing else would delete the file.
-            if (from !== release.magnet && entries.has(key))
-              await keep(key, from).catch((e: unknown) => log.failure(failure(SCOPE)(e)));
+            // Only one that rqbit took: nothing else would delete the file.
+            if (typeof from !== "string") await keeping();
             return id;
           });
         const timer = setTimeout(() => {
@@ -407,11 +415,11 @@ export const engine = (
             entries.delete(key);
             looks.delete(key);
           };
-          return e.id === undefined
-            ? okAsync(gone())
-            : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData))
-                .map(gone)
-                .andThen(() => fromSafe(forget(key)));
+          return (
+            e.id === undefined
+              ? okAsync(gone())
+              : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(gone)
+          ).andThen(() => fromSafe(forget(key)));
         },
         pause: (key, paused) => {
           const e = entries.get(key);

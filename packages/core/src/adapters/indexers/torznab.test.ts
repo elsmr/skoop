@@ -25,6 +25,19 @@ test("a test searches, so a wrong key shows", async () => {
   expect(await idx.test()).toMatchObject({ ok: false, code: "indexer_refused", params: { status: 403 } });
 });
 
+test("a key the site repeats is not repeated on, however it was written", async () => {
+  const other = torznab("x", { url: "https://nab.example", api_key: "Ab+c/dEf123==" });
+  serve(`<error code="100" description="Wrong key Ab+c/dEf123== or Ab%2Bc%2FdEf123%3D%3D"/>`);
+  expect(await other.test()).toMatchObject({ params: { said: "Wrong key *** or ***" } });
+});
+
+test("a page that opens with a great many comments is read at once", async () => {
+  serve(`${"<!--x-->".repeat(5_000)}x`);
+  const started = performance.now();
+  expect(await idx.test()).toMatchObject({ ok: false });
+  expect(performance.now() - started).toBeLessThan(1_000);
+});
+
 test("an answer that is not Torznab fails, an empty one is only worth a warning", async () => {
   serve("{}");
   expect(await idx.test()).toMatchObject({ ok: false, code: "indexer_not_understood" });
