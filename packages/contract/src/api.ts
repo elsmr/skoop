@@ -538,7 +538,11 @@ const IndexerName = v.pipe(v.string(), v.minLength(1), v.maxLength(40), v.regex(
 export const IndexerSave = v.object({ name: IndexerName, spec: IndexerSpec, enabled: v.optional(v.boolean(), true) });
 export type IndexerSave = v.InferInput<typeof IndexerSave>;
 // A test of an unsaved form, or of a saved one by name.
-export const IndexerTest = v.object({ name: IndexerName, spec: v.optional(IndexerSpec) });
+// One from config.toml may be called anything.
+export const IndexerTest = v.object({
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+  spec: v.optional(IndexerSpec),
+});
 export type IndexerTest = v.InferInput<typeof IndexerTest>;
 export const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
 export type IndexerPatch = v.InferInput<typeof IndexerPatch>;

@@ -519,6 +519,34 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   };
   await remove("fixed");
 
+  // Each Test in a line's sheet reaches the line.
+  const answers = [false, true];
+  await page.route("**/api/indexers/test", (route) => {
+    const ok = answers.shift() ?? true;
+    const check = ok ? { ok, detail: "3 results" } : { ok, code: "indexer_unreachable", params: { host: "json.fake" } };
+    return route.fulfill({ json: { name: "json", ...check } });
+  });
+  await page.getByRole("button", { name: "json Works" }).click();
+  await page.getByRole("button", { name: "Test" }).click();
+  await visible(page.getByRole("dialog").getByText("Skoop can't reach json.fake."));
+  await page.getByRole("button", { name: "Test" }).click();
+  await visible(page.getByRole("dialog").getByText("3 results"));
+  await page.getByRole("button", { name: "Close" }).click();
+  await visible(page.getByRole("button", { name: "json Works" }));
+  // One that was off when the daemon started has no check, and gets one when it is switched on.
+  await page.getByRole("switch", { name: "json enabled" }).click();
+  await page.route("**/api/indexers", async (route) => {
+    const res = await route.fetch();
+    const listed: { name: string; check?: unknown }[] = await res.json();
+    await route.fulfill({ json: listed.map((x) => (x.name === "json" ? { ...x, check: undefined } : x)) });
+  });
+  await page.reload();
+  await visible(page.getByRole("button", { name: "json Off" }));
+  await page.getByRole("switch", { name: "json enabled" }).click();
+  await visible(page.getByRole("button", { name: "json Works" }));
+  await page.unroute("**/api/indexers");
+  await page.unroute("**/api/indexers/test");
+
   // What Skoop cannot make out is set up by hand.
   await box.fill("http://odd.fake/browse");
   await page.getByRole("button", { name: "Add", exact: true }).click();

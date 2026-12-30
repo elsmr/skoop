@@ -220,6 +220,7 @@
   "ix_pasted": "Pasted addresses",
   "ix_which_address": "Which address?",
   "ix_paste_hint": "Indexers are the sites Skoop searches for something to download; it comes with none. Paste the address of a search on a site's API or RSS feed, or a Torznab address with its API key. Skoop works out the rest.",
+  "ix_already": "{name} was already here.",
   "ix_added": "Added {name}.",
   "ix_checking": "Checking…",
   "ix_by_hand": "Set up by hand",
@@ -228,7 +229,7 @@
   "ix_copy_failed": "The browser did not allow copying.",
   "ix_works": "Works",
   "ix_off": "Off",
-  "ix_fix": "This address does not work",
+  "ix_fix": "Not added yet",
   "ix_address": "Address",
   "ix_brief_unreachable": "Can't be reached",
   "ix_brief_refused": "Refused",
@@ -242,6 +243,7 @@
   "ix_brief_no_query": "Not a search",
   "ix_brief_needs_key": "API key missing",
   "ix_brief_bad_option": "Unknown field “{key}”",
+  "ix_brief_unchecked": "Not checked",
   "ix_brief_other": "Does not work",
   "n_indexers": [
     {

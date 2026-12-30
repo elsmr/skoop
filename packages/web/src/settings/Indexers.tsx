@@ -5,7 +5,7 @@ import type { RA } from "@skoop/std/result";
 import { Help } from "@/shared/Help";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
-import { briefly, type Draft, draftFrom, draftOf, IndexerEditor, RefusedEditor } from "./IndexerEditor";
+import { briefly, type Draft, draftFrom, draftOf, IndexerEditor, PAGE_ID, RefusedEditor } from "./IndexerEditor";
 import type { Check, IndexerSpec, IndexerView } from "@skoop/contract";
 import { indexers } from "@/api/settings";
 
@@ -102,15 +102,15 @@ const Row = ({
   onOpen: () => void;
 }) => {
   const [busy, run] = useTask();
-  // The daemon forgets its checks when it restarts.
-  const onMount = useEffectEvent(() => {
+  // The daemon forgets its checks when it restarts, and has none of one that was off.
+  const checkOnce = useEffectEvent(() => {
     if (x.enabled && !x.check)
       void indexers.test(x.name).match(
         (check) => onChange({ check }),
-        (f) => onChange({ check: { name: x.name, ok: false, detail: f.message } }),
+        (f) => onChange({ check: { name: x.name, ok: "warn", code: "indexer_unchecked", detail: f.message } }),
       );
   });
-  useEffect(() => onMount(), []);
+  useEffect(() => checkOnce(), [x.enabled]);
   return (
     <Line
       state={x.enabled ? stateOf(x.check) : "off"}
@@ -169,7 +169,8 @@ export const IndexersTab = ({
   const [text, setText] = useState("");
   const [pasted, setPasted] = useState<Pasted[]>([]);
   // What a screen reader is told of what others see happen in the list.
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState({ text: "", n: 0 });
+  const say = (now: string) => setSaid(({ n }) => ({ text: now, n: n + 1 }));
   const lines = linesOf(text);
   const taken = list?.map((x) => x.name) ?? [];
 
@@ -178,16 +179,18 @@ export const IndexersTab = ({
   const drop = (line: string) => setPasted((ps) => ps.filter((p) => p.line !== line));
   const refuse = (p: Refused) => {
     setPasted((ps) => ps.map((q) => (q.line === p.line ? p : q)));
-    setSaid(`${p.line}: ${briefly(p.check)}`);
+    say(`${p.line}: ${briefly(p.check)}`);
   };
   // One request a line: each shows its answer when it has it, however slow the others are.
   const ask = (line: string) =>
     indexers.import([line]).match(
       ([r]) => {
         if (!r?.indexer) return refuse({ line, check: r?.check ?? { name: line, ok: false }, spec: r?.spec });
+        // No new line appears for one that is here, so that takes words.
+        if (taken.includes(r.indexer.name)) toast.success(msg.ix_already({ name: r.indexer.name }));
         replace(r.indexer);
         drop(line);
-        setSaid(msg.ix_added({ name: r.indexer.name }));
+        say(msg.ix_added({ name: r.indexer.name }));
       },
       (f) => refuse({ line, check: { name: line, ok: false, detail: f.message } }),
     );
@@ -200,8 +203,9 @@ export const IndexersTab = ({
     return (await copied(exported)) ? toast.success(msg.ix_copied()) : toast.error(msg.ix_copy_failed());
   };
 
+  const opened = open && list?.find((x) => x.name === open.name);
   return (
-    <div className="space-y-6">
+    <div id={PAGE_ID} tabIndex={-1} className="space-y-6 outline-none">
       <div className="space-y-3">
         <textarea
           aria-label={msg.ix_paste()}
@@ -242,7 +246,8 @@ export const IndexersTab = ({
           </List>
         )}
         <p role="status" className="sr-only">
-          {said}
+          {/* A new node each time, so that the same words twice are said twice. */}
+          <span key={said.n}>{said.text}</span>
         </p>
       </div>
       {!list ? (
@@ -293,14 +298,14 @@ export const IndexersTab = ({
           onSaved={(x) => {
             replace(x);
             drop(byHand.line);
-            setSaid(msg.ix_added({ name: x.name }));
+            say(msg.ix_added({ name: x.name }));
           }}
         />
       )}
       {open && (
         <IndexerEditor
           initial={draftOf(open)}
-          known={open.check}
+          known={opened?.enabled ? opened.check : (opened?.check ?? "none")}
           locked={open.source === "config"}
           taken={taken}
           onClose={() => setOpen(undefined)}

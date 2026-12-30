@@ -121,11 +121,10 @@ const specOf = (d: Draft): IndexerSpec =>
         seeders: opt(d.seeders),
       };
 // What the daemon would refuse, said before the round trip.
-const problem = (d: Draft, keySaved: boolean): string | undefined => {
-  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return msg.ix_bad_name();
+const problem = (d: Draft, keySaved: boolean, isFeed: boolean): string | undefined => {
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
   if (d.kind === "torznab") return d.apiKey.trim() || keySaved ? undefined : msg.ix_needs_api_key();
-  if (!d.url.includes("{query}")) return msg.ix_needs_query();
+  if (!isFeed && !d.url.includes("{query}")) return msg.ix_needs_query();
   if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
   return undefined;
@@ -170,6 +169,8 @@ const BRIEF: Record<string, (p: Record<string, string>) => string> = {
   indexer_no_query: () => msg.ix_brief_no_query(),
   indexer_key_missing: () => msg.ix_brief_needs_key(),
   indexer_needs_key: () => msg.ix_brief_needs_key(),
+  // The daemon itself could not be asked.
+  indexer_unchecked: () => msg.ix_brief_unchecked(),
   indexer_bad_option: (p) => msg.ix_brief_bad_option({ key: p.key ?? "" }),
 };
 export const briefly = (check: Check) =>
@@ -186,12 +187,15 @@ const CheckMark = ({ check }: { check: Check }) => (
   </p>
 );
 
+// Where the focus goes when what opened a sheet has gone: the page's own part, so Tab goes on from its top.
+export const PAGE_ID = "ix";
 // Focus goes back to the line that opened the sheet; Radix only knows a trigger of its own.
 const useBackToOpener = () => {
   const [opener] = useState(() => document.activeElement);
   return (e: Event) => {
     e.preventDefault();
-    if (opener instanceof HTMLElement) opener.focus();
+    const line = opener instanceof HTMLButtonElement && opener.isConnected && !opener.disabled ? opener : undefined;
+    (line ?? document.getElementById(PAGE_ID))?.focus();
   };
 };
 
@@ -274,8 +278,8 @@ export const IndexerEditor = ({
 }: {
   initial: Draft;
   isNew?: boolean;
-  // Its last check, to begin with.
-  known?: Check;
+  // Its last check, for as long as nothing here is changed; undefined while it is being asked.
+  known?: Check | "none";
   locked?: boolean;
   taken: string[];
   onClose: () => void;
@@ -284,22 +288,33 @@ export const IndexerEditor = ({
   onChecked?: (check: Check) => void;
   onRemoved?: () => void;
 }) => {
-  const [d, setD] = useState<Draft>(initial);
+  const [start] = useState(initial);
+  const [d, setD] = useState(start);
   const back = useBackToOpener();
   const [busy, run] = useTasks<"test" | "save" | "remove">();
-  const [check, setCheck] = useState(known);
+  const [tested, setCheck] = useState<Check>();
+  const unchanged = !isNew && d === start;
+  const check = tested ?? (unchanged && known !== "none" ? known : undefined);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   type TextKey = Exclude<keyof Draft, "kind" | "format" | "movie" | "series" | "trackers">;
   const setText = (k: TextKey, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const keySaved = !isNew && initial.kind === "torznab";
-  const bad = isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d, keySaved);
+  const keySaved = !isNew && start.kind === "torznab";
+  // A feed of what is newest has no search in it, and is fine as it was saved.
+  const isFeed = !isNew && !start.url.includes("{query}");
+  const bad = unchanged
+    ? undefined
+    : isNew && taken.includes(d.name)
+      ? msg.name_exists({ name: d.name })
+      : isNew && !/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)
+        ? msg.ix_bad_name()
+        : problem(d, keySaved, isFeed);
   const test = () =>
     run(
       "test",
-      () => indexers.test(d.name, specOf(d)),
+      () => indexers.test(d.name, unchanged ? undefined : specOf(d)),
       (now) => {
         setCheck(now);
-        if (d === initial) onChecked?.(now);
+        if (unchanged) onChecked?.(now);
       },
     );
   const save = () =>
@@ -326,7 +341,7 @@ export const IndexerEditor = ({
       <Input
         id={`ix-${k}`}
         value={d[k]}
-        disabled={locked}
+        readOnly={locked}
         placeholder={placeholder}
         onChange={(e) => setText(k, e.target.value)}
         className="font-mono text-meta"
@@ -364,7 +379,7 @@ export const IndexerEditor = ({
                 msg.ix_torznab_url_hint(),
                 "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab",
               )}
-              {text("apiKey", msg.api_key(), keySaved ? msg.ix_api_key_keep() : msg.ix_api_key_hint())}
+              {!locked && text("apiKey", msg.api_key(), keySaved ? msg.ix_api_key_keep() : msg.ix_api_key_hint())}
             </>
           ) : (
             text(
@@ -460,7 +475,13 @@ export const IndexerEditor = ({
               )}
             </DisclosureContent>
           </Disclosure>
-          {bad ? <p className="text-meta text-muted-foreground">{bad}</p> : check && <CheckMark check={check} />}
+          {bad ? (
+            <p className="text-meta text-muted-foreground">{bad}</p>
+          ) : check ? (
+            <CheckMark check={check} />
+          ) : (
+            unchanged && !known && <p className="text-body text-muted-foreground">{msg.ix_checking()}</p>
+          )}
           {locked && <p className="text-meta text-muted-foreground">{msg.set_in_config_toml()}</p>}
           <div className="flex items-center justify-end gap-2 pt-2">
             {onRemoved && !locked && (
