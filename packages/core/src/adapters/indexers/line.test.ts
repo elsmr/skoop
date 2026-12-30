@@ -87,6 +87,8 @@ test.each([
   ["https://s.example/browse", "indexer_no_query"],
   ["https://s.example/#/search?q=x", "indexer_no_query"],
   ["http://127.0.0.1:9117/api/v2.0/indexers/fake/results/torznab/", "indexer_needs_key"],
+  ["http://127.0.0.1:9696/1/api", "indexer_needs_key"],
+  ["https://site.example/1/api?sort=new", "indexer_no_query"],
   ["https://s.example/s?q=x#hsah=ih", "indexer_bad_option"],
   ["https://s.example/s?apikey=***&q=x", "indexer_key_missing"],
   ["https://s.example/s?q=x#kinds=tv", "indexer_bad_option"],

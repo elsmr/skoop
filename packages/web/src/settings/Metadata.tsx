@@ -1,16 +1,16 @@
 import { m as msg } from "@/paraglide/messages";
-import { type Service, ServicePicker } from "./Services";
-import { Advanced, OrderSetting, ServiceKey, SettingsForm, SettingsPage } from "./Setting";
+import { type Service, ServicePicker, useWorking } from "./Services";
+import { Advanced, OrderSetting, SettingsForm, SettingsPage } from "./Setting";
 
-const TMDB = {
-  id: "tmdb",
-  name: "TMDB",
-  about: msg.metadata_tmdb,
-  href: "https://www.themoviedb.org/settings/api",
-  keys: ["metadata.tmdb.api_key"],
-};
+const IN_USE = "metadata.order";
 const SITES: Service[] = [
-  TMDB,
+  {
+    id: "tmdb",
+    name: "TMDB",
+    about: msg.metadata_tmdb,
+    href: "https://www.themoviedb.org/settings/api",
+    keys: ["metadata.tmdb.api_key"],
+  },
   {
     id: "omdb",
     name: "OMDb",
@@ -27,13 +27,14 @@ const SITES: Service[] = [
   },
 ];
 
-export const TmdbKey = () => (
-  <ServiceKey id={TMDB.id} name={TMDB.name} k="metadata.tmdb.api_key" about={TMDB.about()} href={TMDB.href} />
+export const TitleInfoSites = () => (
+  <ServicePicker label={msg.metadata_sites()} heading={false} services={SITES} inUse={IN_USE} />
 );
+export const useTitleInfoWorks = () => useWorking(SITES, IN_USE).length > 0;
 
 export const MetadataTab = () => (
   <SettingsPage lede={msg.metadata_lede()}>
-    <ServicePicker label={msg.metadata_sites()} services={SITES} inUse="metadata.order" />
+    <TitleInfoSites />
     <SettingsForm>
       <Advanced>
         <OrderSetting

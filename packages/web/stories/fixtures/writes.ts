@@ -63,7 +63,14 @@ export const written = ({ method, path, sent, get }: Write): Written => {
   if (path === "/api/indexers/import") {
     const added = (Array.isArray(now.lines) ? now.lines : []).map((line) => {
       const url = String(line);
-      const name = URL.canParse(url) ? (new URL(url).hostname.split(".").at(-2) ?? "indexer") : "indexer";
+      const key = /[?&]apikey=([^&#]*)/.exec(url)?.[1];
+      const refused = (code: string) => ({
+        check: { name: "indexer", ok: false, code, params: { host: url.split("/")[2], said: "Invalid API key" } },
+      });
+      if (/\/torznab(\/|$)|\/\d+\/api$/.test(url) && key === undefined) return refused("indexer_needs_key");
+      if (key === "wrong") return refused("indexer_said");
+      const site = URL.canParse(url) ? new URL(url).hostname.split(".").at(-2) : undefined;
+      const name = /\/indexers\/([^/]+)/.exec(url)?.[1] ?? site ?? "indexer";
       const check = { name, ok: true, detail: "16 results" };
       return {
         check,
@@ -72,7 +79,10 @@ export const written = ({ method, path, sent, get }: Write): Written => {
     });
     return {
       reply: added,
-      keep: { path: "/api/indexers", value: [...rows(get("/api/indexers")), ...added.map((a) => a.indexer)] },
+      keep: {
+        path: "/api/indexers",
+        value: [...rows(get("/api/indexers")), ...added.flatMap((a) => ("indexer" in a ? [a.indexer] : []))],
+      },
     };
   }
   if (path === "/api/indexers" || path === "/api/users") {

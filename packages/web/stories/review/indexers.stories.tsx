@@ -1,6 +1,6 @@
 import type { IndexerView } from "@skoop/contract";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type Answers, never } from "../fixtures";
 import { at, OWN, REVIEW, Screen, SLOW } from "./screen";
 
@@ -93,6 +93,65 @@ export const FixTheRefusedOne: Story = {
   play: async (context) => {
     await pasting(context);
     await opening(/tracker\.example/)(context);
+  },
+};
+const JACKETT = ["halden", "vellmar"].map(
+  (name) => `http://192.168.1.7:9117/api/v2.0/indexers/${name}/results/torznab/`,
+);
+const keyFor = (canvasElement: HTMLElement) =>
+  within(canvasElement.ownerDocument.body).findByLabelText("API key for 192.168.1.7:9117", {}, SLOW);
+// What Jackett's Copy Torznab Feed gives: one key for all of them.
+export const PastedWithoutItsKey: Story = {
+  ...page([]),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("textbox", {}, SLOW));
+    await userEvent.paste(JACKETT.join("\n"));
+    await userEvent.click(body.getByRole("button", { name: "Add" }));
+    await expect(await keyFor(canvasElement)).toHaveFocus();
+  },
+};
+export const FromJackettAndProwlarr: Story = {
+  ...page([]),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("textbox", {}, SLOW));
+    await userEvent.paste([...JACKETT, "http://192.168.1.7:9696/1/api"].join("\n"));
+    await userEvent.click(body.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(body.getAllByLabelText(/^API key for/)).toHaveLength(2), SLOW);
+    await expect(await keyFor(canvasElement)).toHaveFocus();
+  },
+};
+const giving =
+  (key: string): Play =>
+  async (context) => {
+    await PastedWithoutItsKey.play?.(context);
+    await userEvent.type(await keyFor(context.canvasElement), `${key}{Enter}`);
+  };
+export const ItsKeyIsRefused: Story = {
+  ...page([]),
+  play: async (context) => {
+    await giving("wrong")(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    await userEvent.hover(await body.findByRole("button", { name: "Why it failed" }, SLOW));
+    await expect(await body.findByRole("dialog", { name: "Why it failed" }, SLOW)).toHaveTextContent("Invalid API key");
+  },
+};
+export const ItsKeyWorks: Story = {
+  ...page([]),
+  play: async (context) => {
+    await giving("right")(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    await waitFor(() => expect(body.getAllByRole("switch")).toHaveLength(2), SLOW);
+    await expect(body.queryByLabelText(/^API key for/)).toBeNull();
+  },
+};
+export const WhatToPaste: Story = {
+  ...page([]),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.hover(await body.findByRole("button", { name: "What to paste" }, SLOW));
+    await expect(await body.findByRole("dialog", {}, SLOW)).toHaveTextContent("Prowlarr");
   },
 };
 export const Editor: Story = { ...Working, play: opening(/^halden/) };

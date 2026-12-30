@@ -162,8 +162,11 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByRole("combobox", { name: "Series folder" }).fill(fresh.series);
   await leave(p, "Your media", "Continue");
 
-  await p.getByLabel("Paste indexer addresses, one per line").fill("http://torznab.fake/torznab?apikey=x");
+  await p.getByLabel("Paste indexer addresses, one per line").fill("http://torznab.fake/torznab");
   await p.getByRole("button", { name: "Add", exact: true }).click();
+  // As Jackett copies it, without its key: that is asked for in place.
+  await p.getByLabel("API key for torznab.fake").fill("x");
+  await p.keyboard.press("Enter");
   await visible(p.getByRole("switch", { name: /enabled$/ }));
   await leave(p, "Indexers", "Continue");
 
@@ -171,6 +174,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await visible(p.getByRole("heading", { name: "Title info", level: 2 }));
   await p.goto(own.url);
   await p.waitForURL(/\/welcome\/info$/);
+  await p.getByRole("checkbox", { name: "TMDB" }).check();
   const tmdb = p.getByRole("form", { name: "TMDB" });
   await tmdb.getByLabel("API key").fill("a-real-key");
   await tmdb.getByRole("button", { name: "Test and save" }).click();
@@ -222,9 +226,9 @@ test("setup: every step can be skipped and says what that costs, it does not com
   const p = await context.newPage();
   await claimIn(p, own);
   for (const [step, cost, button] of [
-    ["Your media", "Without them, nothing can be added", "Skip"],
+    ["Your media", "Downloads need both folders", "Skip"],
     ["Indexers", "Skoop finds nothing to download", "Skip"],
-    ["Title info", "episodes have no pictures", "Skip"],
+    ["Title info", "artwork is plainer", "Skip"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
     await visible(p.getByText(cost));

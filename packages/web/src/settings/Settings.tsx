@@ -174,7 +174,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "downloads" && <DownloadsTab />}
           {tab === "quality" && <QualityTab />}
           {tab === "playback" && <PlaybackTab />}
-          {tab === "indexers" && <IndexersTab titled />}
+          {tab === "indexers" && <IndexersTab />}
           {tab === "trackers" && <TrackersTab />}
           {tab === "sign-in" && <SignInTab />}
           {tab === "network" && <NetworkTab />}

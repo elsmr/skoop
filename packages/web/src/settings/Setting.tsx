@@ -7,11 +7,13 @@ import {
   useContext,
   useId,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import type { Check, SettingsPatch, SettingsView, SettingView } from "@skoop/contract";
 import {
   Button,
+  cn,
   ConfirmDialog,
   Disclosure,
   DisclosureContent,
@@ -24,6 +26,7 @@ import {
   Sortable,
   SortableItem,
   SortableMove,
+  Spinner,
   StatusIcon,
   Switch,
   toast,
@@ -33,6 +36,7 @@ import { checkService, settings } from "@/api/settings";
 import { me } from "@/api/users";
 import { shellServer } from "@/player/native";
 import { m as msg } from "@/paraglide/messages";
+import { Help } from "@/shared/Help";
 import { useFetched } from "@/shared/hooks";
 import type { Saving } from "./cutoff";
 import { PathInput } from "./PathInput";
@@ -50,6 +54,8 @@ type Form = {
   error?: { key?: string; why: string };
   // A field says it is there, until what it returns is called.
   shows: (key: string) => () => void;
+  // The field with the key that saving tries, and how that went.
+  tries?: { key: string; tried?: Tried };
 };
 const FormContext = createContext<Form>({ value: () => undefined, set: () => {}, shows: () => () => {} });
 
@@ -120,20 +126,58 @@ type Service = {
   refused?: string;
 };
 
-const Tried = ({ service, check }: { service: Service; check: Check | "busy" }) => {
-  const [status, text] =
-    check === "busy"
-      ? (["busy", msg.service_trying({ name: service.name })] as const)
-      : check.ok === true
-        ? (["ok", msg.service_works({ name: service.name })] as const)
-        : check.code === "key_refused"
-          ? (["bad", service.refused ?? msg.service_refused({ name: service.name })] as const)
-          : (["bad", msg.service_failed({ name: service.name, detail: check.detail ?? "" })] as const);
+// How trying a key went. "warn": it could not be tried.
+export type Tried = { status: "busy" | "ok" | "warn" | "bad"; text: string };
+const triedAt = ({ name, refused }: Service, check: Check | "busy"): Tried =>
+  check === "busy"
+    ? { status: "busy", text: msg.service_trying({ name }) }
+    : check.ok === true
+      ? { status: "ok", text: msg.service_works({ name }) }
+      : check.code === "key_refused"
+        ? { status: "bad", text: refused ?? msg.service_refused({ name }) }
+        : { status: "warn", text: msg.service_failed({ name, detail: check.detail ?? "" }) };
+
+// The input of a key, with how trying it went at its right. Screen readers are told; others see an icon,
+// which says what went wrong when it is pointed at, focused or tapped.
+export const KeyInput = ({
+  tried,
+  className,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
+  ...input
+}: ComponentProps<typeof Input> & { tried?: Tried }) => {
+  const id = useId();
+  const wrong = tried?.status === "bad" || tried?.status === "warn" ? tried : undefined;
   return (
-    <p role={status === "bad" ? "alert" : "status"} className="flex items-start gap-1.5 text-meta">
-      <StatusIcon status={status} className="mt-0.5 size-3.5 shrink-0" />
-      <span className="min-w-0 wrap-anywhere">{text}</span>
-    </p>
+    <div className="relative">
+      <Input
+        type="password"
+        autoComplete="new-password"
+        spellCheck={false}
+        {...input}
+        aria-describedby={[describedBy, wrong && id].filter(Boolean).join(" ") || undefined}
+        aria-invalid={wrong?.status === "bad" || invalid}
+        className={cn(className, tried && "pr-10")}
+      />
+      <span className="absolute inset-y-0 right-3 flex items-center">
+        {/* Always there, so that a screen reader hears it change. */}
+        <span role="status" className="sr-only">
+          {!wrong && tried?.text}
+        </span>
+        {tried?.status === "busy" && <Spinner className="text-muted-foreground" />}
+        {tried?.status === "ok" && <StatusIcon status="ok" />}
+        {wrong && (
+          <>
+            <span id={id} role="alert" className="sr-only">
+              {wrong.text}
+            </span>
+            <Help label={msg.why_it_failed()} side="top" icon={<StatusIcon status={wrong.status} />}>
+              <p className="max-w-64 wrap-anywhere">{wrong.text}</p>
+            </Help>
+          </>
+        )}
+      </span>
+    </div>
   );
 };
 
@@ -162,8 +206,9 @@ export const risksOf = (risks: string[]): Question | undefined =>
       };
 
 // Fields saved together. Save shows once something changed. With a `service`,
-// saving tries it. `clears` are the keys Remove takes away at once. `ask` says
-// what to have confirmed before a change is saved, if anything.
+// saving tries it, and the first secret in `clears` shows how that went. `clears`
+// are the keys Remove takes away at once. `ask` says what to have confirmed
+// before a change is saved, if anything.
 export const SettingsForm = ({
   title,
   heading = true,
@@ -197,16 +242,23 @@ export const SettingsForm = ({
     return () => setShown((all) => all.toSpliced(all.indexOf(key), 1));
   }, []);
   const id = useId();
+  // How trying a key went is said only while nothing was typed or saved since.
+  const turn = useRef(0);
   const patch = changes(drafts, of);
   const keys = Object.keys(patch);
   const removable = clears.some((k) => of(k).source === "web") && !clears.some((k) => of(k).locked);
+  const tried = service && clears.find((k) => of(k).secret);
+  const tries = tried === undefined ? undefined : { key: tried, tried: service && check && triedAt(service, check) };
   const value = (key: string) => (Object.hasOwn(drafts, key) ? drafts[key] : of(key).value);
   const set = (key: string, next: unknown) => {
+    turn.current += 1;
     setDrafts((d) => ({ ...d, [key]: next }));
     setError(undefined);
     setCheck(undefined);
   };
   const save = async (next: SettingsPatch, trying: boolean, unchecked = false) => {
+    turn.current += 1;
+    const mine = turn.current;
     setBusy(true);
     setError(undefined);
     const saved = await settings.set(next, unchecked);
@@ -238,13 +290,13 @@ export const SettingsForm = ({
       toast.success(waits ? msg.setting_saved_restart() : msg.setting_saved());
       return;
     }
+    if (turn.current !== mine) return;
     setCheck("busy");
-    setCheck(
-      await checkService(service.id).match(
-        (c) => c,
-        (f): Check => ({ name: service.id, ok: false, detail: f.message }),
-      ),
+    const checked = await checkService(service.id).match(
+      (c) => c,
+      (f): Check => ({ name: service.id, ok: false, detail: f.message }),
     );
+    if (turn.current === mine) setCheck(checked);
   };
   const askToRemove = () => {
     const none = Object.fromEntries(clears.map((k) => [k, null]));
@@ -262,7 +314,7 @@ export const SettingsForm = ({
     });
   };
   return (
-    <FormContext value={{ value, set, error, shows }}>
+    <FormContext value={{ value, set, error, shows, tries }}>
       <form
         aria-labelledby={title !== undefined && heading ? id : undefined}
         aria-label={heading ? undefined : title}
@@ -296,7 +348,6 @@ export const SettingsForm = ({
           </div>
         )}
         {children}
-        {service && check && <Tried service={service} check={check} />}
         {error && !(error.key !== undefined && shown.includes(error.key)) && (
           <p role="alert" className="text-meta text-destructive">
             {error.why}
@@ -389,6 +440,7 @@ const NumberInput = ({
 };
 
 const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView; label: string }) => {
+  const { tries } = useContext(FormContext);
   const shared = { id: c.id, "aria-describedby": c.describedBy, "aria-invalid": c.invalid || undefined };
   const fallback = text(entry.default);
   switch (as.as) {
@@ -470,15 +522,25 @@ const Body = ({ c, as, entry, label }: { c: Control; as: As; entry: SettingView;
     case "own":
       return as.children(c);
     default:
+      if (entry.secret)
+        return (
+          <KeyInput
+            {...shared}
+            tried={tries?.key === entry.key ? tries.tried : undefined}
+            value={text(c.value)}
+            readOnly={c.locked}
+            placeholder={entry.set ? msg.setting_secret_saved() : (as.placeholder ?? fallback)}
+            onChange={(e) => c.set(e.target.value)}
+          />
+        );
       return (
         <Input
           {...shared}
-          type={entry.secret ? "password" : "text"}
-          autoComplete={entry.secret ? "new-password" : "off"}
+          autoComplete="off"
           spellCheck={false}
           value={text(c.value)}
           readOnly={c.locked}
-          placeholder={entry.secret && entry.set ? msg.setting_secret_saved() : (as.placeholder ?? fallback)}
+          placeholder={as.placeholder ?? fallback}
           onChange={(e) => c.set(e.target.value)}
           className={as.mono ? "font-mono text-meta" : undefined}
         />
@@ -610,33 +672,4 @@ export const Away = ({ href, children }: { href: string; children: string }) => 
   <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
     {children}
   </a>
-);
-
-// A service that needs one key and nothing else.
-export const ServiceKey = ({
-  id,
-  name,
-  k,
-  about,
-  href,
-}: {
-  id: string;
-  name: string;
-  k: string;
-  about: string;
-  // Where the key comes from.
-  href: string;
-}) => (
-  <SettingsForm
-    title={name}
-    about={
-      <>
-        {about} <Away href={href}>{msg.get_free_key()}</Away>
-      </>
-    }
-    service={{ id, name }}
-    clears={[k]}
-  >
-    <Setting k={k} label={msg.api_key()} />
-  </SettingsForm>
 );

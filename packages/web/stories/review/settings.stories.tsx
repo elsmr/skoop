@@ -57,6 +57,30 @@ export const OnAPhone: Story = {
   },
 };
 export const MetadataWithoutKeys = tab("metadata", { "/api/settings": settingsWith() });
+// A key on its way, and how it went: an icon in its field.
+const trying = (check: unknown): Story => ({
+  ...tab("metadata", { "/api/settings": settingsWith(), "/api/health": check }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole("checkbox", { name: "TMDB" }, SLOW));
+    await userEvent.type(page.getByLabelText("API key"), "a-key");
+    await userEvent.click(page.getByRole("button", { name: "Test and save" }));
+    await waitFor(() => expect(page.getByLabelText("API key")).toHaveValue(""));
+  },
+});
+const tmdb = (check: object) => ({ checks: [{ name: "tmdb", ...check }], at: AT });
+export const KeyBeingTried: Story = trying(never);
+export const KeyAccepted: Story = trying(tmdb({ ok: true }));
+export const KeyNotTried: Story = trying(tmdb({ ok: false, detail: "api.themoviedb.org did not answer" }));
+export const KeyRefused: Story = {
+  ...trying(tmdb({ ok: false, code: "key_refused" })),
+  play: async (context) => {
+    await trying(undefined).play?.(context);
+    const body = within(context.canvasElement.ownerDocument.body);
+    await userEvent.hover(await body.findByRole("button", { name: "Why it failed" }, SLOW));
+    await expect(await body.findByRole("dialog", {}, SLOW)).toHaveTextContent("TMDB says this key is wrong");
+  },
+};
 export const SubtitleSearch = tab("subtitle-search");
 export const MediaServers = tab("media-servers");
 export const Downloads = tab("downloads");

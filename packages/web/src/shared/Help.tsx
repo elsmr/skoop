@@ -4,16 +4,18 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 const CLOSE_MS = 150;
 
-// A (?) and what it explains. A popover rather than a tooltip so a tap opens
+// A (?), or another `icon`, and what it explains. A popover rather than a tooltip so a tap opens
 // it too; hover and focus are wired by hand because Radix popovers only click.
 export const Help = ({
   label,
   showLabel,
   side,
+  icon = <CircleHelp className="size-4" />,
   children,
 }: {
   label: string;
   showLabel?: boolean;
+  icon?: ReactNode;
   side?: "top" | "bottom";
   children: ReactNode;
 }) => {
@@ -42,9 +44,9 @@ export const Help = ({
           onPointerLeave={leave}
           // The keyboard's focus only: a press focuses too, and its click would shut it again.
           onFocus={(e) => e.currentTarget.matches(":focus-visible") && setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
+          className="relative inline-flex items-center gap-1.5 rounded-md pointer-coarse:after:absolute pointer-coarse:after:-inset-3 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
         >
-          <CircleHelp className="size-4" /> {showLabel && label}
+          {icon} {showLabel && label}
         </button>
       </PopoverTrigger>
       <PopoverContent

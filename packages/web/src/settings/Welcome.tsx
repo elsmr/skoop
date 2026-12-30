@@ -11,9 +11,10 @@ import { setMe, useMe } from "@/prefs";
 import { ADD, HOME, ORGANIZE, WELCOME, welcomePath } from "@/routes";
 import { useFetched } from "@/shared/hooks";
 import { browserLanguages } from "@/shared/languages";
-import { IndexersTab } from "./Indexers";
+import { Logo, Wordmark } from "@/shared/Logo";
+import { IndexersHelp, IndexersTab } from "./Indexers";
 import { LanguageTags } from "./LanguageTags";
-import { TmdbKey } from "./Metadata";
+import { TitleInfoSites, useTitleInfoWorks } from "./Metadata";
 import {
   isStep,
   type Outcome,
@@ -26,7 +27,7 @@ import {
   stepsFor,
   untouched,
 } from "./onboarding";
-import { SettingsPage, useStore } from "./Setting";
+import { SettingsPage } from "./Setting";
 import { SubtitleSites, useSubtitlesWork } from "./SubtitleSearch";
 import { YourMedia } from "./YourMedia";
 
@@ -37,42 +38,42 @@ const TITLE: Record<Step, () => string> = {
   subtitles: msg.subtitles,
   ready: msg.setup_ready,
 };
+// What a step is for, by what is missing without it. The last says so itself, once it knows.
+const LEDE: Partial<Record<Step, () => string>> = {
+  folders: msg.setup_no_folders,
+  indexers: msg.setup_no_indexer,
+  info: msg.setup_no_title_info,
+  subtitles: msg.setup_no_subtitles,
+};
 
 // `settle` is told as a step becomes done or no longer is, since the stepper leaves it without a word.
 type Ways = { leave: (how: Outcome) => void; settle: (done: boolean) => void };
 
-// The way on from a step whose fields save themselves: Skip, and what that costs, until it is done.
-const Next = ({ done, without, ways }: { done: boolean; without: string; ways: Ways }) => {
+// The way on from a step whose fields save themselves: Skip until it is done.
+const Next = ({ done, ways }: { done: boolean; ways: Ways }) => {
   const settle = useEffectEvent(ways.settle);
   useEffect(() => settle(done), [done]);
   return (
-    <div className="space-y-3">
-      {!done && <p className="text-meta text-muted-foreground">{without}</p>}
-      <Button
-        size="lg"
-        variant={done ? "default" : "secondary"}
-        className="h-11 w-full text-body"
-        onClick={() => ways.leave(done ? "done" : "skipped")}
-      >
-        {done ? msg.continue() : msg.setup_skip()}
-      </Button>
-    </div>
+    <Button
+      size="lg"
+      variant={done ? "default" : "secondary"}
+      className="h-11 w-full text-body"
+      onClick={() => ways.leave(done ? "done" : "skipped")}
+    >
+      {done ? msg.continue() : msg.setup_skip()}
+    </Button>
   );
 };
 
-const NextInfo = ({ ways }: { ways: Ways }) => (
-  <Next done={useStore().of("metadata.tmdb.api_key").set} without={msg.setup_no_tmdb()} ways={ways} />
-);
-const NextSubtitles = ({ ways }: { ways: Ways }) => (
-  <Next done={useSubtitlesWork()} without={msg.setup_no_subtitles()} ways={ways} />
-);
+const NextInfo = ({ ways }: { ways: Ways }) => <Next done={useTitleInfoWorks()} ways={ways} />;
+const NextSubtitles = ({ ways }: { ways: Ways }) => <Next done={useSubtitlesWork()} ways={ways} />;
 
 const Indexers = ({ ways }: { ways: Ways }) => {
   const [some, setSome] = useState(false);
   return (
     <>
       <IndexersTab onList={(list) => setSome(list.length > 0)} />
-      <Next done={some} without={msg.setup_no_indexer()} ways={ways} />
+      <Next done={some} ways={ways} />
     </>
   );
 };
@@ -190,7 +191,9 @@ const Stepper = ({ steps, step }: { steps: Step[]; step: Step }) => {
   );
 };
 
-const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode; children: ReactNode }) => {
+const Card = ({ step, stepper, children }: { step: Step; stepper: ReactNode; children: ReactNode }) => {
+  const title = TITLE[step]();
+  const lede = LEDE[step]?.();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
@@ -202,10 +205,20 @@ const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode;
       />
       <div className="w-full max-w-lg space-y-6 rounded-xl border bg-background/60 p-5 shadow-float glass sm:p-8">
         <h1 className="sr-only">{msg.setup_title()}</h1>
+        <div className="flex flex-col items-center gap-3">
+          <Logo aria-hidden className="size-14 drop-shadow-brand-glow" />
+          <Wordmark className="-mt-1 text-title text-primary" />
+        </div>
         {stepper}
-        <h2 ref={heading} tabIndex={-1} className="text-title font-semibold">
-          {title}
-        </h2>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <h2 ref={heading} tabIndex={-1} className="text-title font-semibold">
+              {title}
+            </h2>
+            {step === "indexers" && <IndexersHelp />}
+          </div>
+          {lede && <p className="text-body text-muted-foreground">{lede}</p>}
+        </div>
         {children}
       </div>
     </main>
@@ -246,7 +259,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
     },
   };
   return (
-    <Card key={step} title={TITLE[step]()} stepper={<Stepper steps={steps.filter((s) => s !== "ready")} step={step} />}>
+    <Card key={step} step={step} stepper={<Stepper steps={steps.filter((s) => s !== "ready")} step={step} />}>
       {step === "folders" && (
         <YourMedia
           library={library}
@@ -257,7 +270,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
       {step === "indexers" && <Indexers ways={ways} />}
       {step === "info" && (
         <SettingsPage>
-          <TmdbKey />
+          <TitleInfoSites />
           <NextInfo ways={ways} />
         </SettingsPage>
       )}
