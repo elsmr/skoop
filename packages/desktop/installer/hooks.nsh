@@ -20,10 +20,16 @@
 
 ; 1 when a person opened the installer, rather than /S or /P.
 Var SkoopOneClick
-; 1 when that is over an installed version.
+; 1 when a version is installed already.
 Var SkoopOverInstalled
+; Our label in place of NSIS's, which names every file and command and is only
+; shown for the reason of an abort.
+Var SkoopLabel
+; 1 once files are being replaced: from there an abort gives no reason.
+Var SkoopCopying
 Var SkoopDpi
 
+Caption "$(^Name)" ; without NSIS's " Setup"
 !define MUI_CUSTOMFUNCTION_GUIINIT SkoopWindow
 
 !macro SkoopScale value out
@@ -42,8 +48,15 @@ Var SkoopDpi
 ; Tauri's page order stays; this only replaces what its installation page shows.
 !macroundef MUI_PAGE_INSTFILES
 !macro MUI_PAGE_INSTFILES
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkoopBefore
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW SkoopProgress
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE SkoopAfter
   !insertmacro MUI_PAGE_INIT
+  ; The white "verifying installer" box, shown when the checksum takes over a
+  ; second. Without the dialog NSIS still checks, unseen, and still refuses a
+  ; damaged file; CRCCheck off would find it halfway through copying, or crash.
+  ; After MUI_PAGE_INIT, which puts the dialog in.
+  PERemoveResource "#Dialog" "#111" "ALL"
   !insertmacro MUI_PAGEDECLARATION_INSTFILES
   !insertmacro SkoopFunctions
 !macroend
@@ -55,14 +68,25 @@ Var SkoopDpi
       StrCpy $SkoopOneClick 1
       ; Passive mode skips every page but the progress.
       StrCpy $PassiveMode 1
-      ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+
+      ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
       ${If} $0 != ""
-      ${AndIf} $UpdateMode <> 1
-        ; Copy over it: for the same version the reinstall page would run the
-        ; uninstaller first, which forgets "start at login".
-        StrCpy $SkoopOverInstalled 1
-        StrCpy $UpdateMode 1
+        nsis_tauri_utils::SemverCompare "${VERSION}" $0
+        Pop $1
+        ${If} $1 = -1
+          MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "${PRODUCTNAME} $0 is installed, which is newer than this installer. Replace it with ${VERSION}?" IDOK +2
+          Quit
+        ${EndIf}
       ${EndIf}
+    ${EndIf}
+
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+    ${If} $0 != ""
+    ${AndIf} $UpdateMode <> 1
+      ; Copy over it: for the same version the reinstall page would run the
+      ; uninstaller first, which forgets "start at login".
+      StrCpy $SkoopOverInstalled 1
+      StrCpy $UpdateMode 1
     ${EndIf}
 
     System::Call 'user32::GetDpiForWindow(p $HWNDPARENT) i .s'
@@ -78,37 +102,42 @@ Var SkoopDpi
       FindWindow $0 "" "" $HWNDPARENT $0
     ${EndWhile}
     SetCtlColors $HWNDPARENT "" ${SKOOP_BACKGROUND}
-    SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:${PRODUCTNAME}"
 
     ; A title bar in the window's colour: dark buttons from Windows 10 20H1,
     ; the colour itself from Windows 11. Older ones ignore it.
     System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4)'
     System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, *i ${SKOOP_BACKGROUND_BGR}, i 4)'
 
-    ; Centred on the primary screen, the frame added around the size we want.
+    ; Windows centred the dialog on its monitor: keep that centre, and add the
+    ; frame around the size we want.
     System::Call '*(i, i, i, i) p .r9'
     System::Call 'user32::GetWindowRect(p $HWNDPARENT, p r9)'
     System::Call '*$9(i .r1, i .r2, i .r3, i .r4)'
     System::Call 'user32::GetClientRect(p $HWNDPARENT, p r9)'
     System::Call '*$9(i, i, i .r5, i .r6)'
-    IntOp $3 $3 - $1
-    IntOp $3 $3 - $5
-    IntOp $4 $4 - $2
-    IntOp $4 $4 - $6
-    !insertmacro SkoopScale ${SKOOP_WIDTH} $5
-    !insertmacro SkoopScale ${SKOOP_HEIGHT} $6
-    IntOp $3 $3 + $5
-    IntOp $4 $4 + $6
-    System::Call 'user32::SystemParametersInfo(i 0x30, i 0, p r9, i 0)' ; SPI_GETWORKAREA
-    System::Call '*$9(i .r1, i .r2, i .r5, i .r6)'
     System::Free $9
-    IntOp $1 $1 + $5
-    IntOp $1 $1 - $3
-    IntOp $1 $1 / 2
-    IntOp $2 $2 + $6
-    IntOp $2 $2 - $4
-    IntOp $2 $2 / 2
+    !insertmacro SkoopScale ${SKOOP_WIDTH} $7
+    !insertmacro SkoopScale ${SKOOP_HEIGHT} $8
+    IntOp $7 $7 - $5 ; how much wider and taller
+    IntOp $8 $8 - $6
+    IntOp $3 $3 - $1
+    IntOp $3 $3 + $7
+    IntOp $4 $4 - $2
+    IntOp $4 $4 + $8
+    IntOp $7 $7 / 2
+    IntOp $8 $8 / 2
+    IntOp $1 $1 - $7
+    IntOp $2 $2 - $8
     System::Call 'user32::SetWindowPos(p $HWNDPARENT, p 0, i r1, i r2, i r3, i r4, i 0x34)'
+  FunctionEnd
+
+  Function SkoopBefore
+    ; Tauri removes an MSI install first and returns to its wizard when that is
+    ; cancelled. There is no wizard here, and going on would install a second copy.
+    ${If} $WixUninstallKey != ""
+    ${AndIf} $UninstallExitCode <> 0
+      Quit
+    ${EndIf}
   FunctionEnd
 
   Function SkoopProgress
@@ -133,30 +162,72 @@ Var SkoopDpi
     !insertmacro SkoopPlace $5 124 44 112 112
 
     ; Without its theme the bar takes our colours and loses its bevel.
-    System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w "", w "")'
+    System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w " ", w " ")'
     System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.ProgressBar, i -20, i 0)' ; GWL_EXSTYLE
     System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.ProgressBar, i -16, i 0x50000001)' ; WS_CHILD | WS_VISIBLE | PBS_SMOOTH
     SendMessage $mui.InstFilesPage.ProgressBar 0x2001 0 ${SKOOP_TRACK_BGR} ; PBM_SETBKCOLOR
     SendMessage $mui.InstFilesPage.ProgressBar 0x0409 0 ${SKOOP_BAR_BGR} ; PBM_SETBARCOLOR
     !insertmacro SkoopPlace $mui.InstFilesPage.ProgressBar 70 188 220 4
 
+    System::Call 'user32::CreateWindowEx(i 0, w "STATIC", w "", i 0x50000081, i 0, i 0, i 0, i 0, p $mui.InstFilesPage, p 0, p 0, p 0) p .s' ; WS_CHILD | WS_VISIBLE | SS_NOPREFIX | SS_CENTER
+    Pop $SkoopLabel
     CreateFont $6 "Segoe UI" 10
+    SendMessage $SkoopLabel ${WM_SETFONT} $6 1
+    SetCtlColors $SkoopLabel ${SKOOP_FOREGROUND} ${SKOOP_BACKGROUND}
+    !insertmacro SkoopPlace $SkoopLabel 24 208 312 60
+    SendMessage $SkoopLabel ${WM_SETTEXT} 0 "STR:Installing ${PRODUCTNAME}${U+2026}"
     SendMessage $mui.InstFilesPage.Text ${WM_SETFONT} $6 1
     SetCtlColors $mui.InstFilesPage.Text ${SKOOP_FOREGROUND} ${SKOOP_BACKGROUND}
-    System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.Text, i -16, i 0x50000081)' ; WS_CHILD | WS_VISIBLE | SS_NOPREFIX | SS_CENTER
+    System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.Text, i -16, i 0x40000081)' ; SS_NOPREFIX | SS_CENTER
     !insertmacro SkoopPlace $mui.InstFilesPage.Text 24 208 312 60
-    SendMessage $mui.InstFilesPage.Text ${WM_SETTEXT} 0 "STR:Installing ${PRODUCTNAME}${U+2026}"
+    ShowWindow $mui.InstFilesPage.Text ${SW_HIDE}
   FunctionEnd
+
+  Function SkoopAfter
+    IfAbort 0 done
+    ShowWindow $mui.InstFilesPage.ProgressBar ${SW_HIDE}
+    ${If} $SkoopCopying = 1
+      SendMessage $SkoopLabel ${WM_SETTEXT} 0 "STR:${PRODUCTNAME} was not installed. Close this window and try again."
+    ${Else}
+      ShowWindow $SkoopLabel ${SW_HIDE}
+      ShowWindow $mui.InstFilesPage.Text ${SW_SHOW}
+    ${EndIf}
+    done:
+  FunctionEnd
+
+  ; Before Tauri's WebView2 section, whose downloader draws its own label and bar
+  ; across the page unless it finds no progress bar (1004) there. NSIS has the
+  ; bar's handle by now and doesn't look it up again.
+  Section
+    ${IfNot} ${Silent}
+      System::Call 'user32::SetWindowLong(p $mui.InstFilesPage.ProgressBar, i -12, i 0)' ; GWL_ID
+    ${EndIf}
+  SectionEnd
 !macroend
 
-; The app keeps running in the tray, and its server and that one's ffmpeg hold
-; files open for a while after it: stop them all, the app first or it would
-; start the server again.
+; The app keeps running in the tray. Once it is gone its server closes the
+; database and exits by itself: only stop that, and its ffmpeg, if it doesn't.
 !macro SkoopStop
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} ${FileExists} "$INSTDIR\skoop.exe"
+    ${For} $0 1 20
+      ClearErrors
+      FileOpen $1 "$INSTDIR\skoop.exe" a ; fails while it runs
+      ${IfNot} ${Errors}
+        FileClose $1
+        ${Break}
+      ${EndIf}
+      Sleep 250
+    ${Next}
+    ClearErrors
+  ${EndIf}
+  ; Passive: whoever agreed to close the app is not asked again for its parts.
+  Push $PassiveMode
+  StrCpy $PassiveMode 1
   !insertmacro CheckIfAppIsRunning "$INSTDIR\skoop.exe" "${PRODUCTNAME}"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ffmpeg.exe" "${PRODUCTNAME}"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ffprobe.exe" "${PRODUCTNAME}"
+  Pop $PassiveMode
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
@@ -165,12 +236,10 @@ Var SkoopDpi
     ; Back to an update: a desktop shortcut someone removed stays removed.
     StrCpy $UpdateMode 1
   ${EndIf}
-  DetailPrint "Installing ${PRODUCTNAME}${U+2026}"
-  SetDetailsPrint listonly ; not a line per file
+  StrCpy $SkoopCopying 1
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  SetDetailsPrint both
   ${If} $SkoopOneClick = 1
     Call RunMainBinary
   ${EndIf}

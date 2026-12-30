@@ -791,6 +791,124 @@ const onWindows = async (path: string, tag = true) => {
   return { context, p, calls, refused };
 };
 
+// The shell's list of servers, as packages/desktop answers for it; `calls` is what was asked of it.
+type Shelf = { builtin: boolean; servers: { name: string; url: string }[]; current?: string };
+const withServers = async (shelf: Shelf, { old, list = true }: { old?: string; list?: boolean } = {}) => {
+  const context = await browser.newContext({ storageState: await page.context().storageState() });
+  await context.addInitScript(
+    ({ kept, stored, listing }) => {
+      if (stored && !sessionStorage.getItem("seeded")) localStorage.setItem("skoop.connection", stored);
+      sessionStorage.setItem("seeded", "1");
+      const calls: string[] = [];
+      const now = { ...kept };
+      const invoke = async (cmd: string, args: { server?: string; on?: boolean; mode?: string; url?: string } = {}) => {
+        calls.push(`${cmd} ${JSON.stringify(args)}`);
+        if (cmd === "connections") return listing ? now : Promise.reject("Command connections not found");
+        if (cmd === "server_info") return { mode: "server", url: now.current };
+        if (cmd === "set_builtin") now.builtin = args.on === true;
+        if (cmd === "forget_server") now.servers = now.servers.filter((s) => s.url !== args.server);
+        if (cmd === "adopt") now.current = args.url;
+        if (cmd === "servers") return [{ name: "Attic", host: "attic.local", address: "192.168.1.9", port: 5700 }];
+        if (cmd === "connect" || cmd === "switch_to") return Promise.reject(`${args.server}: no answer`);
+      };
+      Object.assign(window, {
+        calls,
+        skoopDesktop: { ipc: 1, version: "e2e" },
+        __TAURI__: { core: { invoke }, event: { listen: async () => () => {} } },
+      });
+    },
+    { kept: shelf, stored: old, listing: list },
+  );
+  const p = await context.newPage();
+  const calls = async () => {
+    const seen: unknown = await p.evaluate(() => Reflect.get(window, "calls"));
+    return (Array.isArray(seen) ? seen.map(String) : []).filter((c) => !/^(connections|servers|server_info) /.test(c));
+  };
+  return { context, p, calls };
+};
+const CONNECT_PAGE = `file://${join(import.meta.dir, "../packages/desktop/ui/index.html")}`;
+const [MEDIA, ATTIC] = [
+  { name: "media", url: "https://media.example.com" },
+  { name: "attic", url: "http://192.168.1.9:5700" },
+];
+
+test("desktop: Settings lists the servers used before, to switch to and forget, and turns the built-in one on", async () => {
+  const { context, p, calls } = await withServers({ builtin: false, servers: [MEDIA, ATTIC], current: MEDIA.url });
+  await p.goto(`${d.url}/settings/server`);
+  const rows = p.getByRole("tabpanel").getByRole("listitem");
+  await visible(rows.first());
+  expect((await rows.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim())).toEqual([
+    "This computer",
+    `media ${MEDIA.url}`,
+    `attic ${ATTIC.url}`,
+  ]);
+  // The one showing is neither switched to nor forgotten.
+  expect(await rows.nth(1).getByRole("button").count()).toBe(0);
+  await p.getByRole("switch", { name: "Run Skoop on this computer" }).click();
+  await visible(p.getByRole("switch", { name: "Run Skoop on this computer", checked: true }));
+  await rows.nth(2).getByRole("button", { name: "attic" }).first().click();
+  await visible(p.getByText(`${ATTIC.url}: no answer`));
+  await p.getByRole("button", { name: "Forget attic" }).click();
+  await rows.nth(2).waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Add a server" }).click();
+  expect(await calls()).toEqual([
+    'set_builtin {"on":true}',
+    `switch_to {"server":"${ATTIC.url}"}`,
+    `forget_server {"server":"${ATTIC.url}"}`,
+    'switch_server {"add":true}',
+  ]);
+  await context.close();
+});
+
+test("desktop: in an app from before the list, Settings names the server and still leads to another", async () => {
+  const { context, p, calls } = await withServers({ builtin: false, servers: [], current: MEDIA.url }, { list: false });
+  await p.goto(`${d.url}/settings/server`);
+  await visible(p.getByText(MEDIA.url));
+  expect(await p.getByRole("switch").count()).toBe(0);
+  await p.getByRole("button", { name: "Add a server" }).click();
+  expect(await calls()).toEqual(['switch_server {"add":true}']);
+  await context.close();
+});
+
+test("desktop: the connect page lists the servers used before, and adds one found on the network by its name", async () => {
+  const { context, p, calls } = await withServers({ builtin: true, servers: [MEDIA] });
+  await p.goto(`${CONNECT_PAGE}?switch`);
+  await visible(p.getByRole("heading", { name: "Your servers" }));
+  await p.getByRole("button", { name: `media ${MEDIA.url}` }).click();
+  await visible(p.getByText(`${MEDIA.url}: no answer`));
+  await p.getByRole("switch", { name: "Run Skoop on this computer", checked: true }).click();
+  await visible(p.getByRole("switch", { name: "Run Skoop on this computer", checked: false }));
+  await p.getByRole("button", { name: "Add a server" }).click();
+  await p.getByRole("button", { name: /^Attic/ }).click();
+  await p.getByRole("button", { name: "Connect", exact: true }).click();
+  await visible(p.getByText(`${ATTIC.url}: no answer`));
+  await p.getByRole("button", { name: "Back" }).click();
+  await p.getByRole("button", { name: "Forget media" }).click();
+  await p.getByRole("button", { name: "Forget media" }).waitFor({ state: "detached" });
+  expect(await calls()).toEqual([
+    `connect {"server":"${MEDIA.url}","auto":false}`,
+    'set_builtin {"on":false}',
+    `connect {"server":"${ATTIC.url}","name":"Attic","auto":false}`,
+    `forget_server {"server":"${MEDIA.url}"}`,
+  ]);
+  await context.close();
+});
+
+test("desktop: the connect page hands its own old choice to the app once, and connects to it", async () => {
+  const old = JSON.stringify({ mode: "server", url: "media.example.com" });
+  const { context, p, calls } = await withServers({ builtin: false, servers: [] }, { old });
+  await p.goto(CONNECT_PAGE);
+  await visible(p.getByText("media.example.com: no answer"));
+  expect(await calls()).toEqual([
+    'adopt {"mode":"server","url":"media.example.com"}',
+    'connect {"server":"media.example.com","auto":true}',
+  ]);
+  await p.reload();
+  await visible(p.getByRole("heading", { name: "Welcome" }));
+  expect(await calls()).toEqual([]);
+  await context.close();
+});
+
 test("desktop: on Windows the page has the window's buttons, and its own top bar leaves room for them", async () => {
   const { context, p, calls, refused } = await onWindows("/");
   const button = (name: string) => p.getByRole("button", { name, exact: true });

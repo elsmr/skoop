@@ -6,9 +6,11 @@ use std::fs::{self, File};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use url::{Host, Url};
 
 // The daemon's exit code when its listen address is in use: EXIT.taken in
 // packages/cli/src/main.ts.
@@ -405,13 +407,30 @@ fn inherited() -> impl Iterator<Item = (String, String)> {
     std::env::vars().filter(|(k, _)| !k.starts_with("SKOOP_") || k.starts_with("SKOOP_E2E_"))
 }
 
+// What Settings and the connect page call the built-in server, beside the
+// addresses of the others.
+pub const BUILTIN: &str = "this-computer";
+
+// A server the window was connected to before.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Known {
+    name: String,
+    // Its origin.
+    pub url: String,
+}
+
 // The shell's own choices, beside desktop.port.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Settings {
     // Listen on every interface, so TVs and other devices find the server.
     pub lan: bool,
     pub told_still_running: bool,
+    // The built-in server runs whenever the app does, whichever one the window shows.
+    pub builtin: bool,
+    pub servers: Vec<Known>,
+    // The one the window shows, or showed last: BUILTIN or a url of `servers`.
+    pub current: Option<String>,
 }
 
 impl Settings {
@@ -426,11 +445,88 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    pub fn save(&self, dirs: &Dirs) -> Result<(), String> {
-        let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+    // One at a time, as the tray and the pages each change their own part.
+    pub fn change(dirs: &Dirs, to: impl FnOnce(Self) -> Self) -> Result<(), String> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().map_err(|e| e.to_string())?;
+        // Not over a file that is there and could not be read.
+        if let Err(e) = fs::read(Settings::file(dirs))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(format!("desktop.json: {e}"));
+        }
+        let json =
+            serde_json::to_vec_pretty(&to(Settings::load(dirs))).map_err(|e| e.to_string())?;
+        // Renamed into place, so that a crash halfway leaves the list as it was.
+        let new = dirs.data.join("desktop.json.new");
         fs::create_dir_all(&dirs.data)
-            .and_then(|_| fs::write(Settings::file(dirs), json))
+            .and_then(|_| fs::write(&new, json))
+            .and_then(|_| fs::rename(&new, Settings::file(dirs)))
             .map_err(|e| format!("desktop.json: {e}"))
+    }
+
+    // `asked` is the address it was known by until now, which may redirect to
+    // `url`. Without a name it keeps the one it has.
+    pub fn with_server(self, asked: &str, url: &str, name: Option<&str>) -> Self {
+        let before = self
+            .servers
+            .iter()
+            .position(|s| s.url == url)
+            .or_else(|| self.servers.iter().position(|s| s.url == asked));
+        let known = Known {
+            name: name
+                .and_then(readable)
+                .or_else(|| before.map(|at| self.servers[at].name.clone()))
+                .unwrap_or_else(|| name_in(url)),
+            url: url.to_string(),
+        };
+        let at = before.unwrap_or(self.servers.len());
+        let kept = |s: &&Known| s.url != url && s.url != asked;
+        let (above, below) = self.servers.split_at(at);
+        Settings {
+            servers: above
+                .iter()
+                .filter(kept)
+                .chain([&known])
+                .chain(below.iter().filter(kept))
+                .cloned()
+                .collect(),
+            ..self
+        }
+    }
+
+    pub fn without(self, server: &str) -> Self {
+        Settings {
+            servers: self
+                .servers
+                .into_iter()
+                .filter(|s| s.url != server)
+                .collect(),
+            current: self.current.filter(|c| c != server),
+            ..self
+        }
+    }
+}
+
+// The name comes from whoever announces it on the network. Marks that turn the
+// direction of text would turn the address beside it too.
+fn readable(name: &str) -> Option<String> {
+    let turns = |c| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let name: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !turns(*c))
+        .take(64)
+        .collect();
+    Some(name.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+// `media` for https://media.example.com, and an IP address in full.
+fn name_in(url: &str) -> String {
+    let url = Url::parse(url).ok();
+    match url.as_ref().and_then(Url::host) {
+        Some(Host::Domain(d)) => d.split('.').next().unwrap_or(d).to_string(),
+        Some(ip) => ip.to_string(),
+        None => String::new(),
     }
 }
 
@@ -466,6 +562,10 @@ impl Sidecar {
             "every port tried is taken; see {}",
             dirs.daemon_log().display()
         ))
+    }
+
+    pub fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
     }
 
     // Present only while the install has no owner; see core paths.setupCode.
@@ -754,6 +854,88 @@ mod tests {
                 "name": "attic-ab12cd", "host": host, "address": "192.168.1.7", "port": 5700,
             })
         );
+    }
+
+    fn known(servers: &[(&str, &str)]) -> Vec<Known> {
+        servers
+            .iter()
+            .map(|(name, url)| Known {
+                name: name.to_string(),
+                url: url.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_server_is_listed_once_in_its_place_and_keeps_its_name() {
+        let (media, attic) = ("https://media.example.com", "http://192.168.1.9:5700");
+        let listed = Settings::default()
+            .with_server("http://media.example.com", "http://media.example.com", None)
+            .with_server(attic, attic, Some(" At\u{202e}tic\u{7}\n"));
+        assert_eq!(
+            listed.servers,
+            known(&[("media", "http://media.example.com"), ("Attic", attic)])
+        );
+        // It redirects to https by now.
+        let moved = listed
+            .with_server("http://media.example.com", media, None)
+            .with_server(attic, attic, None);
+        assert_eq!(moved.servers, known(&[("media", media), ("Attic", attic)]));
+        let again = moved.with_server(media, media, Some("Living room"));
+        assert_eq!(
+            again.servers,
+            known(&[("Living room", media), ("Attic", attic)])
+        );
+    }
+
+    #[test]
+    fn a_server_without_a_usable_name_is_called_by_its_address() {
+        for (url, name) in [
+            ("http://192.168.1.9:5700", "192.168.1.9"),
+            ("http://[fd00::1]:5700", "[fd00::1]"),
+            ("http://localhost:5700", "localhost"),
+        ] {
+            let listed = Settings::default().with_server(url, url, Some("\n "));
+            assert_eq!(listed.servers, known(&[(name, url)]));
+        }
+    }
+
+    #[test]
+    fn a_forgotten_server_is_not_connected_to_at_the_next_launch() {
+        let (a, b) = ("http://a.example", "http://b.example");
+        let both = Settings {
+            current: Some(b.into()),
+            ..Settings::default()
+                .with_server(a, a, None)
+                .with_server(b, b, None)
+        };
+        assert_eq!(both.clone().without(a).current, Some(b.into()));
+        let left = both.without(b);
+        assert_eq!((left.servers, left.current), (known(&[("a", a)]), None));
+    }
+
+    #[test]
+    fn choices_of_an_app_from_before_the_list_are_kept_and_survive_a_change() {
+        let home = temp("settings");
+        let dirs = Dirs::in_home(home.clone(), home.join("Videos"));
+        fs::write(
+            home.join("desktop.json"),
+            r#"{"lan":true,"told_still_running":true}"#,
+        )
+        .unwrap();
+        let url = "http://a.example";
+        Settings::change(&dirs, |s| s.with_server(url, url, None)).unwrap();
+        assert_eq!(
+            Settings::load(&dirs),
+            Settings {
+                lan: true,
+                told_still_running: true,
+                builtin: false,
+                servers: known(&[("a", url)]),
+                current: None,
+            }
+        );
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

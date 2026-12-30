@@ -1,5 +1,5 @@
 name: desktop-windows
-# Builds the Windows installers, installs the NSIS one and runs the installed
+# Builds the Windows installer, installs it and runs the installed
 # app: once on a test clip, whose screenshot shows whether mpv's video appears
 # under the transparent WebView2, and once with its built-in server.
 # A smoke test until the release's desktop job (D-8) does the same.
@@ -33,8 +33,8 @@ jobs:
       - run: bun run build:rqbit
         working-directory: .
       - run: bun run bundle
-      - name: installers
-        run: Get-ChildItem target/release/bundle/msi/*.msi, target/release/bundle/nsis/*.exe | Format-Table Name, Length
+      - name: installer
+        run: Get-ChildItem target/release/bundle/nsis/*.exe | Format-Table Name, Length
       - name: install
         run: |
           Start-Process (Get-Item target/release/bundle/nsis/*-setup.exe) -ArgumentList /S -Wait
@@ -110,7 +110,6 @@ jobs:
         with:
           name: desktop-windows
           path: |
-            packages/desktop/target/release/bundle/msi/*.msi
             packages/desktop/target/release/bundle/nsis/*.exe
             packages/desktop/*.png
             packages/desktop/*.log
