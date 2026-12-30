@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { answer, asksFor, parseResponse, parseServices, query } from "./mdns";
+import { answer, asksFor, multicast, parseResponse, parseServices, query } from "./mdns";
 
 // A Google TV Streamer answering the PTR query: PTR, TXT, SRV and A records, with name compression.
 const STREAMER =
@@ -96,4 +96,51 @@ test("reads an advert back as an instance of its service, and not of another", (
   ]);
   expect(parseServices(answer(ADVERT), "_googlecast._tcp.local")).toEqual([]);
   expect(parseResponse(answer(ADVERT))).toEqual([]);
+});
+
+const freePort = () => 20_000 + Math.floor(Math.random() * 20_000);
+const hello = new TextEncoder().encode("hello");
+
+test("an interface that cannot send is an error only when no other can", async () => {
+  const notOurs = "203.0.113.1";
+  const outcome = (addresses: string[]) =>
+    new Promise<string>((resolve) => {
+      const group = multicast(
+        (b) => {
+          group.close();
+          resolve(`heard ${new TextDecoder().decode(b)}`);
+        },
+        () => {
+          group.close();
+          resolve("error");
+        },
+        () => addresses,
+        freePort(),
+      );
+      group.send(hello);
+    });
+  expect(await outcome([notOurs, "127.0.0.1"])).toBe("heard hello");
+  expect(await outcome([notOurs])).toBe("error");
+  expect(await outcome([])).toBe("error");
+});
+
+test("an interface that went away and came back is heard again", async () => {
+  const state = { up: true, heard: () => {} };
+  const group = multicast(
+    () => state.heard(),
+    () => {},
+    () => (state.up ? ["127.0.0.1"] : []),
+    freePort(),
+  );
+  const hears = () =>
+    new Promise<void>((resolve) => {
+      state.heard = resolve;
+      group.send(hello);
+    });
+  await hears();
+  state.up = false;
+  group.send(hello);
+  state.up = true;
+  await hears();
+  group.close();
 });

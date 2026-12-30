@@ -1,4 +1,5 @@
 import { createSocket, type Socket } from "node:dgram";
+import { networkInterfaces } from "node:os";
 
 export type Found = {
   id: string;
@@ -189,59 +190,126 @@ export const parseResponse = (b: Uint8Array): Found[] => parseServices(b, SERVIC
 
 export type Discovery = { ask: () => void; close: () => void };
 
-// Joins the mDNS group and reports every instance of `service` seen, with its
-// TTL, on each response; the caller decides when one is stale. `ask` sends a
-// query; instances also announce themselves unasked, which this hears too.
-// With an `advert` the same socket answers for this daemon: announced on join,
-// on every query for it, and withdrawn (TTL 0) on close.
+const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
+
+const lanInterfaces = (): string[] =>
+  Object.values(networkInterfaces())
+    .flatMap((addrs) => addrs ?? [])
+    .filter((a) => a.family === "IPv4" && !a.internal)
+    .map((a) => a.address);
+
+// The mDNS group on every interface, with a socket for each: left to itself
+// the system picks one, perhaps a virtual one, and pointing one socket at each
+// in turn races with its sends. `addresses` is read at each send, as they come
+// and go. An error only when none took it: a VPN's often cannot.
+export const multicast = (
+  onMessage: (b: Uint8Array) => void,
+  onError: (e: Error) => void,
+  addresses = lanInterfaces,
+  port = PORT,
+) => {
+  const open = (address: string) =>
+    new Promise<Socket | Error>((resolve) => {
+      const socket = createSocket({ type: "udp4", reuseAddr: true });
+      socket.on("message", onMessage);
+      socket.on("error", resolve);
+      socket.bind(port, () => {
+        try {
+          socket.setMulticastInterface(address);
+          socket.addMembership(GROUP, address);
+          socket.off("error", resolve);
+          socket.on("error", onError);
+          resolve(socket);
+        } catch (e) {
+          socket.close();
+          resolve(asError(e));
+        }
+      });
+    });
+  const sockets = new Map<string, Promise<Socket | Error>>();
+  const live = { closed: false, sending: Promise.resolve() };
+  const drop = async (address: string) => {
+    const opened = sockets.get(address);
+    sockets.delete(address);
+    // A send on a socket closed under it never calls back.
+    await live.sending;
+    const socket = await opened;
+    if (socket && !(socket instanceof Error)) socket.close();
+  };
+  const sendFrom = async (address: string, b: Uint8Array): Promise<Error | undefined> => {
+    const opened = sockets.get(address) ?? open(address);
+    sockets.set(address, opened);
+    const socket = await opened;
+    const failed =
+      socket instanceof Error
+        ? socket
+        : await new Promise<Error | undefined>((done) => {
+            try {
+              socket.send(b, port, GROUP, (e) => done(e ?? undefined));
+            } catch (e) {
+              done(asError(e));
+            }
+          });
+    // Opened anew next time, and only the one that failed.
+    if (failed && sockets.get(address) === opened) void drop(address);
+    return failed;
+  };
+  return {
+    send: (b: Uint8Array) => {
+      if (live.closed) return;
+      const now = addresses();
+      [...sockets.keys()].filter((a) => !now.includes(a)).forEach((a) => void drop(a));
+      const sent = Promise.all(now.map((a) => sendFrom(a, b))).then((results) => {
+        if (!results.includes(undefined)) onError(results[0] ?? new Error("no network interface to send on"));
+      });
+      live.sending = live.sending.then(() => sent);
+    },
+    close: () => {
+      live.closed = true;
+      void live.sending.then(() => [...sockets.keys()].forEach((a) => void drop(a)));
+    },
+  };
+};
+
+// On Linux each socket hears what comes in on any interface, so one question
+// arrives once per socket.
+const SAME_QUESTION_MS = 100;
+const ANNOUNCE_MS = 60_000;
+
+// Reports every instance of `service` seen, with its TTL, on each response;
+// the caller decides when one is stale. `ask` sends a query; instances also
+// announce themselves unasked, which this hears too. With an `advert` it also
+// answers for this daemon: announced at the start, on every query for it, and
+// withdrawn (TTL 0) on close.
 export const browse = (
   service: string,
   onFound: (s: Service) => void,
   onError: (e: Error) => void,
   advert?: Advert,
 ): Discovery => {
-  const socket: Socket = createSocket({ type: "udp4", reuseAddr: true });
-  // A send on a socket that never bound, or closed already, throws rather than calling back.
-  const live = { joined: false, closed: false };
-  const send = (b: Uint8Array) => {
-    if (!live.joined || live.closed) return;
-    try {
-      socket.send(b, PORT, GROUP, (e) => e && onError(e));
-    } catch (e) {
-      onError(e instanceof Error ? e : new Error(String(e)));
-    }
-  };
-  const ask = () => send(query(service));
-  socket.on("message", (msg: Buffer) => {
+  const last = { answered: -Infinity };
+  const group = multicast((msg) => {
     parseServices(msg, service).forEach(onFound);
-    if (advert && asksFor(msg, advert)) send(answer(advert));
-  });
-  socket.on("error", onError);
-  socket.bind(PORT, () => {
-    const joined = (() => {
-      try {
-        socket.addMembership(GROUP);
-        return true;
-      } catch (e) {
-        onError(e instanceof Error ? e : new Error(String(e)));
-        return false;
-      }
-    })();
-    if (!joined || live.closed) return;
-    live.joined = true;
-    ask();
-    // RFC 6762 §8.3: announce at least twice, a second apart.
-    if (advert) {
-      send(answer(advert));
-      setTimeout(() => send(answer(advert)), 1000).unref();
-    }
-  });
+    if (!advert || !asksFor(msg, advert) || performance.now() - last.answered < SAME_QUESTION_MS) return;
+    last.answered = performance.now();
+    group.send(answer(advert));
+  }, onError);
+  const ask = () => group.send(query(service));
+  ask();
+  // RFC 6762 §8.3: announce at least twice, a second apart.
+  if (advert) {
+    group.send(answer(advert));
+    setTimeout(() => group.send(answer(advert)), 1000).unref();
+  }
+  // An interface that came up since is joined by a send, and an idle daemon has no other.
+  const again = advert && setInterval(() => lanInterfaces().length > 0 && group.send(answer(advert)), ANNOUNCE_MS);
+  again?.unref();
   return {
     ask,
     close: () => {
-      if (advert) send(answer(advert, 0));
-      live.closed = true;
-      socket.close();
+      clearInterval(again);
+      if (advert) group.send(answer(advert, 0));
+      group.close();
     },
   };
 };

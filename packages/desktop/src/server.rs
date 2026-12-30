@@ -171,6 +171,14 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 // --json` lists them, but for this app's own.
 pub fn servers(dirs: &Dirs) -> Result<Vec<serde_json::Value>, String> {
     let own = fs::read_to_string(dirs.data.join("server.id")).unwrap_or_default();
+    Ok(announced()?
+        .into_iter()
+        .filter(|s| s["id"].as_str().is_none_or(|id| id != own.trim()))
+        .collect())
+}
+
+#[cfg(not(windows))]
+fn announced() -> Result<Vec<serde_json::Value>, String> {
     let out = skoop(&binary())
         .args(["servers", "--json", "--timeout", "2"])
         .env_clear()
@@ -184,12 +192,211 @@ pub fn servers(dirs: &Dirs) -> Result<Vec<serde_json::Value>, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    let found: Vec<serde_json::Value> =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("skoop servers: {e}"))?;
-    Ok(found
-        .into_iter()
-        .filter(|s| s["id"].as_str().is_none_or(|id| id != own.trim()))
-        .collect())
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("skoop servers: {e}"))
+}
+
+#[cfg(windows)]
+use dnssd::announced;
+
+// Windows browses for us: its DNS client holds the mDNS port and the firewall
+// rule for it. `skoop servers` would open the port itself, and get no answers
+// until the user has let it through the firewall.
+#[cfg(windows)]
+mod dnssd {
+    use std::collections::HashMap;
+    use std::collections::hash_map::Entry;
+    use std::ffi::c_void;
+    use std::net::Ipv4Addr;
+    use std::sync::mpsc::{Sender, channel};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::DNS_REQUEST_PENDING;
+    use windows_sys::Win32::NetworkManagement::Dns::*;
+    use windows_sys::core::PCWSTR;
+
+    enum Event {
+        Seen(String),
+        Resolved(serde_json::Value),
+        Failed(String),
+    }
+
+    // What a callback is given. Leaked, some bytes a search: Windows may call
+    // back after a cancel.
+    struct Context {
+        events: Sender<Event>,
+        // The one being resolved; empty for the browse.
+        instance: String,
+    }
+
+    impl Context {
+        fn leak(events: &Sender<Event>, instance: &str) -> *mut c_void {
+            Box::into_raw(Box::new(Context {
+                events: events.clone(),
+                instance: instance.to_string(),
+            })) as *mut c_void
+        }
+    }
+
+    pub fn announced() -> Result<Vec<serde_json::Value>, String> {
+        let (tx, events) = channel();
+        let service = wide("_skoop._tcp.local");
+        let request = DNS_SERVICE_BROWSE_REQUEST {
+            Version: DNS_QUERY_REQUEST_VERSION1,
+            // Every interface.
+            InterfaceIndex: 0,
+            QueryName: service.as_ptr(),
+            Anonymous: DNS_SERVICE_BROWSE_REQUEST_0 {
+                pBrowseCallback: Some(on_browse),
+            },
+            pQueryContext: Context::leak(&tx, ""),
+        };
+        let mut cancel = DNS_SERVICE_CANCEL::default();
+        let status = unsafe { DnsServiceBrowse(&request, &mut cancel) };
+        if status != DNS_REQUEST_PENDING {
+            return Err(format!(
+                "looking for servers: {}",
+                std::io::Error::from_raw_os_error(status)
+            ));
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut resolving = HashMap::new();
+        let mut found = HashMap::new();
+        while let Ok(event) =
+            events.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            match event {
+                Event::Seen(instance) => {
+                    if let Entry::Vacant(new) = resolving.entry(instance) {
+                        match resolve(new.key(), &tx) {
+                            Ok(cancel) => {
+                                new.insert(cancel);
+                            }
+                            Err(e) => eprintln!("resolving {}: {e}", new.key()),
+                        }
+                    }
+                }
+                Event::Failed(instance) => drop(resolving.remove(&instance)),
+                Event::Resolved(server) => {
+                    found.insert(
+                        server["id"].to_string() + &server["host"].to_string(),
+                        server,
+                    );
+                }
+            }
+        }
+        unsafe { DnsServiceBrowseCancel(&cancel) };
+        for cancel in resolving.values() {
+            unsafe { DnsServiceResolveCancel(&**cancel) };
+        }
+        Ok(found.into_values().collect())
+    }
+
+    // Calls back for each result until it is cancelled or fails.
+    fn resolve(
+        instance: &str,
+        tx: &Sender<Event>,
+    ) -> Result<Box<DNS_SERVICE_CANCEL>, std::io::Error> {
+        let mut name = wide(instance);
+        let request = DNS_SERVICE_RESOLVE_REQUEST {
+            Version: DNS_QUERY_REQUEST_VERSION1,
+            InterfaceIndex: 0,
+            QueryName: name.as_mut_ptr(),
+            pResolveCompletionCallback: Some(on_resolve),
+            pQueryContext: Context::leak(tx, instance),
+        };
+        let mut cancel = Box::new(DNS_SERVICE_CANCEL::default());
+        match unsafe { DnsServiceResolve(&request, &mut *cancel) } {
+            DNS_REQUEST_PENDING => Ok(cancel),
+            status => Err(std::io::Error::from_raw_os_error(status)),
+        }
+    }
+
+    unsafe extern "system" fn on_browse(
+        _: u32,
+        context: *const c_void,
+        records: *const DNS_RECORDW,
+    ) {
+        let context = unsafe { &*(context as *const Context) };
+        let mut next = records;
+        while let Some(record) = unsafe { next.as_ref() } {
+            // A TTL of 0 is a server saying goodbye.
+            if record.wType == DNS_TYPE_PTR && record.dwTtl > 0 {
+                let instance = unsafe { text(record.Data.PTR.pNameHost) };
+                if instance.to_lowercase().ends_with("._skoop._tcp.local") {
+                    let _ = context.events.send(Event::Seen(instance));
+                }
+            }
+            next = record.pNext;
+        }
+        if !records.is_null() {
+            unsafe { DnsFree(records as *const c_void, DnsFreeRecordList) };
+        }
+    }
+
+    unsafe extern "system" fn on_resolve(
+        _: u32,
+        context: *const c_void,
+        instance: *const DNS_SERVICE_INSTANCE,
+    ) {
+        let context = unsafe { &*(context as *const Context) };
+        let Some(i) = (unsafe { instance.as_ref() }) else {
+            let _ = context.events.send(Event::Failed(context.instance.clone()));
+            return;
+        };
+        if let Some(ip) = unsafe { i.ip4Address.as_ref() } {
+            let txt: HashMap<String, String> = (0..i.dwPropertyCount as usize)
+                .map(|n| unsafe { (text(*i.keys.add(n)), text(*i.values.add(n))) })
+                .collect();
+            let _ = context.events.send(Event::Resolved(super::server(
+                &unsafe { text(i.pszInstanceName) },
+                &unsafe { text(i.pszHostName) },
+                // In network order, so its bytes in memory are the address's.
+                Ipv4Addr::from(ip.to_ne_bytes()),
+                i.wPort,
+                &txt,
+            )));
+        }
+        unsafe { DnsServiceFreeInstance(instance) };
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    unsafe fn text(s: PCWSTR) -> String {
+        if s.is_null() {
+            return String::new();
+        }
+        let len = (0..).take_while(|n| unsafe { *s.add(*n) } != 0).count();
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s, len) })
+    }
+}
+
+// An advert read back as `skoop servers --json` prints it: skoopServer in
+// packages/api/src/cast.ts.
+#[cfg(any(windows, test))]
+fn server(
+    instance: &str,
+    host: &str,
+    address: Ipv4Addr,
+    port: u16,
+    txt: &std::collections::HashMap<String, String>,
+) -> serde_json::Value {
+    let of = |key: &str| txt.get(key).filter(|v| !v.is_empty());
+    let mut server = serde_json::json!({
+        "name": of("name").map_or(instance.split('.').next().unwrap_or(instance), String::as_str),
+        "host": host,
+        "address": address,
+        "port": port,
+    });
+    for key in ["id", "version", "url"] {
+        if let Some(value) = of(key) {
+            server[key] = value.as_str().into();
+        }
+    }
+    if let Some(api) = of("api").and_then(|v| v.parse::<u32>().ok()) {
+        server["api"] = api.into();
+    }
+    server
 }
 
 // The daemon reads every SKOOP_* variable as config and refuses unknown
@@ -515,6 +722,38 @@ mod tests {
         for other in [r#"{"pid":1}"#, r#"{"ok":true}"#, "<html>", ""] {
             assert!(!answers_as(other, 42), "{other}");
         }
+    }
+
+    #[test]
+    fn a_server_windows_found_reads_as_skoop_servers_prints_it() {
+        let txt = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let address = Ipv4Addr::new(192, 168, 1, 7);
+        let (instance, host) = ("attic-ab12cd._skoop._tcp.local", "attic-ab12cd.local");
+        let full = [
+            ("id", "44fb15a0"),
+            ("name", "media"),
+            ("version", "0.4.0"),
+            ("api", "1"),
+            ("url", "https://skoop.example"),
+        ];
+        assert_eq!(
+            server(instance, host, address, 5700, &txt(&full)),
+            serde_json::json!({
+                "id": "44fb15a0", "name": "media", "host": host, "address": "192.168.1.7",
+                "port": 5700, "version": "0.4.0", "api": 1, "url": "https://skoop.example",
+            })
+        );
+        assert_eq!(
+            server(instance, host, address, 5700, &txt(&[("api", "x")])),
+            serde_json::json!({
+                "name": "attic-ab12cd", "host": host, "address": "192.168.1.7", "port": 5700,
+            })
+        );
     }
 
     #[test]
