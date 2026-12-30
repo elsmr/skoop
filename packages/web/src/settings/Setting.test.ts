@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SettingView } from "@skoop/contract";
+import messages from "../../messages/en.json";
 import { changes } from "./Setting";
 
 const saved: Record<string, Partial<SettingView>> = {
@@ -44,4 +45,10 @@ test("an emptied secret field leaves the saved secret alone, and no languages is
   expect(changes({ "metadata.tmdb.api_key": "", "enrich.subtitles.languages": [] }, of)).toEqual({
     "enrich.subtitles.languages": [],
   });
+});
+
+test("only what says that something is locked names the config file", () => {
+  const named = Object.entries(messages).filter(([key]) => key !== "$schema");
+  const texts = named.map(([, text]) => JSON.stringify(text)).filter((text) => /config|toml/i.test(text));
+  expect(texts.filter((text) => !/set in the config file\.?"$/i.test(text))).toEqual([]);
 });

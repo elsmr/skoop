@@ -247,7 +247,6 @@ export const Instance = v.object({
   pid: v.number(),
   startedAt: v.string(),
   listen: v.string(),
-  configFile: v.string(),
   dbFile: v.string(),
 });
 export type Instance = v.InferOutput<typeof Instance>;

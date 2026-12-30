@@ -127,7 +127,7 @@ const scimCheck = ({ auth }: Config): Check[] => {
   if (!auth.scim || !auth.oidc) return [];
   const left = tokenDaysLeft(auth.scim.token_expires);
   const last = auth.scim.token_expires.toString();
-  const renew = `put a new one in auth.scim.token, with its token_expires, and at ${auth.oidc.name}, then restart the daemon`;
+  const renew = `make a new one in the web app, Settings › Sign-in, give it to ${auth.oidc.name} too, then restart Skoop`;
   return [
     left < 0
       ? {
@@ -180,7 +180,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
           {
             name: "subtitles",
             ok: "warn",
-            detail: `${config.enrich.subtitles.languages.join(", ")} wanted, no provider to fetch them: add [enrich.subtitles.subdl] api_key (free at subdl.com) or [enrich.subtitles.opensubtitles]`,
+            detail: `${config.enrich.subtitles.languages.join(", ")} wanted, no site to fetch them from: add a key in the web app, Settings › Subtitle search`,
             group: "media",
           },
         ]
@@ -191,7 +191,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
         {
           name: "indexers",
           ok: false,
-          detail: "none configured: add one in the web app (Settings › Indexers) or [indexers.*] in config.toml",
+          detail: "none yet: add one in the web app, Settings › Indexers",
           group: "find",
           required: true,
         },
@@ -221,12 +221,7 @@ export const collectChecks = ({ config, db, daemonUp, remote: withRemote }: Doct
     .andThen(({ dirs, hl, hooks }) =>
       fromSafe(Promise.all([...local, ...remote])).map((checks) =>
         byGroup([
-          ...grouped("setup", [
-            { name: "config", ok: true, detail: paths.configFile },
-            { name: "db", ok: true, detail: paths.db },
-            ...scimCheck(config),
-            ...hooks,
-          ]),
+          ...grouped("setup", [{ name: "db", ok: true, detail: paths.db }, ...scimCheck(config), ...hooks]),
           ...grouped("download", hl),
           ...grouped("library", [...dirs, ...overlapCheck(library)]),
           ...checks,

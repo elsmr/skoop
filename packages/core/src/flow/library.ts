@@ -51,9 +51,7 @@ export const saveLibrary = (
     const locked = keys.find((k) => view[k].source === "env" || view[k].source === "config");
     if (locked)
       return errAsync(
-        invalid(
-          `${locked} comes from ${view[locked].source === "env" ? envVar(locked) : "config.toml"}; edit it there`,
-        ),
+        invalid(`${locked} is set in ${view[locked].source === "env" ? envVar(locked) : "the config file"}`),
       );
     const next = { movies: p.movies ?? view.movies.paths, series: p.series ?? view.series.paths };
     const nested = overlapping([...next.movies, ...next.series]);

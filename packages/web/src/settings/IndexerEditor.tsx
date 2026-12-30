@@ -482,7 +482,7 @@ export const IndexerEditor = ({
           ) : (
             unchanged && !known && <p className="text-body text-muted-foreground">{msg.ix_checking()}</p>
           )}
-          {locked && <p className="text-meta text-muted-foreground">{msg.set_in_config_toml()}</p>}
+          {locked && <p className="text-meta text-muted-foreground">{msg.setting_locked_file()}</p>}
           <div className="flex items-center justify-end gap-2 pt-2">
             {onRemoved && !locked && (
               <ConfirmDialog

@@ -52,7 +52,6 @@ export const SystemTab = () => {
     [msg.web_version(), instance.webVersion],
     [msg.process(), msg.pid_up_since({ pid: instance.pid, since: ago(instance.startedAt) })],
     [msg.listening(), instance.listen],
-    [msg.config(), instance.configFile],
     [msg.database(), instance.dbFile],
   ];
   return (

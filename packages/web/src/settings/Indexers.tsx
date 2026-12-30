@@ -118,7 +118,7 @@ const Row = ({
       onOpen={onOpen}
       control={
         x.source === "config" ? (
-          <Locked tip={msg.set_in_config_toml()} label={msg.name_set_in_config_toml({ name: x.name })} size="sm" />
+          <Locked tip={msg.setting_locked_file()} label={msg.name_locked({ name: x.name })} size="sm" />
         ) : (
           <Switch
             checked={x.enabled}

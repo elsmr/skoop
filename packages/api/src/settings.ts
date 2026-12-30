@@ -109,7 +109,6 @@ export const settingsHandlers = (
           pid: process.pid,
           startedAt: health().startedAt,
           listen: config.daemon.listen,
-          configFile: paths.configFile,
           dbFile: paths.db,
         },
         checks: all,

@@ -7,7 +7,7 @@ import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
-import { Advanced, Setting, SettingsForm, SettingsPage } from "./Setting";
+import { Advanced, lockedBy, Setting, SettingsForm, SettingsPage } from "./Setting";
 import type { LibraryView } from "@skoop/contract";
 import { roots } from "@/api/settings";
 
@@ -15,8 +15,10 @@ const NAME = { movies: msg.movies, series: msg.series };
 
 const KEYS = ["movies", "series"] as const;
 type Key = (typeof KEYS)[number];
-const lockedBy = (key: Key, source: LibraryView["movies"]["source"]) =>
-  source === "env" ? `SKOOP_LIBRARY__${key.toUpperCase()}` : source === "config" ? "config.toml" : undefined;
+const lock = (key: Key, source: LibraryView["movies"]["source"]) =>
+  source === "env" || source === "config"
+    ? lockedBy({ source, where: `SKOOP_LIBRARY__${key.toUpperCase()}` })
+    : undefined;
 
 // Blank rows are ones the user added and left empty; they are not folders.
 const cleaned = (paths: string[]) => paths.map((p) => p.trim()).filter(Boolean);
@@ -30,7 +32,7 @@ const Folders = () => {
   if (!view) return <Skeleton className="h-24" />;
   const draft = (k: Key) => edits[k] ?? view[k].paths;
   const edit = (k: Key, paths: string[]) => setDraft((d) => ({ ...d, [k]: paths }));
-  const changed = KEYS.filter((k) => !same(cleaned(draft(k)), view[k].paths) && !lockedBy(k, view[k].source));
+  const changed = KEYS.filter((k) => !same(cleaned(draft(k)), view[k].paths) && !lock(k, view[k].source));
   const save = () =>
     run(
       () => roots.set(Object.fromEntries(changed.map((k) => [k, cleaned(draft(k))]))),
@@ -44,7 +46,7 @@ const Folders = () => {
     <div className="space-y-3">
       <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-4 text-body">
         {KEYS.map((k) => {
-          const locked = lockedBy(k, view[k].source);
+          const locked = lock(k, view[k].source);
           const paths = draft(k);
           const label = msg.kind_folder({ kind: NAME[k]().toLowerCase() });
           return (
@@ -80,16 +82,14 @@ const Folders = () => {
                     </Button>
                   )}
                 </div>
-                {locked && (
-                  <Locked tip={msg.set_in_edit_there({ where: locked })} label={msg.set_in({ where: locked })} />
-                )}
+                {locked && <Locked tip={locked} label={locked} />}
               </div>
             </div>
           );
         })}
       </div>
       <p className="text-2xs text-muted-foreground">{msg.library_folders_hint()}</p>
-      {KEYS.some((k) => !lockedBy(k, view[k].source)) && (
+      {KEYS.some((k) => !lock(k, view[k].source)) && (
         <div className="flex justify-end">
           <Button
             size="sm"

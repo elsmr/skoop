@@ -254,7 +254,7 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
               </option>
             ))}
           </Select>
-          {locked && <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} />}
+          {locked && <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} />}
         </div>
       </Field>
       <div className="flex items-center justify-between gap-3">
@@ -298,7 +298,7 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
               </>
             ) : (
               p.source === "config" && (
-                <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} size="sm" />
+                <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} size="sm" />
               )
             )}
           </ListRow>

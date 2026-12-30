@@ -65,7 +65,7 @@ const Client = () => {
             <option value="transmission">Transmission</option>
             <option value="qbittorrent">qBittorrent</option>
           </Select>
-          {locked && <Locked tip={msg.set_in_config_toml()} label={msg.set_in_config_toml_short()} />}
+          {locked && <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} />}
         </div>
       </Field>
       {draft && (
