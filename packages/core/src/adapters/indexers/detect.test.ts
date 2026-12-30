@@ -93,6 +93,14 @@ test("a list of something else beside the results is not the results", async () 
   expect(none.problem?.code).toBe("indexer_no_sample");
 });
 
+test.each([[["1,234", "0"]], [[120, 0, -1]], [["120", "0", "N/A"]]])(
+  "seeder counts, some unknown: %j",
+  async (counts) => {
+    const d = await look(JSON.stringify(counts.map((seeders) => ({ title: "A", hash: HASH, seeders }))));
+    expect(d.spec).toMatchObject({ seeders: "seeders" });
+  },
+);
+
 test("a size in kilobytes is left out", async () => {
   const d = await look(JSON.stringify([{ title: "A", hash: HASH, size_kb: 4200000 }]));
   expect(d.spec).toMatchObject({ size: undefined });

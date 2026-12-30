@@ -52,8 +52,10 @@ const readable =
   };
 
 // Blank, "N/A" or -1 is a site that does not know.
-export const seedersIn = (text: string | undefined): number | undefined =>
-  text !== undefined && /^\s*\d+\s*$/.test(text) ? Number(text) : undefined;
+export const seedersIn = (text: string | undefined): number | undefined => {
+  const count = text?.trim().replace(/^\d{1,3}(?:[,. ]\d{3})+$/, (n) => n.replace(/\D/g, ""));
+  return count !== undefined && /^\d+$/.test(count) ? Number(count) : undefined;
+};
 
 export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string> =>
   URL.canParse(url)
