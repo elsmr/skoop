@@ -1,14 +1,14 @@
 {
-  "capturedAt": "2026-12-30T16:09:36.997Z",
+  "capturedAt": "2026-12-30T16:39:49.931Z",
   "routes": {
     "/api/status": {
       "daemon": {
         "apiLevel": 1,
-        "pid": 22210,
-        "startedAt": "2026-12-30T16:07:29.674852Z",
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
         "hooks": 0,
         "watching": ["/srv/skoop/downloads"],
-        "lastPass": { "at": "2026-12-30T16:09:03.224161Z", "reason": "fs event", "active": 2 }
+        "lastPass": { "at": "2026-12-30T16:39:48.680398Z", "reason": "fs event", "active": 2 }
       },
       "version": "0.4.0",
       "seedRatio": 0,
@@ -27,13 +27,13 @@
           "state": "active",
           "skip": [],
           "releasableAt": null,
-          "nextAt": "2026-12-31T16:08:56Z",
+          "nextAt": "2026-12-31T16:39:42Z",
           "wantingSince": null,
-          "lastCheckedAt": "2026-12-30T16:08:56Z",
+          "lastCheckedAt": "2026-12-30T16:39:42Z",
           "lastFoundAt": null,
           "lastError": null,
-          "createdAt": "2026-12-30T16:08:55Z",
-          "updatedAt": "2026-12-30T16:08:56Z"
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:42Z"
         }
       ],
       "downloads": [
@@ -47,16 +47,16 @@
             "title": "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "7d045a54f1aba3c34280f76d1f945005a333f2c3"
+            "infoHash": "77e917973846479c2c7a2c7deb8a533d4f0367d8"
           },
           "client": "builtin",
-          "clientId": "7d045a54f1aba3c34280f76d1f945005a333f2c3",
+          "clientId": "77e917973846479c2c7a2c7deb8a533d4f0367d8",
           "paths": ["/srv/skoop/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:31Z",
-          "updatedAt": "2026-12-30T16:08:32Z",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -85,16 +85,16 @@
             "title": "Paper.Moons.2022.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "8fc92c36e3ee22cfea43b2b6ce7684c2e25723a9"
+            "infoHash": "a1c87e201ddf63f6c1d57827699c0daadb70f161"
           },
           "client": "builtin",
-          "clientId": "8fc92c36e3ee22cfea43b2b6ce7684c2e25723a9",
+          "clientId": "a1c87e201ddf63f6c1d57827699c0daadb70f161",
           "paths": ["/srv/skoop/Movies/Paper Moons (2022) [imdbid-tt0000006]/Paper Moons (2022).mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:32Z",
-          "updatedAt": "2026-12-30T16:08:34Z",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -121,16 +121,16 @@
             "title": "Sixteen.Below.2014.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "cf284d5a5019d04cd9a702595662060de54f6978"
+            "infoHash": "87418996c88d9df11db149ca6f0d06092302697c"
           },
           "client": "builtin",
-          "clientId": "cf284d5a5019d04cd9a702595662060de54f6978",
+          "clientId": "87418996c88d9df11db149ca6f0d06092302697c",
           "paths": ["/srv/skoop/Movies/Sixteen Below (2014) [imdbid-tt0000007]/Sixteen Below (2014).mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:34Z",
-          "updatedAt": "2026-12-30T16:08:36Z",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -157,18 +157,18 @@
             "title": "Last.Train.to.Vellmar.1998.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "74d57c99f1eff360a67b82fdd4490d9e48314817"
+            "infoHash": "2ccd2115fd0c579ef0c9eea09e2a4d3b55501051"
           },
           "client": "builtin",
-          "clientId": "74d57c99f1eff360a67b82fdd4490d9e48314817",
+          "clientId": "2ccd2115fd0c579ef0c9eea09e2a4d3b55501051",
           "paths": [
             "/srv/skoop/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]/Last Train to Vellmar (1998).mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:36Z",
-          "updatedAt": "2026-12-30T16:08:38Z",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -203,8 +203,8 @@
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:39Z",
-          "updatedAt": "2026-12-30T16:08:39Z",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:40Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -243,16 +243,16 @@
             "title": "A.Winter.in.Halden.2005.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "c1085092a856a724507158d1f03d74919f3a36cf"
+            "infoHash": "4a5d66105145653520d24320692ad61a092efad3"
           },
           "client": "builtin",
-          "clientId": "c1085092a856a724507158d1f03d74919f3a36cf",
+          "clientId": "4a5d66105145653520d24320692ad61a092efad3",
           "paths": ["/srv/skoop/Movies/A Winter in Halden (2005) [imdbid-tt0000010]/A Winter in Halden (2005).mkv"],
-          "progressBytes": 30417,
-          "progressAt": "2026-12-30T16:08:41Z",
+          "progressBytes": 0,
+          "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:41Z",
-          "updatedAt": "2026-12-30T16:08:41Z",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -279,18 +279,18 @@
             "title": "The.Long.Night.Before.the.Last.Lighthouse.Keeper.Left.Halden.2011.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "4ce3a1f0a19586405d886294f6e8d250d2e4a1d8"
+            "infoHash": "9c14261f23b32490134196f14a52ecd9acb740d6"
           },
           "client": "builtin",
-          "clientId": "4ce3a1f0a19586405d886294f6e8d250d2e4a1d8",
+          "clientId": "9c14261f23b32490134196f14a52ecd9acb740d6",
           "paths": [
             "/srv/skoop/Movies/The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]/The Long Night Before the Last Lighthouse Keeper Left Halden (2011).mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:45Z",
-          "updatedAt": "2026-12-30T16:08:46Z",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -317,16 +317,16 @@
             "title": "Quiet.Signal.S01E01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "79f0999a605c57bc2b31ad79c96d1c0b64d0e6c3"
+            "infoHash": "abf6d97ea5849faf93aea972c510fef19c302f2f"
           },
           "client": "builtin",
-          "clientId": "79f0999a605c57bc2b31ad79c96d1c0b64d0e6c3",
+          "clientId": "abf6d97ea5849faf93aea972c510fef19c302f2f",
           "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E01.mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:47Z",
-          "updatedAt": "2026-12-30T16:08:48Z",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -354,16 +354,16 @@
             "title": "Quiet.Signal.S01E02.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "906ce907f2428f0baf6701cff1c5cf6894da60f2"
+            "infoHash": "42d9b0c82527287e9205d578ff099cd2e7ed4abf"
           },
           "client": "builtin",
-          "clientId": "906ce907f2428f0baf6701cff1c5cf6894da60f2",
+          "clientId": "42d9b0c82527287e9205d578ff099cd2e7ed4abf",
           "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E02.mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:47Z",
-          "updatedAt": "2026-12-30T16:08:48Z",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -391,16 +391,16 @@
             "title": "Quiet.Signal.S01E03.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "a959fa43c2a71d8ef5f9853821aa2754645ac797"
+            "infoHash": "d447a6b9ce5a6de100229824fffb39ec0e581970"
           },
           "client": "builtin",
-          "clientId": "a959fa43c2a71d8ef5f9853821aa2754645ac797",
+          "clientId": "d447a6b9ce5a6de100229824fffb39ec0e581970",
           "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E03.mkv"],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:47Z",
-          "updatedAt": "2026-12-30T16:08:48Z",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -428,18 +428,18 @@
             "title": "The.Long.Meridian.S01E01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "0c129718194897c30b5e5a48a6076f1c51fdceea"
+            "infoHash": "f0a5fca658e4b4b6eea61315907f144d73181432"
           },
           "client": "builtin",
-          "clientId": "0c129718194897c30b5e5a48a6076f1c51fdceea",
+          "clientId": "f0a5fca658e4b4b6eea61315907f144d73181432",
           "paths": [
             "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E01.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:50Z",
-          "updatedAt": "2026-12-30T16:08:52Z",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -465,18 +465,18 @@
             "title": "The.Long.Meridian.S01E02.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "e5cb08aa0e497f2e31b86e612b2fd0568b2c0635"
+            "infoHash": "f63c706dc7fa74768a688e845093f52737051e06"
           },
           "client": "builtin",
-          "clientId": "e5cb08aa0e497f2e31b86e612b2fd0568b2c0635",
+          "clientId": "f63c706dc7fa74768a688e845093f52737051e06",
           "paths": [
             "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E02.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:50Z",
-          "updatedAt": "2026-12-30T16:08:52Z",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -502,18 +502,18 @@
             "title": "The.Long.Meridian.S01E03.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "142076f260b2e6605b3465f49c236eb30dd2ab2f"
+            "infoHash": "fae15e6a9e0c21dd6fc5c800845fa23ca2c8090b"
           },
           "client": "builtin",
-          "clientId": "142076f260b2e6605b3465f49c236eb30dd2ab2f",
+          "clientId": "fae15e6a9e0c21dd6fc5c800845fa23ca2c8090b",
           "paths": [
             "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E03.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:50Z",
-          "updatedAt": "2026-12-30T16:08:52Z",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -539,20 +539,20 @@
             "title": "Tidewater.Hollow.S01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 9000000000,
             "seeders": 50,
-            "infoHash": "1de0db6679e2801dc25db5b1f77bf418b0eeaf4b"
+            "infoHash": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a"
           },
           "client": "builtin",
-          "clientId": "1de0db6679e2801dc25db5b1f77bf418b0eeaf4b",
+          "clientId": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
           "paths": [
             "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E01.mkv",
             "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E02.mkv",
             "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E03.mkv"
           ],
-          "progressBytes": 1310720,
-          "progressAt": "2026-12-30T16:09:02Z",
+          "progressBytes": 1048576,
+          "progressAt": "2026-12-30T16:39:47Z",
           "downloadDir": "/srv/skoop/downloads",
-          "createdAt": "2026-12-30T16:08:52Z",
-          "updatedAt": "2026-12-30T16:08:55Z",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
           "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
@@ -567,11 +567,11 @@
             "genres": ["Mystery"]
           },
           "torrent": {
-            "clientId": "1de0db6679e2801dc25db5b1f77bf418b0eeaf4b",
+            "clientId": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
             "name": "Tidewater.Hollow.S01.1080p.WEB-DL.x264-GRP",
-            "hash": "1de0db6679e2801dc25db5b1f77bf418b0eeaf4b",
-            "progress": 0.3161783732364252,
-            "rateDown": 58873,
+            "hash": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
+            "progress": 0.09728565330351545,
+            "rateDown": 62181,
             "sizeBytes": 10778321,
             "ratio": 0,
             "downloaded": false,
@@ -598,8 +598,8 @@
               },
               {
                 "key": "S01E04",
-                "bytes": 9587938,
-                "doneBytes": 2510050,
+                "bytes": 9584322,
+                "doneBytes": 147138,
                 "name": "Tidewater.Hollow.S01E04.1080p.WEB-DL.x264-GRP.mkv"
               },
               {
@@ -621,9 +621,9 @@
       ],
       "indexing": [],
       "pending": [
-        { "imdbId": "tt0000002", "name": "Quiet Signal S01E01.mkv", "enricher": "skips" },
+        { "imdbId": "tt0000002", "name": "Quiet Signal S01E03.mkv", "enricher": "skips" },
         { "imdbId": "tt0000002", "name": "Quiet Signal S01E02.mkv", "enricher": "skips" },
-        { "imdbId": "tt0000002", "name": "Quiet Signal S01E03.mkv", "enricher": "skips" }
+        { "imdbId": "tt0000002", "name": "Quiet Signal S01E01.mkv", "enricher": "skips" }
       ],
       "runs": [
         {
@@ -631,8 +631,8 @@
           "kind": "import",
           "label": "Tidewater Hollow S01",
           "downloadId": 14,
-          "createdAt": "2026-12-30T16:08:55Z",
-          "updatedAt": "2026-12-30T16:09:02Z",
+          "createdAt": "2026-12-30T16:39:47Z",
+          "updatedAt": "2026-12-30T16:39:48Z",
           "total": 12,
           "done": 12,
           "failed": 0,
@@ -644,10 +644,10 @@
         {
           "id": 12,
           "kind": "import",
-          "label": "The Long Meridian S01E03",
-          "downloadId": 13,
-          "createdAt": "2026-12-30T16:08:52Z",
-          "updatedAt": "2026-12-30T16:08:53Z",
+          "label": "The Long Meridian S01E02",
+          "downloadId": 12,
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -661,8 +661,8 @@
           "kind": "import",
           "label": "The Long Meridian S01E01",
           "downloadId": 11,
-          "createdAt": "2026-12-30T16:08:52Z",
-          "updatedAt": "2026-12-30T16:08:54Z",
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -674,10 +674,10 @@
         {
           "id": 10,
           "kind": "import",
-          "label": "The Long Meridian S01E02",
-          "downloadId": 12,
-          "createdAt": "2026-12-30T16:08:52Z",
-          "updatedAt": "2026-12-30T16:08:54Z",
+          "label": "The Long Meridian S01E03",
+          "downloadId": 13,
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -689,55 +689,55 @@
         {
           "id": 9,
           "kind": "import",
-          "label": "Quiet Signal S01E03",
-          "downloadId": 10,
-          "createdAt": "2026-12-30T16:08:48Z",
-          "updatedAt": "2026-12-30T16:09:31Z",
+          "label": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+          "downloadId": 7,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
-          "done": 3,
+          "done": 4,
           "failed": 0,
           "pending": 0,
-          "waiting": 1,
+          "waiting": 0,
           "running": [],
           "failures": []
         },
         {
           "id": 8,
           "kind": "import",
-          "label": "Quiet Signal S01E02",
-          "downloadId": 9,
-          "createdAt": "2026-12-30T16:08:48Z",
-          "updatedAt": "2026-12-30T16:09:31Z",
+          "label": "Sixteen Below",
+          "downloadId": 3,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
-          "done": 3,
+          "done": 4,
           "failed": 0,
           "pending": 0,
-          "waiting": 1,
+          "waiting": 0,
           "running": [],
           "failures": []
         },
         {
           "id": 7,
           "kind": "import",
-          "label": "Quiet Signal S01E01",
-          "downloadId": 8,
-          "createdAt": "2026-12-30T16:08:48Z",
-          "updatedAt": "2026-12-30T16:09:31Z",
+          "label": "Paper Moons",
+          "downloadId": 2,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
-          "done": 3,
+          "done": 4,
           "failed": 0,
           "pending": 0,
-          "waiting": 1,
+          "waiting": 0,
           "running": [],
           "failures": []
         },
         {
           "id": 6,
           "kind": "import",
-          "label": "The Long Night Before the Last Lighthouse Keeper Left Halden",
-          "downloadId": 7,
-          "createdAt": "2026-12-30T16:08:46Z",
-          "updatedAt": "2026-12-30T16:08:47Z",
+          "label": "Last Train to Vellmar",
+          "downloadId": 4,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -749,25 +749,25 @@
         {
           "id": 5,
           "kind": "import",
-          "label": "A Winter in Halden",
-          "downloadId": 6,
-          "createdAt": "2026-12-30T16:08:41Z",
-          "updatedAt": "2026-12-30T16:08:43Z",
+          "label": "Quiet Signal S01E01",
+          "downloadId": 8,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         },
         {
           "id": 4,
           "kind": "import",
-          "label": "Last Train to Vellmar",
-          "downloadId": 4,
-          "createdAt": "2026-12-30T16:08:38Z",
-          "updatedAt": "2026-12-30T16:08:38Z",
+          "label": "A Winter in Halden",
+          "downloadId": 6,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -779,10 +779,10 @@
         {
           "id": 3,
           "kind": "import",
-          "label": "Sixteen Below",
-          "downloadId": 3,
-          "createdAt": "2026-12-30T16:08:36Z",
-          "updatedAt": "2026-12-30T16:08:37Z",
+          "label": "Harbor Lights",
+          "downloadId": 1,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -794,30 +794,30 @@
         {
           "id": 2,
           "kind": "import",
-          "label": "Paper Moons",
-          "downloadId": 2,
-          "createdAt": "2026-12-30T16:08:34Z",
-          "updatedAt": "2026-12-30T16:08:34Z",
+          "label": "Quiet Signal S01E02",
+          "downloadId": 9,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         },
         {
           "id": 1,
           "kind": "import",
-          "label": "Harbor Lights",
-          "downloadId": 1,
-          "createdAt": "2026-12-30T16:08:32Z",
-          "updatedAt": "2026-12-30T16:08:32Z",
+          "label": "Quiet Signal S01E03",
+          "downloadId": 10,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:45Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         }
@@ -829,7 +829,7 @@
           "imdbId": "tt0000010",
           "kind": "movie",
           "folder": "A Winter in Halden (2005) [imdbid-tt0000010]",
-          "addedAt": "2026-12-30T16:08:42.621Z",
+          "addedAt": "2026-12-30T16:39:41.665Z",
           "item": {
             "imdbId": "tt0000010",
             "kind": "movie",
@@ -861,7 +861,7 @@
           "imdbId": "tt0000001",
           "kind": "movie",
           "folder": "Harbor Lights (2017) [imdbid-tt0000001]",
-          "addedAt": "2026-12-30T16:08:32.507Z",
+          "addedAt": "2026-12-30T16:39:41.665Z",
           "item": {
             "imdbId": "tt0000001",
             "kind": "movie",
@@ -895,7 +895,7 @@
           "imdbId": "tt0000008",
           "kind": "movie",
           "folder": "Last Train to Vellmar (1998) [imdbid-tt0000008]",
-          "addedAt": "2026-12-30T16:08:38.551Z",
+          "addedAt": "2026-12-30T16:39:41.709Z",
           "item": {
             "imdbId": "tt0000008",
             "kind": "movie",
@@ -927,7 +927,7 @@
           "imdbId": "tt0000006",
           "kind": "movie",
           "folder": "Paper Moons (2022) [imdbid-tt0000006]",
-          "addedAt": "2026-12-30T16:08:34.421Z",
+          "addedAt": "2026-12-30T16:39:41.781Z",
           "item": {
             "imdbId": "tt0000006",
             "kind": "movie",
@@ -959,7 +959,7 @@
           "imdbId": "tt0000002",
           "kind": "series",
           "folder": "Quiet Signal (2021) [imdbid-tt0000002]",
-          "addedAt": "2026-12-30T16:08:48.112Z",
+          "addedAt": "2026-12-30T16:39:41.202Z",
           "item": {
             "imdbId": "tt0000002",
             "kind": "series",
@@ -993,7 +993,7 @@
           "imdbId": "tt0000007",
           "kind": "movie",
           "folder": "Sixteen Below (2014) [imdbid-tt0000007]",
-          "addedAt": "2026-12-30T16:08:36.366Z",
+          "addedAt": "2026-12-30T16:39:41.781Z",
           "item": {
             "imdbId": "tt0000007",
             "kind": "movie",
@@ -1025,7 +1025,7 @@
           "imdbId": "tt0000012",
           "kind": "series",
           "folder": "The Long Meridian (2023) [imdbid-tt0000012]",
-          "addedAt": "2026-12-30T16:08:52.132Z",
+          "addedAt": "2026-12-30T16:39:43.191Z",
           "item": {
             "imdbId": "tt0000012",
             "kind": "series",
@@ -1057,7 +1057,7 @@
           "imdbId": "tt0000014",
           "kind": "movie",
           "folder": "The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]",
-          "addedAt": "2026-12-30T16:08:46.794Z",
+          "addedAt": "2026-12-30T16:39:41.830Z",
           "item": {
             "imdbId": "tt0000014",
             "kind": "movie",
@@ -1089,7 +1089,7 @@
           "imdbId": "tt0000013",
           "kind": "series",
           "folder": "Tidewater Hollow (2019) [imdbid-tt0000013]",
-          "addedAt": "2026-12-30T16:08:55.103Z",
+          "addedAt": "2026-12-30T16:39:47.766Z",
           "item": {
             "imdbId": "tt0000013",
             "kind": "series",
@@ -1123,31 +1123,31 @@
     "/api/watch": {
       "rows": [
         {
-          "userId": 18408803207825,
+          "userId": 221032539966761,
           "imdbId": "tt0000001",
           "key": "movie",
           "position": 2400,
           "duration": 5700,
           "watched": false,
-          "updatedAt": "2026-12-30T16:08:56Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         },
         {
-          "userId": 18408803207825,
+          "userId": 221032539966761,
           "imdbId": "tt0000002",
           "key": "S01E01",
           "position": 0,
           "duration": null,
           "watched": true,
-          "updatedAt": "2026-12-30T16:08:56Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         },
         {
-          "userId": 18408803207825,
+          "userId": 221032539966761,
           "imdbId": "tt0000002",
           "key": "S01E02",
           "position": 0,
           "duration": null,
           "watched": true,
-          "updatedAt": "2026-12-30T16:08:56Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         }
       ],
       "next": { "tt0000002": "S01E03" },
@@ -1483,7 +1483,7 @@
         },
         {
           "key": "metadata.order",
-          "value": ["cinemeta"],
+          "value": ["tmdb", "omdb", "mdblist", "cinemeta"],
           "default": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
           "source": "config",
           "locked": true,
@@ -1939,7 +1939,7 @@
         },
         {
           "key": "auth.oidc.issuer",
-          "value": "http://127.0.0.1:52410/oidc",
+          "value": "http://127.0.0.1:55918/oidc",
           "source": "config",
           "locked": true,
           "where": "/srv/skoop/config.toml",
@@ -2674,8 +2674,8 @@
       "instance": {
         "version": "0.4.0",
         "webVersion": "0.1.0",
-        "pid": 22210,
-        "startedAt": "2026-12-30T16:07:29.674852Z",
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
         "listen": "127.0.0.1:5721",
         "configFile": "/srv/skoop/config.toml",
         "dbFile": "/srv/skoop/skoop.db"
@@ -2708,14 +2708,14 @@
         { "name": "hwaccel", "ok": true, "detail": "videotoolbox", "group": "media" },
         { "name": "ffprobe", "ok": true, "detail": "/opt/homebrew/bin/ffprobe", "group": "media" }
       ],
-      "at": "2026-12-30T16:09:36.633124Z"
+      "at": "2026-12-30T16:39:49.9135Z"
     },
     "/api/health?remote": {
       "instance": {
         "version": "0.4.0",
         "webVersion": "0.1.0",
-        "pid": 22210,
-        "startedAt": "2026-12-30T16:07:29.674852Z",
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
         "listen": "127.0.0.1:5721",
         "configFile": "/srv/skoop/config.toml",
         "dbFile": "/srv/skoop/skoop.db"
@@ -2775,11 +2775,11 @@
         },
         { "name": "ffprobe", "ok": true, "detail": "/opt/homebrew/bin/ffprobe", "group": "media" }
       ],
-      "at": "2026-12-30T16:09:35.213407Z"
+      "at": "2026-12-30T16:39:49.180304Z"
     },
     "/api/users": [
-      { "id": 18408803207825, "name": "dev", "role": "owner", "createdAt": "2026-12-30T16:07:30Z", "active": true },
-      { "id": 124491107320658, "name": "guest", "role": "viewer", "createdAt": "2026-12-30T16:07:31Z", "active": true }
+      { "id": 221032539966761, "name": "dev", "role": "owner", "createdAt": "2026-12-30T16:39:27Z", "active": true },
+      { "id": 271970239737554, "name": "guest", "role": "viewer", "createdAt": "2026-12-30T16:39:27Z", "active": true }
     ],
     "/api/me": { "name": "dev", "role": "owner" },
     "/api/me/provider": { "provider": "Halden ID", "password": true, "roleFromGroups": true, "managed": false },
@@ -2794,8 +2794,8 @@
             "title": "Sixteen.Below.2014.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "cf284d5a5019d04cd9a702595662060de54f6978",
-            "magnet": "magnet:?xt=urn:btih:cf284d5a5019d04cd9a702595662060de54f6978&x.pe=127.0.0.1:51392"
+            "infoHash": "87418996c88d9df11db149ca6f0d06092302697c",
+            "magnet": "magnet:?xt=urn:btih:87418996c88d9df11db149ca6f0d06092302697c&x.pe=127.0.0.1:52775"
           },
           "parsed": {
             "type": "movie",
@@ -3593,7 +3593,6 @@
         "title": "Bramble Street",
         "year": 2018,
         "runtimeMin": 30,
-        "poster": "/images/posters/tt0000011-383449e2.avif",
         "ratings": { "imdb": 7.6 },
         "genres": ["Comedy"],
         "status": "ended",
@@ -3969,7 +3968,7 @@
               "key": "S01E04",
               "owned": false,
               "active": true,
-              "progress": 0.2617924730009727
+              "progress": 0.015351946647869302
             },
             {
               "season": 1,
@@ -4106,13 +4105,13 @@
         "key": "S01E04",
         "name": "Tidewater.Hollow.S01E04.1080p.WEB-DL.x264-GRP.mkv",
         "container": "mkv",
-        "size": 9587938,
+        "size": 9584322,
         "probed": false,
         "indexed": false,
         "audio": [],
         "subtitles": [],
         "skips": [],
-        "downloading": { "downloaded": 2510050, "ready": false }
+        "downloading": { "downloaded": 147138, "ready": false }
       },
       {
         "key": "S01E05",
@@ -4137,6 +4136,69 @@
         "subtitles": [],
         "skips": [],
         "downloading": { "downloaded": 0, "ready": false }
+      }
+    ],
+    "/api/items/tt0000014": {
+      "item": {
+        "imdbId": "tt0000014",
+        "kind": "movie",
+        "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+        "year": 2011,
+        "runtimeMin": 125,
+        "ids": {},
+        "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+        "genres": ["Drama"],
+        "cast": ["June Halloran"],
+        "directors": [],
+        "ratings": { "imdb": 6.6 }
+      },
+      "owned": true,
+      "profiles": {
+        "options": [
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
+        ],
+        "default": "hd"
+      },
+      "seasons": []
+    },
+    "/api/items/tt0000014/play": [],
+    "/api/items/tt0000014/files": [
+      {
+        "key": "movie",
+        "name": "The Long Night Before the Last Lighthouse Keeper Left Halden (2011).mkv",
+        "container": "mkv",
+        "size": 30417,
+        "duration": 2.023,
+        "probed": true,
+        "indexed": true,
+        "offset": 0.081,
+        "video": {
+          "index": 0,
+          "type": "video",
+          "codec": "h264",
+          "profile": "High",
+          "level": 13,
+          "pixFmt": "yuv420p",
+          "width": 320,
+          "height": 240,
+          "default": false,
+          "forced": false
+        },
+        "audio": [
+          {
+            "index": 1,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "default": false,
+            "forced": false
+          }
+        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
+        "skips": []
       }
     ]
   }

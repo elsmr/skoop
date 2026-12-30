@@ -100,6 +100,7 @@ export const seed = async ({ parameters }: { parameters: { answers?: Answers; sc
   asked.scope = parameters.scope;
   // Setup is behind this browser, or Home would lead to it.
   localStorage.setItem("skoop.setup", "done");
+  localStorage.removeItem("skoop.setup.steps");
   await session();
   const { snapshot, library, watch, me } = parameters.answers ? await stores() : start;
   useLive.setState({ snapshot, library, connected: true, error: undefined }, true);

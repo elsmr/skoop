@@ -1,7 +1,20 @@
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/vite";
 import type { StorybookConfig } from "@storybook/react-vite";
-import { mergeConfig } from "vite";
+import { mergeConfig, type Plugin } from "vite";
+import { compileMessages } from "../i18n";
+
+// An edit to the texts shows as one to a component does.
+const messages: Plugin = {
+  name: "skoop-messages",
+  configureServer: (server) => {
+    const texts = fileURLToPath(new URL("../messages", import.meta.url));
+    server.watcher.add(texts);
+    server.watcher.on("change", (file) => {
+      if (file.startsWith(texts)) void compileMessages();
+    });
+  },
+};
 
 // The app's organisms, rendered from the real components with captured
 // fixtures. Dev-only: nothing here is reachable from src, so none of it
@@ -11,7 +24,9 @@ const config: StorybookConfig = {
   stories: ["../stories/**/*.stories.tsx"],
   staticDirs: [
     { from: "../stories/fixtures/images", to: "/images" },
-    { from: "../stories/fixtures/media", to: "/media" },
+    // One still picture for whatever a player story plays.
+    { from: "../stories/fixtures/media", to: "/media/tt0000002/S01E02" },
+    { from: "../stories/fixtures/media", to: "/media/tt0000002/S01E03" },
   ],
   addons: ["@storybook/addon-a11y", "@storybook/addon-themes", "@storybook/addon-vitest"],
   core: { disableTelemetry: true },
@@ -22,7 +37,7 @@ const config: StorybookConfig = {
   ],
   viteFinal: (vite) =>
     mergeConfig(vite, {
-      plugins: [tailwind()],
+      plugins: [tailwind(), messages],
       resolve: { alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) } },
     }),
 };
