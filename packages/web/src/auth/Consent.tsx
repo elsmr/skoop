@@ -222,12 +222,9 @@ export const Consent = () => {
         <div className="flex flex-col items-center gap-4 text-center">
           <Logo aria-hidden className="size-14 drop-shadow-brand-glow" />
           {view && (
-            <div className="space-y-2">
-              <h1 className="text-title font-semibold text-balance break-words">
-                {msg.consent_title({ name: view.name })}
-              </h1>
-              <p className="text-body text-balance text-muted-foreground">{msg.consent_lede()}</p>
-            </div>
+            <h1 className="text-title font-semibold text-balance break-words">
+              {msg.consent_title({ name: view.name })}
+            </h1>
           )}
         </div>
         {view && (

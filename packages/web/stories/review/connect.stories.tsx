@@ -16,13 +16,15 @@ type Props = {
   fails?: string;
   // First run with "Connect to a server" chosen.
   elsewhere?: boolean;
+  // And the first server found picked.
+  picks?: boolean;
 };
 
 // What the page is told that it cannot see in here: a frame, and no address of its own.
 const told = (html: string, by: Props["by"]) =>
   html.replace("window.top !== window", "false").replace("location.search", JSON.stringify(`?${by}`));
 
-const Connect = ({ platform, by, known, found, fails, elsewhere }: Props) => {
+const Connect = ({ platform, by, known, found, fails, elsewhere, picks }: Props) => {
   const shell = `<script>
     {
       document.documentElement.dataset.desktop = ${JSON.stringify(platform)};
@@ -36,7 +38,8 @@ const Connect = ({ platform, by, known, found, fails, elsewhere }: Props) => {
       window.__TAURI_INTERNALS__ = { invoke };
     }
   </script><script src="${TITLE_BAR}"></script>`;
-  const choose = elsewhere ? `<script>form.elements.mode.value = "server"; render();</script>` : "";
+  const pick = picks ? `find().then(() => $("found").querySelector("button").click());` : "";
+  const choose = elsewhere ? `<script>form.elements.mode.value = "server"; render(); ${pick}</script>` : "";
   return (
     // oxlint-disable-next-line react/iframe-missing-sandbox -- our own page, which reads localStorage
     <iframe
@@ -77,6 +80,7 @@ type Story = StoryObj<typeof meta>;
 export const FirstRun: Story = {};
 export const Looking: Story = { args: { elsewhere: true } };
 export const ServersFound: Story = { args: { elsewhere: true, found: FOUND } };
+export const ServerPicked: Story = { args: { elsewhere: true, found: FOUND, picks: true } };
 export const NoServerFound: Story = { args: { elsewhere: true, found: [] } };
 export const YourServers: Story = { args: { known: SERVERS } };
 export const AddAServer: Story = { args: { by: "add", known: SERVERS, found: FOUND } };
