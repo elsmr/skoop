@@ -13,7 +13,7 @@ import {
 } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import { onPoster } from "@/shared/Marks";
-import { left, list, mbs, percent, runtime, shortKey, years } from "@/shared/format";
+import { left, list, mbs, percent, runtime, ownTitle, shortKey, years } from "@/shared/format";
 
 type Art = { poster?: string; item?: { thumb?: string; backdrop?: string } };
 // A card or list row is small and landscape, so the thumb leads; a hero leads with the backdrop.
@@ -132,7 +132,7 @@ export const cardView = (t: Title, watch: WatchState | undefined, o: Options) =>
           : "";
   const meta =
     o.resume && t.kind === "series"
-      ? [target && shortKey(target), o.episodeTitle].flatMap((x) => x ?? [])
+      ? [target && shortKey(target), ownTitle(o.episodeTitle)].flatMap((x) => x ?? [])
       : !o.resume && fetching
         ? fetching
         : metaOf(t);

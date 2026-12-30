@@ -25,7 +25,7 @@ import { useArtColour } from "@/shared/art";
 import { posterId } from "@/shared/Poster";
 import { Row } from "@/shared/row";
 import { undoable, useFetched, useTasks } from "@/shared/hooks";
-import { byAiring, cap, date, list, percent, runtime, size } from "@/shared/format";
+import { byAiring, cap, date, list, percent, runtime, shortKey, size } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { decadeOf } from "@/library/filters";
 import { cardStatus, hues, isActive, type Title, today } from "@/library/model";
@@ -198,7 +198,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
     watched ? msg.a11y14b_marked_watched({ name }) : msg.a11y14b_marked_unwatched({ name });
   const mark = (key: string, watched: boolean) =>
     undoable(
-      marked(key === "movie" ? title : key, watched),
+      marked(key === "movie" ? title : shortKey(key), watched),
       () => markUndoable(imdbId, () => reportWatch(imdbId, key, { watched })),
       { after: refreshWatch },
     );

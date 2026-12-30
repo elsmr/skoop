@@ -20,7 +20,7 @@ test("deleting a season cancels its pack and its episodes, seeding or not, and n
     download("S01E02", "done"),
     download(null),
   ];
-  expect(seasonDeletion(S1, downloads, []).cancelled).toEqual(["Season 1", "S01E04"]);
+  expect(seasonDeletion(S1, downloads, []).cancelled).toEqual(["Season 1", "S1 E4"]);
 });
 
 test("a whole-show download keeps going and is counted", () => {

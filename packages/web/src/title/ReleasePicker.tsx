@@ -20,7 +20,7 @@ import {
   Skeleton,
   cn,
 } from "@skoop/ui";
-import { size } from "@/shared/format";
+import { shortKey, size } from "@/shared/format";
 import { today } from "@/library/model";
 import { m as msg } from "@/paraglide/messages";
 import type { Scored, Candidates, ImdbId, ItemDetail } from "@skoop/contract";
@@ -241,7 +241,7 @@ export const ReleasePicker = ({
   const what =
     want.season === undefined
       ? undefined
-      : `${s00(want.season)}${want.episode ? `E${String(want.episode).padStart(2, "0")}` : ""}`;
+      : shortKey(`${s00(want.season)}${want.episode ? `E${String(want.episode).padStart(2, "0")}` : ""}`);
   const acceptable = shown?.data?.candidates.filter((c) => !c.rejected).length;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

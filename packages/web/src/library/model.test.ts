@@ -84,7 +84,7 @@ test("several downloads add up by bytes; two are named, more are counted", () =>
   const a = active({ episodeKey: "S02E03", progress: 1, sizeBytes: 300 });
   const b = active({ episodeKey: "S01", progress: 0, sizeBytes: 100 });
   const two = cardStatus(titleWith(a, b), NOW);
-  expect(two).toMatchObject({ what: "S01 + S02E03" });
+  expect(two).toMatchObject({ what: "S1 + S2 E3" });
   expect(two?.ratio).toBe(0.75);
   expect(cardStatus(titleWith(a, b, active({ episodeKey: "S03" })), NOW)).toMatchObject({ what: "3 downloads" });
 });

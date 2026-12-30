@@ -22,9 +22,10 @@ test("size: bytes in the unit that keeps the number readable", () => {
 });
 
 test("shortKey: an episode as the TV writes it, anything else as is", () => {
-  expect(shortKey("S01E03")).toBe("S1:E3");
-  expect(shortKey("S12E104")).toBe("S12:E104");
-  expect(shortKey("S01")).toBe("S01");
+  expect(shortKey("S01E03")).toBe("S1 E3");
+  expect(shortKey("S12E104")).toBe("S12 E104");
+  expect(shortKey("S01")).toBe("S1");
+  expect(shortKey("S00E03")).toBe("S0 E3");
   expect(shortKey("movie")).toBe("movie");
 });
 

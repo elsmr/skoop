@@ -14,7 +14,7 @@ import type {
 } from "@skoop/contract";
 import { type Hidden, isRecentFailure } from "@/activity/dismissed";
 import { desktop } from "@/player/native";
-import { SOURCE } from "@/shared/format";
+import { shortKey, SOURCE } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 
 // One card. The library is the spine; downloads and follows attach to the title
@@ -197,7 +197,7 @@ const coming = (j: DownloadRow) => {
       [j.quality.resolution, j.quality.source && SOURCE[j.quality.source]].filter(Boolean).join(" ") || msg.movie()
     );
   const season = /^S(\d+)$/.exec(j.episodeKey)?.[1];
-  if (season === undefined) return j.episodeKey;
+  if (season === undefined) return shortKey(j.episodeKey);
   const episodes = (j.torrent?.files ?? []).filter((f) => f.key !== undefined);
   return episodes.length
     ? msg.season_n_ready_of({
@@ -215,6 +215,7 @@ const comingAll = (dl: DownloadRow[]) =>
       ? dl
           .flatMap((j) => j.episodeKey ?? [])
           .toSorted((a, b) => a.localeCompare(b))
+          .map(shortKey)
           .join(" + ")
       : msg.n_downloads({ count: dl.length });
 export const cardStatus = (t: Title, now = Date.now()): CardStatus | undefined => {
