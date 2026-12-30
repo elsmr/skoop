@@ -88,6 +88,95 @@ fn check(code: c_int, what: &str) -> Result<(), String> {
     Err(format!("{what}: {}", why.to_string_lossy()))
 }
 
+// What a server's page may ask of mpv: what packages/web's player uses, and
+// nothing else, as mpv's other commands and properties start programs and
+// reach files. A page that needs more needs a higher IPC_LEVEL (main.rs).
+
+const SETTABLE: &[&str] = &[
+    "pause",
+    "volume",
+    "mute",
+    "sid",
+    "sub-delay",
+    "sub-speed",
+    "sub-visibility",
+    // The viewer's subtitle style.
+    "sub-align-x",
+    "sub-back-color",
+    "sub-blur",
+    "sub-border-style",
+    "sub-color",
+    "sub-font-size",
+    "sub-margin-x",
+    "sub-margin-y",
+    "sub-outline-color",
+    "sub-outline-size",
+    "sub-pos",
+    "sub-scale",
+    "sub-shadow-offset",
+];
+const READABLE: &[&str] = &["sub-start"];
+
+pub fn may_set(name: &str) -> Result<(), String> {
+    named(SETTABLE, name)
+}
+
+pub fn may_get(name: &str) -> Result<(), String> {
+    named(READABLE, name)
+}
+
+fn named(allowed: &[&str], name: &str) -> Result<(), String> {
+    allowed
+        .contains(&name)
+        .then_some(())
+        .ok_or_else(|| format!("mpv property {name:?} is not open to a server's page"))
+}
+
+/// `origin` is the connected server's, the only place a page can name files
+/// on. mpv follows that server's redirects, as the page itself could.
+pub fn may_run(args: &[String], origin: Option<&str>) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let allowed = match args[..] {
+        ["stop"] => true,
+        ["seek", to, "absolute" | "absolute+exact"] => is_number(to),
+        ["loadfile", url, "replace", "-1", options] => {
+            is_from(url, origin) && options.split(',').all(is_file_option)
+        }
+        ["sub-add", url, "cached"] => is_from(url, origin),
+        _ => false,
+    };
+    // Not the arguments: an address carries the viewer's token.
+    allowed.then_some(()).ok_or_else(|| {
+        let name = args.first().copied().unwrap_or_default();
+        format!("mpv command {name:?} is not open to a server's page like this")
+    })
+}
+
+fn is_number(text: &str) -> bool {
+    text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+// Compared as text, since mpv and a URL parser could read an odd address
+// differently. What follows the origin's slash cannot change the host.
+fn is_from(url: &str, origin: Option<&str>) -> bool {
+    origin.is_some_and(|o| {
+        (o.starts_with("http://") || o.starts_with("https://"))
+            && url
+                .strip_prefix(o)
+                .is_some_and(|rest| rest.starts_with('/'))
+            && !url.contains(char::is_control)
+    })
+}
+
+fn is_file_option(option: &str) -> bool {
+    match option.split_once('=') {
+        Some(("start", at)) => is_number(at),
+        Some(("aid", track)) => track.parse::<u32>().is_ok(),
+        Some(("pause", paused)) => matches!(paused, "yes" | "no"),
+        _ => false,
+    }
+}
+
 impl Mpv {
     // `options` are set before initialization, where some (vo, wid) must be.
     pub fn new(options: &[(&str, &str)]) -> Result<Self, String> {
@@ -97,6 +186,11 @@ impl Mpv {
             return Err("mpv_create failed".into());
         }
         let mpv = Mpv(ctx);
+        // mpv's own script answers a file that will not open by starting yt-dlp
+        // from the PATH. A libmpv without Lua (deps.sh's) has neither the script
+        // nor the option, and refuses it.
+        // SAFETY: ctx is live; both strings are static.
+        unsafe { mpv_set_option_string(ctx, c"ytdl".as_ptr(), c"no".as_ptr()) };
         for (name, value) in options {
             let (n, v) = (cstring(name)?, cstring(value)?);
             // SAFETY: ctx is live; both strings outlive the call.
@@ -308,5 +402,154 @@ pub mod render {
             return Err(format!("mpv_render_context_create: {code}"));
         }
         Ok(render)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORIGIN: &str = "https://skoop.example";
+    const FILE: &str = "https://skoop.example/media/tt1/S01E01/file?access_token=a.b-c";
+
+    fn run(args: &[&str]) -> bool {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        may_run(&args, Some(ORIGIN)).is_ok()
+    }
+
+    // As packages/web's useMpv.ts and mpv.ts send them.
+    #[test]
+    fn what_the_player_sends_gets_through() {
+        for options in [
+            "start=0,aid=1,pause=no",
+            "start=2394.123,aid=12,pause=yes",
+            "start=1e-7,aid=1,pause=no",
+        ] {
+            assert!(
+                run(&["loadfile", FILE, "replace", "-1", options]),
+                "{options}"
+            );
+        }
+        assert!(run(&["seek", "0", "absolute+exact"]));
+        assert!(run(&["seek", "61.25", "absolute"]));
+        assert!(run(&[
+            "sub-add",
+            "https://skoop.example/media/tt1/movie/subs/s0",
+            "cached"
+        ]));
+        assert!(run(&["stop"]));
+        for name in [
+            "pause",
+            "volume",
+            "mute",
+            "sid",
+            "sub-delay",
+            "sub-font-size",
+        ] {
+            assert!(may_set(name).is_ok(), "{name}");
+        }
+        assert!(may_get("sub-start").is_ok());
+    }
+
+    #[test]
+    fn other_commands_and_other_forms_of_these_are_refused() {
+        for args in [
+            &["run", "/usr/bin/touch", "/tmp/x"][..],
+            &["subprocess", "calc.exe"],
+            &["load-script", "https://skoop.example/x.lua"],
+            &["load-config-file", "/tmp/x"],
+            &["set", "pause", "yes"],
+            &["screenshot-to-file", "/tmp/x"],
+            &["no-osd", "stop"],
+            &["STOP"],
+            &["stop", "run"],
+            &["seek", "inf", "absolute"],
+            &["seek", "1; run x", "absolute"],
+            &["seek", "1", "relative"],
+            &["sub-add", FILE],
+            &["sub-add", FILE, "cached", "title"],
+            &["loadfile", FILE],
+            &["loadfile", FILE, "append", "-1", "start=0"],
+            &[],
+        ] {
+            assert!(!run(args), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn options_that_come_with_a_file_are_the_players_three() {
+        for options in [
+            "",
+            "start=0,",
+            "start=0,script=/tmp/x.lua",
+            "start=0,pause=no,input-ipc-server=/tmp/x",
+            "start=%3%0,x",
+            "pause=\"yes\"",
+            "aid=1:log-file=/tmp/x",
+            "start",
+        ] {
+            assert!(
+                !run(&["loadfile", FILE, "replace", "-1", options]),
+                "{options}"
+            );
+        }
+    }
+
+    #[test]
+    fn files_come_from_the_connected_server_only() {
+        let load = |url: &str, origin| {
+            let args = ["loadfile", url, "replace", "-1", "start=0"].map(String::from);
+            may_run(&args, origin).is_ok()
+        };
+        for url in [
+            "/etc/passwd",
+            "C:\\Windows\\win.ini",
+            "\\\\evil\\share\\x.mkv",
+            "//evil/share/x.mkv",
+            "file:///etc/passwd",
+            "smb://evil/x",
+            "edl://https://skoop.example/x",
+            " https://skoop.example/x",
+            "http://skoop.example/x",
+            "https://skoop.example",
+            "https://skoop.example:8443/x",
+            "https://skoop.example.evil.example/x",
+            "https://skoop.example@evil.example/x",
+            "https://skoop.example\\@evil.example/x",
+            "https://skoop.example/x\r\nHost: evil.example",
+        ] {
+            assert!(!load(url, Some(ORIGIN)), "{url}");
+        }
+        assert!(load(
+            "http://[fd00::1]:5700/x",
+            Some("http://[fd00::1]:5700")
+        ));
+        assert!(!load(FILE, None));
+        assert!(!load("null/etc/passwd", Some("null")));
+    }
+
+    // It answers a file that will not open by starting yt-dlp from the PATH.
+    #[test]
+    fn mpvs_ytdl_hook_is_off_where_libmpv_has_one() {
+        let mpv = Mpv::new(&[("vo", "null")]).unwrap();
+        assert_ne!(mpv.get("ytdl").as_deref(), Some("yes"));
+    }
+
+    #[test]
+    fn properties_that_reach_files_or_programs_are_refused() {
+        for name in [
+            "log-file",
+            "stream-record",
+            "input-ipc-server",
+            "scripts",
+            "sub-file-paths",
+            "options/log-file",
+            "stream-open-filename",
+            "Pause",
+            "",
+        ] {
+            assert!(may_set(name).is_err(), "{name}");
+            assert!(may_get(name).is_err(), "{name}");
+        }
     }
 }
