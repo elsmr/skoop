@@ -32,6 +32,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,6 +82,19 @@ fun mismatch(health: Health): Mismatch? {
 }
 
 @Serializable private data class OAuthError(val error: String, val error_description: String? = null)
+
+// The address to keep for the one asked: the one that answered. Tokens go to it, so a redirect may
+// only make it more secure, not leave the host (desktop main.rs landed). Kept as typed, an address
+// that redirects cannot be signed in at: the redirect turns the POST for a code into a GET.
+fun landed(asked: HttpUrl, answered: HttpUrl): Outcome<String> {
+  val base = answered.newBuilder().query(null).build().toString().removeSuffix("/health")
+  return when {
+    asked.host != answered.host ->
+      Outcome.Err("${asked.host} redirects to ${answered.host}. If that is your server, enter that address instead.")
+    asked.isHttps && !answered.isHttps -> Outcome.Err("${asked.host} redirects to $base, which is not encrypted.")
+    else -> Outcome.Ok(base)
+  }
+}
 
 // The device grant's answers while nobody has typed the code yet (RFC 8628 §3.5).
 sealed interface Poll {
@@ -150,24 +165,24 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
   // /health is public; it says whether the address is a daemon at all, and which API level it speaks.
   suspend fun probe(url: String): Outcome<Health> {
     val normalized = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
-    return health(normalized).also { if (it is Outcome.Ok) prefs.edit { putString(KEY_BASE, normalized) } }
+    return health(normalized) { prefs.edit { putString(KEY_BASE, it) } }
   }
 
-  suspend fun health(at: String? = base): Outcome<Health> =
+  // The one request that follows a redirect; `onBase` gets the address that answered.
+  suspend fun health(at: String? = base, onBase: (String) -> Unit = {}): Outcome<Health> =
     withContext(Dispatchers.IO) {
       val base = at ?: return@withContext Outcome.Err("no daemon address")
-      val res = runCatching {
-        http.newCall(Request.Builder().url("$base/health").build()).execute()
-      }
-        .getOrElse {
-          return@withContext Outcome.Err(it.message ?: "cannot reach $base")
-        }
-      res.use {
-        if (!it.isSuccessful) return@withContext Outcome.Err("$base answered ${it.code}", it.code)
-        runCatching { json.decodeFromString<Health>(it.body.string()) }
-          .map { h -> Outcome.Ok(h) }
-          .getOrElse { Outcome.Err("$base is not Skoop") }
-      }
+      val asked = "$base/health".toHttpUrlOrNull() ?: return@withContext Outcome.Err("$base is not an address.")
+      val following = http.newBuilder().followRedirects(true).followSslRedirects(true).build()
+      val said =
+        ask(Request.Builder().url(asked).build(), following) ?: return@withContext Outcome.Err("No answer from $base.")
+      val at = landed(asked, said.url)
+      if (at !is Outcome.Ok) return@withContext at as Outcome.Err
+      if (!said.ok) return@withContext Outcome.Err("${at.value} answered ${said.code}.", said.code)
+      runCatching { json.decodeFromString<Health>(said.text) }
+        .map { h -> Outcome.Ok(h) }
+        .getOrElse { Outcome.Err("${at.value} answered, but it is not a Skoop server.") }
+        .also { r -> if (r is Outcome.Ok) onBase(at.value) }
     }
 
   suspend fun deviceAuthorization(device: Device): Outcome<DeviceAuthorization> =
@@ -194,26 +209,21 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
           .add("client_id", CLIENT)
           .add("device_code", deviceCode)
           .build()
-      val res = runCatching {
-        http.newCall(Request.Builder().url("$base/oauth/token").post(body).build()).execute()
+      val said =
+        ask(Request.Builder().url("$base/oauth/token").post(body).build())
+          ?: return@withContext Poll.Failed("No answer from $base.")
+      if (said.ok) {
+        val grant = grant(said.text) ?: return@withContext Poll.Failed("$base answered, but not with a sign-in.")
+        store(grant)
+        return@withContext Poll.SignedIn
       }
-        .getOrElse {
-          return@withContext Poll.Failed(it.message ?: "cannot reach $base")
-        }
-      res.use {
-        val text = it.body.string()
-        if (it.isSuccessful) {
-          store(json.decodeFromString<Grant>(text))
-          return@withContext Poll.SignedIn
-        }
-        val err = runCatching { json.decodeFromString<OAuthError>(text) }.getOrNull()
-        when (err?.error) {
-          "authorization_pending" -> Poll.Pending
-          "slow_down" -> Poll.SlowDown
-          "expired_token" -> Poll.Expired
-          "access_denied" -> Poll.Denied
-          else -> Poll.Failed(err?.error_description ?: "token endpoint answered ${it.code}")
-        }
+      val err = runCatching { json.decodeFromString<OAuthError>(said.text) }.getOrNull()
+      when (err?.error) {
+        "authorization_pending" -> Poll.Pending
+        "slow_down" -> Poll.SlowDown
+        "expired_token" -> Poll.Expired
+        "access_denied" -> Poll.Denied
+        else -> Poll.Failed(err?.error_description ?: "token endpoint answered ${said.code}")
       }
     }
 
@@ -257,26 +267,21 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
           .add("client_id", CLIENT)
           .add("refresh_token", refresh)
           .build()
-      val res = runCatching {
-        http.newCall(Request.Builder().url("$base/oauth/token").post(body).build()).execute()
+      val said = ask(Request.Builder().url("$base/oauth/token").post(body).build()) ?: return@withContext null
+      if (!said.ok) {
+        if (said.code == 400)
+          prefs.edit {
+            remove(KEY_ACCESS)
+            remove(KEY_REFRESH)
+            remove(KEY_UNTIL)
+          }
+        return@withContext null
       }
-        .getOrElse {
-          return@withContext null
-        }
-      res.use {
-        val text = it.body.string()
-        if (!it.isSuccessful) {
-          if (it.code == 400)
-            prefs.edit {
-              remove(KEY_ACCESS)
-              remove(KEY_REFRESH)
-              remove(KEY_UNTIL)
-            }
-          return@withContext null
-        }
-        store(json.decodeFromString<Grant>(text)).access_token
-      }
+      grant(said.text)?.let(::store)?.access_token
     }
+
+  // Null for a page a proxy put in its place.
+  private fun grant(text: String): Grant? = runCatching { json.decodeFromString<Grant>(text) }.getOrNull()
 
   private fun store(g: Grant): Grant {
     prefs.edit {
@@ -492,15 +497,13 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
       val base = base ?: return@withContext Outcome.Err("no daemon address")
       val token = accessToken() ?: return@withContext Outcome.Err("signed out", 401)
       val req = Request.Builder().url("$base$path").header("Authorization", "Bearer $token").build()
-      val res =
-        try {
-          http.newCall(req).execute()
-        } catch (e: IOException) {
-          return@withContext Outcome.Err(e.message ?: "network error")
+      try {
+        http.newCall(req).execute().use {
+          if (it.isSuccessful) Outcome.Ok(it.body.bytes())
+          else Outcome.Err("${path.substringBefore('?')} answered ${it.code}", it.code)
         }
-      res.use {
-        if (it.isSuccessful) Outcome.Ok(it.body.bytes())
-        else Outcome.Err("${path.substringBefore('?')} answered ${it.code}", it.code)
+      } catch (_: IOException) {
+        Outcome.Err("No answer from ${req.url.host}.")
       }
     }
 
@@ -509,18 +512,21 @@ class Daemon(private val prefs: SharedPreferences, val http: OkHttpClient) {
     accessToken()
   }
 
-  private inline fun <T> call(req: Request, onBody: (String) -> Outcome<T>): Outcome<T> {
-    val res: Response =
-      try {
-        http.newCall(req).execute()
-      } catch (e: IOException) {
-        return Outcome.Err(e.message ?: "network error")
-      }
-    return res.use {
-      val text = it.body.string()
-      if (!it.isSuccessful) Outcome.Err(errorMessage(text) ?: "${req.url.encodedPath} answered ${it.code}", it.code)
-      else runCatching { onBody(text) }.getOrElse { e -> Outcome.Err("unreadable answer: ${e.message}") }
+  private class Said(val ok: Boolean, val code: Int, val text: String, val url: HttpUrl)
+
+  // Null when no whole answer came: a server that goes away halfway fails the reading, not the sending.
+  private fun ask(req: Request, client: OkHttpClient = http): Said? =
+    try {
+      client.newCall(req).execute().use { Said(it.isSuccessful, it.code, it.body.string(), it.request.url) }
+    } catch (_: IOException) {
+      null
     }
+
+  private inline fun <T> call(req: Request, onBody: (String) -> Outcome<T>): Outcome<T> {
+    val said = ask(req) ?: return Outcome.Err("No answer from ${req.url.host}.")
+    return if (!said.ok)
+      Outcome.Err(errorMessage(said.text) ?: "${req.url.encodedPath} answered ${said.code}", said.code)
+    else runCatching { onBody(said.text) }.getOrElse { e -> Outcome.Err("unreadable answer: ${e.message}") }
   }
 
   private fun errorMessage(text: String): String? = runCatching {

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +71,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
 import io.github.elsmr.skoop.R
@@ -79,6 +81,7 @@ import io.github.elsmr.skoop.net.Quick
 import io.github.elsmr.skoop.net.Sort
 import io.github.elsmr.skoop.net.asRow
 import io.github.elsmr.skoop.net.continueWatching
+import io.github.elsmr.skoop.net.newEpisodes
 import io.github.elsmr.skoop.net.targetKey
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.view
@@ -86,7 +89,7 @@ import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.Device
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.SearchHit
-import io.github.elsmr.skoop.wire.WatchState
+import java.time.Instant
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -252,7 +255,15 @@ fun HomeScreen(
   }
 
   val kind = shown.kind ?: "all"
-  val shelves = shelvesFor(all, watch, kind)
+  val follows = snap?.follows
+  // Continue watching, as Home on the web has it: what was started, then the shows with something new.
+  val resume =
+    remember(all, watch, follows) {
+      val started = continueWatching(all, watch)
+      val fresh = watch?.let { newEpisodes(all, it, follows.orEmpty(), Instant.now()) }.orEmpty()
+      started + fresh.filter { it !in started }
+    }
+  val shelves = shelvesFor(all, resume.filter { kind == "all" || it.kind == kind }, kind)
   val matched = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
   // Search.tsx's groups as rows: what is here (with nothing typed, what Home leads with), then what could be.
   val mine =
@@ -262,15 +273,28 @@ fun HomeScreen(
     (mine + Shelf(stringResource(R.string.add_to_your_library), toAdd.map { it.asRow() })).filter {
       it.items.isNotEmpty()
     }
+  val nav = remember { FocusRequester() }
+  // The button goes with the page it is on, so the remote moves to the nav, which lands on Search.
+  val toSearch = {
+    page = Page.Search
+    scope.launch {
+      withFrameNanos {}
+      runCatching { nav.requestFocus() }
+    }
+    Unit
+  }
   // A shelf's empty caption slot is the space under it; Settings spaces its own sections.
-  HomeColumn(column, gap = if (shown == Page.Settings) ShelfGap else 0.dp, pin = shown != Page.Settings) {
+  // Pinned, the button of an empty Home would scroll the nav away.
+  val pin = shown != Page.Settings && (shown != Page.Home || shelves.isNotEmpty())
+  HomeColumn(column, gap = if (shown == Page.Settings) ShelfGap else 0.dp, pin = pin) {
     item(key = "nav") {
       Nav(
         page,
         shown,
         onPage = { page = it },
         modifier =
-          Modifier.onPlaced { navBottom = it.positionInParent().y + it.size.height }
+          Modifier.focusRequester(nav)
+            .onPlaced { navBottom = it.positionInParent().y + it.size.height }
             .onFocusChanged { inNav = it.hasFocus },
       )
     }
@@ -278,7 +302,12 @@ fun HomeScreen(
       Page.Home,
       Page.Movies,
       Page.Series ->
-        if (rows != null && shelves.isEmpty()) item { Empty(error ?: stringResource(R.string.nothing_here_yet), paged) }
+        if (shelves.isEmpty())
+          item {
+            if (rows == null) error?.let { Empty(it, paged) }
+            else if (shown == Page.Home) EmptyLibrary(canAdd, inNav, onAdd = toSearch, paged)
+            else Empty(stringResource(R.string.nothing_here_yet), paged)
+          }
         else
           shelves(shelves, kind, landing, last, onLast = { last = it }, paged, settling, inRows = !inNav) { t, s, m ->
             card(t, s.resume, m)
@@ -287,7 +316,11 @@ fun HomeScreen(
         item(key = "search") {
           SearchField(
             q,
-            onChange = { q = it },
+            // Someone typing has the remote where they want it; results must not take it.
+            onChange = {
+              q = it
+              landed = true
+            },
             placeholder =
               stringResource(if (canAdd) R.string.search_library_and_catalogue else R.string.filter_by_title),
             paged.padding(start = PageX, end = PageX, top = ShelfGap, bottom = ShelfGap).fillMaxWidth(),
@@ -399,8 +432,7 @@ fun HomeScreen(
 // pick up; Recently added and Top rated are capped so they stay rows rather
 // than the whole library twice; the library itself follows, A–Z.
 @Composable
-private fun shelvesFor(all: List<LibraryRow>, watch: WatchState?, kind: String): List<Shelf> {
-  val resume = remember(all, watch, kind) { continueWatching(all, watch).filter { kind == "all" || it.kind == kind } }
+private fun shelvesFor(all: List<LibraryRow>, resume: List<LibraryRow>, kind: String): List<Shelf> {
   val added =
     remember(all, kind) { view(all, kind, "", Sort.Added, Quick(), null).filter { it.addedAt != null }.take(20) }
   val rated =
@@ -434,6 +466,32 @@ private fun Empty(text: String, modifier: Modifier = Modifier) =
     color = Palette.mutedForeground,
     modifier = modifier.padding(horizontal = PageX, vertical = 40.dp),
   )
+
+// Home.tsx's EmptyState: what is missing and, for someone who may add, the way to it.
+@Composable
+private fun EmptyLibrary(canAdd: Boolean, inNav: Boolean, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+  val add = remember { FocusRequester() }
+  // The remote starts on the button, but is not taken out of the nav.
+  LaunchedEffect(canAdd) { if (canAdd && !inNav) runCatching { add.requestFocus() } }
+  Column(modifier.padding(horizontal = PageX, vertical = 40.dp)) {
+    Text(stringResource(R.string.nothing_in_library_yet), style = MaterialTheme.typography.titleLarge)
+    if (canAdd) {
+      Spacer(Modifier.height(6.dp))
+      Text(
+        stringResource(R.string.home_empty),
+        style = MaterialTheme.typography.bodyLarge,
+        color = Palette.mutedForeground,
+      )
+      Spacer(Modifier.height(20.dp))
+      SkoopButton(
+        stringResource(R.string.add_a_title),
+        icon = Lucide.Plus,
+        onClick = onAdd,
+        modifier = Modifier.focusRequester(add),
+      )
+    }
+  }
+}
 
 // Logo at the left, Search and the pages as one group in the centre, Settings at
 // the right. A pill switches the page as it takes focus, as the Android TV home

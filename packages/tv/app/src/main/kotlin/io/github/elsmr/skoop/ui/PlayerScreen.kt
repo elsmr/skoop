@@ -334,7 +334,9 @@ fun PlayerScreen(
     // another origin on top of it is refused.
     // The daemon remuxes a whole segment before its first byte goes out, so a heavy one can sit
     // past Media3's 8 s default; a retry means fetching the segment again.
-    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setReadTimeoutMs(30_000)
+    // Crossing protocols on a redirect keeps the headers, whatever the host: only a cast URL that gets no bearer may.
+    val unsigned = url != null && daemon.base?.let(url::startsWith) != true
+    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(unsigned).setReadTimeoutMs(30_000)
     val signed =
       ResolvingDataSource.Factory(http) { raw ->
         val spec = attempt?.let { raw.withAdditionalHeaders(mapOf("traceparent" to it.trace)) } ?: raw

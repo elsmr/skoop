@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -115,15 +116,9 @@ fun ConnectScreen(daemon: Daemon, device: Device, onSignedIn: () -> Unit) {
     ) {
       // The brand column: the same on every step, so the eye has somewhere to rest.
       Column(Modifier.width(300.dp)) {
-        Logo(64.dp)
-        Spacer(Modifier.height(20.dp))
-        Text(stringResource(R.string.welcome), style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-          stringResource(R.string.welcome_hint),
-          style = MaterialTheme.typography.bodyLarge,
-          color = Palette.mutedForeground,
-        )
+        Logo(96.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
       }
       Spacer(Modifier.width(64.dp))
       Box(Modifier.weight(1f)) {
@@ -184,18 +179,8 @@ private fun FindStep(busy: String?, error: String?, onPick: (String) -> Unit, on
   LaunchedEffect(found.isNotEmpty(), searched) { runCatching { first.requestFocus() } }
 
   Column {
-    Text(
-      stringResource(
-        if (found.isEmpty() && !searched) R.string.looking_for_skoop
-        else if (found.isEmpty()) R.string.none_found_on_network else R.string.found_on_network,
-      ),
-      style = MaterialTheme.typography.titleLarge,
-    )
+    Text(stringResource(R.string.on_your_network), style = MaterialTheme.typography.titleLarge)
     Spacer(Modifier.height(16.dp))
-    if (found.isEmpty() && !searched) {
-      Spinner()
-      Spacer(Modifier.height(16.dp))
-    }
     found.forEachIndexed { i, d ->
       DaemonRow(
         d,
@@ -205,15 +190,21 @@ private fun FindStep(busy: String?, error: String?, onPick: (String) -> Unit, on
       )
       Spacer(Modifier.height(8.dp))
     }
-    if (found.isEmpty() && searched)
-      Text(
-        stringResource(R.string.discovery_hint),
-        style = MaterialTheme.typography.bodyMedium,
-        color = Palette.mutedForeground,
-      )
+    if (found.isEmpty())
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!searched) {
+          Spinner(Modifier.size(16.dp))
+          Spacer(Modifier.width(10.dp))
+        }
+        Text(
+          stringResource(if (searched) R.string.no_server_answered else R.string.looking_for_servers),
+          style = MaterialTheme.typography.bodyLarge,
+          color = Palette.mutedForeground,
+        )
+      }
     Spacer(Modifier.height(16.dp))
     GhostButton(
-      stringResource(R.string.enter_address_instead),
+      stringResource(R.string.enter_an_address),
       onClick = onManual,
       modifier = if (found.isEmpty() && searched) Modifier.focusRequester(first) else Modifier,
     )
@@ -273,9 +264,16 @@ private fun AddressStep(busy: Boolean, error: String?, onConnect: (String) -> Un
   var host by rememberSaveable { mutableStateOf(if (emulator) "10.0.2.2:7788" else "") }
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { focus.requestFocus() }
-  val go = { if (host.isNotBlank()) onConnect(scheme + host.trim().removePrefix("https://").removePrefix("http://")) }
+  val button = remember { FocusRequester() }
+  // Off the field, so the keyboard closes: it would cover the button and what went wrong.
+  val go = {
+    if (host.isNotBlank()) {
+      button.requestFocus()
+      onConnect(scheme + host.trim().removePrefix("https://").removePrefix("http://"))
+    }
+  }
   Column {
-    Text(stringResource(R.string.where_is_skoop), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.server_address), style = MaterialTheme.typography.titleLarge)
     Spacer(Modifier.height(16.dp))
     Row(
       Modifier.widthIn(max = 560.dp).fillMaxWidth().border(1.dp, Palette.border, MaterialTheme.shapes.medium),
@@ -324,7 +322,12 @@ private fun AddressStep(busy: Boolean, error: String?, onConnect: (String) -> Un
     }
     Spacer(Modifier.height(16.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      SkoopButton(stringResource(if (busy) R.string.connecting else R.string.connect), onClick = go)
+      SkoopButton(
+        stringResource(if (busy) R.string.connecting else R.string.connect),
+        onClick = go,
+        // The address, not the scheme that sits nearer.
+        modifier = Modifier.focusRequester(button).focusProperties { up = focus },
+      )
       GhostButton(stringResource(R.string.back), onClick = onBack)
     }
     if (error != null) {
@@ -399,16 +402,9 @@ private fun CodeStep(
     Spacer(Modifier.height(20.dp))
     CodeCells(auth.user_code)
     Spacer(Modifier.height(24.dp))
-    Step(1, stringResource(R.string.step_open, auth.verification_uri.removeSuffix("/activate")))
-    Step(2, stringResource(R.string.step_choose))
-    Step(3, stringResource(R.string.step_type))
+    Step(1, stringResource(R.string.step_open, auth.verification_uri.removePrefix("https://")))
+    Step(2, stringResource(R.string.step_type))
     Spacer(Modifier.height(20.dp))
-    Text(
-      stringResource(R.string.appears_as, device.name),
-      style = MaterialTheme.typography.bodyMedium,
-      color = Palette.mutedForeground,
-    )
-    Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (note == null) {
         Spinner(Modifier.size(16.dp))
@@ -466,12 +462,6 @@ private fun DoneStep(name: String?, onContinue: () -> Unit) {
         style = MaterialTheme.typography.titleLarge,
       )
     }
-    Spacer(Modifier.height(10.dp))
-    Text(
-      stringResource(R.string.signed_in_hint),
-      style = MaterialTheme.typography.bodyMedium,
-      color = Palette.mutedForeground,
-    )
   }
 }
 

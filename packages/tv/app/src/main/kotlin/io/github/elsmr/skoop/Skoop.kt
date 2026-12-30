@@ -25,6 +25,8 @@ class Skoop : Application(), SingletonImageLoader.Factory {
     OkHttpClient.Builder()
       .connectTimeout(10, TimeUnit.SECONDS)
       .readTimeout(30, TimeUnit.SECONDS)
+      // The daemon redirects none of these, and what does may send the tokens to another host.
+      .followRedirects(false)
       .addInterceptor { chain ->
         val req = chain.request()
         val start = System.nanoTime()

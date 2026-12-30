@@ -3,6 +3,7 @@ package io.github.elsmr.skoop.net
 import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.CardTitle
+import io.github.elsmr.skoop.wire.Follow
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.SearchHit
@@ -10,6 +11,10 @@ import io.github.elsmr.skoop.wire.Season
 import io.github.elsmr.skoop.wire.Snapshot
 import io.github.elsmr.skoop.wire.WatchState
 import io.github.elsmr.skoop.wire.WatchView
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 // What the app works out from the daemon's shapes (wire/Wire.kt, generated from @skoop/contract).
 
@@ -23,15 +28,13 @@ val LibraryRow.year: Int?
 val LibraryRow.onDisk: Boolean
   get() = (media?.files ?: 0) > 0
 
-// model.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
-val LibraryRow.years: String?
-  get() {
-    val from = year ?: return null
-    if (kind != "series") return from.toString()
-    if (item?.status == "continuing") return "$from–"
-    val end = episodes?.latestAired?.take(4)?.toIntOrNull()
-    return if (item?.status == "ended" && end != null && end != from) "$from–$end" else from.toString()
-  }
+// format.ts years(): "2019" for a movie, "2019–" while a show continues, "2019–2023" once ended.
+fun years(kind: String, from: Int, status: String?, latestAired: String?): String {
+  if (kind != "series") return "$from"
+  if (status == "continuing") return "$from–"
+  val end = latestAired?.take(4)?.toIntOrNull()
+  return if (status == "ended" && end != null && end != from) "$from–$end" else "$from"
+}
 
 // model.ts sortKey: a leading article does not decide the shelf order.
 val LibraryRow.sortKey: String
@@ -67,6 +70,29 @@ fun specialsLast(seasons: List<Season>): List<Season> = seasons.sortedBy { it.se
 fun continueWatching(rows: List<LibraryRow>, watch: WatchState?): List<LibraryRow> {
   val byId = rows.associateBy { it.imdbId }
   return watch?.resume.orEmpty().mapNotNull { byId[it] }
+}
+
+// programme.ts newEpisode: a followed show on disk with an episode out this week that the person has
+// not finished, unless they took it off Continue watching after it aired.
+fun newEpisodes(rows: List<LibraryRow>, watch: WatchState, follows: List<Follow>, now: Instant): List<LibraryRow> {
+  val followed = follows.filter { it.state != "done" }.map { it.imdbId }.toSet()
+  return rows.filter { t ->
+    val aired =
+      t.episodes
+        ?.latestAired
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?.atStartOfDay(ZoneOffset.UTC)
+        ?.toInstant()
+    val hidden = watch.hidden[t.imdbId]?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    t.kind == "series" &&
+      t.onDisk &&
+      t.imdbId in followed &&
+      aired != null &&
+      aired > now.minus(Duration.ofDays(7)) &&
+      (hidden == null || hidden <= aired) &&
+      // Something watched and nothing offered next: all of it on disk is seen.
+      (watch.next[t.imdbId] != null || watch.rows.none { it.imdbId == t.imdbId && it.watched })
+  }
 }
 
 // A catalogue title drawn as a library card. No folder and no media: nothing reads it as on disk.
@@ -156,7 +182,13 @@ fun heroActions(
   return primary to secondary
 }
 
-fun runtime(min: Int?): String? = min?.let { if (it >= 60) "${it / 60}h ${it % 60}min" else "${it}min" }
+// format.ts runtime: "1h 48m", "48m", "2h".
+fun runtime(min: Int?): String? = min?.let {
+  if (it < 60) "${it}m" else if (it % 60 == 0) "${it / 60}h" else "${it / 60}h ${it % 60}m"
+}
+
+// What is left of a file stopped partway, in whole minutes.
+fun WatchView.left(): String? = duration?.let { runtime(((it - position) / 60).toInt().coerceAtLeast(1)) }
 
 // ---- the wall's view of the library (model.ts view / progress) ---------------
 

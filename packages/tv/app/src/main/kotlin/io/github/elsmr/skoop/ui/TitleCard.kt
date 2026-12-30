@@ -80,6 +80,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.TriangleAlert
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Progress
+import io.github.elsmr.skoop.net.left
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.progressOf
 import io.github.elsmr.skoop.net.runtime
@@ -258,11 +259,10 @@ fun TitleCard(
           // or its whole runtime when it has not been started.
           // Elsewhere a movie's runtime or a show's years, then the one rating.
           if (resume) {
-            val left = mark?.duration?.let { runtime(((it - mark.position) / 60).toInt().coerceAtLeast(1)) }
             val facts =
               listOfNotNull(
                 key?.takeIf { it != "movie" }?.let(::episodeLabel),
-                left?.let { stringResource(R.string.time_left, it) } ?: runtime(item?.runtimeMin),
+                mark?.left()?.let { stringResource(R.string.time_left, it) } ?: runtime(item?.runtimeMin),
               )
             if (facts.isNotEmpty()) Small(facts.joinToString(" · "), Modifier.alignByBaseline())
           } else {
