@@ -189,6 +189,12 @@ test("library wall shows the imported title", async () => {
   expect(indexed).toBe(true);
   await page.goto(new URL("/library", d.url).href);
   await visible(page.getByRole("link", { name: /^Harbor Lights 2017\b.*, Movie, In library/ }));
+  // The library was listed, and so scanned, before this title came.
+  const video = await until(async () => {
+    const { rows } = await d.api<{ rows: { imdbId: string; media?: { video: string[] } }[] }>("/api/library");
+    return rows.find((r) => r.imdbId === MOVIE.imdb_id)?.media?.video;
+  }, 20_000);
+  expect(video).toEqual(["h264"]);
 });
 
 test("home: a title no browser decodes has Play at the top, and in the desktop app on its card too", async () => {
@@ -373,8 +379,15 @@ test("organize: the ready series is ticked, the movie joins once its title is pi
   await page.getByRole("button", { name: "Organize 2 folders" }).click();
   await visible(page.getByText("Skoop is already organizing the library.", { exact: false }));
 
+  // Opened before, so it only learns of the new titles from the daemon.
+  const tab = await browser.newContext({ storageState: await page.context().storageState() });
+  const wall = await tab.newPage();
+  await wall.goto(new URL("/library", d.url).href);
+  await visible(wall.getByRole("link", { name: /^Harbor Lights/ }));
   await page.getByRole("button", { name: "Organize 2 folders" }).click();
   await visible(page.getByText("2 organized · 0 failed · 0 skipped"));
+  await visible(wall.getByRole("link", { name: /^Saltmarsh\b.*\b1 season\b/ }));
+  await tab.close();
   const library = await d.api<{ rows: { imdbId: string }[] }>("/api/library");
   expect(library.rows.map((r) => r.imdbId)).toEqual(expect.arrayContaining(["tt0000015", "tt0000017"]));
   expect(cspViolations).toEqual([]);

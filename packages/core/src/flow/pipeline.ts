@@ -443,9 +443,18 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       log.failure,
     ).map(() => undefined);
 
+  // Whoever hosts the pipeline hears of each title whose files an import, an
+  // organize or a deletion changed, or may have before it failed.
+  const diskWatchers: ((imdbId: ImdbId) => void)[] = [];
+  const watchDisk = (on: (imdbId: ImdbId) => void) => {
+    diskWatchers.push(on);
+  };
+  const diskChanged = ({ imdbId }: { imdbId: ImdbId }) => diskWatchers.forEach((on) => on(imdbId));
+
   // Players learn about the new locations; a player being down does not undo the moves.
   const organize = (how: Strategy, proposals: Proposal[], onProgress?: ApplyProgress): RA<Outcome[]> =>
     apply(how, proposals, onProgress)
+      .andTee((outcomes) => outcomes.forEach((o) => o.proposal.item && diskChanged(o.proposal.item)))
       .andThrough((outcomes) => {
         const paths = outcomes.flatMap((o) => placed(o).map((a) => a.dst));
         return paths.length ? refreshPlayers(paths) : okAsync(undefined);
@@ -1059,6 +1068,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
               .andThen(({ rows, won }) =>
                 won
                   ? record()
+                      .andTee(() => diskChanged(item))
                       .asyncAndThen(() => refreshPlayers(paths))
                       .map(() => rows)
                   : okAsync([]),
@@ -1109,6 +1119,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                 .andThen(({ rows, won }) =>
                   won
                     ? emit(db, "download.partial", { paths: fresh, strategy: applied[0]?.strategy }, download.id)
+                        .andTee(() => diskChanged(item))
                         .asyncAndThen(() => refreshPlayers(fresh))
                         .map(() => rows)
                     : okAsync([]),
@@ -1461,6 +1472,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         foldersOf(lib, item).andThen((folders) =>
           folders.length
             ? traverse(folders, (folder) => attemptAsync("library", rm(folder, { recursive: true, force: true })))
+                .andTee(() => diskChanged(item))
+                .orTee(() => diskChanged(item))
                 .andThen(() => emit(db, "title.deleted", { folders }, undefined))
                 .andThen(() => refreshPlayers(folders))
                 .map(() => ({ folders, abandoned }))
@@ -1486,6 +1499,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       const hit = files.filter((f) => f.key === key);
       if (hit.length === 0) return errAsync(fail("library", `${item.title} ${key} is not on disk`));
       return removeFiles(hit)
+        .andTee(() => diskChanged(item))
+        .orTee(() => diskChanged(item))
         .andThen((paths) =>
           emit(db, "episode.deleted", { imdbId: item.imdbId, key, paths }, undefined).map(() => paths),
         )
@@ -1530,6 +1545,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             (d) => !folders.includes(d),
           );
           return removeFiles(hit)
+            .andTee(() => diskChanged(item))
+            .orTee(() => diskChanged(item))
             .andThen((paths) =>
               traverse(dirs, (d) => attemptAsync("library", rmdir(d)).orElse(() => okAsync(undefined))).map(
                 () => paths,
@@ -1599,6 +1616,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     claimed: (id: number) => claimed.has(id),
     inFlight: (): InFlight => running,
     watchEnrich,
+    watchDisk,
     get enrichers() {
       return adapters.enrichers;
     },
