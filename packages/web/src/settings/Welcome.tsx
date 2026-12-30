@@ -1,7 +1,8 @@
 import { okAsync, ResultAsync } from "@skoop/std/result";
-import { Button } from "@skoop/ui";
+import { Button, cn } from "@skoop/ui";
+import { Check, Minus } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import type { LibraryView } from "@skoop/contract";
 import { health, indexers, roots } from "@/api/settings";
 import { can } from "@/auth/session";
@@ -13,9 +14,20 @@ import { browserLanguages } from "@/shared/languages";
 import { IndexersTab } from "./Indexers";
 import { LanguageTags } from "./LanguageTags";
 import { TmdbKey } from "./Metadata";
-import { isStep, reached, saveSetup, setupAt, type Step, stepsFor, untouched } from "./onboarding";
+import {
+  isStep,
+  type Outcome,
+  outcomes,
+  reached,
+  saveOutcome,
+  saveSetup,
+  setupAt,
+  type Step,
+  stepsFor,
+  untouched,
+} from "./onboarding";
 import { SettingsPage, useStore } from "./Setting";
-import { SubdlKey } from "./SubtitleSearch";
+import { SubtitleSites, useSubtitlesWork } from "./SubtitleSearch";
 import { YourMedia } from "./YourMedia";
 
 const TITLE: Record<Step, () => string> = {
@@ -26,36 +38,41 @@ const TITLE: Record<Step, () => string> = {
   ready: msg.setup_ready,
 };
 
-// The way on from a step whose fields save themselves: Skip, and what that costs, until one of `keys` is set.
-const NextKey = ({ keys, without, onNext }: { keys: string[]; without: string; onNext: () => void }) => {
-  const { of } = useStore();
-  const set = keys.some((k) => of(k).set);
-  return <Next label={set ? msg.continue() : msg.setup_skip()} without={set ? undefined : without} onNext={onNext} />;
-};
-const Next = ({ label, without, onNext }: { label: string; without?: string; onNext: () => void }) => (
+type Leave = (how: Outcome) => void;
+
+// The way on from a step whose fields save themselves: Skip, and what that costs, until it is done.
+const Next = ({ done, without, onLeave }: { done: boolean; without: string; onLeave: Leave }) => (
   <div className="space-y-3">
-    {without && <p className="text-meta text-muted-foreground">{without}</p>}
-    <Button size="lg" variant={without ? "secondary" : "default"} className="h-11 w-full text-body" onClick={onNext}>
-      {label}
+    {!done && <p className="text-meta text-muted-foreground">{without}</p>}
+    <Button
+      size="lg"
+      variant={done ? "default" : "secondary"}
+      className="h-11 w-full text-body"
+      onClick={() => onLeave(done ? "done" : "skipped")}
+    >
+      {done ? msg.continue() : msg.setup_skip()}
     </Button>
   </div>
 );
 
-const Indexers = ({ onNext }: { onNext: () => void }) => {
+const NextInfo = ({ onLeave }: { onLeave: Leave }) => (
+  <Next done={useStore().of("metadata.tmdb.api_key").set} without={msg.setup_no_tmdb()} onLeave={onLeave} />
+);
+const NextSubtitles = ({ onLeave }: { onLeave: Leave }) => (
+  <Next done={useSubtitlesWork()} without={msg.setup_no_subtitles()} onLeave={onLeave} />
+);
+
+const Indexers = ({ onLeave }: { onLeave: Leave }) => {
   const [some, setSome] = useState(false);
   return (
     <>
       <IndexersTab onList={(list) => setSome(list.length > 0)} />
-      <Next
-        label={some ? msg.continue() : msg.setup_skip()}
-        without={some ? undefined : msg.setup_no_indexer()}
-        onNext={onNext}
-      />
+      <Next done={some} without={msg.setup_no_indexer()} onLeave={onLeave} />
     </>
   );
 };
 
-const Subtitles = ({ onNext }: { onNext: () => void }) => {
+const Subtitles = ({ onLeave }: { onLeave: Leave }) => {
   const languages = useMe((s) => s.me?.languages);
   return (
     <SettingsPage>
@@ -64,12 +81,8 @@ const Subtitles = ({ onNext }: { onNext: () => void }) => {
         value={languages ?? browserLanguages()}
         onChange={(v) => void setMe({ languages: v })}
       />
-      <SubdlKey />
-      <NextKey
-        keys={["enrich.subtitles.subdl.api_key", "enrich.subtitles.opensubtitles.api_key"]}
-        without={msg.setup_no_subtitles()}
-        onNext={onNext}
-      />
+      <SubtitleSites />
+      <NextSubtitles onLeave={onLeave} />
     </SettingsPage>
   );
 };
@@ -103,17 +116,76 @@ const Ready = ({ library }: { library: LibraryView }) => {
   );
 };
 
-const Card = ({
-  title,
-  count,
-  onBack,
-  children,
-}: {
-  title: string;
-  count?: string;
-  onBack?: () => void;
-  children: ReactNode;
-}) => {
+const MARK = "grid size-6 shrink-0 place-items-center rounded-full text-2xs font-medium [&_svg]:size-3.5";
+
+// The steps by name and how each was left; those are the way back to them.
+const Stepper = ({ steps, step }: { steps: Step[]; step: Step }) => {
+  const left = outcomes();
+  const line = (shown: boolean) => <span aria-hidden className={cn("h-px flex-1", shown && "bg-border")} />;
+  return (
+    <nav aria-label={msg.setup_steps()}>
+      <ol className="flex">
+        {steps.map((s, i) => {
+          const how = s === step ? undefined : left[s];
+          const mark =
+            how === "done" ? (
+              <span className={cn(MARK, "bg-foreground/15 text-foreground")}>
+                <Check aria-hidden />
+              </span>
+            ) : how === "skipped" ? (
+              <span className={cn(MARK, "border border-dashed border-muted-foreground text-muted-foreground")}>
+                <Minus aria-hidden />
+              </span>
+            ) : (
+              <span
+                className={cn(MARK, s === step ? "bg-primary text-primary-foreground" : "border text-muted-foreground")}
+              >
+                {i + 1}
+              </span>
+            );
+          const body = (
+            <>
+              <span className="flex w-full items-center gap-1.5">
+                {line(i > 0)}
+                {mark}
+                {line(i < steps.length - 1)}
+              </span>
+              <span className="text-2xs">{TITLE[s]()}</span>
+              {how && (
+                <span className="sr-only">{how === "done" ? msg.setup_was_done() : msg.setup_was_skipped()}</span>
+              )}
+            </>
+          );
+          const look = "flex flex-col items-center gap-1.5 rounded-md py-1 text-center";
+          return (
+            <li key={s} className="min-w-0 flex-1">
+              {how ? (
+                <Link
+                  href={welcomePath(s)}
+                  className={cn(
+                    look,
+                    "text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <span
+                  aria-current={s === step ? "step" : undefined}
+                  className={cn(look, s === step ? "font-medium text-foreground" : "text-muted-foreground")}
+                >
+                  {body}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+};
+
+const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode; children: ReactNode }) => {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
@@ -121,19 +193,10 @@ const Card = ({
       <title>{msg.a11y_page_title({ page: title })}</title>
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
       <div className="w-full max-w-lg space-y-6 rounded-xl border bg-background/60 p-5 shadow-float glass sm:p-8">
-        <div className="space-y-1">
-          <div className="flex h-8 items-center justify-between text-meta text-muted-foreground">
-            {count}
-            {onBack && (
-              <Button size="sm" variant="ghost" className="-mr-2 ml-auto" onClick={onBack}>
-                {msg.back()}
-              </Button>
-            )}
-          </div>
-          <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
-            {title}
-          </h1>
-        </div>
+        {stepper}
+        <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
+          {title}
+        </h1>
         {children}
       </div>
     </main>
@@ -153,25 +216,27 @@ const Steps = ({ wanted }: { wanted?: string }) => {
     if (step !== wanted) navigate(welcomePath(step), { replace: true });
   }, [step, wanted, navigate]);
   if (!library || !steps || step === undefined) return null;
-  const at = steps.indexOf(step);
-  const go = (by: 1 | -1) => () => navigate(welcomePath(steps[at + by] ?? step));
-  const next = go(1);
+  const leave = (how: Outcome) => {
+    saveOutcome(step, how);
+    navigate(welcomePath(steps[steps.indexOf(step) + 1] ?? step));
+  };
   return (
-    <Card
-      key={step}
-      title={TITLE[step]()}
-      count={step === "ready" ? undefined : msg.setup_step({ n: at + 1, total: steps.length - 1 })}
-      onBack={at > 0 ? go(-1) : undefined}
-    >
-      {step === "folders" && <YourMedia library={library} onSaved={(v) => (setLibrary(v), next())} onSkip={next} />}
-      {step === "indexers" && <Indexers onNext={next} />}
+    <Card key={step} title={TITLE[step]()} stepper={<Stepper steps={steps.filter((s) => s !== "ready")} step={step} />}>
+      {step === "folders" && (
+        <YourMedia
+          library={library}
+          onSaved={(v) => (setLibrary(v), leave("done"))}
+          onSkip={() => leave(library.movies.source === "web" || library.series.source === "web" ? "done" : "skipped")}
+        />
+      )}
+      {step === "indexers" && <Indexers onLeave={leave} />}
       {step === "info" && (
         <SettingsPage>
           <TmdbKey />
-          <NextKey keys={["metadata.tmdb.api_key"]} without={msg.setup_no_tmdb()} onNext={next} />
+          <NextInfo onLeave={leave} />
         </SettingsPage>
       )}
-      {step === "subtitles" && <Subtitles onNext={next} />}
+      {step === "subtitles" && <Subtitles onLeave={leave} />}
       {step === "ready" && <Ready library={library} />}
     </Card>
   );

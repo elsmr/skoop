@@ -158,7 +158,6 @@ test("setup: following the steps ends in a search that finds a title and a downl
   const own = await daemon(fresh);
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await claimIn(p, own);
-  await visible(p.getByText("Step 1 of 4"));
   await p.getByRole("combobox", { name: "Movies folder" }).fill(fresh.movies);
   await p.getByRole("combobox", { name: "Series folder" }).fill(fresh.series);
   await leave(p, "Your media", "Continue");
@@ -178,6 +177,19 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await visible(tmdb.getByText("TMDB accepts it."));
   await leave(p, "Title info", "Continue");
 
+  // Back to a step that was done, by keyboard, and on again.
+  await p.getByRole("link", { name: /^Indexers\s*done$/ }).press("Enter");
+  await leave(p, "Indexers", "Continue");
+  await leave(p, "Title info", "Continue");
+  expect(await p.getByLabel("API key").count()).toBe(0);
+  await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
+  await p.getByRole("checkbox", { name: "SubDL" }).check();
+  const open = p.getByRole("form", { name: "OpenSubtitles" });
+  await open.getByLabel("API key").fill("a-real-key");
+  await open.getByLabel("Username").fill("me");
+  await open.getByLabel("Password").fill("a password");
+  await open.getByRole("button", { name: "Test and save" }).click();
+  await visible(open.getByText("OpenSubtitles accepts it."));
   const subdl = p.getByRole("form", { name: "SubDL" });
   await subdl.getByLabel("API key").fill("a-real-key");
   await subdl.getByRole("button", { name: "Test and save" }).click();
@@ -214,6 +226,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   ] as const) {
     await visible(p.getByText(cost));
     await leave(p, step, button);
+    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*skipped$`) }));
   }
   await visible(p.getByText("Skoop cannot download yet"));
   await leave(p, "Setup is done", "Go to Home");
@@ -242,7 +255,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await viewer.goto(`${own.url}/welcome/indexers`);
   await viewer.waitForURL(`${own.url}/`);
   await visible(viewer.getByRole("button", { name: "Search" }));
-  expect(await viewer.getByText(/^Step \d/).count()).toBe(0);
+  expect(await viewer.getByRole("navigation", { name: "Steps of setup" }).count()).toBe(0);
   // Another browser of the owner: nothing is set up, so it is offered once more.
   const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await other.goto(`${own.url}/login`);
@@ -276,7 +289,7 @@ test("desktop: the Videos folder itself can be picked, and what was not picked g
   await own.asUser("me", "correct horse", "settings:read");
   const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
   expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
-  await p.getByRole("button", { name: "Back", exact: true }).click();
+  await p.getByRole("link", { name: /^Your media/ }).click();
   await visible(p.getByText(seriesBeside, { exact: true }));
   await shell.close();
   await own.stop();
@@ -470,6 +483,19 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   const subdl = page.getByRole("form", { name: "SubDL" });
   await visible(subdl.getByLabel("Set in the config file; change it there"));
   expect(await subdl.getByLabel("API key").getAttribute("readonly")).not.toBeNull();
+  // A site shows its fields once it is picked; one left out is not asked, and keeps its key.
+  const open = page.getByRole("form", { name: "OpenSubtitles" });
+  expect(await open.count()).toBe(0);
+  await page.getByRole("checkbox", { name: "OpenSubtitles" }).check();
+  await visible(open.getByLabel("Username"));
+  await page.getByRole("checkbox", { name: "SubDL" }).uncheck();
+  await subdl.waitFor({ state: "detached" });
+  await page.reload();
+  const picked = page.getByRole("checkbox", { name: "SubDL" });
+  await visible(picked);
+  expect(await picked.isChecked()).toBe(false);
+  await picked.check();
+  await visible(subdl.getByLabel("Set in the config file; change it there"));
 });
 
 test("settings: moving asks first, a refused value says why beside its field, a title gets a profile of its own", async () => {

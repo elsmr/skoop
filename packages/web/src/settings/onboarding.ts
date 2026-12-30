@@ -1,3 +1,4 @@
+import { attempt, parseJson } from "@skoop/std/result";
 import type { LibraryView } from "@skoop/contract";
 import type { PickedRoot, ShellServer } from "@/player/native";
 
@@ -59,6 +60,26 @@ export const setupAt = (): Step | "done" | undefined => {
   return at === "done" || isStep(at) ? at : undefined;
 };
 export const saveSetup = (at: Step | "done") => localStorage.setItem(KEY, at);
+// How each step was left, for the stepper.
+export type Outcome = "done" | "skipped";
+const LEFT = "skoop.setup.steps";
+export const outcomes = (): Partial<Record<Step, Outcome>> =>
+  attempt("setup", () => localStorage.getItem(LEFT) ?? "{}")
+    .andThen((text) => parseJson(text))
+    .map((raw) =>
+      Object.fromEntries(
+        Object.entries(typeof raw === "object" && raw !== null ? raw : {}).filter(
+          ([step, how]) => isStep(step) && (how === "done" || how === "skipped"),
+        ),
+      ),
+    )
+    .unwrapOr({});
+export const saveOutcome = (step: Step, how: Outcome) =>
+  localStorage.setItem(LEFT, JSON.stringify({ ...outcomes(), [step]: how }));
+export const startSetup = () => {
+  localStorage.removeItem(LEFT);
+  saveSetup("folders");
+};
 // The browser's Back leads into the steps again; that does not reopen a finished setup.
 export const reached = (step: Step) => {
   if (setupAt() !== "done") saveSetup(step === "ready" ? "done" : step);

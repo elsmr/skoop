@@ -11,7 +11,7 @@ import { cap } from "@/shared/format";
 import { Help } from "@/shared/Help";
 import { m as msg } from "@/paraglide/messages";
 import { desktop, shellServer } from "@/player/native";
-import { saveSetup } from "@/settings/onboarding";
+import { startSetup } from "@/settings/onboarding";
 
 // The authorization server's login page. It sets the daemon's session
 // cookie, then sends the browser back to the /oauth/authorize URL it came
@@ -228,7 +228,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
     const err = current ? await claimWith(current) : first;
     setBusy(false);
     if (!err) {
-      if (claim) saveSetup("folders");
+      if (claim) startSetup();
       return onDone();
     }
     // The desktop app's own server never asks for its code; the button retries.
