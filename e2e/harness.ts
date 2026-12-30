@@ -614,7 +614,7 @@ export const home = async (
       "[disk]",
       "min_free_gb = 0",
       "[metadata]",
-      'order = ["cinemeta"]',
+      'order = ["tmdb", "omdb", "mdblist", "cinemeta"]',
       "[indexers.torznab.fake]",
       'url = "http://torznab.fake/torznab"',
       'api_key = "x"',

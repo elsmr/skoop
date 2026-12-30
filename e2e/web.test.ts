@@ -457,6 +457,7 @@ test("⌘K finds a catalogue title; its page offers releases by profile and Down
 
 test("settings: a key is tried when it is saved and never shown again; what config.toml sets has a lock", async () => {
   await page.goto(`${d.url}/settings/metadata`);
+  await page.getByRole("checkbox", { name: "TMDB" }).check();
   const tmdb = page.getByRole("form", { name: "TMDB" });
   const key = tmdb.getByLabel("API key");
   await key.fill("wrong");
@@ -470,7 +471,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   expect(await page.content()).not.toContain("a-real-key");
   await tmdb.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await tmdb.getByPlaceholder("Saved, not shown").waitFor({ state: "detached" });
+  await tmdb.waitFor({ state: "detached" });
 
   await page.goto(`${d.url}/settings/media-servers`);
   const plex = page.getByRole("form", { name: "Plex" });
@@ -488,10 +489,13 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   expect(await open.count()).toBe(0);
   await page.getByRole("checkbox", { name: "OpenSubtitles" }).check();
   await visible(open.getByLabel("Username"));
-  await page.getByRole("checkbox", { name: "SubDL" }).uncheck();
-  await subdl.waitFor({ state: "detached" });
-  await page.reload();
+  // config.toml has SubDL's key, but not which sites to use.
   const picked = page.getByRole("checkbox", { name: "SubDL" });
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");
+  await picked.uncheck();
+  await subdl.waitFor({ state: "detached" });
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
   await visible(picked);
   expect(await picked.isChecked()).toBe(false);
   await picked.check();
