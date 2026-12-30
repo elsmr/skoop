@@ -1,6 +1,6 @@
 import { okAsync, ResultAsync } from "@skoop/std/result";
 import { Button } from "@skoop/ui";
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import type { LibraryView } from "@skoop/contract";
 import { health, indexers, roots } from "@/api/settings";
@@ -40,6 +40,20 @@ const Next = ({ label, without, onNext }: { label: string; without?: string; onN
     </Button>
   </div>
 );
+
+const Indexers = ({ onNext }: { onNext: () => void }) => {
+  const [some, setSome] = useState(false);
+  return (
+    <>
+      <IndexersTab onList={(list) => setSome(list.length > 0)} />
+      <Next
+        label={some ? msg.continue() : msg.setup_skip()}
+        without={some ? undefined : msg.setup_no_indexer()}
+        onNext={onNext}
+      />
+    </>
+  );
+};
 
 const Subtitles = ({ onNext }: { onNext: () => void }) => {
   const languages = useMe((s) => s.me?.languages);
@@ -150,12 +164,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
       onBack={at > 0 ? go(-1) : undefined}
     >
       {step === "folders" && <YourMedia library={library} onSaved={(v) => (setLibrary(v), next())} onSkip={next} />}
-      {step === "indexers" && (
-        <>
-          <IndexersTab />
-          <Next label={msg.continue()} without={msg.setup_no_indexer()} onNext={next} />
-        </>
-      )}
+      {step === "indexers" && <Indexers onNext={next} />}
       {step === "info" && (
         <SettingsPage>
           <TmdbKey />
