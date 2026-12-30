@@ -1,0 +1,78 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { type Answers, never } from "../fixtures";
+import { at, OWN, REVIEW, Screen, settingsWith } from "./screen";
+
+const meta = {
+  title: "Review/Settings",
+  component: Screen,
+  parameters: REVIEW,
+} satisfies Meta<typeof Screen>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const tab = (name: string, answers: Answers = {}): Story => at(`/settings/${name}`, { ...OWN, ...answers });
+const AT = "2026-12-29T19:20:00.000Z";
+
+export const General: Story = at("/settings", OWN);
+export const Subtitles = tab("subtitles");
+export const Devices = tab("devices", {
+  "/api/me/devices": [
+    { family: "a", device: { name: "Living room TV", model: "Google TV Streamer" }, lastActive: AT },
+    { family: "b", device: { name: "Bedroom", model: "Chromecast HD" }, lastActive: "2026-12-12T20:00:00.000Z" },
+  ],
+  "/api/me/apps": [
+    {
+      client: "https://claude.ai/mcp.json",
+      name: "Claude",
+      verified: true,
+      resources: ["mcp"],
+      scopes: ["library:read", "downloads:write"],
+      grantedAt: "2026-12-01T10:00:00.000Z",
+      lastUsed: AT,
+    },
+  ],
+});
+export const NoDevices = tab("devices");
+// Only the desktop app has it.
+export const Server: Story = { ...tab("server"), globals: { platform: "windows" } };
+export const Library = tab("library");
+export const Metadata = tab("metadata");
+export const MetadataWithoutKeys = tab("metadata", { "/api/settings": settingsWith() });
+export const SubtitleSearch = tab("subtitle-search");
+export const MediaServers = tab("media-servers");
+export const Downloads = tab("downloads");
+export const Quality = tab("quality", {
+  "/api/settings/quality": {
+    default: { name: "living-room", source: "web" },
+    profiles: [
+      { id: "uhd", label: "4K, HDR preferred", source: "builtin" },
+      { id: "hd", label: "1080p", source: "builtin" },
+      { id: "compact", label: "Compact 1080p, x265", source: "builtin" },
+      {
+        id: "living-room",
+        label: "Living room",
+        source: "web",
+        layer: { label: "Living room", base: "uhd", hdr: ["hdr10"] },
+      },
+    ],
+  },
+});
+export const Playback = tab("playback");
+export const Indexers = tab("indexers");
+export const NoIndexers = tab("indexers", { "/api/indexers": [] });
+export const Trackers = tab("trackers", {
+  "/api/settings/trackers": { trackers: ["udp://tracker.example.org:1337/announce"], source: "web" },
+});
+export const System = tab("system");
+export const Users = tab("users", {
+  "/api/users": [
+    { id: 1, name: "dev", role: "owner", createdAt: "2026-06-01T10:00:00Z", active: true },
+    { id: 2, name: "mara", role: "manager", createdAt: "2026-08-14T10:00:00Z", active: true, provider: "Halden ID" },
+    { id: 3, name: "guest", role: "viewer", createdAt: "2026-11-02T10:00:00Z", active: false },
+  ],
+});
+// Most of it from the config file, which the app cannot change.
+export const FromTheConfigFile: Story = at("/settings/downloads");
+export const Loading = tab("metadata", { "/api/settings": never });
+// Someone who only watches.
+export const AsAViewer: Story = at("/settings", {}, { scope: "openid profile library:read media:read account watch" });

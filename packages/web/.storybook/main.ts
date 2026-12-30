@@ -8,10 +8,18 @@ import { mergeConfig } from "vite";
 // reaches dist. packages/ui's Storybook composes this one as "Organisms".
 const config: StorybookConfig = {
   framework: "@storybook/react-vite",
-  stories: ["../stories/*.stories.tsx"],
-  staticDirs: [{ from: "../stories/fixtures/images", to: "/images" }],
+  stories: ["../stories/**/*.stories.tsx"],
+  staticDirs: [
+    { from: "../stories/fixtures/images", to: "/images" },
+    { from: "../stories/fixtures/media", to: "/media" },
+  ],
   addons: ["@storybook/addon-a11y", "@storybook/addon-themes", "@storybook/addon-vitest"],
   core: { disableTelemetry: true },
+  features: { sidebarOnboardingChecklist: false },
+  // Review in the order a person meets the screens.
+  storySorts: [
+    { order: ["Review", ["Connect", "Sign in", "Setup", "Home", "Library", "Title page", "Player", "Settings"]] },
+  ],
   viteFinal: (vite) =>
     mergeConfig(vite, {
       plugins: [tailwind()],
