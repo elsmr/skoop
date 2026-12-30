@@ -16,13 +16,11 @@ const queries = ({ item, season, episode }: Want): string[] => {
   return [base];
 };
 
-const dedupe = (releases: Release[]) => {
-  const seen = new Set<string>();
-  return releases.filter((r) => {
-    const key = r.infoHash?.toLowerCase() ?? `${r.indexer}:${r.title}`;
-    return seen.has(key) ? false : (seen.add(key), true);
-  });
-};
+// One torrent from two indexers is the first one's, with the seeder count of whichever has one.
+const dedupe = (releases: Release[]): Release[] =>
+  [...Map.groupBy(releases, (r) => r.infoHash?.toLowerCase() ?? `${r.indexer}:${r.title}`).values()].flatMap((same) =>
+    same.slice(0, 1).map((r) => ({ ...r, seeders: same.find((x) => x.seeders !== undefined)?.seeders })),
+  );
 
 // A release must be for exactly this title (sequels share prefixes), for this year on
 // movies, and for the requested season/episode on shows.

@@ -200,8 +200,9 @@ export const score = ({ release, profile, minutes, kind }: ScoreInput): Scored =
   if (parsed.source === "cam") return { ...base, score: -1, rejected: "cam/telesync source" };
   if (kind === "movie" && parsed.source === undefined)
     return { ...base, score: -1, rejected: "no source tag (web/bluray/remux) on a movie" };
-  if ((release.seeders ?? 0) < profile.min_seeders)
-    return { ...base, score: -1, rejected: `${release.seeders ?? 0} seeders < ${profile.min_seeders}` };
+  // Many plain feeds give no count. Unknown is not none: it passes, and only scores nothing for it.
+  if (release.seeders !== undefined && release.seeders < profile.min_seeders)
+    return { ...base, score: -1, rejected: `${release.seeders} seeders < ${profile.min_seeders}` };
   if (parsed.resolution && !profile.resolutions.includes(parsed.resolution))
     return { ...base, score: -1, rejected: `${parsed.resolution} not in profile` };
   if (!profile.hdr.includes(parsed.hdr)) return { ...base, score: -1, rejected: `${parsed.hdr} not in profile` };
@@ -219,7 +220,7 @@ export const score = ({ release, profile, minutes, kind }: ScoreInput): Scored =
     ["codec", rankScore(profile.codecs, parsed.codec, 10)],
     ["bitrate", mbps !== undefined && window ? bitrateScore(mbps, window) : undefined],
     ["audio", audioScore(parsed.audio, profile.audio)],
-    ["seeders", Math.min(50, Math.log2((release.seeders ?? 0) + 1) * 8)],
+    ["seeders", release.seeders === undefined ? undefined : Math.min(50, Math.log2(release.seeders + 1) * 8)],
     ["proper", parsed.proper ? 10 : undefined],
     ["size known", release.sizeBytes ? 5 : undefined],
   ];

@@ -99,6 +99,13 @@ test("an error never repeats the address: the API key is in it", async () => {
   expect(JSON.stringify(check)).not.toContain("SECRET");
 });
 
+test("a seeder count a site does not know is no count, not zero", async () => {
+  const counts = ["12", 3, 0, "1,234", "", "N/A", -1, null];
+  serve(JSON.stringify(counts.map((s) => ({ title: "A", h: HASH, s }))));
+  const rs = (await custom("x", { ...base, hash: "h", seeders: "s" }).search("a", "movie"))._unsafeUnwrap();
+  expect(rs.map((r) => r.seeders)).toEqual([12, 3, 0, 1234, undefined, undefined, undefined, undefined]);
+});
+
 test("kinds outside the list are not searched", async () => {
   serve("[]");
   const rs = (await custom("x", { ...base, kinds: ["movie"] }).search("a", "series"))._unsafeUnwrap();
