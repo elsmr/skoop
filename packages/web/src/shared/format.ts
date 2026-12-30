@@ -6,6 +6,9 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // S01E03 as a person reads it, the way the TV writes it: S1:E3. Anything else, a season pack's S01 included, as is.
 export const shortKey = (key: string) => key.replace(/^S0*(\d+)E0*(\d+)$/, "S$1:E$2");
+// Episode keys in the order to watch them, specials last, as the daemon has them (core byAiring).
+export const byAiring = (a: string, b: string) =>
+  Number(a.startsWith("S00")) - Number(b.startsWith("S00")) || a.localeCompare(b);
 // The same episode in a sentence: "season 1, episode 3, The Long Way Down".
 // Providers call an episode without a title "Episode 3", which would only say it twice.
 export const episodeInWords = (key: string, title?: string) => {

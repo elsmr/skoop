@@ -430,8 +430,8 @@ export const MediaSummary = v.object({
 });
 export type MediaSummary = v.InferOutput<typeof MediaSummary>;
 // Series: aired episodes (to today) against what is on disk. `firstOwned` is
-// the lowest-numbered episode key on disk, what "play" on the card opens
-// before anything is watched.
+// the lowest-numbered episode key on disk, a special only when there is
+// nothing else: what "play" on the card opens before anything is watched.
 export const EpisodeStats = v.object({
   aired: int,
   owned: int,

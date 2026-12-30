@@ -25,7 +25,7 @@ import { useArtColour } from "@/shared/art";
 import { posterId } from "@/shared/Poster";
 import { Row } from "@/shared/row";
 import { undoable, useFetched, useTasks } from "@/shared/hooks";
-import { cap, date, list, percent, runtime, size } from "@/shared/format";
+import { byAiring, cap, date, list, percent, runtime, size } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { decadeOf } from "@/library/filters";
 import { cardStatus, hues, isActive, type Title, today } from "@/library/model";
@@ -179,12 +179,11 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
       reloadFiles();
     };
   }, [downloading, reloadFiles]);
-  // Where this user left off; else the movie, or the first episode on disk
-  // (keys sort as S01E02 strings).
+  // Where this user left off; else the movie, or the first episode on disk.
   const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
   const target =
     playable?.find((f) => f.key === watch?.next[imdbId]) ??
-    (playable ?? []).toSorted((a, b) => a.key.localeCompare(b.key))[0];
+    (playable ?? []).toSorted((a, b) => byAiring(a.key, b.key))[0];
   const partway = marks.find((r) => r.key === target?.key && !r.watched && r.position > 0);
   const play = playOptions({
     player,

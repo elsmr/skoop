@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { MediaInfo, type MediaItem, parse, type Probe, RESOLUTIONS } from "@skoop/contract";
 import {
+  byAiring,
   type Db,
   episodeKey,
   filesOf,
@@ -143,8 +144,7 @@ export const scanner = (
             const aired = eps.filter((e) => e.aired !== undefined && Temporal.PlainDate.compare(e.aired, today) <= 0);
             const owned = aired.filter((e) => have.has(episodeKey(e.season, e.episode)));
             // From the files alone: metadata can lack an episode, or be down.
-            const keys = fs.map((f) => f.key).toSorted();
-            const firstOwned = keys.find((k) => !k.startsWith("S00")) ?? keys[0];
+            const firstOwned = fs.map((f) => f.key).toSorted(byAiring)[0];
             // Providers that are down read as no episodes at all; what was counted stands until the next scan.
             const before = episodes.get(item.imdbId);
             if (eps.length === 0 && before) return { ...before, firstOwned };

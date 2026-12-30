@@ -2,7 +2,7 @@ import type { DownloadRow, MediaFile, Snapshot } from "@skoop/contract";
 import { type Hidden, hidden, isFailure } from "@/activity/dismissed";
 import { artOf, readyOf, stalledWords } from "@/library/card";
 import { cardStatus, merge, type Title } from "@/library/model";
-import { left, percent, shortKey } from "@/shared/format";
+import { byAiring, left, percent, shortKey } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 
 // The tray speaks per title: a season pack and three single episodes of one
@@ -50,7 +50,7 @@ export const ready = (snap: Snapshot | undefined, h: Hidden): Ready[] => {
 export const playTarget = (files: MediaFile[], next?: string): { key: string; arriving: boolean } | undefined => {
   const playable = files
     .filter((f) => !f.downloading || f.downloading.ready)
-    .toSorted((a, b) => a.key.localeCompare(b.key));
+    .toSorted((a, b) => byAiring(a.key, b.key));
   const arriving = playable.find((f) => f.downloading);
   if (arriving) return { key: arriving.key, arriving: true };
   const f = playable.find((x) => x.key === next) ?? playable[0];

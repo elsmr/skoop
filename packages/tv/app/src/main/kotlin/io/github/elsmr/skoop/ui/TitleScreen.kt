@@ -231,7 +231,9 @@ fun TitleScreen(
   val episodes = detail?.seasons?.flatMap { it.episodes } ?: emptyList()
   val target =
     if (kind == "movie") (if ("movie" in owned) "movie" else null)
-    else watch?.next?.get(imdbId)?.takeIf { it in owned } ?: files.map { it.key }.filter { it != "movie" }.minOrNull()
+    else
+      watch?.next?.get(imdbId)?.takeIf { it in owned }
+        ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(compareBy({ it.startsWith("S00") }, { it }))
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
   val nextCard = next?.takeIf { it.still != null || it.overview != null }
