@@ -2,6 +2,7 @@
   "bundle": {
     "targets": ["nsis"],
     "windows": {
+      "signCommand": "bun ../../packaging/codesign.ts %1",
       "nsis": {
         "installerHooks": "installer/hooks.nsh",
         "installerIcon": "icons/icon.ico",

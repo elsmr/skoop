@@ -107,6 +107,26 @@ This installs the newest server release's tarball into `~/.local/bin`. Server re
 `skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
 (`packaging/release.sh`). While the repository is private, so are its releases.
 
+### Is it really Skoop?
+
+The Windows and macOS builds are signed with Skoop's own certificate, not one bought from Microsoft's
+or Apple's partners, so both still warn when you first open a download. On Windows choose **More info**,
+then **Run anyway**; on macOS close the warning, then choose **Open Anyway** under System Settings ›
+Privacy & Security. To check that a file comes from here, compare its certificate's SHA-256
+fingerprint:
+
+```
+34:E3:A0:D7:F4:E1:C6:32:88:12:6E:C2:08:62:C1:42:4B:2D:50:E5:E4:89:52:57:3D:66:91:62:51:18:6A:2C
+```
+
+```sh
+# macOS
+codesign -d --extract-certificates=/tmp/skoop- /Applications/Skoop.app
+openssl x509 -inform der -in /tmp/skoop-0 -noout -fingerprint -sha256
+# Windows, in PowerShell: the same without the colons
+(Get-AuthenticodeSignature .\Skoop_*-setup.exe).SignerCertificate.GetCertHashString("SHA256")
+```
+
 ## Getting started
 
 Open `http://<host>:5700/`:

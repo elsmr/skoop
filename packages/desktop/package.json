@@ -4,6 +4,6 @@
   "private": true,
   "scripts": {
     "sidecar": "bun sidecar.ts",
-    "bundle": "bun sidecar.ts && bun deps.ts && bunx @tauri-apps/cli@2 build --config tauri.bundle.conf.json && bun appimage.ts"
+    "bundle": "bun sidecar.ts && bun deps.ts && bunx @tauri-apps/cli@2 build --config tauri.bundle.conf.json && bun appimage.ts && bun dmg.ts"
   }
 }

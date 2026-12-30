@@ -256,7 +256,13 @@ server 0.1.4, web 0.1.1` and publishes a release per moved component:
   the repository's latest, so `install.sh` finds it.
 - `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
   from the TV version. Its APK also replaces the one on the rolling `tv-latest` release.
-- `desktop-v<version>`: not built by the workflow yet.
+- `desktop-v<version>`: the Windows installer and the macOS `.dmg`. The job has not run yet.
+
+macOS and Windows files are signed by `packaging/codesign.ts` with our own certificate; its
+fingerprint is in the README. It needs `SKOOP_CODESIGN_P12` (the key's path) and
+`SKOOP_CODESIGN_PASSWORD`, and for Windows files `osslsigncode`; without the key a build works and
+is unsigned (ad hoc on macOS). In the workflow both are secrets, the first one the file in base64.
+A new certificate makes macOS ask again for what it had granted the app, so keep a copy of the key.
 
 Release and image are as private as the repository. A merge without a changeset releases nothing.
 Run by hand (`workflow_dispatch`), it builds one component at a given version and publishes only

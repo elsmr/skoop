@@ -4,6 +4,7 @@
 # The workflow runs exactly this; a local run produces the same files.
 # SKOOP_BASE_URL is where the formula fetches from; the default is the GitHub
 # release server-v<version>, `file://…/dist/release` tests it offline.
+# With SKOOP_CODESIGN_P12 and _PASSWORD set, the macOS and Windows binaries are signed (codesign.ts).
 # One host cross-compiles all five targets, embedding each one's rqbit addon:
 # packages/rqbit/rqbit.<os>-<arch>[-gnu].node must exist for every target
 # (`bun run build:rqbit <rust triple>`; the workflow builds each on its own
@@ -23,12 +24,14 @@ out=packages/cli/dist/release
 rm -rf "$out" && mkdir -p "$out"
 for t in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
   (cd packages/cli && bun build --compile --minify --target="bun-$t" src/main.ts --outfile "dist/release/$t/skoop")
+  case $t in darwin-*) bun packaging/codesign.ts "$out/$t/skoop" ;; esac
   COPYFILE_DISABLE=1 tar --no-xattrs -C "$out/$t" -czf "$out/skoop-$t.tar.gz" skoop
   rm -r "$out/$t"
 done
 # Windows (experimental) gets a zip, which Explorer opens; the formula never lists it.
 (cd packages/cli && bun build --compile --minify --target=bun-windows-x64 src/main.ts --outfile dist/release/windows-x64/skoop.exe &&
   bun windows-version.ts dist/release/windows-x64/skoop.exe)
+bun packaging/codesign.ts "$out/windows-x64/skoop.exe"
 (cd "$out/windows-x64" && zip -q -X ../skoop-windows-x64.zip skoop.exe)
 rm -r "$out/windows-x64"
 (cd "$out" && shasum -a 256 skoop-*.tar.gz skoop-windows-x64.zip > SHA256SUMS && cat SHA256SUMS)
