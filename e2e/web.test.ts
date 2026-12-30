@@ -265,6 +265,38 @@ test("organize: a viewer opening its URL lands on Settings › General", async (
   await viewer.close();
 });
 
+test("desktop: the wheel scrolls Home with the pointer over a row or the genres, and the page does not bounce", async () => {
+  const p = await browser.newPage({
+    viewport: { width: 1280, height: 400 },
+    storageState: await page.context().storageState(),
+  });
+  await p.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () => (document.documentElement.dataset.desktop = "windows")),
+  );
+  await p.goto(d.url);
+  for (const row of [
+    p.locator(".title-row").first(),
+    p.getByRole("region", { name: "Browse by genre" }).locator("ul"),
+  ]) {
+    await visible(row);
+    await p.evaluate(() => scrollTo(0, 0));
+    await row.hover();
+    const from = await p.evaluate(() => scrollY);
+    // Up when Playwright had to scroll the row into view, else down.
+    await p.mouse.wheel(0, from > 0 ? -100 : 100);
+    expect(await until(async () => ((await p.evaluate(() => scrollY)) !== from ? true : undefined), 5000)).toBe(true);
+  }
+  await p.goto(`${d.url}/settings`);
+  await visible(p.getByRole("heading", { name: "General" }));
+  const bounce = await p.evaluate(() =>
+    [document.documentElement, document.querySelector(".overflow-y-auto")].map(
+      (el) => el && getComputedStyle(el).overscrollBehavior,
+    ),
+  );
+  expect(bounce).toEqual(["none", "none"]);
+  await p.close();
+});
+
 test("player mounts and streams the file; nothing trips the page's CSP", async () => {
   const media = page.waitForResponse((r) => r.url().includes(`/media/${MOVIE.imdb_id}/movie/`) && r.ok());
   await page.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);

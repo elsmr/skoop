@@ -72,9 +72,14 @@ html[data-desktop] :is(p, input, textarea, [contenteditable]) {
 html[data-desktop] :is(a, .cursor-pointer, .slider) {
   cursor: default;
 }
+/* No rubber band. Only what scrolls vertically stops a vertical wheel: a row
+   scrolls sideways but counts as a scroller both ways, and would swallow it. */
 html[data-desktop],
-html[data-desktop] * {
+html[data-desktop] .overflow-y-auto {
   overscroll-behavior: none;
+}
+html[data-desktop] * {
+  overscroll-behavior-x: none;
 }
 
 /* The desktop shell's mpv draws under the webview: while the player shows it
