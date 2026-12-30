@@ -286,6 +286,8 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   await page.goto(`${d.url}/settings/media-servers`);
   const plex = page.getByRole("form", { name: "Plex" });
   await plex.getByLabel("Address").fill("nas:32400");
+  await plex.getByRole("button", { name: "Test and save" }).click();
+  await visible(plex.getByRole("alert").filter({ hasText: "Fill this in too." }));
   await plex.getByLabel("Token").fill("t");
   await plex.getByRole("button", { name: "Test and save" }).click();
   await visible(plex.getByRole("alert").filter({ hasText: "must be an http(s) URL" }));
@@ -318,7 +320,15 @@ test("settings: moving asks first, a refused value says why beside its field, a 
   expect(await saved("naming.movie")).toBeUndefined();
 
   await page.goto(`${d.url}/settings/quality`);
+  await page.getByRole("button", { name: "Advanced" }).click();
+  const most = page.getByLabel("1080p: at most");
+  await most.pressSequentially("10.05");
+  expect(await most.inputValue()).toBe("10.05");
+  await page.getByRole("button", { name: "Save" }).click();
+  await until(async () => (await saved("quality.bitrate.1080p.max")) === 10.05 || undefined);
+  expect(await saved("quality.bitrate.1080p.max")).toBe(10.05);
   await page.getByLabel("Add a title").selectOption({ label: MOVIE.name });
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await page.getByLabel(`Profile of ${MOVIE.name}`).selectOption("compact");
   await until(async () => (await saved(`titles.${MOVIE.imdb_id}.quality`)) === "compact" || undefined);
   expect(await saved(`titles.${MOVIE.imdb_id}.quality`)).toBe("compact");

@@ -84,6 +84,20 @@ test("season pack divides size by episode count", () => {
   expect(score({ profile: uhd, minutes: 450, release: pack }).rejected).toBeUndefined();
 });
 
+test("one end of a bitrate window set past the profile's other end moves that one away, so something still fits", () => {
+  const at = (bitrate: { min?: number; max?: number }, mbps: number) =>
+    score({
+      profile: layer(hd, { bitrate: { "1080p": bitrate } }),
+      ...movie,
+      release: rel("H.2017.1080p.WEB-DL", mbps),
+    }).rejected;
+  expect(at({ max: 1.5 }, 1.2)).toBeUndefined();
+  expect(at({ max: 1.5 }, 1.8)).toMatch(/Mbps/);
+  expect(at({ min: 30 }, 35)).toBeUndefined();
+  expect(at({ min: 30 }, 20)).toMatch(/Mbps/);
+  expect(at({ max: 10 }, 1)).toMatch(/Mbps/);
+});
+
 test("layers: named profile ← [quality] keys ← per-kind; bitrate merges per resolution", () => {
   const user = { small: { base: "hd", bitrate: { "1080p": { max: 10 } } } };
   expect(namedProfile("small", user)?.bitrate["1080p"]).toEqual({ min: 2, max: 10 });

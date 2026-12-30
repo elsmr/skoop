@@ -395,7 +395,8 @@ const Tweaks = () => {
 const PIN = /^titles\.(tt\d+)\.quality$/;
 
 // Titles that download by a profile of their own, whatever the default is.
-const Pins = ({ profiles }: { profiles: QualityView["profiles"] }) => {
+const Pins = ({ profiles, fallback }: { profiles: QualityView["profiles"]; fallback: string }) => {
+  const [adding, setAdding] = useState("");
   const { all, put } = useStore();
   const library = useLive((l) => l.library) ?? [];
   const [busy, run] = useTask();
@@ -448,21 +449,25 @@ const Pins = ({ profiles }: { profiles: QualityView["profiles"] }) => {
         </List>
       )}
       {free.length > 0 && (
-        <Select
-          aria-label={msg.pins_add()}
-          value=""
-          disabled={busy}
-          onChange={(e) => void set(e.target.value, profiles[0]?.id ?? "")}
-        >
-          <option value="" disabled>
-            {msg.pins_add()}…
-          </option>
-          {free.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.title}
-            </option>
-          ))}
-        </Select>
+        <div className="flex items-center gap-2">
+          <Select aria-label={msg.pins_add()} value={adding} onChange={(e) => setAdding(e.target.value)}>
+            <option value="">{msg.pins_pick()}</option>
+            {free.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            icon={<Plus />}
+            disabled={busy || !free.some((t) => t.id === adding)}
+            onClick={() => void set(adding, fallback)}
+          >
+            {msg.add()}
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -470,10 +475,10 @@ const Pins = ({ profiles }: { profiles: QualityView["profiles"] }) => {
 
 export const QualityTab = () => (
   <Profiles>
-    {({ profiles }) => (
+    {({ profiles, default: { name } }) => (
       <SettingsPage>
         <Tweaks />
-        <Pins profiles={profiles} />
+        <Pins profiles={profiles} fallback={name} />
       </SettingsPage>
     )}
   </Profiles>

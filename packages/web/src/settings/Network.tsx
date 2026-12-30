@@ -1,16 +1,16 @@
-import { desktop, shellServer } from "@/player/native";
+import { Skeleton } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
-import { useFetched } from "@/shared/hooks";
 import { networkRisks } from "./cutoff";
-import { Advanced, risksOf, Setting, SettingsForm, SettingsPage, useStore } from "./Setting";
+import { Advanced, risksOf, Setting, SettingsForm, SettingsPage, useSaving, useStore } from "./Setting";
 
 const Network = () => {
   const { of } = useStore();
-  const [server] = useFetched(shellServer);
+  const saving = useSaving();
+  if (!saving) return <Skeleton className="h-40" />;
   // The desktop app starts its own server with this variable, and nobody there set it.
-  const byApp = desktop() !== undefined && server?.local === true && of("daemon.listen").source === "env";
+  const byApp = saving.app && of("daemon.listen").source === "env";
   return (
-    <SettingsForm ask={(patch) => risksOf(networkRisks(patch, of, new URL(location.origin)))}>
+    <SettingsForm ask={(patch) => risksOf(networkRisks(patch, of, new URL(location.origin), saving))}>
       <Setting
         k="daemon.listen"
         label={msg.network_listen()}
@@ -22,6 +22,7 @@ const Network = () => {
         k="daemon.origins"
         label={msg.network_origins()}
         hint={msg.network_origins_hint()}
+        wrong={msg.network_origins_wrong()}
         as="lines"
         placeholder="https://skoop.example.com"
       />

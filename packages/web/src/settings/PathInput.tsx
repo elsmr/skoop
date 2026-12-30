@@ -17,12 +17,14 @@ export const PathInput = ({
   onChange,
   readOnly,
   placeholder = "/media/Movies",
+  describedBy,
 }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
   readOnly?: boolean;
   placeholder?: string;
+  describedBy?: string;
 }) => {
   const [dirs, setDirs] = useState<string[]>([]);
   const [exists, setExists] = useState(true);
@@ -46,6 +48,7 @@ export const PathInput = ({
         <PopoverAnchor asChild>
           <CommandPrimitive.Input
             aria-label={label}
+            aria-describedby={describedBy}
             value={value}
             onValueChange={onChange}
             readOnly={readOnly}

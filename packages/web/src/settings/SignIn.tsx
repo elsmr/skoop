@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { Button, Callout, Input } from "@skoop/ui";
-import { me } from "@/api/users";
+import { Button, Callout, Input, Skeleton } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
-import { useFetched } from "@/shared/hooks";
 import { signInRisks } from "./cutoff";
-import { Advanced, risksOf, Setting, SettingsForm, SettingsPage, text, texts, useStore } from "./Setting";
+import { Advanced, risksOf, Setting, SettingsForm, SettingsPage, text, texts, useSaving, useStore } from "./Setting";
 
 const OIDC = "auth.oidc";
 const SCIM = "auth.scim";
@@ -84,7 +82,13 @@ const Token = () => {
   // Shown only while it is the one just made, for the provider to be given.
   const [made, setMade] = useState<string>();
   return (
-    <Setting k={`${SCIM}.token`} label={msg.scim_token()} hint={msg.scim_token_hint()} as="own">
+    <Setting
+      k={`${SCIM}.token`}
+      label={msg.scim_token()}
+      hint={msg.scim_token_hint()}
+      wrong={msg.scim_token_wrong()}
+      as="own"
+    >
       {({ id, value, set, locked, describedBy }) => (
         <>
           <div className="flex items-center gap-2">
@@ -123,13 +127,16 @@ const Token = () => {
 
 const Provider = () => {
   const { of } = useStore();
-  const [link] = useFetched(() => me.provider());
+  const saving = useSaving();
   const [settingUp, setSettingUp] = useState(false);
   const origins = texts(of("daemon.origins").value);
-  const base = origins[0] === undefined ? location.origin : new URL(origins[0]).origin;
+  // Where the provider's sign-in works, which is on https unless told otherwise.
+  const main = origins.find((o) => o.startsWith("https:")) ?? origins[0];
+  const base = main === undefined ? location.origin : new URL(main).origin;
   const inUse = of(`${OIDC}.issuer`).set;
   const name = text(of(`${OIDC}.name`).value);
-  const ask = (patch: Record<string, unknown>) => risksOf(signInRisks(patch, of, link));
+  if (!saving) return <Skeleton className="h-24" />;
+  const ask = (patch: Record<string, unknown>) => risksOf(signInRisks(patch, of, saving));
   if (!inUse && !settingUp)
     return (
       <div className="flex items-center justify-between gap-4">
@@ -148,11 +155,10 @@ const Provider = () => {
         title={msg.provider_title()}
         about={msg.provider_about()}
         clears={[...OIDC_KEYS, ...SCIM_KEYS]}
-        removing={[
-          msg.provider_remove_hint({ name }),
-          ...(link?.password === false ? [msg.risk_no_password()] : []),
-          msg.risk_claim_back(),
-        ].join(" ")}
+        removing={{
+          title: msg.setting_remove_q({ name }),
+          description: msg.provider_remove_hint({ name }),
+        }}
         ask={ask}
       >
         {inUse && of(`${OIDC}.allow_http`).value !== true && !origins.some((o) => o.startsWith("https:")) && (
@@ -173,12 +179,18 @@ const Provider = () => {
           <Tell label={msg.provider_logout()} address={`${base}/oauth/oidc/backchannel-logout`} />
           <Groups at={OIDC} />
           <Setting k={`${OIDC}.groups_claim`} label={msg.provider_claim()} mono />
-          <Setting k={`${OIDC}.scopes`} label={msg.provider_scopes()} as="lines" />
+          <Setting k={`${OIDC}.scopes`} label={msg.provider_scopes()} wrong={msg.provider_scopes_wrong()} as="lines" />
           <Setting k={`${OIDC}.allow_http`} label={msg.provider_http()} hint={msg.provider_http_hint()} as="switch" />
         </Advanced>
       </SettingsForm>
       {(inUse || of(`${SCIM}.token`).set) && (
-        <SettingsForm title={msg.scim_title()} about={msg.scim_about()} clears={SCIM_KEYS} ask={ask}>
+        <SettingsForm
+          title={msg.scim_title()}
+          about={msg.scim_about()}
+          clears={SCIM_KEYS}
+          removing={{ title: msg.scim_remove_q(), description: msg.scim_remove_hint() }}
+          ask={ask}
+        >
           <Tell label={msg.scim_address()} address={`${base}/scim/v2`} />
           <Token />
           <Setting k={`${SCIM}.token_expires`} label={msg.scim_expires()} hint={msg.scim_expires_hint()} as="date" />

@@ -248,6 +248,7 @@ test("a value the daemon could not start or be reached with is refused", async (
   const cases: [string, unknown, (string | RegExp)?][] = [
     ["daemon.listen", "nowhere", "host:port"],
     ["daemon.listen", "[::1]:5700", "host:port"],
+    ["daemon.listen", "localhost:5700", "127.0.0.1"],
     ["daemon.listen", "127.0.0.1:99999", "host:port"],
     ["daemon.listen", `127.0.0.1:${taken.port}`, "cannot listen there"],
     ["daemon.listen", "203.0.113.1:5700", "cannot listen there"],

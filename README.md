@@ -308,10 +308,29 @@ not, also for an owner who never had a password or was turned off: it turns them
 Settings → Users. An account at your provider still signs them in too. If it isn't theirs, unlink it
 under Settings → General, then remove TVs and apps they don't know under Settings → Devices: those stay.
 
+The desktop app's own server keeps its data apart, so there the command needs the app's `skoop` and folders:
+
+```sh
+# macOS
+cd ~/Library/Application\ Support/dev.skoop.desktop
+SKOOP_CONFIG_DIR="$PWD" SKOOP_DATA_DIR="$PWD" /Applications/Skoop.app/Contents/MacOS/skoop claim elias
+```
+
+```powershell
+# Windows, in PowerShell
+$env:SKOOP_CONFIG_DIR = "$env:APPDATA\dev.skoop.desktop"
+$env:SKOOP_DATA_DIR = "$env:LOCALAPPDATA\dev.skoop.desktop"
+& "$env:LOCALAPPDATA\Skoop\skoop.exe" claim elias
+```
+
+`skoop claim` works for whoever is an owner at that moment, and says who they are. If groups at your provider
+made you a viewer or turned you off, put `owner_groups` right before the next start, or they do it again.
+
 Locked out by an address set under Settings → Network instead? On the machine itself, open
 `http://127.0.0.1:5700` (your port, or the address in `daemon.listen`): Skoop's own IP addresses are let in
-whatever `daemon.origins` says. If it listens somewhere nobody can reach, start it with
-`SKOOP_DAEMON__LISTEN=127.0.0.1:5700`, which wins over what was saved in the app.
+whatever `daemon.origins` says. In Docker that holds when the port outside is the one inside. What always
+works is starting Skoop with `SKOOP_DAEMON__ORIGINS='["http://192.168.1.7:5700"]'` or
+`SKOOP_DAEMON__LISTEN=127.0.0.1:5700`: a variable wins over what was saved in the app.
 
 #### Sign in with your own provider
 
