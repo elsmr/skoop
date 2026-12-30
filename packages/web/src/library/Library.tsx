@@ -124,7 +124,8 @@ export const LibraryHeader = ({
           ))}
         </nav>
 
-        <div className="flex items-center justify-end gap-1.5">
+        {/* Into the header's padding: the window's buttons are at its edge, and the nav stays centred. */}
+        <div className="flex items-center justify-end gap-1.5 titlebar:-me-4 titlebar:pe-(--toolbar-end) titlebar:sm:-me-6 titlebar:lg:-me-14">
           {!connected && (
             <span role="status" title={error ?? msg.reconnecting()} className="px-1 text-warning">
               <WifiOff aria-hidden className="size-4" />

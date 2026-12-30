@@ -105,7 +105,10 @@ const Card = ({
   return (
     <main className="glow relative grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center overflow-hidden p-4 sm:p-6">
       <title>{msg.a11y_page_title({ page: title })}</title>
-      <div data-tauri-drag-region className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block" />
+      <div
+        data-tauri-drag-region
+        className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block titlebar:block"
+      />
       <div className="w-full max-w-lg space-y-6 rounded-xl border bg-background/60 p-5 shadow-float glass sm:p-8">
         <div className="space-y-1">
           <div className="flex h-8 items-center justify-between text-meta text-muted-foreground">

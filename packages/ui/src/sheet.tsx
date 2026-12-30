@@ -57,7 +57,7 @@ const SIDE = {
   ),
   right: cn(
     DRAWER,
-    "inset-y-0 right-0 h-full w-3/4 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-96",
+    "inset-y-0 right-0 h-full w-3/4 titlebar:top-(--toolbar-h) titlebar:h-auto data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-96",
   ),
   panel: cn(
     surface,

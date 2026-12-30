@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   AudioLines,
   Captions,
   ListVideo,
@@ -77,12 +78,16 @@ export const TopBar = ({
     data-zone="top"
     inert={away}
     onMouseDown={keepFocus}
-    className={cn("absolute inset-x-0 top-0 px-5 pt-4 macos:px-0 macos:pt-0", FADE, away && "opacity-0")}
+    className={cn(
+      "absolute inset-x-0 top-0 px-5 pt-4 macos:px-0 macos:pt-0 titlebar:px-0 titlebar:pt-0",
+      FADE,
+      away && "opacity-0",
+    )}
   >
     <div
       data-tauri-drag-region="deep"
       className={cn(
-        "flex origin-top items-start gap-3 macos:h-(--toolbar-h) macos:items-center macos:ps-(--toolbar-inset) macos:pe-4",
+        "flex origin-top items-start gap-3 macos:h-(--toolbar-h) macos:items-center macos:ps-(--toolbar-inset) macos:pe-4 titlebar:h-(--toolbar-h) titlebar:items-center titlebar:ps-3 titlebar:pe-(--toolbar-end)",
         DRIFT,
         away && "-translate-y-2 scale-98",
       )}
@@ -93,8 +98,15 @@ export const TopBar = ({
         <TitleInfo item={item} lastAired={lastAired} title={title} label={label} onWake={onWake} />
       )}
       <Tip label={keep ? msg.close_keep_playing() : msg.close()} keys={keysOf("player.close")} side="bottom">
-        <IconButton data-nav="close" className={CONTROL} onClick={onClose} label={msg.close_player()}>
-          <X className="size-5" />
+        {/* Beside the window's own close button a second X would be a trap: there it is the way back, on the left. */}
+        <IconButton
+          data-nav="close"
+          className={cn(CONTROL, "titlebar:-order-1")}
+          onClick={onClose}
+          label={msg.close_player()}
+        >
+          <X className="size-5 titlebar:hidden" />
+          <ArrowLeft className="hidden size-5 titlebar:block" />
         </IconButton>
       </Tip>
     </div>

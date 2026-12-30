@@ -11,6 +11,8 @@
 /* The desktop shell's macOS window has no title bar (packages/desktop): the
    page runs to the top edge under the traffic lights. */
 @custom-variant macos (&:where([data-desktop="macos"] *));
+/* On Windows and Linux it draws its buttons over the page's top right corner (packages/desktop/src/titlebar.js). */
+@custom-variant titlebar (&:where([data-window-buttons] *));
 
 /* Focus: the ring utilities draw the thin line; this adds a glow that fades
    out from it. Unlayered so it composes with the utilities' box-shadow. */
@@ -71,6 +73,26 @@ html[data-desktop="macos"] {
 /* The player's full screen hides the lights. */
 html[data-desktop="macos"]:has(:fullscreen) {
   --toolbar-inset: var(--space-md);
+}
+
+/* As tall as the caption buttons of a Windows app with controls in its title bar. */
+html[data-window-buttons] {
+  --toolbar-h: --spacing(12);
+  --toolbar-end: var(--window-buttons);
+  --header-h: var(--toolbar-h);
+  --header-h-compact: var(--toolbar-h);
+}
+html[data-window-buttons]:has(:fullscreen) {
+  --toolbar-end: var(--space-md);
+}
+/* Over the player's picture they are its controls, and leave with them. */
+html[data-window-buttons]:has([data-zone="top"]) {
+  --window-buttons-color: var(--scrim-foreground);
+}
+html[data-window-buttons]:has([data-zone="top"][inert]) {
+  --window-buttons-opacity: 0;
+  /* A tap where Close is unseen is for the player. */
+  --window-buttons-events: none;
 }
 
 /* The desktop shell: the chrome acts like an app's rather than a page's. */
