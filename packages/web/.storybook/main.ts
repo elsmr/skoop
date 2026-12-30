@@ -11,7 +11,9 @@ const messages: Plugin = {
     const texts = fileURLToPath(new URL("../messages", import.meta.url));
     server.watcher.add(texts);
     server.watcher.on("change", (file) => {
-      if (file.startsWith(texts)) void compileMessages();
+      if (!file.startsWith(texts)) return;
+      // A typecheck may be compiling them at the same moment; what it writes shows as well.
+      compileMessages().catch((e: unknown) => console.error("texts not compiled", e));
     });
   },
 };
