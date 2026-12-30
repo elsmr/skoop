@@ -5,13 +5,13 @@ import { Link } from "wouter";
 import { useWatch } from "@/api/watch";
 import { artOf } from "@/library/card";
 import { partwayMark, targetKey, type Title } from "@/library/model";
-import { programme, type Section, type Spotlight as Chosen } from "@/library/programme";
-import { TitleCard } from "@/library/TitleCard";
+import { programme, type Section, type Spotlight as Chosen, why } from "@/library/programme";
+import { TitleCard, useEpisodeTitle } from "@/library/TitleCard";
 import { rowKeyNav } from "@/keys";
 import { m as msg } from "@/paraglide/messages";
 import { usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
-import { ago, left, percent, shortKey } from "@/shared/format";
+import { left } from "@/shared/format";
 import { useArtColour } from "@/shared/art";
 import { Poster } from "@/shared/Poster";
 import { Button, Chip, Heading, ProgressLine, Skeleton } from "@skoop/ui";
@@ -19,16 +19,6 @@ import { Row } from "@/shared/row";
 import { seedOf } from "@/title/seed";
 
 type Watch = WatchState | undefined;
-
-const why = ({ t, reason }: Chosen, watch: Watch) => {
-  if (reason === "fresh") return msg.home_spotlight_fresh({ when: ago(t.addedAt ?? "") });
-  const key = targetKey(t, watch) ?? "";
-  if (reason === "new") return msg.home_spotlight_new({ when: ago(t.episodes?.latestAired ?? ""), key: shortKey(key) });
-  const mark = partwayMark(t, watch, key);
-  return mark?.duration
-    ? msg.home_spotlight_resume_at({ percent: percent(mark.position / mark.duration) })
-    : msg.home_spotlight_resume_next({ key: shortKey(key) });
-};
 
 // The one thing best watched next, across the top of the page under the
 // header: no carousel, no autoplay. Its art sits to the right and dissolves
@@ -40,6 +30,7 @@ const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
   // says why it cannot play a file and what else can.
   const key = targetKey(t, watch);
   const mark = partwayMark(t, watch, key);
+  const episodeTitle = useEpisodeTitle(t.imdbId, key);
   const src = artOf(t, "backdrop");
   const art = useArtColour(src);
   return (
@@ -69,7 +60,7 @@ const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
         <h2 id="spotlight" className="text-display-sm font-semibold md:text-display">
           {t.title}
         </h2>
-        <p className="mt-3 max-w-[46ch] text-body">{why(pick, watch)}</p>
+        <p className="mt-3 max-w-[46ch] text-body">{why(pick, watch, episodeTitle)}</p>
         {mark?.duration ? (
           <div className="mt-3.5 flex items-center gap-3 text-meta text-muted-foreground">
             <ProgressLine value={mark.position / mark.duration} className="w-42" />
@@ -81,7 +72,7 @@ const Spotlight = ({ pick, watch }: { pick: Chosen; watch: Watch }) => {
             <Button asChild size="lg" className="max-md:flex-1">
               <Link href={playPath(t.imdbId, key)} state={seedOf(t)} data-card>
                 <Play aria-hidden className="fill-current" />
-                {mark ? msg.resume() : key === "movie" ? msg.play() : msg.home_play_key({ key: shortKey(key) })}
+                {mark ? msg.resume() : msg.play()}
               </Link>
             </Button>
           )}

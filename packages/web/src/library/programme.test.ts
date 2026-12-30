@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields the programme reads */
 import { expect, test } from "bun:test";
 import type { DownloadRow, WatchState } from "@skoop/contract";
-import { programme } from "./programme";
+import { programme, why } from "./programme";
 import type { Title } from "./model";
 
 const NOW = Date.parse("2024-06-10T12:00:00Z");
@@ -137,4 +137,26 @@ test("rows run in programme order", () => {
     "series",
     "movie",
   ]);
+});
+
+test("the spotlight's line names the episode in words, with its title when it is known", () => {
+  const mid = (duration?: number) =>
+    watch({
+      next: { tide: "S01E04" },
+      rows: [{ imdbId: "tide", key: "S01E04", position: 30, duration, watched: false }] as WatchState["rows"],
+    });
+  const line = (t: Title, reason: "new" | "resume" | "fresh", o = watch(), name?: string) =>
+    why({ t, reason }, o, name, NOW);
+  expect(line(tide, "resume", w, "The Long Way Down")).toBe("Next up: season 1, episode 4, The Long Way Down.");
+  expect(line(tide, "resume", w)).toBe("Next up: season 1, episode 4.");
+  expect(line(tide, "resume", mid(60), "Who Goes There?")).toBe(
+    "You stopped 50% of the way into season 1, episode 4, Who Goes There?",
+  );
+  expect(line(tide, "resume", mid())).toBe("You stopped partway into season 1, episode 4.");
+  expect(line(quiet, "new", watch(), "Static")).toBe(
+    "A new episode came out 2d ago. Next up: season 1, episode 1, Static.",
+  );
+  expect(line(quiet, "fresh")).toBe("Added 30d ago, not watched yet. First up: season 1, episode 1.");
+  expect(line(harbor, "fresh")).toBe("Added 3d ago, not watched yet.");
+  expect(line(harbor, "resume")).toBe("You stopped partway in.");
 });

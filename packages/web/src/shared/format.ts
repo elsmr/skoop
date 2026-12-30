@@ -6,6 +6,17 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // S01E03 as a person reads it, the way the TV writes it: S1:E3. Anything else, a season pack's S01 included, as is.
 export const shortKey = (key: string) => key.replace(/^S0*(\d+)E0*(\d+)$/, "S$1:E$2");
+// The same episode in a sentence: "season 1, episode 3, The Long Way Down".
+// Providers call an episode without a title "Episode 3", which would only say it twice.
+export const episodeInWords = (key: string, title?: string) => {
+  const [, season, episode] = /^S(\d+)E(\d+)$/.exec(key) ?? [];
+  if (season === undefined || episode === undefined) return key;
+  const place =
+    Number(season) === 0
+      ? msg.special_in_words({ episode: Number(episode) })
+      : msg.episode_in_words({ season: Number(season), episode: Number(episode) });
+  return title && !/^episode \d+$/i.test(title) ? msg.episode_in_words_titled({ episode: place, title }) : place;
+};
 
 // "2008–2013" for a show that ended, "2008–" while it runs; a bare year otherwise.
 export const years = (item: Pick<MediaItem, "kind" | "year" | "status">, lastAired?: string) => {
