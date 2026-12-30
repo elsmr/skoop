@@ -289,12 +289,63 @@ test("desktop: the wheel scrolls Home with the pointer over a row or the genres,
   await p.goto(`${d.url}/settings`);
   await visible(p.getByRole("heading", { name: "General" }));
   const bounce = await p.evaluate(() =>
-    [document.documentElement, document.querySelector(".overflow-y-auto")].map(
+    [document.documentElement, document.querySelector("[data-page]")].map(
       (el) => el && getComputedStyle(el).overscrollBehavior,
     ),
   );
   expect(bounce).toEqual(["none", "none"]);
   await p.close();
+});
+
+test("a page over the library has its scroll bar at the window's edge, and the library under it stays put", async () => {
+  const classic = await chromium.launch({
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+    args: ["--disable-features=OverlayScrollbar"],
+  });
+  const context = await classic.newContext({
+    viewport: { width: 1280, height: 400 },
+    storageState: await page.context().storageState(),
+  });
+  const p = await context.newPage();
+  await p.goto(d.url);
+  const header = p.locator("#root header").first();
+  const right = () => header.evaluate((el) => el.getBoundingClientRect().right);
+  const pageOver = p.locator("[data-page]");
+  await visible(p.getByRole("button", { name: "Your account" }));
+  const before = await right();
+  expect(before).toBeLessThan(1280);
+
+  await p.getByRole("button", { name: "Your account" }).click();
+  await visible(p.getByRole("menuitem", { name: "Settings" }));
+  expect(await right()).toBe(before);
+  await p.getByRole("menuitem", { name: "Settings" }).click();
+  await visible(p.getByRole("heading", { name: "General" }));
+  expect(await pageOver.evaluate((el) => [el.getBoundingClientRect().right, el.clientWidth])).toEqual([1280, before]);
+  expect(await right()).toBe(before);
+
+  // One page straight to another, then out.
+  await p.getByRole("tab", { name: "Library" }).click();
+  await p.getByRole("link", { name: "Review…" }).click();
+  await p.getByRole("button", { name: "Settings" }).click();
+  await visible(p.getByRole("tab", { name: "Library" }));
+  await p.getByRole("button", { name: "Back" }).click();
+  await pageOver.first().waitFor({ state: "detached" });
+  expect(await right()).toBe(before);
+  expect(await p.evaluate(() => getComputedStyle(document.body).overflow)).toBe("visible");
+
+  // A title's ground is a layer of its own, which must not cover the bar.
+  await p.goto(`${d.url}/title/${MOVIE.imdb_id}`);
+  await visible(p.getByRole("heading", { name: MOVIE.name }));
+  expect(
+    await pageOver
+      .locator("> [aria-hidden]")
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().right),
+  ).toBe(before);
+  await pageOver.getByRole("button", { name: "Your account" }).click();
+  await visible(p.getByRole("menuitem", { name: "Settings" }));
+  expect(await right()).toBe(before);
+  await classic.close();
 });
 
 test("player mounts and streams the file; nothing trips the page's CSP", async () => {
