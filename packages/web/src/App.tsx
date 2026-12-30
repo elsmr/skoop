@@ -142,8 +142,8 @@ export const App = () => {
             {badge.label}
           </p>
 
-          {/* Asked again as settings opens and closes, where what it lists gets fixed. */}
-          <Setup key={String(overlay.settings !== undefined)} />
+          {/* Asked again as these open and close: they are where what it lists gets fixed. */}
+          <Setup key={String(overlay.settings !== undefined || overlay.welcome || overlay.organize)} />
 
           {home && <h1 className="sr-only">{msg.home()}</h1>}
           {home ? (

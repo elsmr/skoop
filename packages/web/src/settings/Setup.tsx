@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useLocation } from "wouter";
 import { can } from "@/auth/session";
 import { settingsPath } from "@/settings/Settings";
@@ -50,7 +50,7 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
         </span>
       </span>
       {editable && (
-        <Button size="sm" onClick={() => navigate(settingsPath("system"))}>
+        <Button size="sm" onClick={() => navigate(settingsPath("library"))}>
           {msg.set_folder()}
         </Button>
       )}
@@ -73,18 +73,28 @@ export const Setup = () => {
   const [report, setReport] = useState<HealthReport>();
   const [library, setLibrary] = useState<LibraryView>();
   const allowed = can("settings:read");
-  useEffect(() => {
-    if (!allowed) return;
+  const load = useEffectEvent(() => {
     void health(false).map(setReport);
     void roots.get().map(setLibrary);
+  });
+  useEffect(() => {
+    if (allowed) load();
   }, [allowed]);
   const blocked = report?.checks.filter((c) => c.required && c.ok === false) ?? [];
+  const stuck = blocked.length > 0;
+  // Folders get fixed outside the app too: a drive plugged in, a permission given.
+  useEffect(() => {
+    if (!stuck) return;
+    const again = () => load();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [stuck]);
   const token = report?.checks.find((c) => c.name === "scim token" && c.ok !== true);
   if (!report) return null;
   return (
     <>
       {token && <ScimToken check={token} />}
-      {blocked.length > 0 && (
+      {stuck && (
         <Callout tone="error" role="region" aria-labelledby="h-setup" className="mb-6">
           <CalloutTitle asChild>
             <h2 id="h-setup">{msg.finish_setting_up()}</h2>

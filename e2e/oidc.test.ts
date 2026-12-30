@@ -48,7 +48,7 @@ const signIn = async (p: Page, as = "Sign in as lena", groups?: string) => {
 const whoIs = async (context: BrowserContext, at = d.url): Promise<unknown> =>
   (await (await context.request.get(`${at}/oauth/status`)).json()).user;
 const passwordSignIn = async (p: Page) => {
-  await p.getByLabel("Name").fill("owner");
+  await p.getByLabel("Username").fill("owner");
   await p.getByLabel("Password").fill("correct horse");
   await p.keyboard.press("Enter");
 };
@@ -99,7 +99,7 @@ test("what went wrong at the provider is read out with the first field, and give
     await p.goto(`${d.url}/login?error=unavailable&return=%2F`);
     const reason = "Signing in with Halden ID isn’t possible right now.";
     await visible(p.getByRole("alert").filter({ hasText: reason }));
-    const name = p.getByRole("textbox", { name: "Name", description: new RegExp(`^${reason}`) });
+    const name = p.getByRole("textbox", { name: "Username", description: new RegExp(`^${reason}`) });
     await visible(name);
     // Said once: a reload does not bring it back.
     expect(new URL(p.url()).search).toBe("?return=%2F");
@@ -126,7 +126,7 @@ test("a long provider name is cut inside the card, on a phone too", async () => 
   });
 });
 
-test("the keyboard goes from name to password to Sign in to the provider's button", async () => {
+test("the keyboard goes from username to password to Sign in to the provider's button", async () => {
   await inBrowser(async (p) => {
     await p.goto(d.url);
     await visible(button(p));
@@ -137,7 +137,7 @@ test("the keyboard goes from name to password to Sign in to the provider's butto
       await p.keyboard.press("Tab");
       order.push(await focused());
     }
-    expect(order).toEqual(["Name", "Password", "Sign in", "Sign in with Halden ID"]);
+    expect(order).toEqual(["Username", "Password", "Sign in", "Sign in with Halden ID"]);
   });
 });
 
@@ -460,7 +460,7 @@ test("skoop claim <owner>, beside a running daemon, lets one who only had the pr
     expect(r.screen + grouped.logs()).not.toContain("correct horse");
     expect(await whoIs(context, grouped.url)).toBe(null);
     await p.reload();
-    await p.getByLabel("Name").fill("ines");
+    await p.getByLabel("Username").fill("ines");
     await p.getByLabel("Password").fill("correct horse");
     await p.keyboard.press("Enter");
     await visible(p.getByRole("button", { name: "Your account" }));
@@ -476,7 +476,7 @@ test("groups: linking is refused where it would raise the role; once linked, an 
     body: JSON.stringify({ name: "pete", role: "viewer", password: "correct horse" }),
   });
   const enter = async (p: Page, name: string) => {
-    await p.getByLabel("Name").fill(name);
+    await p.getByLabel("Username").fill(name);
     await p.getByLabel("Password").fill("correct horse");
     await p.keyboard.press("Enter");
   };

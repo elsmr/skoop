@@ -26,7 +26,7 @@ import { LibraryTab } from "./Library";
 import { PlaybackTab } from "./Playback";
 import { ServerTab } from "./Server";
 import { SystemTab } from "./System";
-import { TrackersTab } from "./Trackers";
+import { TrackersHelp, TrackersTab } from "./Trackers";
 import { UsersTab } from "./Users";
 
 // /settings/<tab>. The first four are the viewer's (this screen, their
@@ -122,7 +122,10 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           ))}
         </TabsList>
         <TabsContent value={tab} className="sm:max-w-2xl">
-          <h2 className="mb-6 text-title font-medium">{current?.label()}</h2>
+          <div className="mb-6 flex items-center gap-2">
+            <h2 className="text-title font-medium">{current?.label()}</h2>
+            {tab === "trackers" && <TrackersHelp />}
+          </div>
           {tab === "general" && <GeneralTab />}
           {tab === "subtitles" && <SubtitlesTab />}
           {tab === "devices" && <DevicesTab />}

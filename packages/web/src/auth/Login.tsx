@@ -1,24 +1,14 @@
 import { attemptAsync, parseJson } from "@skoop/std/result";
 import type { OAuthStatus, SignInError } from "@skoop/contract";
-import { Check, CircleHelp } from "lucide-react";
+import { Check } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import {
-  Popover,
-  PopoverArrow,
-  PopoverContent,
-  PopoverTrigger,
-  Button,
-  Input,
-  Spinner,
-  DUR,
-  SPRING,
-  snappy,
-} from "@skoop/ui";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Button, Input, Spinner, DUR, SPRING, snappy } from "@skoop/ui";
+import { useEffect, useEffectEvent, useState } from "react";
 import { CODE_LENGTH, CodeInput, normalizeCode, type Verdict } from "@/auth/CodeInput";
 import { Logo, Wordmark } from "@/shared/Logo";
 import { cap } from "@/shared/format";
+import { Help } from "@/shared/Help";
 import { m as msg } from "@/paraglide/messages";
 import { desktop, shellServer } from "@/player/native";
 import { WELCOME } from "@/routes";
@@ -50,8 +40,7 @@ const post = (path: string, body: unknown): Promise<{ status: number; message: s
 
 // Server messages are lowercase sentences; the page speaks in sentence case.
 
-// Every place the setup code turns up. A popover rather than a tooltip so a
-// tap opens it too; hover is wired by hand because Radix popovers only click.
+// Every place the setup code turns up.
 const codeSources = [
   { where: msg.code_source_server, how: <code>skoop claim</code> },
   { where: msg.code_source_docker, how: <code>docker exec -it skoop skoop claim</code> },
@@ -64,61 +53,22 @@ const codeSources = [
     ),
   },
 ];
-const CLOSE_MS = 150;
 
-const WhereElse = () => {
-  const [open, setOpen] = useState(false);
-  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Mouse only: on touch the tap would open here and the click would toggle it shut again.
-  const enter = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") return;
-    clearTimeout(closing.current);
-    setOpen(true);
-  };
-  // Grace period so the pointer can cross the gap into the content.
-  const leave = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") return;
-    closing.current = setTimeout(() => setOpen(false), CLOSE_MS);
-  };
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          onPointerEnter={enter}
-          onPointerLeave={leave}
-          className="inline-flex items-center gap-1.5 rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:text-foreground"
-        >
-          <CircleHelp className="size-4" /> {msg.where_is_the_code()}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        sideOffset={6}
-        collisionPadding={12}
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        // Closing after a hover would otherwise yank focus from the code input to the trigger.
-        onCloseAutoFocus={(e) => e.preventDefault()}
-        onPointerEnter={enter}
-        onPointerLeave={leave}
-        className="px-3 py-2 text-meta"
-      >
-        <p className="mb-2 max-w-64 text-muted-foreground">
-          {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
-        </p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          {codeSources.map(({ where, how }) => (
-            <div key={where()} className="contents">
-              <dt className="text-muted-foreground">{where()}</dt>
-              <dd>{how}</dd>
-            </div>
-          ))}
-        </dl>
-        <PopoverArrow className="size-2.5 translate-y-[calc(-50%_-_--spacing(0.5))] rotate-45 rounded-xs bg-popover" />
-      </PopoverContent>
-    </Popover>
-  );
-};
+const WhereElse = () => (
+  <Help label={msg.where_is_the_code()} showLabel side="top">
+    <p className="mb-2 max-w-64 text-muted-foreground">
+      {msg.code_hint_before()} <code>skoop claim</code> {msg.code_hint_after()}
+    </p>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      {codeSources.map(({ where, how }) => (
+        <div key={where()} className="contents">
+          <dt className="text-muted-foreground">{where()}</dt>
+          <dd>{how}</dd>
+        </div>
+      ))}
+    </dl>
+  </Help>
+);
 
 // Why a sign-in at the provider came back here, from the address: the daemon's
 // code or anything someone put there, so only a text of ours is ever shown.
@@ -340,9 +290,9 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
       <m.div variants={rise} transition={row(0)}>
         <Input
           className={field}
-          aria-label={msg.name()}
+          aria-label={msg.username()}
           aria-describedby={refusal && REFUSAL_ID}
-          placeholder={msg.name()}
+          placeholder={msg.username()}
           value={name}
           onChange={(e) => setName(e.target.value)}
           autoComplete="username"

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { daemon, fakes, home, MOVIE, removeTempDirs, seeder, SHOW, skoop, until, writeUntagged } from "./harness";
@@ -33,22 +33,28 @@ afterAll(async () => {
 });
 
 // A page as packages/desktop shows it: the shell's init script and IPC, with
-// server_info naming `window.shellCode` as the built-in server's current code.
+// server_info naming `window.shellCode` as the built-in server's current code
+// and `fresh` as where a new library goes.
 // Every text the page shows is recorded in `window.seen`.
-const asDesktop = async (url: string) => {
+const asDesktop = async (url: string, fresh?: { movies: string; series: string }) => {
   const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await shell.addInitScript(() => {
+  await shell.addInitScript((library) => {
     const seen: string[] = [];
     const invoke = async (cmd: string) =>
       cmd === "server_info"
-        ? { mode: "this-computer", url: location.origin, setup_code: Reflect.get(window, "shellCode") }
+        ? {
+            mode: "this-computer",
+            url: location.origin,
+            fresh: library,
+            setup_code: Reflect.get(window, "shellCode"),
+          }
         : null;
     Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
     new MutationObserver(() => {
       const text = document.body?.innerText ?? "";
       if (text !== seen.at(-1)) seen.push(text);
     }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
+  }, fresh);
   const p = await shell.newPage();
   await p.goto(url);
   const seen = async () => {
@@ -71,7 +77,7 @@ test("desktop: the app's own fresh server opens on Create your account, with no 
 test("desktop: a refused code is retried with the shell's current one, and never brings up the code step", async () => {
   const own = await daemon(await home(fake.url));
   const { shell, p, seen } = await asDesktop(`${own.url}/claim?token=00000000`);
-  await p.getByLabel("Name").fill("me");
+  await p.getByLabel("Username").fill("me");
   await p.getByLabel("Password").fill("correct horse");
   await p.evaluate(() => Object.assign(window, { shellCode: "11111111" }));
   await p.getByRole("button", { name: "Create account" }).click();
@@ -85,9 +91,37 @@ test("desktop: a refused code is retried with the shell's current one, and never
   expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
 });
 
+test("desktop: Home has no folder warning after the media step, and one for a missing folder goes once it is back", async () => {
+  const fresh = await home(fake.url);
+  const config = Bun.file(join(fresh.dir, "config.toml"));
+  // No [library], as the app writes it: the folders start at the defaults, which do not exist here.
+  await config.write((await config.text()).replace(/\[library\]\n.*\n.*\n/, ""));
+  const own = await daemon(fresh);
+  const folders = { movies: join(fresh.dir, "Skoop", "Movies"), series: join(fresh.dir, "Skoop", "Series") };
+  const { shell, p } = await asDesktop(`${own.url}/claim?token=${own.setupCode}`, folders);
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Create account" }).click();
+  const warning = p.getByText("not writable or missing").first();
+  // Home is already there, under the media step, and has asked about the defaults.
+  await warning.waitFor({ state: "attached", timeout: 10_000 });
+  await p.getByRole("button", { name: "Continue" }).click();
+  await p.waitForURL(`${own.url}/`);
+  await warning.waitFor({ state: "detached", timeout: 5_000 });
+
+  await rm(folders.movies, { recursive: true });
+  await p.reload();
+  await visible(p.getByText(`${folders.movies} not writable or missing`));
+  await mkdir(folders.movies);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await warning.waitFor({ state: "detached", timeout: 5_000 });
+  await shell.close();
+  await own.stop();
+}, 60_000);
+
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
-  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Create owner account" }).click();
   await page.waitForURL(`${d.url}/`);
@@ -104,7 +138,7 @@ test("sign out clears the cookies; the login page signs back in", async () => {
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login$/);
   expect(await skoopCookies()).toEqual([]);
-  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(`${d.url}/`);
@@ -115,7 +149,7 @@ test("tabs whose session is due at the same moment refresh in turn, with browser
   const context = await browser.newContext();
   const first = await context.newPage();
   await first.goto(d.url);
-  await first.getByLabel("Name").fill("owner");
+  await first.getByLabel("Username").fill("owner");
   await first.getByLabel("Password").fill("correct horse");
   await first.getByRole("button", { name: "Sign in" }).click();
   await visible(first.getByRole("button", { name: "Your account" }));
@@ -218,7 +252,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
 
   await page.getByRole("tab", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByLabel("Name").fill("kid");
+  await page.getByLabel("Username").fill("kid");
   await page.getByRole("textbox", { name: "Password" }).fill("long enough");
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await visible(page.getByRole("combobox", { name: "Role of kid" }));
@@ -255,7 +289,7 @@ test("organize: the ready series is ticked, the movie joins once its title is pi
 test("organize: a viewer opening its URL lands on Settings › General", async () => {
   const viewer = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await viewer.goto(`${d.url}/login`);
-  await viewer.getByLabel("Name").fill("kid");
+  await viewer.getByLabel("Username").fill("kid");
   await viewer.getByLabel("Password").fill("long enough");
   await viewer.getByRole("button", { name: "Sign in" }).click();
   await viewer.waitForURL(`${d.url}/`);

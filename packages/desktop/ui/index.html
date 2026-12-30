@@ -280,12 +280,14 @@
       .pop p {
         margin: 0;
       }
-      .menubar,
-      [data-desktop="macos"] .tray {
-        display: none;
+      .pop a {
+        color: inherit;
+        white-space: nowrap;
+        border-radius: 4px;
+        outline: none;
       }
-      [data-desktop="macos"] .menubar {
-        display: inline;
+      .pop a:focus-visible {
+        box-shadow: 0 0 0 2px var(--ring);
       }
       #remote {
         display: grid;
@@ -478,17 +480,18 @@
                       <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
                     </svg>
                   </button>
-                  <span class="pop" id="here-help" role="tooltip">
+                  <span class="pop" id="here-help">
                     <div>
                       <p>
-                        Skoop runs its own server inside this app. Your library and downloads stay on this computer.
+                        Skoop only runs while this computer is on. When it is off, nothing downloads and devices you
+                        allowed to connect can't reach it.
                       </p>
                       <p>
-                        It keeps downloading while the window is closed, from its icon in the
-                        <span class="tray">system tray</span><span class="menubar">menu bar</span>. Quit Skoop there to
-                        stop it.
+                        A server that is always on is better:
+                        <a href="https://github.com/elsmr/skoop#install" target="_blank" rel="noreferrer"
+                          >how to set one up</a
+                        >.
                       </p>
-                      <p>Your TV, phone or another computer can connect to it when you allow it.</p>
                     </div>
                   </span>
                 </span>
@@ -623,9 +626,16 @@
         if (!$("go").disabled) void connect(chosen(), chosen() === "server" ? $("url").value.trim() : "");
       };
       // Escape closes the (?) popover until the pointer or focus leaves it.
+      // Its button takes the focus first: hiding the link that has it would lose it.
       const help = document.querySelector(".help");
-      help.onkeydown = (e) => e.key === "Escape" && help.classList.add("closed");
-      help.onmouseleave = help.onfocusout = () => help.classList.remove("closed");
+      help.onkeydown = (e) => {
+        if (e.key !== "Escape") return;
+        help.querySelector("button").focus();
+        help.classList.add("closed");
+      };
+      help.onmouseleave = () => help.classList.remove("closed");
+      // Not a property: browsers have no onfocusout.
+      help.addEventListener("focusout", (e) => !help.contains(e.relatedTarget) && help.classList.remove("closed"));
 
       if (stored?.mode === "server") {
         form.elements.mode.value = "server";
