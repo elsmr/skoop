@@ -307,6 +307,22 @@ export const fakes = () => {
         const body = u.searchParams.get("t") === "caps" ? "<caps/>" : rss(releases);
         return new Response(body, { headers: { "content-type": "application/xml" } });
       }
+      // The same releases from a site with an API of its own, from one with a feed, and from one with neither.
+      if (head === "json-search") {
+        const found = releases.map((r) => ({
+          name: r.title,
+          info_hash: r.infoHash,
+          magnet: r.magnet,
+          download_url: r.url,
+          size_bytes: r.sizeBytes,
+          peers: { seeders: 50 },
+        }));
+        return json({ status: "ok", data: { torrents: found } });
+      }
+      if (head === "rss-search")
+        return new Response(rss(releases), { headers: { "content-type": "application/rss+xml" } });
+      if (head === "web-page")
+        return new Response("<!doctype html><title>Search</title>", { headers: { "content-type": "text/html" } });
       if (head === "torrents") {
         const bytes = torrents.get(rest[0] ?? "");
         return bytes ? new Response(Buffer.from(bytes)) : new Response("no such torrent", { status: 404 });

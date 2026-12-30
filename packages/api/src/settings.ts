@@ -18,6 +18,8 @@ import {
   deleteSetting,
   indexerEntries,
   indexerFrom,
+  indexerLine,
+  importIndexers,
   paths,
   putSetting,
   setIndexerEnabled,
@@ -38,6 +40,7 @@ export const settingsHandlers = (
   Handlers,
   | "listIndexers"
   | "saveIndexer"
+  | "importIndexers"
   | "testIndexer"
   | "updateIndexer"
   | "deleteIndexer"
@@ -62,18 +65,15 @@ export const settingsHandlers = (
     lift(defaultTrackers(config, db)).andThen((trackers) =>
       attemptAsync("api", indexerFrom(name, spec, trackers).test()).andTee((check) => checks.set(name, check)),
     );
+  const viewOf = (e: T.IndexerEntry): T.IndexerView => ({ ...e, line: indexerLine(e), check: checks.get(e.name) });
   const indexerViews = (): RA<T.IndexerView[]> =>
-    lift(indexerEntries(config, db)).map((entries) => entries.map((e) => ({ ...e, check: checks.get(e.name) })));
+    lift(indexerEntries(config, db)).map((entries) => entries.map(viewOf));
   const webIndexer = (name: string) => lift(webIndexerOf(config, db, name));
   const saveIndexer = (p: v.InferOutput<typeof IndexerSave>): RA<T.IndexerView> =>
     lift(saveIndexerOf(config, db, p)).andThen((row) =>
-      testIndexer(p.name, p.spec).map((check) => ({
-        name: row.name,
-        source: "web" as const,
-        enabled: row.enabled,
-        spec: row.spec,
-        check,
-      })),
+      testIndexer(p.name, p.spec).map(() =>
+        viewOf({ name: row.name, source: "web", enabled: row.enabled, spec: row.spec }),
+      ),
     );
   const healthReport = (remote: boolean): RA<T.HealthReport> =>
     collectChecks({ config, db, daemonUp: true, remote }).map((all) => ({
@@ -123,6 +123,14 @@ export const settingsHandlers = (
   return {
     listIndexers: () => indexerViews(),
     saveIndexer: ({ body }) => saveIndexer(body),
+    importIndexers: ({ body }) =>
+      importIndexers(config, db, body.lines).map((all) =>
+        all.map(({ indexer, ...x }) => {
+          if (!indexer) return x;
+          checks.set(indexer.name, x.check);
+          return { ...x, indexer: viewOf(indexer) };
+        }),
+      ),
     // A form being filled in (spec given) or a saved one by name.
     testIndexer: ({ body: p }) =>
       p.spec
@@ -135,11 +143,9 @@ export const settingsHandlers = (
       webIndexer(params.name).andThen((e) =>
         p.spec
           ? saveIndexer({ name: e.name, spec: p.spec, enabled: p.enabled ?? e.enabled })
-          : lift(setIndexerEnabled(db, e.name, p.enabled ?? e.enabled)).map((row): T.IndexerView => ({
-              ...e,
-              enabled: row?.enabled ?? e.enabled,
-              check: checks.get(e.name),
-            })),
+          : lift(setIndexerEnabled(db, e.name, p.enabled ?? e.enabled)).map((row) =>
+              viewOf({ ...e, enabled: row?.enabled ?? e.enabled }),
+            ),
       ),
     deleteIndexer: ({ params }) =>
       webIndexer(params.name)

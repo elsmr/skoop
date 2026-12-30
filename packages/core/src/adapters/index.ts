@@ -28,6 +28,10 @@ export type { Engine } from "./downloaders/builtin";
 export { type Images, images } from "./images";
 export { type Accel, type Detected, hwaccel } from "./hwaccel";
 export { ffprobeCheck } from "./probe";
+export { toCheck } from "./check";
+export { resultCheck } from "./indexers/answer";
+export { detect } from "./indexers/detect";
+export { type Line, lineOf, nameFor, parseLine } from "./indexers/line";
 export { subtitleProviders } from "./subtitles";
 
 export type Adapters = {

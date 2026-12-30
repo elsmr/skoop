@@ -398,6 +398,9 @@ export const Check = v.object({
   detail: v.optional(v.string()),
   group: v.optional(v.picklist(GROUPS)),
   required: v.optional(v.boolean()),
+  // Names what is wrong, for a client that words it itself; `params` are its blanks.
+  code: v.optional(v.string()),
+  params: v.optional(v.record(v.string(), v.union([v.string(), v.number()]))),
 });
 export type Check = v.InferOutput<typeof Check>;
 

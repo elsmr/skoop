@@ -164,6 +164,8 @@ data class Check(
   val detail: String? = null,
   val group: String? = null,
   val required: Boolean? = null,
+  val code: String? = null,
+  val params: Map<String, JsonElement>? = null,
 )
 
 @Serializable data class Claim(val token: String, val name: String, val password: String)
@@ -541,6 +543,16 @@ data class HlsQuery(
 
 @Serializable data class IndexerEntry(val name: String, val source: String, val enabled: Boolean, val spec: IndexerSpec)
 
+@Serializable data class IndexerImport(val lines: List<String>)
+
+@Serializable
+data class IndexerImported(
+  val line: String,
+  val check: Check,
+  val indexer: IndexerView? = null,
+  val spec: IndexerSpec? = null,
+)
+
 @Serializable data class IndexerPatch(val enabled: Boolean? = null, val spec: IndexerSpec? = null)
 
 @Serializable data class IndexerSave(val name: String, val spec: IndexerSpec, val enabled: Boolean? = null)
@@ -576,6 +588,7 @@ data class IndexerView(
   val source: String,
   val enabled: Boolean,
   val spec: IndexerSpec,
+  val line: String,
   val check: Check? = null,
 )
 
