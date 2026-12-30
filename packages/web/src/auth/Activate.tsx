@@ -156,7 +156,6 @@ export const ActivatePage = ({ code: initial, onClose }: Props) => {
               />
             </Field>
           )}
-          <p className="text-body text-muted-foreground">{msg.sign_this_tv_in()}</p>
           <p className="text-body text-muted-foreground">{msg.only_your_own_tv()}</p>
           <div className="flex gap-2">
             <Button className="flex-1" loading={busy} onClick={() => void decide(step.device.code, true)}>

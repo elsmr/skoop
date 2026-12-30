@@ -244,7 +244,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
       : welcome
         ? msg.create_your_account()
         : msg.create_owner_account()
-    : msg.welcome_back();
+    : msg.sign_in();
   const lede = claim
     ? step === "code"
       ? status.provider === undefined
@@ -252,8 +252,8 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
         : msg.claim_lede_provider({ name: status.provider })
       : welcome
         ? msg.create_your_account_lede()
-        : msg.owner_lede()
-    : msg.sign_in_lede();
+        : undefined
+    : undefined;
 
   // A link: the page's CSP lets no form end up at another origin.
   const viaProvider = (i: number) =>
@@ -350,7 +350,7 @@ export const Login = ({ onDone }: { onDone: () => void }) => {
           <Wordmark className="-mt-2 text-display-sm text-primary" />
           <div className="space-y-2">
             <h1 className="text-title font-semibold">{heading}</h1>
-            <p className="text-body text-balance text-muted-foreground">{lede}</p>
+            {lede && <p className="text-body text-balance text-muted-foreground">{lede}</p>}
           </div>
         </div>
         {/* Above the fields: it is why the person is back here, and a low screen ends below them. */}

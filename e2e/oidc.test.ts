@@ -391,7 +391,7 @@ test("groups: the claim page offers the provider, and one of the owners' group t
   });
   await inBrowser(async (p) => {
     await p.goto(grouped.url);
-    await visible(p.getByText("Welcome back"));
+    await visible(p.getByRole("heading", { name: "Sign in", exact: true }));
   });
 });
 

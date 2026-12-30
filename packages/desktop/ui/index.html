@@ -173,7 +173,8 @@
         gap: 10px;
         min-width: 0;
       }
-      .sr-only {
+      .sr-only,
+      #found:not(:empty) + #found-note {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -290,22 +291,53 @@
       .pop a:focus-visible {
         box-shadow: 0 0 0 2px var(--ring);
       }
+      .choice:has(> #remote:not([hidden])) > label .muted {
+        display: none;
+      }
       #remote {
         display: grid;
-        gap: 12px;
-        padding: 0 16px 16px 44px;
+        gap: 20px;
+        padding: 4px 16px 16px;
+      }
+      #remote section {
+        display: grid;
+        gap: 6px;
       }
       .found-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        min-height: 20px;
       }
-      .found-head h2 {
+      #remote :is(h2, label) {
         margin: 0;
         font-size: 12px;
         font-weight: 500;
         color: var(--muted-foreground);
+      }
+      #refresh {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        section:has([data-looking="1"]) #refresh svg {
+          animation: turn 1s linear infinite;
+        }
+      }
+      @keyframes turn {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      /* As high as a list of one server, so that finding it moves nothing. */
+      #found-note {
+        display: flex;
+        align-items: center;
+        min-height: 50px;
+      }
+      #found:empty {
+        display: none;
       }
       ul {
         list-style: none;
@@ -324,6 +356,9 @@
       }
       #known {
         max-height: 264px;
+      }
+      #found {
+        max-height: 200px;
       }
       #known li {
         display: flex;
@@ -347,8 +382,32 @@
       .server:hover {
         background: var(--accent);
       }
-      .server[aria-pressed="true"] {
-        border-color: color-mix(in oklch, var(--primary) 70%, transparent);
+      /* Filled, where the address box is an outline: one is picked, the other typed in. */
+      #found .server {
+        align-items: center;
+        min-height: 44px;
+        border-color: transparent;
+        background: color-mix(in oklch, var(--foreground) 7%, transparent);
+      }
+      #found .server:hover {
+        background: var(--accent);
+      }
+      #found .server[aria-pressed="true"] {
+        border-color: var(--primary);
+        background: color-mix(in oklch, var(--primary) 22%, transparent);
+      }
+      #found .server span {
+        margin-left: auto;
+      }
+      #found .server[aria-pressed="true"]::after {
+        content: "";
+        flex: none;
+        width: 6px;
+        height: 11px;
+        margin: -3px 3px 0 4px;
+        border: solid var(--foreground);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
       }
       .server strong {
         font-weight: 500;
@@ -509,16 +568,12 @@
               <rect width="64" height="64" stroke="none" mask="url(#m)" />
             </g>
           </svg>
-          <span class="sr-only">Skoop</span>
+          <h1 class="first sr-only">Skoop</h1>
           <span class="wordmark" aria-hidden="true"
             ><span>S</span><span>k</span><span>o</span><span>o</span><span>p</span></span
           >
-          <div>
-            <h1 class="first">Welcome</h1>
-            <p class="first muted">Where should Skoop run?</p>
-            <h1 class="list">Your servers</h1>
-            <h1 class="add">Add a server</h1>
-          </div>
+          <h1 class="list">Your servers</h1>
+          <h1 class="add">Add a server</h1>
         </header>
         <ul id="known" class="list"></ul>
         <button id="add" type="button" class="list link">Add a server</button>
@@ -575,19 +630,30 @@
               <section>
                 <div class="found-head">
                   <h2>On your network</h2>
-                  <button id="refresh" type="button" class="link">Look again</button>
+                  <button id="refresh" type="button" class="link" aria-label="Look again" title="Look again">
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5" />
+                      <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5" />
+                    </svg>
+                  </button>
                 </div>
                 <ul id="found"></ul>
-                <p id="found-note" class="muted"></p>
+                <p id="found-note" class="muted" role="status"></p>
               </section>
-              <input
-                id="url"
-                type="text"
-                aria-label="Server address"
-                placeholder="Or an address: skoop.example.com"
-                autocomplete="url"
-                spellcheck="false"
-              />
+              <section>
+                <label for="url">Address</label>
+                <input id="url" type="text" placeholder="skoop.example.com" autocomplete="url" spellcheck="false" />
+              </section>
             </div>
           </div>
         </fieldset>
@@ -615,15 +681,17 @@
       const chosen = () => (form.dataset.view === "add" ? "server" : form.elements.mode.value);
       let looked = false;
       let working = false;
+      // The server picked from those found; an address typed in takes its place.
+      let picked = "";
+      const target = () => picked || $("url").value.trim();
       const render = () => {
         const remote = chosen() === "server";
         $("remote").hidden = !remote;
-        const url = $("url").value.trim();
         for (const b of $("found").querySelectorAll("button"))
-          b.setAttribute("aria-pressed", String(b.dataset.url === url));
+          b.setAttribute("aria-pressed", String(b.dataset.url === picked));
         form.querySelectorAll("button, input").forEach((x) => (x.disabled = working));
         $("refresh").disabled = working || $("found-note").dataset.looking === "1";
-        $("go").disabled = working || (remote && !url);
+        $("go").disabled = working || (remote && !target());
         if (!working) $("go").textContent = remote ? "Connect" : "Continue";
         if (remote && !looked && form.dataset.view !== "list") void find();
       };
@@ -713,6 +781,7 @@
 
       const find = async () => {
         looked = true;
+        picked = "";
         $("found").replaceChildren();
         $("found-note").dataset.looking = "1";
         $("found-note").textContent = "Looking…";
@@ -723,13 +792,14 @@
         });
         $("found-note").dataset.looking = "";
         if (found) {
-          $("found-note").textContent = found.length ? "" : "No other Skoop server answered.";
+          $("found-note").textContent = found.length ? `${found.length} found` : "None found";
           $("found").replaceChildren(
             ...found.map((s) => {
               const address = s.address.includes(":") ? `[${s.address}]` : s.address;
               const url = s.url ?? `http://${address}:${s.port}`;
               const pick = () => {
-                $("url").value = url;
+                picked = url;
+                $("url").value = "";
                 render();
               };
               const button = el(
@@ -741,7 +811,7 @@
                   ondblclick: () => connect(url, { name: s.name }),
                 },
                 el("strong", { textContent: s.name }),
-                el("span", { textContent: [s.host, s.version].filter(Boolean).join(" · ") }),
+                el("span", { textContent: s.host ?? s.address }),
               );
               button.dataset.url = url;
               button.dataset.name = s.name;
@@ -753,15 +823,17 @@
       };
 
       form.onchange = render;
-      $("url").oninput = render;
+      $("url").oninput = () => {
+        picked = "";
+        render();
+      };
       $("refresh").onclick = find;
       form.onsubmit = (e) => {
         e.preventDefault();
         if ($("go").disabled) return;
         if (chosen() === BUILTIN) return void connect(BUILTIN);
-        const url = $("url").value.trim();
-        const picked = [...$("found").querySelectorAll("button")].find((b) => b.dataset.url === url);
-        void connect(url, { name: picked?.dataset.name });
+        const found = [...$("found").querySelectorAll("button")].find((b) => b.dataset.url === target());
+        void connect(target(), { name: found?.dataset.name });
       };
       $("add").onclick = () => show("add");
       $("back").onclick = () => {

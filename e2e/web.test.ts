@@ -960,6 +960,35 @@ test("desktop: the connect page lists the servers used before, and adds one foun
   await context.close();
 });
 
+test("desktop: on the connect page a server is either picked or typed in, and the last one counts", async () => {
+  const { context, p, calls } = await withServers({ builtin: false, servers: [] });
+  await p.goto(CONNECT_PAGE);
+  await p.getByRole("radio", { name: "Connect to a server" }).check();
+  const attic = (pressed: boolean) => p.getByRole("button", { name: "Attic", pressed });
+  const address = p.getByRole("textbox", { name: "Address" });
+  const connect = p.getByRole("button", { name: "Connect", exact: true });
+  await attic(false).click();
+  await visible(attic(true));
+  await address.fill("media.example.com");
+  await visible(attic(false));
+  await connect.click();
+  await visible(p.getByText("media.example.com: no answer"));
+  await attic(false).click();
+  await visible(attic(true));
+  expect(await address.inputValue()).toBe("");
+  await connect.click();
+  await visible(p.getByText(`${ATTIC.url}: no answer`));
+  // Looking again lets go of the pick: its row may not come back.
+  await p.getByRole("button", { name: "Look again" }).click();
+  await visible(attic(false));
+  expect(await connect.isDisabled()).toBe(true);
+  expect(await calls()).toEqual([
+    'connect {"server":"media.example.com","auto":false}',
+    `connect {"server":"${ATTIC.url}","name":"Attic","auto":false}`,
+  ]);
+  await context.close();
+});
+
 test("desktop: the connect page hands its own old choice to the app once, and connects to it", async () => {
   const old = JSON.stringify({ mode: "server", url: "media.example.com" });
   const { context, p, calls } = await withServers({ builtin: false, servers: [] }, { old });
@@ -970,7 +999,7 @@ test("desktop: the connect page hands its own old choice to the app once, and co
     'connect {"server":"media.example.com","auto":true}',
   ]);
   await p.reload();
-  await visible(p.getByRole("heading", { name: "Welcome" }));
+  await visible(p.getByRole("radio", { name: "Set up Skoop here" }));
   expect(await calls()).toEqual([]);
   await context.close();
 });
