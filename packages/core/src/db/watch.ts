@@ -25,10 +25,13 @@ export const judge = (position: number, duration?: number): Verdict => {
   return { position: Math.floor(position) };
 };
 
+// Episode keys ("S01E02") in the order to watch them: specials, season 0, last.
+export const byAiring = (a: string, b: string) =>
+  Number(a.startsWith("S00")) - Number(b.startsWith("S00")) || a.localeCompare(b);
+
 // The episode to offer next: the one left partway most recently, else the
 // first on disk not yet finished. Nothing watched means nothing to offer, so
-// callers fall back to whatever they did before. Keys are "S01E02", which
-// sort in airing order.
+// callers fall back to whatever they did before.
 export const nextUp = (
   owned: readonly string[],
   rows: readonly Pick<WatchRow, "key" | "position" | "watched" | "updatedAt">[],
@@ -39,7 +42,7 @@ export const nextUp = (
     .toSorted((a, b) => b.updatedAt.epochMilliseconds - a.updatedAt.epochMilliseconds)[0];
   if (partway) return partway.key;
   const watched = new Set(rows.filter((r) => r.watched).map((r) => r.key));
-  return watched.size === 0 ? undefined : owned.toSorted().find((k) => !watched.has(k));
+  return watched.size === 0 ? undefined : owned.toSorted(byAiring).find((k) => !watched.has(k));
 };
 
 // Continue watching: titles on disk with a movie left partway or a series

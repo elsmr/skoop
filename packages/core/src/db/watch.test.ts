@@ -40,6 +40,16 @@ test("nextUp: the first episode on disk not yet watched, across seasons", () => 
     ),
   ).toBeUndefined();
 });
+test("nextUp: specials come after every season", () => {
+  const all = ["S00E01", ...owned];
+  expect(nextUp(all, [row("S01E01", { watched: true })])).toBe("S01E02");
+  expect(
+    nextUp(
+      all,
+      owned.map((k) => row(k, { watched: true })),
+    ),
+  ).toBe("S00E01");
+});
 test("nextUp: marked unwatched without a watched episode offers nothing", () => {
   expect(nextUp(owned, [row("S01E01")])).toBeUndefined();
 });

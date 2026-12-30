@@ -79,4 +79,5 @@ test("Play prefers the file arriving that already plays, then where the user lef
   expect(playTarget(files)).toEqual({ key: "S01E04", arriving: true });
   expect(playTarget(files.slice(0, 2), "S01E02")).toEqual({ key: "S01E02", arriving: false });
   expect(playTarget([media("S01E05", { ready: false })])).toBeUndefined();
+  expect(playTarget([media("S00E01"), media("S01E02")])).toEqual({ key: "S01E02", arriving: false });
 });

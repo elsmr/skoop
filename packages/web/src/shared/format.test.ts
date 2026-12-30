@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { episodeInWords, left, shortKey, size } from "./format";
+import { byAiring, episodeInWords, left, shortKey, size } from "./format";
 
 test("left: seconds, minutes, then hours and minutes", () => {
   expect(left(40)).toBe("40s");
@@ -32,4 +32,8 @@ test("episodeInWords: season and episode, a special by its own number, and no ti
   expect(episodeInWords("S02E05", "The Long Way Down")).toBe("season 2, episode 5, The Long Way Down");
   expect(episodeInWords("S02E05", "Episode 5")).toBe("season 2, episode 5");
   expect(episodeInWords("S00E03")).toBe("special 3");
+});
+
+test("byAiring: seasons in order, specials after them", () => {
+  expect(["S00E01", "S02E01", "S01E10", "S01E02"].toSorted(byAiring)).toEqual(["S01E02", "S01E10", "S02E01", "S00E01"]);
 });
