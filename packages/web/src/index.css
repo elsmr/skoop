@@ -29,8 +29,22 @@
   }
   html {
     color-scheme: light;
-    /* Overlays hide the body scrollbar; without a fixed gutter the grid reflows under the poster mid-flight. */
+    /* The library is as wide whether or not it scrolls. */
     scrollbar-gutter: stable;
+  }
+  /* The room above stays while a Radix modal hides the bar, so its own margin and padding for that would shift the page. */
+  body[data-scroll-locked] {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+  }
+  /* A page over the library (Overlays.tsx) has its own bar, at the window's edge: the room goes,
+     and the body keeps as much, so the library stays put. */
+  html:has([data-page]) {
+    scrollbar-gutter: auto;
+  }
+  body:has([data-page]) {
+    overflow: hidden;
+    margin-right: var(--scrollbar-w) !important;
   }
   html.dark {
     color-scheme: dark;
@@ -72,9 +86,14 @@ html[data-desktop] :is(p, input, textarea, [contenteditable]) {
 html[data-desktop] :is(a, .cursor-pointer, .slider) {
   cursor: default;
 }
+/* No rubber band. Only what scrolls vertically stops a vertical wheel: a row
+   scrolls sideways but counts as a scroller both ways, and would swallow it. */
 html[data-desktop],
-html[data-desktop] * {
+html[data-desktop] .overflow-y-auto {
   overscroll-behavior: none;
+}
+html[data-desktop] * {
+  overscroll-behavior-x: none;
 }
 
 /* The desktop shell's mpv draws under the webview: while the player shows it

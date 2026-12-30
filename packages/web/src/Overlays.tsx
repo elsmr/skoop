@@ -1,7 +1,7 @@
 import { isImdbId } from "@skoop/contract/ids";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useRoute, useSearch } from "wouter";
 import { ActivatePage } from "@/auth/Activate";
 import { OrganizePage } from "@/settings/Organize";
@@ -29,15 +29,17 @@ const Page = ({ children, covered, title }: { children: ReactNode; covered?: boo
   const reduce = useReducedMotion();
   useEffect(() => {
     if (!title) el.current?.focus({ preventScroll: true });
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
   }, [title]);
+  // For index.css, and for the title's ground, which would cover the bar. Measured here, where the bar
+  // always has its room: the window's may already be hidden.
+  useLayoutEffect(() => {
+    const page = el.current;
+    if (page) document.documentElement.style.setProperty("--scrollbar-w", `${page.offsetWidth - page.clientWidth}px`);
+  }, []);
   return (
     <m.div
       ref={el}
+      data-page
       tabIndex={-1}
       layoutRoot
       inert={covered || undefined}
@@ -57,7 +59,7 @@ const Page = ({ children, covered, title }: { children: ReactNode; covered?: boo
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: DUR.slow, ease: EASE.std } }}
           transition={reduce ? REDUCED : { duration: DUR.slow, ease: EASE.std }}
-          className="fixed inset-0 -z-(--z-raised) bg-background"
+          className="fixed inset-y-0 left-0 right-(--scrollbar-w) -z-(--z-raised) bg-background"
         />
       )}
       {children}
