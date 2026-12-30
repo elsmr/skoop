@@ -1,6 +1,13 @@
 {
   "bundle": {
     "targets": ["msi", "nsis"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    },
     "resources": {
       "binaries/avcodec-63.dll": "avcodec-63.dll",
       "binaries/avdevice-63.dll": "avdevice-63.dll",
