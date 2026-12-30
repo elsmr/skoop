@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { toast, Button, Locked, EmptyState, Skeleton } from "@skoop/ui";
+import { Help } from "@/shared/Help";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { trackers } from "@/api/settings";
 
 const OK = /^(udp|https?|wss?):\/\/\S+$/;
 const lines = (text: string) => text.split(/\s+/).filter(Boolean);
+
+export const TrackersHelp = () => (
+  <Help label={msg.trackers_what_for()}>
+    <p className="max-w-64">{msg.trackers_intro()}</p>
+  </Help>
+);
 
 export const TrackersTab = () => {
   const [view, setView] = useFetched(() => trackers.get());
@@ -29,7 +36,6 @@ export const TrackersTab = () => {
   const locked = view.source === "config";
   return (
     <div className="space-y-4">
-      <p className="text-body text-muted-foreground">{msg.trackers_intro()}</p>
       <textarea
         aria-label={msg.tracker_announce_urls()}
         value={text}
