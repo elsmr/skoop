@@ -15,7 +15,7 @@ import {
   type TorrentReader,
 } from "@skoop/contract";
 import { toCheck } from "../check";
-import { type Fetched, fetchTorrent, infoHashOf, keyOf } from "./torrent";
+import { fetchTorrent, hexOf, infoHashOf, keyOf } from "./torrent";
 import {
   attemptAsync,
   err,
@@ -293,9 +293,15 @@ export const engine = (
         entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
         const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true }))
           .then(source)
-          .then((from) => {
+          .then(async (from) => {
             const how = { overwrite: true, initialPeers: peersOf(from), baseFolder: dir };
-            return typeof from === "string" ? session.addTorrent(from, how) : session.addTorrentBuffer(from, how);
+            const id = await (typeof from === "string"
+              ? session.addTorrent(from, how)
+              : session.addTorrentBuffer(from, how));
+            // Only one that rqbit took and nobody removed meanwhile: nothing else would delete the file.
+            if (from !== release.magnet && entries.has(key))
+              await keep(key, from).catch((e: unknown) => log.failure(failure(SCOPE)(e)));
+            return id;
           });
         const timer = setTimeout(() => {
           settled(key, undefined);
@@ -312,38 +318,44 @@ export const engine = (
         return attempt;
       };
 
-      // The .torrent is kept: its link may have expired, or be good for one download, when a restart
-      // needs it again. Only under a hash read from a file, never one an indexer wrote.
-      const keptAt = (key: string) =>
-        /^[0-9a-f]{40}$/.test(key) ? join(stateDir, "torrents", `${key}.torrent`) : undefined;
-      const keep = async ({ infoHash, source }: Fetched) => {
-        const file = keptAt(infoHash);
-        if (file === undefined || typeof source === "string") return;
+      // What a link led to is kept: it may have expired, or be good for one download, when a restart
+      // needs it again. A magnet as its text.
+      const keptAt = (hex: string) => join(stateDir, "torrents", `${hex}.torrent`);
+      const keep = async (key: string, source: string | Buffer) => {
+        const hex = hexOf(key);
+        if (hex === undefined) return;
         await mkdir(join(stateDir, "torrents"), { recursive: true });
         // A private site's names the user's passkey.
-        await writeFile(file, source, { mode: 0o600 });
+        await writeFile(keptAt(hex), source, { mode: 0o600 });
       };
-      const kept = async (key: string): Promise<Buffer | undefined> => {
-        const file = keptAt(key);
-        if (file === undefined || !(await Bun.file(file).exists())) return undefined;
-        const bytes = Buffer.from(await Bun.file(file).arrayBuffer());
-        return infoHashOf(bytes) === key ? bytes : undefined;
+      const kept = async (hex: string): Promise<string | Buffer | undefined> => {
+        const file = Bun.file(keptAt(hex));
+        if (!(await file.exists())) return undefined;
+        const bytes = Buffer.from(await file.arrayBuffer());
+        return bytes.subarray(0, 7).equals(Buffer.from("magnet:"))
+          ? bytes.toString()
+          : infoHashOf(bytes) === hex
+            ? bytes
+            : undefined;
       };
-      const forget = (key: string) => {
-        const file = keptAt(key);
-        if (file !== undefined) void rm(file, { force: true }).catch(() => undefined);
+      const forget = async (key: string) => {
+        const hex = hexOf(key);
+        if (hex !== undefined) await rm(keptAt(hex), { force: true }).catch(() => undefined);
       };
-      const fetched = (url: string): RA<Fetched> =>
-        fetchTorrent(SCOPE, url).andTee((f) => void keep(f).catch((e) => log.failure(failure(SCOPE)(e))));
-      const known = async (key: string, url: string): Promise<string | Buffer> =>
-        (await kept(key).catch(() => undefined)) ??
-        fetched(url).match(
-          (f) =>
-            keptAt(key) === undefined || f.infoHash === key
-              ? f.source
-              : Promise.reject(new Error("the .torrent link leads to another torrent now")),
-          (f) => Promise.reject(new Error(f.message)),
+      const known = async (key: string, url: string): Promise<string | Buffer> => {
+        const hex = hexOf(key);
+        const held = hex && (await kept(hex).catch(() => undefined));
+        return (
+          held ||
+          fetchTorrent(SCOPE, url).match(
+            (f) =>
+              hex === undefined || hexOf(f.infoHash) === hex
+                ? f.source
+                : Promise.reject(new Error(`the .torrent link leads to another torrent than ${hex}`)),
+            (f) => Promise.reject(new Error(f.message)),
+          )
         );
+      };
 
       const add: Engine["add"] = (release, opts) => {
         const key = keyOf(release);
@@ -355,7 +367,7 @@ export const engine = (
           );
         return key
           ? addAs(key, () => known(key, url), release, opts)
-          : fetched(url).andThen(({ source, infoHash }) =>
+          : fetchTorrent(SCOPE, url).andThen(({ source, infoHash }) =>
               addAs(infoHash, () => Promise.resolve(source), { ...release, infoHash }, opts),
             );
       };
@@ -392,13 +404,14 @@ export const engine = (
           const e = entries.get(key);
           if (!e) return okAsync(undefined);
           const gone = () => {
-            forget(key);
             entries.delete(key);
             looks.delete(key);
           };
           return e.id === undefined
             ? okAsync(gone())
-            : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData)).map(gone);
+            : attemptAsync(SCOPE, session.deleteTorrent(e.id, deleteData))
+                .map(gone)
+                .andThen(() => fromSafe(forget(key)));
         },
         pause: (key, paused) => {
           const e = entries.get(key);

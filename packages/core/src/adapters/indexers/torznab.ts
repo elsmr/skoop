@@ -18,7 +18,7 @@ const toRelease = (name: string, i: RssItem): Release[] => {
       title: i.title,
       sizeBytes: parseSize(i.size ?? i.attr("size")),
       seeders: seeders === undefined ? undefined : Number(seeders),
-      infoHash: i.attr("infohash"),
+      infoHash: i.attr("infohash") || undefined,
       magnet,
       url,
     },

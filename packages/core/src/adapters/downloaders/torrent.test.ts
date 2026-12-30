@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { torrentFor } from "../../test";
-import { fetchTorrent, infoHashOf, MAX_BYTES } from "./torrent";
+import { fetchTorrent, hexOf, infoHashOf, MAX_BYTES } from "./torrent";
 
 const { bytes, infoHash } = torrentFor(
   "Quiet.Signal.S01",
@@ -24,6 +24,7 @@ test.each([
   ["a web page", "<!doctype html><title>Sign in</title>"],
   ["no info", "d8:announce1:ae"],
   ["info that is not a dictionary", "d4:info6:piecese"],
+  ["a piece length of zero", `d4:infod6:lengthi1e4:name1:a12:piece lengthi0e6:pieces20:${"x".repeat(20)}ee`],
   ["a v2-only info", "d4:infod12:meta versioni2eee"],
   ["cut short", Buffer.from(bytes).subarray(0, -20).toString("latin1")],
   ["a string longer than the file", "d4:info999999999:x"],
@@ -45,9 +46,15 @@ const serve = (answer: () => Promise<Response>) =>
 afterEach(() => mock.restore());
 const get = () => fetchTorrent("builtin", "https://s.example/get?passkey=SECRET");
 
-test("a file made to be slow to read is read at once", () => {
+test("a hash in base32 is the same in hex", () => {
+  expect(hexOf("aerukz4jvpg66ajdivtytk6n54asgrlh")).toBe("0123456789abcdef0123456789abcdef01234567");
+  expect(hexOf(infoHash)).toBe(infoHash);
+  expect(hexOf("../../etc/passwd")).toBeUndefined();
+});
+
+test.each(["0:", "i0e"])("a file made to be slow to read is read at once: %s", (value) => {
   const started = performance.now();
-  expect(infoHashOf(buf(`d1:al${"0:".repeat(MAX_BYTES / 2)}`))).toBeUndefined();
+  expect(infoHashOf(buf(`d1:al${value.repeat(MAX_BYTES / value.length)}`))).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(2_000);
 });
 

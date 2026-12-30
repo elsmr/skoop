@@ -3,7 +3,7 @@ import { log } from "../../log";
 import { parse, type Downloader, type Hook, type Release, type Swarm, type Torrent } from "@skoop/contract";
 import { inSpan, SpanKind } from "../../telemetry";
 import { toCheck } from "../check";
-import { fetchTorrent, keyOf } from "./torrent";
+import { fetchTorrent, hexOf, keyOf } from "./torrent";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, present, type RA } from "@skoop/std/result";
 
 type Cfg = { url: string; user?: string; pass?: string; download_dir?: string };
@@ -153,18 +153,17 @@ export const qbittorrent = (cfg: Cfg): Downloader => {
   return {
     name: SCOPE,
     add: (release: Release, opts) => {
-      const url = release.magnet ?? release.url;
-      const key = keyOf(release);
+      const url = release.magnet || release.url;
+      const key = hexOf(keyOf(release) ?? "");
       const ratioLimit = String(opts.seedRatio);
-      // qBittorrent lists a torrent by its hash in hex; a magnet may have it in base32.
-      const addUrl = (urls: string, hash = "") =>
-        hash.length === 40
-          ? api.text("torrents/add", new URLSearchParams({ urls, ratioLimit })).map(() => hash)
-          : errAsync(fail(SCOPE, "release has no info hash; qBittorrent returns none on add"));
+      const addUrl = (urls: string, hash: string | undefined) =>
+        hash === undefined
+          ? errAsync(fail(SCOPE, "release has no info hash; qBittorrent returns none on add"))
+          : api.text("torrents/add", new URLSearchParams({ urls, ratioLimit })).map(() => hash);
       if (!url) return errAsync(fail(SCOPE, "release has neither magnet nor url"));
-      if (key?.length === 40 || !release.url) return addUrl(url, key);
+      if (key !== undefined || !release.url) return addUrl(url, key);
       return fetchTorrent(SCOPE, release.url).andThen(({ source, infoHash }) => {
-        if (typeof source === "string") return addUrl(source, infoHash);
+        if (typeof source === "string") return addUrl(source, hexOf(infoHash));
         // Handed over as the file just read: a link may be good for one download only.
         const form = new FormData();
         form.set("torrents", new Blob([source], { type: "application/x-bittorrent" }), "skoop.torrent");

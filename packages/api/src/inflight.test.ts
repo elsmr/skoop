@@ -25,9 +25,12 @@ import { ownerToken } from "./fixtures/login";
 // while it plays.
 const ffmpeg = Bun.which("ffmpeg") ?? "";
 // Keeps both engines off the DHT and UPnP, which reach past this machine.
-process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
+// The rewrite in core's adapters/http.ts puts the address asked for in the path; this one takes it out again.
+const upstream = Bun.serve({ port: 0, fetch: (req) => fetch(`http:/${new URL(req.url).pathname}`) });
+process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${upstream.port}`;
 afterAll(() => {
   delete process.env.SKOOP_E2E_UPSTREAM;
+  void upstream.stop(true);
 });
 // Off the ephemeral range, where a port picked at random may be taken.
 const port = () => 40_000 + Math.floor(Math.random() * 9_000);

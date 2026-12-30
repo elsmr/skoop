@@ -44,7 +44,7 @@ const toRelease = (name: string, cfg: CustomIndexer, f: Fields): Release[] => {
     {
       indexer: name,
       title: f.title,
-      infoHash: f.hash,
+      infoHash: f.hash || undefined,
       magnet,
       url: f.link,
       sizeBytes: parseSize(f.size),
@@ -85,7 +85,7 @@ const fromRss = (name: string, cfg: CustomIndexer, xml: string): Release[] =>
       seeders: cfg.seeders ? i.get(cfg.seeders) : i.attr("seeders"),
     });
     // Beside a .torrent the attribute only names it: a magnet made of it would lack a private site's tracker.
-    return releases.map((r) => ({ ...r, infoHash: r.infoHash ?? infohash }));
+    return releases.map((r) => ({ ...r, infoHash: r.infoHash || infohash || undefined }));
   });
 
 // The releases in an answer, read by the indexer's mapping.

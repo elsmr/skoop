@@ -45,9 +45,11 @@ const endOf = (b: Buffer, start: number): number | undefined => {
       depth--;
       at++;
     } else if (c === I) {
-      const e = b.subarray(at, at + 23).indexOf("e");
-      if (e < 2) return undefined;
-      at += e + 1;
+      const from = at;
+      do at++;
+      while (b[at] !== E && at < b.length && at - from < 22);
+      if (b[at] !== E || at - from < 2) return undefined;
+      at++;
     } else {
       const text = stringAt(b, at);
       if (!text) return undefined;
@@ -71,10 +73,15 @@ const valueOf = (b: Buffer, key: string): Buffer | undefined => {
   return undefined;
 };
 
+const PIECE_LENGTH = /^i[1-9]\d{0,9}e$/;
+
 export const infoHashOf = (torrent: Buffer): string | undefined => {
   const info = valueOf(torrent, "info");
   // A BitTorrent v2-only torrent has no `pieces`, and neither client takes it by this hash.
-  return info && valueOf(info, "pieces") ? new Bun.CryptoHasher("sha1").update(info).digest("hex") : undefined;
+  if (!info || !valueOf(info, "pieces")) return undefined;
+  // rqbit divides by the piece length unchecked, which on a zero ends the process.
+  if (!PIECE_LENGTH.test(valueOf(info, "piece length")?.toString("latin1", 0, 13) ?? "")) return undefined;
+  return new Bun.CryptoHasher("sha1").update(info).digest("hex");
 };
 
 // The body, or undefined once it is over MAX_BYTES, whatever length it announced.
@@ -95,11 +102,24 @@ const hashIn = (magnet: string) => /urn:btih:([0-9a-z]{32,40})/i.exec(magnet)?.[
 // not stable, the release's info hash is.
 export const keyOf = (r: Release): string | undefined => (r.infoHash || hashIn(r.magnet ?? ""))?.toLowerCase();
 
+// A magnet may write its hash in base32: the same 20 bytes, which a .torrent and qBittorrent give in hex.
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+export const hexOf = (key: string): string | undefined =>
+  /^[0-9a-f]{40}$/.test(key)
+    ? key
+    : /^[a-z2-7]{32}$/.test(key)
+      ? [...key.matchAll(/./g)]
+          .reduce((n, [c]) => n * 32n + BigInt(BASE32.indexOf(c)), 0n)
+          .toString(16)
+          .padStart(40, "0")
+      : undefined;
+
 // What a .torrent link leads to: the file, or the magnet it redirects to, as Jackett and Prowlarr
 // do for a site that has only those.
 export type Fetched = { infoHash: string; source: Buffer<ArrayBuffer> | string };
 
-export const fetchTorrent = (scope: string, link: string, hops = 5): RA<Fetched> => {
+// Within 20 s in all, however many hops and tries: the CLI waits 30 for the daemon.
+export const fetchTorrent = (scope: string, link: string, hops = 5, until = Date.now() + 20_000): RA<Fetched> => {
   if (/^magnet:/i.test(link)) {
     const infoHash = hashIn(link);
     return infoHash ? okAsync({ infoHash, source: link }) : errAsync(fail(scope, "the magnet names no info hash"));
@@ -109,13 +129,18 @@ export const fetchTorrent = (scope: string, link: string, hops = 5): RA<Fetched>
   const { host } = new URL(link);
   // Worded here, not passed on: such a link carries the passkey, and Bun names it in some errors.
   const unfetched = (why: string) => fail(scope, `could not get the .torrent from ${host}: ${why}`);
-  return request(scope, link, { timeoutMs: 20_000, retries: 2, redirect: "manual", anyStatus: true })
+  return request(scope, link, {
+    timeoutMs: Math.max(1, (until - Date.now()) / 2),
+    retries: 2,
+    redirect: "manual",
+    anyStatus: true,
+  })
     .mapErr(() => unfetched("no answer"))
     .andThen((res): RA<Fetched> => {
       const to = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && to !== null)
         return hops > 0 && URL.canParse(to, link)
-          ? fetchTorrent(scope, /^magnet:/i.test(to) ? to : new URL(to, link).href, hops - 1)
+          ? fetchTorrent(scope, /^magnet:/i.test(to) ? to : new URL(to, link).href, hops - 1, until)
           : errAsync(unfetched("it redirects without end"));
       if (!res.ok) return errAsync(unfetched(`HTTP ${res.status}`));
       return attemptAsync(scope, capped(res))

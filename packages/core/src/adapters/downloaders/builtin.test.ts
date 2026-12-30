@@ -134,14 +134,13 @@ else {
     await again.stop();
 
     expect(await eng.remove(infoHash, true)).toBeOk();
-    await Bun.sleep(100);
     expect(await Bun.file(held).exists()).toBe(false);
   }, 40_000);
 
   test("a link that leads to another torrent than it did is not taken for the first", async () => {
     const other = { indexer: "test", title: "other", infoHash: "b".repeat(40), url: release.url };
     const added = await eng.add(other, { seedRatio: 0 });
-    expect(added).toBeErr(expect.objectContaining({ message: "the .torrent link leads to another torrent now" }));
+    expect(added).toBeErr(expect.objectContaining({ message: expect.stringContaining("leads to another torrent") }));
     expect(await eng.list()).toBeOk([]);
   });
 
