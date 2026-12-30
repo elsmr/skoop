@@ -8,7 +8,10 @@ description: Build, install and debug the Skoop Android TV app (packages/tv) on 
 The emulator proves navigation and the MediaSession plumbing; it has no Cast stack, no HDMI, no
 passthrough. Anything about launching from the phone, direct play, HDR or audio formats is only
 true once it ran on the box. Everything below was done on a Google TV Streamer (Android 14,
-MediaTek) against `https://skoop.example`.
+MediaTek).
+
+`https://skoop.example` and `skoop-host` below stand for the owner's own server. The real ones are
+in the main checkout's `.scratch/home.env`, which git ignores; never write them into the repo.
 
 ## Rules
 
