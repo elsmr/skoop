@@ -209,15 +209,17 @@ export const TotalTime = ({
 }) => {
   const left = useCarry((c) => c.left);
   const label = left ? msg.show_total_time() : msg.show_time_left();
+  const shown = left ? `−${clock(Math.max(0, duration - time))}` : clock(duration);
   return (
     <Tip above={ABOVE} label={label} keys={keysOf("player.left")}>
       <button
         type="button"
-        aria-label={label}
+        // The time is what it shows, so a voice can press it by that (WCAG 2.5.3).
+        aria-label={`${shown}, ${label}`}
         onClick={() => useCarry.setState({ left: !left })}
-        className={cn(TIME, "text-scrim-foreground/70", className)}
+        className={cn(TIME, "text-scrim-foreground/70", !left && !apart && "before:content-['/_']", className)}
       >
-        {left ? `−${clock(Math.max(0, duration - time))}` : `${apart ? "" : "/ "}${clock(duration)}`}
+        {shown}
       </button>
     </Tip>
   );

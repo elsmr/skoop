@@ -201,10 +201,11 @@ const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode;
         className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block titlebar:block"
       />
       <div className="w-full max-w-lg space-y-6 rounded-xl border bg-background/60 p-5 shadow-float glass sm:p-8">
+        <h1 className="sr-only">{msg.setup_title()}</h1>
         {stepper}
-        <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
+        <h2 ref={heading} tabIndex={-1} className="text-title font-semibold">
           {title}
-        </h1>
+        </h2>
         {children}
       </div>
     </main>

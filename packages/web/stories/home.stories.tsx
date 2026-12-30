@@ -7,7 +7,7 @@ import { fixture } from "./fixtures";
 const meta = {
   title: "Home",
   component: Home,
-  args: { titles: fixture.titles, loading: false },
+  args: { titles: fixture.titles, loading: false, onAdd: () => {} },
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (

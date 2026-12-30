@@ -147,7 +147,7 @@ export const App = () => {
 
           {home && <h1 className="sr-only">{msg.home()}</h1>}
           {home ? (
-            <Home titles={titles} loading={loading} />
+            <Home titles={titles} loading={loading} onAdd={() => setSearching({ by: "click" })} />
           ) : (
             <Shelf
               lib={lib}

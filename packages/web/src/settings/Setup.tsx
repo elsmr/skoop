@@ -58,10 +58,12 @@ const Row = ({ check, configFile, library }: { check: Check; configFile: string;
   );
 };
 
+// Above the home page's spotlight, which reaches up under the header.
+const OVER_SPOTLIGHT = "relative z-(--z-raised) mb-6";
+
 // Said where every owner comes by, from 30 days before: once it is over, nobody hears of it any more.
 const ScimToken = ({ check }: { check: Check }) => (
-  // Above the home page's spotlight, which reaches up under the header.
-  <Callout tone="warning" role="region" aria-labelledby="h-scim" className="relative z-(--z-raised) mb-6">
+  <Callout tone="warning" role="region" aria-labelledby="h-scim" className={OVER_SPOTLIGHT}>
     <CalloutTitle asChild>
       <h2 id="h-scim">{check.ok === false ? msg.scim_token_over() : msg.scim_token_soon()}</h2>
     </CalloutTitle>
@@ -95,7 +97,7 @@ export const Setup = () => {
     <>
       {token && <ScimToken check={token} />}
       {stuck && (
-        <Callout tone="error" role="region" aria-labelledby="h-setup" className="mb-6">
+        <Callout tone="error" role="region" aria-labelledby="h-setup" className={OVER_SPOTLIGHT}>
           <CalloutTitle asChild>
             <h2 id="h-setup">{msg.finish_setting_up()}</h2>
           </CalloutTitle>

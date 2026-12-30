@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type Answers, never } from "../fixtures";
-import { at, OWN, REVIEW, Screen, settingsWith } from "./screen";
+import { at, OWN, REVIEW, Screen, settingsWith, SLOW } from "./screen";
 
 const meta = {
   title: "Review/Settings",
@@ -38,6 +38,19 @@ export const NoDevices = tab("devices");
 export const Server: Story = { ...tab("server"), globals: { platform: "windows" } };
 export const Library = tab("library");
 export const Metadata = tab("metadata");
+// The tab in use is in sight among those that do not fit.
+export const OnAPhone: Story = {
+  ...tab("quality"),
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const chosen = await within(canvasElement).findByRole("tab", { name: "Quality" }, SLOW);
+    await waitFor(() => {
+      const { left, right } = chosen.getBoundingClientRect();
+      void expect(left).toBeGreaterThanOrEqual(0);
+      void expect(right).toBeLessThanOrEqual(window.innerWidth);
+    });
+  },
+};
 export const MetadataWithoutKeys = tab("metadata", { "/api/settings": settingsWith() });
 export const SubtitleSearch = tab("subtitle-search");
 export const MediaServers = tab("media-servers");
@@ -94,7 +107,7 @@ export const NetworkBeforeARiskyChange: Story = {
   ...Network,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
-    const address = await page.findByDisplayValue("0.0.0.0:5700", {}, { timeout: 10_000 });
+    const address = await page.findByDisplayValue("0.0.0.0:5700", {}, SLOW);
     await userEvent.clear(address);
     await userEvent.type(address, "127.0.0.1:5800");
     await userEvent.click(page.getByRole("button", { name: "Save" }));

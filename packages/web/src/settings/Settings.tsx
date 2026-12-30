@@ -18,7 +18,7 @@ import {
   Tv,
   Users as UsersIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { can } from "@/auth/session";
 import { desktop } from "@/player/native";
@@ -117,6 +117,12 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
   useEffect(() => {
     if (tab !== wanted) navigate(settingsPath(), { replace: true });
   }, [tab, wanted, navigate]);
+  // On a phone the tabs are one line, longer than the screen.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (narrow)
+      list.current?.querySelector("[data-state=active]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [narrow, tab]);
   const groups = NAV.map((g) => ({ ...g, entries: g.entries.filter((e) => canSee(e.id)) })).filter(
     (g) => g.entries.length,
   );
@@ -134,6 +140,7 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
         className="mt-6 gap-8 sm:flex-row sm:gap-10"
       >
         <TabsList
+          ref={list}
           label={msg.settings()}
           className="-mx-4 flex-row gap-4 overflow-x-auto px-4 sm:mx-0 sm:w-44 sm:shrink-0 sm:flex-col sm:gap-5 sm:px-0"
         >
