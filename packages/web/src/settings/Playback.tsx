@@ -4,6 +4,15 @@ import { m as msg } from "@/paraglide/messages";
 import { playback } from "@/api/settings";
 import { Advanced, Setting, SettingsForm, SettingsPage } from "./Setting";
 
+// What ffmpeg calls each way to a graphics card, and what people do.
+const CARDS = [
+  { value: "cuda", label: "NVIDIA (CUDA)" },
+  { value: "vaapi", label: "Linux (VAAPI)" },
+  { value: "qsv", label: "Intel (Quick Sync)" },
+  { value: "videotoolbox", label: "Mac (VideoToolbox)" },
+  { value: "d3d11va", label: "Windows (Direct3D 11)" },
+];
+
 const WhileDownloading = () => {
   const [view, setView] = useFetched(() => playback.get());
   const [busy, run] = useTask();
@@ -67,6 +76,19 @@ export const PlaybackTab = () => (
             hint={msg.trickplay_quality_hint()}
             as="number"
           />
+          <Setting
+            k="hwaccel.mode"
+            label={msg.hwaccel_mode()}
+            hint={msg.hwaccel_mode_hint()}
+            as="choice"
+            options={[
+              { value: "auto", label: msg.hwaccel_auto() },
+              { value: "off", label: msg.hwaccel_off() },
+              ...CARDS,
+            ]}
+          />
+          <Setting k="hwaccel.device" label={msg.hwaccel_device()} hint={msg.hwaccel_device_hint()} />
+          <Setting k="cast.app_id" label={msg.cast_app()} hint={msg.cast_app_hint()} mono />
         </Advanced>
       </SettingsForm>
     </SettingsPage>

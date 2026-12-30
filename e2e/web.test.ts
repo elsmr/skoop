@@ -296,6 +296,37 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   expect(await subdl.getByLabel("API key").getAttribute("readonly")).not.toBeNull();
 });
 
+test("settings: moving asks first, a refused value says why beside its field, a title gets a profile of its own", async () => {
+  const saved = async (key: string) => {
+    const { settings } = await d.api<{ settings: { key: string; value?: unknown }[] }>("/api/settings");
+    return settings.find((x) => x.key === key)?.value;
+  };
+  await d.asUser("owner", "correct horse", "settings:read");
+  await page.goto(`${d.url}/settings/downloads`);
+  const after = page.getByRole("form", { name: "After a download" });
+  await after.getByLabel("Into the library").selectOption("move");
+  await after.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  expect(await saved("handoff.strategy")).toBe("hardlink");
+
+  await page.goto(`${d.url}/settings/library`);
+  const naming = page.getByRole("form", { name: "Folder and file names" });
+  await naming.getByRole("button", { name: "Advanced" }).click();
+  await naming.getByLabel("Your own names for movies").fill("{nonsense}.{ext}");
+  await naming.getByRole("button", { name: "Save" }).click();
+  await visible(naming.getByRole("alert"));
+  expect(await saved("naming.movie")).toBeUndefined();
+
+  await page.goto(`${d.url}/settings/quality`);
+  await page.getByLabel("Add a title").selectOption({ label: MOVIE.name });
+  await page.getByLabel(`Profile of ${MOVIE.name}`).selectOption("compact");
+  await until(async () => (await saved(`titles.${MOVIE.imdb_id}.quality`)) === "compact" || undefined);
+  expect(await saved(`titles.${MOVIE.imdb_id}.quality`)).toBe("compact");
+  await page.getByRole("button", { name: `Remove ${MOVIE.name}` }).click();
+  await page.getByLabel(`Profile of ${MOVIE.name}`).waitFor({ state: "detached" });
+  await d.asUser("owner", "correct horse");
+});
+
 test("settings: the owner adds an indexer that searches at once, checks the system, adds a user", async () => {
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
