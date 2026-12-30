@@ -106,7 +106,7 @@ test("what went wrong at the provider is read out with the first field, and give
     await name.fill("owner");
     await p.getByLabel("Password").fill("wrong");
     await p.keyboard.press("Enter");
-    await visible(p.getByRole("alert").filter({ hasText: "Wrong name or password" }));
+    await visible(p.getByRole("alert").filter({ hasText: "Wrong username or password" }));
     expect(await p.getByRole("alert").count()).toBe(1);
   });
 });
