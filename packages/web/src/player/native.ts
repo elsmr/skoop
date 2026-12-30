@@ -1,4 +1,4 @@
-import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
+import { attemptAsync, type Failure, okAsync, type RA } from "@skoop/std/result";
 import { toast } from "@skoop/ui";
 import type { MediaFile } from "@skoop/contract";
 import { m as msg } from "@/paraglide/messages";
@@ -23,9 +23,10 @@ declare global {
 }
 
 // Sent in the order called: the shell runs each on a thread of its own, so a
-// call waits for the one before.
+// call waits for the one before. What opens a file and hears about it says so
+// when the shell will not (`failed`, `on`), as the event of a file that would not open.
 export type Mpv = {
-  command: (args: string[]) => void;
+  command: (args: string[], failed?: (e: MpvEvent) => void) => void;
   set: (name: string, value: string) => void;
   get: (names: string[]) => RA<(string | undefined)[]>;
   listen: (on: (e: MpvEvent) => void, ready: () => void) => () => void;
@@ -120,15 +121,19 @@ export const connectMpv = (): Mpv | undefined => {
   const invoke = tauri?.core?.invoke;
   const listen = tauri?.event?.listen;
   if (!invoke || !listen) return undefined;
-  const send = (cmd: string, args: Record<string, unknown>) => {
+  const refused = (cmd: string, failed?: (e: MpvEvent) => void) => (f: Failure) => {
+    console.debug("[mpv]", cmd, f.message);
+    failed?.({ kind: "end-file", reason: "error", error: msg.desktop_playback_failed({ error: f.message }) });
+  };
+  const send = (cmd: string, args: Record<string, unknown>, failed?: (e: MpvEvent) => void) => {
     const next = () => attemptAsync("mpv", invoke(cmd, args));
-    sent.last = sent.last.andThen(next).orElse((f) => {
-      console.debug("[mpv]", cmd, f.message);
-      return okAsync(undefined);
-    });
+    sent.last = sent.last
+      .andThen(next)
+      .orTee(refused(cmd, failed))
+      .orElse(() => okAsync(undefined));
   };
   return {
-    command: (args) => send("mpv_command", { args }),
+    command: (args, failed) => send("mpv_command", { args }, failed),
     set: (name, value) => send("mpv_set", { name, value }),
     get: (names) =>
       attemptAsync("mpv", invoke("mpv_get", { names })).map((vs) =>
@@ -141,10 +146,12 @@ export const connectMpv = (): Mpv | undefined => {
       const off = attemptAsync(
         "mpv",
         listen("mpv", (e) => on(e.payload)),
-      ).map((unlisten) => {
-        ready();
-        return unlisten;
-      });
+      )
+        .map((unlisten) => {
+          ready();
+          return unlisten;
+        })
+        .orTee(refused("listen", on));
       return () => void off.map((unlisten) => unlisten());
     },
   };

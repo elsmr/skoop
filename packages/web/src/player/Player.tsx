@@ -225,6 +225,8 @@ export const Player = ({
   const reach = available === undefined ? Number.POSITIVE_INFINITY : Math.max(0, available - 1);
   const [mpvDuration, setMpvDuration] = useState<number>();
   const [opened, setOpened] = useState(false);
+  // mpv has a picture of this file up, and the page need not hide what is behind it.
+  const [drawn, setDrawn] = useState(false);
   const duration = file.duration ?? el?.duration ?? mpvDuration ?? 0;
   const resumeAt = useRef(startAt);
   const { hold, release, stall } = useHold(() => setPaused(true));
@@ -549,8 +551,9 @@ export const Player = ({
 
   const preparing = source.mode === "indexing" && halt?.kind !== "failed";
   const blocked = halt?.kind === "blocked" && paused;
+  // What failed here is no concern of the TV's.
   const unplayable =
-    halt?.kind === "failed"
+    halt?.kind === "failed" && !casting
       ? halt.reason
       : source.mode === "unplayable"
         ? source.reason
@@ -593,6 +596,7 @@ export const Player = ({
     start: () => ({ at: resumeAt.current, paused: !wanted() }),
     opening: (trace, asPaused) => {
       attached.current = true;
+      setDrawn(false);
       // mpv says nothing of a pause that does not change, so this is said here;
       // a skip begun before there was a file takes it up too.
       setPaused(asPaused);
@@ -618,6 +622,7 @@ export const Player = ({
         seeks.pump();
       }
       if (e.kind === "playback-restart") {
+        setDrawn(true);
         if (a && !a.framed) {
           attempt.current = { ...a, framed: true };
           tell({ event: "first_frame", ms: Math.round(performance.now() - a.began) });
@@ -811,8 +816,9 @@ export const Player = ({
   }, [away]);
   // The element has the file: from here on, not playing is paused rather than starting.
   const started = front !== undefined || opened;
-  // mpv draws under the page: index.css clears everything above it while this is set.
-  const throughPage = mpv !== undefined && !casting && shown;
+  // mpv draws under the page: index.css clears everything above it while this
+  // is set. Not before there is a picture, as what is under it then may be the desktop.
+  const throughPage = drawn && !casting && shown;
   const chips = !corner && shown && !panel && !skip;
   const scrubber = {
     imdbId,

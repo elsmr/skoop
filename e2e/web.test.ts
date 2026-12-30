@@ -307,7 +307,10 @@ test("desktop: mpv plays the file, closing the player stops it, and Settings off
       if (cmd === "mpv_command") sent.push(args.args?.[0] ?? "");
       return null;
     };
-    const listen = async () => () => {};
+    const listen = async (_: string, on: unknown) => {
+      Object.assign(window, { hear: on });
+      return () => {};
+    };
     Object.assign(window, {
       sent,
       skoopDesktop: { ipc: 1, version: "e2e" },
@@ -317,8 +320,13 @@ test("desktop: mpv plays the file, closing the player stops it, and Settings off
   const p = await shell.newPage();
   const sent = () => p.evaluate(() => String(Reflect.get(window, "sent")));
   await p.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
-  await p.locator("[data-mpv]").waitFor({ state: "attached", timeout: 10_000 });
   await until(async () => ((await sent()).includes("loadfile") ? true : undefined), 10_000);
+  const through = p.locator("[data-mpv]");
+  expect(await through.count()).toBe(0);
+  await p.evaluate(() =>
+    ["file-loaded", "playback-restart"].forEach((kind) => Reflect.get(window, "hear")({ payload: { kind } })),
+  );
+  await through.waitFor({ state: "attached", timeout: 10_000 });
   await p.getByRole("button", { name: "Close player" }).click();
   await p.waitForURL(`${d.url}/title/${MOVIE.imdb_id}`);
   await until(async () => ((await sent()).endsWith("stop") ? true : undefined), 10_000);
@@ -327,6 +335,33 @@ test("desktop: mpv plays the file, closing the player stops it, and Settings off
   await p.goto(`${d.url}/settings`);
   await visible(p.getByRole("tab", { name: "Server" }));
   expect(await p.getByRole("switch", { name: "Keep playing when leaving the player" }).count()).toBe(0);
+  await shell.close();
+});
+
+test("desktop: a shell that refuses the player's commands is named, not waited for, and Try again asks it again", async () => {
+  const shell = await browser.newContext({ storageState: await page.context().storageState() });
+  await shell.addInitScript(() => {
+    const state = { refusing: true, loads: 0 };
+    const answer = async (cmd: string, args?: { args?: string[] }) => {
+      if (state.refusing) return Promise.reject(`Command ${cmd} not allowed by ACL`);
+      if (args?.args?.[0] === "loadfile") state.loads++;
+      return () => {};
+    };
+    Object.assign(window, {
+      state,
+      skoopDesktop: { ipc: 1, version: "e2e" },
+      __TAURI__: { core: { invoke: answer }, event: { listen: () => answer("listen") } },
+    });
+  });
+  const p = await shell.newPage();
+  await p.goto(`${d.url}/title/${MOVIE.imdb_id}/play/movie`);
+  const refusal = p.getByText("The desktop app could not play this: Command listen not allowed by ACL");
+  await visible(refusal);
+  expect(await p.locator("[data-mpv]").count()).toBe(0);
+  await p.evaluate(() => Object.assign(Reflect.get(window, "state"), { refusing: false }));
+  await p.getByRole("button", { name: "Try again" }).click();
+  await refusal.waitFor({ state: "detached", timeout: 10_000 });
+  await p.waitForFunction(() => Reflect.get(window, "state").loads === 1, undefined, { timeout: 10_000 });
   await shell.close();
 });
 

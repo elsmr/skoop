@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { MediaFile, SubtitleTrack } from "@skoop/contract";
-import { aidOf, desktop, mpvPatch, sidOf } from "./native";
+import { aidOf, connectMpv, desktop, type MpvEvent, mpvPatch, sidOf } from "./native";
 
 const track = (id: string, source: SubtitleTrack["source"]): SubtitleTrack => ({
   id,
@@ -76,4 +76,27 @@ test("a desktop shell below the page's IPC level, or one that reports none, is u
   expect(desktop()).toBeUndefined();
   Object.assign(globalThis, { window: { __TAURI__: tauri, skoopDesktop: { ipc: 1, version: "0.1.0" } } });
   expect(desktop()).toBe(tauri);
+});
+
+test("a file the shell will not open, and events it will not send, are heard as a file that failed", async () => {
+  const refuse = (cmd: string) => Promise.reject(`Command ${cmd} not allowed by ACL`);
+  Object.assign(globalThis, {
+    window: {
+      __TAURI__: { core: { invoke: refuse }, event: { listen: () => refuse("listen") } },
+      skoopDesktop: { ipc: 1, version: "0.1.0" },
+    },
+  });
+  const heard: MpvEvent[] = [];
+  const mpv = connectMpv();
+  mpv?.listen(
+    (e) => void heard.push(e),
+    () => {},
+  );
+  mpv?.set("volume", "50");
+  mpv?.command(["loadfile", "x"], (e) => void heard.push(e));
+  await Bun.sleep(0);
+  const failed = (cmd: string) => ({
+    error: `The desktop app could not play this: Command ${cmd} not allowed by ACL`,
+  });
+  expect(heard.map(mpvPatch)).toEqual([failed("listen"), failed("mpv_command")]);
 });

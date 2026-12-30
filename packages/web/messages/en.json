@@ -483,6 +483,7 @@
   "system": "System",
   "users": "Users",
   "playback_failed": "Playback failed.",
+  "desktop_playback_failed": "The desktop app could not play this: {error}",
   "indexing_failed": "Indexing failed. The browser cannot play this file until it succeeds.",
   "indexing_failed_with": "Indexing failed: {error}. The browser cannot play this file until it succeeds.",
   "preparing_for_playback": "Preparing for playback…",
