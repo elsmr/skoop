@@ -137,5 +137,7 @@ export const ACTIVATE = "/activate";
 export const CONSENT = "/consent";
 export const SETTINGS = "/settings";
 export const ORGANIZE = "/settings/library/organize";
-// The desktop app's first run: where the library lives (settings/YourMedia.tsx).
+// An owner's first run, a step at a time (settings/Welcome.tsx).
 export const WELCOME = "/welcome";
+export const WELCOME_ROUTE = "/welcome/:step?";
+export const welcomePath = (step: string) => `${WELCOME}/${step}`;

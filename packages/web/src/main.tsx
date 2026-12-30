@@ -15,13 +15,12 @@ document.documentElement.lang = getLocale();
 // /login, /claim and /consent are the authorization server's pages and render
 // with no token. Login and claim, when they finish, either return to the
 // /oauth/authorize URL that sent the user here or start a fresh authorization
-// for the home page, or for the page the login names (the desktop app's first
-// run); consent hands the browser to the third-party client.
+// for the home page; consent hands the browser to the third-party client.
 const onAuthPage = location.pathname === LOGIN || location.pathname === "/claim";
-const afterLogin = (next = "/") => {
+const afterLogin = () => {
   const back = new URLSearchParams(location.search).get("return");
   if (back?.startsWith("/oauth/authorize")) location.replace(back);
-  else void login(next);
+  else void login("/");
 };
 
 const render = (node: React.ReactNode) =>

@@ -3,7 +3,7 @@ import { useLocation, useRoute, useSearch } from "wouter";
 import { useDeviceSignIn } from "@/auth/Activate";
 import { ActivitySheet, useActivityBadge } from "@/activity/Activity";
 import { Setup } from "@/settings/Setup";
-import { useOfferYourMedia } from "@/settings/YourMedia";
+import { useOfferSetup } from "@/settings/Welcome";
 import { Search, type SearchOpen } from "@/library/Search";
 import { ShortcutsDialog } from "@/shared/Shortcuts";
 import { LibraryHeader, useLibraryUrl, useTitles } from "@/library/Library";
@@ -32,7 +32,7 @@ export const App = () => {
   useEffect(connectLive, []);
   useEffect(loadMe, []);
   useEffect(offerDesktopUpdate, []);
-  useOfferYourMedia();
+  useOfferSetup();
   usePrefsEffects();
   const { lib, libUrl, onLibrary, home, page: shown, setLib } = useLibraryUrl();
   const { f } = lib;

@@ -65,6 +65,27 @@ const asDesktop = async (url: string, fresh?: { movies: string; series: string }
 };
 const claimWording = /claim|setup code|owner/i;
 
+// A server as an install leaves it: no folders, no indexer, no keys.
+const bare = async () => {
+  const fresh = await home(fake.url);
+  const config = Bun.file(join(fresh.dir, "config.toml"));
+  await config.write(
+    (await config.text()).replace(/\[(library|indexers\.torznab\.fake|enrich\.subtitles\.subdl)\]\n([^[].*\n)+/g, ""),
+  );
+  return fresh;
+};
+const claimIn = async (p: Page, own: { url: string; setupCode: string }) => {
+  await p.goto(`${own.url}/claim?token=${own.setupCode}`);
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Create owner account" }).click();
+};
+// Leaves a step of setup by the button named, once that step is the one showing.
+const leave = async (p: Page, step: string, button: string) => {
+  await visible(p.getByRole("heading", { name: step, level: 1 }));
+  await p.getByRole("button", { name: button, exact: true }).click();
+};
+
 test("desktop: the app's own fresh server opens on Create your account, with no claim wording from the first paint", async () => {
   const { shell, p, seen } = await asDesktop(`${d.url}/claim?token=${d.setupCode}`);
   await visible(p.getByRole("button", { name: "Create account" }));
@@ -85,7 +106,7 @@ test("desktop: a refused code is retried with the shell's current one, and never
   const texts = await seen();
   await p.evaluate((code) => Object.assign(window, { shellCode: code }), own.setupCode);
   await p.getByRole("button", { name: "Create account" }).click();
-  await p.waitForURL(/\/welcome$/);
+  await p.waitForURL(/\/welcome\/folders$/);
   await shell.close();
   await own.stop();
   expect(texts.filter((t) => claimWording.test(t))).toEqual([]);
@@ -105,7 +126,11 @@ test("desktop: Home has no folder warning after the media step, and one for a mi
   const warning = p.getByText("not writable or missing").first();
   // Home is already there, under the media step, and has asked about the defaults.
   await warning.waitFor({ state: "attached", timeout: 10_000 });
-  await p.getByRole("button", { name: "Continue" }).click();
+  await leave(p, "Your media", "Continue");
+  await leave(p, "Indexers", "Continue");
+  await leave(p, "Title info", "Skip");
+  await leave(p, "Subtitles", "Continue");
+  await leave(p, "Setup is done", "Find something to watch");
   await p.waitForURL(`${own.url}/`);
   await warning.waitFor({ state: "detached", timeout: 5_000 });
 
@@ -119,12 +144,120 @@ test("desktop: Home has no folder warning after the media step, and one for a mi
   await own.stop();
 }, 60_000);
 
+test("setup: following the steps ends in a search that finds a title and a download that starts", async () => {
+  const fresh = await bare();
+  const own = await daemon(fresh);
+  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await claimIn(p, own);
+  await visible(p.getByText("Step 1 of 4"));
+  await p.getByRole("combobox", { name: "Movies folder" }).fill(fresh.movies);
+  await p.getByRole("combobox", { name: "Series folder" }).fill(fresh.series);
+  await leave(p, "Your media", "Continue");
+
+  await p.getByLabel("Paste addresses, one per line").fill("http://torznab.fake/torznab?apikey=x");
+  await p.getByRole("button", { name: "Add", exact: true }).click();
+  await visible(p.getByRole("switch", { name: /enabled$/ }));
+  await leave(p, "Indexers", "Continue");
+
+  // Closed halfway: Home goes on where it stopped.
+  await visible(p.getByRole("heading", { name: "Title info", level: 1 }));
+  await p.goto(own.url);
+  await p.waitForURL(/\/welcome\/info$/);
+  const tmdb = p.getByRole("form", { name: "TMDB" });
+  await tmdb.getByLabel("API key").fill("a-real-key");
+  await tmdb.getByRole("button", { name: "Test and save" }).click();
+  await visible(tmdb.getByText("TMDB accepts it."));
+  await leave(p, "Title info", "Continue");
+
+  const subdl = p.getByRole("form", { name: "SubDL" });
+  await subdl.getByLabel("API key").fill("a-real-key");
+  await subdl.getByRole("button", { name: "Test and save" }).click();
+  await visible(subdl.getByText("SubDL accepts it."));
+  await leave(p, "Subtitles", "Continue");
+
+  await leave(p, "Setup is done", "Find something to watch");
+  fake.releases.push(await seed.seed("Paper.Moons.2022.1080p.WEB-DL.x264-GRP"));
+  await p.getByRole("combobox").fill("paper");
+  await p.getByRole("option", { name: /^Paper Moons\s*2022\b/ }).click();
+  await p.waitForURL(/\/title\/tt\d+$/);
+  await p.getByRole("button", { name: "Add to library", exact: true }).click();
+  await own.asUser("me", "correct horse");
+  const arrived = await until(async () => {
+    const { rows } = await own.api<{ rows: { imdbId: string }[] }>("/api/library");
+    return rows.some((r) => r.imdbId === "tt0000006") || undefined;
+  });
+  fake.releases.pop();
+  await p.close();
+  await own.stop();
+  expect(arrived).toBe(true);
+}, 90_000);
+
+test("setup: every step can be skipped and says what that costs, it does not come back, and only an owner sees it", async () => {
+  const own = await daemon(await bare());
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await context.newPage();
+  await claimIn(p, own);
+  for (const [step, cost, button] of [
+    ["Your media", "Without them, nothing can be added", "Skip"],
+    ["Indexers", "Skoop finds nothing to download", "Continue"],
+    ["Title info", "episodes have no pictures", "Skip"],
+    ["Subtitles", "Skoop fetches no subtitles", "Skip"],
+  ] as const) {
+    await visible(p.getByText(cost));
+    await leave(p, step, button);
+  }
+  await visible(p.getByText("Skoop cannot download yet"));
+  await leave(p, "Setup is done", "Go to Home");
+  await p.waitForURL(`${own.url}/`);
+  await visible(p.getByText("No indexer yet"));
+  // The browser's Back leads into the steps again, which does not reopen setup.
+  await p.goBack();
+  await visible(p.getByRole("heading", { name: "Subtitles", level: 1 }));
+  await p.goto(own.url);
+  await visible(p.getByText("No indexer yet"));
+  expect(new URL(p.url()).pathname).toBe("/");
+  await context.close();
+
+  await own.asUser("me", "correct horse", "users:write");
+  await own.api("/api/users", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "kid", password: "long enough", role: "viewer" }),
+  });
+  const viewer = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await viewer.goto(`${own.url}/login`);
+  await viewer.getByLabel("Username").fill("kid");
+  await viewer.getByLabel("Password").fill("long enough");
+  await viewer.getByRole("button", { name: "Sign in" }).click();
+  await viewer.waitForURL(`${own.url}/`);
+  await viewer.goto(`${own.url}/welcome/indexers`);
+  await viewer.waitForURL(`${own.url}/`);
+  await visible(viewer.getByRole("button", { name: "Search" }));
+  expect(await viewer.getByText(/^Step \d/).count()).toBe(0);
+  // Another browser of the owner: nothing is set up, so it is offered once more.
+  const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await other.goto(`${own.url}/login`);
+  await other.getByLabel("Username").fill("me");
+  await other.getByLabel("Password").fill("correct horse");
+  await other.getByRole("button", { name: "Sign in" }).click();
+  await other.waitForURL(/\/welcome\/folders$/);
+  await Promise.all([viewer.close(), other.close()]);
+  await own.stop();
+}, 90_000);
+
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
   await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Create owner account" }).click();
+  // Its folders are in config.toml, so setup has nothing to ask about them.
+  await leave(page, "Indexers", "Continue");
+  await leave(page, "Title info", "Skip");
+  await leave(page, "Subtitles", "Continue");
+  await leave(page, "Setup is done", "Find something to watch");
   await page.waitForURL(`${d.url}/`);
+  await visible(page.getByRole("combobox"));
+  await page.keyboard.press("Escape");
   await visible(page.getByRole("button", { name: "Search" }));
   const cookies = await skoopCookies();
   expect(cookies.map((c) => c.name).toSorted()).toEqual(["skoop_as", "skoop_at", "skoop_rt"]);
