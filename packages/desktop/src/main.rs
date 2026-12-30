@@ -12,14 +12,19 @@ mod video_macos;
 mod video_windows;
 
 use mpv::Mpv;
-use server::{Dirs, Root, Settings, Sidecar};
+use server::{BUILTIN, Dirs, Known, Root, Settings, Sidecar};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::ipc::CapabilityBuilder;
-use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::ipc::{CapabilityBuilder, Invoke};
+use tauri::menu::{
+    AboutMetadata, CheckMenuItem, CheckMenuItemBuilder, Menu, MenuItem, MenuItemBuilder,
+    PredefinedMenuItem,
+};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::utils::acl::ExecutionContext;
+use tauri::utils::acl::resolved::ResolvedCommand;
 use tauri::utils::url::UrlPattern;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
@@ -40,25 +45,101 @@ const LOCAL: &str = "tauri://localhost";
 // or mpv.rs lets more through.
 const IPC_LEVEL: u32 = 1;
 
-// What the window is connected to. Dropping the sidecar stops the built-in server.
+// What the window is connected to; nothing while the connect page asks.
 #[derive(Default)]
 struct Server(Mutex<Option<Connection>>);
 
+#[derive(Clone)]
 struct Connection {
+    // Its origin.
     url: String,
-    sidecar: Option<Sidecar>,
+    builtin: bool,
 }
 
-// One connect at a time: at launch a --server argument and the connect page's
-// own reconnect both ask, and the second must not start another server.
+// The built-in server while it is on, whatever the window shows. Dropping the
+// sidecar stops it, which takes seconds.
+#[derive(Default)]
+struct Builtin(Mutex<Option<Sidecar>>);
+
+// One connect at a time, and one start or stop of the built-in server: at
+// launch the shell and the connect page both ask, and the second must not
+// start another server.
 #[derive(Default)]
 struct Connecting(Mutex<()>);
+#[derive(Default)]
+struct Starting(Mutex<()>);
 
-fn builtin(app: &AppHandle) -> bool {
-    app.state::<Server>()
-        .0
-        .lock()
-        .is_ok_and(|s| s.as_ref().is_some_and(|c| c.sidecar.is_some()))
+// Every origin given permissions since launch, which tauri cannot take back.
+#[derive(Default)]
+struct Granted(Mutex<Vec<String>>);
+
+// The page the window shows, once it has begun to replace the one before.
+#[derive(Default)]
+struct Showing(Mutex<Option<Url>>);
+
+// Whether the page showing is the one the grant is for. WebKitGTK reports a call
+// under the address the window is on its way to, so a page about to be replaced
+// would pass for the next one.
+fn from_showing(grant: &ExecutionContext, showing: Option<&Url>) -> bool {
+    showing.is_some_and(|page| match grant {
+        ExecutionContext::Local => page.as_str().starts_with(&format!("{LOCAL}/")),
+        ExecutionContext::Remote { url } => url.test(page),
+    })
+}
+
+fn connection(app: &AppHandle) -> Option<Connection> {
+    app.state::<Server>().0.lock().ok()?.clone()
+}
+
+// The built-in server's address and setup code while it is on.
+fn builtin(app: &AppHandle) -> Option<(String, Option<String>)> {
+    let sidecar = app.state::<Builtin>();
+    let sidecar = sidecar.0.lock().ok()?;
+    sidecar.as_ref().map(|s| (s.url.clone(), s.setup_code()))
+}
+
+// Whether a page may have the command its origin was once given: only while the
+// window is connected to that origin. `grants` are those tauri matched to the
+// page's own origin, so a frame of another server's does not pass for its page.
+fn may_call(command: &str, grants: &[ResolvedCommand], connected: Option<&Connection>) -> bool {
+    grants.iter().any(|grant| match &grant.context {
+        ExecutionContext::Local => true,
+        ExecutionContext::Remote { url } => connected.is_some_and(|c| {
+            (c.builtin || command != "pick_folders")
+                && Url::parse(&c.url).is_ok_and(|u| url.test(&u))
+        }),
+    })
+}
+
+// Before every command of the shell's own.
+fn guarded(
+    commands: impl Fn(Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let command = invoke.message.command();
+        let app = invoke.message.webview_ref().app_handle();
+        let grants = invoke.acl.as_deref().unwrap_or_default();
+        let showing = app.state::<Showing>();
+        let showing = showing.0.lock().ok().and_then(|page| page.clone());
+        let theirs = !cfg!(target_os = "linux")
+            || grants
+                .iter()
+                .any(|g| from_showing(&g.context, showing.as_ref()));
+        if theirs && may_call(command, grants, connection(app).as_ref()) {
+            return commands(invoke);
+        }
+        let why = format!("{command} is only for the server the app is connected to");
+        eprintln!("refused: {why}");
+        invoke.resolver.reject(why);
+        true
+    }
+}
+
+// A server used earlier does not come back by the webview's Back button or a
+// link: it still has tauri's own commands for the window, and none of ours.
+fn may_show(url: &Url, granted: &[String], connected: Option<&str>) -> bool {
+    let origin = url.origin().ascii_serialization();
+    connected == Some(origin.as_str()) || !granted.contains(&origin)
 }
 
 #[derive(serde::Serialize)]
@@ -81,20 +162,19 @@ struct FreshLibrary {
 
 #[tauri::command]
 fn server_info(app: AppHandle) -> Option<ServerInfo> {
-    let server = app.state::<Server>();
-    let server = server.0.lock().ok()?;
-    let c = server.as_ref()?;
-    let local = c.sidecar.is_some();
+    let c = connection(&app)?;
     let fresh = Dirs::of(&app)
         .ok()
-        .filter(|_| local)
+        .filter(|_| c.builtin)
         .map(|dirs| dirs.fresh_library())
         .map(|(movies, series)| FreshLibrary { movies, series });
     Some(ServerInfo {
-        mode: if local { "this-computer" } else { "server" },
-        url: c.url.clone(),
+        mode: if c.builtin { BUILTIN } else { "server" },
+        url: c.url,
         fresh,
-        setup_code: c.sidecar.as_ref().and_then(Sidecar::setup_code),
+        setup_code: builtin(&app)
+            .filter(|_| c.builtin)
+            .and_then(|(_, code)| code),
     })
 }
 
@@ -213,10 +293,13 @@ fn own_title_bar(title_bar: State<TitleBar>, window: WebviewWindow) {
 
 // An older server's page and the webview's own error page never ask for the
 // title bar, and without the system's the window could not be moved or closed.
-fn on_page_load(app: &AppHandle, event: PageLoadEvent) {
+fn on_page_load(app: &AppHandle, event: PageLoadEvent, url: &Url) {
     let page = &app.state::<TitleBar>().page;
     if event == PageLoadEvent::Started {
         page.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut showing) = app.state::<Showing>().0.lock() {
+            *showing = Some(url.clone());
+        }
         return;
     }
     let (page, app) = (page.load(Ordering::SeqCst), app.clone());
@@ -250,7 +333,7 @@ fn entries(app: &AppHandle) -> tauri::Result<[MenuItem<tauri::Wry>; 3]> {
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
-        "switch" => show_connect(app),
+        "switch" => show_connect(app, "switch"),
         "settings" => open_settings(app.clone()),
         "licences" => open_licences(app),
         "quit" => app.exit(0),
@@ -305,16 +388,18 @@ fn app_menu(app: AppHandle, window: WebviewWindow, x: f64, y: f64) -> Result<(),
     .map_err(|e| e.to_string())
 }
 
+// The connect page, on its list or, to `add` one, where that is done.
 #[tauri::command]
-fn switch_server(app: AppHandle) {
+fn switch_server(app: AppHandle, add: Option<bool>) {
+    let ask = if add == Some(true) { "add" } else { "switch" };
     // After this call returns, so the page's promise settles before it unloads.
-    let _ = app.clone().run_on_main_thread(move || show_connect(&app));
+    let _ = app
+        .clone()
+        .run_on_main_thread(move || show_connect(&app, ask));
 }
 
 fn connected_to(app: &AppHandle) -> Option<String> {
-    let server = app.state::<Server>();
-    let server = server.0.lock().ok()?;
-    server.as_ref().map(|c| c.url.clone())
+    connection(app).map(|c| c.url)
 }
 
 // A debug build's player test page, which is the shell's own and shows with no
@@ -489,76 +574,255 @@ async fn servers(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
     .map_err(|e| e.to_string())?
 }
 
-// Launched with a server or a file to play: the connect page's own automatic
-// connect stands aside.
-struct Launched(bool);
+#[derive(serde::Serialize)]
+struct Connections {
+    // Whether the built-in server runs, or is about to.
+    builtin: bool,
+    servers: Vec<Known>,
+    // The one the window shows, or on the connect page the one it showed last.
+    current: Option<String>,
+}
 
-// Starts the built-in server or checks the remote one, lets that origin call
-// the player commands, and points the window at it. The web app signs in
-// with its own cookies, as in any browser. `auto` is the connect page's own
-// connect at launch, as opposed to one the user asked for.
+#[tauri::command]
+fn connections(app: AppHandle) -> Result<Connections, String> {
+    let settings = Settings::load(&Dirs::of(&app)?);
+    let starting = app.state::<Starting>().0.try_lock().is_err();
+    Ok(Connections {
+        builtin: starting || builtin(&app).is_some(),
+        servers: settings.servers,
+        current: settings.current,
+    })
+}
+
+// What the connect page remembered by itself, before the shell kept the list.
+#[tauri::command]
+fn adopt(app: AppHandle, mode: String, url: String) -> Result<(), String> {
+    let choice = match mode.as_str() {
+        BUILTIN => BUILTIN.to_string(),
+        _ => normalize(&url)?,
+    };
+    Settings::change(&Dirs::of(&app)?, |s| {
+        let s = match choice.as_str() {
+            BUILTIN => s,
+            url => s.with_server(url, url, None),
+        };
+        Settings {
+            current: s.current.clone().or(Some(choice)),
+            ..s
+        }
+    })
+}
+
+#[tauri::command]
+fn forget_server(app: AppHandle, server: String) -> Result<(), String> {
+    Settings::change(&Dirs::of(&app)?, |s| s.without(&server))
+}
+
+// What was asked waits its turn, and a page may ask often. Once the user has
+// left its server, none of that happens any more.
+fn still_at(app: &AppHandle, asked_from: Option<&str>) -> Result<(), String> {
+    if connected_to(app).as_deref() == asked_from {
+        return Ok(());
+    }
+    Err("The app has gone to another server since.".into())
+}
+
+// The reason names folders on this computer, which is not for another server's page.
+fn start_asked(app: &AppHandle) -> Result<String, String> {
+    start_builtin(app).map_err(|e| {
+        if connection(app).is_none_or(|c| c.builtin) {
+            return e;
+        }
+        eprintln!("built-in server: {e}");
+        "Skoop did not start on this computer.".into()
+    })
+}
+
+#[tauri::command]
+async fn set_builtin(app: AppHandle, on: bool) -> Result<(), String> {
+    let asked_from = connected_to(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let connecting = app.state::<Connecting>();
+        let _one = connecting.0.lock().map_err(|e| e.to_string())?;
+        still_at(&app, asked_from.as_deref())?;
+        if on {
+            start_asked(&app).map(|_| ())
+        } else {
+            stop_builtin(&app)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Returns its address.
+fn start_builtin(app: &AppHandle) -> Result<String, String> {
+    let starting = app.state::<Starting>();
+    let _one = starting.0.lock().map_err(|e| e.to_string())?;
+    // One that stopped by itself is started again.
+    let running = app
+        .state::<Builtin>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_mut()
+        .and_then(|s| s.running().then(|| s.url.clone()));
+    if let Some(url) = running {
+        return Ok(url);
+    }
+    let dirs = Dirs::of(app)?;
+    let sidecar = Sidecar::start(dirs.clone())?;
+    let url = sidecar.url.clone();
+    *app.state::<Builtin>().0.lock().map_err(|e| e.to_string())? = Some(sidecar);
+    if let Err(e) = Settings::change(&dirs, |s| Settings { builtin: true, ..s }) {
+        eprintln!("{e}");
+    }
+    if let Err(e) = tray(app) {
+        eprintln!("tray: {e}");
+    }
+    Ok(url)
+}
+
+fn stop_builtin(app: &AppHandle) -> Result<(), String> {
+    let starting = app.state::<Starting>();
+    let _one = starting.0.lock().map_err(|e| e.to_string())?;
+    Settings::change(&Dirs::of(app)?, |s| Settings {
+        builtin: false,
+        ..s.without(BUILTIN)
+    })?;
+    // It would start the built-in server.
+    if let Err(e) = app.autolaunch().disable() {
+        eprintln!("start at login: {e}");
+    }
+    if connection(app).is_some_and(|c| c.builtin) {
+        show_connect(app, "switch");
+    }
+    // Without the tray there is no other way back to a hidden window.
+    app.remove_tray_by_id(TRAY);
+    if let Some(window) = app.get_webview_window("main")
+        && !window.is_visible().unwrap_or(true)
+    {
+        show_window(app);
+    }
+    drop(take_builtin(app));
+    Ok(())
+}
+
+// To be dropped with no lock held that the main thread may want.
+fn take_builtin(app: &AppHandle) -> Option<Sidecar> {
+    app.state::<Builtin>().0.lock().ok()?.take()
+}
+
+// Launched with a server or a file to play: the connect page's own automatic
+// connect, once, stands aside.
+struct Launched(AtomicBool);
+
+// For the shell's own page only, as it takes any address. `auto` is that page's
+// own connect at launch, as opposed to one the user asked for.
 #[tauri::command]
 async fn connect(
     app: AppHandle,
-    window: WebviewWindow,
-    mode: String,
-    url: String,
+    server: String,
+    name: Option<String>,
     auto: Option<bool>,
 ) -> Result<(), String> {
-    if auto == Some(true) && app.state::<Launched>().0 {
+    if auto == Some(true) && app.state::<Launched>().0.swap(false, Ordering::SeqCst) {
         return Ok(());
     }
-    let handle = app.clone();
-    let this_computer = mode == "this-computer";
-    let (base, code) = tauri::async_runtime::spawn_blocking(move || {
-        let connecting = handle.state::<Connecting>();
+    let from = connected_to(&app);
+    open(app, server, name, from).await
+}
+
+// For a server's page, which can choose from the list and not add to it.
+#[tauri::command]
+async fn switch_to(app: AppHandle, server: String) -> Result<(), String> {
+    // Left already: the page called just before the connect page took its place.
+    let from = connected_to(&app).ok_or("The app is on no server.")?;
+    let settings = Settings::load(&Dirs::of(&app)?);
+    if server != BUILTIN && !settings.servers.iter().any(|s| s.url == server) {
+        return Err(format!("{server} is not one of your servers."));
+    }
+    open(app, server, None, Some(from)).await
+}
+
+// Starts the built-in server or checks the remote one, lets that origin call
+// the player commands, and points the window at it. The web app signs in
+// with its own cookies, as in any browser.
+async fn open(
+    app: AppHandle,
+    server: String,
+    name: Option<String>,
+    asked_from: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let connecting = app.state::<Connecting>();
         let _one = connecting.0.lock().map_err(|e| e.to_string())?;
-        let server = handle.state::<Server>();
-        let running = server
-            .0
-            .lock()
-            .map_err(|e| e.to_string())?
-            .as_ref()
-            .and_then(|c| Some((c.url.clone(), c.sidecar.as_ref()?.setup_code())))
-            .filter(|_| this_computer);
-        if let Some(running) = running {
-            return Ok(running);
-        }
-        let (base, sidecar) = match mode.as_str() {
-            "this-computer" => Dirs::of(&handle)
-                .and_then(Sidecar::start)
-                .map(|s| (s.url.clone(), Some(s))),
-            _ => reach(&url).map(|base| (base, None)),
-        }?;
-        let code = sidecar.as_ref().and_then(Sidecar::setup_code);
-        *server.0.lock().map_err(|e| e.to_string())? = Some(Connection {
-            url: base.clone(),
-            sidecar,
+        still_at(&app, asked_from.as_deref())?;
+        let url = match server.as_str() {
+            BUILTIN => start_asked(&app)?,
+            address => reach(address)?,
+        };
+        still_at(&app, asked_from.as_deref())?;
+        // Its own address typed in is still the built-in server.
+        let own = builtin(&app).filter(|(own, _)| *own == url);
+        let connection = Connection {
+            url: url.clone(),
+            builtin: own.is_some(),
+        };
+        let landing = match own.and_then(|(_, code)| code) {
+            // An unclaimed install: the claim page takes the code from the URL.
+            Some(code) => format!("{url}/claim?token={code}"),
+            None => format!("{url}/"),
+        };
+        let landing = Url::parse(&landing).map_err(|e| e.to_string())?;
+        grant(&app, &connection, &landing)?;
+        let saved = Settings::change(&Dirs::of(&app)?, |s| {
+            if connection.builtin {
+                return Settings {
+                    current: Some(BUILTIN.into()),
+                    ..s
+                };
+            }
+            let asked = normalize(&server).unwrap_or_default();
+            Settings {
+                current: Some(url.clone()),
+                ..s.with_server(&asked, &url, name.as_deref())
+            }
         });
-        if this_computer && let Err(e) = tray(&handle) {
-            eprintln!("tray: {e}");
+        if let Err(e) = saved {
+            eprintln!("{e}");
         }
-        // Start at login launches the built-in server, which the user just left.
-        if !this_computer && let Err(e) = handle.autolaunch().disable() {
-            eprintln!("start at login: {e}");
-        }
-        Ok::<_, String>((base, code))
+        *app.state::<Server>().0.lock().map_err(|e| e.to_string())? = Some(connection);
+        stop_playing(&app);
+        app.get_webview_window("main")
+            .ok_or("no main window")?
+            .navigate(landing)
+            .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())??;
-    let landing = match code {
-        // An unclaimed install: the claim page takes the code from the URL.
-        Some(code) => format!("{base}/claim?token={code}"),
-        None => format!("{base}/"),
-    };
-    let landing = Url::parse(&landing).map_err(|e| e.to_string())?;
-    let capability = CapabilityBuilder::new(format!("server {base}"))
-        .remote(pages(&landing)?)
+    .map_err(|e| e.to_string())?
+}
+
+// What the page of the server the window shows can do, which nobody vouches for:
+// play its own files (mpv.rs), work the window and its menus, read the names and
+// addresses of the user's servers, choose one (and hear whether it answers),
+// forget one, and turn the built-in server on, or off with its start at login.
+// Not: add a server, reach the built-in one's setup code or library, or find
+// servers on the network.
+fn grant(app: &AppHandle, connection: &Connection, landing: &Url) -> Result<(), String> {
+    let url = &connection.url;
+    let capability = CapabilityBuilder::new(format!("server {url}"))
+        .local(false)
+        .remote(pages(landing)?)
         .window("main")
         .permission("allow-mpv-command")
         .permission("allow-mpv-set")
         .permission("allow-mpv-get")
         .permission("allow-server-info")
+        .permission("allow-connections")
+        .permission("allow-switch-to")
+        .permission("allow-forget-server")
+        .permission("allow-set-builtin")
         .permission("allow-switch-server")
         .permission("allow-context-menu")
         .permission("allow-own-title-bar")
@@ -572,14 +836,18 @@ async fn connect(
         .permission("core:event:allow-listen")
         .permission("core:event:allow-unlisten");
     // The built-in server's first run asks for media.
-    let capability = if this_computer {
+    let capability = if connection.builtin {
         capability.permission("allow-pick-folders")
     } else {
         capability
     };
+    app.state::<Granted>()
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .push(url.clone());
     app.add_capability(capability)
-        .map_err(|e| format!("{base}: {e}"))?;
-    window.navigate(landing).map_err(|e| e.to_string())
+        .map_err(|e| format!("{url}: {e}"))
 }
 
 const TRAY: &str = "tray";
@@ -592,19 +860,23 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     }
     let lan = Dirs::of(app).is_ok_and(|dirs| Settings::load(&dirs).lan);
     let login = app.autolaunch().is_enabled().unwrap_or(false);
-    let lan = CheckMenuItem::with_id(
-        app,
-        "lan",
-        "Allow TVs on this network",
-        true,
-        lan,
-        None::<&str>,
-    )?;
-    let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login, None::<&str>)?;
+    // Each with a handler of its own: the tray's would outlive it, and act
+    // again beside the next tray's.
+    let open = MenuItemBuilder::with_id("open", "Open Skoop")
+        .handler(|item: &MenuItem<tauri::Wry>, _| show_window(item.app_handle()))
+        .build(app)?;
+    let lan = CheckMenuItemBuilder::with_id("lan", "Allow TVs on this network")
+        .checked(lan)
+        .handler(|item, _| toggle_lan(item.app_handle(), item))
+        .build(app)?;
+    let login = CheckMenuItemBuilder::with_id("login", "Start at login")
+        .checked(login)
+        .handler(|item, _| toggle_login(item.app_handle(), item))
+        .build(app)?;
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "open", "Open Skoop", true, None::<&str>)?,
+            &open,
             &PredefinedMenuItem::separator(app)?,
             &lan,
             &login,
@@ -616,13 +888,6 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Skoop")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_window(app),
-            "lan" => toggle_lan(app, &lan),
-            "login" => toggle_login(app, &login),
-            "quit" => app.exit(0),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
             if matches!(
                 event,
@@ -708,8 +973,7 @@ fn hide_window(app: &AppHandle) {
 // Once per install, the first time closing the window leaves the server running.
 fn tell_still_running(app: &AppHandle) {
     let Ok(dirs) = Dirs::of(app) else { return };
-    let settings = Settings::load(&dirs);
-    if settings.told_still_running {
+    if Settings::load(&dirs).told_still_running {
         return;
     }
     let place = if cfg!(target_os = "macos") {
@@ -725,18 +989,15 @@ fn tell_still_running(app: &AppHandle) {
             "Your library stays available. Open or quit Skoop from its icon in the {place}."
         ))
         .show();
-    let _ = Settings {
+    let _ = Settings::change(&dirs, |s| Settings {
         told_still_running: true,
-        ..settings
-    }
-    .save(&dirs);
+        ..s
+    });
 }
 
 fn toggle_lan(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
     let Ok(dirs) = Dirs::of(app) else { return };
-    let settings = Settings::load(&dirs);
-    let lan = !settings.lan;
-    let saved = Settings { lan, ..settings }.save(&dirs);
+    let saved = Settings::change(&dirs, |s| Settings { lan: !s.lan, ..s });
     let _ = item.set_checked(Settings::load(&dirs).lan);
     if let Err(e) = saved {
         eprintln!("lan: {e}");
@@ -745,23 +1006,29 @@ fn toggle_lan(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
     // The listen address is fixed at start: restart the server, and the window with it.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(window) = app.get_webview_window("main") else {
-            return;
-        };
-        let stopping = app.clone();
+        let restarting = app.clone();
         // Off the main thread: stopping waits for the daemon to exit.
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            let old = stopping
-                .state::<Server>()
-                .0
-                .lock()
-                .ok()
-                .and_then(|mut s| s.take());
-            drop(old);
+        let restarted = tauri::async_runtime::spawn_blocking(move || {
+            {
+                let starting = restarting.state::<Starting>();
+                let _one = starting.0.lock().map_err(|e| e.to_string())?;
+                drop(take_builtin(&restarting));
+            }
+            start_builtin(&restarting)
         })
-        .await;
-        if let Err(e) = connect(app, window, "this-computer".into(), String::new(), None).await {
-            eprintln!("connect: {e}");
+        .await
+        .map_err(|e| e.to_string())
+        .flatten();
+        let shown = connection(&app).is_some_and(|c| c.builtin);
+        let back = match restarted {
+            Ok(_) if shown => {
+                let from = connected_to(&app);
+                open(app, BUILTIN.into(), None, from).await
+            }
+            other => other.map(|_| ()),
+        };
+        if let Err(e) = back {
+            eprintln!("lan: {e}");
         }
     });
 }
@@ -847,17 +1114,20 @@ fn open_settings(app: AppHandle) {
     }
 }
 
-fn show_connect(app: &AppHandle) {
+fn stop_playing(app: &AppHandle) {
     if let Some(mpv) = app.try_state::<Arc<Mpv>>() {
         let _ = mpv.command(&["stop".into()]);
     }
+}
+
+fn show_connect(app: &AppHandle, ask: &str) {
     if let Ok(mut server) = app.state::<Server>().0.lock() {
         *server = None;
     }
-    app.remove_tray_by_id(TRAY);
+    stop_playing(app);
     if let (Some(window), Ok(url)) = (
         app.get_webview_window("main"),
-        Url::parse(&format!("{LOCAL}/index.html?switch")),
+        Url::parse(&format!("{LOCAL}/index.html?{ask}")),
     ) {
         let _ = window.navigate(url);
     }
@@ -899,14 +1169,17 @@ fn main() {
     let context = tauri::generate_context!();
     let version = context.package_info().version.to_string();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Start at login: the built-in server, without the window.
-    let hidden = args.iter().any(|a| a == "--hidden");
     // In a debug build, any other argument is a file for the player test page.
     let launch = args
         .iter()
         .find(|a| *a != "--hidden")
         .filter(|a| a.starts_with("--server=") || cfg!(debug_assertions))
         .cloned();
+    // Start at login: the built-in server, without the window. That goes where
+    // it would at any other launch, for when it is opened.
+    let hidden =
+        args.iter().any(|a| a == "--hidden") && launch.as_deref() == Some("--server=builtin");
+    let launch = launch.filter(|_| !hidden);
     let builder = tauri::Builder::default();
     // Not on Windows, which would draw it as a bar of its own under the title
     // bar; there and on Linux the page's title bar has the entries (app_menu).
@@ -960,22 +1233,35 @@ fn main() {
                     std::env::consts::OS,
                     include_str!("titlebar.js")
                 ))
-                .on_page_load(|webview, load| on_page_load(webview.app_handle(), load.event()))
+                .on_page_load(|webview, load| on_page_load(webview.app_handle(), load.event(), load.url()))
                 .build(),
         )
         .manage(Server::default())
+        .manage(Builtin::default())
         .manage(Connecting::default())
-        .manage(Launched(launch.is_some()))
+        .manage(Starting::default())
+        .manage(Granted::default())
+        .manage(Showing::default())
+        .manage(Launched(AtomicBool::new(launch.is_some())))
         .manage(ContextMenu::default())
         .manage(TitleBar::default())
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(move |app| {
             // "create": false in tauri.conf.json, as only a builder takes this handler.
             let config = app.config().app.windows.first().ok_or("no main window")?;
-            let window = WebviewWindowBuilder::from_config(app.handle(), config)?.on_new_window(|url, _| {
-                open_in_browser(&url);
-                NewWindowResponse::Deny
-            });
+            let going = app.handle().clone();
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)?
+                .on_new_window(|url, _| {
+                    open_in_browser(&url);
+                    NewWindowResponse::Deny
+                })
+                .on_navigation(move |url| {
+                    let granted = going.state::<Granted>();
+                    granted
+                        .0
+                        .lock()
+                        .is_ok_and(|g| may_show(url, &g, connected_to(&going).as_deref()))
+                });
             // The connect page, which is first, has its own title bar.
             #[cfg(windows)]
             let window = window.decorations(false);
@@ -1017,29 +1303,33 @@ fn main() {
             video_macos::attach(&window, mpv.handle())?;
             #[cfg(target_os = "linux")]
             video_linux::attach(&window, mpv.handle())?;
-            // `--server=builtin` or `--server=<url>` skips the connect page;
-            // `--hidden` keeps the window closed while the built-in server runs.
+            if hidden {
+                hide_window(app.handle());
+            }
+            if hidden || Dirs::of(app.handle()).is_ok_and(|dirs| Settings::load(&dirs).builtin) {
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(e) = start_builtin(&app) {
+                        eprintln!("built-in server: {e}");
+                    }
+                    // Nowhere else to reach it from.
+                    if hidden && app.tray_by_id(TRAY).is_none() {
+                        show_window(&app);
+                    }
+                });
+            }
+            // `--server=builtin` or `--server=<url>` skips the connect page.
             match launch.clone() {
                 Some(arg) if arg.starts_with("--server=") => {
-                    let target = arg.trim_start_matches("--server=").to_string();
-                    let (mode, url) = match target.as_str() {
-                        "builtin" => ("this-computer".to_string(), String::new()),
-                        _ => ("server".to_string(), target),
+                    let server = match arg.trim_start_matches("--server=") {
+                        "builtin" => BUILTIN.to_string(),
+                        url => url.to_string(),
                     };
-                    let hidden = hidden && mode == "this-computer";
-                    if hidden {
-                        hide_window(app.handle());
-                    }
-                    let (app, window) = (app.handle().clone(), window.clone());
+                    let app = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
-                        let connected = connect(app.clone(), window, mode, url, None).await;
-                        if let Err(e) = &connected {
+                        if let Err(e) = open(app.clone(), server, None, None).await {
                             eprintln!("connect: {e}");
-                            show_connect(&app);
-                        }
-                        // Nowhere else to reach it from.
-                        if hidden && (connected.is_err() || app.tray_by_id(TRAY).is_none()) {
-                            show_window(&app);
+                            show_connect(&app, "switch");
                         }
                     });
                 }
@@ -1103,7 +1393,7 @@ fn main() {
             app.manage(mpv);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guarded(tauri::generate_handler![
             mpv_command,
             mpv_set,
             mpv_get,
@@ -1114,15 +1404,20 @@ fn main() {
             app_menu,
             context_menu,
             connect,
+            connections,
+            adopt,
+            switch_to,
+            forget_server,
+            set_builtin,
             pick_folders,
             servers
-        ])
+        ]))
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 // Otherwise closing the window quits, as without a tray there
                 // would be no way back to it.
-                if builtin(app) && app.tray_by_id(TRAY).is_some() {
+                if builtin(app).is_some() && app.tray_by_id(TRAY).is_some() {
                     api.prevent_close();
                     hide_window(app);
                     tell_still_running(app);
@@ -1133,9 +1428,7 @@ fn main() {
         .expect("tauri app")
         .run(|app, event| match event {
             RunEvent::Exit => {
-                if let Ok(mut server) = app.state::<Server>().0.lock() {
-                    *server = None;
-                }
+                drop(take_builtin(app));
                 // mpv's render context must be freed on its GL context before
                 // the core; skipping teardown altogether avoids that dance.
                 std::process::exit(0);
@@ -1241,6 +1534,85 @@ mod tests {
                 assert!(!pattern.test(&page(other)), "{base} {other}");
             }
         }
+    }
+
+    // As tauri matches them to the page that calls.
+    fn grants(origin: &str) -> Vec<ResolvedCommand> {
+        let landing = Url::parse(&format!("{origin}/")).unwrap();
+        let context = ExecutionContext::Remote {
+            url: pages(&landing).unwrap().parse().unwrap(),
+        };
+        vec![ResolvedCommand {
+            context,
+            ..Default::default()
+        }]
+    }
+
+    fn connected(url: &str, builtin: bool) -> Connection {
+        Connection {
+            url: url.into(),
+            builtin,
+        }
+    }
+
+    #[test]
+    fn only_the_connected_servers_page_may_call_the_shell() {
+        let (now, before) = ("https://skoop.example", "http://192.168.1.2:5700");
+        let connection = connected(now, false);
+        for command in ["server_info", "connections", "set_builtin", "mpv_command"] {
+            assert!(may_call(command, &grants(now), Some(&connection)));
+            assert!(!may_call(command, &grants(before), Some(&connection)));
+            assert!(!may_call(
+                command,
+                &grants("http://skoop.example"),
+                Some(&connection)
+            ));
+            // The connect page is showing.
+            assert!(!may_call(command, &grants(now), None));
+            assert!(!may_call(command, &[], Some(&connection)));
+        }
+        assert!(may_call("connect", &[ResolvedCommand::default()], None));
+    }
+
+    #[test]
+    fn a_page_about_to_be_replaced_does_not_pass_for_the_next() {
+        let page = Url::parse("http://192.168.1.2:5700/settings").unwrap();
+        let context = |origin| grants(origin).remove(0).context;
+        assert!(from_showing(
+            &context("http://192.168.1.2:5700"),
+            Some(&page)
+        ));
+        assert!(!from_showing(
+            &context("http://127.0.0.1:5700"),
+            Some(&page)
+        ));
+        assert!(!from_showing(&ExecutionContext::Local, Some(&page)));
+        assert!(!from_showing(&ExecutionContext::Local, None));
+        let own = Url::parse(&format!("{LOCAL}/index.html?switch")).unwrap();
+        assert!(from_showing(&ExecutionContext::Local, Some(&own)));
+    }
+
+    #[test]
+    fn only_the_built_in_servers_page_may_ask_for_folders() {
+        let url = "http://127.0.0.1:5700";
+        let ask = |builtin| may_call("pick_folders", &grants(url), Some(&connected(url, builtin)));
+        assert!(ask(true));
+        // Another server on the port the built-in one had.
+        assert!(!ask(false));
+    }
+
+    #[test]
+    fn a_server_used_earlier_does_not_come_back_by_itself() {
+        let granted = ["https://a.example".into(), "https://b.example".into()];
+        let show = |url: &str, connected: Option<&str>| {
+            may_show(&Url::parse(url).unwrap(), &granted, connected)
+        };
+        let now = Some("https://b.example");
+        assert!(show("https://b.example/title/tt1", now));
+        assert!(show("https://sign-in.example/", now));
+        assert!(show(&format!("{LOCAL}/index.html"), now));
+        assert!(!show("https://a.example/", now));
+        assert!(!show("https://b.example/", None));
     }
 
     #[test]
