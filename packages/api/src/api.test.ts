@@ -718,6 +718,8 @@ test("indexers: their API keys leave only in the export, which takes settings:wr
   const as = { headers: { authorization: `Bearer ${reader}` } };
   expect((await fetch(url("/api/indexers"), as)).status).toBe(200);
   expect((await fetch(url("/api/indexers/export"), as)).status).toBe(403);
+  // Asked for by a name only config.toml can give, it is looked up, not refused for its spelling.
+  expect((await fetch(url("/api/indexers/test"), json("POST", { name: "My Site" }))).status).toBe(404);
   for (const n of ["nab", "site"])
     expect((await fetch(url(`/api/indexers/${n}`), { method: "DELETE" })).status).toBe(200);
 }, 30_000);
