@@ -34,8 +34,24 @@ const statesOf = (of: (key: string) => SettingView, services: Service[], inUse: 
 };
 export const useWorking = (services: Service[], inUse: string) => statesOf(useStore().of, services, inUse).working;
 
+// A choice as a card, a radio's or a checkbox's, outlined in red once it is picked. As on the desktop app's
+// first page (packages/desktop/ui/index.html).
+export const CHOICE =
+  "rounded-xl border transition-colors has-data-[state=checked]:border-primary/70 has-data-[state=checked]:bg-primary/6";
+
 // The services to ask, each with its fields in its card once it is picked. One left out keeps its key.
-export const ServicePicker = ({ label, services, inUse }: { label: string; services: Service[]; inUse: string }) => {
+export const ServicePicker = ({
+  label,
+  heading = true,
+  services,
+  inUse,
+}: {
+  label: string;
+  // Off where the page's title says it already.
+  heading?: boolean;
+  services: Service[];
+  inUse: string;
+}) => {
   const { of, put } = useStore();
   const { listed, complete, working } = statesOf(of, services, inUse);
   // Open without its keys yet; those in use stay open when their key is removed.
@@ -55,20 +71,20 @@ export const ServicePicker = ({ label, services, inUse }: { label: string; servi
   };
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-1.5 text-body">{label}</legend>
+      <legend className={heading ? "mb-1.5 text-body" : "sr-only"}>{label}</legend>
       {services.map((s) => {
         const on = saving[s.id] ?? (working.includes(s) || (opened.includes(s.id) && !complete(s)));
         const fixed = list.locked && (complete(s) || !listed.includes(s.id));
         return (
-          <div key={s.id} className="space-y-4 rounded-lg bg-muted px-4 py-3">
-            <div className="flex items-start justify-between gap-2">
+          <div key={s.id} className={CHOICE}>
+            <div className="flex items-start">
               <Checkbox
                 checked={on}
                 disabled={fixed}
                 onCheckedChange={(now) => Object.keys(saving).length === 0 && void tick(s, now === true)}
                 aria-label={s.name}
                 aria-describedby={`${id}-${s.id}`}
-                className="min-w-0 flex-1 items-start [&>button]:mt-0.5"
+                className="min-w-0 flex-1 items-start px-4 py-3.5 [&>button]:mt-0.5"
               >
                 <span className="min-w-0">
                   <span className="block text-body font-medium">{s.name}</span>
@@ -77,11 +93,15 @@ export const ServicePicker = ({ label, services, inUse }: { label: string; servi
                   </span>
                 </span>
               </Checkbox>
-              {fixed && <Locked tip={lockedBy(list)} label={lockedBy(list)} size="sm" />}
+              {fixed && (
+                <span className="py-2 pr-2">
+                  <Locked tip={lockedBy(list)} label={lockedBy(list)} size="sm" />
+                </span>
+              )}
             </div>
             {/* A key that is not in use can still be removed. */}
             {(on || (fixed && complete(s))) && (
-              <div className="pl-7">
+              <div className="px-4 pb-4 sm:pl-11">
                 <SettingsForm
                   title={s.name}
                   heading={false}

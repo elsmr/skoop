@@ -137,8 +137,10 @@ export const parseLine = (line: string): R<Line> => {
     return key === undefined
       ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
       : ok({ ...about, state: format === "torznab" ? "complete" : "known", spec: torznabSpec(url, key) });
+  // Prowlarr's own link, http://host:9696/1/api, says neither Torznab nor that it needs a key.
+  const prowlarr = /\/\d+\/api\/?$/.test(new URL(url).pathname) && !url.includes("?");
   if (!slot)
-    return torznab
+    return torznab || prowlarr
       ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
       : err(invalid("no search word in this address: put {query} where it goes", "indexer_no_query"));
   return ok({ ...about, state: "found", ...slot, options });

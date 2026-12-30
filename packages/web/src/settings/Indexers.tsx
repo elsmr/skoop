@@ -1,11 +1,22 @@
 import { Copy, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { Button, cn, IconButton, List, Locked, Skeleton, Switch, toast } from "@skoop/ui";
+import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button, cn, Field, IconButton, List, Locked, Skeleton, Switch, toast } from "@skoop/ui";
 import type { RA } from "@skoop/std/result";
 import { Help } from "@/shared/Help";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
-import { briefly, type Draft, draftFrom, draftOf, IndexerEditor, PAGE_ID, RefusedEditor } from "./IndexerEditor";
+import {
+  briefly,
+  type Draft,
+  draftFrom,
+  draftOf,
+  IndexerEditor,
+  isProwlarr,
+  PAGE_ID,
+  RefusedEditor,
+  said as whyOf,
+} from "./IndexerEditor";
+import { KeyInput } from "./Setting";
 import type { Check, IndexerSpec, IndexerView } from "@skoop/contract";
 import { indexers } from "@/api/settings";
 
@@ -140,24 +151,99 @@ const Row = ({
 };
 
 // A pasted line on its way: being asked while it has no `check`, else refused for the reason in it.
-type Pasted = { line: string; check?: Check; spec?: IndexerSpec };
+// `key`: what was given when it came without one.
+type Pasted = { line: string; key?: string; check?: Check; spec?: IndexerSpec };
 type Refused = Pasted & { check: Check };
 
+export const withKey = (line: string, key: string) => {
+  const [address = "", ...about] = line.split("#");
+  const url = address.trim();
+  return [`${url}${url.includes("?") ? "&" : "?"}${new URLSearchParams({ apikey: key })}`, ...about].join("#");
+};
+const addressOf = ({ line, key }: Pasted) => (key === undefined ? line : withKey(line, key));
+const hostOf = (line: string) => (URL.canParse(line) ? new URL(line).host : line);
+const asksKey = ({ key, check }: Pasted) =>
+  check?.code === "indexer_needs_key" ||
+  (key !== undefined && (!check || check.code === "indexer_refused" || check.code === "indexer_said"));
+const whereKey = (line: string) =>
+  /\/api\/v2\.0\/indexers\//.test(line)
+    ? msg.ix_key_in_jackett()
+    : isProwlarr(line)
+      ? msg.ix_key_in_prowlarr()
+      : msg.ix_api_key_hint();
+
+// Asks once for the key that `lines`, all of one Jackett, Prowlarr or site, came without.
+const KeyField = ({ lines, onKey }: { lines: Pasted[]; onKey: (key: string) => void }) => {
+  const [key, setKey] = useState("");
+  const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const here = form.current;
+    // Not away from what someone is typing in by now, nor from the first of several such fields.
+    if (!document.activeElement?.matches("input, textarea")) here?.querySelector("input")?.focus();
+    // Once every line has its answer the field goes, with the focus in it.
+    return () => {
+      const had = here?.contains(document.activeElement);
+      // Strict mode runs this once with the field still there.
+      queueMicrotask(() => had && !here?.isConnected && document.getElementById(PAGE_ID)?.focus());
+    };
+  }, []);
+  const wanted = key.trim();
+  const busy = lines.some((p) => !p.check);
+  const given = lines.filter((p) => p.key === wanted);
+  const refused = given.find((p) => p.check)?.check;
+  const tried = refused
+    ? ({ status: "bad", text: whyOf(refused) ?? msg.ix_brief_other() } as const)
+    : given.length > 0
+      ? ({ status: "busy", text: msg.ix_checking() } as const)
+      : undefined;
+  const line = lines[0]?.line ?? "";
+  return (
+    <form
+      ref={form}
+      className="pt-1 pr-3 pb-3 pl-8"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (wanted && !busy) onKey(wanted);
+      }}
+    >
+      <Field label={msg.ix_key_for({ host: hostOf(line) })} hint={whereKey(line)} htmlFor={id}>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <KeyInput id={id} value={key} tried={tried} onChange={(e) => setKey(e.target.value)} />
+          </div>
+          <Button type="submit" size="sm" disabled={!wanted || busy}>
+            {msg.add()}
+          </Button>
+        </div>
+      </Field>
+    </form>
+  );
+};
+
+const SOURCES = [
+  { from: msg.ix_from_site, how: msg.ix_from_site_how },
+  { from: () => "Jackett", how: msg.ix_from_jackett_how },
+  { from: () => "Prowlarr", how: msg.ix_from_prowlarr_how },
+  { from: msg.ix_from_skoop, how: msg.ix_from_skoop_how },
+];
 export const IndexersHelp = () => (
   <Help label={msg.ix_which_address()}>
-    <p className="max-w-64">{msg.ix_paste_hint()}</p>
+    <p className="mb-2 max-w-72 text-muted-foreground">{msg.ix_paste_hint()}</p>
+    <dl className="grid max-w-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      {SOURCES.map(({ from, how }) => (
+        <div key={from()} className="contents">
+          <dt className="text-muted-foreground">{from()}</dt>
+          <dd>{how()}</dd>
+        </div>
+      ))}
+    </dl>
   </Help>
 );
 
 // `onList`: for a page around this one that goes by what is there, told when it loads or changes.
-// `titled`: that page has IndexersHelp by its title.
-export const IndexersTab = ({
-  onList,
-  titled = false,
-}: {
-  onList?: (list: IndexerView[]) => void;
-  titled?: boolean;
-}) => {
+// Its title has IndexersHelp beside it.
+export const IndexersTab = ({ onList }: { onList?: (list: IndexerView[]) => void }) => {
   const [list, setList] = useFetched(() => indexers.list());
   const onChanged = useEffectEvent((now: IndexerView[]) => onList?.(now));
   useEffect(() => {
@@ -178,26 +264,34 @@ export const IndexersTab = ({
     setList((l) => (l?.some((y) => y.name === x.name) ? l.map((y) => (y.name === x.name ? x : y)) : [...(l ?? []), x]));
   const drop = (line: string) => setPasted((ps) => ps.filter((p) => p.line !== line));
   const refuse = (p: Refused) => {
-    setPasted((ps) => ps.map((q) => (q.line === p.line ? p : q)));
-    say(`${p.line}: ${briefly(p.check)}`);
+    // Not over one that is being asked again with another key.
+    setPasted((ps) => ps.map((q) => (q.line === p.line && q.key === p.key ? p : q)));
+    // The field with the key says so itself.
+    if (p.key === undefined || !asksKey(p)) say(`${p.line}: ${briefly(p.check)}`);
   };
   // One request a line: each shows its answer when it has it, however slow the others are.
-  const ask = (line: string) =>
-    indexers.import([line]).match(
+  const ask = ({ line, key }: Pasted) =>
+    indexers.import([addressOf({ line, key })]).match(
       ([r]) => {
-        if (!r?.indexer) return refuse({ line, check: r?.check ?? { name: line, ok: false }, spec: r?.spec });
+        if (!r?.indexer) return refuse({ line, key, check: r?.check ?? { name: line, ok: false }, spec: r?.spec });
         // No new line appears for one that is here, so that takes words.
         if (taken.includes(r.indexer.name)) toast.success(msg.ix_already({ name: r.indexer.name }));
         replace(r.indexer);
         drop(line);
         say(msg.ix_added({ name: r.indexer.name }));
       },
-      (f) => refuse({ line, check: { name: line, ok: false, detail: f.message } }),
+      (f) => refuse({ line, key, check: { name: line, ok: false, detail: f.message } }),
     );
-  const add = (wanted: string[]) => {
-    setPasted((ps) => [...ps.filter((p) => !wanted.includes(p.line)), ...wanted.map((line) => ({ line }))]);
-    wanted.forEach((line) => void ask(line));
+  const add = (wanted: Pasted[]) => {
+    setPasted((ps) => [
+      ...ps.map((p) => wanted.find((w) => w.line === p.line) ?? p),
+      ...wanted.filter((w) => !ps.some((p) => p.line === w.line)),
+    ]);
+    wanted.forEach((p) => void ask(p));
   };
+  // Asked once for all that came from one Jackett or Prowlarr.
+  const keyless = pasted.filter(asksKey);
+  const sameHost = (line: string) => keyless.filter((p) => hostOf(p.line) === hostOf(line));
   const copy = async () => {
     const exported = indexers.export().map(({ lines: all }) => all.join("\n"));
     return (await copied(exported)) ? toast.success(msg.ix_copied()) : toast.error(msg.ix_copy_failed());
@@ -213,18 +307,17 @@ export const IndexersTab = ({
           onChange={(e) => setText(e.target.value)}
           spellCheck={false}
           autoCapitalize="off"
-          rows={Math.min(10, Math.max(2, lines.length + 1))}
-          placeholder={msg.ix_paste()}
+          rows={Math.min(10, Math.max(4, lines.length + 1))}
+          placeholder={msg.ix_paste_what()}
           className="block w-full resize-y rounded-md border bg-input/30 px-3 py-2 text-body pointer-coarse:text-field text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <div className="flex items-center justify-end gap-4">
-          {!titled && <IndexersHelp />}
+        <div className="flex justify-end">
           <Button
             size="sm"
             icon={<Plus />}
             disabled={!lines.length}
             onClick={() => {
-              add(lines);
+              add(lines.map((line) => ({ line })));
               setText("");
             }}
           >
@@ -232,17 +325,27 @@ export const IndexersTab = ({
           </Button>
         </div>
         {pasted.length > 0 && (
-          <List aria-label={msg.ix_pasted()}>
-            {pasted.map(({ check, ...p }) => (
+          <List aria-label={msg.ix_pasted()} className="[&>:has(+[data-key])]:border-b-0">
+            {pasted.flatMap(({ check, ...p }) => [
               <Line
                 key={p.line}
-                state={stateOf(check)}
+                state={check?.code === "indexer_needs_key" ? "warn" : stateOf(check)}
                 wrong={check && briefly(check)}
                 onOpen={check && (() => setRefused({ ...p, check }))}
               >
                 {p.line.replace(/^https?:\/\//, "")}
-              </Line>
-            ))}
+              </Line>,
+              ...(sameHost(p.line).at(-1)?.line === p.line
+                ? [
+                    <li key={`key ${hostOf(p.line)}`} data-key>
+                      <KeyField
+                        lines={sameHost(p.line)}
+                        onKey={(key) => add(sameHost(p.line).map(({ line }) => ({ line, key })))}
+                      />
+                    </li>,
+                  ]
+                : []),
+            ])}
           </List>
         )}
         <p role="status" className="sr-only">
@@ -277,14 +380,18 @@ export const IndexersTab = ({
       )}
       {refused && (
         <RefusedEditor
-          {...refused}
+          line={refused.line}
+          check={refused.check}
           onClose={() => setRefused(undefined)}
           onRetry={(line) => {
             drop(refused.line);
-            add([line]);
+            add([{ line, key: refused.key }]);
           }}
           onByHand={(line) =>
-            setByHand({ line: refused.line, draft: draftFrom(line, line === refused.line ? refused.spec : undefined) })
+            setByHand({
+              line: refused.line,
+              draft: draftFrom(addressOf({ line, key: refused.key }), line === refused.line ? refused.spec : undefined),
+            })
           }
           onRemoved={() => drop(refused.line)}
         />

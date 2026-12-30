@@ -1,5 +1,5 @@
 import { okAsync } from "@skoop/std/result";
-import { Button, IconButton, Radio, RadioGroup, Select } from "@skoop/ui";
+import { Button, cn, IconButton, Radio, RadioGroup, Select } from "@skoop/ui";
 import { FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LibraryView } from "@skoop/contract";
@@ -9,15 +9,13 @@ import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { type Fresh, KINDS, libraryOf, settable } from "./onboarding";
 import { PathInput } from "./PathInput";
+import { CHOICE } from "./Services";
 
 const NAME = { movies: msg.movies, series: msg.series };
 type Choice = "fresh" | "media";
 
 const Option = ({ value, title, hint }: { value: Choice; title: string; hint: string }) => (
-  <Radio
-    value={value}
-    className="items-start rounded-lg bg-muted px-4 py-3 [&>button]:mt-0.5 transition-colors hover:bg-accent has-data-[state=checked]:bg-accent"
-  >
+  <Radio value={value} className={cn(CHOICE, "items-start px-4 py-3.5 [&>button]:mt-0.5")}>
     <span className="min-w-0">
       <span className="block text-body font-medium">{title}</span>
       <span className="mt-0.5 block text-2xs wrap-anywhere text-muted-foreground">{hint}</span>
@@ -70,16 +68,13 @@ const chosen = (library: LibraryView, fresh: Fresh): PickedRoot[] => {
 
 type FootProps = { disabled: boolean; saving: boolean; onSave: () => void; onSkip: () => void };
 const Foot = ({ disabled, saving, onSave, onSkip }: FootProps) => (
-  <div className="space-y-3">
-    <p className="text-meta text-muted-foreground">{msg.setup_no_folders()}</p>
-    <div className="grid grid-cols-2 gap-3">
-      <Button size="lg" variant="secondary" className="h-11 text-body" onClick={onSkip}>
-        {msg.setup_skip()}
-      </Button>
-      <Button size="lg" className="h-11 text-body" disabled={disabled} loading={saving} onClick={onSave}>
-        {msg.continue()}
-      </Button>
-    </div>
+  <div className="grid grid-cols-2 gap-3">
+    <Button size="lg" variant="secondary" className="h-11 text-body" onClick={onSkip}>
+      {msg.setup_skip()}
+    </Button>
+    <Button size="lg" className="h-11 text-body" disabled={disabled} loading={saving} onClick={onSave}>
+      {msg.continue()}
+    </Button>
   </div>
 );
 
@@ -106,7 +101,6 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
   };
   return (
     <>
-      <p className="text-body text-muted-foreground">{msg.your_media_lede()}</p>
       <RadioGroup label={msg.your_media()} value={choice} onValueChange={choose}>
         <Option
           value="fresh"
@@ -156,7 +150,6 @@ const Typed = ({ library, onSaved, onSkip }: Props) => {
   const entered = open.map((k) => [k, paths[k].map((p) => p.trim()).filter(Boolean)] as const);
   return (
     <>
-      <p className="text-body text-muted-foreground">{msg.your_media_lede()}</p>
       {open.map((k) => (
         <div key={k} className="space-y-1.5">
           <span aria-hidden className="block text-body">

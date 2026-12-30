@@ -84,14 +84,16 @@ export const draftOf = (x: Pick<IndexerView, "name" | "spec">): Draft =>
         seeders: x.spec.seeders ?? "",
         trackers: x.spec.trackers,
       };
+// Prowlarr's own link, http://host:9696/1/api, does not say that it is Torznab.
+export const isProwlarr = (line: string) => /\/\d+\/api\/?(\?apikey=[^&#]*)?(#|$)/i.test(line);
 // A pasted line that did not work: as much as the daemon could tell, which it sends without the API
 // keys, so those come from the line; else its address, for the rest to be filled in.
 export const draftFrom = (line: string, spec?: IndexerSpec): Draft => {
   const url = line.replace(/#.*$/, "").trim();
+  const api_key = URL.canParse(url)
+    ? [...new URL(url).searchParams].find(([k]) => k.toLowerCase() === "apikey")?.[1]
+    : undefined;
   if (spec) {
-    const api_key = URL.canParse(url)
-      ? [...new URL(url).searchParams].find(([k]) => k.toLowerCase() === "apikey")?.[1]
-      : undefined;
     const trackers = new URLSearchParams(line.slice(line.indexOf("#") + 1)).getAll("tracker");
     const pasted: IndexerSpec =
       spec.kind === "torznab" ? { kind: "torznab", url, api_key: api_key ?? "" } : { ...spec, url, trackers };
@@ -99,7 +101,10 @@ export const draftFrom = (line: string, spec?: IndexerSpec): Draft => {
     // One it has from an indexer that is here already: its key is not in the line, and there is no field for it.
     return { ...draft, trackers: draft.trackers.filter((t) => !t.includes(HIDDEN)) };
   }
-  return { ...BLANK, url, kind: /\/torznab(\/|$)/i.test(url) ? "torznab" : "custom" };
+  if (!/\/torznab([/?]|$)/i.test(url) && !isProwlarr(url)) return { ...BLANK, url };
+  // The daemon adds /api and the key itself.
+  const feed = url.replace(/\?.*$/, "").replace(/\/(api\/?)?$/, "");
+  return { ...BLANK, kind: "torznab", url: feed, apiKey: api_key ?? "" };
 };
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 const specOf = (d: Draft): IndexerSpec =>
@@ -150,7 +155,7 @@ const ADVICE: Record<string, (p: Record<string, string>) => string> = {
 };
 const paramsOf = ({ params }: Check) =>
   Object.fromEntries(Object.entries(params ?? {}).map(([k, x]) => [k, String(x)]));
-const said = (check: Check) =>
+export const said = (check: Check) =>
   (check.code === undefined ? undefined : ADVICE[check.code])?.(paramsOf(check)) ?? check.detail;
 
 // The same in a few words, for the list.
