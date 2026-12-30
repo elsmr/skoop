@@ -30,20 +30,27 @@ const left = (how: Record<string, "done" | "skipped">) => () =>
   localStorage.setItem("skoop.setup.steps", JSON.stringify(how));
 const ONE = left({ folders: "done" });
 const TWO = left({ folders: "done", indexers: "skipped" });
+const FOUR = left({ folders: "done", indexers: "done", info: "skipped", subtitles: "done" });
 const THREE = left({ folders: "done", indexers: "done", info: "skipped" });
 
 export const Folders: Story = at("/welcome/folders", UNSET);
-export const FoldersInTheApp: Story = { ...Folders, globals: { platform: "windows" } };
+export const FoldersInTheApp: Story = at("/welcome/folders", UNSET, { inApp: true });
 export const Indexers: Story = { ...at("/welcome/indexers", UNSET), beforeEach: ONE };
 export const TitleInfo: Story = { ...at("/welcome/info", UNSET), beforeEach: TWO };
 export const TitleInfoSaved: Story = { ...at("/welcome/info", OWN), beforeEach: TWO };
 export const Subtitles: Story = { ...at("/welcome/subtitles", UNSET), beforeEach: THREE };
 export const SubtitlesSaved: Story = { ...at("/welcome/subtitles", OWN), beforeEach: THREE };
-export const Ready: Story = at("/welcome/ready", {
-  "/api/settings/library": FOLDERS,
-  "/api/health": health(check("movies", true, "/srv/media/Movies")),
-});
-export const ReadyButSomethingIsMissing: Story = at("/welcome/ready", {
-  "/api/settings/library": FOLDERS,
-  "/api/health": health(check("indexers", false, "none configured")),
-});
+export const Ready: Story = {
+  ...at("/welcome/ready", {
+    "/api/settings/library": FOLDERS,
+    "/api/health": health(check("movies", true, "/srv/media/Movies")),
+  }),
+  beforeEach: FOUR,
+};
+export const ReadyButSomethingIsMissing: Story = {
+  ...at("/welcome/ready", {
+    "/api/settings/library": FOLDERS,
+    "/api/health": health(check("indexers", false, "none configured")),
+  }),
+  beforeEach: FOUR,
+};

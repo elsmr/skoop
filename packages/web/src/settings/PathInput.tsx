@@ -10,7 +10,10 @@ import { roots } from "@/api/settings";
 // field so the field itself stays a plain text input.
 const DEBOUNCE_MS = 150;
 
-// cmdk owns the input's id and aria-expanded, so the name comes by aria-label.
+// cmdk has the field name a list that is always open; it is only there while the popover is.
+const CLOSED = { "aria-expanded": false, "aria-controls": undefined, "aria-activedescendant": undefined };
+
+// cmdk owns the input's id, so the name comes by aria-label.
 export const PathInput = ({
   label,
   value,
@@ -57,8 +60,13 @@ export const PathInput = ({
             placeholder={placeholder}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-meta shadow-sm pointer-coarse:text-field outline-none placeholder:text-muted-foreground read-only:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
-          />
+            asChild
+          >
+            <input
+              {...(open ? undefined : CLOSED)}
+              className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-meta shadow-sm pointer-coarse:text-field outline-none placeholder:text-muted-foreground read-only:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
+            />
+          </CommandPrimitive.Input>
         </PopoverAnchor>
         <PopoverContent
           side="bottom"

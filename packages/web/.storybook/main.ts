@@ -33,7 +33,12 @@ const config: StorybookConfig = {
   features: { sidebarOnboardingChecklist: false },
   // Review in the order a person meets the screens.
   storySorts: [
-    { order: ["Review", ["Connect", "Sign in", "Setup", "Home", "Library", "Title page", "Player", "Settings"]] },
+    {
+      order: [
+        "Review",
+        ["Connect", "Sign in", "Setup", "Home", "Library", "Title page", "Player", "Settings", "Indexers"],
+      ],
+    },
   ],
   viteFinal: (vite) =>
     mergeConfig(vite, {

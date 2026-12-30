@@ -1,8 +1,9 @@
 import type { WatchState } from "@skoop/contract";
-import { Play } from "lucide-react";
+import { Library, Play, Plus } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "wouter";
 import { useWatch } from "@/api/watch";
+import { can } from "@/auth/session";
 import { artOf } from "@/library/card";
 import { partwayMark, targetKey, type Title } from "@/library/model";
 import { programme, type Section, type Spotlight as Chosen, why } from "@/library/programme";
@@ -14,7 +15,7 @@ import { playPath, titlePath } from "@/routes";
 import { left } from "@/shared/format";
 import { useArtColour } from "@/shared/art";
 import { Poster } from "@/shared/Poster";
-import { Button, Chip, Heading, ProgressLine, Skeleton } from "@skoop/ui";
+import { Button, Chip, EmptyState, Heading, ProgressLine, Skeleton } from "@skoop/ui";
 import { Row } from "@/shared/row";
 import { seedOf } from "@/title/seed";
 
@@ -111,12 +112,30 @@ const Genres = ({ s }: { s: Extract<Section, { kind: "genres" }> }) => (
   </section>
 );
 
-export const Home = ({ titles, loading }: { titles: Title[]; loading: boolean }) => {
+type Props = { titles: Title[]; loading: boolean; onAdd: () => void };
+
+export const Home = ({ titles, loading, onAdd }: Props) => {
   const watch = useWatch((s) => s.watch);
   const spotlight = usePrefs((p) => p.spotlight);
   const shelves = usePrefs((p) => p.shelves);
   const p = useMemo(() => programme(titles, watch, { spotlight, shelves }), [titles, watch, spotlight, shelves]);
   if (loading) return <Skeleton aria-hidden className="mt-12 aspect-[5/1] w-full" />;
+  if (titles.length === 0)
+    return can("downloads:write") ? (
+      <EmptyState
+        icon={<Library />}
+        title={msg.nothing_in_library_yet()}
+        action={
+          <Button icon={<Plus />} onClick={onAdd}>
+            {msg.add_a_title()}
+          </Button>
+        }
+      >
+        {msg.home_empty()}
+      </EmptyState>
+    ) : (
+      <EmptyState icon={<Library />} title={msg.nothing_in_library_yet()} />
+    );
   return (
     <div className="pb-20">
       {p.spotlight && <Spotlight pick={p.spotlight} watch={watch} />}

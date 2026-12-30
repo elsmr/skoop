@@ -201,10 +201,11 @@ const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode;
         className="absolute inset-x-0 top-0 hidden h-(--toolbar-h) macos:block titlebar:block"
       />
       <div className="w-full max-w-lg space-y-6 rounded-xl border bg-background/60 p-5 shadow-float glass sm:p-8">
+        <h1 className="sr-only">{msg.setup_title()}</h1>
         {stepper}
-        <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
+        <h2 ref={heading} tabIndex={-1} className="text-title font-semibold">
           {title}
-        </h1>
+        </h2>
         {children}
       </div>
     </main>
@@ -212,7 +213,14 @@ const Card = ({ title, stepper, children }: { title: string; stepper: ReactNode;
 };
 
 const Steps = ({ wanted }: { wanted?: string }) => {
-  const [, navigate] = useLocation();
+  const [path, navigate] = useLocation();
+  const here = useRef(path);
+  useEffect(() => {
+    here.current = path;
+    return () => {
+      here.current = "";
+    };
+  }, [path]);
   const [library, setLibrary] = useFetched(() => roots.get());
   const steps = library && stepsFor(library);
   const last = setupAt();
@@ -227,7 +235,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
   const leave = (how: Outcome) => {
     saveOutcome(step, how);
     // A save that took long may end after the step was left.
-    if (location.pathname !== welcomePath(step)) return;
+    if (here.current !== welcomePath(step)) return;
     navigate(welcomePath(steps[steps.indexOf(step) + 1] ?? step));
   };
   const ways: Ways = {

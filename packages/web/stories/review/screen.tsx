@@ -6,8 +6,9 @@ import { type Answers, recorded } from "../fixtures";
 // what a story's `answers` say and otherwise what was recorded. Links work.
 export const Screen = () => <App />;
 
-// What axe finds on whole screens shows in the Accessibility panel, and stops no build.
-export const REVIEW = { layout: "fullscreen", a11y: { test: "todo" } };
+// The app fetches first, and a busy machine takes its time.
+export const SLOW = { timeout: 10_000 };
+export const REVIEW = { layout: "fullscreen" };
 
 export const at = (path: string, answers: Answers = {}, more: Record<string, unknown> = {}) => ({
   parameters: { path, answers, ...more },

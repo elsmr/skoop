@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type Answers, never } from "../fixtures";
-import { at, OWN, REVIEW, Screen, settingsWith } from "./screen";
+import { at, OWN, REVIEW, Screen, settingsWith, SLOW } from "./screen";
 
 const meta = {
   title: "Review/Settings",
@@ -35,9 +35,27 @@ export const Devices = tab("devices", {
 });
 export const NoDevices = tab("devices");
 // Only the desktop app has it.
-export const Server: Story = { ...tab("server"), globals: { platform: "windows" } };
+const servers = (connections: object): Story => at("/settings/server", OWN, { inApp: true, shell: { connections } });
+const NAS = { name: "Living room NAS", url: "http://nas.local:5700" };
+const AWAY = { name: "skoop.example.com", url: "https://skoop.example.com" };
+export const Server = servers({ builtin: true, servers: [NAS, AWAY], current: "this-computer" });
+export const ServerElsewhere = servers({ builtin: false, servers: [NAS, AWAY], current: NAS.url });
+export const ServerOnlyThisComputer = servers({ builtin: true, servers: [], current: "this-computer" });
 export const Library = tab("library");
 export const Metadata = tab("metadata");
+// The tab in use is in sight among those that do not fit.
+export const OnAPhone: Story = {
+  ...tab("quality"),
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const chosen = await within(canvasElement).findByRole("tab", { name: "Quality" }, SLOW);
+    await waitFor(() => {
+      const { left, right } = chosen.getBoundingClientRect();
+      void expect(left).toBeGreaterThanOrEqual(0);
+      void expect(right).toBeLessThanOrEqual(window.innerWidth);
+    });
+  },
+};
 export const MetadataWithoutKeys = tab("metadata", { "/api/settings": settingsWith() });
 export const SubtitleSearch = tab("subtitle-search");
 export const MediaServers = tab("media-servers");
@@ -59,8 +77,6 @@ export const Quality = tab("quality", {
   },
 });
 export const Playback = tab("playback");
-export const Indexers = tab("indexers");
-export const NoIndexers = tab("indexers", { "/api/indexers": [] });
 export const Trackers = tab("trackers", {
   "/api/settings/trackers": { trackers: ["udp://tracker.example.org:1337/announce"], source: "web" },
 });
@@ -94,12 +110,21 @@ export const NetworkBeforeARiskyChange: Story = {
   ...Network,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
-    const address = await page.findByDisplayValue("0.0.0.0:5700", {}, { timeout: 10_000 });
+    const address = await page.findByDisplayValue("0.0.0.0:5700", {}, SLOW);
     await userEvent.clear(address);
     await userEvent.type(address, "127.0.0.1:5800");
     await userEvent.click(page.getByRole("button", { name: "Save" }));
   },
 };
+const pressing =
+  (name: string): Story["play"] =>
+  async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("button", { name }, SLOW));
+    await expect(await body.findByRole("dialog", {}, SLOW)).toBeInTheDocument();
+  };
+export const AddAUser: Story = { ...Users, play: pressing("Add") };
+export const QualityProfile: Story = { ...Quality, play: pressing("Edit living-room") };
 // Most of it from the config file, which the app cannot change.
 export const FromTheConfigFile: Story = at("/settings/downloads");
 export const Loading = tab("metadata", { "/api/settings": never });

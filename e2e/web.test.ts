@@ -91,7 +91,7 @@ const claimIn = async (p: Page, own: { url: string; setupCode: string }) => {
 };
 // Leaves a step of setup by the button named, once that step is the one showing.
 const leave = async (p: Page, step: string, button: string) => {
-  await visible(p.getByRole("heading", { name: step, level: 1 }));
+  await visible(p.getByRole("heading", { name: step, level: 2 }));
   await p.getByRole("button", { name: button, exact: true }).click();
 };
 
@@ -168,7 +168,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await leave(p, "Indexers", "Continue");
 
   // Closed halfway: Home goes on where it stopped.
-  await visible(p.getByRole("heading", { name: "Title info", level: 1 }));
+  await visible(p.getByRole("heading", { name: "Title info", level: 2 }));
   await p.goto(own.url);
   await p.waitForURL(/\/welcome\/info$/);
   const tmdb = p.getByRole("form", { name: "TMDB" });
@@ -237,7 +237,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await visible(p.getByText("No indexer yet"));
   // The browser's Back leads into the steps again, which does not reopen setup.
   await p.goBack();
-  await visible(p.getByRole("heading", { name: "Subtitles", level: 1 }));
+  await visible(p.getByRole("heading", { name: "Subtitles", level: 2 }));
   await p.goto(own.url);
   await visible(p.getByText("No indexer yet"));
   expect(new URL(p.url()).pathname).toBe("/");
@@ -288,7 +288,7 @@ test("desktop: the Videos folder itself can be picked, and what was not picked g
   const seriesBeside = join(fresh.dir, "Skoop", "Series");
   await visible(p.getByText(`Series go in a new folder: ${seriesBeside}`));
   await p.getByRole("button", { name: "Continue", exact: true }).click();
-  await visible(p.getByRole("heading", { name: "Indexers", level: 1 }));
+  await visible(p.getByRole("heading", { name: "Indexers", level: 2 }));
   await own.asUser("me", "correct horse", "settings:read");
   const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
   expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
