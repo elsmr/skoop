@@ -103,7 +103,7 @@ const hello = new TextEncoder().encode("hello");
 
 test("an interface that cannot send is an error only when no other can", async () => {
   const notOurs = "203.0.113.1";
-  const outcome = (addresses: string[]) =>
+  const outcome = (addresses: string[], to = addresses) =>
     new Promise<string>((resolve) => {
       const group = multicast(
         (b) => {
@@ -117,8 +117,9 @@ test("an interface that cannot send is an error only when no other can", async (
         () => addresses,
         freePort(),
       );
-      group.send(hello);
+      group.send(hello, to);
     });
+  expect(await outcome([notOurs, "127.0.0.1"], [notOurs])).toBe("error");
   expect(await outcome([notOurs, "127.0.0.1"])).toBe("heard hello");
   expect(await outcome([notOurs])).toBe("error");
   expect(await outcome([])).toBe("error");

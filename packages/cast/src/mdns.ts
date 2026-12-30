@@ -255,11 +255,11 @@ export const multicast = (
     return failed;
   };
   return {
-    send: (b: Uint8Array) => {
+    send: (b: Uint8Array, to = addresses()) => {
       if (live.closed) return;
       const now = addresses();
       [...sockets.keys()].filter((a) => !now.includes(a)).forEach((a) => void drop(a));
-      const sent = Promise.all(now.map((a) => sendFrom(a, b))).then((results) => {
+      const sent = Promise.all(to.map((a) => sendFrom(a, b))).then((results) => {
         if (!results.includes(undefined)) onError(results[0] ?? new Error("no network interface to send on"));
       });
       live.sending = live.sending.then(() => sent);
@@ -292,23 +292,29 @@ export const browse = (
     parseServices(msg, service).forEach(onFound);
     if (!advert || !asksFor(msg, advert) || performance.now() - last.answered < SAME_QUESTION_MS) return;
     last.answered = performance.now();
-    group.send(answer(advert));
+    announce();
   }, onError);
+  // Asked on every interface, but told only on those it gives addresses of: a
+  // VPN's or a container bridge's is not the home network.
+  const announce = (ttl?: number) => {
+    const home = advert?.addresses() ?? [];
+    if (advert && home.length > 0) group.send(answer(advert, ttl), home);
+  };
   const ask = () => group.send(query(service));
   ask();
   // RFC 6762 §8.3: announce at least twice, a second apart.
   if (advert) {
-    group.send(answer(advert));
-    setTimeout(() => group.send(answer(advert)), 1000).unref();
+    announce();
+    setTimeout(announce, 1000).unref();
   }
   // An interface that came up since is joined by a send, and an idle daemon has no other.
-  const again = advert && setInterval(() => lanInterfaces().length > 0 && group.send(answer(advert)), ANNOUNCE_MS);
+  const again = advert && setInterval(announce, ANNOUNCE_MS);
   again?.unref();
   return {
     ask,
     close: () => {
       clearInterval(again);
-      if (advert) group.send(answer(advert, 0));
+      announce(0);
       group.close();
     },
   };
