@@ -1,0 +1,22 @@
+# @skoop/desktop
+
+## 0.2.0
+
+### Minor Changes
+
+- The Windows installer is one small window with the logo and a progress bar: no pages to click through, no admin prompt, and Skoop opens when it is done. Installing over a running Skoop closes it first, and replacing a newer version asks before it does. There is no separate .msi anymore.
+- The app icon is the red Skoop logo itself, without the square behind it. macOS 26 and later draw it on their own light or dark plate.
+- The desktop app remembers the servers you connect to. Settings › Server and the page the app opens with list them by name and address: click one to switch, ✕ to forget it, or add another. This computer's own server has a switch there and keeps running while the window shows another server; before, connecting elsewhere stopped it. The server you used last is still the one the app opens with. Only the server the window is connected to can ask the app for anything; one used earlier no longer can.
+- On Windows the desktop app's title bar and Skoop's top bar are one: no menu bar and no frame above the page, with minimize, maximize and close at its right. What the menu bar had is under the ⋯ beside them, with the same shortcuts for Settings and Switch Server, and the player closes with a back arrow at the left, away from the window's own close button. On Linux the menu bar goes the same way and the system's title bar stays. With a server older than this the window keeps the system's title bar; on Windows the entries are then in that bar's right-click menu.
+
+### Patch Changes
+
+- Links that leave Skoop, such as IMDb, a tracker's page and the app's own update, open in your browser. They did nothing before.
+- On Windows the window is opaque: what is behind it no longer shows through the player before the first frame or after the last.
+- A server you connect to can only control playback. Its page could send the built-in player any command, some of which start programs or write files on your computer; now it can load that server's own files, seek, pause, stop, set the volume and set up subtitles, and nothing else.
+- Connecting to an address that redirects, such as `skoop.example.com` to `https://skoop.example.com`, works: the app follows it, where before Settings said a command was not allowed and playback never started. It does so on the same host only. A redirect to another address, an address that is not a Skoop server, or one that does not answer within 15 seconds is refused with a message that names it. A server at an IPv6 address can be connected to as well.
+- The first pages say less. Signing in, claiming a server, making the first account, signing in a TV and letting an app in are down to what you need to decide. In the desktop app, Connect to a server shows the servers on your network as rows to pick, apart from the box for an address.
+- On Windows, scroll bars lie over the page and show while you scroll or point at them, instead of taking up room all the time.
+- Skoop servers and TVs are looked for on every network interface, and a server announces itself on all but virtual ones (containers, VPNs); before, the system picked one, which could be a virtual one. On Windows the app asks Windows itself for the servers on the network, so finding them no longer needs a firewall exception.
+- The help beside Set up Skoop here is shorter. It says that Skoop only runs while the computer is on, and links to how to set up a server that is always on.
+- On Windows, `skoop.exe` carries Skoop's name, version and icon, so a firewall prompt and Task Manager say Skoop instead of Bun.
