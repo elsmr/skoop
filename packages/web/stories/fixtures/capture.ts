@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 // payloads with no daemon: api.json plus the art it points at.
 //   bun packages/web/stories/fixtures/capture.ts http://localhost:5173 && bunx oxfmt packages/web/stories/fixtures
 const base = process.argv[2] ?? "http://localhost:5173";
-const ids = Array.from({ length: 13 }, (_, i) => `tt${String(i + 1).padStart(7, "0")}`);
+const ids = Array.from({ length: 14 }, (_, i) => `tt${String(i + 1).padStart(7, "0")}`);
 const paths = [
   "/api/status",
   "/api/library?limit=500&offset=0",
@@ -16,6 +16,20 @@ const paths = [
   "/api/cast",
   "/api/settings/playback",
   "/api/settings/library",
+  "/api/settings",
+  "/api/settings/clients",
+  "/api/settings/quality",
+  "/api/settings/trackers",
+  "/api/library/organize",
+  "/api/indexers",
+  "/api/health",
+  "/api/health?remote",
+  "/api/users",
+  "/api/me",
+  "/api/me/provider",
+  "/api/me/devices",
+  "/api/me/apps",
+  "/api/items/tt0000007/candidates",
   "/api/search?q=northern&limit=500&offset=0",
   "/api/search?q=bramble&limit=500&offset=0",
   ...ids.flatMap((id) => [`/api/items/${id}`, `/api/items/${id}/play`, `/api/items/${id}/files`]),
@@ -39,6 +53,10 @@ const answers = await page.evaluate(
     ),
   paths,
 );
+// The stack's throwaway home, under a name a person would give it.
+const instance = answers.find(([p]) => p === "/api/health")?.[1]?.instance;
+const home = typeof instance?.configFile === "string" ? dirname(instance.configFile) : undefined;
+const named = (v: string) => (home === undefined ? v : v.replaceAll(home, "/srv/skoop"));
 // Art is served without an extension; the static server needs one to type it.
 const art = new Set<string>();
 const routes = Object.fromEntries(
@@ -49,7 +67,8 @@ const routes = Object.fromEntries(
           [
             p,
             JSON.parse(JSON.stringify(body), (_, v: unknown) => {
-              if (typeof v !== "string" || !v.startsWith("/images/")) return v;
+              if (typeof v !== "string") return v;
+              if (!v.startsWith("/images/")) return named(v);
               art.add(v);
               return `${v}.avif`;
             }),

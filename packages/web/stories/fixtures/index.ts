@@ -28,6 +28,19 @@ const moved = (v: unknown): unknown =>
           ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, moved(x)]))
           : v;
 
+// What a story has the daemon say instead, by path or "METHOD path": a body, or
+// a function that answers for itself (`refused`, `never`).
+export type Answers = Record<string, unknown>;
+const asked: { answers: Answers; scope?: string } = { answers: {} };
+export const refused =
+  (status: number, message: string, body: unknown = { error: { scope: "story", message } }) =>
+  () =>
+    reply(status, body);
+export const never = () => new Promise<Response>(() => {});
+// What was recorded for a path, to change one thing of.
+export const recorded = (path: string): unknown => moved(routes[path]);
+
+const DIRS = { exists: true, dirs: ["Movies", "Series", "Downloads"] };
 const SCOPE =
   "openid profile library:read media:read account watch downloads:write follows:write library:write users:read users:write settings:read settings:write";
 const reply = (status: number, body: unknown) =>
@@ -37,28 +50,59 @@ const stub = async (input: RequestInfo | URL, init?: RequestInit): Promise<Respo
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   const path = url.pathname + url.search;
   const method = init?.method ?? "GET";
-  if (url.pathname === "/oauth/token") return reply(200, { expires_in: 3600, scope: SCOPE, access_token: "story" });
+  // Typing a path asks for the folders in it.
+  if (url.pathname === "/api/settings/library/dirs") return reply(200, DIRS);
+  const said = [`${method} ${path}`, `${method} ${url.pathname}`, ...(method === "GET" ? [path, url.pathname] : [])];
+  const key = said.find((k) => k in asked.answers);
+  if (key !== undefined) {
+    const answer = asked.answers[key];
+    return typeof answer === "function" ? answer() : reply(200, moved(answer));
+  }
+  if (url.pathname === "/oauth/token")
+    return reply(200, { expires_in: 3600, scope: asked.scope ?? SCOPE, access_token: "story" });
   if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/media/")) return real(input, init);
   if (method !== "GET") return reply(200, {});
-  return path in routes
-    ? reply(200, moved(routes[path]))
+  const known = [path, url.pathname].find((k) => k in routes);
+  return known !== undefined
+    ? reply(200, moved(routes[known]))
     : reply(404, { error: { code: "not_found", message: `No fixture for ${path}` } });
 };
 globalThis.fetch = Object.assign(stub, { preconnect: globalThis.fetch.preconnect });
 
-// The stores App fills on start, as they are right after sign-in as `dev`.
-const [snapshot, library, watch, me] = await Promise.all([
-  call<Snapshot>("/api/status").unwrapOr(undefined),
-  everyRow<LibraryRow>("/api/library").unwrapOr(undefined),
-  call<WatchState>("/api/watch").unwrapOr(undefined),
-  call<UserPrefs>("/api/me/prefs").unwrapOr(undefined),
-]);
-export const fixture = { snapshot, library, watch, me, titles: merge(library, snapshot, NONE_HIDDEN) };
+// The daemon's push channel: open, and silent.
+Object.assign(globalThis, {
+  EventSource: class extends EventTarget {
+    constructor() {
+      super();
+      setTimeout(() => this.dispatchEvent(new Event("open")));
+    }
+    close() {}
+  },
+});
 
-// Every story starts from the same daemon state; a story that changes a store
-// changes it after this.
-export const seed = async () => {
+// The stores App fills on start, as they are right after sign-in as `dev`.
+const stores = async () => {
+  const [snapshot, library, watch, me] = await Promise.all([
+    call<Snapshot>("/api/status").unwrapOr(undefined),
+    everyRow<LibraryRow>("/api/library").unwrapOr(undefined),
+    call<WatchState>("/api/watch").unwrapOr(undefined),
+    call<UserPrefs>("/api/me/prefs").unwrapOr(undefined),
+  ]);
+  return { snapshot, library, watch, me };
+};
+const start = await stores();
+export const fixture = { ...start, titles: merge(start.library, start.snapshot, NONE_HIDDEN) };
+
+// Every story starts from the same daemon state, but for its own `answers`; a
+// story that changes a store changes it after this.
+export const seed = async ({ parameters }: { parameters: { answers?: Answers; scope?: string } }) => {
+  asked.answers = parameters.answers ?? {};
+  asked.scope = parameters.scope;
+  // Setup is behind this browser, or Home would lead to it.
+  localStorage.setItem("skoop.setup", "done");
+  localStorage.removeItem("skoop.setup.steps");
   await session();
+  const { snapshot, library, watch, me } = parameters.answers ? await stores() : start;
   useLive.setState({ snapshot, library, connected: true, error: undefined }, true);
   useWatch.setState({ watch }, true);
   useMe.setState({ me }, true);

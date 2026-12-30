@@ -1,17 +1,14 @@
 {
-  "capturedAt": "2026-12-20T22:14:20.968Z",
+  "capturedAt": "2026-12-30T16:39:49.931Z",
   "routes": {
     "/api/status": {
       "daemon": {
-        "pid": 28933,
-        "startedAt": "2026-12-20T22:13:03.005077Z",
+        "apiLevel": 1,
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
         "hooks": 0,
-        "watching": ["/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/downloads"],
-        "lastPass": {
-          "at": "2026-12-20T22:13:13.159228Z",
-          "reason": "fs event",
-          "active": 2
-        }
+        "watching": ["/srv/skoop/downloads"],
+        "lastPass": { "at": "2026-12-30T16:39:48.680398Z", "reason": "fs event", "active": 2 }
       },
       "version": "0.4.0",
       "seedRatio": 0,
@@ -30,13 +27,13 @@
           "state": "active",
           "skip": [],
           "releasableAt": null,
-          "nextAt": "2026-12-21T22:13:06Z",
+          "nextAt": "2026-12-31T16:39:42Z",
           "wantingSince": null,
-          "lastCheckedAt": "2026-12-20T22:13:06Z",
+          "lastCheckedAt": "2026-12-30T16:39:42Z",
           "lastFoundAt": null,
           "lastError": null,
-          "createdAt": "2026-12-20T22:13:06Z",
-          "updatedAt": "2026-12-20T22:13:06Z"
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:42Z"
         }
       ],
       "downloads": [
@@ -50,23 +47,17 @@
             "title": "Harbor.Lights.2017.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "c4f7739ff542c1c9f5b80ac4dc6efed03e7462c0"
+            "infoHash": "77e917973846479c2c7a2c7deb8a533d4f0367d8"
           },
           "client": "builtin",
-          "clientId": "c4f7739ff542c1c9f5b80ac4dc6efed03e7462c0",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv"
-          ],
+          "clientId": "77e917973846479c2c7a2c7deb8a533d4f0367d8",
+          "paths": ["/srv/skoop/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:03Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000001",
@@ -77,18 +68,12 @@
             "backdrop": "/images/backdrops/tt0000001-e23285e0.avif",
             "thumb": "/images/thumbs/tt0000001-e23285e0.avif",
             "runtimeMin": 95,
-            "ratings": {
-              "imdb": 7.4
-            },
+            "ratings": { "imdb": 7.4 },
             "genres": ["Drama"],
             "cast": ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
           "id": 2,
@@ -100,43 +85,31 @@
             "title": "Paper.Moons.2022.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "e34ecc84c3406135ae60d09d1667121573db8b5c"
+            "infoHash": "a1c87e201ddf63f6c1d57827699c0daadb70f161"
           },
           "client": "builtin",
-          "clientId": "e34ecc84c3406135ae60d09d1667121573db8b5c",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies/Paper Moons (2022) [imdbid-tt0000006]/Paper Moons (2022).mkv"
-          ],
+          "clientId": "a1c87e201ddf63f6c1d57827699c0daadb70f161",
+          "paths": ["/srv/skoop/Movies/Paper Moons (2022) [imdbid-tt0000006]/Paper Moons (2022).mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:03Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000006",
             "kind": "movie",
             "title": "Paper Moons",
             "year": 2022,
-            "poster": "/images/posters/tt0000006-eacd5e45.avif",
+            "poster": "/images/cache/eacd5e454354ab384ecdd5294df0d2c446a073c544bb73741a3258924143cdc1.avif",
             "runtimeMin": 88,
-            "ratings": {
-              "imdb": 7.8
-            },
+            "ratings": { "imdb": 7.8 },
             "genres": ["Comedy", "Romance"],
             "cast": ["Mara Okafor", "Felix Duarte"],
             "directors": ["Hana Sorel"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
           "id": 3,
@@ -148,43 +121,31 @@
             "title": "Sixteen.Below.2014.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "a7c36350647759872f61c7048eba87e7b617db7f"
+            "infoHash": "87418996c88d9df11db149ca6f0d06092302697c"
           },
           "client": "builtin",
-          "clientId": "a7c36350647759872f61c7048eba87e7b617db7f",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies/Sixteen Below (2014) [imdbid-tt0000007]/Sixteen Below (2014).mkv"
-          ],
+          "clientId": "87418996c88d9df11db149ca6f0d06092302697c",
+          "paths": ["/srv/skoop/Movies/Sixteen Below (2014) [imdbid-tt0000007]/Sixteen Below (2014).mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:04Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:39Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000007",
             "kind": "movie",
             "title": "Sixteen Below",
             "year": 2014,
-            "poster": "/images/posters/tt0000007-1bf1e93b.avif",
+            "poster": "/images/cache/1bf1e93b51df1513dd733332c007bf9e475e294e331382e2ecf107876a042028.avif",
             "runtimeMin": 104,
-            "ratings": {
-              "imdb": 6.2
-            },
+            "ratings": { "imdb": 6.2 },
             "genres": ["Thriller"],
             "cast": ["Rune Eklund", "Felix Duarte"],
             "directors": ["Hana Sorel"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
           "id": 4,
@@ -196,43 +157,33 @@
             "title": "Last.Train.to.Vellmar.1998.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "bb1c9d4750147c537ccf6f002cf05b2d38863a93"
+            "infoHash": "2ccd2115fd0c579ef0c9eea09e2a4d3b55501051"
           },
           "client": "builtin",
-          "clientId": "bb1c9d4750147c537ccf6f002cf05b2d38863a93",
+          "clientId": "2ccd2115fd0c579ef0c9eea09e2a4d3b55501051",
           "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]/Last Train to Vellmar (1998).mkv"
+            "/srv/skoop/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]/Last Train to Vellmar (1998).mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:04Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000008",
             "kind": "movie",
             "title": "Last Train to Vellmar",
             "year": 1998,
-            "poster": "/images/posters/tt0000008-254bd751.avif",
+            "poster": "/images/cache/254bd75126bae958b3525a99a413b61c66546bed12b29d7ddd2a1fc4bac069df.avif",
             "runtimeMin": 131,
-            "ratings": {
-              "imdb": 8.4
-            },
+            "ratings": { "imdb": 8.4 },
             "genres": ["Drama", "Mystery"],
             "cast": ["Lise Aalto", "Rune Eklund"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
           "id": 5,
@@ -244,7 +195,6 @@
             "title": "Orbital.Decay.2020.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "url": "http://127.0.0.1:56246/torrents/e5a84aaa0d41bd032a43038857cbbd5a92c247d0",
             "infoHash": "e5a84aaa0d41bd032a43038857cbbd5a92c247d0"
           },
           "client": "builtin",
@@ -252,14 +202,10 @@
           "paths": [],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:04Z",
-          "updatedAt": "2026-12-20T22:13:04Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:40Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000009",
@@ -268,9 +214,7 @@
             "year": 2020,
             "poster": "/images/cache/4127251352a444049af41923bc07e6986891993dde78f613636ee959e295f394.avif",
             "runtimeMin": 97,
-            "ratings": {
-              "imdb": 5.8
-            },
+            "ratings": { "imdb": 5.8 },
             "genres": ["Science Fiction"],
             "directors": []
           },
@@ -284,20 +228,10 @@
             "ratio": 0,
             "downloaded": false,
             "seeded": false,
-            "downloadDir": "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/downloads",
-            "files": [
-              {
-                "bytes": 1000000,
-                "doneBytes": 0,
-                "name": "Orbital.Decay.2020.1080p.WEB-DL.x264-GRP.mkv"
-              }
-            ]
+            "downloadDir": "/srv/skoop/downloads",
+            "files": [{ "bytes": 1000000, "doneBytes": 0, "name": "Orbital.Decay.2020.1080p.WEB-DL.x264-GRP.mkv" }]
           },
-          "subs": {
-            "done": 0,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 0, "pending": 0, "failed": 0 }
         },
         {
           "id": 6,
@@ -309,23 +243,17 @@
             "title": "A.Winter.in.Halden.2005.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "8dc915022461d3291853b1e029751e0f7126f413"
+            "infoHash": "4a5d66105145653520d24320692ad61a092efad3"
           },
           "client": "builtin",
-          "clientId": "8dc915022461d3291853b1e029751e0f7126f413",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies/A Winter in Halden (2005) [imdbid-tt0000010]/A Winter in Halden (2005).mkv"
-          ],
+          "clientId": "4a5d66105145653520d24320692ad61a092efad3",
+          "paths": ["/srv/skoop/Movies/A Winter in Halden (2005) [imdbid-tt0000010]/A Winter in Halden (2005).mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:04Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000010",
@@ -334,21 +262,53 @@
             "year": 2005,
             "poster": "/images/posters/tt0000010-90530f31.avif",
             "runtimeMin": 119,
-            "ratings": {
-              "imdb": 7.1
-            },
+            "ratings": { "imdb": 7.1 },
             "genres": ["Drama"],
             "cast": ["Mara Okafor", "June Halloran"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
           "id": 7,
+          "imdbId": "tt0000014",
+          "episodeKey": null,
+          "state": "done",
+          "release": {
+            "indexer": "fake",
+            "title": "The.Long.Night.Before.the.Last.Lighthouse.Keeper.Left.Halden.2011.1080p.WEB-DL.x264-GRP",
+            "sizeBytes": 3000000000,
+            "seeders": 50,
+            "infoHash": "9c14261f23b32490134196f14a52ecd9acb740d6"
+          },
+          "client": "builtin",
+          "clientId": "9c14261f23b32490134196f14a52ecd9acb740d6",
+          "paths": [
+            "/srv/skoop/Movies/The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]/The Long Night Before the Last Lighthouse Keeper Left Halden (2011).mkv"
+          ],
+          "progressBytes": 0,
+          "progressAt": null,
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:40Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
+          "stream": true,
+          "item": {
+            "imdbId": "tt0000014",
+            "kind": "movie",
+            "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+            "year": 2011,
+            "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+            "runtimeMin": 125,
+            "ratings": { "imdb": 6.6 },
+            "genres": ["Drama"],
+            "cast": ["June Halloran"],
+            "directors": []
+          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
+        },
+        {
+          "id": 8,
           "imdbId": "tt0000002",
           "episodeKey": "S01E01",
           "state": "done",
@@ -357,48 +317,35 @@
             "title": "Quiet.Signal.S01E01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "e0e24fcf7cc402c7963d95309776642d192fdd83"
+            "infoHash": "abf6d97ea5849faf93aea972c510fef19c302f2f"
           },
           "client": "builtin",
-          "clientId": "e0e24fcf7cc402c7963d95309776642d192fdd83",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E01.mkv"
-          ],
+          "clientId": "abf6d97ea5849faf93aea972c510fef19c302f2f",
+          "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E01.mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:04Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000002",
             "kind": "series",
             "title": "Quiet Signal",
             "year": 2021,
-            "poster": "/images/posters/tt0000002-801c61c7.avif",
-            "backdrop": "/images/backdrops/tt0000002-c8696692.avif",
-            "thumb": "/images/thumbs/tt0000002-c8696692.avif",
+            "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+            "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.1
-            },
+            "ratings": { "imdb": 8.1 },
             "genres": ["Drama"],
             "cast": ["Tomas Brandt", "June Halloran"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 8,
+          "id": 9,
           "imdbId": "tt0000002",
           "episodeKey": "S01E02",
           "state": "done",
@@ -407,48 +354,35 @@
             "title": "Quiet.Signal.S01E02.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "63f12656017a3ba3c1df78854de095a320d32b34"
+            "infoHash": "42d9b0c82527287e9205d578ff099cd2e7ed4abf"
           },
           "client": "builtin",
-          "clientId": "63f12656017a3ba3c1df78854de095a320d32b34",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E02.mkv"
-          ],
+          "clientId": "42d9b0c82527287e9205d578ff099cd2e7ed4abf",
+          "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E02.mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000002",
             "kind": "series",
             "title": "Quiet Signal",
             "year": 2021,
-            "poster": "/images/posters/tt0000002-801c61c7.avif",
-            "backdrop": "/images/backdrops/tt0000002-c8696692.avif",
-            "thumb": "/images/thumbs/tt0000002-c8696692.avif",
+            "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+            "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.1
-            },
+            "ratings": { "imdb": 8.1 },
             "genres": ["Drama"],
             "cast": ["Tomas Brandt", "June Halloran"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 9,
+          "id": 10,
           "imdbId": "tt0000002",
           "episodeKey": "S01E03",
           "state": "done",
@@ -457,48 +391,35 @@
             "title": "Quiet.Signal.S01E03.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "265098a8829b38fc5292083393077e96a2a77c5b"
+            "infoHash": "d447a6b9ce5a6de100229824fffb39ec0e581970"
           },
           "client": "builtin",
-          "clientId": "265098a8829b38fc5292083393077e96a2a77c5b",
-          "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E03.mkv"
-          ],
+          "clientId": "d447a6b9ce5a6de100229824fffb39ec0e581970",
+          "paths": ["/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E03.mkv"],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000002",
             "kind": "series",
             "title": "Quiet Signal",
             "year": 2021,
-            "poster": "/images/posters/tt0000002-801c61c7.avif",
-            "backdrop": "/images/backdrops/tt0000002-c8696692.avif",
-            "thumb": "/images/thumbs/tt0000002-c8696692.avif",
+            "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+            "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.1
-            },
+            "ratings": { "imdb": 8.1 },
             "genres": ["Drama"],
             "cast": ["Tomas Brandt", "June Halloran"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 10,
+          "id": 11,
           "imdbId": "tt0000012",
           "episodeKey": "S01E01",
           "state": "done",
@@ -507,45 +428,35 @@
             "title": "The.Long.Meridian.S01E01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "ce854fd997f0fa3bf14c2c194f16a832a1d3fee0"
+            "infoHash": "f0a5fca658e4b4b6eea61315907f144d73181432"
           },
           "client": "builtin",
-          "clientId": "ce854fd997f0fa3bf14c2c194f16a832a1d3fee0",
+          "clientId": "f0a5fca658e4b4b6eea61315907f144d73181432",
           "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E01.mkv"
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E01.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000012",
             "kind": "series",
             "title": "The Long Meridian",
             "year": 2023,
-            "poster": "/images/posters/tt0000012-e1375c8e.avif",
+            "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.9
-            },
+            "ratings": { "imdb": 8.9 },
             "genres": ["Drama", "History"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 11,
+          "id": 12,
           "imdbId": "tt0000012",
           "episodeKey": "S01E02",
           "state": "done",
@@ -554,45 +465,35 @@
             "title": "The.Long.Meridian.S01E02.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "df7ca81f18d12354d4f76668e1800b419a757f98"
+            "infoHash": "f63c706dc7fa74768a688e845093f52737051e06"
           },
           "client": "builtin",
-          "clientId": "df7ca81f18d12354d4f76668e1800b419a757f98",
+          "clientId": "f63c706dc7fa74768a688e845093f52737051e06",
           "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E02.mkv"
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E02.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000012",
             "kind": "series",
             "title": "The Long Meridian",
             "year": 2023,
-            "poster": "/images/posters/tt0000012-e1375c8e.avif",
+            "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.9
-            },
+            "ratings": { "imdb": 8.9 },
             "genres": ["Drama", "History"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 12,
+          "id": 13,
           "imdbId": "tt0000012",
           "episodeKey": "S01E03",
           "state": "done",
@@ -601,45 +502,35 @@
             "title": "The.Long.Meridian.S01E03.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 3000000000,
             "seeders": 50,
-            "infoHash": "44873fc2e53add9744c0fe6a47200298c6e093b6"
+            "infoHash": "fae15e6a9e0c21dd6fc5c800845fa23ca2c8090b"
           },
           "client": "builtin",
-          "clientId": "44873fc2e53add9744c0fe6a47200298c6e093b6",
+          "clientId": "fae15e6a9e0c21dd6fc5c800845fa23ca2c8090b",
           "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E03.mkv"
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E03.mkv"
           ],
           "progressBytes": 0,
           "progressAt": null,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000012",
             "kind": "series",
             "title": "The Long Meridian",
             "year": 2023,
-            "poster": "/images/posters/tt0000012-e1375c8e.avif",
+            "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.9
-            },
+            "ratings": { "imdb": 8.9 },
             "genres": ["Drama", "History"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 1, "pending": 0, "failed": 0 }
         },
         {
-          "id": 13,
+          "id": 14,
           "imdbId": "tt0000013",
           "episodeKey": "S01",
           "state": "downloading",
@@ -648,50 +539,44 @@
             "title": "Tidewater.Hollow.S01.1080p.WEB-DL.x264-GRP",
             "sizeBytes": 9000000000,
             "seeders": 50,
-            "infoHash": "cc794cb3904ec1733781399c0f3cc55cb408dd5c"
+            "infoHash": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a"
           },
           "client": "builtin",
-          "clientId": "cc794cb3904ec1733781399c0f3cc55cb408dd5c",
+          "clientId": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
           "paths": [
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E01.mkv",
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E02.mkv",
-            "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E03.mkv"
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E01.mkv",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E02.mkv",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E03.mkv"
           ],
           "progressBytes": 1048576,
-          "progressAt": "2026-12-20T22:13:10Z",
-          "createdAt": "2026-12-20T22:13:06Z",
-          "updatedAt": "2026-12-20T22:13:10Z",
-          "quality": {
-            "resolution": "1080p",
-            "source": "web",
-            "codec": "x264",
-            "hdr": "sdr"
-          },
+          "progressAt": "2026-12-30T16:39:47Z",
+          "downloadDir": "/srv/skoop/downloads",
+          "createdAt": "2026-12-30T16:39:42Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
+          "quality": { "resolution": "1080p", "source": "web", "codec": "x264", "hdr": "sdr" },
           "stream": true,
           "item": {
             "imdbId": "tt0000013",
             "kind": "series",
             "title": "Tidewater Hollow",
             "year": 2019,
-            "poster": "/images/posters/tt0000013-9e1e9eb3.avif",
+            "poster": "/images/cache/9e1e9eb34eccd11410615a97b18e381121f1e38341dc29613c5f7ef5abef8c15.avif",
             "runtimeMin": 50,
             "status": "ended",
-            "ratings": {
-              "imdb": 7.3
-            },
+            "ratings": { "imdb": 7.3 },
             "genres": ["Mystery"]
           },
           "torrent": {
-            "clientId": "cc794cb3904ec1733781399c0f3cc55cb408dd5c",
+            "clientId": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
             "name": "Tidewater.Hollow.S01.1080p.WEB-DL.x264-GRP",
-            "hash": "cc794cb3904ec1733781399c0f3cc55cb408dd5c",
-            "progress": 0.48642826651757726,
-            "rateDown": 62035,
+            "hash": "8087b32f960e57ca81ca9e703b8d39b04ba58d6a",
+            "progress": 0.09728565330351545,
+            "rateDown": 62181,
             "sizeBytes": 10778321,
             "ratio": 0,
             "downloaded": false,
             "seeded": false,
-            "downloadDir": "/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/downloads",
+            "downloadDir": "/srv/skoop/downloads",
             "files": [
               {
                 "key": "S01E01",
@@ -713,8 +598,8 @@
               },
               {
                 "key": "S01E04",
-                "bytes": 9584342,
-                "doneBytes": 4341462,
+                "bytes": 9584322,
+                "doneBytes": 147138,
                 "name": "Tidewater.Hollow.S01E04.1080p.WEB-DL.x264-GRP.mkv"
               },
               {
@@ -731,25 +616,40 @@
               }
             ]
           },
-          "subs": {
-            "done": 3,
-            "pending": 0,
-            "failed": 0
-          }
+          "subs": { "done": 3, "pending": 0, "failed": 0 }
         }
       ],
       "indexing": [],
-      "pending": [],
+      "pending": [
+        { "imdbId": "tt0000002", "name": "Quiet Signal S01E03.mkv", "enricher": "skips" },
+        { "imdbId": "tt0000002", "name": "Quiet Signal S01E02.mkv", "enricher": "skips" },
+        { "imdbId": "tt0000002", "name": "Quiet Signal S01E01.mkv", "enricher": "skips" }
+      ],
       "runs": [
+        {
+          "id": 13,
+          "kind": "import",
+          "label": "Tidewater Hollow S01",
+          "downloadId": 14,
+          "createdAt": "2026-12-30T16:39:47Z",
+          "updatedAt": "2026-12-30T16:39:48Z",
+          "total": 12,
+          "done": 12,
+          "failed": 0,
+          "pending": 0,
+          "waiting": 0,
+          "running": [],
+          "failures": []
+        },
         {
           "id": 12,
           "kind": "import",
-          "label": "Tidewater Hollow S01",
-          "downloadId": 13,
-          "createdAt": "2026-12-20T22:13:10Z",
-          "updatedAt": "2026-12-20T22:13:10Z",
-          "total": 12,
-          "done": 12,
+          "label": "The Long Meridian S01E02",
+          "downloadId": 12,
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
+          "total": 4,
+          "done": 4,
           "failed": 0,
           "pending": 0,
           "waiting": 0,
@@ -760,9 +660,9 @@
           "id": 11,
           "kind": "import",
           "label": "The Long Meridian S01E01",
-          "downloadId": 10,
-          "createdAt": "2026-12-20T22:13:07Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
+          "downloadId": 11,
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -775,9 +675,9 @@
           "id": 10,
           "kind": "import",
           "label": "The Long Meridian S01E03",
-          "downloadId": 12,
-          "createdAt": "2026-12-20T22:13:07Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
+          "downloadId": 13,
+          "createdAt": "2026-12-30T16:39:43Z",
+          "updatedAt": "2026-12-30T16:39:43Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -789,10 +689,10 @@
         {
           "id": 9,
           "kind": "import",
-          "label": "The Long Meridian S01E02",
-          "downloadId": 11,
-          "createdAt": "2026-12-20T22:13:07Z",
-          "updatedAt": "2026-12-20T22:13:07Z",
+          "label": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+          "downloadId": 7,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -806,8 +706,8 @@
           "kind": "import",
           "label": "Sixteen Below",
           "downloadId": 3,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -819,10 +719,10 @@
         {
           "id": 7,
           "kind": "import",
-          "label": "Last Train to Vellmar",
-          "downloadId": 4,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Paper Moons",
+          "downloadId": 2,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -834,10 +734,10 @@
         {
           "id": 6,
           "kind": "import",
-          "label": "Paper Moons",
-          "downloadId": 2,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Last Train to Vellmar",
+          "downloadId": 4,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -849,25 +749,25 @@
         {
           "id": 5,
           "kind": "import",
-          "label": "Quiet Signal S01E03",
-          "downloadId": 9,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Quiet Signal S01E01",
+          "downloadId": 8,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         },
         {
           "id": 4,
           "kind": "import",
-          "label": "Harbor Lights",
-          "downloadId": 1,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "A Winter in Halden",
+          "downloadId": 6,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -879,10 +779,10 @@
         {
           "id": 3,
           "kind": "import",
-          "label": "Quiet Signal S01E01",
-          "downloadId": 7,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Harbor Lights",
+          "downloadId": 1,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:41Z",
           "total": 4,
           "done": 4,
           "failed": 0,
@@ -894,30 +794,30 @@
         {
           "id": 2,
           "kind": "import",
-          "label": "A Winter in Halden",
-          "downloadId": 6,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Quiet Signal S01E02",
+          "downloadId": 9,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:47Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         },
         {
           "id": 1,
           "kind": "import",
-          "label": "Quiet Signal S01E02",
-          "downloadId": 8,
-          "createdAt": "2026-12-20T22:13:05Z",
-          "updatedAt": "2026-12-20T22:13:05Z",
+          "label": "Quiet Signal S01E03",
+          "downloadId": 10,
+          "createdAt": "2026-12-30T16:39:41Z",
+          "updatedAt": "2026-12-30T16:39:45Z",
           "total": 4,
-          "done": 4,
+          "done": 3,
           "failed": 0,
           "pending": 0,
-          "waiting": 0,
+          "waiting": 1,
           "running": [],
           "failures": []
         }
@@ -929,7 +829,7 @@
           "imdbId": "tt0000010",
           "kind": "movie",
           "folder": "A Winter in Halden (2005) [imdbid-tt0000010]",
-          "addedAt": "2026-12-20T22:13:05.467Z",
+          "addedAt": "2026-12-30T16:39:41.665Z",
           "item": {
             "imdbId": "tt0000010",
             "kind": "movie",
@@ -937,18 +837,12 @@
             "year": 2005,
             "poster": "/images/posters/tt0000010-90530f31.avif",
             "runtimeMin": 119,
-            "ratings": {
-              "imdb": 7.1
-            },
+            "ratings": { "imdb": 7.1 },
             "genres": ["Drama"],
             "cast": ["Mara Okafor", "June Halloran"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
           "media": {
             "files": 1,
             "probed": 1,
@@ -967,7 +861,7 @@
           "imdbId": "tt0000001",
           "kind": "movie",
           "folder": "Harbor Lights (2017) [imdbid-tt0000001]",
-          "addedAt": "2026-12-20T22:13:05.467Z",
+          "addedAt": "2026-12-30T16:39:41.665Z",
           "item": {
             "imdbId": "tt0000001",
             "kind": "movie",
@@ -977,18 +871,12 @@
             "backdrop": "/images/backdrops/tt0000001-e23285e0.avif",
             "thumb": "/images/thumbs/tt0000001-e23285e0.avif",
             "runtimeMin": 95,
-            "ratings": {
-              "imdb": 7.4
-            },
+            "ratings": { "imdb": 7.4 },
             "genres": ["Drama"],
             "cast": ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
           "media": {
             "files": 1,
             "probed": 1,
@@ -1007,26 +895,20 @@
           "imdbId": "tt0000008",
           "kind": "movie",
           "folder": "Last Train to Vellmar (1998) [imdbid-tt0000008]",
-          "addedAt": "2026-12-20T22:13:05.624Z",
+          "addedAt": "2026-12-30T16:39:41.709Z",
           "item": {
             "imdbId": "tt0000008",
             "kind": "movie",
             "title": "Last Train to Vellmar",
             "year": 1998,
-            "poster": "/images/posters/tt0000008-254bd751.avif",
+            "poster": "/images/cache/254bd75126bae958b3525a99a413b61c66546bed12b29d7ddd2a1fc4bac069df.avif",
             "runtimeMin": 131,
-            "ratings": {
-              "imdb": 8.4
-            },
+            "ratings": { "imdb": 8.4 },
             "genres": ["Drama", "Mystery"],
             "cast": ["Lise Aalto", "Rune Eklund"],
             "directors": ["Ines Varga"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
           "media": {
             "files": 1,
             "probed": 1,
@@ -1045,26 +927,20 @@
           "imdbId": "tt0000006",
           "kind": "movie",
           "folder": "Paper Moons (2022) [imdbid-tt0000006]",
-          "addedAt": "2026-12-20T22:13:05.467Z",
+          "addedAt": "2026-12-30T16:39:41.781Z",
           "item": {
             "imdbId": "tt0000006",
             "kind": "movie",
             "title": "Paper Moons",
             "year": 2022,
-            "poster": "/images/posters/tt0000006-eacd5e45.avif",
+            "poster": "/images/cache/eacd5e454354ab384ecdd5294df0d2c446a073c544bb73741a3258924143cdc1.avif",
             "runtimeMin": 88,
-            "ratings": {
-              "imdb": 7.8
-            },
+            "ratings": { "imdb": 7.8 },
             "genres": ["Comedy", "Romance"],
             "cast": ["Mara Okafor", "Felix Duarte"],
             "directors": ["Hana Sorel"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
           "media": {
             "files": 1,
             "probed": 1,
@@ -1083,73 +959,54 @@
           "imdbId": "tt0000002",
           "kind": "series",
           "folder": "Quiet Signal (2021) [imdbid-tt0000002]",
-          "addedAt": "2026-12-20T22:13:05.035Z",
+          "addedAt": "2026-12-30T16:39:41.202Z",
           "item": {
             "imdbId": "tt0000002",
             "kind": "series",
             "title": "Quiet Signal",
             "year": 2021,
-            "poster": "/images/posters/tt0000002-801c61c7.avif",
-            "backdrop": "/images/backdrops/tt0000002-c8696692.avif",
-            "thumb": "/images/thumbs/tt0000002-c8696692.avif",
+            "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+            "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.1
-            },
+            "ratings": { "imdb": 8.1 },
             "genres": ["Drama"],
             "cast": ["Tomas Brandt", "June Halloran"]
           },
-          "subs": {
-            "done": 3,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 3, "pending": 0, "failed": 0 },
           "media": {
             "files": 3,
             "probed": 3,
-            "sizeBytes": 91251,
+            "sizeBytes": 76937724,
             "resolution": "480p",
             "hdr": false,
             "dv": false,
             "video": ["h264"],
             "audio": ["aac"],
             "dolby": false,
-            "subs": "sidecar"
+            "subs": "embedded"
           },
-          "episodes": {
-            "aired": 3,
-            "owned": 3,
-            "seasons": 1,
-            "latestAired": "2026-12-18",
-            "firstOwned": "S01E01"
-          },
+          "episodes": { "aired": 3, "owned": 3, "seasons": 1, "latestAired": "2026-12-28", "firstOwned": "S01E01" },
           "extras": 0
         },
         {
           "imdbId": "tt0000007",
           "kind": "movie",
           "folder": "Sixteen Below (2014) [imdbid-tt0000007]",
-          "addedAt": "2026-12-20T22:13:05.628Z",
+          "addedAt": "2026-12-30T16:39:41.781Z",
           "item": {
             "imdbId": "tt0000007",
             "kind": "movie",
             "title": "Sixteen Below",
             "year": 2014,
-            "poster": "/images/posters/tt0000007-1bf1e93b.avif",
+            "poster": "/images/cache/1bf1e93b51df1513dd733332c007bf9e475e294e331382e2ecf107876a042028.avif",
             "runtimeMin": 104,
-            "ratings": {
-              "imdb": 6.2
-            },
+            "ratings": { "imdb": 6.2 },
             "genres": ["Thriller"],
             "cast": ["Rune Eklund", "Felix Duarte"],
             "directors": ["Hana Sorel"]
           },
-          "subs": {
-            "done": 1,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
           "media": {
             "files": 1,
             "probed": 1,
@@ -1168,25 +1025,19 @@
           "imdbId": "tt0000012",
           "kind": "series",
           "folder": "The Long Meridian (2023) [imdbid-tt0000012]",
-          "addedAt": "2026-12-20T22:13:07.021Z",
+          "addedAt": "2026-12-30T16:39:43.191Z",
           "item": {
             "imdbId": "tt0000012",
             "kind": "series",
             "title": "The Long Meridian",
             "year": 2023,
-            "poster": "/images/posters/tt0000012-e1375c8e.avif",
+            "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
             "runtimeMin": 45,
             "status": "continuing",
-            "ratings": {
-              "imdb": 8.9
-            },
+            "ratings": { "imdb": 8.9 },
             "genres": ["Drama", "History"]
           },
-          "subs": {
-            "done": 3,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 3, "pending": 0, "failed": 0 },
           "media": {
             "files": 3,
             "probed": 3,
@@ -1199,12 +1050,38 @@
             "dolby": false,
             "subs": "sidecar"
           },
-          "episodes": {
-            "aired": 3,
-            "owned": 3,
-            "seasons": 1,
-            "latestAired": "2026-12-11",
-            "firstOwned": "S01E01"
+          "episodes": { "aired": 3, "owned": 3, "seasons": 1, "latestAired": "2026-12-21", "firstOwned": "S01E01" },
+          "extras": 0
+        },
+        {
+          "imdbId": "tt0000014",
+          "kind": "movie",
+          "folder": "The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]",
+          "addedAt": "2026-12-30T16:39:41.830Z",
+          "item": {
+            "imdbId": "tt0000014",
+            "kind": "movie",
+            "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+            "year": 2011,
+            "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+            "runtimeMin": 125,
+            "ratings": { "imdb": 6.6 },
+            "genres": ["Drama"],
+            "cast": ["June Halloran"],
+            "directors": []
+          },
+          "subs": { "done": 1, "pending": 0, "failed": 0 },
+          "media": {
+            "files": 1,
+            "probed": 1,
+            "sizeBytes": 30417,
+            "resolution": "480p",
+            "hdr": false,
+            "dv": false,
+            "video": ["h264"],
+            "audio": ["aac"],
+            "dolby": false,
+            "subs": "sidecar"
           },
           "extras": 0
         },
@@ -1212,25 +1089,19 @@
           "imdbId": "tt0000013",
           "kind": "series",
           "folder": "Tidewater Hollow (2019) [imdbid-tt0000013]",
-          "addedAt": "2026-12-20T22:13:10.101Z",
+          "addedAt": "2026-12-30T16:39:47.766Z",
           "item": {
             "imdbId": "tt0000013",
             "kind": "series",
             "title": "Tidewater Hollow",
             "year": 2019,
-            "poster": "/images/posters/tt0000013-9e1e9eb3.avif",
+            "poster": "/images/cache/9e1e9eb34eccd11410615a97b18e381121f1e38341dc29613c5f7ef5abef8c15.avif",
             "runtimeMin": 50,
             "status": "ended",
-            "ratings": {
-              "imdb": 7.3
-            },
+            "ratings": { "imdb": 7.3 },
             "genres": ["Mystery"]
           },
-          "subs": {
-            "done": 3,
-            "pending": 0,
-            "failed": 0
-          },
+          "subs": { "done": 3, "pending": 0, "failed": 0 },
           "media": {
             "files": 3,
             "probed": 3,
@@ -1243,74 +1114,1718 @@
             "dolby": false,
             "subs": "sidecar"
           },
-          "episodes": {
-            "aired": 6,
-            "owned": 3,
-            "seasons": 1,
-            "latestAired": "2024-08-14",
-            "firstOwned": "S01E01"
-          },
+          "episodes": { "aired": 6, "owned": 3, "seasons": 1, "latestAired": "2024-08-24", "firstOwned": "S01E01" },
           "extras": 0
         }
       ],
-      "total": 8
+      "total": 9
     },
     "/api/watch": {
       "rows": [
         {
-          "userId": 1,
+          "userId": 221032539966761,
           "imdbId": "tt0000001",
           "key": "movie",
           "position": 2400,
           "duration": 5700,
           "watched": false,
-          "updatedAt": "2026-12-20T22:13:06Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         },
         {
-          "userId": 1,
+          "userId": 221032539966761,
           "imdbId": "tt0000002",
           "key": "S01E01",
           "position": 0,
           "duration": null,
           "watched": true,
-          "updatedAt": "2026-12-20T22:13:06Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         },
         {
-          "userId": 1,
+          "userId": 221032539966761,
           "imdbId": "tt0000002",
           "key": "S01E02",
           "position": 0,
           "duration": null,
           "watched": true,
-          "updatedAt": "2026-12-20T22:13:06Z"
+          "updatedAt": "2026-12-30T16:39:42Z"
         }
       ],
-      "next": {
-        "tt0000002": "S01E03"
-      },
+      "next": { "tt0000002": "S01E03" },
       "hidden": {},
       "resume": ["tt0000001", "tt0000002"]
     },
-    "/api/me/prefs": {
-      "languages": ["en"]
-    },
-    "/api/cast": {
-      "devices": [],
-      "sessions": []
-    },
-    "/api/settings/playback": {
-      "streamWhileDownloading": true,
-      "source": "default"
-    },
+    "/api/me/prefs": {},
+    "/api/cast": { "devices": [], "sessions": [] },
+    "/api/settings/playback": { "streamWhileDownloading": true, "source": "default" },
     "/api/settings/library": {
-      "movies": {
-        "paths": ["/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Movies"],
-        "source": "config"
+      "movies": { "paths": ["/srv/skoop/Movies"], "source": "config" },
+      "series": { "paths": ["/srv/skoop/Series"], "source": "config" }
+    },
+    "/api/settings": {
+      "settings": [
+        {
+          "key": "handoff.strategy",
+          "value": "hardlink",
+          "default": "hardlink",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "handoff.seed_ratio",
+          "value": 0,
+          "default": 1,
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "handoff.stuck_after_min",
+          "value": 30,
+          "default": 30,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "naming.preset",
+          "value": "jellyfin",
+          "default": "jellyfin",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "naming.movie",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "naming.episode",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.label",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.base",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.resolutions",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.hdr",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.sources",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.codecs",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.audio",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.reject",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.min_seeders",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.label",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.base",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.resolutions",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.hdr",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.sources",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.codecs",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.audio",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.reject",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.movie.min_seeders",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.label",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.base",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.resolutions",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.hdr",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.sources",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.codecs",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.audio",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.reject",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "quality.episode.min_seeders",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "disk.min_free_gb",
+          "value": 0,
+          "default": 20,
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "metadata.order",
+          "value": ["tmdb", "omdb", "mdblist", "cinemeta"],
+          "default": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "metadata.tmdb.api_key",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "metadata.omdb.api_key",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "metadata.mdblist.api_key",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.download_dir",
+          "value": "/srv/skoop/downloads",
+          "default": "/srv/skoop/downloads",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.per_drive",
+          "value": true,
+          "default": true,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.listen_port",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.download_kbs",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.upload_kbs",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "clients.builtin.trackers",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "players.jellyfin.url",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "players.jellyfin.api_key",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "players.plex.url",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "players.plex.token",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.deadline_days",
+          "value": 30,
+          "default": 30,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.languages",
+          "value": ["en"],
+          "default": ["en"],
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.providers",
+          "value": ["subdl", "opensubtitles"],
+          "default": ["subdl", "opensubtitles"],
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.opensubtitles.api_key",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.opensubtitles.user",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.opensubtitles.pass",
+          "source": "default",
+          "locked": false,
+          "secret": true,
+          "set": false,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.subdl.api_key",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": true,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitles.sdh",
+          "value": false,
+          "default": false,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.trickplay.enabled",
+          "value": false,
+          "default": false,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.trickplay.interval",
+          "value": 15,
+          "default": 15,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.trickplay.width",
+          "value": 240,
+          "default": 240,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.trickplay.tile",
+          "value": 10,
+          "default": 10,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.trickplay.quality",
+          "value": 6,
+          "default": 6,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.keyframes.enabled",
+          "value": true,
+          "default": true,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "enrich.skips.enabled",
+          "value": true,
+          "default": true,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.skips.crowd",
+          "value": true,
+          "default": true,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "enrich.subtitle_timing.enabled",
+          "value": true,
+          "default": true,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "follow.movie_wait_days",
+          "value": 60,
+          "default": 60,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "follow.check_hours",
+          "value": 6,
+          "default": 6,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "follow.stale_days",
+          "value": 60,
+          "default": 60,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        },
+        {
+          "key": "images.cache_mb",
+          "value": 64,
+          "default": 64,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "daemon.listen",
+          "value": "127.0.0.1:5721",
+          "default": "127.0.0.1:5700",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "daemon.hook_url",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "daemon.reconcile_min",
+          "value": 15,
+          "default": 15,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "daemon.log_level",
+          "value": "info",
+          "default": "info",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "daemon.origins",
+          "value": ["http://localhost:5193", "http://localhost:5721", "http://10.0.2.2:5721"],
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.session_days",
+          "value": 30,
+          "default": 30,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.refresh_days",
+          "value": 30,
+          "default": 30,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.access_minutes",
+          "value": 15,
+          "default": 15,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.media_hours",
+          "value": 12,
+          "default": 12,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.issuer",
+          "value": "http://127.0.0.1:55918/oidc",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.client_id",
+          "value": "skoop",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.client_secret",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": true,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.name",
+          "value": "Halden ID",
+          "default": "OpenID Connect",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.scopes",
+          "value": ["openid", "profile"],
+          "default": ["openid", "profile"],
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.owner_groups",
+          "value": ["admins"],
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.manager_groups",
+          "value": ["crew"],
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.viewer_groups",
+          "value": ["family"],
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.groups_claim",
+          "value": "groups",
+          "default": "groups",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.oidc.allow_http",
+          "value": false,
+          "default": false,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.token",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": true,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.token_expires",
+          "value": "2999-12-31",
+          "source": "config",
+          "locked": true,
+          "where": "/srv/skoop/config.toml",
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.owner_groups",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.manager_groups",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.viewer_groups",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "auth.scim.allow_http",
+          "value": false,
+          "default": false,
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "hwaccel.mode",
+          "value": "auto",
+          "default": "auto",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "hwaccel.device",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": false,
+          "restart": true,
+          "pending": false
+        },
+        {
+          "key": "cast.app_id",
+          "value": "41EBC311",
+          "default": "41EBC311",
+          "source": "default",
+          "locked": false,
+          "secret": false,
+          "set": true,
+          "restart": false,
+          "pending": false
+        }
+      ]
+    },
+    "/api/settings/clients": { "source": "builtin" },
+    "/api/settings/quality": {
+      "default": { "name": "hd", "source": "config" },
+      "profiles": [
+        { "id": "uhd", "label": "4K, HDR preferred", "source": "builtin" },
+        { "id": "hd", "label": "1080p", "source": "builtin" },
+        { "id": "compact", "label": "Compact 1080p, x265", "source": "builtin" }
+      ]
+    },
+    "/api/settings/trackers": { "trackers": [], "source": "web" },
+    "/api/library/organize": [
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/A Winter in Halden (2005) [imdbid-tt0000010]",
+          "files": [
+            "/srv/skoop/Movies/A Winter in Halden (2005) [imdbid-tt0000010]/A Winter in Halden (2005).mkv",
+            "/srv/skoop/Movies/A Winter in Halden (2005) [imdbid-tt0000010]/A Winter in Halden (2005).en.srt"
+          ]
+        },
+        "guess": "A Winter in Halden (2005)",
+        "candidates": [
+          {
+            "imdbId": "tt0000010",
+            "kind": "movie",
+            "title": "A Winter in Halden",
+            "year": 2005,
+            "runtimeMin": 119,
+            "ids": {},
+            "poster": "/images/cache/90530f31de92a88007677df1138b658fbfd74fa65857c09304f7c797819e5b35.avif",
+            "genres": ["Drama"],
+            "cast": ["Mara Okafor", "June Halloran"],
+            "directors": ["Ines Varga"],
+            "ratings": { "imdb": 7.1 }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000010",
+          "kind": "movie",
+          "title": "A Winter in Halden",
+          "year": 2005,
+          "runtimeMin": 119,
+          "ids": {},
+          "poster": "/images/cache/90530f31de92a88007677df1138b658fbfd74fa65857c09304f7c797819e5b35.avif",
+          "genres": ["Drama"],
+          "cast": ["Mara Okafor", "June Halloran"],
+          "directors": ["Ines Varga"],
+          "ratings": { "imdb": 7.1 }
+        },
+        "verified": true,
+        "note": "already organized"
       },
-      "series": {
-        "paths": ["/var/folders/g6/vdhxyjp5623gc_jgdy_d2lkm0000gn/T/skoop-e2e-home-EIGbdi/Series"],
-        "source": "config"
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP",
+          "files": [
+            "/srv/skoop/Movies/Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP/glass.orchard.1080p.web-dl.h264-grp.mkv",
+            "/srv/skoop/Movies/Glass.Orchard.1080p.WEB-DL.DD5.1.H264-GRP/Sample/glass.orchard.sample.mkv"
+          ]
+        },
+        "guess": "Glass Orchard",
+        "candidates": [
+          {
+            "imdbId": "tt0000015",
+            "kind": "movie",
+            "title": "Glass Orchard",
+            "year": 2016,
+            "runtimeMin": 101,
+            "poster": "/images/cache/fe6c69c6a76c3fbc86be555486ebd0c1df70f4e108bbc2c5216b03d9ceb06329.avif",
+            "ratings": { "imdb": 7 },
+            "genres": ["Drama"],
+            "ids": {}
+          },
+          {
+            "imdbId": "tt0000016",
+            "kind": "movie",
+            "title": "Glass Orchard",
+            "year": 1987,
+            "runtimeMin": 93,
+            "poster": "/images/cache/a6ec1970c874bb2e029dbca68bd999f634579222b75ff8d7b14afba308ea0995.avif",
+            "ratings": { "imdb": 6.4 },
+            "genres": ["Drama"],
+            "ids": {}
+          }
+        ],
+        "best": { "score": 105, "reasons": ["exact +100", "top hit +5"] },
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "verified": false,
+        "note": "no confident match"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/Harbor Lights (2017) [imdbid-tt0000001]",
+          "files": [
+            "/srv/skoop/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).mkv",
+            "/srv/skoop/Movies/Harbor Lights (2017) [imdbid-tt0000001]/Harbor Lights (2017).en.srt"
+          ]
+        },
+        "guess": "Harbor Lights (2017)",
+        "candidates": [
+          {
+            "imdbId": "tt0000001",
+            "kind": "movie",
+            "title": "Harbor Lights",
+            "year": 2017,
+            "runtimeMin": 95,
+            "ids": {},
+            "poster": "/images/cache/79747c6d6f30c1075636fafa05d5c96202fc51082608910b55e2d7bc28f653f0.avif",
+            "backdrop": "/images/cache/e23285e0323b2bcfc564575f9d33ec7196ffbcb9e2e14e8415700f16e964cabf.avif",
+            "genres": ["Drama"],
+            "cast": ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
+            "directors": ["Ines Varga"],
+            "ratings": { "imdb": 7.4 },
+            "released": { "theatrical": "2017-03-10" }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000001",
+          "kind": "movie",
+          "title": "Harbor Lights",
+          "year": 2017,
+          "runtimeMin": 95,
+          "ids": {},
+          "poster": "/images/cache/79747c6d6f30c1075636fafa05d5c96202fc51082608910b55e2d7bc28f653f0.avif",
+          "backdrop": "/images/cache/e23285e0323b2bcfc564575f9d33ec7196ffbcb9e2e14e8415700f16e964cabf.avif",
+          "genres": ["Drama"],
+          "cast": ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
+          "directors": ["Ines Varga"],
+          "ratings": { "imdb": 7.4 },
+          "released": { "theatrical": "2017-03-10" }
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]",
+          "files": [
+            "/srv/skoop/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]/Last Train to Vellmar (1998).mkv",
+            "/srv/skoop/Movies/Last Train to Vellmar (1998) [imdbid-tt0000008]/Last Train to Vellmar (1998).en.srt"
+          ]
+        },
+        "guess": "Last Train to Vellmar (1998)",
+        "candidates": [
+          {
+            "imdbId": "tt0000008",
+            "kind": "movie",
+            "title": "Last Train to Vellmar",
+            "year": 1998,
+            "runtimeMin": 131,
+            "ids": {},
+            "poster": "/images/cache/254bd75126bae958b3525a99a413b61c66546bed12b29d7ddd2a1fc4bac069df.avif",
+            "genres": ["Drama", "Mystery"],
+            "cast": ["Lise Aalto", "Rune Eklund"],
+            "directors": ["Ines Varga"],
+            "ratings": { "imdb": 8.4 }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000008",
+          "kind": "movie",
+          "title": "Last Train to Vellmar",
+          "year": 1998,
+          "runtimeMin": 131,
+          "ids": {},
+          "poster": "/images/cache/254bd75126bae958b3525a99a413b61c66546bed12b29d7ddd2a1fc4bac069df.avif",
+          "genres": ["Drama", "Mystery"],
+          "cast": ["Lise Aalto", "Rune Eklund"],
+          "directors": ["Ines Varga"],
+          "ratings": { "imdb": 8.4 }
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/Paper Moons (2022) [imdbid-tt0000006]",
+          "files": [
+            "/srv/skoop/Movies/Paper Moons (2022) [imdbid-tt0000006]/Paper Moons (2022).en.srt",
+            "/srv/skoop/Movies/Paper Moons (2022) [imdbid-tt0000006]/Paper Moons (2022).mkv"
+          ]
+        },
+        "guess": "Paper Moons (2022)",
+        "candidates": [
+          {
+            "imdbId": "tt0000006",
+            "kind": "movie",
+            "title": "Paper Moons",
+            "year": 2022,
+            "runtimeMin": 88,
+            "ids": {},
+            "poster": "/images/cache/eacd5e454354ab384ecdd5294df0d2c446a073c544bb73741a3258924143cdc1.avif",
+            "genres": ["Comedy", "Romance"],
+            "cast": ["Mara Okafor", "Felix Duarte"],
+            "directors": ["Hana Sorel"],
+            "ratings": { "imdb": 7.8 }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000006",
+          "kind": "movie",
+          "title": "Paper Moons",
+          "year": 2022,
+          "runtimeMin": 88,
+          "ids": {},
+          "poster": "/images/cache/eacd5e454354ab384ecdd5294df0d2c446a073c544bb73741a3258924143cdc1.avif",
+          "genres": ["Comedy", "Romance"],
+          "cast": ["Mara Okafor", "Felix Duarte"],
+          "directors": ["Hana Sorel"],
+          "ratings": { "imdb": 7.8 }
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/Sixteen Below (2014) [imdbid-tt0000007]",
+          "files": [
+            "/srv/skoop/Movies/Sixteen Below (2014) [imdbid-tt0000007]/Sixteen Below (2014).mkv",
+            "/srv/skoop/Movies/Sixteen Below (2014) [imdbid-tt0000007]/Sixteen Below (2014).en.srt"
+          ]
+        },
+        "guess": "Sixteen Below (2014)",
+        "candidates": [
+          {
+            "imdbId": "tt0000007",
+            "kind": "movie",
+            "title": "Sixteen Below",
+            "year": 2014,
+            "runtimeMin": 104,
+            "ids": {},
+            "poster": "/images/cache/1bf1e93b51df1513dd733332c007bf9e475e294e331382e2ecf107876a042028.avif",
+            "genres": ["Thriller"],
+            "cast": ["Rune Eklund", "Felix Duarte"],
+            "directors": ["Hana Sorel"],
+            "ratings": { "imdb": 6.2 }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000007",
+          "kind": "movie",
+          "title": "Sixteen Below",
+          "year": 2014,
+          "runtimeMin": 104,
+          "ids": {},
+          "poster": "/images/cache/1bf1e93b51df1513dd733332c007bf9e475e294e331382e2ecf107876a042028.avif",
+          "genres": ["Thriller"],
+          "cast": ["Rune Eklund", "Felix Duarte"],
+          "directors": ["Hana Sorel"],
+          "ratings": { "imdb": 6.2 }
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Movies",
+          "kind": "movie",
+          "path": "/srv/skoop/Movies/The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]",
+          "files": [
+            "/srv/skoop/Movies/The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]/The Long Night Before the Last Lighthouse Keeper Left Halden (2011).en.srt",
+            "/srv/skoop/Movies/The Long Night Before the Last Lighthouse Keeper Left Halden (2011) [imdbid-tt0000014]/The Long Night Before the Last Lighthouse Keeper Left Halden (2011).mkv"
+          ]
+        },
+        "guess": "The Long Night Before the Last Lighthouse Keeper Left Halden (2011)",
+        "candidates": [
+          {
+            "imdbId": "tt0000014",
+            "kind": "movie",
+            "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+            "year": 2011,
+            "runtimeMin": 125,
+            "ids": {},
+            "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+            "genres": ["Drama"],
+            "cast": ["June Halloran"],
+            "directors": [],
+            "ratings": { "imdb": 6.6 }
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000014",
+          "kind": "movie",
+          "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+          "year": 2011,
+          "runtimeMin": 125,
+          "ids": {},
+          "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+          "genres": ["Drama"],
+          "cast": ["June Halloran"],
+          "directors": [],
+          "ratings": { "imdb": 6.6 }
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Series",
+          "kind": "series",
+          "path": "/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]",
+          "files": [
+            "/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E02.mkv",
+            "/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E03.mkv",
+            "/srv/skoop/Series/Quiet Signal (2021) [imdbid-tt0000002]/Season 01/Quiet Signal S01E01.mkv"
+          ]
+        },
+        "guess": "Quiet Signal (2021)",
+        "candidates": [
+          {
+            "imdbId": "tt0000002",
+            "kind": "series",
+            "title": "Quiet Signal",
+            "year": 2021,
+            "runtimeMin": 45,
+            "ids": {},
+            "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+            "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
+            "genres": ["Drama"],
+            "cast": ["Tomas Brandt", "June Halloran"],
+            "ratings": { "imdb": 8.1 },
+            "status": "continuing"
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000002",
+          "kind": "series",
+          "title": "Quiet Signal",
+          "year": 2021,
+          "runtimeMin": 45,
+          "ids": {},
+          "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+          "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
+          "genres": ["Drama"],
+          "cast": ["Tomas Brandt", "June Halloran"],
+          "ratings": { "imdb": 8.1 },
+          "status": "continuing"
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Series",
+          "kind": "series",
+          "path": "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP",
+          "files": [
+            "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP/saltmarsh.s01e02.720p.hdtv.x264-grp.mkv",
+            "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP/saltmarsh.s01e01.720p.hdtv.x264-grp.mkv",
+            "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP/saltmarsh.s01e01.sample.mkv"
+          ]
+        },
+        "guess": "Saltmarsh",
+        "candidates": [
+          {
+            "imdbId": "tt0000017",
+            "kind": "series",
+            "title": "Saltmarsh",
+            "year": 2015,
+            "runtimeMin": 40,
+            "poster": "/images/cache/1cb681f7f4ef99b6da2b575f49a4a0d0c79de0ec8ccde44dd00ff6b7d3968e13.avif",
+            "ratings": { "imdb": 7.7 },
+            "genres": ["Crime"],
+            "status": "ended",
+            "ids": {}
+          }
+        ],
+        "best": { "score": 105, "reasons": ["exact +100", "top hit +5"] },
+        "moves": [
+          {
+            "src": "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP/saltmarsh.s01e02.720p.hdtv.x264-grp.mkv",
+            "dst": "/srv/skoop/Series/Saltmarsh (2015) [imdbid-tt0000017]/Season 01/Saltmarsh S01E02.mkv"
+          },
+          {
+            "src": "/srv/skoop/Series/Saltmarsh.S01.720p.HDTV.x264-GRP/saltmarsh.s01e01.720p.hdtv.x264-grp.mkv",
+            "dst": "/srv/skoop/Series/Saltmarsh (2015) [imdbid-tt0000017]/Season 01/Saltmarsh S01E01.mkv"
+          }
+        ],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000017",
+          "kind": "series",
+          "title": "Saltmarsh",
+          "year": 2015,
+          "runtimeMin": 40,
+          "poster": "/images/cache/1cb681f7f4ef99b6da2b575f49a4a0d0c79de0ec8ccde44dd00ff6b7d3968e13.avif",
+          "ratings": { "imdb": 7.7 },
+          "genres": ["Crime"],
+          "status": "ended",
+          "ids": {}
+        },
+        "verified": true
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Series",
+          "kind": "series",
+          "path": "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]",
+          "files": [
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E03.en.srt",
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E01.en.srt",
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E03.mkv",
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E02.mkv",
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E02.en.srt",
+            "/srv/skoop/Series/The Long Meridian (2023) [imdbid-tt0000012]/Season 01/The Long Meridian S01E01.mkv"
+          ]
+        },
+        "guess": "The Long Meridian (2023)",
+        "candidates": [
+          {
+            "imdbId": "tt0000012",
+            "kind": "series",
+            "title": "The Long Meridian",
+            "year": 2023,
+            "runtimeMin": 45,
+            "ids": {},
+            "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
+            "genres": ["Drama", "History"],
+            "ratings": { "imdb": 8.9 },
+            "status": "continuing"
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000012",
+          "kind": "series",
+          "title": "The Long Meridian",
+          "year": 2023,
+          "runtimeMin": 45,
+          "ids": {},
+          "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
+          "genres": ["Drama", "History"],
+          "ratings": { "imdb": 8.9 },
+          "status": "continuing"
+        },
+        "verified": true,
+        "note": "already organized"
+      },
+      {
+        "entry": {
+          "root": "/srv/skoop/Series",
+          "kind": "series",
+          "path": "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]",
+          "files": [
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E01.en.srt",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E03.en.srt",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E01.mkv",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E03.mkv",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E02.mkv",
+            "/srv/skoop/Series/Tidewater Hollow (2019) [imdbid-tt0000013]/Season 01/Tidewater Hollow S01E02.en.srt"
+          ]
+        },
+        "guess": "Tidewater Hollow (2019)",
+        "candidates": [
+          {
+            "imdbId": "tt0000013",
+            "kind": "series",
+            "title": "Tidewater Hollow",
+            "year": 2019,
+            "runtimeMin": 50,
+            "ids": {},
+            "poster": "/images/cache/9e1e9eb34eccd11410615a97b18e381121f1e38341dc29613c5f7ef5abef8c15.avif",
+            "genres": ["Mystery"],
+            "ratings": { "imdb": 7.3 },
+            "status": "ended"
+          }
+        ],
+        "moves": [],
+        "conflicts": [],
+        "skipped": [],
+        "item": {
+          "imdbId": "tt0000013",
+          "kind": "series",
+          "title": "Tidewater Hollow",
+          "year": 2019,
+          "runtimeMin": 50,
+          "ids": {},
+          "poster": "/images/cache/9e1e9eb34eccd11410615a97b18e381121f1e38341dc29613c5f7ef5abef8c15.avif",
+          "genres": ["Mystery"],
+          "ratings": { "imdb": 7.3 },
+          "status": "ended"
+        },
+        "verified": true,
+        "note": "already organized"
       }
+    ],
+    "/api/indexers": [
+      {
+        "name": "fake",
+        "spec": { "kind": "torznab", "url": "http://torznab.fake/torznab", "api_key": "" },
+        "source": "config",
+        "enabled": true
+      }
+    ],
+    "/api/health": {
+      "instance": {
+        "version": "0.4.0",
+        "webVersion": "0.1.0",
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
+        "listen": "127.0.0.1:5721",
+        "configFile": "/srv/skoop/config.toml",
+        "dbFile": "/srv/skoop/skoop.db"
+      },
+      "checks": [
+        { "name": "config", "ok": true, "detail": "/srv/skoop/config.toml", "group": "setup" },
+        { "name": "db", "ok": true, "detail": "/srv/skoop/skoop.db", "group": "setup" },
+        { "name": "scim token", "ok": true, "detail": "works until 2999-12-31", "group": "setup" },
+        { "name": "hooks", "ok": true, "detail": "builtin in-process → http://127.0.0.1:5721", "group": "setup" },
+        {
+          "name": "hardlink (builtin)",
+          "ok": true,
+          "detail": "/srv/skoop/downloads hardlinks into every library folder",
+          "group": "download"
+        },
+        {
+          "name": "movies",
+          "ok": true,
+          "detail": "/srv/skoop/Movies · 1000.0 GB free",
+          "required": true,
+          "group": "library"
+        },
+        {
+          "name": "series",
+          "ok": true,
+          "detail": "/srv/skoop/Series · 1000.0 GB free",
+          "required": true,
+          "group": "library"
+        },
+        { "name": "hwaccel", "ok": true, "detail": "videotoolbox", "group": "media" },
+        { "name": "ffprobe", "ok": true, "detail": "/opt/homebrew/bin/ffprobe", "group": "media" }
+      ],
+      "at": "2026-12-30T16:39:49.9135Z"
+    },
+    "/api/health?remote": {
+      "instance": {
+        "version": "0.4.0",
+        "webVersion": "0.1.0",
+        "pid": 57766,
+        "startedAt": "2026-12-30T16:39:27.135114Z",
+        "listen": "127.0.0.1:5721",
+        "configFile": "/srv/skoop/config.toml",
+        "dbFile": "/srv/skoop/skoop.db"
+      },
+      "checks": [
+        { "name": "config", "ok": true, "detail": "/srv/skoop/config.toml", "group": "setup" },
+        { "name": "db", "ok": true, "detail": "/srv/skoop/skoop.db", "group": "setup" },
+        { "name": "scim token", "ok": true, "detail": "works until 2999-12-31", "group": "setup" },
+        { "name": "hooks", "ok": true, "detail": "builtin in-process → http://127.0.0.1:5721", "group": "setup" },
+        { "name": "cinemeta", "ok": true, "detail": "reachable", "group": "find" },
+        { "name": "fake", "ok": true, "detail": "16 results for \"1080p\"", "group": "find" },
+        {
+          "name": "hardlink (builtin)",
+          "ok": true,
+          "detail": "/srv/skoop/downloads hardlinks into every library folder",
+          "group": "download"
+        },
+        {
+          "name": "builtin",
+          "ok": true,
+          "detail": "via daemon at 127.0.0.1:5721 · downloads to /srv/skoop/downloads",
+          "group": "download"
+        },
+        {
+          "name": "movies",
+          "ok": true,
+          "detail": "/srv/skoop/Movies · 1000.0 GB free",
+          "required": true,
+          "group": "library"
+        },
+        {
+          "name": "series",
+          "ok": true,
+          "detail": "/srv/skoop/Series · 1000.0 GB free",
+          "required": true,
+          "group": "library"
+        },
+        { "name": "hwaccel", "ok": true, "detail": "videotoolbox", "group": "media" },
+        { "name": "subdl", "ok": true, "detail": "key ok", "group": "media" },
+        {
+          "name": "keyframes",
+          "ok": true,
+          "detail": "from the file's cues, else one ffprobe read per file",
+          "group": "media"
+        },
+        {
+          "name": "skips",
+          "ok": true,
+          "detail": "chapters, audio shared between episodes, crowd times checked against the picture",
+          "group": "media"
+        },
+        {
+          "name": "subtitle_timing",
+          "ok": true,
+          "detail": "text subtitles aligned to the dialogue, one decode per file",
+          "group": "media"
+        },
+        { "name": "ffprobe", "ok": true, "detail": "/opt/homebrew/bin/ffprobe", "group": "media" }
+      ],
+      "at": "2026-12-30T16:39:49.180304Z"
+    },
+    "/api/users": [
+      { "id": 221032539966761, "name": "dev", "role": "owner", "createdAt": "2026-12-30T16:39:27Z", "active": true },
+      { "id": 271970239737554, "name": "guest", "role": "viewer", "createdAt": "2026-12-30T16:39:27Z", "active": true }
+    ],
+    "/api/me": { "name": "dev", "role": "owner" },
+    "/api/me/provider": { "provider": "Halden ID", "password": true, "roleFromGroups": true, "managed": false },
+    "/api/me/devices": [],
+    "/api/me/apps": [],
+    "/api/items/tt0000007/candidates": {
+      "quality": "hd",
+      "candidates": [
+        {
+          "release": {
+            "indexer": "fake",
+            "title": "Sixteen.Below.2014.1080p.WEB-DL.x264-GRP",
+            "sizeBytes": 3000000000,
+            "seeders": 50,
+            "infoHash": "87418996c88d9df11db149ca6f0d06092302697c",
+            "magnet": "magnet:?xt=urn:btih:87418996c88d9df11db149ca6f0d06092302697c&x.pe=127.0.0.1:52775"
+          },
+          "parsed": {
+            "type": "movie",
+            "title": "Sixteen Below",
+            "year": 2014,
+            "resolution": "1080p",
+            "source": "web",
+            "codec": "x264",
+            "hdr": "sdr",
+            "audio": [],
+            "proper": false,
+            "group": "GRP",
+            "episodes": []
+          },
+          "mbps": 3.8461538461538463,
+          "reasons": [
+            "resolution +300",
+            "hdr +80",
+            "source +120",
+            "codec +20",
+            "bitrate +10",
+            "seeders +45",
+            "size known +5"
+          ],
+          "score": 580
+        }
+      ],
+      "outcomes": [{ "indexer": "fake", "releases": 16 }],
+      "free": 988000000000,
+      "keep": 0
     },
     "/api/search?q=northern&limit=500&offset=0": {
       "rows": [
@@ -1343,9 +2858,7 @@
           "runtimeMin": 30,
           "poster": "/images/cache/383449e2a2392ae011fc25ba7320dbfe2525ced554c34beae11b0b223f32a196.avif",
           "genres": ["Comedy"],
-          "ratings": {
-            "imdb": 7.6
-          },
+          "ratings": { "imdb": 7.6 },
           "status": "ended",
           "inLibrary": false
         }
@@ -1360,34 +2873,20 @@
         "year": 2017,
         "runtimeMin": 95,
         "ids": {},
-        "poster": "/images/posters/tt0000001-79747c6d.avif",
-        "backdrop": "/images/backdrops/tt0000001-e23285e0.avif",
-        "thumb": "/images/thumbs/tt0000001-e23285e0.avif",
+        "poster": "/images/cache/79747c6d6f30c1075636fafa05d5c96202fc51082608910b55e2d7bc28f653f0.avif",
+        "backdrop": "/images/cache/e23285e0323b2bcfc564575f9d33ec7196ffbcb9e2e14e8415700f16e964cabf.avif",
         "genres": ["Drama"],
         "cast": ["Mara Okafor", "Tomas Brandt", "Lise Aalto"],
         "directors": ["Ines Varga"],
-        "ratings": {
-          "imdb": 7.4
-        },
-        "released": {
-          "theatrical": "2017-03-10"
-        }
+        "ratings": { "imdb": 7.4 },
+        "released": { "theatrical": "2017-03-10" }
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1427,16 +2926,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -1448,31 +2938,19 @@
         "year": 2021,
         "runtimeMin": 45,
         "ids": {},
-        "poster": "/images/posters/tt0000002-801c61c7.avif",
-        "backdrop": "/images/backdrops/tt0000002-c8696692.avif",
-        "thumb": "/images/thumbs/tt0000002-c8696692.avif",
+        "poster": "/images/cache/801c61c70737f8d46776a8a645a01937c9b877262bec03dd5f81174a64c79e4d.avif",
+        "backdrop": "/images/cache/c86966924288e14ae5ed55b4b26e35befc164a7052aeb684aad44e19b6214ffb.avif",
         "genres": ["Drama"],
         "cast": ["Tomas Brandt", "June Halloran"],
-        "ratings": {
-          "imdb": 8.1
-        },
+        "ratings": { "imdb": 8.1 },
         "status": "continuing"
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1484,7 +2962,7 @@
               "season": 1,
               "episode": 1,
               "title": "Pilot",
-              "aired": "2025-11-15",
+              "aired": "2025-11-25",
               "key": "S01E01",
               "owned": true,
               "active": false
@@ -1493,7 +2971,7 @@
               "season": 1,
               "episode": 2,
               "title": "Static",
-              "aired": "2025-11-22",
+              "aired": "2025-12-02",
               "key": "S01E02",
               "owned": true,
               "active": false
@@ -1502,7 +2980,7 @@
               "season": 1,
               "episode": 3,
               "title": "Carrier",
-              "aired": "2026-12-18",
+              "aired": "2026-12-28",
               "key": "S01E03",
               "owned": true,
               "active": false
@@ -1511,7 +2989,7 @@
               "season": 1,
               "episode": 4,
               "title": "Silence",
-              "aired": "2026-12-25",
+              "aired": "2027-01-04",
               "key": "S01E04",
               "owned": false,
               "active": false
@@ -1526,20 +3004,20 @@
         "key": "S01E02",
         "name": "Quiet Signal S01E02.mkv",
         "container": "mkv",
-        "size": 30417,
-        "duration": 2.023,
+        "size": 25645908,
+        "duration": 720.023,
         "probed": true,
         "indexed": true,
-        "offset": 0.081,
+        "offset": 0.001,
         "video": {
           "index": 0,
           "type": "video",
           "codec": "h264",
-          "profile": "High",
-          "level": 13,
+          "profile": "Constrained Baseline",
+          "level": 22,
           "pixFmt": "yuv420p",
-          "width": 320,
-          "height": 240,
+          "width": 640,
+          "height": 360,
           "default": false,
           "forced": false
         },
@@ -1550,40 +3028,70 @@
             "codec": "aac",
             "profile": "LC",
             "channels": 1,
+            "lang": "en",
+            "title": "Stereo",
+            "default": true,
+            "forced": false
+          },
+          {
+            "index": 2,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "en",
+            "title": "Commentary",
+            "default": false,
+            "forced": false
+          },
+          {
+            "index": 3,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "de",
+            "title": "Stereo",
             "default": false,
             "forced": false
           }
         ],
         "subtitles": [
+          { "id": "e4", "source": "embedded", "codec": "subrip", "lang": "en", "forced": false, "sdh": false },
           {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
+            "id": "e5",
+            "source": "embedded",
+            "codec": "subrip",
             "lang": "en",
+            "title": "English [SDH]",
             "forced": false,
-            "sdh": false
-          }
+            "sdh": true
+          },
+          { "id": "e6", "source": "embedded", "codec": "subrip", "lang": "nl", "forced": false, "sdh": false }
         ],
-        "skips": []
+        "skips": [
+          { "kind": "intro", "start": 30, "end": 75, "source": "fingerprint", "confirmed": true },
+          { "kind": "credits", "start": 660, "source": "fingerprint", "confirmed": true }
+        ]
       },
       {
         "key": "S01E03",
         "name": "Quiet Signal S01E03.mkv",
         "container": "mkv",
-        "size": 30417,
-        "duration": 2.023,
+        "size": 25645908,
+        "duration": 720.023,
         "probed": true,
         "indexed": true,
-        "offset": 0.081,
+        "offset": 0.001,
         "video": {
           "index": 0,
           "type": "video",
           "codec": "h264",
-          "profile": "High",
-          "level": 13,
+          "profile": "Constrained Baseline",
+          "level": 22,
           "pixFmt": "yuv420p",
-          "width": 320,
-          "height": 240,
+          "width": 640,
+          "height": 360,
           "default": false,
           "forced": false
         },
@@ -1594,40 +3102,70 @@
             "codec": "aac",
             "profile": "LC",
             "channels": 1,
+            "lang": "en",
+            "title": "Stereo",
+            "default": true,
+            "forced": false
+          },
+          {
+            "index": 2,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "en",
+            "title": "Commentary",
+            "default": false,
+            "forced": false
+          },
+          {
+            "index": 3,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "de",
+            "title": "Stereo",
             "default": false,
             "forced": false
           }
         ],
         "subtitles": [
+          { "id": "e4", "source": "embedded", "codec": "subrip", "lang": "en", "forced": false, "sdh": false },
           {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
+            "id": "e5",
+            "source": "embedded",
+            "codec": "subrip",
             "lang": "en",
+            "title": "English [SDH]",
             "forced": false,
-            "sdh": false
-          }
+            "sdh": true
+          },
+          { "id": "e6", "source": "embedded", "codec": "subrip", "lang": "nl", "forced": false, "sdh": false }
         ],
-        "skips": []
+        "skips": [
+          { "kind": "intro", "start": 30, "end": 75, "source": "fingerprint", "confirmed": true },
+          { "kind": "credits", "start": 660, "source": "fingerprint", "confirmed": true }
+        ]
       },
       {
         "key": "S01E01",
         "name": "Quiet Signal S01E01.mkv",
         "container": "mkv",
-        "size": 30417,
-        "duration": 2.023,
+        "size": 25645908,
+        "duration": 720.023,
         "probed": true,
         "indexed": true,
-        "offset": 0.081,
+        "offset": 0.001,
         "video": {
           "index": 0,
           "type": "video",
           "codec": "h264",
-          "profile": "High",
-          "level": 13,
+          "profile": "Constrained Baseline",
+          "level": 22,
           "pixFmt": "yuv420p",
-          "width": 320,
-          "height": 240,
+          "width": 640,
+          "height": 360,
           "default": false,
           "forced": false
         },
@@ -1638,21 +3176,51 @@
             "codec": "aac",
             "profile": "LC",
             "channels": 1,
+            "lang": "en",
+            "title": "Stereo",
+            "default": true,
+            "forced": false
+          },
+          {
+            "index": 2,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "en",
+            "title": "Commentary",
+            "default": false,
+            "forced": false
+          },
+          {
+            "index": 3,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "lang": "de",
+            "title": "Stereo",
             "default": false,
             "forced": false
           }
         ],
         "subtitles": [
+          { "id": "e4", "source": "embedded", "codec": "subrip", "lang": "en", "forced": false, "sdh": false },
           {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
+            "id": "e5",
+            "source": "embedded",
+            "codec": "subrip",
             "lang": "en",
+            "title": "English [SDH]",
             "forced": false,
-            "sdh": false
-          }
+            "sdh": true
+          },
+          { "id": "e6", "source": "embedded", "codec": "subrip", "lang": "nl", "forced": false, "sdh": false }
         ],
-        "skips": []
+        "skips": [
+          { "kind": "intro", "start": 30, "end": 75, "source": "fingerprint", "confirmed": true },
+          { "kind": "credits", "start": 660, "source": "fingerprint", "confirmed": true }
+        ]
       }
     ],
     "/api/items/tt0000003": {
@@ -1668,18 +3236,9 @@
       "owned": false,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1700,18 +3259,9 @@
       "owned": false,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1726,9 +3276,8 @@
         "title": "The Cartographer's Daughter",
         "year": 2009,
         "runtimeMin": 112,
-        "ratings": {
-          "imdb": 6.9
-        },
+        "poster": "/images/posters/tt0000005-55938262.avif",
+        "ratings": { "imdb": 6.9 },
         "genres": ["Adventure"],
         "directors": [],
         "ids": {}
@@ -1736,18 +3285,9 @@
       "owned": false,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1763,29 +3303,18 @@
         "year": 2022,
         "runtimeMin": 88,
         "ids": {},
-        "poster": "/images/posters/tt0000006-eacd5e45.avif",
+        "poster": "/images/cache/eacd5e454354ab384ecdd5294df0d2c446a073c544bb73741a3258924143cdc1.avif",
         "genres": ["Comedy", "Romance"],
         "cast": ["Mara Okafor", "Felix Duarte"],
         "directors": ["Hana Sorel"],
-        "ratings": {
-          "imdb": 7.8
-        }
+        "ratings": { "imdb": 7.8 }
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1825,16 +3354,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -1846,29 +3366,18 @@
         "year": 2014,
         "runtimeMin": 104,
         "ids": {},
-        "poster": "/images/posters/tt0000007-1bf1e93b.avif",
+        "poster": "/images/cache/1bf1e93b51df1513dd733332c007bf9e475e294e331382e2ecf107876a042028.avif",
         "genres": ["Thriller"],
         "cast": ["Rune Eklund", "Felix Duarte"],
         "directors": ["Hana Sorel"],
-        "ratings": {
-          "imdb": 6.2
-        }
+        "ratings": { "imdb": 6.2 }
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1908,16 +3417,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -1929,29 +3429,18 @@
         "year": 1998,
         "runtimeMin": 131,
         "ids": {},
-        "poster": "/images/posters/tt0000008-254bd751.avif",
+        "poster": "/images/cache/254bd75126bae958b3525a99a413b61c66546bed12b29d7ddd2a1fc4bac069df.avif",
         "genres": ["Drama", "Mystery"],
         "cast": ["Lise Aalto", "Rune Eklund"],
         "directors": ["Ines Varga"],
-        "ratings": {
-          "imdb": 8.4
-        }
+        "ratings": { "imdb": 8.4 }
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -1991,16 +3480,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -2015,25 +3495,14 @@
         "poster": "/images/cache/4127251352a444049af41923bc07e6986891993dde78f613636ee959e295f394.avif",
         "genres": ["Science Fiction"],
         "directors": [],
-        "ratings": {
-          "imdb": 5.8
-        }
+        "ratings": { "imdb": 5.8 }
       },
       "owned": false,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -2051,10 +3520,7 @@
         "audio": [],
         "subtitles": [],
         "skips": [],
-        "downloading": {
-          "downloaded": 0,
-          "ready": false
-        }
+        "downloading": { "downloaded": 0, "ready": false }
       }
     ],
     "/api/items/tt0000010": {
@@ -2069,25 +3535,14 @@
         "genres": ["Drama"],
         "cast": ["Mara Okafor", "June Halloran"],
         "directors": ["Ines Varga"],
-        "ratings": {
-          "imdb": 7.1
-        }
+        "ratings": { "imdb": 7.1 }
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -2127,16 +3582,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -2147,9 +3593,7 @@
         "title": "Bramble Street",
         "year": 2018,
         "runtimeMin": 30,
-        "ratings": {
-          "imdb": 7.6
-        },
+        "ratings": { "imdb": 7.6 },
         "genres": ["Comedy"],
         "status": "ended",
         "ids": {}
@@ -2157,18 +3601,9 @@
       "owned": false,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -2180,7 +3615,7 @@
               "season": 1,
               "episode": 1,
               "title": "Episode 1",
-              "aired": "2024-09-13",
+              "aired": "2024-09-23",
               "key": "S01E01",
               "owned": false,
               "active": false
@@ -2189,7 +3624,7 @@
               "season": 1,
               "episode": 2,
               "title": "Episode 2",
-              "aired": "2024-09-20",
+              "aired": "2024-09-30",
               "key": "S01E02",
               "owned": false,
               "active": false
@@ -2198,7 +3633,7 @@
               "season": 1,
               "episode": 3,
               "title": "Episode 3",
-              "aired": "2024-09-27",
+              "aired": "2024-10-07",
               "key": "S01E03",
               "owned": false,
               "active": false
@@ -2207,7 +3642,7 @@
               "season": 1,
               "episode": 4,
               "title": "Episode 4",
-              "aired": "2024-10-04",
+              "aired": "2024-10-14",
               "key": "S01E04",
               "owned": false,
               "active": false
@@ -2216,7 +3651,7 @@
               "season": 1,
               "episode": 5,
               "title": "Episode 5",
-              "aired": "2024-10-11",
+              "aired": "2024-10-21",
               "key": "S01E05",
               "owned": false,
               "active": false
@@ -2225,7 +3660,7 @@
               "season": 1,
               "episode": 6,
               "title": "Episode 6",
-              "aired": "2024-10-18",
+              "aired": "2024-10-28",
               "key": "S01E06",
               "owned": false,
               "active": false
@@ -2239,7 +3674,7 @@
               "season": 2,
               "episode": 1,
               "title": "Episode 1",
-              "aired": "2025-09-13",
+              "aired": "2025-09-23",
               "key": "S02E01",
               "owned": false,
               "active": false
@@ -2248,7 +3683,7 @@
               "season": 2,
               "episode": 2,
               "title": "Episode 2",
-              "aired": "2025-09-20",
+              "aired": "2025-09-30",
               "key": "S02E02",
               "owned": false,
               "active": false
@@ -2257,7 +3692,7 @@
               "season": 2,
               "episode": 3,
               "title": "Episode 3",
-              "aired": "2025-09-27",
+              "aired": "2025-10-07",
               "key": "S02E03",
               "owned": false,
               "active": false
@@ -2266,7 +3701,7 @@
               "season": 2,
               "episode": 4,
               "title": "Episode 4",
-              "aired": "2025-10-04",
+              "aired": "2025-10-14",
               "key": "S02E04",
               "owned": false,
               "active": false
@@ -2275,7 +3710,7 @@
               "season": 2,
               "episode": 5,
               "title": "Episode 5",
-              "aired": "2025-10-11",
+              "aired": "2025-10-21",
               "key": "S02E05",
               "owned": false,
               "active": false
@@ -2284,7 +3719,7 @@
               "season": 2,
               "episode": 6,
               "title": "Episode 6",
-              "aired": "2025-10-18",
+              "aired": "2025-10-28",
               "key": "S02E06",
               "owned": false,
               "active": false
@@ -2303,28 +3738,17 @@
         "year": 2023,
         "runtimeMin": 45,
         "ids": {},
-        "poster": "/images/posters/tt0000012-e1375c8e.avif",
+        "poster": "/images/cache/e1375c8ecb5887ad50b3d82a28d13ae2201222aea2e071c3f97096b5e500f1bc.avif",
         "genres": ["Drama", "History"],
-        "ratings": {
-          "imdb": 8.9
-        },
+        "ratings": { "imdb": 8.9 },
         "status": "continuing"
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -2336,7 +3760,7 @@
               "season": 1,
               "episode": 1,
               "title": "Chapter 1",
-              "aired": "2026-11-27",
+              "aired": "2026-12-07",
               "key": "S01E01",
               "owned": true,
               "active": false
@@ -2345,7 +3769,7 @@
               "season": 1,
               "episode": 2,
               "title": "Chapter 2",
-              "aired": "2026-12-04",
+              "aired": "2026-12-14",
               "key": "S01E02",
               "owned": true,
               "active": false
@@ -2354,7 +3778,7 @@
               "season": 1,
               "episode": 3,
               "title": "Chapter 3",
-              "aired": "2026-12-11",
+              "aired": "2026-12-21",
               "key": "S01E03",
               "owned": true,
               "active": false
@@ -2363,7 +3787,7 @@
               "season": 1,
               "episode": 4,
               "title": "Chapter 4",
-              "aired": "2026-12-23",
+              "aired": "2027-01-02",
               "key": "S01E04",
               "owned": false,
               "active": false
@@ -2406,16 +3830,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       },
       {
@@ -2450,16 +3865,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       },
       {
@@ -2494,16 +3900,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       }
     ],
@@ -2515,28 +3912,17 @@
         "year": 2019,
         "runtimeMin": 50,
         "ids": {},
-        "poster": "/images/posters/tt0000013-9e1e9eb3.avif",
+        "poster": "/images/cache/9e1e9eb34eccd11410615a97b18e381121f1e38341dc29613c5f7ef5abef8c15.avif",
         "genres": ["Mystery"],
-        "ratings": {
-          "imdb": 7.3
-        },
+        "ratings": { "imdb": 7.3 },
         "status": "ended"
       },
       "owned": true,
       "profiles": {
         "options": [
-          {
-            "id": "uhd",
-            "label": "4K, HDR preferred"
-          },
-          {
-            "id": "hd",
-            "label": "1080p"
-          },
-          {
-            "id": "compact",
-            "label": "Compact 1080p, x265"
-          }
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
         ],
         "default": "hd"
       },
@@ -2548,7 +3934,7 @@
               "season": 1,
               "episode": 1,
               "title": "Episode 1",
-              "aired": "2024-07-10",
+              "aired": "2024-07-20",
               "key": "S01E01",
               "owned": true,
               "active": true,
@@ -2558,7 +3944,7 @@
               "season": 1,
               "episode": 2,
               "title": "Episode 2",
-              "aired": "2024-07-17",
+              "aired": "2024-07-27",
               "key": "S01E02",
               "owned": true,
               "active": true,
@@ -2568,7 +3954,7 @@
               "season": 1,
               "episode": 3,
               "title": "Episode 3",
-              "aired": "2024-07-24",
+              "aired": "2024-08-03",
               "key": "S01E03",
               "owned": true,
               "active": true,
@@ -2578,17 +3964,17 @@
               "season": 1,
               "episode": 4,
               "title": "Episode 4",
-              "aired": "2024-07-31",
+              "aired": "2024-08-10",
               "key": "S01E04",
               "owned": false,
               "active": true,
-              "progress": 0.4529744451940467
+              "progress": 0.015351946647869302
             },
             {
               "season": 1,
               "episode": 5,
               "title": "Episode 5",
-              "aired": "2024-08-07",
+              "aired": "2024-08-17",
               "key": "S01E05",
               "owned": false,
               "active": true,
@@ -2598,7 +3984,7 @@
               "season": 1,
               "episode": 6,
               "title": "Episode 6",
-              "aired": "2024-08-14",
+              "aired": "2024-08-24",
               "key": "S01E06",
               "owned": false,
               "active": true,
@@ -2642,16 +4028,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       },
       {
@@ -2686,16 +4063,7 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       },
       {
@@ -2730,32 +4098,20 @@
             "forced": false
           }
         ],
-        "subtitles": [
-          {
-            "id": "s0",
-            "source": "sidecar",
-            "codec": "srt",
-            "lang": "en",
-            "forced": false,
-            "sdh": false
-          }
-        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
         "skips": []
       },
       {
         "key": "S01E04",
         "name": "Tidewater.Hollow.S01E04.1080p.WEB-DL.x264-GRP.mkv",
         "container": "mkv",
-        "size": 9584342,
+        "size": 9584322,
         "probed": false,
         "indexed": false,
         "audio": [],
         "subtitles": [],
         "skips": [],
-        "downloading": {
-          "downloaded": 4341462,
-          "ready": false
-        }
+        "downloading": { "downloaded": 147138, "ready": false }
       },
       {
         "key": "S01E05",
@@ -2767,10 +4123,7 @@
         "audio": [],
         "subtitles": [],
         "skips": [],
-        "downloading": {
-          "downloaded": 0,
-          "ready": false
-        }
+        "downloading": { "downloaded": 0, "ready": false }
       },
       {
         "key": "S01E06",
@@ -2782,10 +4135,70 @@
         "audio": [],
         "subtitles": [],
         "skips": [],
-        "downloading": {
-          "downloaded": 0,
-          "ready": false
-        }
+        "downloading": { "downloaded": 0, "ready": false }
+      }
+    ],
+    "/api/items/tt0000014": {
+      "item": {
+        "imdbId": "tt0000014",
+        "kind": "movie",
+        "title": "The Long Night Before the Last Lighthouse Keeper Left Halden",
+        "year": 2011,
+        "runtimeMin": 125,
+        "ids": {},
+        "poster": "/images/cache/a9eda224c725e23ef509bb370819d3997e41f8c8b29a07527dd9fb84c5619661.avif",
+        "genres": ["Drama"],
+        "cast": ["June Halloran"],
+        "directors": [],
+        "ratings": { "imdb": 6.6 }
+      },
+      "owned": true,
+      "profiles": {
+        "options": [
+          { "id": "uhd", "label": "4K, HDR preferred" },
+          { "id": "hd", "label": "1080p" },
+          { "id": "compact", "label": "Compact 1080p, x265" }
+        ],
+        "default": "hd"
+      },
+      "seasons": []
+    },
+    "/api/items/tt0000014/play": [],
+    "/api/items/tt0000014/files": [
+      {
+        "key": "movie",
+        "name": "The Long Night Before the Last Lighthouse Keeper Left Halden (2011).mkv",
+        "container": "mkv",
+        "size": 30417,
+        "duration": 2.023,
+        "probed": true,
+        "indexed": true,
+        "offset": 0.081,
+        "video": {
+          "index": 0,
+          "type": "video",
+          "codec": "h264",
+          "profile": "High",
+          "level": 13,
+          "pixFmt": "yuv420p",
+          "width": 320,
+          "height": 240,
+          "default": false,
+          "forced": false
+        },
+        "audio": [
+          {
+            "index": 1,
+            "type": "audio",
+            "codec": "aac",
+            "profile": "LC",
+            "channels": 1,
+            "default": false,
+            "forced": false
+          }
+        ],
+        "subtitles": [{ "id": "s0", "source": "sidecar", "codec": "srt", "lang": "en", "forced": false, "sdh": false }],
+        "skips": []
       }
     ]
   }
