@@ -71,7 +71,10 @@ export const useMpv = (o: {
     if (e.kind === "file-loaded") setLoaded((n) => n + 1);
     o.onEvent(e, media.hear(e));
   });
-  useEffect(() => mpv?.listen(hear, () => setListening(true)), [mpv]);
+  // A retry asks to listen again if the shell refused, or nothing would ever open.
+  const [asked, setAsked] = useState(attempt);
+  if (!listening && asked !== attempt) setAsked(attempt);
+  useEffect(() => mpv?.listen(hear, () => setListening(true)), [mpv, asked]);
   useEffect(() => () => mpv?.command(["stop"]), [mpv]);
 
   const open = useEffectEvent(() => {
@@ -79,13 +82,16 @@ export const useMpv = (o: {
     const { at, paused } = o.start();
     media?.load(at, paused);
     o.opening(trace, paused);
-    mpv?.command([
-      "loadfile",
-      location.origin + mediaUrl.file(imdbId, file.key, { trace }),
-      "replace",
-      "-1",
-      `start=${at},aid=${aidOf(audioIdx)},pause=${paused ? "yes" : "no"}`,
-    ]);
+    mpv?.command(
+      [
+        "loadfile",
+        location.origin + mediaUrl.file(imdbId, file.key, { trace }),
+        "replace",
+        "-1",
+        `start=${at},aid=${aidOf(audioIdx)},pause=${paused ? "yes" : "no"}`,
+      ],
+      hear,
+    );
   });
   const closed = useEffectEvent(() => o.closed());
   useEffect(() => {

@@ -11,6 +11,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "create": false,
         "title": "Skoop",
         "width": 1280,
         "height": 760,

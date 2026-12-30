@@ -4,6 +4,7 @@
 //! size, so we only keep ours matched to the client area.
 
 use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Graphics::Dwm::{DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow};
 use windows_sys::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -14,6 +15,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 // Returns the child window's handle, for mpv's `wid`. Main thread only.
 pub fn attach(window: &tauri::WebviewWindow) -> Result<isize, String> {
     let parent: HWND = window.hwnd().map_err(|e| e.to_string())?.0;
+    // "transparent" in tauri.conf.json is for the webview, but tao gives the
+    // whole window per-pixel alpha as well. GDI paints with alpha 0, so black
+    // would then be the desktop showing through wherever mpv has no picture.
+    let opaque = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE,
+        ..Default::default()
+    };
+    // SAFETY: a live window and a struct that outlives the call.
+    let code = unsafe { DwmEnableBlurBehindWindow(parent, &opaque) };
+    if code < 0 {
+        eprintln!("opaque window: {code:#x}");
+    }
     let size = window.inner_size().map_err(|e| e.to_string())?;
     let class: Vec<u16> = "SkoopVideo\0".encode_utf16().collect();
     // SAFETY: plain Win32 calls with a live parent and a NUL-terminated class

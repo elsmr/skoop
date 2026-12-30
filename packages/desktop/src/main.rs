@@ -13,10 +13,16 @@ use mpv::Mpv;
 use server::{Dirs, Root, Settings, Sidecar};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
+use tauri::utils::url::UrlPattern;
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 
@@ -203,6 +209,83 @@ fn normalize(base: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
+// The origin that answered for the one asked. It gets the player's commands,
+// so a redirect may only make it more secure, not leave the host.
+fn landed(asked: &str, answered: &str) -> Result<String, String> {
+    let parse = |url: &str| Url::parse(url).map_err(|e| format!("{asked}: {url}: {e}"));
+    let (from, to) = (parse(asked)?, parse(answered)?);
+    let origin = to.origin().ascii_serialization();
+    if from.host() != to.host() {
+        return Err(format!(
+            "{asked} redirects to {origin}. If that is your server, enter that address instead; if it is a sign-in page, it has to let /health through."
+        ));
+    }
+    if from.scheme() == "https" && to.scheme() != "https" {
+        return Err(format!(
+            "{asked} redirects to {origin}, which is not encrypted."
+        ));
+    }
+    Ok(origin)
+}
+
+// A sign-in page or another service can answer 200 just as well.
+fn is_skoop(health: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(health)
+        .is_ok_and(|h| h["pid"].is_u64() && h["startedAt"].is_string())
+}
+
+fn reach(typed: &str) -> Result<String, String> {
+    let asked = normalize(typed)?;
+    let mut answer = ureq::get(format!("{asked}/health"))
+        .config()
+        // Where a refusal came from is worth more than its status.
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .call()
+        .map_err(|e| format!("{asked}: {e}"))?;
+    let origin = landed(&asked, &ureq::ResponseExt::get_uri(&answer).to_string())?;
+    if !answer.status().is_success() {
+        return Err(format!(
+            "{origin}: http status: {}",
+            answer.status().as_u16()
+        ));
+    }
+    let health = answer
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("{origin}: {e}"))?;
+    if !is_skoop(&health) {
+        return Err(format!("{origin} answered, but it is not a Skoop server."));
+    }
+    Ok(origin)
+}
+
+// The URL pattern of every page on `url`'s origin. Tried here because
+// add_capability panics on one that does not parse, and says nothing of one
+// that matches no page.
+fn pages(url: &Url) -> Result<String, String> {
+    // The colons of an IPv6 address would each start a named group, and a * is any host.
+    let host: String = url
+        .host_str()
+        .unwrap_or_default()
+        .chars()
+        .flat_map(|c| {
+            let special = ":*+?(){}".contains(c);
+            special.then_some('\\').into_iter().chain([c])
+        })
+        .collect();
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let pattern = format!("{}://{host}{port}/*", url.scheme());
+    match pattern.parse::<UrlPattern>() {
+        Ok(p) if p.test(url) => Ok(pattern),
+        _ => Err(format!(
+            "{} cannot be given the player's commands.",
+            url.origin().ascii_serialization()
+        )),
+    }
+}
+
 // Folders of existing media, chosen in the native picker and read as library
 // roots; empty when the picker is cancelled.
 #[tauri::command]
@@ -276,12 +359,7 @@ async fn connect(
             "this-computer" => Dirs::of(&handle)
                 .and_then(Sidecar::start)
                 .map(|s| (s.url.clone(), Some(s))),
-            _ => normalize(&url).and_then(|base| {
-                ureq::get(format!("{base}/health"))
-                    .call()
-                    .map(|_| (base.clone(), None))
-                    .map_err(|e| format!("{base}: {e}"))
-            }),
+            _ => reach(&url).map(|base| (base, None)),
         }?;
         let code = sidecar.as_ref().and_then(Sidecar::setup_code);
         *server.0.lock().map_err(|e| e.to_string())? = Some(Connection {
@@ -304,8 +382,9 @@ async fn connect(
         Some(code) => format!("{base}/claim?token={code}"),
         None => format!("{base}/"),
     };
+    let landing = Url::parse(&landing).map_err(|e| e.to_string())?;
     let capability = CapabilityBuilder::new(format!("server {base}"))
-        .remote(format!("{base}/*"))
+        .remote(pages(&landing)?)
         .window("main")
         .permission("allow-mpv-command")
         .permission("allow-mpv-set")
@@ -323,11 +402,9 @@ async fn connect(
     } else {
         capability
     };
-    // Re-adding the same server's capability is refused; it is already there.
-    let _ = app.add_capability(capability);
-    window
-        .navigate(Url::parse(&landing).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    app.add_capability(capability)
+        .map_err(|e| format!("{base}: {e}"))?;
+    window.navigate(landing).map_err(|e| e.to_string())
 }
 
 const TRAY: &str = "tray";
@@ -561,6 +638,29 @@ fn open_licences(app: &AppHandle) {
     }
 }
 
+// Anything else could start a program, and the page may be a remote server's.
+fn is_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+// A link out of Skoop. The address is one argument and no shell sees it.
+fn open_in_browser(url: &Url) {
+    if !is_web(url) {
+        return eprintln!("not opened: {url}");
+    }
+    #[cfg(target_os = "macos")]
+    let mut opener = std::process::Command::new("open");
+    #[cfg(target_os = "linux")]
+    let mut opener = std::process::Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut opener = std::process::Command::new("rundll32");
+    #[cfg(windows)]
+    opener.arg("url.dll,FileProtocolHandler");
+    if let Err(e) = opener.arg(url.as_str()).spawn() {
+        eprintln!("browser: {url}: {e}");
+    }
+}
+
 // The web app's own settings page, on whichever server the window shows.
 fn open_settings(app: &AppHandle) {
     let base = app
@@ -695,7 +795,14 @@ fn main() {
             }
         })
         .setup(move |app| {
-            let window = app.get_webview_window("main").ok_or("no main window")?;
+            // "create": false in tauri.conf.json, as only a builder takes this handler.
+            let config = app.config().app.windows.first().ok_or("no main window")?;
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)?
+                .on_new_window(|url, _| {
+                    open_in_browser(&url);
+                    NewWindowResponse::Deny
+                })
+                .build()?;
             #[cfg(target_os = "macos")]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
             #[cfg(target_os = "linux")]
@@ -854,4 +961,143 @@ fn main() {
             RunEvent::Reopen { .. } => show_window(app),
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    const HEALTH: &str = r#"{"apiLevel":1,"pid":42,"startedAt":"2026-12-30T13:00:00Z","hooks":0}"#;
+
+    // Gives every request the same answer; returns the port.
+    fn serve(head: String, body: &'static str) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                lines.map_while(Result::ok).find(|line| line.is_empty());
+                let length = body.len();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {head}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        port
+    }
+
+    fn redirect_to(url: &str) -> u16 {
+        serve(format!("301 Moved Permanently\r\nLocation: {url}"), "")
+    }
+
+    #[test]
+    fn the_origin_a_server_redirects_to_on_the_same_host_is_the_one_connected_to() {
+        let skoop = serve("200 OK".into(), HEALTH);
+        let old = redirect_to(&format!("http://127.0.0.1:{skoop}/health"));
+        assert_eq!(
+            reach(&format!("127.0.0.1:{old}/")),
+            Ok(format!("http://127.0.0.1:{skoop}"))
+        );
+    }
+
+    #[test]
+    fn a_redirect_to_another_host_is_refused_and_named() {
+        let skoop = serve("200 OK".into(), HEALTH);
+        let old = redirect_to(&format!("http://localhost:{skoop}/health"));
+        let error = reach(&format!("127.0.0.1:{old}")).unwrap_err();
+        assert!(
+            error.contains(&format!("http://127.0.0.1:{old}")),
+            "{error}"
+        );
+        assert!(
+            error.contains(&format!("http://localhost:{skoop}")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_redirect_may_go_from_http_to_https_but_not_back() {
+        assert_eq!(
+            landed("http://skoop.example", "https://skoop.example/health"),
+            Ok("https://skoop.example".into())
+        );
+        let error = landed("https://skoop.example", "http://skoop.example/health").unwrap_err();
+        assert!(error.contains("http://skoop.example,"), "{error}");
+        // The host is what follows the @.
+        assert!(
+            landed(
+                "http://skoop.example",
+                "https://skoop.example@evil.example/"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_player_commands_go_to_every_page_of_the_origin_and_to_no_other() {
+        let page = |url: &str| Url::parse(url).unwrap();
+        for base in [
+            "https://skoop.example",
+            "http://192.168.1.2:5700",
+            "http://[fd00::1:2]:5700",
+            "http://*",
+        ] {
+            let landing = page(&format!("{base}/claim?token=A"));
+            let pattern: UrlPattern = pages(&landing).unwrap().parse().unwrap();
+            assert!(pattern.test(&page(&format!("{base}/title/tt1?play#x"))));
+            for other in [
+                "http://skoop.example/",
+                "https://skoop.example:8443/",
+                "https://skoop.example.evil.example/",
+            ] {
+                assert!(!pattern.test(&page(other)), "{base} {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_address_no_pattern_can_cover_is_an_error() {
+        assert!(pages(&Url::parse("data:text/html,skoop").unwrap()).is_err());
+    }
+
+    #[test]
+    fn only_web_addresses_leave_for_the_browser() {
+        let web = |url: &str| is_web(&Url::parse(url).unwrap());
+        assert!(web("https://www.imdb.com/title/tt0000001/?a=1&b=2"));
+        assert!(web("HTTP://192.168.1.2:9117/"));
+        for other in [
+            "file:///Applications/Calculator.app",
+            "ms-msdt:/id",
+            "smb://host/share",
+            "javascript:alert(1)",
+            "vlc://https://skoop.example/",
+            "about:blank",
+        ] {
+            assert!(!web(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_health_that_is_not_skoops_is_refused_and_named() {
+        for body in [
+            "<!doctype html><title>Sign in</title>",
+            r#"{"ok":true}"#,
+            "",
+        ] {
+            let base = format!("http://127.0.0.1:{}", serve("200 OK".into(), body));
+            let error = reach(&base).unwrap_err();
+            assert!(error.contains(&base), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_error_answer_is_reported_with_its_status() {
+        let base = format!("http://127.0.0.1:{}", serve("502 Bad Gateway".into(), ""));
+        let error = reach(&base).unwrap_err();
+        assert!(error.contains(&base) && error.contains("502"), "{error}");
+    }
 }
