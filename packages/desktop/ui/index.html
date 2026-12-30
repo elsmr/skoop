@@ -322,8 +322,18 @@
         font: inherit;
         color: inherit;
       }
+      #known {
+        max-height: 264px;
+      }
+      #known li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
       .server {
+        flex: 1;
         width: 100%;
+        min-width: 0;
         display: flex;
         align-items: baseline;
         gap: 8px;
@@ -362,6 +372,57 @@
       .link:hover {
         color: var(--foreground);
       }
+      .forget,
+      .switch {
+        flex: none;
+        width: 36px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 10px;
+        outline: none;
+      }
+      .forget {
+        background: none;
+        color: var(--muted-foreground);
+      }
+      .forget:hover {
+        color: var(--foreground);
+      }
+      .switch {
+        background: var(--input);
+        transition: background-color 0.15s;
+      }
+      .switch::before {
+        content: "";
+        display: block;
+        width: 16px;
+        height: 16px;
+        margin: 2px;
+        border-radius: 50%;
+        background: #fff;
+        transition: transform 0.15s;
+      }
+      .switch[aria-checked="true"] {
+        background: var(--primary);
+      }
+      .switch[aria-checked="true"]::before {
+        transform: translateX(16px);
+      }
+      /* The first run asks where Skoop runs; after that the page is the list, and a form to add to it. */
+      form:not([data-view="first"]) .first,
+      form:not([data-view="list"]) .list,
+      form:not([data-view="add"]) .add,
+      form[data-view="list"] :is(fieldset, .primary) {
+        display: none;
+      }
+      [data-view="add"] #remote {
+        padding: 0;
+      }
+      [data-view="add"] .choice {
+        border: 0;
+        background: none;
+      }
       input[type="text"] {
         width: 100%;
         height: 40px;
@@ -376,7 +437,7 @@
       input[type="text"]::placeholder {
         color: var(--muted-foreground);
       }
-      :is(.server, .link, input[type="text"], .primary):focus-visible {
+      :is(.server, .link, .forget, .switch, input[type="text"], .primary):focus-visible {
         border-color: var(--ring);
         box-shadow: 0 0 0 2px var(--ring);
       }
@@ -453,13 +514,17 @@
             ><span>S</span><span>k</span><span>o</span><span>o</span><span>p</span></span
           >
           <div>
-            <h1>Welcome</h1>
-            <p class="muted">Where should Skoop run?</p>
+            <h1 class="first">Welcome</h1>
+            <p class="first muted">Where should Skoop run?</p>
+            <h1 class="list">Your servers</h1>
+            <h1 class="add">Add a server</h1>
           </div>
         </header>
+        <ul id="known" class="list"></ul>
+        <button id="add" type="button" class="list link">Add a server</button>
         <fieldset>
-          <legend class="sr-only">Where should Skoop run?</legend>
-          <div class="choice">
+          <legend class="first sr-only">Where should Skoop run?</legend>
+          <div class="first choice">
             <label>
               <input type="radio" name="mode" value="this-computer" checked />
               <span class="title">
@@ -501,7 +566,7 @@
             </label>
           </div>
           <div class="choice">
-            <label>
+            <label class="first">
               <input type="radio" name="mode" value="server" />
               <span class="title">Connect to a server</span>
               <span class="muted">Use a Skoop that already runs on your network or elsewhere.</span>
@@ -527,10 +592,13 @@
           </div>
         </fieldset>
         <button id="go" type="submit" class="primary">Continue</button>
+        <button id="back" type="button" class="add link">Back</button>
         <p id="error" role="alert"></p>
       </form>
     </main>
     <script>
+      // Inside another page, which could have the user click here without knowing.
+      if (window.top !== window) throw new Error("framed");
       const { invoke } = window.__TAURI__.core;
       const $ = (id) => document.getElementById(id);
       const el = (tag, props, ...children) => {
@@ -538,12 +606,13 @@
         node.append(...children);
         return node;
       };
+      // Where this page kept the last choice itself, before the shell kept a list.
       const KEY = "skoop.connection";
-      const stored = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      const BUILTIN = "this-computer";
       const query = new URLSearchParams(location.search);
       const form = $("form");
 
-      const chosen = () => form.elements.mode.value;
+      const chosen = () => (form.dataset.view === "add" ? "server" : form.elements.mode.value);
       let looked = false;
       let working = false;
       const render = () => {
@@ -556,32 +625,90 @@
         $("refresh").disabled = working || $("found-note").dataset.looking === "1";
         $("go").disabled = working || (remote && !url);
         if (!working) $("go").textContent = remote ? "Connect" : "Continue";
-        if (remote && !looked) void find();
+        if (remote && !looked && form.dataset.view !== "list") void find();
       };
 
-      // The first run, Switch Server… and a failed connect show the page;
-      // otherwise the remembered choice connects at once.
-      const show = () => {
+      const doing = (server) => (server === BUILTIN ? "Starting Skoop…" : "Connecting…");
+      const row = (server, name, address, control) => {
+        const beside = el("span", { textContent: address });
+        const onclick = async () => {
+          beside.textContent = doing(server);
+          await connect(server);
+          if (!working) beside.textContent = address;
+        };
+        const button = el(
+          "button",
+          { type: "button", className: "server", onclick },
+          el("strong", { textContent: name }),
+        );
+        button.append(beside);
+        return el("li", {}, button, control);
+      };
+      const labelled = (node, label) => {
+        node.setAttribute("aria-label", label);
+        return node;
+      };
+      const list = ({ builtin, servers }) => {
+        const toggle = el("button", {
+          type: "button",
+          className: "switch",
+          onclick: () => change("set_builtin", { on: !builtin }),
+        });
+        toggle.setAttribute("role", "switch");
+        toggle.setAttribute("aria-checked", String(builtin));
+        $("known").replaceChildren(
+          row(BUILTIN, "This computer", "", labelled(toggle, "Run Skoop on this computer")),
+          ...servers.map((s) => {
+            const forget = el("button", {
+              type: "button",
+              className: "forget",
+              textContent: "✕",
+              onclick: () => change("forget_server", { server: s.url }),
+            });
+            return row(s.url, s.name, s.url, labelled(forget, `Forget ${s.name}`));
+          }),
+        );
+      };
+      const show = (view) => {
         $("starting").hidden = true;
         document.querySelector("main").hidden = false;
+        form.dataset.view = view;
+        render();
+        if (view === "add") $("url").focus();
+      };
+      const reload = async () => {
+        const now = await invoke("connections");
+        list(now);
+        return now;
+      };
+
+      const work = (on) => {
+        working = on;
         render();
       };
-      const connect = async (mode, url = "", auto = false) => {
-        const doing = mode === "this-computer" ? "Starting Skoop…" : "Connecting…";
-        $("starting").textContent = doing;
-        $("go").textContent = doing;
+      // A failure is said under the form, which can be used again after it.
+      const attempt = (asked) => {
         $("error").textContent = "";
-        working = true;
-        render();
-        try {
-          localStorage.setItem(KEY, JSON.stringify({ mode, url }));
-          // On success the shell navigates the window to the server.
-          await invoke("connect", { mode, url, auto });
-        } catch (e) {
+        work(true);
+        return asked.catch((e) => {
           $("error").textContent = String(e);
-          working = false;
-          show();
-        }
+          work(false);
+        });
+      };
+      const change = async (cmd, args) => {
+        const focused = document.activeElement.getAttribute("aria-label");
+        await attempt(invoke(cmd, args).then(reload));
+        work(false);
+        if (!focused) return;
+        // The rows are new ones.
+        const same = [...$("known").querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === focused);
+        (same ?? $("add")).focus();
+      };
+      // On success the shell navigates the window to the server; the form waits for that.
+      const connect = (server, { name, auto = false } = {}) => {
+        $("starting").textContent = doing(server);
+        $("go").textContent = doing(server);
+        return attempt(invoke("connect", { server, name, auto }));
       };
 
       const find = async () => {
@@ -607,11 +734,17 @@
               };
               const button = el(
                 "button",
-                { type: "button", className: "server", onclick: pick, ondblclick: () => connect("server", url) },
+                {
+                  type: "button",
+                  className: "server",
+                  onclick: pick,
+                  ondblclick: () => connect(url, { name: s.name }),
+                },
                 el("strong", { textContent: s.name }),
                 el("span", { textContent: [s.host, s.version].filter(Boolean).join(" · ") }),
               );
               button.dataset.url = url;
+              button.dataset.name = s.name;
               return el("li", {}, button);
             }),
           );
@@ -624,7 +757,16 @@
       $("refresh").onclick = find;
       form.onsubmit = (e) => {
         e.preventDefault();
-        if (!$("go").disabled) void connect(chosen(), chosen() === "server" ? $("url").value.trim() : "");
+        if ($("go").disabled) return;
+        if (chosen() === BUILTIN) return void connect(BUILTIN);
+        const url = $("url").value.trim();
+        const picked = [...$("found").querySelectorAll("button")].find((b) => b.dataset.url === url);
+        void connect(url, { name: picked?.dataset.name });
+      };
+      $("add").onclick = () => show("add");
+      $("back").onclick = () => {
+        $("error").textContent = "";
+        show("list");
       };
       // Escape closes the (?) popover until the pointer or focus leaves it.
       // Its button takes the focus first: hiding the link that has it would lose it.
@@ -638,13 +780,24 @@
       // Not a property: browsers have no onfocusout.
       help.addEventListener("focusout", (e) => !help.contains(e.relatedTarget) && help.classList.remove("closed"));
 
-      if (stored?.mode === "server") {
-        form.elements.mode.value = "server";
-        $("url").value = stored.url ?? "";
-      }
-      if (query.has("switch") || !stored) show();
-      // Nothing at all when the app was launched with a server.
-      else void connect(stored.mode === "server" ? "server" : "this-computer", stored.url ?? "", true);
+      const adopt = async () => {
+        const { mode, url = "" } = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? {};
+        if (!mode) return;
+        await invoke("adopt", { mode, url });
+        localStorage.removeItem(KEY);
+      };
+      void (async () => {
+        // It may be an address that never worked, which the shell does not take.
+        await adopt().catch(() => undefined);
+        const { builtin, servers, current } = await reload();
+        const view = builtin || servers.length || current ? "list" : "first";
+        // Switch Server…, Add a server and a failed connect show the page;
+        // otherwise the server shown last connects at once.
+        if (query.has("add") && view === "list") return show("add");
+        if (query.has("switch") || query.has("add") || !current) return show(view);
+        await connect(current, { auto: true });
+        if ($("error").textContent) show(view);
+      })();
     </script>
   </body>
 </html>
