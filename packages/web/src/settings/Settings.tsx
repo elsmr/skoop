@@ -4,8 +4,10 @@ import {
   Download,
   FolderOpen,
   Gem,
+  KeyRound,
   Laptop,
   Library,
+  Network,
   type LucideIcon,
   Play,
   Radio,
@@ -29,9 +31,11 @@ import { IndexersTab } from "./Indexers";
 import { LibraryTab } from "./Library";
 import { MediaServersTab } from "./MediaServers";
 import { MetadataTab } from "./Metadata";
+import { NetworkTab } from "./Network";
 import { PlaybackTab } from "./Playback";
 import { QualityTab } from "./Quality";
 import { ServerTab } from "./Server";
+import { SignInTab } from "./SignIn";
 import { SubtitleSearchTab } from "./SubtitleSearch";
 import { SystemTab } from "./System";
 import { TrackersHelp, TrackersTab } from "./Trackers";
@@ -54,8 +58,10 @@ export const SETTINGS_TABS = [
   "playback",
   "indexers",
   "trackers",
-  "system",
   "users",
+  "sign-in",
+  "network",
+  "system",
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const isSettingsTab = (s: string | undefined): s is SettingsTab => SETTINGS_TABS.some((t) => t === s);
@@ -84,8 +90,15 @@ const NAV: { group: () => string; entries: Entry[] }[] = [
       { id: "playback", label: msg.playback, Icon: Play, scope: "settings:read" },
       { id: "indexers", label: msg.indexers, Icon: Search, scope: "settings:read" },
       { id: "trackers", label: msg.trackers, Icon: Radio, scope: "settings:read" },
-      { id: "system", label: msg.system, Icon: Server, scope: "settings:read" },
+    ],
+  },
+  {
+    group: msg.server,
+    entries: [
       { id: "users", label: msg.users, Icon: UsersIcon, scope: "users:read" },
+      { id: "sign-in", label: msg.sign_in_tab, Icon: KeyRound, scope: "settings:read" },
+      { id: "network", label: msg.network, Icon: Network, scope: "settings:read" },
+      { id: "system", label: msg.system, Icon: Server, scope: "settings:read" },
     ],
   },
 ];
@@ -155,6 +168,8 @@ export const Settings = ({ tab: wanted, onClose }: Props) => {
           {tab === "playback" && <PlaybackTab />}
           {tab === "indexers" && <IndexersTab />}
           {tab === "trackers" && <TrackersTab />}
+          {tab === "sign-in" && <SignInTab />}
+          {tab === "network" && <NetworkTab />}
           {tab === "system" && <SystemTab />}
           {tab === "users" && <UsersTab />}
         </TabsContent>

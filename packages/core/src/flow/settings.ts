@@ -140,6 +140,8 @@ const bindable = (hostname: string, port: number): R<void> =>
 const listenWhy = (listen: string, next: Config, running: Config): string | undefined => {
   const [, host, digits] = /^([^:\s]*):(\d{1,5})$/.exec(listen) ?? [];
   const port = Number(digits);
+  // It may mean ::1 only, where nothing else here looks for Skoop.
+  if (host === "localhost") return "must be an IP address; for this computer only, 127.0.0.1";
   if (host === undefined || !(port >= 1 && port <= 65_535)) return "must be host:port, like 0.0.0.0:5700";
   if (port === next.clients.builtin.listen_port) return "is the port torrents use";
   return bindable(host || "127.0.0.1", port === listenPort(running) ? 0 : port).match(
@@ -264,7 +266,8 @@ export type Settings = {
   // Always what is in force: read from it at each use, and a save counts.
   config: Config;
   view: () => SettingsView;
-  save: (patch: Patch) => RA<SettingsView>;
+  // `vet` hears what would be in force, once everything here lets it through.
+  save: (patch: Patch, vet?: (next: Config) => RA<unknown>) => RA<SettingsView>;
 };
 
 export const openSettings = (sources: Sources, db: Db): R<Settings> => {
@@ -350,12 +353,12 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
           );
       };
 
-      const save = (patch: Patch): RA<SettingsView> => {
+      const save: Settings["save"] = (patch, vet = () => okAsync(undefined)) => {
         const entries = Object.entries(patch);
-        const bad = entries
-          .map(([key, value]) => keyWhy(key, value) ?? sentElsewhere(key, patch))
-          .find((f) => f !== undefined);
-        if (bad) return lift(err(bad));
+        const bad = () =>
+          entries.map(([key, value]) => keyWhy(key, value) ?? sentElsewhere(key, patch)).find((f) => f !== undefined);
+        const refusedNow = bad();
+        if (refusedNow) return lift(err(refusedNow));
         const given = entries.filter(([, value]) => value !== null);
         return lift(plan(patch))
           .andThen(({ next }) => {
@@ -363,7 +366,7 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
               const w = why({ key, value, next, running: state.config, db });
               return w === undefined ? [] : [refused(key, w)];
             })[0];
-            return wrong ? lift(err(wrong)) : okAsync(undefined);
+            return wrong ? lift(err(wrong)) : vet(next);
           })
           .andThen(() =>
             traverse(
@@ -374,10 +377,12 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
                   : lift(err(refused("clients.builtin.download_dir", "must be an absolute path"))),
             ),
           )
-          .andThen(() =>
+          .andThen(() => {
             // Again, on what is saved by now: another save may have finished in between.
-            lift(
-              plan(patch).andThen((next) =>
+            const since = bad();
+            const planned: R<Plan> = since ? err(since) : plan(patch);
+            return lift(
+              planned.andThen((next) =>
                 putSetting(db, CONFIG_KEY, next.saved).map(() => {
                   state.saved = next.saved;
                   state.config = next.config;
@@ -385,8 +390,8 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
                   return view();
                 }),
               ),
-            ),
-          );
+            );
+          });
       };
       return { config, view, save };
     }),

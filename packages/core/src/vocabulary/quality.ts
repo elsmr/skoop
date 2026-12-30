@@ -86,6 +86,12 @@ export const BUILTINS = { uhd: UHD, hd: HD, compact: COMPACT };
 
 export const DEFAULT_PROFILE = "uhd";
 
+// More than any release has, in Mbps.
+const NO_CEILING = 1000;
+// One end set past the other one of the layer below, which gives way; or nothing would fit.
+const opened = (own: Partial<Window> | undefined, w: Window): Window =>
+  own?.min === undefined ? { min: 0, max: w.max } : own.max === undefined ? { min: w.min, max: NO_CEILING } : w;
+
 // Layers, most specific last: builtin ← named profile (and its `base`) ←
 // `[quality]` keys ← per-kind ← per-title / --quality. Each layer replaces
 // whole keys; `bitrate` merges per resolution.
@@ -103,9 +109,10 @@ export const layer = (base: Profile, over: ProfileLayer | undefined): Profile =>
           ? Object.fromEntries(
               RESOLUTIONS.flatMap((r) => {
                 const b = base.bitrate[r];
-                const w = { ...b, ...over.bitrate?.[r] };
+                const own = over.bitrate?.[r];
+                const w = { ...b, ...own };
                 return w.min !== undefined && w.max !== undefined
-                  ? [[r, { min: w.min, max: w.max }]]
+                  ? [[r, w.min < w.max ? { min: w.min, max: w.max } : opened(own, { min: w.min, max: w.max })]]
                   : b
                     ? [[r, b]]
                     : [];

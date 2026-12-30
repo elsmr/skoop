@@ -88,7 +88,13 @@ export const PlaybackTab = () => (
             ]}
           />
           <Setting k="hwaccel.device" label={msg.hwaccel_device()} hint={msg.hwaccel_device_hint()} />
-          <Setting k="cast.app_id" label={msg.cast_app()} hint={msg.cast_app_hint()} mono />
+          <Setting
+            k="cast.app_id"
+            label={msg.cast_app()}
+            hint={msg.cast_app_hint()}
+            wrong={msg.cast_app_wrong()}
+            mono
+          />
         </Advanced>
       </SettingsForm>
     </SettingsPage>

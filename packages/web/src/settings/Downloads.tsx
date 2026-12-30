@@ -159,6 +159,7 @@ const OwnClient = () => (
         k="clients.builtin.trackers"
         label={msg.engine_trackers()}
         hint={msg.engine_trackers_hint()}
+        wrong={msg.engine_trackers_wrong()}
         as="lines"
         placeholder="udp://tracker.example:1337/announce"
       />

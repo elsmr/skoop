@@ -22,8 +22,8 @@ import {
 } from "openid-client";
 import { createRemoteJWKSet, customFetch as keyFetch, errors as jose, jwtVerify, type JWTPayload } from "jose";
 import * as v from "valibot";
-import type { Role, SignInError } from "@skoop/contract";
-import { err, type Failure, fail, ok, okAsync, type Result, ResultAsync } from "@skoop/std/result";
+import { invalid, type Role, type SignInError } from "@skoop/contract";
+import { err, type Failure, fail, ok, okAsync, type RA, type Result, ResultAsync } from "@skoop/std/result";
 import { isSecureUrl, request } from "./http";
 
 // Sign-in at an OpenID Connect provider (Core 1.0, code flow). openid-client
@@ -179,11 +179,24 @@ export const oidcProvider = (o: OidcOptions) => {
         ? ok(c)
         : err(refusal("unavailable", "the provider has no authorization endpoint on https"));
     });
-  const misnamed = (name: string) =>
-    refusal(
+  const misnamed = (name: string): OidcFailure => ({
+    ...refusal(
       "unavailable",
       `the provider calls itself ${name}, auth.oidc.issuer says ${o.issuer}; they must be the same`,
-    );
+    ),
+    params: { itself: name },
+  });
+  // Before its address is saved: one that is wrong would only show when someone signs in.
+  const test = (): RA<void> =>
+    discover()
+      .map(() => undefined)
+      .mapErr((f) => {
+        const itself = f.params?.itself;
+        const key = "auth.oidc.issuer";
+        return itself === undefined
+          ? invalid(f.message, "provider_unreachable", { key, why: f.message })
+          : invalid(f.message, "provider_misnamed", { key, itself });
+      });
 
   // Read when first needed, so a provider that is down does not stop the daemon.
   type Reading = { config: Promise<Result<Configuration, OidcFailure>>; until: number };
@@ -336,5 +349,5 @@ export const oidcProvider = (o: OidcOptions) => {
       ).andThen(({ payload, protectedHeader }) => loggedOut(protectedHeader.typ, payload));
     });
 
-  return { begin, finish, logout };
+  return { begin, finish, logout, test };
 };
