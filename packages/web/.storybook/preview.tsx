@@ -55,7 +55,7 @@ const preview: Preview = {
   decorators: [
     (Story, { parameters, globals }) => {
       const platform = isPlatform(globals.platform) ? globals.platform : "browser";
-      applyPlatform(platform);
+      applyPlatform(platform, parameters.shell);
       // The app sets the theme from its own setting, so the toolbar's goes there too.
       const theme = globals.theme === "light" ? "light" : "dark";
       useLayoutEffect(() => usePrefs.setState({ theme }), [theme]);

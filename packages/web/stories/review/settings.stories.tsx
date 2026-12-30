@@ -35,7 +35,15 @@ export const Devices = tab("devices", {
 });
 export const NoDevices = tab("devices");
 // Only the desktop app has it.
-export const Server: Story = { ...tab("server"), globals: { platform: "windows" } };
+const servers = (connections: object): Story => ({
+  parameters: { ...tab("server").parameters, shell: { connections } },
+  globals: { platform: "windows" },
+});
+const NAS = { name: "Living room NAS", url: "http://nas.local:5700" };
+const AWAY = { name: "skoop.example.com", url: "https://skoop.example.com" };
+export const Server = servers({ builtin: true, servers: [NAS, AWAY], current: "this-computer" });
+export const ServerElsewhere = servers({ builtin: false, servers: [NAS, AWAY], current: NAS.url });
+export const ServerOnlyThisComputer = servers({ builtin: true, servers: [], current: "this-computer" });
 export const Library = tab("library");
 export const Metadata = tab("metadata");
 // The tab in use is in sight among those that do not fit.

@@ -17,7 +17,8 @@ const OPENED = [
   property("pause", "yes"),
 ];
 
-const shell = () => {
+// `said`: what a story has the shell answer instead, by command.
+const shell = (said: Record<string, unknown>) => {
   const mpv: { hear?: Hear } = {};
   const answers: Record<string, unknown> = {
     server_info: {
@@ -26,10 +27,12 @@ const shell = () => {
       fresh: { movies: "C:\\Users\\Dev\\Videos\\Movies", series: "C:\\Users\\Dev\\Videos\\Series" },
       setup_code: "K7QM2XRD",
     },
+    connections: { builtin: true, servers: [], current: "this-computer" },
     pick_folders: [
       { path: "D:\\Media\\Films", kind: "movies", copies: false },
       { path: "D:\\Media\\TV", kind: "series", copies: true },
     ],
+    ...said,
   };
   const invoke = (cmd: string, args?: { args?: string[] }) => {
     if (cmd === "mpv_command" && args?.args?.[0] === "loadfile")
@@ -73,14 +76,14 @@ const titleBar = (on: boolean) => {
   }
 };
 
-export const applyPlatform = (platform: Platform) => {
+export const applyPlatform = (platform: Platform, said: Record<string, unknown> = {}) => {
   const root = document.documentElement;
   if (platform === "browser") {
     delete root.dataset.desktop;
     Object.assign(window, { __TAURI__: undefined, skoopDesktop: undefined });
   } else {
     root.dataset.desktop = platform;
-    const { invoke, listen } = shell();
+    const { invoke, listen } = shell(said);
     Object.assign(window, {
       skoopDesktop: { ipc: 1, version: "story" },
       __TAURI__: { core: { invoke }, event: { listen } },

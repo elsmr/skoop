@@ -5,7 +5,7 @@ import { useLive } from "@/api/status";
 import { useWatch } from "@/api/watch";
 import { session } from "@/auth/session";
 import { merge, type Title } from "@/library/model";
-import { useMe } from "@/prefs";
+import { useMe, usePrefs } from "@/prefs";
 import api from "./api.json";
 
 // The daemon, as far as the stories need one: what capture.ts recorded from
@@ -101,6 +101,8 @@ export const seed = async ({ parameters }: { parameters: { answers?: Answers; sc
   // Setup is behind this browser, or Home would lead to it.
   localStorage.setItem("skoop.setup", "done");
   localStorage.removeItem("skoop.setup.steps");
+  // The toolbar has the theme.
+  usePrefs.setState({ ...usePrefs.getInitialState(), theme: usePrefs.getState().theme }, true);
   await session();
   const { snapshot, library, watch, me } = parameters.answers ? await stores() : start;
   useLive.setState({ snapshot, library, connected: true, error: undefined }, true);
