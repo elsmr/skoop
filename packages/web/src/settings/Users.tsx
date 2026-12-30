@@ -85,7 +85,7 @@ const PasswordDialog = ({
         >
           {!forUser && (
             <>
-              <Field label={msg.name()} htmlFor="u-name">
+              <Field label={msg.username()} htmlFor="u-name">
                 <Input id="u-name" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label={msg.role()} htmlFor="u-role" hint={ROLES.find((r) => r.id === role)?.hint()}>

@@ -71,7 +71,7 @@ test("desktop: the app's own fresh server opens on Create your account, with no 
 test("desktop: a refused code is retried with the shell's current one, and never brings up the code step", async () => {
   const own = await daemon(await home(fake.url));
   const { shell, p, seen } = await asDesktop(`${own.url}/claim?token=00000000`);
-  await p.getByLabel("Name").fill("me");
+  await p.getByLabel("Username").fill("me");
   await p.getByLabel("Password").fill("correct horse");
   await p.evaluate(() => Object.assign(window, { shellCode: "11111111" }));
   await p.getByRole("button", { name: "Create account" }).click();
@@ -87,7 +87,7 @@ test("desktop: a refused code is retried with the shell's current one, and never
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
-  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Create owner account" }).click();
   await page.waitForURL(`${d.url}/`);
@@ -104,7 +104,7 @@ test("sign out clears the cookies; the login page signs back in", async () => {
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login$/);
   expect(await skoopCookies()).toEqual([]);
-  await page.getByLabel("Name").fill("owner");
+  await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(`${d.url}/`);
@@ -115,7 +115,7 @@ test("tabs whose session is due at the same moment refresh in turn, with browser
   const context = await browser.newContext();
   const first = await context.newPage();
   await first.goto(d.url);
-  await first.getByLabel("Name").fill("owner");
+  await first.getByLabel("Username").fill("owner");
   await first.getByLabel("Password").fill("correct horse");
   await first.getByRole("button", { name: "Sign in" }).click();
   await visible(first.getByRole("button", { name: "Your account" }));
@@ -218,7 +218,7 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
 
   await page.getByRole("tab", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByLabel("Name").fill("kid");
+  await page.getByLabel("Username").fill("kid");
   await page.getByRole("textbox", { name: "Password" }).fill("long enough");
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await visible(page.getByRole("combobox", { name: "Role of kid" }));
@@ -255,7 +255,7 @@ test("organize: the ready series is ticked, the movie joins once its title is pi
 test("organize: a viewer opening its URL lands on Settings › General", async () => {
   const viewer = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await viewer.goto(`${d.url}/login`);
-  await viewer.getByLabel("Name").fill("kid");
+  await viewer.getByLabel("Username").fill("kid");
   await viewer.getByLabel("Password").fill("long enough");
   await viewer.getByRole("button", { name: "Sign in" }).click();
   await viewer.waitForURL(`${d.url}/`);

@@ -340,9 +340,9 @@ export const Login = ({ onDone }: { onDone: (next?: string) => void }) => {
       <m.div variants={rise} transition={row(0)}>
         <Input
           className={field}
-          aria-label={msg.name()}
+          aria-label={msg.username()}
           aria-describedby={refusal && REFUSAL_ID}
-          placeholder={msg.name()}
+          placeholder={msg.username()}
           value={name}
           onChange={(e) => setName(e.target.value)}
           autoComplete="username"
