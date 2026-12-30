@@ -235,6 +235,7 @@
   "ix_web_page": "This is a web page, not results Skoop can read. Look for the site's API or RSS address, or reach the site through Jackett or Prowlarr.",
   "ix_said": "{host} says: {said}",
   "ix_no_results": "It answers, but found nothing for “{word}”. If downloads never come from here, check the address.",
+  "ix_no_hash": "It answers, but its results carry no info hash, so only Transmission can download them.",
   "ix_no_sample": "It answers, but found nothing for “{word}”. Paste the address of a search that does find something.",
   "ix_no_fields": "It answers, but Skoop can't tell which fields hold the title and the torrent. Set them by hand.",
   "ix_not_understood": "The answer is not a list of results in JSON, RSS or Torznab. Check that this is the search address.",

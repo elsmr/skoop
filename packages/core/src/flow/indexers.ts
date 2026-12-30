@@ -4,6 +4,7 @@ import {
   indexerFrom,
   type IndexerSpec,
   type Line,
+  named,
   nameFor,
   parseLine,
   resultCheck,
@@ -78,10 +79,30 @@ export const saveIndexer = (
 
 // Without `indexer` the line was not saved, and `check` says why.
 export type Imported = { line: string; check: Check; indexer?: IndexerEntry; spec?: IndexerSpec };
-// `keep`: what to save. `already`: one that is here and stays as it is.
-type Looked = { line: string; check: Check; spec?: IndexerSpec; keep?: Line & { spec: IndexerSpec }; already?: string };
+// `keep`: what to save, over the entry named `over` if it is one that is here.
+type Looked = {
+  line: string;
+  check: Check;
+  spec?: IndexerSpec;
+  keep?: { name?: string; enabled?: boolean; spec: IndexerSpec };
+  over?: string;
+};
 
-const sameSite = (a: IndexerSpec, b: IndexerSpec) => a.kind === b.kind && a.url === b.url;
+// A Torznab address works with and without its last slash.
+const plain = (spec: IndexerSpec): IndexerSpec =>
+  spec.kind === "torznab" ? { ...spec, url: spec.url.replace(/\/$/, "") } : spec;
+const same = (a: IndexerSpec, b: IndexerSpec) => Bun.deepEquals(plain(a), plain(b));
+
+// The one a line is about, if it is here already. One that says everything may come from someone else's
+// list, so there the name and the API key have to be the same too.
+const about = (l: Line, entries: IndexerEntry[]) =>
+  entries.find(({ name, spec }) => {
+    if (l.name !== undefined && named(name) !== l.name) return false;
+    if (l.state === "found") return spec.kind === "custom" && spec.url === l.url;
+    const [a, b] = [plain(spec), plain(l.spec)];
+    if (a.url !== b.url || a.kind !== b.kind) return false;
+    return l.state === "known" || a.kind !== "torznab" || b.kind !== "torznab" || a.api_key === b.api_key;
+  });
 
 const look =
   (entries: IndexerEntry[], trackers: string[]) =>
@@ -91,16 +112,19 @@ const look =
     const parsed = parseLine(line);
     if (parsed.isErr()) return refused("indexer", parsed.error);
     const l = parsed.value;
-    const called = l.name ?? new URL(l.state === "found" ? l.url : l.spec.url).hostname;
-    const tested = (name: string, spec: IndexerSpec) => fromSafe(indexerFrom(name, spec, trackers).test());
-    if (l.state !== "found")
-      return tested(called, l.spec).map((check) =>
-        l.state === "complete" || check.ok !== false ? { line, check, keep: l } : { line, check, spec: l.spec },
+    const here = about(l, entries);
+    const called = here?.name ?? l.name ?? new URL(l.state === "found" ? l.url : l.spec.url).hostname;
+    const { name, enabled } = l;
+    // What works is kept; what does not only when that loses nothing.
+    const tested = (spec: IndexerSpec, complete: boolean) =>
+      fromSafe(indexerFrom(called, spec, trackers).test()).map((check): Looked =>
+        check.ok !== false || (here ? same(here.spec, spec) : complete)
+          ? { line, check, keep: { name, enabled, spec }, over: here?.name }
+          : { line, check, spec },
       );
-    // The same address again, with nothing new said about it: detection must not undo a mapping made by hand.
-    const same = entries.find((e) => e.spec.kind === "custom" && e.spec.url === l.url);
-    if (same && l.name === undefined && l.enabled === undefined && !Object.keys(l.options).length)
-      return tested(same.name, same.spec).map((check) => ({ line, check, already: same.name }));
+    if (l.state !== "found") return tested(l.spec, l.state === "complete");
+    // Detection must not undo a mapping made by hand, so a known address only changes in what the line says.
+    if (here?.spec.kind === "custom") return tested({ ...here.spec, ...l.options }, false);
     return detect(called, l)
       .andThen(({ spec, releases, problem }): RA<Looked> =>
         problem || !spec
@@ -108,24 +132,24 @@ const look =
           : fromSafe(resultCheck(called, l.word, okAsync(releases))).map((check) => ({
               line,
               check,
-              keep: { ...l, state: "known", spec },
+              keep: { name, enabled, spec },
             })),
       )
       .orElse((f) => refused(called, f));
   };
 
-const keep = (config: Config, db: Db, { line, check, spec, keep: l, already }: Looked): R<Imported> =>
+const keep = (config: Config, db: Db, { line, check, spec, keep: k, over }: Looked): R<Imported> =>
   indexerEntries(config, db).andThen((entries): R<Imported> => {
+    if (!k) return ok({ line, check, spec });
     const done = (indexer: IndexerEntry): Imported => ({ line, check: { ...check, name: indexer.name }, indexer });
-    const kept = entries.find((e) => e.name === already);
-    if (kept) return ok(done(kept));
-    if (!l) return ok({ line, check, spec });
-    // Only the same site is replaced: a name in a list from someone else may be one of yours by chance.
-    const target = entries.find((e) => sameSite(e.spec, l.spec) && (l.name === undefined || e.name === l.name));
+    // `over` was looked up before the asking; the same line twice in one paste is only seen here.
+    const target =
+      entries.find((e) => e.name === over) ??
+      entries.find((e) => same(e.spec, k.spec) && (k.name === undefined || named(e.name) === k.name));
     if (target?.source === "config") return ok(done(target));
-    const name = target?.name ?? nameFor(l, new Set(entries.map((e) => e.name)));
-    const enabled = l.enabled ?? (l.state === "complete" || !target || target.enabled);
-    return saveIndexer(config, db, { name, spec: l.spec, enabled }).map((row) =>
+    const name = target?.name ?? nameFor(k, new Set(entries.map((e) => e.name)));
+    const enabled = k.enabled ?? target?.enabled ?? true;
+    return saveIndexer(config, db, { name, spec: k.spec, enabled }).map((row) =>
       done({ name, source: "web", enabled: row.enabled, spec: row.spec }),
     );
   });

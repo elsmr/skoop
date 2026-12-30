@@ -136,7 +136,7 @@ Settings › Indexers, one per line:
   from the site or from Jackett or Prowlarr.
 
 Skoop asks each one once, works out the format and which fields hold what, and adds those that
-work. Where it gets a field wrong, say so after a `#`: `…/search?q=test#hash=info_hash&kinds=series`,
+work; a line from **Copy all** says it all itself, and is added even while the site is down. Where it gets a field wrong, say so after a `#`: `…/search?q=test#hash=info_hash&kinds=series`,
 with the names below (`cat.movie`, `cat.series` and `tracker`, once per tracker, for the nested
 ones), or use **Advanced** in the form. **Copy all** gives the list back in the same form, API keys
 included, to paste into another Skoop.

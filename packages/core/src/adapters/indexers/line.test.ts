@@ -49,6 +49,8 @@ test.each([
   ["https://s.example/api?sort=x&Query=dune", "https://s.example/api?sort=x&Query={query}", "dune"],
   ["https://s.example/rss?s=asc&term=dune", "https://s.example/rss?s=asc&term={query}", "dune"],
   ["https://s.example/rss?q=", "https://s.example/rss?q={query}", "1080p"],
+  ["https://s.example/rss?search=1&keywords=dune", "https://s.example/rss?search=1&keywords={query}", "dune"],
+  ["https://s.example/api?apikey=K&t=movies&q=dune", "https://s.example/api?apikey=K&t=movies&q={query}", "dune"],
   ["https://s.example/%7Bquery%7D/json", "https://s.example/{query}/json", "1080p"],
   ["https://s.example/api?apikey=K&q=dune", "https://s.example/api?apikey=K&q={query}", "dune"],
   ["  https://s.example/s?q=dune#results ", "https://s.example/s?q={query}", "dune"],
@@ -86,6 +88,8 @@ test.each([
   ["https://s.example/#/search?q=x", "indexer_no_query"],
   ["http://127.0.0.1:9117/api/v2.0/indexers/fake/results/torznab/", "indexer_needs_key"],
   ["https://s.example/s?q=x#hsah=ih", "indexer_bad_option"],
+  ["https://s.example/s?q=x#kinds=tv", "indexer_bad_option"],
+  ["https://s.example/rss?s=seeders&cat=1", "indexer_no_query"],
 ])("a line that cannot be an indexer says why: %s", (line, code) => {
   expect(parseLine(line)).toBeErr(expect.objectContaining({ code }));
 });

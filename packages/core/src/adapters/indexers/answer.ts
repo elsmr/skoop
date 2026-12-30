@@ -25,7 +25,9 @@ const unreached = (url: string, f: Failure): Failure => {
         : status === 404 || status === 410
           ? "indexer_not_there"
           : "indexer_http";
-  return { ...f, code, params: { host: hostOf(url), status: status ?? 0 } };
+  // Bun names the whole address in some of its errors, and the API key is in there.
+  const message = f.message.replaceAll(/https?:\/\/[^\s"']+/g, hostOf(url));
+  return { ...f, message, cause: undefined, code, params: { host: hostOf(url), status: status ?? 0 } };
 };
 
 // A site that is down for a moment, asks for a sign-in or refuses a key often says so with a 200.
@@ -51,11 +53,19 @@ export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string>
         .andThen(readable(scope, url))
     : errAsync(refusal(scope, "indexer_bad_url", "not a web address"));
 
+const hashed = (r: Release) => r.infoHash !== undefined || /urn:btih:/i.test(r.magnet ?? "");
+
 export const resultCheck = (name: string, word: string, releases: RA<Release[]>): Promise<Check> =>
   toCheck(name, releases, (rs) => `${rs.length} ${rs.length === 1 ? "result" : "results"} for "${word}"`).then(
     (check) =>
       releases.match(
-        (rs): Check => (rs.length ? check : { ...check, ok: "warn", code: "indexer_no_results", params: { word } }),
+        (rs): Check =>
+          !rs.length
+            ? { ...check, ok: "warn", code: "indexer_no_results", params: { word } }
+            : rs.some(hashed)
+              ? check
+              : // The builtin engine and qBittorrent refuse a release they cannot name by its hash.
+                { ...check, ok: "warn", code: "indexer_no_hash" },
         () => check,
       ),
   );

@@ -95,7 +95,7 @@ const Row = ({
             onChange={() =>
               void run(
                 () => indexers.update(x.name, { enabled: !x.enabled }),
-                ({ enabled }) => onChange({ enabled }),
+                ({ enabled, line }) => onChange({ enabled, line }),
               )
             }
           />
@@ -216,7 +216,8 @@ export const IndexersTab = () => {
               <Row
                 key={x.name}
                 x={x}
-                onChange={(now) => setList((l) => l?.map((y) => (y.name === x.name ? { ...y, ...now } : y)))}
+                // Not for one edited since: a slow check would be about what it was.
+                onChange={(now) => setList((l) => l?.map((y) => (y.spec === x.spec ? { ...y, ...now } : y)))}
                 onEdit={() => setEditing({ draft: { ...draftOf(x), isNew: false } })}
               />
             ))}

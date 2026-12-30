@@ -75,14 +75,17 @@ const fromRss = (name: string, cfg: CustomIndexer, xml: string): Release[] =>
     const magnet = cfg.magnet
       ? i.get(cfg.magnet)
       : (places.find((x) => x?.startsWith("magnet:")) ?? i.attr("magneturl"));
-    return toRelease(name, cfg, {
+    const infohash = i.attr("infohash");
+    const releases = toRelease(name, cfg, {
       title: cfg.title ? i.get(cfg.title) : i.title,
-      hash: cfg.hash ? i.get(cfg.hash) : i.attr("infohash"),
+      hash: cfg.hash ? i.get(cfg.hash) : link || magnet ? undefined : infohash,
       magnet,
       link,
       size: cfg.size ? i.get(cfg.size) : (i.size ?? i.attr("size")),
       seeders: cfg.seeders ? i.get(cfg.seeders) : i.attr("seeders"),
     });
+    // Beside a .torrent the attribute only names it: a magnet made of it would lack a private site's tracker.
+    return releases.map((r) => ({ ...r, infoHash: r.infoHash ?? infohash }));
   });
 
 // The releases in an answer, read by the indexer's mapping.

@@ -81,6 +81,24 @@ test("rss: standard elements by default, named elements when mapped", async () =
   ]);
 });
 
+test("rss: beside a .torrent the torznab infohash names it and makes no magnet; alone it is the magnet", async () => {
+  const attr = `<torznab:attr name="infohash" value="${HASH}"/>`;
+  serve(
+    `<rss><item><title>A</title><enclosure url="http://x/a.torrent"/>${attr}</item><item><title>B</title>${attr}</item></rss>`,
+  );
+  const [a, b] = (await custom("x", { ...base, format: "rss" }).search("a", "movie"))._unsafeUnwrap();
+  expect(a).toMatchObject({ url: "http://x/a.torrent", infoHash: HASH, magnet: undefined });
+  expect(b).toMatchObject({ infoHash: HASH, magnet: `magnet:?xt=urn:btih:${HASH}&dn=B` });
+});
+
+test("an error never repeats the address: the API key is in it", async () => {
+  const fake = () => Promise.reject(new Error('ZlibError fetching "https://indexer.example/s?q=a&apikey=SECRET"'));
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
+  const check = await custom("x", base).test();
+  expect(check).toMatchObject({ ok: false, code: "indexer_unreachable" });
+  expect(JSON.stringify(check)).not.toContain("SECRET");
+});
+
 test("kinds outside the list are not searched", async () => {
   serve("[]");
   const rs = (await custom("x", { ...base, kinds: ["movie"] }).search("a", "series"))._unsafeUnwrap();

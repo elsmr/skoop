@@ -41,7 +41,7 @@ const ANSWERS: Record<string, () => Response> = {
   "json.example": () => Response.json({ data: { list: [{ name: "Harbor.Lights.2017.1080p", ih: HASH }] } }),
   "xml.example": () =>
     new Response(
-      '<rss><item><title>Paper.Moons.1080p</title><enclosure url="https://xml.example/a.torrent"/></item></rss>',
+      '<rss><item><title>Paper.Moons.1080p</title><enclosure url="https://xml.example/a.torrent"/><torznab:attr name="infohash" value="1"/></item></rss>',
     ),
   "nab.example": () => new Response("<rss><channel></channel></rss>"),
   "page.example": () => new Response("<html></html>"),
@@ -124,9 +124,12 @@ test("import: the same address again keeps the mapping made by hand; a new key r
   };
   unwrap(saveIndexer(config, db, { name: "mine", spec, enabled: true }));
   const nab = (key: string) => `https://nab.example/api?apikey=${key}`;
-  const got = unwrap(await importIndexers(config, db, ["https://json.example/s?q=other", nab("old"), nab("new")]));
-  expect(got.map((x) => x.indexer?.name)).toEqual(["mine", "nab", "nab"]);
+  const paste = async (...lines: string[]) =>
+    unwrap(await importIndexers(config, db, lines)).map((x) => x.indexer?.name);
+  expect(await paste("https://json.example/s?q=other", nab("old"))).toEqual(["mine", "nab"]);
   expect(webIndexer(config, db, "mine")).toBeOk(expect.objectContaining({ spec }));
+  expect(await paste("https://json.example/s?q=other#kinds=series", nab("new"))).toEqual(["mine", "nab"]);
+  expect(webIndexer(config, db, "mine")).toBeOk(expect.objectContaining({ spec: { ...spec, kinds: ["series"] } }));
   expect(webIndexer(config, db, "nab")).toBeOk(
     expect.objectContaining({ spec: expect.objectContaining({ api_key: "new" }) }),
   );
@@ -141,4 +144,32 @@ test("import: one that config.toml has is left to it, and no other site takes a 
   expect(got[0]?.indexer).toMatchObject({ name: "toml", source: "config" });
   expect(got[1]?.indexer).toMatchObject({ name: "toml-2", source: "web" });
   expect(webIndexer(config, db, "toml")).toBeErr();
+});
+
+test("import: a line from someone else's list replaces neither a key nor a mapping, and turns nothing on", async () => {
+  sites();
+  const { db, config } = bare();
+  const mine = { kind: "torznab" as const, url: "https://gone.example/results/", api_key: "mine" };
+  unwrap(saveIndexer(config, db, { name: "gone", spec: mine, enabled: false }));
+  const [entry] = indexerEntries(config, db)._unsafeUnwrap();
+  const line = entry ? lineOf(entry) : "";
+  const paste = async (l: string) => unwrap(await importIndexers(config, db, [l]))[0]?.indexer?.name;
+  expect(await paste(line.replace("#name=gone&enabled=false", "#name=gone"))).toBe("gone");
+  expect(webIndexer(config, db, "gone")).toBeOk(expect.objectContaining({ enabled: false }));
+  expect(await paste(line.replace("mine", "theirs"))).toBe("gone-2");
+  expect(webIndexer(config, db, "gone")).toBeOk(
+    expect.objectContaining({ spec: expect.objectContaining({ api_key: "mine" }) }),
+  );
+  // Theirs is refused, so an address on its own changes nothing either.
+  expect(await paste("https://gone.example/results/api?apikey=other")).toBeUndefined();
+});
+
+test("import: one address for movies and one for series are two indexers, the same line twice is one", async () => {
+  sites();
+  const { db, config } = bare();
+  const url = "https://json.example/s?q=x";
+  const got = unwrap(
+    await importIndexers(config, db, [`${url}#kinds=movie`, `${url}#kinds=series`, `${url}#kinds=movie`]),
+  );
+  expect(got.map((x) => x.indexer?.name)).toEqual(["json", "json-2", "json"]);
 });

@@ -63,7 +63,11 @@ export const settingsHandlers = (
   const checks = new Map<string, T.IndexerView["check"]>();
   const testIndexer = (name: string, spec: T.IndexerSpec): RA<T.Check> =>
     lift(defaultTrackers(config, db)).andThen((trackers) =>
-      attemptAsync("api", indexerFrom(name, spec, trackers).test()).andTee((check) => checks.set(name, check)),
+      attemptAsync("api", indexerFrom(name, spec, trackers).test()).andTee((check) => {
+        // Not for a form being tried, nor for a slow test of what has been changed since.
+        const saved = indexerEntries(config, db).unwrapOr([]);
+        if (saved.some((e) => e.name === name && Bun.deepEquals(e.spec, spec))) checks.set(name, check);
+      }),
     );
   const viewOf = (e: T.IndexerEntry): T.IndexerView => ({ ...e, line: indexerLine(e), check: checks.get(e.name) });
   const indexerViews = (): RA<T.IndexerView[]> =>

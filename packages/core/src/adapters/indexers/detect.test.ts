@@ -77,6 +77,27 @@ test("a field given by hand wins over the one found", async () => {
   expect(d.releases[0]?.title).toBe("Papier");
 });
 
+test.each([
+  [{ title: "Tidewater 1", quality: "1080p WEB-DL", hash: HASH }, "title"],
+  [{ category: { name: "Movies 1080p" }, title: "Tidewater 1", hash: HASH }, "title"],
+  [{ heading: "Tidewater.1984.1080p.WEB-DL", hash: HASH }, "heading"],
+])("a quality or a category is not the title: %j", async (item, title) => {
+  expect((await look(JSON.stringify([item]))).spec).toMatchObject({ title });
+});
+
+test("a list of something else beside the results is not the results", async () => {
+  const item = { title: "A", hash: HASH };
+  const d = await look(JSON.stringify({ trending: [item, item], results: [item] }));
+  expect(d.spec).toMatchObject({ items: "results" });
+  const none = await look(JSON.stringify({ trending: [item, item], results: [] }));
+  expect(none.problem?.code).toBe("indexer_no_sample");
+});
+
+test("a size in kilobytes is left out", async () => {
+  const d = await look(JSON.stringify([{ title: "A", hash: HASH, size_kb: 4200000 }]));
+  expect(d.spec).toMatchObject({ size: undefined });
+});
+
 test("RSS: what the reader finds by itself stays unmapped, the rest is found", async () => {
   const d = await look(`<?xml version="1.0"?><rss xmlns:x="u"><channel><title>Site</title>
 <item><title>Harbor.Lights.2017.1080p</title><link>https://s.example/1</link>

@@ -29,10 +29,14 @@ const best = (columns: Column[], score: (c: Column) => number) =>
     .filter((c) => c.score > 0)
     .toSorted((a, b) => b.score - a.score)[0]?.name;
 
+// A category, a quality or an uploader has a name too.
+const OF_SOMETHING_ELSE = /categor|quality|user|uploader|tracker|group|genre|type|tag/i;
 const titleScore = (c: Column) => {
   if (share(c, (x) => URL_LIKE.test(x) || HASH.test(x) || /^[\d.]+$/.test(x)) > 0.5) return 0;
-  const called = /^(title|name|(release|torrent|raw|file)_?(title|name))$/.test(own(c.name)) ? 1 : 0;
-  return called + 2 * share(c, (x) => RELEASE.test(x));
+  const called = /^(title|name|(release|torrent|raw|file)_?(title|name))$/.test(own(c.name));
+  if (OF_SOMETHING_ELSE.test(c.name)) return 0;
+  const like = share(c, (x) => RELEASE.test(x));
+  return called ? 2 + like : like >= 0.5 ? like : 0;
 };
 const linkScore = (c: Column) =>
   !all(c, (x) => /^https?:\/\//i.test(x))
@@ -45,7 +49,7 @@ const linkScore = (c: Column) =>
 // A bare number under a megabyte is in some other unit; no size beats a wrong one, which would fail
 // every bitrate window.
 const sizeScore = (c: Column) =>
-  !/size|bytes|length/.test(own(c.name))
+  !/(size|bytes|length)(in)?(b|bytes)?$/.test(own(c.name))
     ? 0
     : all(c, (x) => /^\d+$/.test(x)) && c.values.some((x) => Number(x) >= 1e6)
       ? 2
@@ -84,6 +88,7 @@ const cells = (item: object, path = "", depth = 0): [string, string][] =>
     });
 
 type Found = { items: string | undefined; count: number; fields: Fields };
+const isResults = (l: Found) => /(result|torrent|item|release|hit|data)[^.]*$/i.test(l.items ?? "results");
 const lists = (x: unknown, path: string[] = []): Found[] => {
   if (Array.isArray(x)) {
     const items = x.filter(isObject);
@@ -98,9 +103,16 @@ const inJson = (body: unknown, options: Options): Found | "empty" | undefined =>
   const ranked = found
     .filter((l) => l.count > 0)
     .map((l) => ({ ...l, fields: { ...l.fields, ...options } }))
-    .toSorted((a, b) => Number(located(b.fields)) - Number(located(a.fields)) || b.count - a.count);
+    .toSorted(
+      (a, b) =>
+        Number(located(b.fields)) - Number(located(a.fields)) ||
+        Number(isResults(b)) - Number(isResults(a)) ||
+        b.count - a.count,
+    );
   const whole = ranked.find((l) => l.fields.title !== undefined && located(l.fields));
-  return whole ?? (found.some((l) => l.count === 0) ? "empty" : ranked[0]);
+  const none = found.some((l) => l.count === 0 && isResults(l));
+  // Other lists, of what is popular say, answer no search.
+  return whole && (isResults(whole) || !none) ? whole : found.some((l) => l.count === 0) ? "empty" : ranked[0];
 };
 
 // ---- RSS -------------------------------------------------------------------

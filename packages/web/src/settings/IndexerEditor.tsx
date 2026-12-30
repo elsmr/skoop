@@ -129,6 +129,7 @@ const ADVICE: Record<string, (p: Record<string, string>) => string> = {
   indexer_web_page: () => msg.ix_web_page(),
   indexer_said: (p) => msg.ix_said({ host: p.host ?? "", said: p.said ?? "" }),
   indexer_no_results: (p) => msg.ix_no_results({ word: p.word ?? "" }),
+  indexer_no_hash: () => msg.ix_no_hash(),
   indexer_no_sample: (p) => msg.ix_no_sample({ word: p.word ?? "" }),
   indexer_no_fields: () => msg.ix_no_fields(),
   indexer_not_understood: () => msg.ix_not_understood(),

@@ -31,7 +31,7 @@ export { ffprobeCheck } from "./probe";
 export { toCheck } from "./check";
 export { resultCheck } from "./indexers/answer";
 export { detect } from "./indexers/detect";
-export { type Line, lineOf, nameFor, parseLine } from "./indexers/line";
+export { type Line, lineOf, named, nameFor, parseLine } from "./indexers/line";
 export { subtitleProviders } from "./subtitles";
 
 export type Adapters = {
