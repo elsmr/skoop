@@ -3,6 +3,7 @@ import type {
   ClientsView,
   DirsView,
   HealthReport,
+  IndexerImported,
   IndexerSpec,
   IndexerView,
   LibraryView,
@@ -22,6 +23,7 @@ export const indexers = {
   list: () => call<IndexerView[]>("/api/indexers"),
   save: (name: string, spec: IndexerSpec, enabled = true) =>
     call<IndexerView>("/api/indexers", json({ name, spec, enabled })),
+  import: (lines: string[]) => call<IndexerImported[]>("/api/indexers/import", json({ lines })),
   update: (name: string, patch: { enabled?: boolean; spec?: IndexerSpec }) =>
     call<IndexerView>(`/api/indexers/${encodeURIComponent(name)}`, json(patch, "PATCH")),
   remove: (name: string) =>

@@ -1,9 +1,8 @@
-import * as v from "valibot";
 import type { Indexer, Kind, Release } from "@skoop/contract";
-import { toCheck } from "../check";
-import { getJson, getText } from "../http";
+import type { HttpInit } from "../http";
 import { parseSize, rssItems } from "../rss";
-import { okAsync } from "@skoop/std/result";
+import { ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
+import { ask, PROBE, resultCheck } from "./answer";
 
 export type CustomIndexer = {
   url: string;
@@ -27,13 +26,13 @@ const magnetFor = (hash: string, name: string, trackers: string[]) =>
     ...trackers.map((t) => `tr=${encodeURIComponent(t)}`),
   ].join("&");
 
-const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object";
+export const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object";
 
 // "a.b.c" into a parsed JSON body; undefined on any miss.
 const pick = (obj: unknown, path?: string): unknown =>
   path === undefined ? obj : path.split(".").reduce<unknown>((o, k) => (isObject(o) ? o[k] : undefined), obj);
 
-const str = (x: unknown) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : undefined);
+export const str = (x: unknown) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : undefined);
 
 type Fields = { title?: string; hash?: string; magnet?: string; link?: string; size?: string; seeders?: string };
 
@@ -71,29 +70,40 @@ const fromJson = (name: string, cfg: CustomIndexer, body: unknown): Release[] =>
 
 const fromRss = (name: string, cfg: CustomIndexer, xml: string): Release[] =>
   rssItems(xml).flatMap((i) => {
-    const link = cfg.link ? i.get(cfg.link) : (i.enclosure ?? (i.link?.startsWith("http") ? i.link : undefined));
-    const magnet = cfg.magnet ? i.get(cfg.magnet) : i.link?.startsWith("magnet:") ? i.link : undefined;
-    return toRelease(name, cfg, {
+    const places = [i.enclosure, i.link];
+    const link = cfg.link ? i.get(cfg.link) : places.find((x) => x?.startsWith("http"));
+    const magnet = cfg.magnet
+      ? i.get(cfg.magnet)
+      : (places.find((x) => x?.startsWith("magnet:")) ?? i.attr("magneturl"));
+    const infohash = i.attr("infohash");
+    const releases = toRelease(name, cfg, {
       title: cfg.title ? i.get(cfg.title) : i.title,
-      hash: cfg.hash ? i.get(cfg.hash) : undefined,
+      hash: cfg.hash ? i.get(cfg.hash) : link || magnet ? undefined : infohash,
       magnet,
       link,
-      size: cfg.size ? i.get(cfg.size) : i.size,
+      size: cfg.size ? i.get(cfg.size) : (i.size ?? i.attr("size")),
       seeders: cfg.seeders ? i.get(cfg.seeders) : i.attr("seeders"),
     });
+    // Beside a .torrent the attribute only names it: a magnet made of it would lack a private site's tracker.
+    return releases.map((r) => ({ ...r, infoHash: r.infoHash ?? infohash }));
   });
 
-const fill = (cfg: CustomIndexer, query: string, kind: Kind) =>
+// The releases in an answer, read by the indexer's mapping.
+export const releasesIn = (name: string, cfg: CustomIndexer, body: string): R<Release[]> =>
+  cfg.format === "json" ? parseJson(body, name).map((x) => fromJson(name, cfg, x)) : ok(fromRss(name, cfg, body));
+
+export const fill = (cfg: Pick<CustomIndexer, "url" | "cat">, query: string, kind: Kind) =>
   cfg.url.replace("{query}", encodeURIComponent(query)).replace("{cat}", encodeURIComponent(cfg.cat?.[kind] ?? ""));
 
 export const custom = (name: string, cfg: CustomIndexer): Indexer => {
-  const fetch = (query: string, kind: Kind) =>
-    cfg.format === "json"
-      ? getJson(name, fill(cfg, query, kind), v.unknown()).map((body) => fromJson(name, cfg, body))
-      : getText(name, fill(cfg, query, kind)).map((xml) => fromRss(name, cfg, xml));
+  const fetch = (query: string, kind: Kind, init: HttpInit = {}): RA<Release[]> =>
+    ask(name, fill(cfg, query, kind), {
+      ...init,
+      ...(cfg.format === "json" && { headers: { Accept: "application/json" } }),
+    }).andThen((body) => releasesIn(name, cfg, body));
   return {
     name,
     search: (query, kind) => (cfg.kinds.includes(kind) ? fetch(query, kind) : okAsync([])),
-    test: () => toCheck(name, fetch("test", cfg.kinds[0] ?? "movie"), (rs) => `${rs.length} results for "test"`),
+    test: () => resultCheck(name, PROBE, fetch(PROBE, cfg.kinds[0] ?? "movie", { retries: 2 })),
   };
 };

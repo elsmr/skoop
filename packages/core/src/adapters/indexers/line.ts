@@ -1,0 +1,156 @@
+// An indexer as one line of text: its search URL, then after a # what the URL does not say, as
+// `key=value&…`. `format` in there marks a line that says everything, as exports do.
+import { type CustomIndexerConfig, IndexerSpec, type IndexerEntry, invalid, parse } from "@skoop/contract";
+import { err, ok, type R } from "@skoop/std/result";
+import { qs } from "../http";
+import { PROBE } from "./answer";
+
+const FIELDS = ["items", "title", "hash", "magnet", "link", "size", "seeders"] as const;
+const KEYS = new Set<string>([...FIELDS, "name", "enabled", "format", "kinds", "cat.movie", "cat.series", "tracker"]);
+
+// Names are for URLs and the CLI; one from config.toml may be anything, so it is made to fit.
+export const named = (text: string) =>
+  text
+    .replace(/[^a-z0-9_-]+/gi, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, 40) || "indexer";
+
+export type Options = Partial<Pick<CustomIndexerConfig, (typeof FIELDS)[number] | "kinds" | "cat" | "trackers">>;
+export type Line = {
+  name?: string;
+  enabled?: boolean;
+  // `complete`: spelled out by its fragment, to be saved whether or not it answers now.
+  // `known`: a Torznab URL, which has one shape. `found`: a search URL whose answer has to be looked at.
+} & (
+  | { state: "complete" | "known"; spec: IndexerSpec }
+  | { state: "found"; url: string; word: string; options: Options }
+);
+
+const DEFAULT_KINDS = "movie,series";
+
+export const lineOf = ({ name, enabled, spec }: Pick<IndexerEntry, "name" | "enabled" | "spec">): string => {
+  const url = spec.url.replace(/#.*$/, "");
+  const about = { name, enabled: enabled ? undefined : false };
+  if (spec.kind === "torznab")
+    return `${url.replace(/\/$/, "")}/api?${qs({ apikey: spec.api_key })}#${qs({ ...about, format: "torznab" })}`;
+  const kinds = spec.kinds.join(",");
+  const options = qs({
+    ...about,
+    format: spec.format,
+    kinds: kinds === DEFAULT_KINDS ? undefined : kinds,
+    "cat.movie": spec.cat?.movie,
+    "cat.series": spec.cat?.series,
+    ...Object.fromEntries(FIELDS.map((f) => [f, spec[f]])),
+  });
+  return `${url}#${[options, ...spec.trackers.map((tracker) => qs({ tracker }))].join("&")}`;
+};
+
+const param = (url: string, name: string) =>
+  [...new URL(url).searchParams].find(([k]) => k.toLowerCase() === name)?.[1];
+
+const torznabSpec = (url: string, api_key: string): IndexerSpec => ({
+  kind: "torznab",
+  url: url.replace(/\?.*$/, "").replace(/\/(api\/?)?$/, ""),
+  api_key,
+});
+
+// What sites call the parameter that holds the search, likeliest first.
+const SEARCH = ["q", "query", "search", "keyword", "keywords", "term", "searchterm", "search_query", "text", "s"];
+// `search=1` and `s=seeders` are switches and orders, not searches.
+const SWITCH =
+  /^([01]|true|false|yes|no|on|off|asc|desc|seed(er)?s|leech(er)?s|size|date|added|time|latest|name|title)$/i;
+
+// The URL with {query} where its search word is, and that word: it had results for whoever copied it.
+const slotted = (url: string): { url: string; word: string } | undefined => {
+  if (url.includes("{query}")) return { url, word: PROBE };
+  const [base = "", ...rest] = url.split("?");
+  const pairs = rest.join("?").split("&");
+  const keys = pairs.map((p) => p.replace(/=.*$/, "").toLowerCase());
+  const key = SEARCH.find(
+    (k) => keys.includes(k) && (k === "q" || k === "query" || !SWITCH.test(param(url, k)?.trim() ?? "")),
+  );
+  if (key === undefined) return undefined;
+  const at = keys.indexOf(key);
+  const word = param(url, key)?.trim();
+  return {
+    url: `${base}?${pairs.with(at, `${pairs[at]?.replace(/=.*$/, "")}={query}`).join("&")}`,
+    word: word ? word : PROBE,
+  };
+};
+
+const kindsIn = (text: string) =>
+  text
+    .toLowerCase()
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+const optionsOf = (given: URLSearchParams): Options => {
+  const kinds = given.get("kinds");
+  const [movie, series] = [given.get("cat.movie") ?? undefined, given.get("cat.series") ?? undefined];
+  const trackers = given.getAll("tracker");
+  return {
+    ...Object.fromEntries(FIELDS.flatMap((f) => (given.has(f) ? [[f, given.get(f) ?? ""]] : []))),
+    ...(kinds !== null && { kinds: kindsIn(kinds).flatMap((k) => (k === "movie" || k === "series" ? [k] : [])) }),
+    ...((movie !== undefined || series !== undefined) && { cat: { movie, series } }),
+    ...(trackers.length && { trackers }),
+  };
+};
+
+const FUNCTIONS = /^(search|caps|tvsearch|movie|music|audio|book)$/i;
+
+export const parseLine = (line: string): R<Line> => {
+  const [address = "", ...after] = line.trim().split("#");
+  const url = address.trim().replace(/%7B(query|cat)%7D/gi, (_, slot: string) => `{${slot.toLowerCase()}}`);
+  if (!/^https?:\/\//i.test(url) || !URL.canParse(url))
+    return err(invalid("a line starts with http:// or https://", "indexer_bad_url"));
+  // A `#top` or `#/search?q=x` came with the address; only `key=value` is meant for Skoop.
+  const fragment = after.join("#");
+  const given = new URLSearchParams(/^[\w.]+=/.test(fragment) ? fragment : "");
+  const kind = kindsIn(given.get("kinds") ?? "").find((k) => k !== "movie" && k !== "series");
+  const odd = [...given.keys()].find((k) => !KEYS.has(k)) ?? (kind === undefined ? undefined : `kinds=${kind}`);
+  if (odd !== undefined) return err(invalid(`'${odd}' after the # is not a field`, "indexer_bad_option", { key: odd }));
+  const name = given.get("name");
+  const about = {
+    name: name === null ? undefined : named(name),
+    enabled: given.has("enabled") ? given.get("enabled") !== "false" : undefined,
+  };
+  const format = given.get("format");
+  const options = optionsOf(given);
+  if (format !== null && format !== "torznab")
+    return parse(
+      "invalid",
+      IndexerSpec,
+    )({ kind: "custom", ...options, url, format }).map((spec) => ({
+      ...about,
+      state: "complete",
+      spec,
+    }));
+  const key = param(url, "apikey");
+  const slot = slotted(url);
+  const torznab = /\/(torznab|newznab)(\/|$)/i.test(new URL(url).pathname);
+  // A JSON API may take an `apikey` too; only Torznab has nothing else to say, or one of its functions in `t`.
+  if (format === "torznab" || (key !== undefined && (torznab || !slot || FUNCTIONS.test(param(url, "t") ?? ""))))
+    return key === undefined
+      ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
+      : ok({ ...about, state: format === "torznab" ? "complete" : "known", spec: torznabSpec(url, key) });
+  if (!slot)
+    return torznab
+      ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
+      : err(invalid("no search word in this address: put {query} where it goes", "indexer_no_query"));
+  return ok({ ...about, state: "found", ...slot, options });
+};
+
+// What to call a new one: the name it came with, else Jackett's own id for it, else its site.
+export const nameFor = ({ name, spec }: { name?: string; spec: IndexerSpec }, taken: Set<string>): string => {
+  const url = new URL(spec.url.replaceAll(/\{(query|cat)\}/g, "x"));
+  const labels = url.hostname.split(".").filter((l) => !/^(www|api|rss|feeds?)$/i.test(l));
+  const numeric = /^[\d.]+$|^\[|^localhost$/.test(url.hostname);
+  const site = numeric ? spec.kind : labels.length > 1 ? labels.slice(0, -1).join("-") : (labels[0] ?? "");
+  const base = name ?? named(/\/indexers\/(?!all\/)([^/]+)/.exec(url.pathname)?.[1] ?? site);
+  const free = (n: number): string => {
+    const next = n === 1 ? base : `${base.slice(0, 36)}-${n}`;
+    return taken.has(next) ? free(n + 1) : next;
+  };
+  return free(1);
+};

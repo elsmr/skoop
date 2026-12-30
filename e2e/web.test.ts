@@ -225,23 +225,42 @@ test("settings: the owner adds an indexer that searches at once, checks the syst
   await page.goto(`${d.url}/settings/indexers`);
   // config.toml's indexer is listed and read-only; the fresh daemon knows no other.
   await visible(page.getByLabel("fake is set in config.toml"));
+  const box = page.getByLabel("Paste addresses, one per line");
+  await box.fill(
+    [
+      "http://json.fake/json-search?q=harbor",
+      "http://xml.fake/rss-search?q=harbor",
+      "http://page.fake/web-page?q=harbor",
+    ].join("\n"),
+  );
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByLabel("Name").fill("second");
-  await page.getByLabel("Kind").selectOption("torznab");
-  await page.getByLabel("URL", { exact: true }).fill("http://torznab.fake/torznab");
-  await page.getByLabel("API key").fill("x");
+  await visible(page.getByRole("switch", { name: "json enabled" }));
+  await visible(page.getByRole("switch", { name: "xml enabled" }));
+  // The one that cannot work says why, and is back in the box to be put right.
+  await visible(page.getByText("This is a web page, not results Skoop can read."));
+  expect(await box.inputValue()).toBe("http://page.fake/web-page?q=harbor");
+  expect(await page.getByLabel("Info hash").count()).toBe(0);
+  // No restart: the next search already asks all three, and each has the same releases.
+  type Outcomes = { outcomes: { indexer: string; releases: number; error?: string }[] };
+  const outcomes = async () =>
+    (await d.api<Outcomes>(`/api/items/${MOVIE.imdb_id}/candidates`)).outcomes.toSorted((a, b) =>
+      a.indexer.localeCompare(b.indexer),
+    );
+  const all = await outcomes();
+  expect(all.map((o) => o.indexer)).toEqual(["fake", "json", "xml"]);
+  expect(all.map((o) => o.error)).toEqual([undefined, undefined, undefined]);
+  expect(new Set(all.map((o) => o.releases)).size).toBe(1);
+  expect(all[0]?.releases).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Edit json" }).click();
+  await page.getByRole("button", { name: "Advanced" }).click();
+  expect(await page.getByLabel("Info hash").inputValue()).toBe("info_hash");
   await page.getByRole("button", { name: "Test" }).click();
-  await visible(page.getByText("caps ok"));
-  await page.getByRole("button", { name: "Save" }).click();
-  await visible(page.getByRole("switch", { name: "second enabled" }));
-  // No restart: the next search already asks both.
-  const cands = await d.api<{ outcomes: { indexer: string }[] }>(`/api/items/${MOVIE.imdb_id}/candidates`);
-  expect(cands.outcomes.map((o) => o.indexer).toSorted()).toEqual(["fake", "second"]);
-  await page.getByRole("switch", { name: "second enabled" }).click();
-  await until(async () => {
-    const c = await d.api<{ outcomes: { indexer: string }[] }>(`/api/items/${MOVIE.imdb_id}/candidates`);
-    return c.outcomes.length === 1 ? true : undefined;
-  }, 10_000);
+  await visible(page.getByRole("dialog").getByText(/\d+ results? for/));
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("switch", { name: "json enabled" }).click();
+  await page.getByRole("switch", { name: "xml enabled" }).click();
+  await until(async () => ((await outcomes()).length === 1 ? true : undefined), 10_000);
 
   await page.getByRole("tab", { name: "System" }).click();
   await visible(page.getByRole("status").filter({ hasText: /Local checks pass|failed/ }));

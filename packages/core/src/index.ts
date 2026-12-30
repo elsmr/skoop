@@ -54,12 +54,19 @@ export * from "./db/settings";
 export * from "./db/watch";
 export { type User, type WatchRow, type Session, type OAuthCode, type OAuthToken, type IndexerRow } from "./db/schema";
 export { byGroup, collectChecks, type DoctorInput } from "./flow/doctor";
-export { activeIndexers, defaultTrackers, indexerEntries, saveIndexer, webIndexer } from "./flow/indexers";
+export {
+  activeIndexers,
+  defaultTrackers,
+  importIndexers,
+  indexerEntries,
+  saveIndexer,
+  webIndexer,
+} from "./flow/indexers";
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
 export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
 export { effectiveQuality, qualityView, saveQuality } from "./flow/quality";
 export { playbackView, savePlayback } from "./flow/playback";
-export { indexerFrom } from "./adapters";
+export { indexerFrom, lineOf as indexerLine } from "./adapters";
 export {
   deleteFollow,
   emit,

@@ -42,6 +42,8 @@ const offline = Bun.serve({
   port: 0,
   fetch: async (req) => {
     if (new URL(req.url).pathname.includes("search=slow")) await Bun.sleep(SLOW_MS);
+    if (new URL(req.url).pathname === "/site.example/s")
+      return Response.json([{ name: "Harbor.Lights.2017.1080p", info_hash: "a1".repeat(20) }]);
     return new URL(req.url).pathname === "/client.example/mcp.json"
       ? Response.json({
           client_id: APP,
@@ -609,6 +611,20 @@ test("candidates with no indexers says so; a web-managed one takes part at once"
   expect(off.reason).toBe("no indexers configured");
   expect(await (await fetch(url("/api/indexers/local"), { method: "DELETE" })).json()).toEqual({ deleted: true });
   expect((await fetch(url("/api/indexers/local"), { method: "DELETE" })).status).toBe(404);
+});
+
+test("indexers: lines are imported or answered for, and the list gives them back as lines", async () => {
+  type Imported = { line: string; check: { ok: unknown; code?: string }; indexer?: { name: string; line: string } }[];
+  const send = async (lines: string[]) => fetch(url("/api/indexers/import"), json("POST", { lines }));
+  expect((await send([])).status).toBe(400);
+  const got: Imported = await (await send(["https://site.example/s?q=x#name=pasted", "nonsense"])).json();
+  expect(got).toMatchObject([
+    { check: { ok: true }, indexer: { name: "pasted", source: "web", spec: { format: "json", hash: "info_hash" } } },
+    { line: "nonsense", check: { ok: false, code: "indexer_bad_url" } },
+  ]);
+  const listed: { name: string; line: string }[] = await (await fetch(url("/api/indexers"))).json();
+  expect(listed.map((x) => x.line)).toEqual([got[0]?.indexer?.line ?? ""]);
+  expect((await fetch(url("/api/indexers/pasted"), { method: "DELETE" })).status).toBe(200);
 });
 
 test("trackers: with none in config the web list is in force; an empty PUT clears it", async () => {

@@ -666,6 +666,25 @@
         },
         "required": {
           "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
         }
       },
       "required": [
@@ -2544,6 +2563,45 @@
         "spec"
       ]
     },
+    "IndexerImport": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "IndexerImported": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "indexer": {
+          "$ref": "#/$defs/IndexerView"
+        },
+        "spec": {
+          "$ref": "#/$defs/IndexerSpec"
+        }
+      },
+      "required": [
+        "line",
+        "check"
+      ]
+    },
     "IndexerPatch": {
       "type": "object",
       "properties": {
@@ -2724,6 +2782,9 @@
         "spec": {
           "$ref": "#/$defs/IndexerSpec"
         },
+        "line": {
+          "type": "string"
+        },
         "check": {
           "$ref": "#/$defs/Check"
         }
@@ -2732,7 +2793,8 @@
         "name",
         "source",
         "enabled",
-        "spec"
+        "spec",
+        "line"
       ]
     },
     "Indexing": {

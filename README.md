@@ -127,13 +127,21 @@ skoop status -w                  # what the daemon is doing, live
 
 ### Add an indexer
 
-Skoop ships no indexers, and doesn't need Jackett or Prowlarr to reach one:
+Skoop ships no indexers, and doesn't need Jackett or Prowlarr to reach one. Paste addresses under
+Settings › Indexers, one per line:
 
-- **JSON / RSS site**: the site has a search URL that returns JSON or RSS. Add it directly.
-- **Torznab**: the site gives you a Torznab or Newznab URL and API key, or has no search API and you
-  reach it through Jackett or Prowlarr.
+- **JSON / RSS site**: the address of a search on the site's API or feed, such as
+  `https://json.example/search?q=test`. Skoop swaps the search word, or put `{query}` where it goes.
+- **Torznab**: the Torznab or Newznab URL with its API key, `https://torznab.example/api?apikey=…`,
+  from the site or from Jackett or Prowlarr.
 
-These are `config.toml` tables; the form takes the same values. A JSON site that answers
+Skoop asks each one once, works out the format and which fields hold what, and adds those that
+work; a line from **Copy all** says it all itself, and is added even while the site is down. Where it gets a field wrong, say so after a `#`: `…/search?q=test#hash=info_hash&kinds=series`,
+with the names below (`cat.movie`, `cat.series` and `tracker`, once per tracker, for the nested
+ones), or use **Advanced** in the form. **Copy all** gives the list back in the same form, API keys
+included, to paste into another Skoop.
+
+The same can be written in `config.toml`. A JSON site that answers
 `{"results": [{"name": "…", "info_hash": "…", "size": 4200000000, "seeders": 12}]}`:
 
 ```toml
@@ -158,7 +166,7 @@ format = "rss"
 seeders = "seeders"                         # <seeders>12</seeders>
 ```
 
-**Test** in the form tries it before you save. Every key is in the
+Every key is in the
 [configuration reference](#configuration-reference).
 
 ### Installing the TV app

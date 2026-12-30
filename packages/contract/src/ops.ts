@@ -31,6 +31,8 @@ import {
   FollowResult,
   FollowUpdate,
   HealthReport,
+  IndexerImport,
+  IndexerImported,
   IndexerPatch,
   IndexerSave,
   IndexerTest,
@@ -483,6 +485,15 @@ export const ops = {
     summary: "Add or replace an indexer managed here, and test it.",
     body: IndexerSave,
     output: IndexerView,
+  },
+  importIndexers: {
+    method: "POST",
+    path: "/api/indexers/import",
+    scope: "settings:write",
+    summary:
+      "Add indexers from lines of text, each a search URL or a Torznab URL with its API key. Every one is asked once to find out its format; those that work are saved, the rest say why not.",
+    body: IndexerImport,
+    output: v.array(IndexerImported),
   },
   testIndexer: {
     method: "POST",

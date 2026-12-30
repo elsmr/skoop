@@ -1,10 +1,34 @@
-import { configIndexerSpecs, indexerFrom, type IndexerSpec } from "../adapters";
+import {
+  configIndexerSpecs,
+  detect,
+  indexerFrom,
+  type IndexerSpec,
+  type Line,
+  named,
+  nameFor,
+  parseLine,
+  resultCheck,
+  toCheck,
+} from "../adapters";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import type { IndexerRow } from "../db/schema";
-import { Trackers, invalid, type Indexer, type IndexerEntry } from "@skoop/contract";
+import { type Check, Trackers, invalid, type Indexer, type IndexerEntry } from "@skoop/contract";
 import { getSetting, listIndexers, putIndexer, TRACKERS_KEY } from "../db/settings";
-import { err, fail, ok, type R } from "@skoop/std/result";
+import {
+  err,
+  errAsync,
+  fail,
+  type Failure,
+  fromSafe,
+  lift,
+  ok,
+  okAsync,
+  pool,
+  type R,
+  type RA,
+  traverse,
+} from "@skoop/std/result";
 
 // Every indexer the daemon knows: config.toml's (read-only from the web) and
 // the ones saved from the web, which can be switched off without deleting.
@@ -50,3 +74,91 @@ export const saveIndexer = (
   config.indexers.custom[p.name] || config.indexers.torznab[p.name]
     ? err(fromConfig(p.name))
     : putIndexer(db, p.name, p.spec, p.enabled);
+
+// ---- from lines of text ----------------------------------------------------
+
+// Without `indexer` the line was not saved, and `check` says why.
+export type Imported = { line: string; check: Check; indexer?: IndexerEntry; spec?: IndexerSpec };
+// `keep`: what to save, over the entry named `over` if it is one that is here.
+type Looked = {
+  line: string;
+  check: Check;
+  spec?: IndexerSpec;
+  keep?: { name?: string; enabled?: boolean; spec: IndexerSpec };
+  over?: string;
+};
+
+// A Torznab address works with and without its last slash.
+const plain = (spec: IndexerSpec): IndexerSpec =>
+  spec.kind === "torznab" ? { ...spec, url: spec.url.replace(/\/$/, "") } : spec;
+const same = (a: IndexerSpec, b: IndexerSpec) => Bun.deepEquals(plain(a), plain(b));
+
+// The one a line is about, if it is here already. One that says everything may come from someone else's
+// list, so there the name and the API key have to be the same too.
+const about = (l: Line, entries: IndexerEntry[]) =>
+  entries.find(({ name, spec }) => {
+    if (l.name !== undefined && named(name) !== l.name) return false;
+    if (l.state === "found") return spec.kind === "custom" && spec.url === l.url;
+    const [a, b] = [plain(spec), plain(l.spec)];
+    if (a.url !== b.url || a.kind !== b.kind) return false;
+    return l.state === "known" || a.kind !== "torznab" || b.kind !== "torznab" || a.api_key === b.api_key;
+  });
+
+const look =
+  (entries: IndexerEntry[], trackers: string[]) =>
+  (line: string): RA<Looked> => {
+    const refused = (name: string, f: Failure): RA<Looked> =>
+      fromSafe(toCheck(name, errAsync(f))).map((check) => ({ line, check }));
+    const parsed = parseLine(line);
+    if (parsed.isErr()) return refused("indexer", parsed.error);
+    const l = parsed.value;
+    const here = about(l, entries);
+    const called = here?.name ?? l.name ?? new URL(l.state === "found" ? l.url : l.spec.url).hostname;
+    const { name, enabled } = l;
+    // What works is kept; what does not only when that loses nothing.
+    const tested = (spec: IndexerSpec, complete: boolean) =>
+      fromSafe(indexerFrom(called, spec, trackers).test()).map((check): Looked =>
+        check.ok !== false || (here ? same(here.spec, spec) : complete)
+          ? { line, check, keep: { name, enabled, spec }, over: here?.name }
+          : { line, check, spec },
+      );
+    if (l.state !== "found") return tested(l.spec, l.state === "complete");
+    // Detection must not undo a mapping made by hand, so a known address only changes in what the line says.
+    if (here?.spec.kind === "custom") return tested({ ...here.spec, ...l.options }, false);
+    return detect(called, l)
+      .andThen(({ spec, releases, problem }): RA<Looked> =>
+        problem || !spec
+          ? refused(called, problem ?? fail("indexers", "nothing found")).map((r) => ({ ...r, spec }))
+          : fromSafe(resultCheck(called, l.word, okAsync(releases))).map((check) => ({
+              line,
+              check,
+              keep: { name, enabled, spec },
+            })),
+      )
+      .orElse((f) => refused(called, f));
+  };
+
+const keep = (config: Config, db: Db, { line, check, spec, keep: k, over }: Looked): R<Imported> =>
+  indexerEntries(config, db).andThen((entries): R<Imported> => {
+    if (!k) return ok({ line, check, spec });
+    const done = (indexer: IndexerEntry): Imported => ({ line, check: { ...check, name: indexer.name }, indexer });
+    // `over` was looked up before the asking; the same line twice in one paste is only seen here.
+    const target =
+      entries.find((e) => e.name === over) ??
+      entries.find((e) => same(e.spec, k.spec) && (k.name === undefined || named(e.name) === k.name));
+    if (target?.source === "config") return ok(done(target));
+    const name = target?.name ?? nameFor(k, new Set(entries.map((e) => e.name)));
+    const enabled = k.enabled ?? target?.enabled ?? true;
+    return saveIndexer(config, db, { name, spec: k.spec, enabled }).map((row) =>
+      done({ name, source: "web", enabled: row.enabled, spec: row.spec }),
+    );
+  });
+
+// Each line asked at the same time, then saved in order, so names given here do not depend on
+// which site is quickest.
+export const importIndexers = (config: Config, db: Db, lines: string[]): RA<Imported[]> =>
+  lift(indexerEntries(config, db))
+    .andThen((entries) =>
+      lift(defaultTrackers(config, db)).andThen((trackers) => pool(lines, 8, look(entries, trackers))),
+    )
+    .andThen((looked) => traverse(looked, (x) => lift(keep(config, db, x))));
