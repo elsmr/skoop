@@ -4,21 +4,14 @@ import { FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LibraryView } from "@skoop/contract";
 import { roots } from "@/api/settings";
-import { type PickedRoot, pickFolders, type ShellServer, shellServer } from "@/player/native";
+import { type PickedRoot, pickFolders, shellServer } from "@/player/native";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
-import { settable } from "./onboarding";
+import { type Fresh, KINDS, libraryOf, settable } from "./onboarding";
 import { PathInput } from "./PathInput";
 
-type Fresh = NonNullable<ShellServer["fresh"]>;
+const NAME = { movies: msg.movies, series: msg.series };
 type Choice = "fresh" | "media";
-
-// Where the folders go when nothing of a kind was picked.
-const libraryOf = (fresh: Fresh, choice: Choice, picked: PickedRoot[]) => {
-  const of = (kind: PickedRoot["kind"]) => picked.filter((r) => r.kind === kind).map((r) => r.path);
-  const pick = (kind: PickedRoot["kind"]) => (choice === "media" && of(kind).length > 0 ? of(kind) : [fresh[kind]]);
-  return { movies: pick("movies"), series: pick("series") };
-};
 
 const Option = ({ value, title, hint }: { value: Choice; title: string; hint: string }) => (
   <Radio
@@ -27,7 +20,7 @@ const Option = ({ value, title, hint }: { value: Choice; title: string; hint: st
   >
     <span className="min-w-0">
       <span className="block text-body font-medium">{title}</span>
-      <span className="mt-0.5 block text-2xs break-words text-muted-foreground">{hint}</span>
+      <span className="mt-0.5 block text-2xs wrap-anywhere text-muted-foreground">{hint}</span>
     </span>
   </Radio>
 );
@@ -67,7 +60,6 @@ const Picked = ({ rows, onChange }: { rows: PickedRoot[]; onChange: (next: Picke
 
 type Props = { library: LibraryView; onSaved: (now: LibraryView) => void; onSkip: () => void };
 
-const KINDS = ["movies", "series"] as const;
 // The folders chosen here before, for someone who comes back to the step.
 const chosen = (library: LibraryView, fresh: Fresh): PickedRoot[] => {
   const picked = KINDS.flatMap((kind) =>
@@ -100,8 +92,14 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
     pick(pickFolders, (found) =>
       setPicked((was) => [...was, ...found.filter((r) => !was.some((x) => x.path === r.path))]),
     );
-  const folders = libraryOf(fresh, choice, picked);
   const open = KINDS.filter((k) => settable(library[k]));
+  // Set outside the app: not for this page to change, nor to put a folder in.
+  const fixed = KINDS.filter((kind) => !open.includes(kind)).flatMap((kind) =>
+    library[kind].paths.map((path) => ({ path, kind, copies: false })),
+  );
+  const mine = picked.filter((r) => open.includes(r.kind));
+  const start = libraryOf(fresh, fixed);
+  const folders = choice === "media" ? libraryOf(fresh, [...fixed, ...mine]) : start;
   const choose = (next: string) => {
     setChoice(next === "media" ? "media" : "fresh");
     if (next === "media" && picked.length === 0) void add();
@@ -113,20 +111,35 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
         <Option
           value="fresh"
           title={msg.start_fresh()}
-          hint={msg.start_fresh_hint({ movies: fresh.movies, series: fresh.series })}
+          hint={msg.start_fresh_hint({ movies: start.movies.join(", "), series: start.series.join(", ") })}
         />
         <Option value="media" title={msg.i_have_media()} hint={msg.i_have_media_hint()} />
       </RadioGroup>
       {choice === "media" && (
         <div className="space-y-3">
           <Picked rows={picked} onChange={setPicked} />
+          {mine.length > 0 &&
+            open
+              .filter((k) => !mine.some((r) => r.kind === k))
+              .map((k) => (
+                <p key={k} className="text-meta wrap-anywhere text-muted-foreground">
+                  {folders[k][0] === undefined ? (
+                    msg.setup_kind_needs({ kind: NAME[k]() })
+                  ) : (
+                    <>
+                      {msg.setup_kind_goes({ kind: NAME[k]() })}{" "}
+                      <span className="text-foreground">{folders[k][0]}</span>
+                    </>
+                  )}
+                </p>
+              ))}
           <Button size="sm" variant="secondary" icon={<FolderPlus />} loading={picking} onClick={() => void add()}>
             {msg.add_folders()}
           </Button>
         </div>
       )}
       <Foot
-        disabled={choice === "media" && picked.length === 0}
+        disabled={(choice === "media" && mine.length === 0) || open.some((k) => folders[k].length === 0)}
         saving={saving}
         onSave={() => void save(() => roots.set(Object.fromEntries(open.map((k) => [k, folders[k]]))), onSaved)}
         onSkip={onSkip}
@@ -134,8 +147,6 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
     </>
   );
 };
-
-const NAME = { movies: msg.movies, series: msg.series };
 
 // Paths on the server, which a browser cannot pick from.
 const Typed = ({ library, onSaved, onSkip }: Props) => {

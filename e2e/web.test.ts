@@ -34,27 +34,36 @@ afterAll(async () => {
 
 // A page as packages/desktop shows it: the shell's init script and IPC, with
 // server_info naming `window.shellCode` as the built-in server's current code
-// and `fresh` as where a new library goes.
+// and `fresh` as where a new library goes. The folder picker answers `picks`.
 // Every text the page shows is recorded in `window.seen`.
-const asDesktop = async (url: string, fresh?: { movies: string; series: string }) => {
+const asDesktop = async (
+  url: string,
+  fresh?: { movies: string; series: string },
+  picks: { path: string; kind: "movies" | "series"; copies: boolean }[] = [],
+) => {
   const shell = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await shell.addInitScript((library) => {
-    const seen: string[] = [];
-    const invoke = async (cmd: string) =>
-      cmd === "server_info"
-        ? {
-            mode: "this-computer",
-            url: location.origin,
-            fresh: library,
-            setup_code: Reflect.get(window, "shellCode"),
-          }
-        : null;
-    Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
-    new MutationObserver(() => {
-      const text = document.body?.innerText ?? "";
-      if (text !== seen.at(-1)) seen.push(text);
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  }, fresh);
+  await shell.addInitScript(
+    ([library, folders]) => {
+      const seen: string[] = [];
+      const invoke = async (cmd: string) =>
+        cmd === "server_info"
+          ? {
+              mode: "this-computer",
+              url: location.origin,
+              fresh: library,
+              setup_code: Reflect.get(window, "shellCode"),
+            }
+          : cmd === "pick_folders"
+            ? folders
+            : null;
+      Object.assign(window, { seen, skoopDesktop: { ipc: 1, version: "e2e" }, __TAURI__: { core: { invoke } } });
+      new MutationObserver(() => {
+        const text = document.body?.innerText ?? "";
+        if (text !== seen.at(-1)) seen.push(text);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    },
+    [fresh, picks] as const,
+  );
   const p = await shell.newPage();
   await p.goto(url);
   const seen = async () => {
@@ -149,7 +158,6 @@ test("setup: following the steps ends in a search that finds a title and a downl
   const own = await daemon(fresh);
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await claimIn(p, own);
-  await visible(p.getByText("Step 1 of 4"));
   await p.getByRole("combobox", { name: "Movies folder" }).fill(fresh.movies);
   await p.getByRole("combobox", { name: "Series folder" }).fill(fresh.series);
   await leave(p, "Your media", "Continue");
@@ -169,6 +177,22 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await visible(tmdb.getByText("TMDB accepts it."));
   await leave(p, "Title info", "Continue");
 
+  // Back to a step that was done, by keyboard, and on again.
+  await p.getByRole("link", { name: /^Indexers\s*done$/ }).press("Enter");
+  await leave(p, "Indexers", "Continue");
+  await leave(p, "Title info", "Continue");
+  expect(await p.getByLabel("API key").count()).toBe(0);
+  await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
+  const open = p.getByRole("form", { name: "OpenSubtitles" });
+  await open.getByLabel("API key").fill("a-real-key");
+  await open.getByLabel("Username").fill("me");
+  await open.getByLabel("Password").fill("a password");
+  await open.getByRole("button", { name: "Test and save" }).click();
+  await visible(open.getByText("OpenSubtitles accepts it."));
+  // Left by the stepper, a step that has what it needs is done all the same.
+  await p.getByRole("link", { name: /^Title info/ }).click();
+  await p.getByRole("link", { name: /^Subtitles\s*done$/ }).click();
+  await p.getByRole("checkbox", { name: "SubDL" }).check();
   const subdl = p.getByRole("form", { name: "SubDL" });
   await subdl.getByLabel("API key").fill("a-real-key");
   await subdl.getByRole("button", { name: "Test and save" }).click();
@@ -199,12 +223,13 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await claimIn(p, own);
   for (const [step, cost, button] of [
     ["Your media", "Without them, nothing can be added", "Skip"],
-    ["Indexers", "Skoop finds nothing to download", "Continue"],
+    ["Indexers", "Skoop finds nothing to download", "Skip"],
     ["Title info", "episodes have no pictures", "Skip"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
     await visible(p.getByText(cost));
     await leave(p, step, button);
+    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*skipped$`) }));
   }
   await visible(p.getByText("Skoop cannot download yet"));
   await leave(p, "Setup is done", "Go to Home");
@@ -233,7 +258,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await viewer.goto(`${own.url}/welcome/indexers`);
   await viewer.waitForURL(`${own.url}/`);
   await visible(viewer.getByRole("button", { name: "Search" }));
-  expect(await viewer.getByText(/^Step \d/).count()).toBe(0);
+  expect(await viewer.getByRole("navigation", { name: "Steps of setup" }).count()).toBe(0);
   // Another browser of the owner: nothing is set up, so it is offered once more.
   const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await other.goto(`${own.url}/login`);
@@ -244,6 +269,34 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await Promise.all([viewer.close(), other.close()]);
   await own.stop();
 }, 90_000);
+
+test("desktop: the Videos folder itself can be picked, and what was not picked goes beside it, as the page says", async () => {
+  const fresh = await bare();
+  const own = await daemon(fresh);
+  const videos = join(fresh.dir, "Videos");
+  await mkdir(videos);
+  const { shell, p } = await asDesktop(
+    `${own.url}/claim?token=${own.setupCode}`,
+    { movies: join(videos, "Skoop", "Movies"), series: join(videos, "Skoop", "Series") },
+    [{ path: videos, kind: "movies", copies: false }],
+  );
+  await p.getByLabel("Username").fill("me");
+  await p.getByLabel("Password").fill("correct horse");
+  await p.getByRole("button", { name: "Create account" }).click();
+  await p.getByRole("radio", { name: /I have media/ }).click();
+  await visible(p.getByText(videos, { exact: true }));
+  const seriesBeside = join(fresh.dir, "Skoop", "Series");
+  await visible(p.getByText(`Series go in a new folder: ${seriesBeside}`));
+  await p.getByRole("button", { name: "Continue", exact: true }).click();
+  await visible(p.getByRole("heading", { name: "Indexers", level: 1 }));
+  await own.asUser("me", "correct horse", "settings:read");
+  const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
+  expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
+  await p.getByRole("link", { name: /^Your media/ }).click();
+  await visible(p.getByText(seriesBeside, { exact: true }));
+  await shell.close();
+  await own.stop();
+}, 60_000);
 
 test("claim: the daemon's code creates the owner in the browser and signs it in", async () => {
   await page.goto(`${d.url}/claim?token=${d.setupCode}`);
@@ -407,6 +460,7 @@ test("⌘K finds a catalogue title; its page offers releases by profile and Down
 
 test("settings: a key is tried when it is saved and never shown again; what config.toml sets has a lock", async () => {
   await page.goto(`${d.url}/settings/metadata`);
+  await page.getByRole("checkbox", { name: "TMDB" }).check();
   const tmdb = page.getByRole("form", { name: "TMDB" });
   const key = tmdb.getByLabel("API key");
   await key.fill("wrong");
@@ -435,6 +489,22 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   const subdl = page.getByRole("form", { name: "SubDL" });
   await visible(subdl.getByLabel("Set in the config file; change it there"));
   expect(await subdl.getByLabel("API key").getAttribute("readonly")).not.toBeNull();
+  // A site shows its fields once it is picked; one left out is not asked, and keeps its key.
+  const open = page.getByRole("form", { name: "OpenSubtitles" });
+  expect(await open.count()).toBe(0);
+  await page.getByRole("checkbox", { name: "OpenSubtitles" }).check();
+  await visible(open.getByLabel("Username"));
+  // config.toml has SubDL's key, but not which sites to use.
+  const picked = page.getByRole("checkbox", { name: "SubDL" });
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");
+  await picked.uncheck();
+  await subdl.waitFor({ state: "detached" });
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await visible(picked);
+  expect(await picked.isChecked()).toBe(false);
+  await picked.check();
+  await visible(subdl.getByLabel("Set in the config file; change it there"));
 });
 
 test("settings: moving asks first, a refused value says why beside its field, a title gets a profile of its own", async () => {
