@@ -159,7 +159,7 @@ test("claim: an existing user's name is refused, that user is unchanged and the 
   const { db: viewers, lena, srv, claim } = viewerOnly();
   const res = await claim("lena");
   expect(res.status).toBe(409);
-  expect(await res.json()).toEqual({ error: "a user named lena already exists; choose another name" });
+  expect(await res.json()).toEqual({ error: "a user named lena already exists; choose another username" });
   expect(unwrap(getUserByName(viewers, "lena"))).toEqual(lena);
   expect((await claim("elias")).status).toBe(201);
   await srv.stop(true);

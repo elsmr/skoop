@@ -1566,7 +1566,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
             known: user !== undefined,
             ...(user?.active === false ? { off_by: user.offBy.join(" and ") } : {}),
           });
-          return json(401, { error: "wrong name or password" });
+          return json(401, { error: "wrong username or password" });
         }
         failedNames.clear(name);
         failedAddresses.forgive(address);
@@ -1817,7 +1817,7 @@ export const oauth = ({ db, config, key, cliSecret: cliPass, setupFile, onDevice
         const user = take(claimOwner(db, { name, passwordHash: await hashPassword(password) }));
         if (user === "claimed") return json(409, { error: "already claimed" });
         if (user === "name-taken")
-          return json(409, { error: `a user named ${name} already exists; choose another name` });
+          return json(409, { error: `a user named ${name} already exists; choose another username` });
         setSetup(undefined);
         log.info("claimed", { "user.name": user.name });
         return json(201, { name: user.name, role: user.role }, Object.fromEntries(login(user, origin)));
