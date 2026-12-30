@@ -183,13 +183,16 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await leave(p, "Title info", "Continue");
   expect(await p.getByLabel("API key").count()).toBe(0);
   await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
-  await p.getByRole("checkbox", { name: "SubDL" }).check();
   const open = p.getByRole("form", { name: "OpenSubtitles" });
   await open.getByLabel("API key").fill("a-real-key");
   await open.getByLabel("Username").fill("me");
   await open.getByLabel("Password").fill("a password");
   await open.getByRole("button", { name: "Test and save" }).click();
   await visible(open.getByText("OpenSubtitles accepts it."));
+  // Left by the stepper, a step that has what it needs is done all the same.
+  await p.getByRole("link", { name: /^Title info/ }).click();
+  await p.getByRole("link", { name: /^Subtitles\s*done$/ }).click();
+  await p.getByRole("checkbox", { name: "SubDL" }).check();
   const subdl = p.getByRole("form", { name: "SubDL" });
   await subdl.getByLabel("API key").fill("a-real-key");
   await subdl.getByRole("button", { name: "Test and save" }).click();
@@ -471,7 +474,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   expect(await page.content()).not.toContain("a-real-key");
   await tmdb.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await tmdb.waitFor({ state: "detached" });
+  await tmdb.getByPlaceholder("Saved, not shown").waitFor({ state: "detached" });
 
   await page.goto(`${d.url}/settings/media-servers`);
   const plex = page.getByRole("form", { name: "Plex" });

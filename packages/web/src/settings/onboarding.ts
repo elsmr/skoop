@@ -25,30 +25,34 @@ const holds = (folder: string, path: string) => {
   const inner = parts(same(path));
   return parts(same(folder)).every((part, i) => part === inner[i]);
 };
+// The folder `path` is in; none for a drive, a share or a folder right under /.
+const parentOf = (path: string) => {
+  const parent = /^(.*[\\/])[^\\/]+[\\/]?$/.exec(path)?.[1];
+  const share = path.startsWith("\\\\") && parts(path).length <= 2;
+  return share || parent === "/" ? undefined : parent;
+};
 // The server refuses a library folder inside another, and the picked one often is the Videos
-// folder that new folders go in: `path` then goes beside it, by its own last two names.
-const beside = (picked: string[], path: string) => {
+// folder that new folders go in: `path` then goes beside it. None when there is no such place.
+const outside = (picked: string[], path: string): string[] => {
   const outer = picked.find((folder) => holds(folder, path));
-  const parent = outer === undefined ? undefined : /^(.*[\\/])[^\\/]+[\\/]?$/.exec(outer)?.[1];
-  return parent === undefined
-    ? path
-    : parent +
-        parts(path)
-          .slice(-2)
-          .join(path.includes("\\") ? "\\" : "/");
+  if (outer === undefined) return [path];
+  const parent = parentOf(outer);
+  if (parent === undefined) return [];
+  const names = parts(path).slice(-2);
+  const found = [names, names.slice(-1)]
+    .map((tail) => parent + tail.join(path.includes("\\") ? "\\" : "/"))
+    .find((beside) => !picked.some((folder) => holds(folder, beside)));
+  return found === undefined ? [] : [found];
 };
 // Where each kind goes: the folders picked for it, else a new one.
 export const libraryOf = (fresh: Fresh, picked: PickedRoot[]) => {
   const of = (kind: PickedRoot["kind"]) => {
     const own = picked.filter((r) => r.kind === kind).map((r) => r.path);
-    return own.length > 0
-      ? own
-      : [
-          beside(
-            picked.map((r) => r.path),
-            fresh[kind],
-          ),
-        ];
+    if (own.length > 0) return own;
+    return outside(
+      picked.map((r) => r.path),
+      fresh[kind],
+    );
   };
   return { movies: of("movies"), series: of("series") };
 };

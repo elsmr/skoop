@@ -44,3 +44,18 @@ test("a picked folder that only starts the same, or lies elsewhere, moves nothin
     String.raw`D:\TV`,
   ]);
 });
+
+test("the new folder is never inside any picked one, and there is none where nothing can lie beside", () => {
+  const seriesWith = (...paths: string[]) =>
+    libraryOf(
+      windows,
+      paths.map((p) => pick(p)),
+    ).series;
+  expect(seriesWith(String.raw`C:\Users\me\Videos\Skoop`)).toEqual([String.raw`C:\Users\me\Videos\Series`]);
+  expect(seriesWith(String.raw`C:\Users\me\Videos`, String.raw`C:\Users\me\Skoop`)).toEqual([
+    String.raw`C:\Users\me\Series`,
+  ]);
+  expect(seriesWith("C:\\")).toEqual([]);
+  const share = { movies: String.raw`\\nas\media\Skoop\Movies`, series: String.raw`\\nas\media\Skoop\Series` };
+  expect(libraryOf(share, [pick(String.raw`\\nas\media`)]).series).toEqual([]);
+});

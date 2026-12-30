@@ -20,7 +20,7 @@ const Option = ({ value, title, hint }: { value: Choice; title: string; hint: st
   >
     <span className="min-w-0">
       <span className="block text-body font-medium">{title}</span>
-      <span className="mt-0.5 block text-2xs break-words text-muted-foreground">{hint}</span>
+      <span className="mt-0.5 block text-2xs wrap-anywhere text-muted-foreground">{hint}</span>
     </span>
   </Radio>
 );
@@ -92,8 +92,14 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
     pick(pickFolders, (found) =>
       setPicked((was) => [...was, ...found.filter((r) => !was.some((x) => x.path === r.path))]),
     );
-  const folders = libraryOf(fresh, choice === "media" ? picked : []);
   const open = KINDS.filter((k) => settable(library[k]));
+  // Set outside the app: not for this page to change, nor to put a folder in.
+  const fixed = KINDS.filter((kind) => !open.includes(kind)).flatMap((kind) =>
+    library[kind].paths.map((path) => ({ path, kind, copies: false })),
+  );
+  const mine = picked.filter((r) => open.includes(r.kind));
+  const start = libraryOf(fresh, fixed);
+  const folders = choice === "media" ? libraryOf(fresh, [...fixed, ...mine]) : start;
   const choose = (next: string) => {
     setChoice(next === "media" ? "media" : "fresh");
     if (next === "media" && picked.length === 0) void add();
@@ -105,19 +111,26 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
         <Option
           value="fresh"
           title={msg.start_fresh()}
-          hint={msg.start_fresh_hint({ movies: fresh.movies, series: fresh.series })}
+          hint={msg.start_fresh_hint({ movies: start.movies.join(", "), series: start.series.join(", ") })}
         />
         <Option value="media" title={msg.i_have_media()} hint={msg.i_have_media_hint()} />
       </RadioGroup>
       {choice === "media" && (
         <div className="space-y-3">
           <Picked rows={picked} onChange={setPicked} />
-          {picked.length > 0 &&
+          {mine.length > 0 &&
             open
-              .filter((k) => !picked.some((r) => r.kind === k))
+              .filter((k) => !mine.some((r) => r.kind === k))
               .map((k) => (
-                <p key={k} className="text-meta break-words text-muted-foreground">
-                  {msg.setup_kind_goes({ kind: NAME[k]() })} <span className="text-foreground">{folders[k][0]}</span>
+                <p key={k} className="text-meta wrap-anywhere text-muted-foreground">
+                  {folders[k][0] === undefined ? (
+                    msg.setup_kind_needs({ kind: NAME[k]() })
+                  ) : (
+                    <>
+                      {msg.setup_kind_goes({ kind: NAME[k]() })}{" "}
+                      <span className="text-foreground">{folders[k][0]}</span>
+                    </>
+                  )}
                 </p>
               ))}
           <Button size="sm" variant="secondary" icon={<FolderPlus />} loading={picking} onClick={() => void add()}>
@@ -126,7 +139,7 @@ const Native = ({ fresh, library, onSaved, onSkip }: Props & { fresh: Fresh }) =
         </div>
       )}
       <Foot
-        disabled={choice === "media" && picked.length === 0}
+        disabled={(choice === "media" && mine.length === 0) || open.some((k) => folders[k].length === 0)}
         saving={saving}
         onSave={() => void save(() => roots.set(Object.fromEntries(open.map((k) => [k, folders[k]]))), onSaved)}
         onSkip={onSkip}

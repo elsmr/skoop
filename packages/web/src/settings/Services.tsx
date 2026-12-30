@@ -1,9 +1,8 @@
-import { Checkbox, Locked } from "@skoop/ui";
+import { Checkbox, Locked, toast } from "@skoop/ui";
 import { type ReactNode, useId, useState } from "react";
 import type { SettingView } from "@skoop/contract";
 import { settings } from "@/api/settings";
 import { m as msg } from "@/paraglide/messages";
-import { useTask } from "@/shared/hooks";
 import { Away, lockedBy, Setting, SettingsForm, texts, useStore } from "./Setting";
 
 export type Service = {
@@ -39,23 +38,26 @@ export const useWorking = (services: Service[], inUse: string) => statesOf(useSt
 export const ServicePicker = ({ label, services, inUse }: { label: string; services: Service[]; inUse: string }) => {
   const { of, put } = useStore();
   const { listed, complete, working } = statesOf(of, services, inUse);
-  // What was ticked or unticked here, ahead of what is saved.
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
-  const [busy, run] = useTask();
+  // Open without its keys yet; those in use stay open when their key is removed.
+  const [opened, setOpened] = useState(() => working.map((s) => s.id));
+  // Ticked or unticked, until the server has it.
+  const [saving, setSaving] = useState<Record<string, boolean>>({});
   const id = useId();
   const list = of(inUse);
-  const tick = (s: Service, use: boolean) => {
-    setTicks((t) => ({ ...t, [s.id]: use }));
+  const tick = async (s: Service, use: boolean) => {
+    setOpened((ids) => (use ? [...ids, s.id] : ids.filter((x) => x !== s.id)));
     // Without its keys a service is not asked, listed or not.
     if (use ? listed.includes(s.id) : !complete(s)) return;
+    setSaving({ [s.id]: use });
     const next = use ? putBack(listed, s.id, texts(list.default)) : listed.filter((x) => x !== s.id);
-    void run(() => settings.set({ [inUse]: next }).orTee(() => setTicks((t) => ({ ...t, [s.id]: !use }))), put);
+    await settings.set({ [inUse]: next }).match(put, (f) => toast.error(f.message));
+    setSaving({});
   };
   return (
     <fieldset className="space-y-2">
       <legend className="mb-1.5 text-body">{label}</legend>
       {services.map((s) => {
-        const on = ticks[s.id] ?? working.includes(s);
+        const on = saving[s.id] ?? (working.includes(s) || (opened.includes(s.id) && !complete(s)));
         const fixed = list.locked && (complete(s) || !listed.includes(s.id));
         return (
           <div key={s.id} className="space-y-4 rounded-lg bg-muted px-4 py-3">
@@ -63,7 +65,7 @@ export const ServicePicker = ({ label, services, inUse }: { label: string; servi
               <Checkbox
                 checked={on}
                 disabled={fixed}
-                onCheckedChange={(now) => !busy && tick(s, now === true)}
+                onCheckedChange={(now) => Object.keys(saving).length === 0 && void tick(s, now === true)}
                 aria-label={s.name}
                 aria-describedby={`${id}-${s.id}`}
                 className="min-w-0 flex-1 items-start [&>button]:mt-0.5"
@@ -77,7 +79,8 @@ export const ServicePicker = ({ label, services, inUse }: { label: string; servi
               </Checkbox>
               {fixed && <Locked tip={lockedBy(list)} label={lockedBy(list)} size="sm" />}
             </div>
-            {on && (
+            {/* A key that is not in use can still be removed. */}
+            {(on || (fixed && complete(s))) && (
               // The form's heading repeats the card's name, which only a screen reader needs twice.
               <div className="pl-7 [&_h3]:sr-only">
                 <SettingsForm

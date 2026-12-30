@@ -38,41 +38,46 @@ const TITLE: Record<Step, () => string> = {
   ready: msg.setup_ready,
 };
 
-type Leave = (how: Outcome) => void;
+// `settle` is told as a step becomes done or no longer is, since the stepper leaves it without a word.
+type Ways = { leave: (how: Outcome) => void; settle: (done: boolean) => void };
 
 // The way on from a step whose fields save themselves: Skip, and what that costs, until it is done.
-const Next = ({ done, without, onLeave }: { done: boolean; without: string; onLeave: Leave }) => (
-  <div className="space-y-3">
-    {!done && <p className="text-meta text-muted-foreground">{without}</p>}
-    <Button
-      size="lg"
-      variant={done ? "default" : "secondary"}
-      className="h-11 w-full text-body"
-      onClick={() => onLeave(done ? "done" : "skipped")}
-    >
-      {done ? msg.continue() : msg.setup_skip()}
-    </Button>
-  </div>
+const Next = ({ done, without, ways }: { done: boolean; without: string; ways: Ways }) => {
+  const settle = useEffectEvent(ways.settle);
+  useEffect(() => settle(done), [done]);
+  return (
+    <div className="space-y-3">
+      {!done && <p className="text-meta text-muted-foreground">{without}</p>}
+      <Button
+        size="lg"
+        variant={done ? "default" : "secondary"}
+        className="h-11 w-full text-body"
+        onClick={() => ways.leave(done ? "done" : "skipped")}
+      >
+        {done ? msg.continue() : msg.setup_skip()}
+      </Button>
+    </div>
+  );
+};
+
+const NextInfo = ({ ways }: { ways: Ways }) => (
+  <Next done={useStore().of("metadata.tmdb.api_key").set} without={msg.setup_no_tmdb()} ways={ways} />
+);
+const NextSubtitles = ({ ways }: { ways: Ways }) => (
+  <Next done={useSubtitlesWork()} without={msg.setup_no_subtitles()} ways={ways} />
 );
 
-const NextInfo = ({ onLeave }: { onLeave: Leave }) => (
-  <Next done={useStore().of("metadata.tmdb.api_key").set} without={msg.setup_no_tmdb()} onLeave={onLeave} />
-);
-const NextSubtitles = ({ onLeave }: { onLeave: Leave }) => (
-  <Next done={useSubtitlesWork()} without={msg.setup_no_subtitles()} onLeave={onLeave} />
-);
-
-const Indexers = ({ onLeave }: { onLeave: Leave }) => {
+const Indexers = ({ ways }: { ways: Ways }) => {
   const [some, setSome] = useState(false);
   return (
     <>
       <IndexersTab onList={(list) => setSome(list.length > 0)} />
-      <Next done={some} without={msg.setup_no_indexer()} onLeave={onLeave} />
+      <Next done={some} without={msg.setup_no_indexer()} ways={ways} />
     </>
   );
 };
 
-const Subtitles = ({ onLeave }: { onLeave: Leave }) => {
+const Subtitles = ({ ways }: { ways: Ways }) => {
   const languages = useMe((s) => s.me?.languages);
   return (
     <SettingsPage>
@@ -82,7 +87,7 @@ const Subtitles = ({ onLeave }: { onLeave: Leave }) => {
         onChange={(v) => void setMe({ languages: v })}
       />
       <SubtitleSites />
-      <NextSubtitles onLeave={onLeave} />
+      <NextSubtitles ways={ways} />
     </SettingsPage>
   );
 };
@@ -221,7 +226,16 @@ const Steps = ({ wanted }: { wanted?: string }) => {
   if (!library || !steps || step === undefined) return null;
   const leave = (how: Outcome) => {
     saveOutcome(step, how);
+    // A save that took long may end after the step was left.
+    if (location.pathname !== welcomePath(step)) return;
     navigate(welcomePath(steps[steps.indexOf(step) + 1] ?? step));
+  };
+  const ways: Ways = {
+    leave,
+    settle: (done) => {
+      if (done) saveOutcome(step, "done");
+      else if (outcomes()[step] === "done") saveOutcome(step, "skipped");
+    },
   };
   return (
     <Card key={step} title={TITLE[step]()} stepper={<Stepper steps={steps.filter((s) => s !== "ready")} step={step} />}>
@@ -232,14 +246,14 @@ const Steps = ({ wanted }: { wanted?: string }) => {
           onSkip={() => leave(library.movies.source === "web" || library.series.source === "web" ? "done" : "skipped")}
         />
       )}
-      {step === "indexers" && <Indexers onLeave={leave} />}
+      {step === "indexers" && <Indexers ways={ways} />}
       {step === "info" && (
         <SettingsPage>
           <TmdbKey />
-          <NextInfo onLeave={leave} />
+          <NextInfo ways={ways} />
         </SettingsPage>
       )}
-      {step === "subtitles" && <Subtitles onLeave={leave} />}
+      {step === "subtitles" && <Subtitles ways={ways} />}
       {step === "ready" && <Ready library={library} />}
     </Card>
   );
