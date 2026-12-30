@@ -489,6 +489,28 @@ test("a publish pushes the library when a title landed on disk since the last pu
   await reader.cancel();
 });
 
+test("the listing follows deleted episodes without a restart: the title's files, and the first one on disk", async () => {
+  const show = { imdbId: "tt0000019", kind: "series", title: "Rescanned", year: 2020, ids: {} } as const;
+  unwrap(upsertItem(db, show));
+  const folder = join(root, "s", "Rescanned (2020) [imdbid-tt0000019]");
+  mkdirSync(folder, { recursive: true });
+  for (const key of ["S01E01", "S01E02", "S01E03"]) writeFileSync(join(folder, `Rescanned ${key}.mkv`), "x");
+  type Row = { imdbId: string; media?: { files: number }; episodes?: { firstOwned?: string } };
+  const listed = async (files: number, first: string, tries = 100): Promise<Row | undefined> => {
+    const { rows }: { rows: Row[] } = await (await fetch(url("/api/library"))).json();
+    const row = rows.find((r) => r.imdbId === show.imdbId);
+    if ((row?.media?.files === files && row.episodes?.firstOwned === first) || tries === 0) return row;
+    await Bun.sleep(20);
+    return listed(files, first, tries - 1);
+  };
+  const drop = (key: string) => fetch(url(`/api/items/${show.imdbId}/episodes/${key}`), { method: "DELETE" });
+  await listed(3, "S01E01", 5);
+  expect((await drop("S01E01")).status).toBe(200);
+  expect(await listed(2, "S01E02")).toMatchObject({ media: { files: 2 }, episodes: { firstOwned: "S01E02" } });
+  expect((await drop("S01E02")).status).toBe(200);
+  expect(await listed(1, "S01E03")).toMatchObject({ media: { files: 1 }, episodes: { firstOwned: "S01E03" } });
+});
+
 test("without a token the api is closed, the page and health are not", async () => {
   const anon = globalThis.fetch;
   expect((await anon(url("/health"))).status).toBe(200);

@@ -448,8 +448,11 @@ test("deleteSeason: the season's files, multi-episode files and downloads go; ot
     );
   const downloads = [download("S01"), download("S01E02"), download(null), download("S02E01")];
 
+  const changed: string[] = [];
+  w.pl.watchDisk((id) => changed.push(id));
   const r = unwrap(await w.pl.deleteSeason(SHOW, 1));
 
+  expect(changed).toEqual([SHOW.imdbId]);
   expect(r.removed.toSorted()).toEqual(gone.toSorted());
   expect(r.abandoned).toBe(2);
   expect(existsSync(s1)).toBe(false);
@@ -609,10 +612,14 @@ test("partial import: a pack's finished episode is placed, queued and recorded w
 
 test("partial import: when the pack finishes every episode is placed once and only the new one is enriched", async () => {
   const w = await packWorld();
+  const changed: string[] = [];
+  w.pl.watchDisk((id) => changed.push(id));
   w.arrive(1, "one!");
   w.arrive(2, "tw");
   w.torrent([4, 2]);
   unwrap(await w.pl.processAll());
+  unwrap(await w.pl.processAll());
+  expect(changed).toEqual([SHOW.imdbId]);
   const [early] = w.download()?.paths ?? [];
 
   w.arrive(2, "two!");
@@ -621,6 +628,7 @@ test("partial import: when the pack finishes every episode is placed once and on
 
   const paths = w.download()?.paths ?? [];
   expect(w.download()?.state).toBe("imported");
+  expect(changed).toEqual([SHOW.imdbId, SHOW.imdbId]);
   expect(paths).toEqual([early, expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
   expect(w.rows().map((r) => r.path)).toEqual(paths);
   expect(w.enriched).toEqual(paths);

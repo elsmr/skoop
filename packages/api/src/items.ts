@@ -120,7 +120,11 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
       if (todo.length === 0) return;
       for (const r of todo) refreshed.add(r.imdbId);
       await traverse(todo, (r) =>
-        pl.meta.fresh(r.imdbId, r.kind).orElse((f) => (log.failure(f), okAsync(undefined))),
+        pl.meta
+          .fresh(r.imdbId, r.kind)
+          .orElse((f) => (log.failure(f), okAsync(undefined)))
+          // Passed over by the scan: nothing was known of it.
+          .andTee((i) => i && r.item === undefined && void scan.title(r.imdbId)),
       ).map(pushLibrary);
     })();
   };
@@ -172,6 +176,15 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   };
   // Probing and episode counts run in the background; rows fill in over SSE.
   const scan = scanner(pl, db, probes, pushLibrary);
+  // A title organized from a search hit has no row yet; reading it here makes one.
+  pl.watchDisk((id) => void item(id).map(() => scan.title(id)));
+  // Subtitles land beside a file some time after its import, one language of
+  // them while another is still looked for.
+  pl.watchEnrich({
+    onRow: (e) => {
+      if (e.enricher === "subtitles" && e.state !== "skipped") void scan.title(e.imdbId, false);
+    },
+  });
   const scanned = { started: false };
   return {
     library,

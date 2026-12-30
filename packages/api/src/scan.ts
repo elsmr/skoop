@@ -103,9 +103,12 @@ export const summarize = (files: { file: MediaFile; size: number; info?: MediaIn
   };
 };
 
-// One pass over the library: probe every file (cached), count episodes on
-// disk against what has aired. Runs in the background; `download` answers from
-// the last pass, `onProgress` fires as titles complete so the UI can fill in.
+type Id = MediaItem["imdbId"];
+
+// Per title: probe every file (cached), count episodes on disk against what
+// has aired. Runs in the background, over the whole library once and then over
+// what changed; `get` answers from the last scan, `onProgress` fires as titles
+// complete so the UI can fill in.
 export const scanner = (
   pl: Pick<Pipeline, "lib"> & { meta: Pick<Pipeline["meta"], "episodes"> },
   db: Db,
@@ -141,6 +144,10 @@ export const scanner = (
             const owned = aired.filter((e) => have.has(episodeKey(e.season, e.episode)));
             // From the files alone: metadata can lack an episode, or be down.
             const keys = fs.map((f) => f.key).toSorted();
+            const firstOwned = keys.find((k) => !k.startsWith("S00")) ?? keys[0];
+            // Providers that are down read as no episodes at all; what was counted stands until the next scan.
+            const before = episodes.get(item.imdbId);
+            if (eps.length === 0 && before) return { ...before, firstOwned };
             const latest = aired
               .flatMap((e) => (e.aired ? [e.aired] : []))
               .toSorted((a, b) => Temporal.PlainDate.compare(b, a))[0];
@@ -149,47 +156,79 @@ export const scanner = (
               owned: owned.length,
               seasons: new Set(eps.map((e) => e.season)).size,
               latestAired: latest?.toString(),
-              firstOwned: keys.find((k) => !k.startsWith("S00")) ?? keys[0],
+              firstOwned,
             };
           }),
         );
 
-  const pass = async () => {
-    const start = performance.now();
-    await probes.ready;
-    const entries = (await libraryEntries(pl.lib)).unwrapOr([]);
-    let n = 0;
-    // Each report rebuilds and pushes the whole library; a warm pass over a
-    // big one finishes titles faster than that is worth doing.
-    let reported = start;
-    for (const e of entries) {
-      const item = getItem(db, e.imdbId).unwrapOr(undefined);
-      if (!item) continue;
-      const p = await probeTitle(item);
-      if (p.isOk()) {
-        media.set(e.imdbId, p.value.files);
-        extras.set(e.imdbId, p.value.extras);
-      } else log.failure(p.error);
-      const c = await countEpisodes(item);
-      if (c.isOk() && c.value) episodes.set(e.imdbId, c.value);
-      else if (c.isErr()) log.failure(c.error);
-      n += 1;
-      if (performance.now() - reported >= PROGRESS_MS) {
-        reported = performance.now();
-        onProgress();
-      }
-    }
-    log.debug("library scanned", { titles: n, ms: Math.round(performance.now() - start) });
-    onProgress();
+  // What is waiting for a scan, and whether its episodes are counted again too.
+  // One title at a time, or an older answer could land over a newer one; what
+  // just changed goes ahead of the pass over everything.
+  const changed = new Map<Id, boolean>();
+  const all = new Map<Id, boolean>();
+  const take = () => {
+    const [next] = changed.size > 0 ? changed : all;
+    if (next) (changed.size > 0 ? changed : all).delete(next[0]);
+    return next;
   };
 
+  const scanTitle = async (id: Id, counted: boolean) => {
+    const item = getItem(db, id).unwrapOr(undefined);
+    if (!item) return;
+    const p = await probeTitle(item);
+    if (p.isOk()) {
+      media.set(id, p.value.files);
+      extras.set(id, p.value.extras);
+    } else log.failure(p.error);
+    if (!counted) return;
+    const c = await countEpisodes(item);
+    if (c.isOk() && c.value) episodes.set(id, c.value);
+    else if (c.isErr()) log.failure(c.error);
+  };
+
+  // Each report rebuilds and pushes the whole library; titles are often done
+  // faster than that is worth doing. The last one is always reported.
+  const reported: { at: number; later?: ReturnType<typeof setTimeout> } = { at: -PROGRESS_MS };
+  const report = () => {
+    if (reported.later) return;
+    const now = () => {
+      reported.later = undefined;
+      reported.at = performance.now();
+      onProgress();
+    };
+    const wait = reported.at + PROGRESS_MS - performance.now();
+    if (wait <= 0) return now();
+    reported.later = setTimeout(now, wait);
+    reported.later.unref();
+  };
+
+  const drain = async () => {
+    const start = performance.now();
+    await probes.ready;
+    let n = 0;
+    for (let next = take(); next; next = take()) {
+      await scanTitle(...next);
+      n += 1;
+      report();
+    }
+    log.debug("library scanned", { titles: n, ms: Math.round(performance.now() - start) });
+  };
+  const wake = (): Promise<void> =>
+    (running ??= drain().finally(() => {
+      running = undefined;
+      // Asked for while this run was ending.
+      if (changed.size + all.size > 0) void wake();
+    }));
+
   return {
-    // Coalesces: a run requested while one is going is answered by that run.
-    run: () => {
-      running ??= pass().finally(() => {
-        running = undefined;
-      });
-      return running;
+    run: async () => {
+      for (const e of (await libraryEntries(pl.lib)).unwrapOr([])) all.set(e.imdbId, true);
+      await wake();
+    },
+    // One title whose files changed; without `counted` its episodes are the same ones as before.
+    title: (id: Id, counted = true) => {
+      changed.set(id, counted || changed.get(id) === true);
+      return wake();
     },
     get: (imdbId: string) => ({ media: media.get(imdbId), episodes: episodes.get(imdbId), extras: extras.get(imdbId) }),
   };
