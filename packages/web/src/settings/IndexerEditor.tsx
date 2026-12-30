@@ -1,4 +1,4 @@
-import { FlaskConical, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   Button,
@@ -11,10 +11,8 @@ import {
   Input,
   Select,
   StatusIcon,
-  cn,
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@skoop/ui";
@@ -123,11 +121,10 @@ const specOf = (d: Draft): IndexerSpec =>
         seeders: opt(d.seeders),
       };
 // What the daemon would refuse, said before the round trip.
-const problem = (d: Draft, keySaved: boolean): string | undefined => {
-  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)) return msg.ix_bad_name();
+const problem = (d: Draft, keySaved: boolean, isFeed: boolean): string | undefined => {
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
   if (d.kind === "torznab") return d.apiKey.trim() || keySaved ? undefined : msg.ix_needs_api_key();
-  if (!d.url.includes("{query}")) return msg.ix_needs_query();
+  if (!isFeed && !d.url.includes("{query}")) return msg.ix_needs_query();
   if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
   return undefined;
@@ -151,51 +148,180 @@ const ADVICE: Record<string, (p: Record<string, string>) => string> = {
   indexer_needs_key: () => msg.ix_needs_key(),
   indexer_bad_option: (p) => msg.ix_bad_option({ key: p.key ?? "" }),
 };
-const said = ({ code, params, detail }: Check) =>
-  (code === undefined ? undefined : ADVICE[code])?.(
-    Object.fromEntries(Object.entries(params ?? {}).map(([k, x]) => [k, String(x)])),
-  ) ?? detail;
+const paramsOf = ({ params }: Check) =>
+  Object.fromEntries(Object.entries(params ?? {}).map(([k, x]) => [k, String(x)]));
+const said = (check: Check) =>
+  (check.code === undefined ? undefined : ADVICE[check.code])?.(paramsOf(check)) ?? check.detail;
 
-export const CheckMark = ({ check }: { check: Check }) => (
-  <span className="flex items-start gap-1.5 text-meta whitespace-normal">
+// The same in a few words, for the list.
+const BRIEF: Record<string, (p: Record<string, string>) => string> = {
+  indexer_unreachable: () => msg.ix_brief_unreachable(),
+  indexer_refused: () => msg.ix_brief_refused(),
+  indexer_said: () => msg.ix_brief_refused(),
+  indexer_not_there: () => msg.ix_brief_not_there(),
+  indexer_http: (p) => msg.ix_brief_http({ status: p.status ?? "" }),
+  indexer_web_page: () => msg.ix_brief_web_page(),
+  indexer_no_results: () => msg.ix_brief_no_results(),
+  indexer_no_sample: () => msg.ix_brief_no_results(),
+  indexer_no_fields: () => msg.ix_brief_no_fields(),
+  indexer_not_understood: () => msg.ix_brief_not_understood(),
+  indexer_bad_url: () => msg.ix_brief_bad_url(),
+  indexer_no_query: () => msg.ix_brief_no_query(),
+  indexer_key_missing: () => msg.ix_brief_needs_key(),
+  indexer_needs_key: () => msg.ix_brief_needs_key(),
+  // The daemon itself could not be asked.
+  indexer_unchecked: () => msg.ix_brief_unchecked(),
+  indexer_bad_option: (p) => msg.ix_brief_bad_option({ key: p.key ?? "" }),
+};
+export const briefly = (check: Check) =>
+  (check.code === undefined ? undefined : BRIEF[check.code])?.(paramsOf(check)) ?? msg.ix_brief_other();
+
+const CheckMark = ({ check }: { check: Check }) => (
+  <p role="status" className="flex items-start gap-2 text-body">
     <StatusIcon
       status={check.ok === true ? "ok" : check.ok === "warn" ? "warn" : "bad"}
       label={check.ok === true ? msg.ix_works() : check.ok === "warn" ? msg.check_warning() : msg.state_failed()}
-      className="mt-0.5 size-3.5"
+      className="mt-0.5 size-4"
     />
-    <span className={cn("min-w-0 wrap-anywhere", check.ok === true ? "text-muted-foreground" : "text-foreground")}>
-      {said(check)}
-    </span>
-  </span>
+    <span className="min-w-0 wrap-anywhere">{said(check)}</span>
+  </p>
 );
+
+// Where the focus goes when what opened a sheet has gone: the page's own part, so Tab goes on from its top.
+export const PAGE_ID = "ix";
+// Focus goes back to the line that opened the sheet; Radix only knows a trigger of its own.
+const useBackToOpener = () => {
+  const [opener] = useState(() => document.activeElement);
+  return (e: Event) => {
+    e.preventDefault();
+    const line = opener instanceof HTMLButtonElement && opener.isConnected && !opener.disabled ? opener : undefined;
+    (line ?? document.getElementById(PAGE_ID))?.focus();
+  };
+};
+
+// A pasted address that did not work: why, and the address to put right.
+export const RefusedEditor = ({
+  line,
+  check,
+  onClose,
+  onRetry,
+  onByHand,
+  onRemoved,
+}: {
+  line: string;
+  check: Check;
+  onClose: () => void;
+  onRetry: (line: string) => void;
+  onByHand: (line: string) => void;
+  onRemoved: () => void;
+}) => {
+  const [text, setText] = useState(line);
+  const back = useBackToOpener();
+  const then = (act: () => void) => () => {
+    act();
+    onClose();
+  };
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        closeLabel={msg.close()}
+        aria-describedby={undefined}
+        onCloseAutoFocus={back}
+        className="w-full overflow-y-auto sm:max-w-lg"
+      >
+        <SheetHeader>
+          <SheetTitle>{msg.ix_fix()}</SheetTitle>
+        </SheetHeader>
+        <form
+          className="space-y-4 px-4 pb-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            then(() => onRetry(text.trim()))();
+          }}
+        >
+          <CheckMark check={check} />
+          <Input
+            aria-label={msg.ix_address()}
+            value={text}
+            spellCheck={false}
+            autoCapitalize="off"
+            onChange={(e) => setText(e.target.value)}
+            className="font-mono text-meta"
+          />
+          <div className="flex items-center gap-2 pt-2">
+            <Button type="button" variant="ghost" size="sm" className="mr-auto" onClick={then(onRemoved)}>
+              {msg.remove()}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={then(() => onByHand(text.trim()))}>
+              {msg.ix_by_hand()}
+            </Button>
+            <Button type="submit" size="sm" disabled={!text.trim()}>
+              {msg.try_again()}
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+};
 
 export const IndexerEditor = ({
   initial,
+  isNew = false,
+  known,
+  locked = false,
   taken,
   onClose,
   onSaved,
+  onChecked,
   onRemoved,
 }: {
-  initial: Draft & { isNew: boolean };
+  initial: Draft;
+  isNew?: boolean;
+  // Its last check, for as long as nothing here is changed; undefined while it is being asked.
+  known?: Check | "none";
+  locked?: boolean;
   taken: string[];
   onClose: () => void;
   onSaved: (x: IndexerView) => void;
-  onRemoved: (name: string) => void;
+  // A new check of it as it is saved.
+  onChecked?: (check: Check) => void;
+  onRemoved?: () => void;
 }) => {
-  const [d, setD] = useState<Draft>(initial);
+  const [start] = useState(initial);
+  const [d, setD] = useState(start);
+  const back = useBackToOpener();
   const [busy, run] = useTasks<"test" | "save" | "remove">();
-  const [check, setCheck] = useState<Check>();
+  const [tested, setCheck] = useState<Check>();
+  const unchanged = !isNew && d === start;
+  const check = tested ?? (unchanged && known !== "none" ? known : undefined);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
   type TextKey = Exclude<keyof Draft, "kind" | "format" | "movie" | "series" | "trackers">;
   const setText = (k: TextKey, v: string) => (setD((x) => ({ ...x, [k]: v })), setCheck(undefined));
-  const keySaved = !initial.isNew && initial.kind === "torznab";
-  const bad = initial.isNew && taken.includes(d.name) ? msg.name_exists({ name: d.name }) : problem(d, keySaved);
-  const test = () => run("test", () => indexers.test(d.name, specOf(d)), setCheck);
+  const keySaved = !isNew && start.kind === "torznab";
+  // A feed of what is newest has no search in it, and is fine as it was saved.
+  const isFeed = !isNew && !start.url.includes("{query}");
+  const bad = unchanged
+    ? undefined
+    : isNew && taken.includes(d.name)
+      ? msg.name_exists({ name: d.name })
+      : isNew && !/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)
+        ? msg.ix_bad_name()
+        : problem(d, keySaved, isFeed);
+  const test = () =>
+    run(
+      "test",
+      () => indexers.test(d.name, unchanged ? undefined : specOf(d)),
+      (now) => {
+        setCheck(now);
+        if (unchanged) onChecked?.(now);
+      },
+    );
   const save = () =>
     run(
       "save",
       // An update leaves one that is turned off so.
-      () => (initial.isNew ? indexers.save(d.name, specOf(d)) : indexers.update(d.name, { spec: specOf(d) })),
+      () => (isNew ? indexers.save(d.name, specOf(d)) : indexers.update(d.name, { spec: specOf(d) })),
       (x) => {
         onSaved(x);
         onClose();
@@ -206,15 +332,16 @@ export const IndexerEditor = ({
       "remove",
       () => indexers.remove(d.name),
       () => {
-        onRemoved(d.name);
+        onRemoved?.();
         onClose();
       },
     );
   const text = (k: TextKey, label: string, hint: string, placeholder?: string) => (
-    <Field label={label} hint={hint} htmlFor={`ix-${k}`}>
+    <Field label={label} hint={locked ? undefined : hint} htmlFor={`ix-${k}`}>
       <Input
         id={`ix-${k}`}
         value={d[k]}
+        readOnly={locked}
         placeholder={placeholder}
         onChange={(e) => setText(k, e.target.value)}
         className="font-mono text-meta"
@@ -223,22 +350,27 @@ export const IndexerEditor = ({
   );
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent closeLabel={msg.close()} className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent
+        closeLabel={msg.close()}
+        aria-describedby={undefined}
+        onCloseAutoFocus={back}
+        className="w-full overflow-y-auto sm:max-w-lg"
+      >
         <SheetHeader>
-          <SheetTitle>{initial.isNew ? msg.add_indexer() : msg.edit_name({ name: initial.name })}</SheetTitle>
-          <SheetDescription>{msg.ix_description()}</SheetDescription>
+          <SheetTitle>{isNew ? msg.add_indexer() : initial.name}</SheetTitle>
         </SheetHeader>
         <div className="space-y-4 px-4 pb-6">
-          <Field label={msg.name()} htmlFor="ix-name">
-            <Input
-              id="ix-name"
-              value={d.name}
-              disabled={!initial.isNew}
-              // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
-              placeholder="example"
-              onChange={(e) => set("name", e.target.value)}
-            />
-          </Field>
+          {isNew && (
+            <Field label={msg.name()} htmlFor="ix-name">
+              <Input
+                id="ix-name"
+                value={d.name}
+                // oxlint-disable-next-line skoop/no-jsx-literals -- an example, not prose
+                placeholder="example"
+                onChange={(e) => set("name", e.target.value)}
+              />
+            </Field>
+          )}
           {d.kind === "torznab" ? (
             <>
               {text(
@@ -247,7 +379,7 @@ export const IndexerEditor = ({
                 msg.ix_torznab_url_hint(),
                 "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab",
               )}
-              {text("apiKey", msg.api_key(), keySaved ? msg.ix_api_key_keep() : msg.ix_api_key_hint())}
+              {!locked && text("apiKey", msg.api_key(), keySaved ? msg.ix_api_key_keep() : msg.ix_api_key_hint())}
             </>
           ) : (
             text(
@@ -257,13 +389,14 @@ export const IndexerEditor = ({
               "https://json.example/search?q={query}&cat={cat}",
             )
           )}
-          <Disclosure defaultOpen={initial.isNew}>
+          <Disclosure defaultOpen={isNew}>
             <DisclosureTrigger>{msg.ix_advanced()}</DisclosureTrigger>
             <DisclosureContent className="space-y-4 pt-4">
               <Field label={msg.kind()} htmlFor="ix-kind">
                 <Select
                   id="ix-kind"
                   value={d.kind}
+                  disabled={locked}
                   onChange={(e) => set("kind", e.target.value === "torznab" ? "torznab" : "custom")}
                 >
                   <option value="custom">{msg.json_rss_site()}</option>
@@ -277,6 +410,7 @@ export const IndexerEditor = ({
                       <Select
                         id="ix-format"
                         value={d.format}
+                        disabled={locked}
                         onChange={(e) => set("format", e.target.value === "rss" ? "rss" : "json")}
                       >
                         <option value="json">JSON</option>
@@ -285,10 +419,18 @@ export const IndexerEditor = ({
                     </Field>
                     <Field label={msg.searched_for()}>
                       <div className="flex h-9 items-center gap-4 text-body">
-                        <Checkbox checked={d.movie} onCheckedChange={(on) => set("movie", on === true)}>
+                        <Checkbox
+                          disabled={locked}
+                          checked={d.movie}
+                          onCheckedChange={(on) => set("movie", on === true)}
+                        >
                           {msg.movies()}
                         </Checkbox>
-                        <Checkbox checked={d.series} onCheckedChange={(on) => set("series", on === true)}>
+                        <Checkbox
+                          disabled={locked}
+                          checked={d.series}
+                          onCheckedChange={(on) => set("series", on === true)}
+                        >
                           {msg.series()}
                         </Checkbox>
                       </div>
@@ -333,34 +475,44 @@ export const IndexerEditor = ({
               )}
             </DisclosureContent>
           </Disclosure>
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <div className="min-w-0 text-meta">
-              {bad ? <span className="text-muted-foreground">{bad}</span> : check && <CheckMark check={check} />}
-            </div>
-            <div className="flex shrink-0 gap-2">
-              {!initial.isNew && (
-                <ConfirmDialog
-                  icon={<Trash2 />}
-                  title={msg.remove_indexer_q({ name: initial.name })}
-                  cancel={msg.cancel()}
-                  confirm={msg.remove()}
-                  onConfirm={() => void remove()}
-                >
-                  <Button variant="ghost" size="sm" disabled={busy !== undefined} loading={busy === "remove"}>
-                    {msg.remove()}
-                  </Button>
-                </ConfirmDialog>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!!bad || busy !== undefined}
-                loading={busy === "test"}
-                icon={<FlaskConical />}
-                onClick={() => void test()}
+          {bad ? (
+            <p className="text-meta text-muted-foreground">{bad}</p>
+          ) : check ? (
+            <CheckMark check={check} />
+          ) : (
+            unchanged && !known && <p className="text-body text-muted-foreground">{msg.ix_checking()}</p>
+          )}
+          {locked && <p className="text-meta text-muted-foreground">{msg.set_in_config_toml()}</p>}
+          <div className="flex items-center justify-end gap-2 pt-2">
+            {onRemoved && !locked && (
+              <ConfirmDialog
+                icon={<Trash2 />}
+                title={msg.remove_indexer_q({ name: initial.name })}
+                cancel={msg.cancel()}
+                confirm={msg.remove()}
+                onConfirm={() => void remove()}
               >
-                {msg.test()}
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mr-auto"
+                  disabled={busy !== undefined}
+                  loading={busy === "remove"}
+                >
+                  {msg.remove()}
+                </Button>
+              </ConfirmDialog>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!bad || busy !== undefined}
+              loading={busy === "test"}
+              onClick={() => void test()}
+            >
+              {msg.test()}
+            </Button>
+            {!locked && (
               <Button
                 size="sm"
                 disabled={!!bad || busy !== undefined}
@@ -369,7 +521,7 @@ export const IndexerEditor = ({
               >
                 {msg.save()}
               </Button>
-            </div>
+            )}
           </div>
         </div>
       </SheetContent>
