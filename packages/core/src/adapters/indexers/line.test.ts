@@ -88,6 +88,7 @@ test.each([
   ["https://s.example/#/search?q=x", "indexer_no_query"],
   ["http://127.0.0.1:9117/api/v2.0/indexers/fake/results/torznab/", "indexer_needs_key"],
   ["https://s.example/s?q=x#hsah=ih", "indexer_bad_option"],
+  ["https://s.example/s?apikey=***&q=x", "indexer_key_missing"],
   ["https://s.example/s?q=x#kinds=tv", "indexer_bad_option"],
   ["https://s.example/rss?s=seeders&cat=1", "indexer_no_query"],
 ])("a line that cannot be an indexer says why: %s", (line, code) => {

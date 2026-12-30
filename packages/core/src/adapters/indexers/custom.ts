@@ -1,7 +1,7 @@
 import type { Indexer, Kind, Release } from "@skoop/contract";
 import type { HttpInit } from "../http";
 import { parseSize, rssItems } from "../rss";
-import { ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
+import { fail, ok, okAsync, parseJson, type R, type RA } from "@skoop/std/result";
 import { ask, PROBE, resultCheck } from "./answer";
 
 export type CustomIndexer = {
@@ -44,7 +44,7 @@ const toRelease = (name: string, cfg: CustomIndexer, f: Fields): Release[] => {
     {
       indexer: name,
       title: f.title,
-      infoHash: f.hash,
+      infoHash: f.hash || undefined,
       magnet,
       url: f.link,
       sizeBytes: parseSize(f.size),
@@ -85,12 +85,17 @@ const fromRss = (name: string, cfg: CustomIndexer, xml: string): Release[] =>
       seeders: cfg.seeders ? i.get(cfg.seeders) : i.attr("seeders"),
     });
     // Beside a .torrent the attribute only names it: a magnet made of it would lack a private site's tracker.
-    return releases.map((r) => ({ ...r, infoHash: r.infoHash ?? infohash }));
+    return releases.map((r) => ({ ...r, infoHash: r.infoHash || infohash || undefined }));
   });
 
 // The releases in an answer, read by the indexer's mapping.
 export const releasesIn = (name: string, cfg: CustomIndexer, body: string): R<Release[]> =>
-  cfg.format === "json" ? parseJson(body, name).map((x) => fromJson(name, cfg, x)) : ok(fromRss(name, cfg, body));
+  cfg.format === "json"
+    ? parseJson(body, name)
+        // The parser quotes the body, which may repeat the API key.
+        .mapErr(() => ({ ...fail(name, "the answer is not JSON"), code: "indexer_not_understood" }))
+        .map((x) => fromJson(name, cfg, x))
+    : ok(fromRss(name, cfg, body));
 
 export const fill = (cfg: Pick<CustomIndexer, "url" | "cat">, query: string, kind: Kind) =>
   cfg.url.replace("{query}", encodeURIComponent(query)).replace("{cat}", encodeURIComponent(cfg.cat?.[kind] ?? ""));

@@ -542,9 +542,10 @@ export const IndexerTest = v.object({ name: IndexerName, spec: v.optional(Indexe
 export type IndexerTest = v.InferInput<typeof IndexerTest>;
 export const IndexerPatch = v.object({ enabled: v.optional(v.boolean()), spec: v.optional(IndexerSpec) });
 export type IndexerPatch = v.InferInput<typeof IndexerPatch>;
-// Settings › Indexers. `check` is the last live test of this daemon process; `line` is the indexer
-// as one line of text, API key and all, which importing takes back.
-export const IndexerView = v.object({ ...IndexerEntry.entries, line: v.string(), check: v.optional(Check) });
+// Settings › Indexers. `check` is the last live test of this daemon process. The API keys in `spec`
+// stay behind (keys.ts): `api_key` is empty and an address has *** for its key. Sent back like that,
+// or left empty, the saved one is kept.
+export const IndexerView = v.object({ ...IndexerEntry.entries, check: v.optional(Check) });
 export type IndexerView = v.InferOutput<typeof IndexerView>;
 // One indexer a line: its search URL, or its Torznab URL with the API key.
 export const IndexerImport = v.object({
@@ -555,15 +556,17 @@ export const IndexerImport = v.object({
   ),
 });
 export type IndexerImport = v.InferInput<typeof IndexerImport>;
-// What became of one line. Without `indexer` it was not saved and `check` says why; `spec` is then
-// as much as could be told, to finish by hand.
+// What became of one line, in the order they were sent. Without `indexer` it was not saved and
+// `check` says why; `spec` is then as much as could be told, to finish by hand.
 export const IndexerImported = v.object({
-  line: v.string(),
   check: Check,
   indexer: v.optional(IndexerView),
   spec: v.optional(IndexerSpec),
 });
 export type IndexerImported = v.InferOutput<typeof IndexerImported>;
+// Every indexer as a line that importing takes back, API keys and all.
+export const IndexerExport = v.object({ lines: v.array(v.string()) });
+export type IndexerExport = v.InferOutput<typeof IndexerExport>;
 
 // The announce list in force; from `config` ([indexers].trackers) it is read-only.
 export const TrackersView = v.object({ trackers: v.array(v.string()), source: v.picklist(["config", "web"]) });

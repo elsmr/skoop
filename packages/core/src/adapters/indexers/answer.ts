@@ -1,4 +1,4 @@
-import type { Check, Release } from "@skoop/contract";
+import { type Check, keysIn, type Release } from "@skoop/contract";
 import { err, errAsync, type Failure, ok, type R, type RA } from "@skoop/std/result";
 import { toCheck } from "../check";
 import { getText, type HttpInit, statusOf } from "../http";
@@ -34,16 +34,21 @@ const unreached = (url: string, f: Failure): Failure => {
 const readable =
   (scope: string, url: string) =>
   (text: string): R<string> => {
-    if (/^\s*(<!--[\s\S]*?-->\s*)*<(!doctype html|html)\b/i.test(text))
+    const start = text.slice(0, 5000).replace(/<!--[\s\S]*?-->/g, "");
+    if (/^\s*<(!doctype html|html)\b/i.test(start))
       return err(
         refusal(scope, "indexer_web_page", `${hostOf(url)} answered with a web page, not JSON or RSS`, {
           host: hostOf(url),
         }),
       );
-    const said = /^\s*(?:<\?xml[^>]*>\s*)?<error\b[^>]*\bdescription="([^"]*)"/i.exec(text)?.[1];
-    return said === undefined
-      ? ok(text)
-      : err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));
+    const words = /^\s*(?:<\?xml[^>]*>\s*)?<error\b[^>]*\bdescription="([^"]*)"/i.exec(text)?.[1];
+    if (words === undefined) return ok(text);
+    // Some repeat the key they refuse.
+    const said = keysIn(url)
+      .flatMap((key) => [key, new URLSearchParams(`k=${key}`).get("k") ?? key])
+      .filter((key) => key.length > 3)
+      .reduce((s, key) => s.replaceAll(key, "***"), words);
+    return err(refusal(scope, "indexer_said", `${hostOf(url)} says: ${said}`, { host: hostOf(url), said }));
   };
 
 export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string> =>
@@ -53,19 +58,11 @@ export const ask = (scope: string, url: string, init: HttpInit = {}): RA<string>
         .andThen(readable(scope, url))
     : errAsync(refusal(scope, "indexer_bad_url", "not a web address"));
 
-const hashed = (r: Release) => r.infoHash !== undefined || /urn:btih:/i.test(r.magnet ?? "");
-
 export const resultCheck = (name: string, word: string, releases: RA<Release[]>): Promise<Check> =>
   toCheck(name, releases, (rs) => `${rs.length} ${rs.length === 1 ? "result" : "results"} for "${word}"`).then(
     (check) =>
       releases.match(
-        (rs): Check =>
-          !rs.length
-            ? { ...check, ok: "warn", code: "indexer_no_results", params: { word } }
-            : rs.some(hashed)
-              ? check
-              : // The builtin engine and qBittorrent refuse a release they cannot name by its hash.
-                { ...check, ok: "warn", code: "indexer_no_hash" },
+        (rs): Check => (rs.length ? check : { ...check, ok: "warn", code: "indexer_no_results", params: { word } }),
         () => check,
       ),
   );

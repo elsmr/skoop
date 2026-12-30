@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { invalid, IndexerSave } from "@skoop/contract";
+import { fillSpec, hideSpec, invalid, IndexerSave, isHidden } from "@skoop/contract";
 import {
   clearClients,
   saveClients,
@@ -41,6 +41,7 @@ export const settingsHandlers = (
   Handlers,
   | "listIndexers"
   | "saveIndexer"
+  | "exportIndexers"
   | "importIndexers"
   | "testIndexer"
   | "updateIndexer"
@@ -72,14 +73,29 @@ export const settingsHandlers = (
         if (saved.some((e) => e.name === name && Bun.deepEquals(e.spec, spec))) checks.set(name, check);
       }),
     );
-  const viewOf = (e: T.IndexerEntry): T.IndexerView => ({ ...e, line: indexerLine(e), check: checks.get(e.name) });
+  const viewOf = (e: T.IndexerEntry): T.IndexerView => ({
+    ...e,
+    spec: hideSpec(e.spec),
+    check: checks.get(e.name),
+  });
+  // Settings as they come from a client, which never had the keys saved for this name.
+  const withKeys = (name: string, sent: T.IndexerSpec): RA<T.IndexerSpec> =>
+    lift(indexerEntries(config, db)).andThen((entries) => {
+      const saved = entries.find((e) => e.name === name);
+      const spec = saved ? fillSpec(sent, saved.spec) : sent;
+      return isHidden(spec)
+        ? errAsync(invalid("the address has *** where its key goes: type the key there", "indexer_key_missing"))
+        : okAsync(spec);
+    });
   const indexerViews = (): RA<T.IndexerView[]> =>
     lift(indexerEntries(config, db)).map((entries) => entries.map(viewOf));
   const webIndexer = (name: string) => lift(webIndexerOf(config, db, name));
   const saveIndexer = (p: v.InferOutput<typeof IndexerSave>): RA<T.IndexerView> =>
-    lift(saveIndexerOf(config, db, p)).andThen((row) =>
-      testIndexer(p.name, p.spec).map(() =>
-        viewOf({ name: row.name, source: "web", enabled: row.enabled, spec: row.spec }),
+    withKeys(p.name, p.spec).andThen((spec) =>
+      lift(saveIndexerOf(config, db, { ...p, spec })).andThen((row) =>
+        testIndexer(p.name, spec).map(() =>
+          viewOf({ name: row.name, source: "web", enabled: row.enabled, spec: row.spec }),
+        ),
       ),
     );
   const healthReport = (remote: boolean, only: string | undefined): RA<T.HealthReport> =>
@@ -132,18 +148,19 @@ export const settingsHandlers = (
   return {
     listIndexers: () => indexerViews(),
     saveIndexer: ({ body }) => saveIndexer(body),
+    exportIndexers: () => lift(indexerEntries(config, db)).map((entries) => ({ lines: entries.map(indexerLine) })),
     importIndexers: ({ body }) =>
       importIndexers(config, db, body.lines).map((all) =>
-        all.map(({ indexer, ...x }) => {
-          if (!indexer) return x;
-          checks.set(indexer.name, x.check);
-          return { ...x, indexer: viewOf(indexer) };
+        all.map(({ indexer, check, spec }) => {
+          if (!indexer) return { check, spec: spec && hideSpec(spec) };
+          checks.set(indexer.name, check);
+          return { check, indexer: viewOf(indexer) };
         }),
       ),
     // A form being filled in (spec given) or a saved one by name.
     testIndexer: ({ body: p }) =>
       p.spec
-        ? testIndexer(p.name, p.spec)
+        ? withKeys(p.name, p.spec).andThen((spec) => testIndexer(p.name, spec))
         : lift(indexerEntries(config, db)).andThen((entries) => {
             const e = entries.find((x) => x.name === p.name);
             return e ? testIndexer(e.name, e.spec) : errAsync(missing(`no indexer '${p.name}'`));

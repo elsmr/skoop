@@ -210,6 +210,33 @@ test("rm abandons a stalled download and removes its torrent", async () => {
   expect((await torrents()).map((t) => t.hash)).not.toContain(stalled.infoHash);
 });
 
+test("a release with only a .torrent link downloads, and is still there after a restart with the link gone", async () => {
+  const site = fakes();
+  const stalled = site.stalled("Northern.Lights.2010.1080p.WEB-DL.x264-GRP");
+  site.releases.push(stalled);
+  const own = await home(site.url);
+  const file = join(own.dir, "config.toml");
+  await writeFile(file, (await Bun.file(file).text()).replace("http://torznab.fake/torznab", "http://site.fake/links"));
+  const first = await daemon(own);
+  const r = await skoop(own, "download", TWINS[0]?.imdb_id ?? "", "--yes", "--json");
+  expect(r.code).toBe(0);
+  const [download] = r.json<Download[]>();
+  expect(download?.release.infoHash).toBeUndefined();
+  await first.stop();
+  await site.stop();
+
+  const second = await daemon(own);
+  await second.asCli();
+  const listed = await until(async () =>
+    (await second.api<{ hash: string }[]>("/api/client/torrents")).find((t) => t.hash === stalled.infoHash),
+  );
+  expect(listed).toBeDefined();
+  expect((await skoop(own, "download", "ls", "--json")).json<Download[]>()).toEqual([
+    expect.objectContaining({ id: download?.id, state: "downloading" }),
+  ]);
+  await second.stop();
+}, 90_000);
+
 test("a release picked by hand is grabbed even when the profile turns every candidate away", async () => {
   const cam = fake.stalled("Northern.Lights.2010.HDCAM.x264-GRP");
   fake.releases.push(cam);

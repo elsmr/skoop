@@ -1,6 +1,6 @@
 // An indexer as one line of text: its search URL, then after a # what the URL does not say, as
 // `key=value&…`. `format` in there marks a line that says everything, as exports do.
-import { type CustomIndexerConfig, IndexerSpec, type IndexerEntry, invalid, parse } from "@skoop/contract";
+import { type CustomIndexerConfig, HIDDEN, IndexerSpec, type IndexerEntry, invalid, parse } from "@skoop/contract";
 import { err, ok, type R } from "@skoop/std/result";
 import { qs } from "../http";
 import { PROBE } from "./answer";
@@ -104,6 +104,9 @@ export const parseLine = (line: string): R<Line> => {
   const url = address.trim().replace(/%7B(query|cat)%7D/gi, (_, slot: string) => `{${slot.toLowerCase()}}`);
   if (!/^https?:\/\//i.test(url) || !URL.canParse(url))
     return err(invalid("a line starts with http:// or https://", "indexer_bad_url"));
+  // As copied from the page or the API, which leave the keys out.
+  if (line.includes(HIDDEN))
+    return err(invalid(`${HIDDEN} stands where the key was: type the key there`, "indexer_key_missing"));
   // A `#top` or `#/search?q=x` came with the address; only `key=value` is meant for Skoop.
   const fragment = after.join("#");
   const given = new URLSearchParams(/^[\w.]+=/.test(fragment) ? fragment : "");

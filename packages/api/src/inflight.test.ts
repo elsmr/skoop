@@ -25,9 +25,12 @@ import { ownerToken } from "./fixtures/login";
 // while it plays.
 const ffmpeg = Bun.which("ffmpeg") ?? "";
 // Keeps both engines off the DHT and UPnP, which reach past this machine.
-process.env.SKOOP_E2E_UPSTREAM = "http://127.0.0.1:9";
+// The rewrite in core's adapters/http.ts puts the address asked for in the path; this one takes it out again.
+const upstream = Bun.serve({ port: 0, fetch: (req) => fetch(`http:/${new URL(req.url).pathname}`) });
+process.env.SKOOP_E2E_UPSTREAM = `http://127.0.0.1:${upstream.port}`;
 afterAll(() => {
   delete process.env.SKOOP_E2E_UPSTREAM;
+  void upstream.stop(true);
 });
 // Off the ephemeral range, where a port picked at random may be taken.
 const port = () => 40_000 + Math.floor(Math.random() * 9_000);
@@ -109,6 +112,7 @@ else {
       indexer: "test",
       title: "Film.2021.1080p",
       magnet: `magnet:?xt=urn:btih:${infoHash}&x.pe=127.0.0.1:${seedPort}`,
+      url: "https://site.example/dl?apikey=SECRETKEY",
     };
     unwrap(
       insertDownload(db, { imdbId: "tt0000002", episodeKey: null, release, client: "builtin", clientId: infoHash }),
@@ -148,7 +152,10 @@ else {
 
     const ended = await until(async () => ((p) => (p.includes("#EXT-X-ENDLIST") ? p : undefined))(await m3u8()), 600);
     expect(ended).toContain("#EXT-X-PLAYLIST-TYPE:VOD");
-    expect((await globalThis.fetch(url(`/hooks/builtin/${infoHash}/downloaded`), { method: "POST" })).status).toBe(200);
+    // It takes no sign-in, so it says nothing of the indexer's key either.
+    const hook = await globalThis.fetch(url(`/hooks/builtin/${infoHash}/downloaded`), { method: "POST" });
+    const said = await hook.text();
+    expect([hook.status, said.includes(infoHash), said.includes("SECRETKEY")]).toEqual([200, true, false]);
     const imported = await until(async () => (await files()).find((f) => !f.downloading));
     expect(imported).toMatchObject({ key: "movie", indexed: true });
     const library = join(root, "m", "Film (2021) [imdbid-tt0000002]", "Film (2021).mkv");

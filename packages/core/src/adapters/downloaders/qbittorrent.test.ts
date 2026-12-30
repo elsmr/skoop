@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import "../../test";
+import { torrentFor } from "../../test";
 import { qbittorrent } from "./qbittorrent";
 
 const HASH = "0123456789abcdef0123456789abcdef01234567";
@@ -42,10 +42,14 @@ const routes: Record<string, unknown> = {
     },
   },
 };
+const torrent = torrentFor("Paper.Moons.mkv", new Uint8Array(1_000));
+const added: FormData[] = [];
 const server = Bun.serve({
   port: 0,
-  fetch: (req) => {
+  fetch: async (req) => {
     const { pathname } = new URL(req.url);
+    if (pathname === "/get/1.torrent") return new Response(Buffer.from(torrent.bytes));
+    if (pathname === "/api/v2/torrents/add") return (added.push(await req.formData()), new Response("Ok."));
     if (pathname === "/api/v2/auth/login") return new Response("Ok.", { headers: { "set-cookie": "SID=x; path=/" } });
     return pathname in routes ? Response.json(routes[pathname]) : new Response("no", { status: 404 });
   },
@@ -83,4 +87,24 @@ test("swarm: connected peers and the real trackers with their status, the DHT ro
       { url: "http://down.example/announce", status: "not contacted", peers: undefined },
     ],
   });
+});
+
+test("add: a release with only a .torrent link goes over as the file, known by the hash in it", async () => {
+  const url = `http://127.0.0.1:${server.port}/get/1.torrent`;
+  expect(await client.add({ indexer: "x", title: "Paper Moons", url }, { seedRatio: 1 })).toBeOk(torrent.infoHash);
+  const sent = added.pop();
+  const file = sent?.get("torrents");
+  expect(file instanceof File && Buffer.from(await file.arrayBuffer()).equals(Buffer.from(torrent.bytes))).toBe(true);
+  expect(sent?.get("ratioLimit")).toBe("1");
+});
+
+test("add: a magnet's own hash is enough; a page where the .torrent should be is not one", async () => {
+  const magnet = `magnet:?xt=urn:btih:${HASH.toUpperCase()}`;
+  expect(await client.add({ indexer: "x", title: "A", magnet }, { seedRatio: 0 })).toBeOk(HASH);
+  expect(added.pop()?.get("urls")).toBe(magnet);
+  const url = `http://127.0.0.1:${server.port}/api/v2/torrents/info`;
+  expect(await client.add({ indexer: "x", title: "A", url }, { seedRatio: 0 })).toBeErr(
+    expect.objectContaining({ message: `what 127.0.0.1:${server.port} gave is not a torrent file` }),
+  );
+  expect(added).toEqual([]);
 });

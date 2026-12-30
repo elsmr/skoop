@@ -1,5 +1,6 @@
 import { deleteFollow, getFollow, listFollows, parseScope, updateFollow } from "@skoop/core";
 import type { Ctx } from "./api";
+import { withoutKeys } from "./downloads";
 import { missing } from "./http";
 import { type Handlers, pageOf } from "./ops";
 import { errAsync, lift, okAsync, traverse } from "@skoop/std/result";
@@ -22,6 +23,7 @@ export const followHandlers = (
     checkFollows: ({ body: { ids } }) =>
       (ids === undefined ? lift(listFollows(db, { state: "active" })) : traverse(ids, (id) => followById(id)))
         .andThen((rows) => pl.runFollows(rows, { fresh: true }))
+        .map((results) => results.map((r) => ({ ...r, downloads: r.downloads.map(withoutKeys) })))
         .andTee(publish),
     updateFollow: ({ params, body: p }) =>
       followById(params.id)

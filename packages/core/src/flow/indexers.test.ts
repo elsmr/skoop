@@ -41,7 +41,7 @@ const ANSWERS: Record<string, () => Response> = {
   "json.example": () => Response.json({ data: { list: [{ name: "Harbor.Lights.2017.1080p", ih: HASH }] } }),
   "xml.example": () =>
     new Response(
-      '<rss><item><title>Paper.Moons.1080p</title><enclosure url="https://xml.example/a.torrent"/><torznab:attr name="infohash" value="1"/></item></rss>',
+      '<rss><item><title>Paper.Moons.1080p</title><enclosure url="https://xml.example/a.torrent"/></item></rss>',
     ),
   "nab.example": () => new Response("<rss><channel></channel></rss>"),
   "page.example": () => new Response("<html></html>"),

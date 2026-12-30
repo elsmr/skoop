@@ -78,10 +78,9 @@ export const saveIndexer = (
 // ---- from lines of text ----------------------------------------------------
 
 // Without `indexer` the line was not saved, and `check` says why.
-export type Imported = { line: string; check: Check; indexer?: IndexerEntry; spec?: IndexerSpec };
+export type Imported = { check: Check; indexer?: IndexerEntry; spec?: IndexerSpec };
 // `keep`: what to save, over the entry named `over` if it is one that is here.
 type Looked = {
-  line: string;
   check: Check;
   spec?: IndexerSpec;
   keep?: { name?: string; enabled?: boolean; spec: IndexerSpec };
@@ -108,7 +107,7 @@ const look =
   (entries: IndexerEntry[], trackers: string[]) =>
   (line: string): RA<Looked> => {
     const refused = (name: string, f: Failure): RA<Looked> =>
-      fromSafe(toCheck(name, errAsync(f))).map((check) => ({ line, check }));
+      fromSafe(toCheck(name, errAsync(f))).map((check) => ({ check }));
     const parsed = parseLine(line);
     if (parsed.isErr()) return refused("indexer", parsed.error);
     const l = parsed.value;
@@ -119,8 +118,8 @@ const look =
     const tested = (spec: IndexerSpec, complete: boolean) =>
       fromSafe(indexerFrom(called, spec, trackers).test()).map((check): Looked =>
         check.ok !== false || (here ? same(here.spec, spec) : complete)
-          ? { line, check, keep: { name, enabled, spec }, over: here?.name }
-          : { line, check, spec },
+          ? { check, keep: { name, enabled, spec }, over: here?.name }
+          : { check, spec },
       );
     if (l.state !== "found") return tested(l.spec, l.state === "complete");
     // Detection must not undo a mapping made by hand, so a known address only changes in what the line says.
@@ -130,7 +129,6 @@ const look =
         problem || !spec
           ? refused(called, problem ?? fail("indexers", "nothing found")).map((r) => ({ ...r, spec }))
           : fromSafe(resultCheck(called, l.word, okAsync(releases))).map((check) => ({
-              line,
               check,
               keep: { name, enabled, spec },
             })),
@@ -138,10 +136,10 @@ const look =
       .orElse((f) => refused(called, f));
   };
 
-const keep = (config: Config, db: Db, { line, check, spec, keep: k, over }: Looked): R<Imported> =>
+const keep = (config: Config, db: Db, { check, spec, keep: k, over }: Looked): R<Imported> =>
   indexerEntries(config, db).andThen((entries): R<Imported> => {
-    if (!k) return ok({ line, check, spec });
-    const done = (indexer: IndexerEntry): Imported => ({ line, check: { ...check, name: indexer.name }, indexer });
+    if (!k) return ok({ check, spec });
+    const done = (indexer: IndexerEntry): Imported => ({ check: { ...check, name: indexer.name }, indexer });
     // `over` was looked up before the asking; the same line twice in one paste is only seen here.
     const target =
       entries.find((e) => e.name === over) ??

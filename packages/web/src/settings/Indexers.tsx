@@ -13,6 +13,7 @@ import {
   Switch,
   toast,
 } from "@skoop/ui";
+import type { RA } from "@skoop/std/result";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { CheckMark, type Draft, draftFrom, draftOf, IndexerEditor } from "./IndexerEditor";
@@ -32,14 +33,21 @@ const linesOf = (text: string) => [
 ];
 
 // The Clipboard API is only there over https and on localhost, and many reach Skoop by its LAN address.
-const copied = async (text: string): Promise<boolean> => {
-  if (window.isSecureContext)
-    return navigator.clipboard.writeText(text).then(
+// It is handed the request rather than its answer: Safari wants the write to start in the click itself.
+const copied = async (text: RA<string>): Promise<boolean> => {
+  if (window.isSecureContext) {
+    const blob = Promise.resolve(text).then((r) =>
+      r.isOk() ? new Blob([r.value], { type: "text/plain" }) : Promise.reject(new Error(r.error.message)),
+    );
+    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).then(
       () => true,
       () => false,
     );
+  }
+  const got = await text;
+  if (got.isErr()) return false;
   const area = document.createElement("textarea");
-  area.value = text;
+  area.value = got.value;
   document.body.append(area);
   area.select();
   const done = document.execCommand("copy");
@@ -95,7 +103,7 @@ const Row = ({
             onChange={() =>
               void run(
                 () => indexers.update(x.name, { enabled: !x.enabled }),
-                ({ enabled, line }) => onChange({ enabled, line }),
+                ({ enabled }) => onChange({ enabled }),
               )
             }
           />
@@ -108,8 +116,13 @@ const Row = ({
 // A pasted line on its way: being asked while it has no `check`, else refused for the reason in it.
 type Pasted = { line: string; check?: Check; spec?: IndexerSpec };
 
-export const IndexersTab = () => {
+// `onList`: for a page around this one that goes by what is there, told when it loads or changes.
+export const IndexersTab = ({ onList }: { onList?: (list: IndexerView[]) => void }) => {
   const [list, setList] = useFetched(() => indexers.list());
+  const onChanged = useEffectEvent((now: IndexerView[]) => onList?.(now));
+  useEffect(() => {
+    if (list) onChanged(list);
+  }, [list]);
   const [editing, setEditing] = useState<{ draft: Draft & { isNew: boolean }; line?: string }>();
   const [text, setText] = useState("");
   const [pasted, setPasted] = useState<Pasted[]>([]);
@@ -143,10 +156,10 @@ export const IndexersTab = () => {
     setPasted(lines.map((line) => ({ line })));
     lines.forEach((line) => void ask(line));
   };
-  const copy = async (all: IndexerView[]) =>
-    (await copied(all.map((x) => x.line).join("\n")))
-      ? toast.success(msg.ix_copied())
-      : toast.error(msg.ix_copy_failed());
+  const copy = async () => {
+    const exported = indexers.export().map(({ lines: all }) => all.join("\n"));
+    return (await copied(exported)) ? toast.success(msg.ix_copied()) : toast.error(msg.ix_copy_failed());
+  };
 
   return (
     <div className="space-y-6">
@@ -192,7 +205,7 @@ export const IndexersTab = () => {
                       onClick={() =>
                         setEditing({
                           line: p.line,
-                          draft: { ...(p.spec ? draftOf({ name: "", spec: p.spec }) : draftFrom(p.line)), isNew: true },
+                          draft: { ...draftFrom(p.line, p.spec), isNew: true },
                         })
                       }
                     >
@@ -224,7 +237,7 @@ export const IndexersTab = () => {
           </List>
           <div className="flex items-center justify-between gap-4">
             <p className="text-2xs text-muted-foreground">{msg.ix_copy_hint()}</p>
-            <Button size="sm" variant="outline" icon={<Copy />} onClick={() => void copy(list)}>
+            <Button size="sm" variant="outline" icon={<Copy />} onClick={() => void copy()}>
               {msg.ix_copy()}
             </Button>
           </div>

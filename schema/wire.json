@@ -2593,6 +2593,20 @@
         "spec"
       ]
     },
+    "IndexerExport": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
     "IndexerImport": {
       "type": "object",
       "properties": {
@@ -2614,9 +2628,6 @@
     "IndexerImported": {
       "type": "object",
       "properties": {
-        "line": {
-          "type": "string"
-        },
         "check": {
           "$ref": "#/$defs/Check"
         },
@@ -2628,7 +2639,6 @@
         }
       },
       "required": [
-        "line",
         "check"
       ]
     },
@@ -2812,9 +2822,6 @@
         "spec": {
           "$ref": "#/$defs/IndexerSpec"
         },
-        "line": {
-          "type": "string"
-        },
         "check": {
           "$ref": "#/$defs/Check"
         }
@@ -2823,8 +2830,7 @@
         "name",
         "source",
         "enabled",
-        "spec",
-        "line"
+        "spec"
       ]
     },
     "Indexing": {
