@@ -132,7 +132,8 @@ fn named(allowed: &[&str], name: &str) -> Result<(), String> {
         .ok_or_else(|| format!("mpv property {name:?} is not open to a server's page"))
 }
 
-/// `origin` is the connected server's, the only place files come from.
+/// `origin` is the connected server's, the only place a page can name files
+/// on. mpv follows that server's redirects, as the page itself could.
 pub fn may_run(args: &[String], origin: Option<&str>) -> Result<(), String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let allowed = match args[..] {
@@ -185,6 +186,11 @@ impl Mpv {
             return Err("mpv_create failed".into());
         }
         let mpv = Mpv(ctx);
+        // mpv's own script answers a file that will not open by starting yt-dlp
+        // from the PATH. A libmpv without Lua (deps.sh's) has neither the script
+        // nor the option, and refuses it.
+        // SAFETY: ctx is live; both strings are static.
+        unsafe { mpv_set_option_string(ctx, c"ytdl".as_ptr(), c"no".as_ptr()) };
         for (name, value) in options {
             let (n, v) = (cstring(name)?, cstring(value)?);
             // SAFETY: ctx is live; both strings outlive the call.
@@ -520,6 +526,13 @@ mod tests {
         ));
         assert!(!load(FILE, None));
         assert!(!load("null/etc/passwd", Some("null")));
+    }
+
+    // It answers a file that will not open by starting yt-dlp from the PATH.
+    #[test]
+    fn mpvs_ytdl_hook_is_off_where_libmpv_has_one() {
+        let mpv = Mpv::new(&[("vo", "null")]).unwrap();
+        assert_ne!(mpv.get("ytdl").as_deref(), Some("yes"));
     }
 
     #[test]

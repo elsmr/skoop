@@ -184,11 +184,15 @@ fn connected_to(app: &AppHandle) -> Option<String> {
     server.as_ref().map(|c| c.url.clone())
 }
 
-// A debug build's player test page, which is the shell's own, may do anything.
+// A debug build's player test page, which is the shell's own and shows with no
+// server connected, may do anything.
 fn let_through(window: &WebviewWindow, answer: Result<(), String>) -> Result<(), String> {
     let Err(why) = answer else { return Ok(()) };
     let test_page = format!("{LOCAL}/player-test.html");
-    if cfg!(debug_assertions) && window.url().is_ok_and(|u| u.as_str() == test_page) {
+    if cfg!(debug_assertions)
+        && connected_to(window.app_handle()).is_none()
+        && window.url().is_ok_and(|u| u.as_str() == test_page)
+    {
         return Ok(());
     }
     eprintln!("refused: {why}");
