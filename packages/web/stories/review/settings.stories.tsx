@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { type Answers, never } from "../fixtures";
 import { at, OWN, REVIEW, Screen, settingsWith } from "./screen";
 
@@ -71,6 +72,34 @@ export const Users = tab("users", {
     { id: 3, name: "guest", role: "viewer", createdAt: "2026-11-02T10:00:00Z", active: false },
   ],
 });
+const NETWORK = {
+  "daemon.listen": "0.0.0.0:5700",
+  "daemon.origins": ["https://skoop.example.com", "http://nas.local:5700"],
+};
+export const SignIn = tab("sign-in", { "/api/settings": settingsWith(NETWORK) });
+export const SignInWithAProvider = tab("sign-in", {
+  "/api/settings": settingsWith({
+    ...NETWORK,
+    "auth.oidc.issuer": "https://id.example.com",
+    "auth.oidc.client_id": "skoop",
+    "auth.oidc.client_secret": "set",
+    "auth.oidc.name": "Halden ID",
+    "auth.scim.token": "set",
+    "auth.scim.token_expires": "2027-12-31",
+  }),
+});
+export const Network = tab("network", { "/api/settings": settingsWith(NETWORK) });
+// What a change that could shut everyone out says before it is saved.
+export const NetworkBeforeARiskyChange: Story = {
+  ...Network,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const address = await page.findByDisplayValue("0.0.0.0:5700", {}, { timeout: 10_000 });
+    await userEvent.clear(address);
+    await userEvent.type(address, "127.0.0.1:5800");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+  },
+};
 // Most of it from the config file, which the app cannot change.
 export const FromTheConfigFile: Story = at("/settings/downloads");
 export const Loading = tab("metadata", { "/api/settings": never });
