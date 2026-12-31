@@ -45,6 +45,9 @@ const MIB = 1024 * 1024;
 const peersOf = (magnet: string | Buffer) =>
   typeof magnet === "string" && URL.canParse(magnet) ? new URL(magnet).searchParams.getAll("x.pe") : undefined;
 
+const trackersOf = (magnet: string | undefined) =>
+  magnet && URL.canParse(magnet) ? new URL(magnet).searchParams.getAll("tr") : [];
+
 const hook: Hook = {
   install: () => okAsync([]),
   uninstall: () => okAsync(undefined),
@@ -215,9 +218,12 @@ export const engine = (
 
       const looks = new Map<string, PeerLook>();
       const swarm = (key: string): RA<Swarm> => {
-        const id = entries.get(key)?.id;
-        if (id === undefined) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
-        return attemptAsync(SCOPE, session.getTorrentDetails(id)).andThen((d) => {
+        const e = entries.get(key);
+        if (!e) return errAsync(fail(SCOPE, `torrent ${key} is not in the client`));
+        // rqbit says nothing of a torrent until its metadata is in.
+        if (e.id === undefined)
+          return okAsync({ peers: [], trackers: trackersOf(e.release.magnet).map((url) => ({ url })) });
+        return attemptAsync(SCOPE, session.getTorrentDetails(e.id)).andThen((d) => {
           if (!d) return err(fail(SCOPE, `torrent ${key} is not in the client`));
           const look = peerLook(looks.get(key), performance.now(), d.peers);
           looks.set(key, look);

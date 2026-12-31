@@ -97,8 +97,25 @@ export const releasesIn = (name: string, cfg: CustomIndexer, body: string): R<Re
         .map((x) => fromJson(name, cfg, x))
     : ok(fromRss(name, cfg, body));
 
-export const fill = (cfg: Pick<CustomIndexer, "url" | "cat">, query: string, kind: Kind) =>
-  cfg.url.replace("{query}", encodeURIComponent(query)).replace("{cat}", encodeURIComponent(cfg.cat?.[kind] ?? ""));
+// Without a category what held it goes too, `cat={cat}`, `:category:{cat}` or `/{cat}`: given an empty
+// one, some sites answer with a web page.
+const withoutCat = (url: string) => {
+  const [base = "", ...rest] = url.split("?");
+  const pairs = rest.join("?").split("&");
+  const path = base
+    .replace(/:[^/:{}]+:\{cat\}/, "")
+    .replace(/[^/:{}]+:\{cat\}:/, "")
+    .replace(/\/[^/{}]*\{cat\}[^/{}]*(?=\/|$)/, "")
+    .replace("{cat}", "");
+  const query = pairs.filter((p) => !p.includes("{cat}")).join("&");
+  return query ? `${path}?${query}` : path;
+};
+
+export const fill = (cfg: Pick<CustomIndexer, "url" | "cat">, query: string, kind: Kind) => {
+  const cat = cfg.cat?.[kind];
+  const url = cat || !cfg.url.includes("{cat}") ? cfg.url : withoutCat(cfg.url);
+  return url.replace("{query}", encodeURIComponent(query)).replace("{cat}", encodeURIComponent(cat ?? ""));
+};
 
 export const custom = (name: string, cfg: CustomIndexer): Indexer => {
   const fetch = (query: string, kind: Kind, init: HttpInit = {}): RA<Release[]> =>

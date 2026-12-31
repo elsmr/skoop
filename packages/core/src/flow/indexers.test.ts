@@ -4,7 +4,16 @@ import { openDb } from "../db";
 import { putSetting, TRACKERS_KEY } from "../db/settings";
 import { unwrap } from "../test";
 import { lineOf } from "../adapters";
-import { defaultTrackers, importIndexers, indexerEntries, saveIndexer, webIndexer } from "./indexers";
+import {
+  activeIndexers,
+  defaultTrackers,
+  importIndexers,
+  indexerEntries,
+  PUBLIC_TRACKERS,
+  saveIndexer,
+  webIndexer,
+  withTrackers,
+} from "./indexers";
 
 test("trackers: a list in config.toml locks out the saved one", () => {
   const db = openDb(":memory:")._unsafeUnwrap();
@@ -15,6 +24,31 @@ test("trackers: a list in config.toml locks out the saved one", () => {
   expect(defaultTrackers(cfg(["udp://cfg.example/announce"]), db)._unsafeUnwrap()).toEqual([
     "udp://cfg.example/announce",
   ]);
+});
+
+test("trackers: a fresh install adds the public ones to a bare hash, an emptied list none", async () => {
+  sites();
+  const { db, config } = bare();
+  unwrap(await importIndexers(config, db, ["https://json.example/s?q=harbor"]));
+  const announces = async () => {
+    const [site] = unwrap(activeIndexers(config, db));
+    const [r] = site ? unwrap(await site.search("harbor", "movie")) : [];
+    return new URL(r?.magnet ?? "").searchParams.getAll("tr");
+  };
+  expect(PUBLIC_TRACKERS.length).toBeGreaterThan(5);
+  expect(await announces()).toEqual(PUBLIC_TRACKERS);
+  unwrap(putSetting(db, TRACKERS_KEY, []));
+  expect(await announces()).toEqual([]);
+});
+
+test("trackers: a saved magnet without any gets them, one with its own is left alone", () => {
+  const release = (magnet: string) => ({ indexer: "x", title: "A", magnet });
+  const bareHash = release(`magnet:?xt=urn:btih:${HASH}&dn=A`);
+  expect(withTrackers(bareHash, ["udp://t.example:1/a"]).magnet).toBe(
+    `${bareHash.magnet}&tr=udp%3A%2F%2Ft.example%3A1%2Fa`,
+  );
+  const own = release(`magnet:?xt=urn:btih:${HASH}&tr=udp%3A%2F%2Fown.example`);
+  expect(withTrackers(own, PUBLIC_TRACKERS)).toBe(own);
 });
 
 test("indexers: one named in config.toml cannot be saved or changed from the web", () => {

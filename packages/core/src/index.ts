@@ -62,6 +62,7 @@ export {
   indexerEntries,
   saveIndexer,
   webIndexer,
+  withTrackers,
 } from "./flow/indexers";
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
 export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
