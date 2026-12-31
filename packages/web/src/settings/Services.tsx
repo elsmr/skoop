@@ -1,14 +1,17 @@
-import { Checkbox, Locked, toast } from "@skoop/ui";
-import { useId, useState } from "react";
+import { Button, Checkbox, Locked, Sortable, SortableGrip, SortableItem, toast } from "@skoop/ui";
+import { useState } from "react";
 import type { SettingView } from "@skoop/contract";
 import { settings } from "@/api/settings";
 import { m as msg } from "@/paraglide/messages";
+import { Help } from "@/shared/Help";
 import { Away, lockedBy, Setting, SettingsForm, texts, useStore } from "./Setting";
 
 export type Service = {
   // As /api/health and the list of those in use call it.
   id: string;
   name: string;
+  logo: string;
+  site: string;
   // Where its key comes from.
   href?: string;
   // What it cannot do without; none for one that is built in.
@@ -30,10 +33,41 @@ const statesOf = (of: (key: string) => SettingView, services: Service[], inUse: 
 };
 export const useWorking = (services: Service[], inUse: string) => statesOf(useStore().of, services, inUse).working;
 
+// Every service in one list: those left out are where they would return.
+export const inOrder = (listed: string[], services: Service[], byDefault: string[]) =>
+  services
+    .map((s) => s.id)
+    .filter((id) => !listed.includes(id))
+    .reduce(
+      (list, id) => putBack(list, id, byDefault),
+      listed.filter((id) => services.some((s) => s.id === id)),
+    );
+
 // A choice as a card, a radio's or a checkbox's, outlined in red once it is picked. As on the desktop app's
 // first page (packages/desktop/ui/index.html).
 export const CHOICE =
   "rounded-xl border transition-colors has-data-[state=checked]:border-primary/70 has-data-[state=checked]:bg-primary/6";
+
+const About = ({ of: s }: { of: Service }) => (
+  <Help label={msg.about_site({ name: s.name })} links>
+    <div className="flex items-center gap-3 py-1">
+      <img src={s.logo} alt="" className="size-10 rounded-md" />
+      <div>
+        <p className="text-body font-medium">{s.name}</p>
+        <p className="text-muted-foreground">
+          <Away href={`https://${s.site}`}>{s.site.replace(/^www\./, "")}</Away>
+        </p>
+      </div>
+    </div>
+    {s.href && (
+      <Button asChild size="sm" variant="secondary" className="my-1 w-full">
+        <a href={s.href} target="_blank" rel="noreferrer">
+          {msg.get_free_key()}
+        </a>
+      </Button>
+    )}
+  </Help>
+);
 
 // The services to ask, each with its fields in its card once it is picked. One left out keeps its key.
 export const ServicePicker = ({
@@ -54,8 +88,15 @@ export const ServicePicker = ({
   const [opened, setOpened] = useState(() => working.map((s) => s.id));
   // Ticked or unticked, until the server has it.
   const [saving, setSaving] = useState<Record<string, boolean>>({});
-  const id = useId();
   const list = of(inUse);
+  // Put in another order, until the server has it.
+  const [moved, setMoved] = useState<string[]>();
+  const busy = moved !== undefined || Object.keys(saving).length > 0;
+  const move = async (next: string[]) => {
+    setMoved(next);
+    await settings.set({ [inUse]: next.filter((x) => listed.includes(x)) }).match(put, (f) => toast.error(f.message));
+    setMoved((now) => (now === next ? undefined : now));
+  };
   const tick = async (s: Service, use: boolean) => {
     setOpened((ids) => (use ? [...ids, s.id] : ids.filter((x) => x !== s.id)));
     // Without its keys a service is not asked, listed or not.
@@ -68,48 +109,61 @@ export const ServicePicker = ({
   return (
     <fieldset className="space-y-2">
       <legend className={heading ? "mb-1.5 text-body" : "sr-only"}>{label}</legend>
-      {services.map((s) => {
-        const on = saving[s.id] ?? (working.includes(s) || (opened.includes(s.id) && !complete(s)));
-        const fixed = list.locked && (complete(s) || !listed.includes(s.id));
-        return (
-          <div key={s.id} className={CHOICE}>
-            <div className="flex items-start">
-              <Checkbox
-                checked={on}
-                disabled={fixed}
-                onCheckedChange={(now) => Object.keys(saving).length === 0 && void tick(s, now === true)}
-                aria-label={s.name}
-                aria-describedby={s.href && `${id}-${s.id}`}
-                className="min-w-0 flex-1 items-start px-4 py-3.5 [&>button]:mt-0.5"
-              >
-                <span className="min-w-0">
-                  <span className="block text-body font-medium">{s.name}</span>
-                  {s.href && (
-                    <span id={`${id}-${s.id}`} className="mt-0.5 block text-2xs text-muted-foreground">
-                      <Away href={s.href}>{msg.get_free_key()}</Away>
+      <Sortable
+        label={label}
+        values={moved ?? inOrder(listed, services, texts(list.default))}
+        onValuesChange={(next) => void move(next)}
+        announce={(x, position, count) =>
+          msg.rating_position({ name: services.find((s) => s.id === x)?.name ?? x, position, count })
+        }
+        className="gap-2"
+      >
+        {(x) => {
+          const s = services.find((it) => it.id === x);
+          if (!s) return null;
+          const on = saving[s.id] ?? (working.includes(s) || (opened.includes(s.id) && !complete(s)));
+          const fixed = list.locked && (complete(s) || !listed.includes(s.id));
+          return (
+            <SortableItem value={s.id} grip={false} className="block rounded-xl bg-background p-0">
+              <div className={CHOICE}>
+                <div className="relative flex items-center gap-2 pr-2">
+                  {/* The whole row ticks it, but for what is above the label. */}
+                  <Checkbox
+                    checked={on}
+                    disabled={fixed}
+                    onCheckedChange={(now) => !busy && void tick(s, now === true)}
+                    aria-label={s.name}
+                    className="py-3.5 pl-4 font-medium before:absolute before:inset-0"
+                  >
+                    {s.name}
+                  </Checkbox>
+                  <span className="relative mr-auto flex">
+                    <About of={s} />
+                  </span>
+                  {fixed && (
+                    <span className="relative">
+                      <Locked tip={lockedBy(list)} label={lockedBy(list)} size="sm" />
                     </span>
                   )}
-                </span>
-              </Checkbox>
-              {fixed && (
-                <span className="py-2 pr-2">
-                  <Locked tip={lockedBy(list)} label={lockedBy(list)} size="sm" />
-                </span>
-              )}
-            </div>
-            {/* A key that is not in use can still be removed. */}
-            {s.keys.length > 0 && (on || (fixed && complete(s))) && (
-              <div className="px-4 pb-4 sm:pl-11">
-                <SettingsForm title={s.name} heading={false} service={{ id: s.id, name: s.name }} clears={s.keys}>
-                  {s.keys.map((k) => (
-                    <Setting key={k} k={k} label={msg.api_key()} />
-                  ))}
-                </SettingsForm>
+                  {!list.locked && working.length > 1 && working.includes(s) && (
+                    <SortableGrip label={msg.move_site({ name: s.name })} className="relative" />
+                  )}
+                </div>
+                {/* A key that is not in use can still be removed. */}
+                {s.keys.length > 0 && (on || (fixed && complete(s))) && (
+                  <div className="px-4 pb-4 sm:pl-11">
+                    <SettingsForm title={s.name} heading={false} service={{ id: s.id, name: s.name }} clears={s.keys}>
+                      {s.keys.map((k) => (
+                        <Setting key={k} k={k} label={msg.api_key()} />
+                      ))}
+                    </SettingsForm>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
+            </SortableItem>
+          );
+        }}
+      </Sortable>
     </fieldset>
   );
 };
