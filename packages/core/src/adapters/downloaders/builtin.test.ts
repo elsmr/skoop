@@ -116,8 +116,12 @@ else {
   test("a release with only a .torrent link is fetched, known by the hash in it, and downloads", async () => {
     const added = await eng.add({ indexer: "test", title: "blob", url: release.url }, { seedRatio: 0 });
     expect(added).toBeOk(infoHash);
-    expect(await eng.addPeer(infoHash, `127.0.0.1:${seedPort}`)).toBeOk();
     const deadline = Date.now() + 30_000;
+    // rqbit takes a peer only once it has looked at what is on disk.
+    const handed = async (): Promise<boolean> =>
+      (await eng.addPeer(infoHash, `127.0.0.1:${seedPort}`)).isOk() ||
+      (Date.now() < deadline && (await Bun.sleep(50), handed()));
+    expect(await handed()).toBe(true);
     const done = async (): Promise<Torrent | undefined> => {
       const [t] = unwrap(await eng.list());
       return t?.downloaded || Date.now() > deadline ? t : (await Bun.sleep(200), done());
@@ -126,7 +130,8 @@ else {
 
     // The daemon again, the link dead: the file it kept is enough.
     const held = join(leechDir, "torrents", `${infoHash}.torrent`);
-    expect((await stat(held)).mode & 0o777).toBe(0o600);
+    // Windows keeps no such modes.
+    if (process.platform !== "win32") expect((await stat(held)).mode & 0o777).toBe(0o600);
     const again = unwrap(await engine({ download_dir: leechDir, listen_port: port() }, leechDir));
     const gone = { indexer: "test", title: "blob", infoHash, url: "http://127.0.0.1:9/blob.torrent" };
     expect(await again.restore(gone, { seedRatio: 0 })).toBeOk(infoHash);

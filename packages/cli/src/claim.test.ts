@@ -2,11 +2,27 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createUser, getUserByName, hashPassword, linkIdentity, listEvents, openDb, verifyPassword } from "@skoop/core";
+import {
+  type Db,
+  createUser,
+  getUserByName,
+  hashPassword,
+  linkIdentity,
+  listEvents,
+  openDb,
+  verifyPassword,
+} from "@skoop/core";
 import type { Role } from "@skoop/contract";
 
 const homes: string[] = [];
 afterAll(() => homes.forEach((h) => rmSync(h, { recursive: true, force: true })));
+
+// SQLite lets go of the file only once the statements are collected too: until then
+// another process can find it locked, and Windows deletes no open file.
+const close = (db: Db) => {
+  db.$client.close();
+  Bun.gc(true);
+};
 
 // `at`: the issuer of a provider they have an account at.
 type Seeded = { name: string; role: Role; passwordHash?: string; at?: string };
@@ -24,11 +40,11 @@ const skoop = async (users: Seeded[], argv: string[], typed?: Typed, more = "") 
     const user = createUser(db, u)._unsafeUnwrap();
     if (at) linkIdentity(db, user.id, { issuer: at, subject: "s", name: `${u.name}.there` })._unsafeUnwrap();
   });
-  db.$client.close();
+  close(db);
   // Port 1: `status` must not find a daemon that runs on this machine.
   await Bun.write(
     join(home, "config.toml"),
-    `[library]\nmovies = "${home}/m"\nseries = "${home}/s"\n[daemon]\nlisten = "127.0.0.1:1"\n${more}`,
+    `[library]\nmovies = ${JSON.stringify(join(home, "m"))}\nseries = ${JSON.stringify(join(home, "s"))}\n[daemon]\nlisten = "127.0.0.1:1"\n${more}`,
   );
   await Bun.write(join(home, "setup.code"), "ABCDEFGH\n");
   const { SKOOP_CONFIG_DIR: _c, SKOOP_DATA_DIR: _d, ...rest } = process.env;
@@ -99,7 +115,7 @@ test("claim <owner>: a new password, typed twice at a terminal, never shown, for
     const hash = getUserByName(db, name)._unsafeUnwrap()?.passwordHash ?? "";
     expect(await verifyPassword("correct horse", hash)).toBe(true);
     expect(listEvents(db)._unsafeUnwrap()).toMatchObject([{ type: "owner.password_reset", payload: { name } }]);
-    db.$client.close();
+    close(db);
   }
 }, 20_000);
 
@@ -125,7 +141,7 @@ test("claim <name>: nobody but an owner, and no new one, terminal or not", async
     const db = r.after();
     expect(getUserByName(db, name)._unsafeUnwrap()?.passwordHash ?? null).toBeNull();
     expect(getUserByName(db, "nobody")._unsafeUnwrap()).toBeUndefined();
-    db.$client.close();
+    close(db);
   }
 }, 20_000);
 
@@ -136,7 +152,7 @@ test("claim <owner> without a terminal changes nothing and asks for one", async 
   expect([r.code, r.text]).toEqual([1, expect.stringContaining("run this in a terminal")]);
   const db = r.after();
   expect(getUserByName(db, "elias")._unsafeUnwrap()?.passwordHash).toBe(passwordHash);
-  db.$client.close();
+  close(db);
 });
 
 test("status: an install with users but no owner says how to claim it", async () => {
