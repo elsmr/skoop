@@ -136,7 +136,7 @@ test("desktop: Home has no folder warning after the media step, and one for a mi
   // Home is already there, under the media step, and has asked about the defaults.
   await warning.waitFor({ state: "attached", timeout: 10_000 });
   await leave(p, "Your media", "Continue");
-  await leave(p, "Indexers", "Continue");
+  await leave(p, "Downloads", "Continue");
   await leave(p, "Title info", "Skip");
   await leave(p, "Subtitles", "Continue");
   await leave(p, "Setup is done", "Find something to watch");
@@ -168,7 +168,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByLabel("API key for torznab.fake").fill("x");
   await p.keyboard.press("Enter");
   await visible(p.getByRole("switch", { name: /enabled$/ }));
-  await leave(p, "Indexers", "Continue");
+  await leave(p, "Downloads", "Continue");
 
   // Closed halfway: Home goes on where it stopped.
   await visible(p.getByRole("heading", { name: "Title info", level: 2 }));
@@ -182,8 +182,8 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await leave(p, "Title info", "Continue");
 
   // Back to a step that was done, by keyboard, and on again.
-  await p.getByRole("link", { name: /^Indexers\s*done$/ }).press("Enter");
-  await leave(p, "Indexers", "Continue");
+  await p.getByRole("link", { name: /^Downloads\s*done$/ }).press("Enter");
+  await leave(p, "Downloads", "Continue");
   await leave(p, "Title info", "Continue");
   expect(await p.getByLabel("API key").count()).toBe(0);
   await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
@@ -225,7 +225,7 @@ test("setup: every step can be skipped and says what that costs, it does not com
   await claimIn(p, own);
   for (const [step, cost, button] of [
     ["Your media", "Downloads need both folders", "Skip"],
-    ["Indexers", "Skoop finds nothing to download", "Skip"],
+    ["Downloads", "Skoop finds nothing to download", "Skip"],
     ["Title info", "artwork is plainer", "Skip"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
@@ -290,7 +290,7 @@ test("desktop: the Videos folder itself can be picked, and what was not picked g
   const seriesBeside = join(fresh.dir, "Skoop", "Series");
   await visible(p.getByText(`Series go in a new folder: ${seriesBeside}`));
   await p.getByRole("button", { name: "Continue", exact: true }).click();
-  await visible(p.getByRole("heading", { name: "Indexers", level: 2 }));
+  await visible(p.getByRole("heading", { name: "Downloads", level: 2 }));
   await own.asUser("me", "correct horse", "settings:read");
   const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
   expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
@@ -306,7 +306,7 @@ test("claim: the daemon's code creates the owner in the browser and signs it in"
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Create owner account" }).click();
   // Its folders are in config.toml, so setup has nothing to ask about them.
-  await leave(page, "Indexers", "Continue");
+  await leave(page, "Downloads", "Continue");
   await leave(page, "Title info", "Skip");
   await leave(page, "Subtitles", "Continue");
   await leave(page, "Setup is done", "Find something to watch");

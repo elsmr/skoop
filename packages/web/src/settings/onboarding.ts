@@ -2,6 +2,7 @@ import { attempt, parseJson } from "@skoop/std/result";
 import type { LibraryView } from "@skoop/contract";
 import type { PickedRoot, ShellServer } from "@/player/native";
 
+// Kept in browsers and addresses, so an id stays when its title changes: "indexers" is Downloads.
 const STEPS = ["folders", "indexers", "info", "subtitles", "ready"] as const;
 export type Step = (typeof STEPS)[number];
 export const isStep = (s: string | null | undefined): s is Step => STEPS.some((x) => x === s);

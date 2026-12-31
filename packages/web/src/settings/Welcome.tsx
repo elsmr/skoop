@@ -1,5 +1,5 @@
 import { okAsync, ResultAsync } from "@skoop/std/result";
-import { Button, cn } from "@skoop/ui";
+import { Button, cn, Disclosure, DisclosureContent, DisclosureTrigger } from "@skoop/ui";
 import { Check, Minus } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -29,11 +29,12 @@ import {
 } from "./onboarding";
 import { SettingsPage } from "./Setting";
 import { SubtitleSites, useSubtitlesWork } from "./SubtitleSearch";
+import { TrackersTab } from "./Trackers";
 import { YourMedia } from "./YourMedia";
 
 const TITLE: Record<Step, () => string> = {
   folders: msg.your_media,
-  indexers: msg.indexers,
+  indexers: msg.downloads,
   info: msg.metadata,
   subtitles: msg.subtitles,
   ready: msg.setup_ready,
@@ -68,11 +69,18 @@ const Next = ({ done, ways }: { done: boolean; ways: Ways }) => {
 const NextInfo = ({ ways }: { ways: Ways }) => <Next done={useTitleInfoWorks()} ways={ways} />;
 const NextSubtitles = ({ ways }: { ways: Ways }) => <Next done={useSubtitlesWork()} ways={ways} />;
 
-const Indexers = ({ ways }: { ways: Ways }) => {
+const Downloads = ({ ways }: { ways: Ways }) => {
   const [some, setSome] = useState(false);
   return (
     <>
       <IndexersTab onList={(list) => setSome(list.length > 0)} />
+      <Disclosure>
+        <DisclosureTrigger>{msg.trackers()}</DisclosureTrigger>
+        <DisclosureContent className="space-y-4 pt-4">
+          <p className="text-meta text-muted-foreground">{msg.trackers_intro()}</p>
+          <TrackersTab />
+        </DisclosureContent>
+      </Disclosure>
       <Next done={some} ways={ways} />
     </>
   );
@@ -274,7 +282,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
           onSkip={() => leave(library.movies.source === "web" || library.series.source === "web" ? "done" : "skipped")}
         />
       )}
-      {step === "indexers" && <Indexers ways={ways} />}
+      {step === "indexers" && <Downloads ways={ways} />}
       {step === "info" && (
         <SettingsPage>
           <TitleInfoSites />
