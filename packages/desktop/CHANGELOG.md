@@ -1,5 +1,23 @@
 # @skoop/desktop
 
+## 0.4.0
+
+### Minor Changes
+
+- 74c05dc: The default quality is now compact 1080p. An install where nobody ever chose a quality profile gets small 1080p x265 downloads from now on, instead of 4K, and nothing for a title that only has x264 releases. To keep 4K, choose "4K, HDR preferred" in Settings > Quality. A profile you chose stays, and so do your own profiles: one without a `base` still starts from `uhd`. The `profile = "uhd"` line that `skoop init` wrote does not count as a choice; one you typed yourself does.
+- 6d56951: Logs are easy to find and survive a crash: Open Logs in the app’s menu opens their folder, which keeps those of the last starts, says how the server ended, and has the app’s own errors.
+- 6d56951: The app no longer acts like a browser: no reload, print, find or zoom keys, and a right click shows Skoop’s own menu, with Cut, Copy, Paste and Select All in text fields. When its server stops, it starts again by itself; if that does not help, or a server elsewhere does not answer, you get a page with Try again.
+- df89c62: TVs and other devices on your network can always find the server in the app. Allow TVs on this network is gone from its menu.
+
+### Patch Changes
+
+- Updated dependencies [74c05dc]
+- Updated dependencies [4febecf]
+- Updated dependencies [7b4319c]
+- Updated dependencies [273812b]
+- Updated dependencies [64efafb]
+  - skoop@0.7.0
+
 ## 0.3.0
 
 ### Minor Changes

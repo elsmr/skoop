@@ -1,5 +1,22 @@
 # skoop
 
+## 0.7.0
+
+### Minor Changes
+
+- 74c05dc: The default quality is now compact 1080p. An install where nobody ever chose a quality profile gets small 1080p x265 downloads from now on, instead of 4K, and nothing for a title that only has x264 releases. To keep 4K, choose "4K, HDR preferred" in Settings > Quality. A profile you chose stays, and so do your own profiles: one without a `base` still starts from `uhd`. The `profile = "uhd"` line that `skoop init` wrote does not count as a choice; one you typed yourself does.
+- 7b4319c: Adding an indexer by an address without a search in it tries `q`, `query` and `search`, and keeps the one that really searches.
+
+### Patch Changes
+
+- 4febecf: Files are safe when something goes wrong halfway: a copy that was cut short no longer counts as the imported film, a library file is replaced only once its replacement is there, and a folder that cannot be read is not deleted as empty. On Windows, a file another program has open is tried again, and a failure in the background no longer stops the server.
+- 273812b: MDBList works again: its key can be tested and saved, and its scores are filled in.
+- 64efafb: The server no longer stops on Windows when a poster's file is in use, and several lookups of one title at once keep its poster.
+- Updated dependencies [df89c62]
+- Updated dependencies [a8e0c08]
+- Updated dependencies [e561269]
+  - @skoop/web@0.4.0
+
 ## 0.6.0
 
 ### Minor Changes

@@ -1,5 +1,16 @@
 # @skoop/web
 
+## 0.4.0
+
+### Minor Changes
+
+- a8e0c08: Setup's Downloads step asks which quality to download. Compact 1080p is chosen to begin with: installs that never chose a profile now get that instead of 4K.
+- e561269: The sites for title info and subtitles each have a ? with who they are and where to get a free key, and are put in order by dragging them.
+
+### Patch Changes
+
+- df89c62: TVs and other devices on your network can always find the server in the app. Allow TVs on this network is gone from its menu.
+
 ## 0.3.0
 
 ### Minor Changes
