@@ -48,7 +48,7 @@ const CODEC_RES: [RegExp, Codec][] = [
   [/\bav1\b/i, "av1"],
 ];
 const DV_RE = /\b(dolby[ ._-]?vision|dv|dovi)\b/i;
-const HDR_RE = /\b(hdr10?\+?|hdr|hlg)\b/i;
+const HDR_RE = /\b(hdr(10)?(p|plus)?|hlg)\b/i;
 const hdrOf = (s: string): Hdr => {
   const dv = DV_RE.test(s);
   const hdr = HDR_RE.test(s);

@@ -890,9 +890,17 @@ data class ProviderLink(
 
 @Serializable data class Default(val name: String, val source: String)
 
-@Serializable data class Profile(val id: String, val label: String, val source: String, val layer: ProfileLayer? = null)
+@Serializable
+data class Profile(
+  val id: String,
+  val label: String,
+  val source: String,
+  val builtin: Boolean,
+  val layer: ProfileLayer? = null,
+  val rules: ProfileLayer? = null,
+)
 
-@Serializable data class QualityView(val default: Default, val profiles: List<Profile>)
+@Serializable data class QualityView(val default: Default, val profiles: List<Profile>, val over: List<String>)
 
 @Serializable
 data class ReceiverSubtitles(

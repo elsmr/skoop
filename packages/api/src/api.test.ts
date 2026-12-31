@@ -738,13 +738,12 @@ test("trackers: with none in config the web list is in force; an empty PUT clear
   expect(reset.trackers).toEqual([]);
 });
 
-test("quality: web profiles join the builtins; taken ids, base loops and a vanished default are refused", async () => {
+test("quality: web profiles join the builtins; bad ids, base loops and a vanished default are refused", async () => {
   type View = { default: { name: string; source: string }; profiles: { id: string; source: string }[] };
   const initial: View = await (await fetch(url("/api/settings/quality"))).json();
   expect(initial.default).toEqual({ name: "uhd", source: "default" });
-  expect(initial.profiles.map((p) => p.id)).toEqual(["uhd", "hd", "compact"]);
+  expect(initial.profiles.map((p) => p.id)).toEqual(["uhd", "uhd-sdr", "uhd-compact", "hd", "compact", "720p"]);
   const put = (body: unknown) => fetch(url("/api/settings/quality"), json("PUT", body));
-  expect((await put({ profiles: { hd: {} } })).status).toBe(400);
   expect((await put({ profiles: { "Bad Id": {} } })).status).toBe(400);
   expect((await put({ profiles: { a: { base: "b" }, b: { base: "a" } } })).status).toBe(400);
   expect((await put({ profile: "nope", profiles: {} })).status).toBe(400);

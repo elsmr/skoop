@@ -49,9 +49,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "imdbId"
-      ]
+      "required": ["imdbId"]
     },
     "AddResult": {
       "type": "object",
@@ -74,10 +72,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "want",
-              "reason"
-            ]
+            "required": ["want", "reason"]
           }
         },
         "notes": {
@@ -87,11 +82,7 @@
           }
         }
       },
-      "required": [
-        "downloads",
-        "skipped",
-        "notes"
-      ]
+      "required": ["downloads", "skipped", "notes"]
     },
     "ApiError": {
       "type": "object",
@@ -128,15 +119,10 @@
               "type": "string"
             }
           },
-          "required": [
-            "scope",
-            "message"
-          ]
+          "required": ["scope", "message"]
         }
       },
-      "required": [
-        "error"
-      ]
+      "required": ["error"]
     },
     "AppGrantView": {
       "type": "object",
@@ -153,10 +139,7 @@
         "resources": {
           "type": "array",
           "items": {
-            "enum": [
-              "mcp",
-              "api"
-            ],
+            "enum": ["mcp", "api"],
             "type": "string"
           }
         },
@@ -187,14 +170,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "client",
-        "verified",
-        "resources",
-        "scopes",
-        "grantedAt",
-        "lastUsed"
-      ]
+      "required": ["client", "verified", "resources", "scopes", "grantedAt", "lastUsed"]
     },
     "AppQuery": {
       "type": "object",
@@ -203,9 +179,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "client"
-      ]
+      "required": ["client"]
     },
     "Candidates": {
       "type": "object",
@@ -235,12 +209,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "quality",
-        "candidates",
-        "outcomes",
-        "keep"
-      ]
+      "required": ["quality", "candidates", "outcomes", "keep"]
     },
     "CandidatesQuery": {
       "type": "object",
@@ -289,10 +258,7 @@
           "type": "integer"
         },
         "status": {
-          "enum": [
-            "continuing",
-            "ended"
-          ],
+          "enum": ["continuing", "ended"],
           "type": "string"
         },
         "ratings": {
@@ -332,11 +298,7 @@
           }
         }
       },
-      "required": [
-        "imdbId",
-        "kind",
-        "title"
-      ]
+      "required": ["imdbId", "kind", "title"]
     },
     "CastCaps": {
       "type": "object",
@@ -354,10 +316,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "codecs",
-        "hdr"
-      ]
+      "required": ["codecs", "hdr"]
     },
     "CastCommand": {
       "oneOf": [
@@ -365,17 +324,11 @@
           "type": "object",
           "properties": {
             "type": {
-              "enum": [
-                "play",
-                "pause",
-                "stop"
-              ],
+              "enum": ["play", "pause", "stop"],
               "type": "string"
             }
           },
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -388,10 +341,7 @@
               "minimum": 0
             }
           },
-          "required": [
-            "type",
-            "seconds"
-          ]
+          "required": ["type", "seconds"]
         },
         {
           "type": "object",
@@ -429,9 +379,7 @@
               "additionalProperties": {}
             }
           },
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -454,11 +402,7 @@
           "$ref": "#/$defs/CastStyle"
         }
       },
-      "required": [
-        "id",
-        "name",
-        "model"
-      ]
+      "required": ["id", "name", "model"]
     },
     "CastLoad": {
       "type": "object",
@@ -509,9 +453,7 @@
           "additionalProperties": {}
         }
       },
-      "required": [
-        "path"
-      ]
+      "required": ["path"]
     },
     "CastSession": {
       "type": "object",
@@ -520,13 +462,7 @@
           "type": "string"
         },
         "state": {
-          "enum": [
-            "connecting",
-            "idle",
-            "playing",
-            "paused",
-            "buffering"
-          ],
+          "enum": ["connecting", "idle", "playing", "paused", "buffering"],
           "type": "string"
         },
         "path": {
@@ -548,13 +484,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "device",
-        "state",
-        "path",
-        "time",
-        "at"
-      ]
+      "required": ["device", "state", "path", "time", "at"]
     },
     "CastState": {
       "type": "object",
@@ -572,10 +502,7 @@
           }
         }
       },
-      "required": [
-        "devices",
-        "sessions"
-      ]
+      "required": ["devices", "sessions"]
     },
     "CastStyle": {
       "type": "object",
@@ -595,10 +522,7 @@
           "additionalProperties": {}
         }
       },
-      "required": [
-        "style",
-        "styleHdr"
-      ]
+      "required": ["style", "styleHdr"]
     },
     "CastSubtitles": {
       "type": "object",
@@ -655,13 +579,7 @@
           "type": "string"
         },
         "group": {
-          "enum": [
-            "setup",
-            "find",
-            "download",
-            "library",
-            "media"
-          ],
+          "enum": ["setup", "find", "download", "library", "media"],
           "type": "string"
         },
         "required": {
@@ -687,10 +605,7 @@
           }
         }
       },
-      "required": [
-        "name",
-        "ok"
-      ]
+      "required": ["name", "ok"]
     },
     "Claim": {
       "type": "object",
@@ -709,11 +624,7 @@
           "minLength": 8
         }
       },
-      "required": [
-        "token",
-        "name",
-        "password"
-      ]
+      "required": ["token", "name", "password"]
     },
     "Client": {
       "type": "object",
@@ -733,9 +644,7 @@
           "description": "Override the client's download directory as seen from this machine."
         }
       },
-      "required": [
-        "url"
-      ],
+      "required": ["url"],
       "additionalProperties": false
     },
     "ClientRegistration": {
@@ -755,10 +664,7 @@
             {
               "type": "array",
               "items": {
-                "enum": [
-                  "authorization_code",
-                  "refresh_token"
-                ],
+                "enum": ["authorization_code", "refresh_token"],
                 "type": "string"
               }
             },
@@ -766,10 +672,7 @@
               "type": "null"
             }
           ],
-          "default": [
-            "authorization_code",
-            "refresh_token"
-          ]
+          "default": ["authorization_code", "refresh_token"]
         },
         "response_types": {
           "anyOf": [
@@ -784,9 +687,7 @@
               "type": "null"
             }
           ],
-          "default": [
-            "code"
-          ]
+          "default": ["code"]
         },
         "client_name": {
           "anyOf": [
@@ -820,18 +721,13 @@
           ]
         }
       },
-      "required": [
-        "redirect_uris"
-      ]
+      "required": ["redirect_uris"]
     },
     "ClientsOverlay": {
       "type": "object",
       "properties": {
         "kind": {
-          "enum": [
-            "transmission",
-            "qbittorrent"
-          ],
+          "enum": ["transmission", "qbittorrent"],
           "type": "string"
         },
         "url": {
@@ -849,19 +745,13 @@
           "description": "Override the client's download directory as seen from this machine."
         }
       },
-      "required": [
-        "kind",
-        "url"
-      ]
+      "required": ["kind", "url"]
     },
     "ClientsRequest": {
       "type": "object",
       "properties": {
         "kind": {
-          "enum": [
-            "transmission",
-            "qbittorrent"
-          ],
+          "enum": ["transmission", "qbittorrent"],
           "type": "string"
         },
         "url": {
@@ -879,30 +769,20 @@
           "description": "Override the client's download directory as seen from this machine."
         }
       },
-      "required": [
-        "kind",
-        "url"
-      ]
+      "required": ["kind", "url"]
     },
     "ClientsView": {
       "type": "object",
       "properties": {
         "source": {
-          "enum": [
-            "config",
-            "web",
-            "builtin"
-          ],
+          "enum": ["config", "web", "builtin"],
           "type": "string"
         },
         "external": {
           "type": "object",
           "properties": {
             "kind": {
-              "enum": [
-                "transmission",
-                "qbittorrent"
-              ],
+              "enum": ["transmission", "qbittorrent"],
               "type": "string"
             },
             "url": {
@@ -923,22 +803,13 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "kind",
-            "url"
-          ]
+          "required": ["kind", "url"]
         }
       },
-      "required": [
-        "source"
-      ]
+      "required": ["source"]
     },
     "Codec": {
-      "enum": [
-        "x265",
-        "x264",
-        "av1"
-      ],
+      "enum": ["x265", "x264", "av1"],
       "type": "string"
     },
     "ConsentDecision": {
@@ -971,10 +842,7 @@
           }
         }
       },
-      "required": [
-        "request",
-        "approve"
-      ]
+      "required": ["request", "approve"]
     },
     "ConsentRedirect": {
       "type": "object",
@@ -983,9 +851,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "redirect"
-      ]
+      "required": ["redirect"]
     },
     "ConsentView": {
       "type": "object",
@@ -1031,14 +897,7 @@
             "type": "object",
             "properties": {
               "name": {
-                "enum": [
-                  "library",
-                  "downloads",
-                  "follows",
-                  "watching",
-                  "account",
-                  "administration"
-                ],
+                "enum": ["library", "downloads", "follows", "watching", "account", "administration"],
                 "type": "string"
               },
               "scopes": {
@@ -1062,33 +921,18 @@
                 }
               }
             },
-            "required": [
-              "name",
-              "scopes"
-            ]
+            "required": ["name", "scopes"]
           }
         },
         "resources": {
           "type": "array",
           "items": {
-            "enum": [
-              "mcp",
-              "api"
-            ],
+            "enum": ["mcp", "api"],
             "type": "string"
           }
         }
       },
-      "required": [
-        "name",
-        "verified",
-        "clientHost",
-        "redirectHost",
-        "loopback",
-        "scopes",
-        "groups",
-        "resources"
-      ]
+      "required": ["name", "verified", "clientHost", "redirectHost", "loopback", "scopes", "groups", "resources"]
     },
     "CustomIndexerSchema": {
       "type": "object",
@@ -1098,10 +942,7 @@
           "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
         },
         "format": {
-          "enum": [
-            "json",
-            "rss"
-          ],
+          "enum": ["json", "rss"],
           "type": "string",
           "description": "Response format."
         },
@@ -1111,10 +952,7 @@
             "$ref": "#/$defs/Kind"
           },
           "description": "What this site is searched for.",
-          "default": [
-            "movie",
-            "series"
-          ]
+          "default": ["movie", "series"]
         },
         "cat": {
           "type": "object",
@@ -1167,10 +1005,7 @@
           "description": "Seeder count field. rss default: the torznab seeders attribute."
         }
       },
-      "required": [
-        "url",
-        "format"
-      ],
+      "required": ["url", "format"],
       "additionalProperties": false
     },
     "Deleted": {
@@ -1186,10 +1021,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "folders",
-        "abandoned"
-      ]
+      "required": ["folders", "abandoned"]
     },
     "Device": {
       "type": "object",
@@ -1209,10 +1041,7 @@
           "maxLength": 64
         }
       },
-      "required": [
-        "id",
-        "name"
-      ]
+      "required": ["id", "name"]
     },
     "DeviceAsk": {
       "type": "object",
@@ -1224,9 +1053,7 @@
           "$ref": "#/$defs/Device"
         }
       },
-      "required": [
-        "code"
-      ]
+      "required": ["code"]
     },
     "DeviceDecision": {
       "type": "object",
@@ -1243,10 +1070,7 @@
           "maxLength": 64
         }
       },
-      "required": [
-        "code",
-        "approve"
-      ]
+      "required": ["code", "approve"]
     },
     "DeviceSessionView": {
       "type": "object",
@@ -1268,11 +1092,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "family",
-        "device",
-        "lastActive"
-      ]
+      "required": ["family", "device", "lastActive"]
     },
     "DeviceView": {
       "type": "object",
@@ -1287,10 +1107,7 @@
           "$ref": "#/$defs/Device"
         }
       },
-      "required": [
-        "client",
-        "code"
-      ]
+      "required": ["client", "code"]
     },
     "DirsQuery": {
       "type": "object",
@@ -1299,9 +1116,7 @@
           "$ref": "#/$defs/AbsolutePath"
         }
       },
-      "required": [
-        "path"
-      ]
+      "required": ["path"]
     },
     "DirsView": {
       "type": "object",
@@ -1316,10 +1131,7 @@
           }
         }
       },
-      "required": [
-        "exists",
-        "dirs"
-      ]
+      "required": ["exists", "dirs"]
     },
     "Download": {
       "type": "object",
@@ -1489,9 +1301,7 @@
               "$ref": "#/$defs/Hdr"
             }
           },
-          "required": [
-            "hdr"
-          ]
+          "required": ["hdr"]
         },
         "stream": {
           "type": "boolean"
@@ -1559,11 +1369,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "bytes",
-        "doneBytes",
-        "name"
-      ]
+      "required": ["bytes", "doneBytes", "name"]
     },
     "DownloadPage": {
       "type": "object",
@@ -1578,10 +1384,7 @@
           "type": "integer"
         }
       },
-      "required": [
-        "rows",
-        "total"
-      ]
+      "required": ["rows", "total"]
     },
     "DownloadRow": {
       "type": "object",
@@ -1627,10 +1430,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "indexer",
-            "title"
-          ]
+          "required": ["indexer", "title"]
         },
         "client": {
           "type": "string"
@@ -1692,9 +1492,7 @@
               "$ref": "#/$defs/Hdr"
             }
           },
-          "required": [
-            "hdr"
-          ]
+          "required": ["hdr"]
         },
         "stream": {
           "type": "boolean"
@@ -1748,17 +1546,7 @@
               }
             }
           },
-          "required": [
-            "clientId",
-            "name",
-            "hash",
-            "progress",
-            "ratio",
-            "downloaded",
-            "seeded",
-            "downloadDir",
-            "files"
-          ]
+          "required": ["clientId", "name", "hash", "progress", "ratio", "downloaded", "seeded", "downloadDir", "files"]
         },
         "subs": {
           "$ref": "#/$defs/SubsSummary"
@@ -1799,12 +1587,7 @@
           "default": 0
         },
         "state": {
-          "enum": [
-            "downloading",
-            "imported",
-            "done",
-            "failed"
-          ],
+          "enum": ["downloading", "imported", "done", "failed"],
           "type": "string",
           "description": "Only downloads in this state, however old: `downloading` for those in flight. Without it, those downloading or imported and any that settled in the last week."
         }
@@ -1812,12 +1595,7 @@
       "required": []
     },
     "DownloadState": {
-      "enum": [
-        "downloading",
-        "imported",
-        "done",
-        "failed"
-      ],
+      "enum": ["downloading", "imported", "done", "failed"],
       "type": "string"
     },
     "Enriched": {
@@ -1836,10 +1614,7 @@
           }
         }
       },
-      "required": [
-        "queued",
-        "skipped"
-      ]
+      "required": ["queued", "skipped"]
     },
     "Enrichment": {
       "type": "object",
@@ -1966,21 +1741,10 @@
           "$ref": "#/$defs/Instant"
         }
       },
-      "required": [
-        "id",
-        "kind",
-        "label",
-        "downloadId",
-        "createdAt"
-      ]
+      "required": ["id", "kind", "label", "downloadId", "createdAt"]
     },
     "EnrichmentState": {
-      "enum": [
-        "pending",
-        "done",
-        "skipped",
-        "failed"
-      ],
+      "enum": ["pending", "done", "skipped", "failed"],
       "type": "string"
     },
     "EnrichRequest": {
@@ -2037,10 +1801,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "season",
-        "episode"
-      ]
+      "required": ["season", "episode"]
     },
     "EpisodeDeleted": {
       "type": "object",
@@ -2052,9 +1813,7 @@
           }
         }
       },
-      "required": [
-        "removed"
-      ]
+      "required": ["removed"]
     },
     "EpisodeStats": {
       "type": "object",
@@ -2075,11 +1834,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "aired",
-        "owned",
-        "seasons"
-      ]
+      "required": ["aired", "owned", "seasons"]
     },
     "EpisodeView": {
       "type": "object",
@@ -2121,13 +1876,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "season",
-        "episode",
-        "key",
-        "owned",
-        "active"
-      ]
+      "required": ["season", "episode", "key", "owned", "active"]
     },
     "Event": {
       "type": "object",
@@ -2159,13 +1908,7 @@
           "additionalProperties": {}
         }
       },
-      "required": [
-        "id",
-        "ts",
-        "downloadId",
-        "type",
-        "payload"
-      ]
+      "required": ["id", "ts", "downloadId", "type", "payload"]
     },
     "FileKey": {
       "type": "string",
@@ -2327,10 +2070,7 @@
           "type": "integer"
         }
       },
-      "required": [
-        "rows",
-        "total"
-      ]
+      "required": ["rows", "total"]
     },
     "FollowRequest": {
       "type": "object",
@@ -2349,10 +2089,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "imdbId",
-        "scope"
-      ]
+      "required": ["imdbId", "scope"]
     },
     "FollowResult": {
       "type": "object",
@@ -2373,18 +2110,10 @@
           }
         }
       },
-      "required": [
-        "follow",
-        "downloads",
-        "notes"
-      ]
+      "required": ["follow", "downloads", "notes"]
     },
     "FollowState": {
-      "enum": [
-        "active",
-        "paused",
-        "done"
-      ],
+      "enum": ["active", "paused", "done"],
       "type": "string"
     },
     "FollowUpdate": {
@@ -2400,9 +2129,7 @@
           }
         }
       },
-      "required": [
-        "state"
-      ]
+      "required": ["state"]
     },
     "Grant": {
       "type": "object",
@@ -2420,19 +2147,10 @@
           "type": "string"
         }
       },
-      "required": [
-        "access_token",
-        "expires_in",
-        "scope"
-      ]
+      "required": ["access_token", "expires_in", "scope"]
     },
     "Hdr": {
-      "enum": [
-        "dv+hdr",
-        "hdr",
-        "sdr",
-        "dv"
-      ],
+      "enum": ["dv+hdr", "hdr", "sdr", "dv"],
       "type": "string"
     },
     "Health": {
@@ -2460,11 +2178,7 @@
               "type": "number"
             }
           },
-          "required": [
-            "at",
-            "reason",
-            "active"
-          ]
+          "required": ["at", "reason", "active"]
         },
         "lastHook": {
           "type": "object",
@@ -2485,12 +2199,7 @@
               "type": "number"
             }
           },
-          "required": [
-            "at",
-            "client",
-            "torrent",
-            "event"
-          ]
+          "required": ["at", "client", "torrent", "event"]
         },
         "hooks": {
           "type": "number"
@@ -2502,12 +2211,7 @@
           }
         }
       },
-      "required": [
-        "pid",
-        "startedAt",
-        "hooks",
-        "watching"
-      ]
+      "required": ["pid", "startedAt", "hooks", "watching"]
     },
     "HealthReport": {
       "type": "object",
@@ -2525,11 +2229,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "instance",
-        "checks",
-        "at"
-      ]
+      "required": ["instance", "checks", "at"]
     },
     "HlsQuery": {
       "type": "object",
@@ -2573,10 +2273,7 @@
           "type": "string"
         },
         "source": {
-          "enum": [
-            "config",
-            "web"
-          ],
+          "enum": ["config", "web"],
           "type": "string"
         },
         "enabled": {
@@ -2586,12 +2283,7 @@
           "$ref": "#/$defs/IndexerSpec"
         }
       },
-      "required": [
-        "name",
-        "source",
-        "enabled",
-        "spec"
-      ]
+      "required": ["name", "source", "enabled", "spec"]
     },
     "IndexerExport": {
       "type": "object",
@@ -2603,9 +2295,7 @@
           }
         }
       },
-      "required": [
-        "lines"
-      ]
+      "required": ["lines"]
     },
     "IndexerImport": {
       "type": "object",
@@ -2621,9 +2311,7 @@
           "maxItems": 100
         }
       },
-      "required": [
-        "lines"
-      ]
+      "required": ["lines"]
     },
     "IndexerImported": {
       "type": "object",
@@ -2638,9 +2326,7 @@
           "$ref": "#/$defs/IndexerSpec"
         }
       },
-      "required": [
-        "check"
-      ]
+      "required": ["check"]
     },
     "IndexerPatch": {
       "type": "object",
@@ -2671,10 +2357,7 @@
           "default": true
         }
       },
-      "required": [
-        "name",
-        "spec"
-      ]
+      "required": ["name", "spec"]
     },
     "IndexerSpec": {
       "oneOf": [
@@ -2689,10 +2372,7 @@
               "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
             },
             "format": {
-              "enum": [
-                "json",
-                "rss"
-              ],
+              "enum": ["json", "rss"],
               "type": "string",
               "description": "Response format."
             },
@@ -2702,10 +2382,7 @@
                 "$ref": "#/$defs/Kind"
               },
               "description": "What this site is searched for.",
-              "default": [
-                "movie",
-                "series"
-              ]
+              "default": ["movie", "series"]
             },
             "cat": {
               "type": "object",
@@ -2758,11 +2435,7 @@
               "description": "Seeder count field. rss default: the torznab seeders attribute."
             }
           },
-          "required": [
-            "kind",
-            "url",
-            "format"
-          ]
+          "required": ["kind", "url", "format"]
         },
         {
           "type": "object",
@@ -2778,11 +2451,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "kind",
-            "url",
-            "api_key"
-          ]
+          "required": ["kind", "url", "api_key"]
         }
       ]
     },
@@ -2798,9 +2467,7 @@
           "$ref": "#/$defs/IndexerSpec"
         }
       },
-      "required": [
-        "name"
-      ]
+      "required": ["name"]
     },
     "IndexerView": {
       "type": "object",
@@ -2809,10 +2476,7 @@
           "type": "string"
         },
         "source": {
-          "enum": [
-            "config",
-            "web"
-          ],
+          "enum": ["config", "web"],
           "type": "string"
         },
         "enabled": {
@@ -2825,12 +2489,7 @@
           "$ref": "#/$defs/Check"
         }
       },
-      "required": [
-        "name",
-        "source",
-        "enabled",
-        "spec"
-      ]
+      "required": ["name", "source", "enabled", "spec"]
     },
     "Indexing": {
       "type": "object",
@@ -2852,10 +2511,7 @@
           "type": "string"
         },
         "state": {
-          "enum": [
-            "pending",
-            "failed"
-          ],
+          "enum": ["pending", "failed"],
           "type": "string"
         },
         "ratio": {
@@ -2865,12 +2521,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "imdbId",
-        "episodeKey",
-        "name",
-        "state"
-      ]
+      "required": ["imdbId", "episodeKey", "name", "state"]
     },
     "Instance": {
       "type": "object",
@@ -2894,14 +2545,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "version",
-        "webVersion",
-        "pid",
-        "startedAt",
-        "listen",
-        "dbFile"
-      ]
+      "required": ["version", "webVersion", "pid", "startedAt", "listen", "dbFile"]
     },
     "Instant": {
       "type": "string",
@@ -2931,10 +2575,7 @@
                 }
               }
             },
-            "required": [
-              "season",
-              "episodes"
-            ]
+            "required": ["season", "episodes"]
           }
         },
         "profiles": {
@@ -2952,28 +2593,17 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "id",
-                  "label"
-                ]
+                "required": ["id", "label"]
               }
             },
             "default": {
               "type": "string"
             }
           },
-          "required": [
-            "options",
-            "default"
-          ]
+          "required": ["options", "default"]
         }
       },
-      "required": [
-        "item",
-        "owned",
-        "seasons",
-        "profiles"
-      ]
+      "required": ["item", "owned", "seasons", "profiles"]
     },
     "Keyframes": {
       "type": "object",
@@ -3000,18 +2630,10 @@
           "type": "number"
         }
       },
-      "required": [
-        "offset",
-        "times",
-        "size",
-        "mtimeMs"
-      ]
+      "required": ["offset", "times", "size", "mtimeMs"]
     },
     "Kind": {
-      "enum": [
-        "movie",
-        "series"
-      ],
+      "enum": ["movie", "series"],
       "type": "string"
     },
     "LibraryEntry": {
@@ -3030,11 +2652,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "imdbId",
-        "kind",
-        "folder"
-      ]
+      "required": ["imdbId", "kind", "folder"]
     },
     "LibraryOverlay": {
       "type": "object",
@@ -3069,10 +2687,7 @@
           "type": "integer"
         }
       },
-      "required": [
-        "rows",
-        "total"
-      ]
+      "required": ["rows", "total"]
     },
     "LibraryRoots": {
       "type": "object",
@@ -3084,19 +2699,11 @@
           }
         },
         "source": {
-          "enum": [
-            "env",
-            "config",
-            "web",
-            "default"
-          ],
+          "enum": ["env", "config", "web", "default"],
           "type": "string"
         }
       },
-      "required": [
-        "paths",
-        "source"
-      ]
+      "required": ["paths", "source"]
     },
     "LibraryRow": {
       "type": "object",
@@ -3132,11 +2739,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "imdbId",
-        "kind",
-        "folder"
-      ]
+      "required": ["imdbId", "kind", "folder"]
     },
     "LibraryView": {
       "type": "object",
@@ -3148,10 +2751,7 @@
           "$ref": "#/$defs/LibraryRoots"
         }
       },
-      "required": [
-        "movies",
-        "series"
-      ]
+      "required": ["movies", "series"]
     },
     "Login": {
       "type": "object",
@@ -3164,10 +2764,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "name",
-        "password"
-      ]
+      "required": ["name", "password"]
     },
     "Me": {
       "type": "object",
@@ -3176,18 +2773,11 @@
           "type": "string"
         },
         "role": {
-          "enum": [
-            "viewer",
-            "manager",
-            "owner"
-          ],
+          "enum": ["viewer", "manager", "owner"],
           "type": "string"
         }
       },
-      "required": [
-        "name",
-        "role"
-      ]
+      "required": ["name", "role"]
     },
     "MediaFile": {
       "type": "object",
@@ -3246,11 +2836,7 @@
               "type": "integer"
             }
           },
-          "required": [
-            "interval",
-            "cols",
-            "rows"
-          ]
+          "required": ["interval", "cols", "rows"]
         },
         "skips": {
           "type": "array",
@@ -3268,23 +2854,10 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "downloaded",
-            "ready"
-          ]
+          "required": ["downloaded", "ready"]
         }
       },
-      "required": [
-        "key",
-        "name",
-        "container",
-        "size",
-        "probed",
-        "indexed",
-        "audio",
-        "subtitles",
-        "skips"
-      ]
+      "required": ["key", "name", "container", "size", "probed", "indexed", "audio", "subtitles", "skips"]
     },
     "MediaInfo": {
       "type": "object",
@@ -3299,9 +2872,7 @@
           }
         }
       },
-      "required": [
-        "streams"
-      ]
+      "required": ["streams"]
     },
     "MediaItem": {
       "type": "object",
@@ -3388,10 +2959,7 @@
           "required": []
         },
         "status": {
-          "enum": [
-            "continuing",
-            "ended"
-          ],
+          "enum": ["continuing", "ended"],
           "type": "string"
         },
         "released": {
@@ -3410,12 +2978,7 @@
           "required": []
         }
       },
-      "required": [
-        "imdbId",
-        "kind",
-        "title",
-        "ids"
-      ]
+      "required": ["imdbId", "kind", "title", "ids"]
     },
     "MediaSummary": {
       "type": "object",
@@ -3454,26 +3017,11 @@
           "type": "boolean"
         },
         "subs": {
-          "enum": [
-            "none",
-            "sidecar",
-            "embedded",
-            "both"
-          ],
+          "enum": ["none", "sidecar", "embedded", "both"],
           "type": "string"
         }
       },
-      "required": [
-        "files",
-        "probed",
-        "sizeBytes",
-        "hdr",
-        "dv",
-        "video",
-        "audio",
-        "dolby",
-        "subs"
-      ]
+      "required": ["files", "probed", "sizeBytes", "hdr", "dv", "video", "audio", "dolby", "subs"]
     },
     "NewUser": {
       "type": "object",
@@ -3485,11 +3033,7 @@
           "pattern": "^[\\w.-]+$"
         },
         "role": {
-          "enum": [
-            "viewer",
-            "manager",
-            "owner"
-          ],
+          "enum": ["viewer", "manager", "owner"],
           "type": "string"
         },
         "password": {
@@ -3497,11 +3041,7 @@
           "minLength": 8
         }
       },
-      "required": [
-        "name",
-        "role",
-        "password"
-      ]
+      "required": ["name", "role", "password"]
     },
     "OAuthStatus": {
       "type": "object",
@@ -3518,18 +3058,11 @@
                   "type": "string"
                 },
                 "role": {
-                  "enum": [
-                    "viewer",
-                    "manager",
-                    "owner"
-                  ],
+                  "enum": ["viewer", "manager", "owner"],
                   "type": "string"
                 }
               },
-              "required": [
-                "name",
-                "role"
-              ]
+              "required": ["name", "role"]
             },
             {
               "type": "null"
@@ -3540,10 +3073,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "claimable",
-        "user"
-      ]
+      "required": ["claimable", "user"]
     },
     "OrganizeAccepted": {
       "type": "object",
@@ -3555,9 +3085,7 @@
           "$ref": "#/$defs/ImdbId"
         }
       },
-      "required": [
-        "path"
-      ]
+      "required": ["path"]
     },
     "OrganizeApplied": {
       "type": "object",
@@ -3578,11 +3106,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "path",
-        "moves",
-        "swept"
-      ]
+      "required": ["path", "moves", "swept"]
     },
     "OrganizeAppliedMove": {
       "type": "object",
@@ -3594,24 +3118,11 @@
           "type": "string"
         },
         "strategy": {
-          "enum": [
-            "hardlink",
-            "copy",
-            "move",
-            "dedupe",
-            "repaired",
-            "exists",
-            "dropped",
-            "replaced"
-          ],
+          "enum": ["hardlink", "copy", "move", "dedupe", "repaired", "exists", "dropped", "replaced"],
           "type": "string"
         }
       },
-      "required": [
-        "src",
-        "dst",
-        "strategy"
-      ]
+      "required": ["src", "dst", "strategy"]
     },
     "OrganizeEntry": {
       "type": "object",
@@ -3632,12 +3143,7 @@
           }
         }
       },
-      "required": [
-        "root",
-        "kind",
-        "path",
-        "files"
-      ]
+      "required": ["root", "kind", "path", "files"]
     },
     "OrganizeFailed": {
       "type": "object",
@@ -3649,10 +3155,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "path",
-        "failure"
-      ]
+      "required": ["path", "failure"]
     },
     "OrganizeMatch": {
       "type": "object",
@@ -3667,10 +3170,7 @@
           }
         }
       },
-      "required": [
-        "score",
-        "reasons"
-      ]
+      "required": ["score", "reasons"]
     },
     "OrganizeMove": {
       "type": "object",
@@ -3682,10 +3182,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "src",
-        "dst"
-      ]
+      "required": ["src", "dst"]
     },
     "OrganizeProgress": {
       "type": "object",
@@ -3703,11 +3200,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "done",
-        "total",
-        "path"
-      ]
+      "required": ["done", "total", "path"]
     },
     "OrganizeProposal": {
       "type": "object",
@@ -3755,15 +3248,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "entry",
-        "guess",
-        "candidates",
-        "moves",
-        "conflicts",
-        "skipped",
-        "verified"
-      ]
+      "required": ["entry", "guess", "candidates", "moves", "conflicts", "skipped", "verified"]
     },
     "OrganizeQuery": {
       "type": "object",
@@ -3789,9 +3274,7 @@
           "minItems": 1
         }
       },
-      "required": [
-        "entries"
-      ]
+      "required": ["entries"]
     },
     "OrganizeResult": {
       "type": "object",
@@ -3815,11 +3298,7 @@
           }
         }
       },
-      "required": [
-        "applied",
-        "failed",
-        "skipped"
-      ]
+      "required": ["applied", "failed", "skipped"]
     },
     "OrganizeSkipped": {
       "type": "object",
@@ -3831,10 +3310,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "path",
-        "reason"
-      ]
+      "required": ["path", "reason"]
     },
     "OrganizeSkippedFile": {
       "type": "object",
@@ -3846,10 +3322,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "file",
-        "reason"
-      ]
+      "required": ["file", "reason"]
     },
     "PageQuery": {
       "type": "object",
@@ -3874,12 +3347,7 @@
       "type": "object",
       "properties": {
         "type": {
-          "enum": [
-            "movie",
-            "episode",
-            "season-pack",
-            "unknown"
-          ],
+          "enum": ["movie", "episode", "season-pack", "unknown"],
           "type": "string"
         },
         "title": {
@@ -3922,14 +3390,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "type",
-        "title",
-        "episodes",
-        "hdr",
-        "audio",
-        "proper"
-      ]
+      "required": ["type", "title", "episodes", "hdr", "audio", "proper"]
     },
     "PauseRequest": {
       "type": "object",
@@ -3938,9 +3399,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "paused"
-      ]
+      "required": ["paused"]
     },
     "PeerRequest": {
       "type": "object",
@@ -3949,9 +3408,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "addr"
-      ]
+      "required": ["addr"]
     },
     "Pending": {
       "type": "object",
@@ -3966,11 +3423,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "imdbId",
-        "name",
-        "enricher"
-      ]
+      "required": ["imdbId", "name", "enricher"]
     },
     "PlainDate": {
       "type": "string",
@@ -3980,21 +3433,11 @@
       "type": "object",
       "properties": {
         "event": {
-          "enum": [
-            "start",
-            "first_frame",
-            "stall",
-            "fallback",
-            "error",
-            "end"
-          ],
+          "enum": ["start", "first_frame", "stall", "fallback", "error", "end"],
           "type": "string"
         },
         "source": {
-          "enum": [
-            "direct",
-            "hls"
-          ],
+          "enum": ["direct", "hls"],
           "type": "string"
         },
         "position": {
@@ -4026,10 +3469,7 @@
           "maxLength": 300
         }
       },
-      "required": [
-        "event",
-        "source"
-      ]
+      "required": ["event", "source"]
     },
     "PlaybackOverlay": {
       "type": "object",
@@ -4038,9 +3478,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "stream_while_downloading"
-      ]
+      "required": ["stream_while_downloading"]
     },
     "PlaybackView": {
       "type": "object",
@@ -4049,18 +3487,11 @@
           "type": "boolean"
         },
         "source": {
-          "enum": [
-            "config",
-            "web",
-            "default"
-          ],
+          "enum": ["config", "web", "default"],
           "type": "string"
         }
       },
-      "required": [
-        "streamWhileDownloading",
-        "source"
-      ]
+      "required": ["streamWhileDownloading", "source"]
     },
     "PlayLink": {
       "type": "object",
@@ -4072,10 +3503,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "player",
-        "url"
-      ]
+      "required": ["player", "url"]
     },
     "PrefsPatch": {
       "type": "object",
@@ -4100,11 +3528,7 @@
         "ratings": {
           "type": "array",
           "items": {
-            "enum": [
-              "imdb",
-              "rottenTomatoes",
-              "tmdb"
-            ],
+            "enum": ["imdb", "rottenTomatoes", "tmdb"],
             "type": "string"
           }
         }
@@ -4120,18 +3544,12 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
         },
         "resolutions": {
           "type": "array",
           "items": {
-            "enum": [
-              "2160p",
-              "1440p",
-              "1080p",
-              "720p",
-              "480p"
-            ],
+            "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
             "type": "string"
           },
           "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
@@ -4139,12 +3557,7 @@
         "hdr": {
           "type": "array",
           "items": {
-            "enum": [
-              "dv+hdr",
-              "hdr",
-              "sdr",
-              "dv"
-            ],
+            "enum": ["dv+hdr", "hdr", "sdr", "dv"],
             "type": "string"
           },
           "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
@@ -4152,13 +3565,7 @@
         "sources": {
           "type": "array",
           "items": {
-            "enum": [
-              "remux",
-              "bluray",
-              "web",
-              "hdtv",
-              "dvd"
-            ],
+            "enum": ["remux", "bluray", "web", "hdtv", "dvd"],
             "type": "string"
           },
           "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
@@ -4166,11 +3573,7 @@
         "codecs": {
           "type": "array",
           "items": {
-            "enum": [
-              "x265",
-              "x264",
-              "av1"
-            ],
+            "enum": ["x265", "x264", "av1"],
             "type": "string"
           },
           "description": "Preference order (10 per step). Not listed = rejected."
@@ -4196,13 +3599,7 @@
         "bitrate": {
           "type": "object",
           "propertyNames": {
-            "enum": [
-              "2160p",
-              "1440p",
-              "1080p",
-              "720p",
-              "480p"
-            ],
+            "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
             "type": "string"
           },
           "additionalProperties": {
@@ -4254,11 +3651,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "password",
-        "roleFromGroups",
-        "managed"
-      ]
+      "required": ["password", "roleFromGroups", "managed"]
     },
     "ProviderLinkAsk": {
       "type": "object",
@@ -4286,9 +3679,7 @@
           }
         }
       },
-      "required": [
-        "profiles"
-      ]
+      "required": ["profiles"]
     },
     "QualityView": {
       "type": "object",
@@ -4300,19 +3691,11 @@
               "type": "string"
             },
             "source": {
-              "enum": [
-                "builtin",
-                "config",
-                "web",
-                "default"
-              ],
+              "enum": ["builtin", "config", "web", "default"],
               "type": "string"
             }
           },
-          "required": [
-            "name",
-            "source"
-          ]
+          "required": ["name", "source"]
         },
         "profiles": {
           "type": "array",
@@ -4326,29 +3709,30 @@
                 "type": "string"
               },
               "source": {
-                "enum": [
-                  "builtin",
-                  "config",
-                  "web"
-                ],
+                "enum": ["builtin", "config", "web"],
                 "type": "string"
+              },
+              "builtin": {
+                "type": "boolean"
               },
               "layer": {
                 "$ref": "#/$defs/ProfileLayer"
+              },
+              "rules": {
+                "$ref": "#/$defs/ProfileLayer"
               }
             },
-            "required": [
-              "id",
-              "label",
-              "source"
-            ]
+            "required": ["id", "label", "source", "builtin"]
+          }
+        },
+        "over": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       },
-      "required": [
-        "default",
-        "profiles"
-      ]
+      "required": ["default", "profiles", "over"]
     },
     "ReceiverSubtitles": {
       "type": "object",
@@ -4399,10 +3783,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "url",
-        "embedded"
-      ]
+      "required": ["url", "embedded"]
     },
     "Release": {
       "type": "object",
@@ -4429,27 +3810,14 @@
           "type": "string"
         }
       },
-      "required": [
-        "indexer",
-        "title"
-      ]
+      "required": ["indexer", "title"]
     },
     "Resolution": {
-      "enum": [
-        "2160p",
-        "1440p",
-        "1080p",
-        "720p",
-        "480p"
-      ],
+      "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
       "type": "string"
     },
     "RunKind": {
-      "enum": [
-        "import",
-        "manual",
-        "reindex"
-      ],
+      "enum": ["import", "manual", "reindex"],
       "type": "string"
     },
     "RunView": {
@@ -4510,10 +3878,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "enricher",
-              "name"
-            ]
+            "required": ["enricher", "name"]
           }
         },
         "failures": {
@@ -4531,10 +3896,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "enricher",
-              "name"
-            ]
+            "required": ["enricher", "name"]
           }
         },
         "etaMs": {
@@ -4582,12 +3944,7 @@
           }
         }
       },
-      "required": [
-        "release",
-        "parsed",
-        "score",
-        "reasons"
-      ]
+      "required": ["release", "parsed", "score", "reasons"]
     },
     "SearchHit": {
       "type": "object",
@@ -4644,10 +4001,7 @@
           "required": []
         },
         "status": {
-          "enum": [
-            "continuing",
-            "ended"
-          ],
+          "enum": ["continuing", "ended"],
           "type": "string"
         },
         "released": {
@@ -4669,12 +4023,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "imdbId",
-        "kind",
-        "title",
-        "inLibrary"
-      ]
+      "required": ["imdbId", "kind", "title", "inLibrary"]
     },
     "SearchOutcome": {
       "type": "object",
@@ -4689,10 +4038,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "indexer",
-        "releases"
-      ]
+      "required": ["indexer", "releases"]
     },
     "SearchPage": {
       "type": "object",
@@ -4707,10 +4053,7 @@
           "type": "integer"
         }
       },
-      "required": [
-        "rows",
-        "total"
-      ]
+      "required": ["rows", "total"]
     },
     "SearchQuery": {
       "type": "object",
@@ -4736,9 +4079,7 @@
           "default": 0
         }
       },
-      "required": [
-        "q"
-      ]
+      "required": ["q"]
     },
     "SeasonDeleted": {
       "type": "object",
@@ -4756,11 +4097,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "removed",
-        "abandoned",
-        "skipped"
-      ]
+      "required": ["removed", "abandoned", "skipped"]
     },
     "SettingsPatch": {
       "type": "object",
@@ -4779,9 +4116,7 @@
           }
         }
       },
-      "required": [
-        "settings"
-      ]
+      "required": ["settings"]
     },
     "SettingView": {
       "type": "object",
@@ -4792,12 +4127,7 @@
         "value": {},
         "default": {},
         "source": {
-          "enum": [
-            "env",
-            "config",
-            "web",
-            "default"
-          ],
+          "enum": ["env", "config", "web", "default"],
           "type": "string"
         },
         "locked": {
@@ -4819,24 +4149,13 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "key",
-        "source",
-        "locked",
-        "secret",
-        "set",
-        "restart",
-        "pending"
-      ]
+      "required": ["key", "source", "locked", "secret", "set", "restart", "pending"]
     },
     "Skip": {
       "type": "object",
       "properties": {
         "kind": {
-          "enum": [
-            "intro",
-            "credits"
-          ],
+          "enum": ["intro", "credits"],
           "type": "string"
         },
         "start": {
@@ -4846,23 +4165,14 @@
           "type": "number"
         },
         "source": {
-          "enum": [
-            "chapter",
-            "fingerprint",
-            "crowd"
-          ],
+          "enum": ["chapter", "fingerprint", "crowd"],
           "type": "string"
         },
         "confirmed": {
           "type": "boolean"
         }
       },
-      "required": [
-        "kind",
-        "start",
-        "source",
-        "confirmed"
-      ]
+      "required": ["kind", "start", "source", "confirmed"]
     },
     "Skipped": {
       "type": "object",
@@ -4874,10 +4184,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "path",
-        "reason"
-      ]
+      "required": ["path", "reason"]
     },
     "Skips": {
       "type": "object",
@@ -4895,11 +4202,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "skips",
-        "size",
-        "mtimeMs"
-      ]
+      "required": ["skips", "size", "mtimeMs"]
     },
     "Snapshot": {
       "type": "object",
@@ -4980,14 +4283,7 @@
       ]
     },
     "Source": {
-      "enum": [
-        "remux",
-        "bluray",
-        "web",
-        "hdtv",
-        "dvd",
-        "cam"
-      ],
+      "enum": ["remux", "bluray", "web", "hdtv", "dvd", "cam"],
       "type": "string"
     },
     "SseEvent": {
@@ -5002,10 +4298,7 @@
               "$ref": "#/$defs/Snapshot"
             }
           },
-          "required": [
-            "event",
-            "data"
-          ]
+          "required": ["event", "data"]
         },
         {
           "type": "object",
@@ -5020,10 +4313,7 @@
               }
             }
           },
-          "required": [
-            "event",
-            "data"
-          ]
+          "required": ["event", "data"]
         },
         {
           "type": "object",
@@ -5035,10 +4325,7 @@
               "$ref": "#/$defs/CastState"
             }
           },
-          "required": [
-            "event",
-            "data"
-          ]
+          "required": ["event", "data"]
         },
         {
           "type": "object",
@@ -5050,10 +4337,7 @@
               "$ref": "#/$defs/OrganizeProgress"
             }
           },
-          "required": [
-            "event",
-            "data"
-          ]
+          "required": ["event", "data"]
         }
       ]
     },
@@ -5064,11 +4348,7 @@
           "type": "integer"
         },
         "type": {
-          "enum": [
-            "video",
-            "audio",
-            "subtitle"
-          ],
+          "enum": ["video", "audio", "subtitle"],
           "type": "string"
         },
         "codec": {
@@ -5090,11 +4370,7 @@
           "type": "integer"
         },
         "hdr": {
-          "enum": [
-            "hdr10",
-            "hlg",
-            "dv"
-          ],
+          "enum": ["hdr10", "hlg", "dv"],
           "type": "string"
         },
         "dv": {
@@ -5107,10 +4383,7 @@
               "type": "number"
             }
           },
-          "required": [
-            "profile",
-            "compat"
-          ]
+          "required": ["profile", "compat"]
         },
         "channels": {
           "type": "integer"
@@ -5131,13 +4404,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "index",
-        "type",
-        "codec",
-        "default",
-        "forced"
-      ]
+      "required": ["index", "type", "codec", "default", "forced"]
     },
     "SubId": {
       "type": "string",
@@ -5156,11 +4423,7 @@
           "type": "number"
         }
       },
-      "required": [
-        "done",
-        "pending",
-        "failed"
-      ]
+      "required": ["done", "pending", "failed"]
     },
     "SubtitleNudge": {
       "type": "object",
@@ -5171,9 +4434,7 @@
           "maximum": 600
         }
       },
-      "required": [
-        "seconds"
-      ]
+      "required": ["seconds"]
     },
     "SubtitleTrack": {
       "type": "object",
@@ -5182,10 +4443,7 @@
           "type": "string"
         },
         "source": {
-          "enum": [
-            "sidecar",
-            "embedded"
-          ],
+          "enum": ["sidecar", "embedded"],
           "type": "string"
         },
         "codec": {
@@ -5216,19 +4474,10 @@
               "type": "number"
             }
           },
-          "required": [
-            "offset",
-            "rate"
-          ]
+          "required": ["offset", "rate"]
         }
       },
-      "required": [
-        "id",
-        "source",
-        "codec",
-        "forced",
-        "sdh"
-      ]
+      "required": ["id", "source", "codec", "forced", "sdh"]
     },
     "SwapRequest": {
       "type": "object",
@@ -5271,9 +4520,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "addr"
-            ]
+            "required": ["addr"]
           }
         },
         "trackers": {
@@ -5291,16 +4538,11 @@
                 "type": "number"
               }
             },
-            "required": [
-              "url"
-            ]
+            "required": ["url"]
           }
         }
       },
-      "required": [
-        "peers",
-        "trackers"
-      ]
+      "required": ["peers", "trackers"]
     },
     "TelemetryView": {
       "type": "object",
@@ -5318,10 +4560,7 @@
           }
         }
       },
-      "required": [
-        "export",
-        "resource"
-      ]
+      "required": ["export", "resource"]
     },
     "TimeWindow": {
       "type": "object",
@@ -5383,17 +4622,7 @@
           }
         }
       },
-      "required": [
-        "clientId",
-        "name",
-        "hash",
-        "progress",
-        "ratio",
-        "downloaded",
-        "seeded",
-        "downloadDir",
-        "files"
-      ]
+      "required": ["clientId", "name", "hash", "progress", "ratio", "downloaded", "seeded", "downloadDir", "files"]
     },
     "TorrentFile": {
       "type": "object",
@@ -5411,11 +4640,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "path",
-        "bytes",
-        "doneBytes"
-      ]
+      "required": ["path", "bytes", "doneBytes"]
     },
     "TorznabIndexerSchema": {
       "type": "object",
@@ -5428,10 +4653,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "url",
-        "api_key"
-      ],
+      "required": ["url", "api_key"],
       "additionalProperties": false
     },
     "Trackers": {
@@ -5448,9 +4670,7 @@
           "$ref": "#/$defs/Trackers"
         }
       },
-      "required": [
-        "trackers"
-      ]
+      "required": ["trackers"]
     },
     "TrackersView": {
       "type": "object",
@@ -5462,17 +4682,11 @@
           }
         },
         "source": {
-          "enum": [
-            "config",
-            "web"
-          ],
+          "enum": ["config", "web"],
           "type": "string"
         }
       },
-      "required": [
-        "trackers",
-        "source"
-      ]
+      "required": ["trackers", "source"]
     },
     "UserPatch": {
       "type": "object",
@@ -5484,11 +4698,7 @@
           "pattern": "^[\\w.-]+$"
         },
         "role": {
-          "enum": [
-            "viewer",
-            "manager",
-            "owner"
-          ],
+          "enum": ["viewer", "manager", "owner"],
           "type": "string"
         },
         "password": {
@@ -5524,11 +4734,7 @@
         "ratings": {
           "type": "array",
           "items": {
-            "enum": [
-              "imdb",
-              "rottenTomatoes",
-              "tmdb"
-            ],
+            "enum": ["imdb", "rottenTomatoes", "tmdb"],
             "type": "string"
           }
         }
@@ -5545,11 +4751,7 @@
           "type": "string"
         },
         "role": {
-          "enum": [
-            "viewer",
-            "manager",
-            "owner"
-          ],
+          "enum": ["viewer", "manager", "owner"],
           "type": "string"
         },
         "createdAt": {
@@ -5559,41 +4761,25 @@
           "type": "string"
         },
         "roleFromGroups": {
-          "enum": [
-            "sets",
-            "limits"
-          ],
+          "enum": ["sets", "limits"],
           "type": "string"
         },
         "roleUpTo": {
-          "enum": [
-            "viewer",
-            "manager",
-            "owner"
-          ],
+          "enum": ["viewer", "manager", "owner"],
           "type": "string"
         },
         "active": {
           "type": "boolean"
         },
         "activeFrom": {
-          "enum": [
-            "groups",
-            "provider"
-          ],
+          "enum": ["groups", "provider"],
           "type": "string"
         },
         "managed": {
           "type": "boolean"
         }
       },
-      "required": [
-        "id",
-        "name",
-        "role",
-        "createdAt",
-        "active"
-      ]
+      "required": ["id", "name", "role", "createdAt", "active"]
     },
     "WatchMark": {
       "anyOf": [
@@ -5608,9 +4794,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "watched"
-          ]
+          "required": ["watched"]
         },
         {
           "type": "object",
@@ -5619,9 +4803,7 @@
               "const": true
             }
           },
-          "required": [
-            "hidden"
-          ]
+          "required": ["hidden"]
         }
       ]
     },
@@ -5639,9 +4821,7 @@
               "minimum": 0
             }
           },
-          "required": [
-            "position"
-          ]
+          "required": ["position"]
         },
         {
           "type": "object",
@@ -5650,9 +4830,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "watched"
-          ]
+          "required": ["watched"]
         }
       ]
     },
@@ -5690,12 +4868,7 @@
           }
         }
       },
-      "required": [
-        "rows",
-        "next",
-        "hidden",
-        "resume"
-      ]
+      "required": ["rows", "next", "hidden", "resume"]
     },
     "WatchView": {
       "type": "object",
@@ -5726,14 +4899,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "imdbId",
-        "key",
-        "position",
-        "duration",
-        "watched",
-        "updatedAt"
-      ]
+      "required": ["imdbId", "key", "position", "duration", "watched", "updatedAt"]
     }
   }
 }

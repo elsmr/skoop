@@ -38,30 +38,19 @@
           "description": "Root folder for series, or a list of them; one subfolder per series, seasons below."
         }
       },
-      "required": [
-        "movies",
-        "series"
-      ],
+      "required": ["movies", "series"],
       "additionalProperties": false,
       "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
       "default": {
-        "movies": [
-          "/media/Movies"
-        ],
-        "series": [
-          "/media/Series"
-        ]
+        "movies": ["/media/Movies"],
+        "series": ["/media/Series"]
       }
     },
     "handoff": {
       "type": "object",
       "properties": {
         "strategy": {
-          "enum": [
-            "hardlink",
-            "copy",
-            "move"
-          ],
+          "enum": ["hardlink", "copy", "move"],
           "type": "string",
           "description": "hardlink: library and seeding copy share one inode; a copy where that cannot be (another drive, FAT or exFAT). copy: always. move: stop seeding at import.",
           "default": "hardlink"
@@ -87,10 +76,7 @@
       "type": "object",
       "properties": {
         "preset": {
-          "enum": [
-            "jellyfin",
-            "plex"
-          ],
+          "enum": ["jellyfin", "plex"],
           "type": "string",
           "description": "Folder and file naming convention.",
           "default": "jellyfin"
@@ -114,7 +100,7 @@
       "properties": {
         "profile": {
           "type": "string",
-          "description": "Default quality profile: uhd (built in, default), hd, compact, or one from [quality.profiles]."
+          "description": "Default quality profile. Built in: uhd (the default), uhd-sdr, uhd-compact, hd, compact and 720p; or one from [quality.profiles]."
         },
         "profiles": {
           "type": "object",
@@ -130,18 +116,12 @@
               },
               "base": {
                 "type": "string",
-                "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+                "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
               },
               "resolutions": {
                 "type": "array",
                 "items": {
-                  "enum": [
-                    "2160p",
-                    "1440p",
-                    "1080p",
-                    "720p",
-                    "480p"
-                  ],
+                  "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                   "type": "string"
                 },
                 "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
@@ -149,12 +129,7 @@
               "hdr": {
                 "type": "array",
                 "items": {
-                  "enum": [
-                    "dv+hdr",
-                    "hdr",
-                    "sdr",
-                    "dv"
-                  ],
+                  "enum": ["dv+hdr", "hdr", "sdr", "dv"],
                   "type": "string"
                 },
                 "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
@@ -162,13 +137,7 @@
               "sources": {
                 "type": "array",
                 "items": {
-                  "enum": [
-                    "remux",
-                    "bluray",
-                    "web",
-                    "hdtv",
-                    "dvd"
-                  ],
+                  "enum": ["remux", "bluray", "web", "hdtv", "dvd"],
                   "type": "string"
                 },
                 "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
@@ -176,11 +145,7 @@
               "codecs": {
                 "type": "array",
                 "items": {
-                  "enum": [
-                    "x265",
-                    "x264",
-                    "av1"
-                  ],
+                  "enum": ["x265", "x264", "av1"],
                   "type": "string"
                 },
                 "description": "Preference order (10 per step). Not listed = rejected."
@@ -206,13 +171,7 @@
               "bitrate": {
                 "type": "object",
                 "propertyNames": {
-                  "enum": [
-                    "2160p",
-                    "1440p",
-                    "1080p",
-                    "720p",
-                    "480p"
-                  ],
+                  "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                   "type": "string"
                 },
                 "additionalProperties": {
@@ -240,7 +199,7 @@
             "additionalProperties": false
           },
           "default": {},
-          "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, --quality, or [titles]."
+          "description": "Your own quality profiles, each layered on its `base`; one named like a built-in profile takes its place. Select with quality.profile, --quality, or [titles]."
         },
         "label": {
           "type": "string",
@@ -248,18 +207,12 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
         },
         "resolutions": {
           "type": "array",
           "items": {
-            "enum": [
-              "2160p",
-              "1440p",
-              "1080p",
-              "720p",
-              "480p"
-            ],
+            "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
             "type": "string"
           },
           "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
@@ -267,12 +220,7 @@
         "hdr": {
           "type": "array",
           "items": {
-            "enum": [
-              "dv+hdr",
-              "hdr",
-              "sdr",
-              "dv"
-            ],
+            "enum": ["dv+hdr", "hdr", "sdr", "dv"],
             "type": "string"
           },
           "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
@@ -280,13 +228,7 @@
         "sources": {
           "type": "array",
           "items": {
-            "enum": [
-              "remux",
-              "bluray",
-              "web",
-              "hdtv",
-              "dvd"
-            ],
+            "enum": ["remux", "bluray", "web", "hdtv", "dvd"],
             "type": "string"
           },
           "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
@@ -294,11 +236,7 @@
         "codecs": {
           "type": "array",
           "items": {
-            "enum": [
-              "x265",
-              "x264",
-              "av1"
-            ],
+            "enum": ["x265", "x264", "av1"],
             "type": "string"
           },
           "description": "Preference order (10 per step). Not listed = rejected."
@@ -324,13 +262,7 @@
         "bitrate": {
           "type": "object",
           "propertyNames": {
-            "enum": [
-              "2160p",
-              "1440p",
-              "1080p",
-              "720p",
-              "480p"
-            ],
+            "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
             "type": "string"
           },
           "additionalProperties": {
@@ -362,18 +294,12 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
             },
             "resolutions": {
               "type": "array",
               "items": {
-                "enum": [
-                  "2160p",
-                  "1440p",
-                  "1080p",
-                  "720p",
-                  "480p"
-                ],
+                "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                 "type": "string"
               },
               "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
@@ -381,12 +307,7 @@
             "hdr": {
               "type": "array",
               "items": {
-                "enum": [
-                  "dv+hdr",
-                  "hdr",
-                  "sdr",
-                  "dv"
-                ],
+                "enum": ["dv+hdr", "hdr", "sdr", "dv"],
                 "type": "string"
               },
               "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
@@ -394,13 +315,7 @@
             "sources": {
               "type": "array",
               "items": {
-                "enum": [
-                  "remux",
-                  "bluray",
-                  "web",
-                  "hdtv",
-                  "dvd"
-                ],
+                "enum": ["remux", "bluray", "web", "hdtv", "dvd"],
                 "type": "string"
               },
               "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
@@ -408,11 +323,7 @@
             "codecs": {
               "type": "array",
               "items": {
-                "enum": [
-                  "x265",
-                  "x264",
-                  "av1"
-                ],
+                "enum": ["x265", "x264", "av1"],
                 "type": "string"
               },
               "description": "Preference order (10 per step). Not listed = rejected."
@@ -438,13 +349,7 @@
             "bitrate": {
               "type": "object",
               "propertyNames": {
-                "enum": [
-                  "2160p",
-                  "1440p",
-                  "1080p",
-                  "720p",
-                  "480p"
-                ],
+                "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                 "type": "string"
               },
               "additionalProperties": {
@@ -482,18 +387,12 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
             },
             "resolutions": {
               "type": "array",
               "items": {
-                "enum": [
-                  "2160p",
-                  "1440p",
-                  "1080p",
-                  "720p",
-                  "480p"
-                ],
+                "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                 "type": "string"
               },
               "description": "Preference order, best first (100 points per step). A resolution not listed is rejected."
@@ -501,12 +400,7 @@
             "hdr": {
               "type": "array",
               "items": {
-                "enum": [
-                  "dv+hdr",
-                  "hdr",
-                  "sdr",
-                  "dv"
-                ],
+                "enum": ["dv+hdr", "hdr", "sdr", "dv"],
                 "type": "string"
               },
               "description": "Preference order (20 per step). dv+hdr = Dolby Vision with HDR10 fallback, dv = DV only (wrong colours on non-DV displays), hdr = HDR10/HDR10+/HLG. Not listed = rejected."
@@ -514,13 +408,7 @@
             "sources": {
               "type": "array",
               "items": {
-                "enum": [
-                  "remux",
-                  "bluray",
-                  "web",
-                  "hdtv",
-                  "dvd"
-                ],
+                "enum": ["remux", "bluray", "web", "hdtv", "dvd"],
                 "type": "string"
               },
               "description": "Preference order (30 per step). A release with no recognisable source gets no bonus but is not rejected."
@@ -528,11 +416,7 @@
             "codecs": {
               "type": "array",
               "items": {
-                "enum": [
-                  "x265",
-                  "x264",
-                  "av1"
-                ],
+                "enum": ["x265", "x264", "av1"],
                 "type": "string"
               },
               "description": "Preference order (10 per step). Not listed = rejected."
@@ -558,13 +442,7 @@
             "bitrate": {
               "type": "object",
               "propertyNames": {
-                "enum": [
-                  "2160p",
-                  "1440p",
-                  "1080p",
-                  "720p",
-                  "480p"
-                ],
+                "enum": ["2160p", "1440p", "1080p", "720p", "480p"],
                 "type": "string"
               },
               "additionalProperties": {
@@ -612,9 +490,7 @@
             "description": "Quality profile for this title."
           }
         },
-        "required": [
-          "quality"
-        ],
+        "required": ["quality"],
         "additionalProperties": false
       },
       "default": {},
@@ -639,23 +515,11 @@
         "order": {
           "type": "array",
           "items": {
-            "enum": [
-              "tmdb",
-              "omdb",
-              "mdblist",
-              "tvmaze",
-              "cinemeta"
-            ],
+            "enum": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
             "type": "string"
           },
           "description": "Provider precedence; keyless providers are skipped when no key is configured.",
-          "default": [
-            "tmdb",
-            "omdb",
-            "mdblist",
-            "tvmaze",
-            "cinemeta"
-          ]
+          "default": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]
         },
         "tmdb": {
           "type": "object",
@@ -664,9 +528,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "api_key"
-          ],
+          "required": ["api_key"],
           "additionalProperties": false
         },
         "omdb": {
@@ -676,9 +538,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "api_key"
-          ],
+          "required": ["api_key"],
           "additionalProperties": false
         },
         "mdblist": {
@@ -688,9 +548,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "api_key"
-          ],
+          "required": ["api_key"],
           "additionalProperties": false
         }
       },
@@ -723,27 +581,18 @@
                 "description": "Search URL; {query} is replaced by the search term, {cat} by the `cat` entry for the kind."
               },
               "format": {
-                "enum": [
-                  "json",
-                  "rss"
-                ],
+                "enum": ["json", "rss"],
                 "type": "string",
                 "description": "Response format."
               },
               "kinds": {
                 "type": "array",
                 "items": {
-                  "enum": [
-                    "movie",
-                    "series"
-                  ],
+                  "enum": ["movie", "series"],
                   "type": "string"
                 },
                 "description": "What this site is searched for.",
-                "default": [
-                  "movie",
-                  "series"
-                ]
+                "default": ["movie", "series"]
               },
               "cat": {
                 "type": "object",
@@ -796,10 +645,7 @@
                 "description": "Seeder count field. rss default: the torznab seeders attribute."
               }
             },
-            "required": [
-              "url",
-              "format"
-            ],
+            "required": ["url", "format"],
             "additionalProperties": false
           },
           "default": {},
@@ -821,10 +667,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "url",
-              "api_key"
-            ],
+            "required": ["url", "api_key"],
             "additionalProperties": false
           },
           "default": {},
@@ -857,9 +700,7 @@
               "description": "Override the client's download directory as seen from this machine."
             }
           },
-          "required": [
-            "url"
-          ],
+          "required": ["url"],
           "additionalProperties": false
         },
         "qbittorrent": {
@@ -880,9 +721,7 @@
               "description": "Override the client's download directory as seen from this machine."
             }
           },
-          "required": [
-            "url"
-          ],
+          "required": ["url"],
           "additionalProperties": false
         },
         "builtin": {
@@ -938,10 +777,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "url",
-            "api_key"
-          ],
+          "required": ["url", "api_key"],
           "additionalProperties": false
         },
         "plex": {
@@ -954,10 +790,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "url",
-            "token"
-          ],
+          "required": ["url", "token"],
           "additionalProperties": false
         }
       },
@@ -982,19 +815,14 @@
               "items": {
                 "type": "string"
               },
-              "default": [
-                "en"
-              ]
+              "default": ["en"]
             },
             "providers": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "default": [
-                "subdl",
-                "opensubtitles"
-              ]
+              "default": ["subdl", "opensubtitles"]
             },
             "opensubtitles": {
               "type": "object",
@@ -1009,11 +837,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "api_key",
-                "user",
-                "pass"
-              ],
+              "required": ["api_key", "user", "pass"],
               "additionalProperties": false
             },
             "subdl": {
@@ -1023,9 +847,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "api_key"
-              ],
+              "required": ["api_key"],
               "additionalProperties": false
             },
             "sdh": {
@@ -1180,12 +1002,7 @@
           "default": 15
         },
         "log_level": {
-          "enum": [
-            "debug",
-            "info",
-            "warn",
-            "error"
-          ],
+          "enum": ["debug", "info", "warn", "error"],
           "type": "string",
           "description": "Least severe log line the daemon writes. debug adds every provider call, search decision, spawned ffmpeg and HTTP request; --verbose is the same for one run.",
           "default": "info"
@@ -1263,10 +1080,7 @@
                 "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$"
               },
               "description": "Scopes to ask for; openid is always asked for, offline_access never.",
-              "default": [
-                "openid",
-                "profile"
-              ]
+              "default": ["openid", "profile"]
             },
             "owner_groups": {
               "type": "array",
@@ -1307,11 +1121,7 @@
               "default": false
             }
           },
-          "required": [
-            "issuer",
-            "client_id",
-            "client_secret"
-          ],
+          "required": ["issuer", "client_id", "client_secret"],
           "additionalProperties": false,
           "description": "Sign in at an OpenID Connect provider as well as with a password. Someone new becomes a viewer, unless groups are set: then those decide. Set daemon.origins to the https address people use. ID tokens must be signed with the provider's key pair, not HS256."
         },
@@ -1361,10 +1171,7 @@
               "default": false
             }
           },
-          "required": [
-            "token",
-            "token_expires"
-          ],
+          "required": ["token", "token_expires"],
           "additionalProperties": false,
           "description": "Let the provider in auth.oidc make, turn off and remove people here by itself, with SCIM 2.0 at <Skoop's address>/scim/v2. Needs auth.oidc: who the provider sends is who signs in there."
         }
@@ -1391,15 +1198,7 @@
       "type": "object",
       "properties": {
         "mode": {
-          "enum": [
-            "auto",
-            "off",
-            "cuda",
-            "vaapi",
-            "qsv",
-            "videotoolbox",
-            "d3d11va"
-          ],
+          "enum": ["auto", "off", "cuda", "vaapi", "qsv", "videotoolbox", "d3d11va"],
           "type": "string",
           "description": "auto tries cuda, vaapi, qsv (Linux), videotoolbox (macOS) or d3d11va, qsv, cuda (Windows), best first, and keeps the first that opens; off never touches the GPU; a name tries only that one.",
           "default": "auto"

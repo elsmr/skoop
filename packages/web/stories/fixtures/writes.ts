@@ -30,16 +30,20 @@ export const written = ({ method, path, sent, get }: Write): Written => {
     return all({ ...body(get(path)), ...Object.fromEntries(roots) });
   }
   if (path === "/api/settings/quality") {
+    const before = rows(body(get(path)).profiles);
     const profiles = Object.entries(body(now.profiles)).map(([id, layer]) => ({
       id,
+      builtin: before.some((p) => p.id === id && p.builtin === true),
+      rules: layer,
       label: body(layer).label ?? id,
       source: "web",
       layer,
     }));
-    const kept = rows(body(get(path)).profiles).filter((p) => p.source !== "web");
+    const kept = before.filter((p) => p.source !== "web" && !profiles.some((x) => x.id === p.id));
     return all({
       default: now.profile === undefined ? { name: "hd", source: "default" } : { name: now.profile, source: "web" },
       profiles: [...kept, ...profiles],
+      over: [],
     });
   }
   if (path === "/api/settings/playback")

@@ -47,19 +47,6 @@ const oidc = {
   "auth.oidc.client_secret": "s",
 };
 const scim = { ...oidc, "auth.scim.token": "t".repeat(32), "auth.scim.token_expires": "2999-12-31" };
-const layer = (at: string): Record<string, Row> => ({
-  [`${at}.label`]: now("Mine"),
-  [`${at}.base`]: now("hd"),
-  [`${at}.resolutions`]: now(["1080p"]),
-  [`${at}.hdr`]: now(["sdr"]),
-  [`${at}.sources`]: now(["bluray"]),
-  [`${at}.codecs`]: now(["x265"]),
-  [`${at}.audio`]: now(["nl"]),
-  [`${at}.reject`]: now(["cam"]),
-  [`${at}.min_seeders`]: now(3),
-  [`${at}.bitrate.*.min`]: now(1.5),
-  [`${at}.bitrate.*.max`]: now(20),
-});
 const TABLE: Record<string, Row> = {
   "handoff.strategy": now("copy"),
   "handoff.seed_ratio": now(1.5),
@@ -67,9 +54,6 @@ const TABLE: Record<string, Row> = {
   "naming.preset": now("plex"),
   "naming.movie": now("{title}.{ext}"),
   "naming.episode": now("{series}/{s00e00}.{ext}"),
-  ...layer("quality"),
-  ...layer("quality.movie"),
-  ...layer("quality.episode"),
   "titles.*.quality": now("compact"),
   "disk.min_free_gb": now(0.5),
   "metadata.order": now(["cinemeta"]),
@@ -136,13 +120,12 @@ const TABLE: Record<string, Row> = {
   "hwaccel.device": later("0"),
   "cast.app_id": now("CC1AD845"),
 };
-const concrete = (pattern: string) =>
-  pattern.replace("titles.*", "titles.tt0000001").replace("bitrate.*", "bitrate.1080p");
+const concrete = (pattern: string) => pattern.replace("titles.*", "titles.tt0000001");
 
 test("every key of the schema is settable here, or listed with where it is", () => {
   const keys = SETTINGS.map((k) => k.path.join("."));
   expect(keys.toSorted()).toEqual(Object.keys(TABLE).toSorted());
-  expect(Object.keys(ELSEWHERE)).toHaveLength(10);
+  expect(Object.keys(ELSEWHERE)).toHaveLength(6);
 });
 
 test("every key has a field in the web app's settings", () => {
@@ -153,16 +136,13 @@ test("every key has a field in the web app's settings", () => {
     OIDC: ["auth.oidc"],
     SCIM: ["auth.scim"],
     at: ["auth.oidc", "auth.scim"],
-    scope: ["quality", "quality.movie", "quality.episode"],
-    "r.key": ["resolutions", "hdr", "codecs", "sources"],
-    resolution: ["*"],
   };
   const expand = (key: string): string[] => {
     const [whole, name = ""] = /\$\{([^}]+)\}/.exec(key) ?? [];
     return whole === undefined ? [key] : (parts[name] ?? [name]).flatMap((part) => expand(key.replace(whole, part)));
   };
-  // Pinned titles have a list of their own; a label and a base mean something in a profile only.
-  const otherwise = /^titles\.\*\.quality$|^quality\.((movie|episode)\.)?(label|base)$/;
+  // Pinned titles have a list of their own.
+  const otherwise = /^titles\.\*\.quality$/;
   const pages = join(import.meta.dir, "../../../web/src/settings");
   const fields = readdirSync(pages)
     .filter((f) => f.endsWith(".tsx"))
@@ -371,10 +351,24 @@ test("the daemon and the engine never end up on one port, whichever is saved las
   expect(await s.save({ "daemon.listen": `0.0.0.0:${port}` })).toBeErr(refusal("daemon.listen", "torrents"));
 });
 
-test("a bitrate window upside down is refused", async () => {
-  const s = open();
-  unwrap(await s.save({ "quality.bitrate.1080p.max": 10 }));
-  expect(await s.save({ "quality.bitrate.1080p.min": 12 })).toBeErr(refusal("quality.bitrate.1080p.min", "below max"));
+test("quality rules once saved over every profile are dropped, and said so once; config.toml's stay", async () => {
+  const db = fresh();
+  const lines: unknown[] = [];
+  configureLog({ sinks: [(_, _msg, fields) => lines.push(fields.rules)] });
+  unwrap(
+    putSetting(db, CONFIG_KEY, {
+      "quality.audio": ["nl"],
+      "quality.movie.bitrate.1080p.max": 10,
+      "titles.tt0000001.quality": "hd",
+    }),
+  );
+  const s = open(db, { quality: { min_seeders: 2 } });
+  open(db);
+  configureLog({ sinks: [] });
+  expect(s.config.quality).toEqual({ profiles: {}, min_seeders: 2, movie: {}, episode: {} });
+  expect(s.config.titles).toEqual({ tt0000001: { quality: "hd" } });
+  expect(lines).toEqual([{ "quality.audio": ["nl"], "quality.movie.bitrate.1080p.max": 10 }]);
+  expect(await s.save({ "quality.audio": ["nl"] })).toBeErr(expect.objectContaining({ code: "setting_unknown" }));
 });
 
 test("a profile a title is pinned to cannot be taken away", async () => {

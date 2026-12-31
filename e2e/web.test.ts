@@ -533,13 +533,22 @@ test("settings: moving asks first, a refused value says why beside its field, a 
   expect(await saved("naming.movie")).toBeUndefined();
 
   await page.goto(`${d.url}/settings/quality`);
-  await page.getByRole("button", { name: "Advanced" }).click();
-  const most = page.getByLabel("1080p: at most");
+  await page.getByRole("button", { name: "Edit 1080p", exact: true }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("button", { name: "Advanced" }).click();
+  const most = editor.getByLabel("1080p: at most");
+  await most.fill("");
   await most.pressSequentially("10.05");
   expect(await most.inputValue()).toBe("10.05");
-  await page.getByRole("button", { name: "Save" }).click();
-  await until(async () => (await saved("quality.bitrate.1080p.max")) === 10.05 || undefined);
-  expect(await saved("quality.bitrate.1080p.max")).toBe(10.05);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.waitFor({ state: "detached" });
+  const { profiles } = await d.api<{ profiles: { id: string; rules: { bitrate: unknown } }[] }>(
+    "/api/settings/quality",
+  );
+  expect(profiles.find((x) => x.id === "hd")?.rules.bitrate).toMatchObject({ "1080p": { max: 10.05 } });
+  await page.getByRole("button", { name: "Undo changes to 1080p" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset" }).click();
+  await page.getByText("Built in, changed by you").waitFor({ state: "detached" });
   await page.getByLabel("Add a title").selectOption({ label: MOVIE.name });
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await page.getByLabel(`Profile of ${MOVIE.name}`).selectOption("compact");

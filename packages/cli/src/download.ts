@@ -175,8 +175,10 @@ const nothingAcceptable = (
       ),
     );
   const profiles = [
-    ...Object.keys(BUILTIN),
-    ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr({ profiles: ctx.config.quality.profiles }).profiles),
+    ...new Set([
+      ...Object.keys(BUILTIN),
+      ...Object.keys(effectiveQuality(ctx.config, ctx.db).unwrapOr({ profiles: ctx.config.quality.profiles }).profiles),
+    ]),
   ].filter((p) => p !== flag(ctx, "quality"));
   return pick<"wait" | "profile" | "pick" | "quit">(`${summary}. What now?`, [
     { value: "wait", label: "Wait for one", hint: "follow it; the daemon grabs the first acceptable release" },

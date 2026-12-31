@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ProfileLayer } from "@skoop/contract";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { type Answers, never } from "../fixtures";
 import { at, OWN, REVIEW, Screen, settingsWith, SLOW } from "./screen";
@@ -84,20 +85,26 @@ export const KeyRefused: Story = {
 export const SubtitleSearch = tab("subtitle-search");
 export const MediaServers = tab("media-servers");
 export const Downloads = tab("downloads");
+const UHD: ProfileLayer = {
+  resolutions: ["2160p", "1080p", "720p"],
+  hdr: ["hdr", "dv+hdr", "sdr", "dv"],
+  sources: ["web", "bluray", "remux", "hdtv"],
+  codecs: ["x265", "x264", "av1"],
+  audio: ["en"],
+  reject: ["cam", "telesync"],
+  min_seeders: 5,
+  bitrate: { "2160p": { min: 6, max: 60 }, "1080p": { min: 2, max: 25 }, "720p": { min: 1, max: 8 } },
+};
+const SMALL: ProfileLayer = { ...UHD, resolutions: ["1080p", "720p"], hdr: ["sdr"], codecs: ["x265"] };
 export const Quality = tab("quality", {
   "/api/settings/quality": {
     default: { name: "living-room", source: "web" },
     profiles: [
-      { id: "uhd", label: "4K, HDR preferred", source: "builtin" },
-      { id: "hd", label: "1080p", source: "builtin" },
-      { id: "compact", label: "Compact 1080p, x265", source: "builtin" },
-      {
-        id: "living-room",
-        label: "Living room",
-        source: "web",
-        layer: { label: "Living room", base: "uhd", hdr: ["hdr10"] },
-      },
+      { id: "uhd", label: "4K, HDR preferred", source: "builtin", builtin: true, rules: UHD },
+      { id: "compact", label: "Compact 1080p, x265", source: "web", builtin: true, layer: SMALL, rules: SMALL },
+      { id: "living-room", label: "Living room", source: "web", builtin: false, layer: UHD, rules: UHD },
     ],
+    over: ["audio"],
   },
 });
 export const Playback = tab("playback");
@@ -148,7 +155,7 @@ const pressing =
     await expect(await body.findByRole("dialog", {}, SLOW)).toBeInTheDocument();
   };
 export const AddAUser: Story = { ...Users, play: pressing("Add") };
-export const QualityProfile: Story = { ...Quality, play: pressing("Edit living-room") };
+export const QualityProfile: Story = { ...Quality, play: pressing("Edit Living room") };
 // Most of it from the config file, which the app cannot change.
 export const FromTheConfigFile: Story = at("/settings/downloads");
 export const Loading = tab("metadata", { "/api/settings": never });

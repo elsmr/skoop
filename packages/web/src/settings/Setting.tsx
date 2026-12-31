@@ -415,11 +415,11 @@ export const text = (x: unknown) => (typeof x === "string" || typeof x === "numb
 export const texts = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
 
 // What is typed stays as typed while it means the value: 1.0 on the way to 1.05.
-const NumberInput = ({
+export const NumberInput = ({
   value,
   onValue,
   ...input
-}: Pick<ComponentProps<typeof Input>, "id" | "step" | "readOnly" | "placeholder"> & {
+}: Pick<ComponentProps<typeof Input>, "id" | "step" | "readOnly" | "placeholder" | "aria-label"> & {
   value: unknown;
   onValue: (value: number | "") => void;
 }) => {
