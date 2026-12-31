@@ -417,6 +417,7 @@ jobs:
     needs: [version, image]
     if: needs.version.outputs.publish == 'true'
     strategy:
+      fail-fast: false
       matrix:
         gpu: [full, slim, intel, amd]
     runs-on: ubuntu-latest
@@ -443,7 +444,12 @@ jobs:
         run: |
           set --
           for d in *; do set -- "$@" "$IMAGE@sha256:$d"; done
-          docker buildx imagetools create -t "$IMAGE:$V$SUFFIX" -t "$IMAGE:latest$SUFFIX" "$@"
+          # Refused now and then, as the push above.
+          for wait in 5 15 30 0; do
+            docker buildx imagetools create -t "$IMAGE:$V$SUFFIX" -t "$IMAGE:latest$SUFFIX" "$@" && exit 0
+            sleep "$wait"
+          done
+          exit 1
       # Docker Hub carries the same images, because its access tokens can be limited to one repository,
       # unlike ghcr's: boxes that pull skoop hold a read-only token for docker.io/<user>/skoop only.
       - name: mirror to Docker Hub
