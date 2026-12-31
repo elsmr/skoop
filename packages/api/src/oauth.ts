@@ -694,7 +694,7 @@ const formText = async (req: Request): Promise<string | Response> => {
 const formOnly = async (req: Request): Promise<Response | undefined> => {
   const text = await formText(req.clone());
   if (text instanceof Response) {
-    void req.body?.cancel().catch(() => {});
+    if (req.body) void req.body.cancel().catch(() => {});
     return text;
   }
   const twice = repeated(new URLSearchParams(text)) ?? repeated(new URL(req.url).searchParams);

@@ -1,6 +1,6 @@
 import type { TorrentReader } from "@skoop/contract";
 import { redact } from "@skoop/core";
-import { okAsync, type RA } from "@skoop/std/result";
+import { fromSafe, okAsync, type RA } from "@skoop/std/result";
 
 // A read resolves only once every byte it asks for is on disk, so a chunk is
 // kept well under a piece: a player gets the head of a file the moment the
@@ -44,10 +44,10 @@ export const rangeResponse = (
   const from = m ? Number(m[1]) : 0;
   const to = m?.[2] ? Math.min(Number(m[2]) + 1, r.size) : r.size;
   if (m && from >= r.size) {
-    void r.close();
+    void r.close().catch(() => {});
     return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${r.size}` } });
   }
-  if (head) void r.close();
+  if (head) void r.close().catch(() => {});
   return new Response(head ? null : body(r, from, to), {
     status: m ? 206 : 200,
     headers: {
@@ -108,6 +108,6 @@ export const loopback = () => {
       return `http://127.0.0.1:${server.port}/${secret}/${token}`;
     },
     forget: (id: string) => void opens.delete(tokenOf(id)),
-    stop: () => void state.server?.stop(true),
+    stop: () => void fromSafe(Promise.resolve(state.server?.stop(true))),
   };
 };

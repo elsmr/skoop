@@ -1,5 +1,6 @@
 import { createSocket, type Socket } from "node:dgram";
 import { networkInterfaces } from "node:os";
+import { fromSafe } from "@skoop/std/result";
 
 export type Found = {
   id: string;
@@ -253,14 +254,14 @@ export const multicast = (
             }
           });
     // Opened anew next time, and only the one that failed.
-    if (failed && sockets.get(address) === opened) void drop(address);
+    if (failed && sockets.get(address) === opened) void fromSafe(drop(address));
     return failed;
   };
   return {
     send: (b: Uint8Array, to = addresses()) => {
       if (live.closed) return;
       const now = addresses();
-      [...sockets.keys()].filter((a) => !now.includes(a)).forEach((a) => void drop(a));
+      [...sockets.keys()].filter((a) => !now.includes(a)).forEach((a) => void fromSafe(drop(a)));
       const sent = Promise.all(to.map((a) => sendFrom(a, b))).then((results) => {
         if (!results.includes(undefined)) onError(results[0] ?? new Error("no network interface to send on"));
       });
@@ -268,7 +269,7 @@ export const multicast = (
     },
     close: () => {
       live.closed = true;
-      void live.sending.then(() => [...sockets.keys()].forEach((a) => void drop(a)));
+      void fromSafe(live.sending).map(() => [...sockets.keys()].forEach((a) => void fromSafe(drop(a))));
     },
   };
 };

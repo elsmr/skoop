@@ -134,7 +134,7 @@ take only types from the contract (and the valibot-free `@skoop/contract/ids` an
 schema or server code reaches a browser bundle. Core's layers:
 
 ```
-log · telemetry · auth    shared by everyone
+log · telemetry · auth · files    shared by everyone
 vocabulary/               pure: parse, match, naming, quality
 plan/                     pure + filesystem: import, organize, library, search, wants, scope, subtitles, trickplay, disk
 adapters/                 one file per provider or external binary (ffprobe, ffmpeg); may use vocabulary and plan, never db or flow
@@ -155,6 +155,9 @@ authorization server; `http.ts` holds the plumbing, and `api.ts` puts it togethe
 the pipeline, watches directories, runs the timer and calls `Bun.serve` on it.
 
 Errors are values (`neverthrow`, wrapped in `@skoop/std/result`); `throw` is a lint error.
+A promise that rejects with nobody waiting ends the daemon, so in server code a bare `void promise` is one
+too: catch it, or wrap one that cannot reject in `fromSafe`. Files are written with `replaceFile` and
+renamed or deleted through `patient` (`core/src/files.ts`), as Windows refuses while another program has them open.
 Anything that arrives as bytes (HTTP body, SQLite row, TOML) goes through a valibot schema before
 it gets a type. Outbound HTTP goes through `adapters/http.ts` — a bare `fetch` in an adapter is
 what makes a test reach the internet.
