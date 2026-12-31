@@ -670,7 +670,7 @@
   "network": "Network",
   "network_listen": "Where Skoop answers",
   "network_listen_hint": "127.0.0.1:5700 is this computer only, 0.0.0.0:5700 everyone on your network.",
-  "network_listen_app": "The Skoop app picks this itself. To let others in, use Allow TVs on this network in its menu.",
+  "network_listen_app": "The Skoop app picks this itself.",
   "network_origins": "Addresses people open Skoop on",
   "network_origins_hint": "One per line. Needed behind a proxy, and for signing in with a provider. Skoop then refuses any other address, except its own IP addresses.",
   "network_origins_wrong": "Write each out in full, like https://skoop.example.com, without a password in it.",
