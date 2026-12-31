@@ -75,7 +75,7 @@ export const PlayerPage = ({
 }) => {
   const languages = useLanguages();
   const audioLanguages = useAudioLanguages();
-  const keep = usePrefs((p) => p.miniPlayer ?? true) && !desktop();
+  const keep = usePrefs((p) => p.miniPlayer ?? false) && !desktop();
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.

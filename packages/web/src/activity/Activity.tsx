@@ -825,8 +825,8 @@ export const ActivitySheet = ({ open, onOpenChange, snap, onOpen }: SheetProps) 
         }}
         showCloseButton={false}
         // No trigger to drop from: the panel sits under the header, right edge on the header's content edge
-        // (Library.tsx: max-w-page, px-6 / px-14), and stops that gutter short of the window's bottom.
-        className="gap-0 overflow-y-auto bg-popover/95 sm:top-16 sm:right-6 sm:max-h-[min(var(--panel-max-h),100dvh-(--spacing(22)))] sm:w-100 lg:right-[max(--spacing(14),(100%-var(--container-page))/2+--spacing(14))] lg:max-h-[min(var(--panel-max-h),100dvh-(--spacing(30)))]" // token-exempt: /2 halves the margin around the centred page
+        // (Library.tsx: px-6 / px-14), and stops that gutter short of the window's bottom.
+        className="gap-0 overflow-y-auto bg-popover/95 sm:top-16 sm:right-6 sm:max-h-[min(var(--panel-max-h),100dvh-(--spacing(22)))] sm:w-100 lg:right-14 lg:max-h-[min(var(--panel-max-h),100dvh-(--spacing(30)))]"
       >
         <SheetTitle className="sr-only">{msg.tray_title()}</SheetTitle>
         <Tray snap={snap} onOpen={onOpen} />

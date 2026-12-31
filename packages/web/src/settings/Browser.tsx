@@ -16,6 +16,7 @@ import {
 } from "@skoop/ui";
 import { m as msg } from "@/paraglide/messages";
 import { desktop } from "@/player/native";
+import { can } from "@/auth/session";
 import { cap } from "@/shared/format";
 import { browserLanguages } from "@/shared/languages";
 import {
@@ -116,6 +117,21 @@ const THEMES: { id: Theme; label: () => string; Icon: typeof Sun }[] = [
   { id: "dark", label: msg.theme_dark, Icon: Moon },
 ];
 
+// In Playback, or in General for those who may not open that.
+export const MiniPlayer = () => {
+  const on = usePrefs((p) => p.miniPlayer ?? false);
+  return (
+    <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
+      <Switch
+        id="pref-mini"
+        label={msg.mini_player_title()}
+        checked={on}
+        onChange={(v) => setPrefs({ miniPlayer: v })}
+      />
+    </Field>
+  );
+};
+
 export const GeneralTab = () => {
   const prefs = usePrefs();
   const players = useLive((l) => l.snapshot?.players) ?? [];
@@ -164,14 +180,7 @@ export const GeneralTab = () => {
         {/* The desktop shell plays through mpv, which can draw in neither. */}
         {(prefs.player ?? "builtin") === "builtin" && !desktop() && (
           <>
-            <Field inline label={msg.mini_player_title()} hint={msg.mini_player_hint()} htmlFor="pref-mini">
-              <Switch
-                id="pref-mini"
-                label={msg.mini_player_title()}
-                checked={prefs.miniPlayer ?? true}
-                onChange={(v) => setPrefs({ miniPlayer: v })}
-              />
-            </Field>
+            {!can("settings:read") && <MiniPlayer />}
             <Field inline label={msg.pip_auto_title()} hint={msg.pip_auto_hint()} htmlFor="pref-auto-pip">
               <Switch
                 id="pref-auto-pip"

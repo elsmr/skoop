@@ -12,7 +12,7 @@ const indicatorVariants = cva("pointer-events-none shrink-0 rounded-full ring-2 
     // A dot without a count; with one, a pill wide enough for it.
     kind: {
       dot: "size-2",
-      count: "grid h-4.5 min-w-4.5 place-items-center px-1 text-2xs leading-none font-semibold tabular-nums",
+      count: "grid h-4 min-w-4 place-items-center px-1 text-2xs leading-none font-semibold tabular-nums",
     },
   },
   defaultVariants: { tone: "primary", kind: "dot" },
