@@ -34,7 +34,7 @@ const stalled = job({ id: 1, imdbId: "ttorbital", progressAt: null }, { progress
 
 test("a season pack says how many episodes are ready and which plays now", () => {
   const [t] = gettingReady(snap(pack), NONE_HIDDEN);
-  expect(t && inFlightWords(t, "S1 E4", NOW).text).toBe("3 of 4 episodes ready · S1 E4 plays now · about 4m left");
+  expect(t && inFlightWords(t, "S1 E4", NOW).text).toBe("3 of 4 episodes ready · S1 E4 playable · about 4m left");
 });
 
 test("a download nobody shares is waiting, not downloading", () => {
@@ -60,13 +60,13 @@ test("a title still downloading is not also listed as ready", () => {
   expect(ready(snap(pack, done, harbor, removed), NONE_HIDDEN).map((r) => r.imdbId)).toEqual(["ttharbor"]);
 });
 
-test("settled downloads read as ready, sharing back, or why they failed", () => {
+test("settled downloads read as ready, seeding, or why they failed", () => {
   const eps = [1, 2, 3].map((n) => job({ id: n, imdbId: "ttlm", episodeKey: `S01E0${n}`, state: "done" }));
   const seeding = job({ id: 9, imdbId: "tthl", state: "imported" });
   const failed = job({ id: 10, imdbId: "ttx", state: "failed", reason: "no release found" });
   expect(ready(snap(...eps, seeding, failed), NONE_HIDDEN).map(readyWords)).toEqual([
     "3 episodes ready to watch",
-    "Ready to watch · sharing it back",
+    "Ready to watch · seeding",
     "Couldn't download · no release found",
   ]);
 });

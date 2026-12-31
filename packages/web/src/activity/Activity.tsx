@@ -1,10 +1,12 @@
-import { ArrowDown, ArrowUp, Check, Download, Play, X, MoreHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Clock, Download, Play, Trash2, Users, X, MoreHorizontal } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   toast,
+  Badge,
   Button,
+  ConfirmDialog,
   Disclosure,
   DisclosureContent,
   DisclosureTrigger,
@@ -22,6 +24,10 @@ import {
   SheetContent,
   SheetTitle,
   Spinner,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   cn,
   snappy,
 } from "@skoop/ui";
@@ -39,6 +45,7 @@ import {
   unseenFailures,
   useHidden,
 } from "@/activity/dismissed";
+import { type Starting, useStarting } from "@/activity/starting";
 import { gettingReady, inFlightWords, playTarget, ready, type Ready, readyWords } from "@/activity/tray";
 import { ago, eta, left, list, mbs, percent, shortKey, size, SOURCE } from "@/shared/format";
 import { artOf } from "@/library/card";
@@ -66,10 +73,10 @@ import { BEST, ReleasePicker, releaseKey } from "@/title/ReleasePicker";
 
 const label = (j: DownloadRow) => `${j.item?.title ?? j.imdbId}${j.episodeKey ? ` ${shortKey(j.episodeKey)}` : ""}`;
 
-export const abandon = async (j: DownloadRow, keepFiles: boolean) => {
+const abandon = async (j: DownloadRow, keepFiles: boolean) => {
   await downloads.abandon(j.id, keepFiles).match(
     () =>
-      toast(msg.removed({ name: label(j) }), {
+      toast(keepFiles ? msg.stopped_seeding({ name: label(j) }) : msg.removed({ name: label(j) }), {
         description: keepFiles ? msg.files_kept() : msg.torrent_and_data_deleted(),
       }),
     (f) => toast.error(msg.could_not_remove_download({ id: j.id }), { description: f.message }),
@@ -125,28 +132,16 @@ const quality = (j: DownloadRow) =>
     j.quality.source && SOURCE[j.quality.source],
     j.quality.codec,
     j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
-    // A torrent knows its size only once it has metadata.
-    size(j.torrent?.sizeBytes || j.release.sizeBytes),
-  ].filter(Boolean);
-// The numbers the plain words leave out, for whoever opens Details.
-const numbers = (j: DownloadRow) =>
-  j.torrent
-    ? [
-        j.torrent.queued
-          ? msg.fetching_metadata()
-          : j.torrent.paused
-            ? msg.paused()
-            : mbs(j.torrent.rateDown) ||
-              msg.nothing_received_for({
-                time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
-              }),
-        j.torrent.sizeBytes ? `${size(j.torrent.progress * j.torrent.sizeBytes)} / ${size(j.torrent.sizeBytes)}` : "",
-        eta(j) ? msg.time_left({ time: eta(j) }) : "",
-        j.client === "builtin" ? "" : j.client,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : msg.not_in_client();
+  ].filter((q) => q !== undefined && q !== "");
+const speed = (j: DownloadRow) =>
+  j.torrent?.queued
+    ? msg.tray_finding()
+    : j.torrent?.paused
+      ? msg.paused()
+      : mbs(j.torrent?.rateDown) ||
+        msg.nothing_received_for({
+          time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
+        });
 
 const reannounce = async (j: DownloadRow) => {
   await downloads.reannounce(j.id).match(
@@ -190,21 +185,20 @@ const PeerInput = ({ j }: { j: DownloadRow }) => {
 };
 
 const fileName = (f: { key?: string; name: string }) => f.key ?? f.name;
+const trackerName = (url: string) => (URL.canParse(url) && new URL(url).hostname) || url;
 const SWARM_POLL_MS = 3_000;
+// More episodes than this and the parts of the bar are too narrow to carry a number.
+const NUMBERED = 12;
 
-// What a torrent is made of and who it talks to. Files ride on the snapshot
-// by name; the detail, asked for again every few seconds while this is open
-// (it unmounts with the sheet), adds the folders they sit in and the peers
-// and trackers its client reports.
-const Details = ({ j }: { j: DownloadRow }) => {
-  const [swarm, setSwarm] = useState<
-    Pick<DownloadDetail, "swarm" | "reannounce" | "addPeer"> & { files?: TorrentFile[] }
-  >();
+type Swarm = Pick<DownloadDetail, "swarm" | "reannounce" | "addPeer"> & { files?: TorrentFile[] };
+// Asked for again every few seconds while Details is open.
+const useSwarm = (id: number) => {
+  const [swarm, setSwarm] = useState<Swarm>();
   useEffect(() => {
     let live = true;
     const load = () =>
       void downloads
-        .get(j.id)
+        .get(id)
         .map(
           (d) =>
             live && setSwarm({ swarm: d.swarm, reannounce: d.reannounce, addPeer: d.addPeer, files: d.torrent?.files }),
@@ -215,114 +209,164 @@ const Details = ({ j }: { j: DownloadRow }) => {
       live = false;
       clearInterval(t);
     };
-  }, [j.id]);
+  }, [id]);
+  return swarm;
+};
+
+// A pack's bar in one part per episode, so it shows which ones have arrived.
+const Episodes = ({ files }: { files: DownloadFile[] }) => (
+  <div aria-hidden className="flex gap-1">
+    {files.map((f) => (
+      <div key={f.name} className="min-w-0 flex-1 text-center text-2xs tabular-nums text-muted-foreground">
+        <ProgressLine value={f.bytes > 0 ? f.doneBytes / f.bytes : 0} tone="download" />
+        {files.length <= NUMBERED && f.key && <span className="mt-1 block">{shortKey(f.key).split(" ").at(-1)}</span>}
+      </div>
+    ))}
+  </div>
+);
+
+const Stat = ({ icon, children }: { icon: ReactNode; children: string }) => (
+  <span className="flex items-center gap-1.5 whitespace-nowrap tabular-nums [&_svg]:size-3.5 [&_svg]:text-muted-foreground">
+    {icon}
+    {children}
+  </span>
+);
+
+const LIST = "-mx-1 max-h-52 space-y-1.5 overflow-y-auto overscroll-contain px-1";
+const FACT = "shrink-0 tabular-nums text-muted-foreground";
+
+// One download: how far, how fast, how long and from how many at once; what it
+// is made of and who it comes from a tab away.
+const Details = ({ j, name }: { j: DownloadRow; name?: string }) => {
+  const detail = useSwarm(j.id);
   const files: (DownloadFile & { path?: string })[] = (
-    swarm?.files?.map((f) => ({ ...f, name: f.path.split("/").at(-1) ?? f.path })) ??
+    detail?.files?.map((f) => ({ ...f, name: f.path.split("/").at(-1) ?? f.path })) ??
     j.torrent?.files ??
     []
   ).toSorted((a, b) => fileName(a).localeCompare(fileName(b)));
-  const peers = swarm?.swarm?.peers ?? [];
-  const trackers = swarm?.swarm?.trackers ?? [];
+  const episodes = files.filter((f) => f.key);
+  const peers = detail?.swarm?.peers ?? [];
+  const trackers = detail?.swarm?.trackers ?? [];
+  const total = j.torrent?.sizeBytes || j.release.sizeBytes;
+  const nobody = j.client === "builtin" && !j.torrent?.paused ? msg.connecting() : msg.no_peers();
+  // Skoop's own client always has an answer in the end; another may never.
+  const untold = detail !== undefined && !detail.swarm && j.client !== "builtin";
+  const tab = (value: string, text: string, count: number) => (
+    <TabsTrigger value={value} size="sm">
+      {text}
+      {count > 0 && <span className="text-2xs tabular-nums text-muted-foreground">{count}</span>}
+    </TabsTrigger>
+  );
   return (
-    <div className="space-y-3 pb-1 pt-2 text-meta">
-      {files.length > 0 && (
-        <section>
-          <Heading as="h4" variant="eyebrow" className="mb-1">
-            {msg.files()}
-          </Heading>
-          <ul className="space-y-1">
+    <div className="space-y-3 pt-3 text-meta">
+      {j.torrent ? (
+        <>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="truncate text-title leading-none font-semibold tabular-nums">
+              {[name, percent(j.torrent.progress)].filter(Boolean).join(" · ")}
+            </span>
+            <span className={FACT}>
+              {j.torrent.sizeBytes
+                ? msg.tray_size_of({ done: size(j.torrent.progress * j.torrent.sizeBytes), total: size(total) })
+                : size(total)}
+            </span>
+          </div>
+          {episodes.length > 1 && <Episodes files={episodes} />}
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <Stat icon={<ArrowDown aria-hidden />}>{speed(j)}</Stat>
+            {!j.torrent.paused && eta(j) && <Stat icon={<Clock aria-hidden />}>{msg.time_left({ time: eta(j) })}</Stat>}
+            {!untold && (
+              <Stat icon={<Users aria-hidden />}>
+                {detail === undefined ? msg.peers() : peers.length ? msg.n_peers({ count: peers.length }) : nobody}
+              </Stat>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="text-muted-foreground">{[name, msg.not_in_client()].filter(Boolean).join(" · ")}</p>
+      )}
+      <div className="flex flex-wrap gap-1">
+        {quality(j).map((q) => (
+          <Badge key={q} variant="tag">
+            {q}
+          </Badge>
+        ))}
+        {j.client !== "builtin" && <Badge variant="tag">{j.client}</Badge>}
+        <Badge variant="tag" className="max-w-full shrink justify-start font-normal" title={j.release.title}>
+          <span className="truncate">{j.release.title}</span>
+        </Badge>
+      </div>
+      {j.torrent && (
+        <Tabs defaultValue={files.length ? "files" : "peers"} className="gap-2">
+          <TabsList label={msg.tray_details()} className="-ml-1">
+            {files.length > 0 && tab("files", msg.files(), files.length)}
+            {tab("peers", msg.peers(), peers.length)}
+            {trackers.length > 0 && tab("trackers", msg.trackers(), trackers.length)}
+          </TabsList>
+          <TabsContent value="files" className={LIST}>
             {files.map((f) => {
               const ratio = f.bytes > 0 ? f.doneBytes / f.bytes : 0;
               return (
-                <li key={f.path ?? f.name} className="flex items-center gap-2">
+                <div key={f.path ?? f.name} className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate" title={f.path ?? f.name}>
                     {f.key ? shortKey(f.key) : f.name}
                   </span>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{size(f.bytes)}</span>
-                  <ProgressLine value={ratio} tone="download" className="w-10 shrink-0 sm:w-16" />
-                  <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">{percent(ratio)}</span>
-                </li>
+                  <span className={FACT}>{size(f.bytes)}</span>
+                  <span className={cn(FACT, "w-10 text-right")}>{percent(ratio)}</span>
+                </div>
               );
             })}
-          </ul>
-        </section>
-      )}
-      {swarm === undefined ? (
-        <Spinner size="sm" label={msg.loading()} className="text-muted-foreground" />
-      ) : swarm.swarm === undefined ? (
-        <p className="text-muted-foreground">{msg.swarm_not_reported()}</p>
-      ) : (
-        <>
-          <section>
-            <Heading as="h4" variant="eyebrow" className="mb-1">
-              {peers.length ? msg.n_peers({ count: peers.length }) : msg.peers()}
-            </Heading>
-            {(swarm.reannounce || swarm.addPeer) && can("downloads:write") && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                {swarm.reannounce && (
+          </TabsContent>
+          <TabsContent value="peers" className={LIST}>
+            {(detail?.reannounce || detail?.addPeer) && can("downloads:write") && (
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                {detail.reannounce && (
                   <Button variant="outline" size="xs" onClick={() => void reannounce(j)}>
                     {msg.find_more_peers()}
                   </Button>
                 )}
-                {swarm.addPeer && <PeerInput j={j} />}
+                {detail.addPeer && <PeerInput j={j} />}
               </div>
             )}
-            {peers.length === 0 ? (
-              <p className="text-muted-foreground">{msg.no_peers()}</p>
-            ) : (
-              <ul className="space-y-1">
-                {peers.map((p) => (
-                  <li key={p.addr} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate tabular-nums">
-                      {p.addr}
-                      {p.client && <span className="text-muted-foreground"> · {p.client}</span>}
-                    </span>
-                    {p.rateDown ? (
-                      <span className="flex shrink-0 items-center gap-0.5 tabular-nums text-muted-foreground">
-                        <ArrowDown role="img" aria-label={msg.rate_down()} className="size-3" />
-                        {mbs(p.rateDown)}
-                      </span>
-                    ) : null}
-                    {p.rateUp ? (
-                      <span className="flex shrink-0 items-center gap-0.5 tabular-nums text-muted-foreground">
-                        <ArrowUp role="img" aria-label={msg.rate_up()} className="size-3" />
-                        {mbs(p.rateUp)}
-                      </span>
-                    ) : null}
-                    {p.progress !== undefined && (
-                      <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">
-                        {percent(p.progress)}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+            {peers.length === 0 && (
+              <p className="text-muted-foreground">
+                {detail === undefined ? msg.loading() : untold ? msg.swarm_not_reported() : nobody}
+              </p>
             )}
-          </section>
-          {trackers.length > 0 && (
-            <section>
-              <Heading as="h4" variant="eyebrow" className="mb-1">
-                {msg.trackers()}
-              </Heading>
-              <ul className="space-y-1">
-                {trackers.map((t) => (
-                  <li key={t.url} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate" title={t.url}>
-                      {t.url}
-                    </span>
-                    {(t.status || t.peers !== undefined) && (
-                      <span className="shrink-0 text-muted-foreground">
-                        {[t.status, t.peers !== undefined ? msg.n_peers({ count: t.peers }) : ""]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+            {peers.map((p) => (
+              <div key={p.addr} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate tabular-nums" title={p.addr}>
+                  {p.addr}
+                  {p.client && <span className="text-muted-foreground"> · {p.client}</span>}
+                </span>
+                {p.rateDown ? (
+                  <span className={cn(FACT, "flex items-center gap-0.5")}>
+                    <ArrowDown role="img" aria-label={msg.rate_down()} className="size-3" />
+                    {mbs(p.rateDown)}
+                  </span>
+                ) : null}
+                {p.rateUp ? (
+                  <span className={cn(FACT, "flex items-center gap-0.5")}>
+                    <ArrowUp role="img" aria-label={msg.rate_up()} className="size-3" />
+                    {mbs(p.rateUp)}
+                  </span>
+                ) : null}
+                {p.progress !== undefined && <span className={cn(FACT, "w-10 text-right")}>{percent(p.progress)}</span>}
+              </div>
+            ))}
+          </TabsContent>
+          <TabsContent value="trackers" className={LIST}>
+            {trackers.map((t) => (
+              <div key={t.url} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate" title={t.url}>
+                  {trackerName(t.url)}
+                </span>
+                {t.status && <span className={FACT}>{t.status}</span>}
+                {t.peers !== undefined && <span className={FACT}>{msg.n_peers({ count: t.peers })}</span>}
+              </div>
+            ))}
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );
@@ -338,13 +382,32 @@ const Name = ({ children, onOpen }: { children: string; onOpen: () => void }) =>
   </button>
 );
 
+// Rows glide to a new place; a row that grows, by opening Details, does not count as one.
 const rowMotion = {
-  layout: true,
+  layout: "position",
   initial: { opacity: 0, y: 6 },
   animate: { opacity: 1, y: 0 },
   exit: { opacity: 0 },
   transition: snappy(),
 } as const;
+
+// Asked for, and no download to show yet.
+const StartingRow = ({ s }: { s: Starting }) => (
+  <m.li {...rowMotion} className="rounded-lg p-2.5">
+    <MediaRow
+      size="md"
+      thumb={<Poster imdbId={s.imdbId} title="" src={s.art} className="aspect-video rounded-md" />}
+      title={s.title}
+    >
+      <div className="mt-1 flex items-center gap-1.5 text-2xs text-muted-foreground">
+        <Spinner size="sm" />
+        {msg.tray_starting()}
+      </div>
+    </MediaRow>
+  </m.li>
+);
+
+type Asking = { what: "cancel" | "delete"; title: string; jobs: DownloadRow[] };
 
 // One title with something downloading: what is ready, what plays, how long.
 const InFlight = ({
@@ -354,6 +417,8 @@ const InFlight = ({
   onOpen,
   onPlay,
   onSwap,
+  onAsk,
+  order,
 }: {
   t: Title;
   files?: MediaFile[];
@@ -361,6 +426,8 @@ const InFlight = ({
   onOpen: (j: DownloadRow) => void;
   onPlay: (imdbId: string, key: string) => void;
   onSwap: (j: DownloadRow) => void;
+  onAsk: (a: Asking) => void;
+  order: string;
 }) => {
   const target = files && playTarget(files, next);
   const short = target && (target.key === "movie" ? "" : shortKey(target.key));
@@ -398,15 +465,14 @@ const InFlight = ({
           id: "cancel",
           label: msg.cancel_download(),
           destructive: true,
-          run: () => {
-            for (const j of t.downloads) void abandon(j, false);
-          },
+          run: () => onAsk({ what: "cancel", title: t.title, jobs: t.downloads }),
         },
       ];
   return (
     <Disclosure asChild>
       <m.li
         {...rowMotion}
+        layoutDependency={order}
         onContextMenu={nativeMenu(actions)}
         className={cn("rounded-lg p-2.5 hover:bg-muted", words.waiting && "opacity-60")}
       >
@@ -471,20 +537,13 @@ const InFlight = ({
           />
           <DisclosureTrigger>{msg.tray_details()}</DisclosureTrigger>
         </MediaRow>
-        <DisclosureContent className="sm:pl-27">
+        <DisclosureContent className="space-y-3">
           {t.downloads.map((j) => (
-            <div key={j.id} className="pt-2 text-meta">
-              <div className="font-mono text-muted-foreground">
-                {[t.downloads.length > 1 && j.episodeKey ? shortKey(j.episodeKey) : "", numbers(j)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </div>
-              <div className="truncate font-mono text-muted-foreground" title={j.release.title}>
-                {j.release.title}
-              </div>
-              <div className="text-muted-foreground">{quality(j).join(" · ")}</div>
-              {j.torrent && <Details j={j} />}
-            </div>
+            <Details
+              key={j.id}
+              j={j}
+              name={t.downloads.length > 1 && j.episodeKey ? shortKey(j.episodeKey) : undefined}
+            />
           ))}
         </DisclosureContent>
       </m.li>
@@ -492,8 +551,20 @@ const InFlight = ({
   );
 };
 
-// A title with nothing left in flight: ready, sharing back, or failed.
-const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpen: (j: DownloadRow) => void }) => {
+// A title with nothing left in flight: ready, seeding, or failed.
+const Settled = ({
+  r,
+  seedRatio,
+  onOpen,
+  onAsk,
+  order,
+}: {
+  r: Ready;
+  seedRatio?: number;
+  onOpen: (j: DownloadRow) => void;
+  onAsk: (a: Asking) => void;
+  order: string;
+}) => {
   const first = r.jobs[0];
   const seeding = r.jobs.filter((j) => j.state === "imported");
   const settled = r.jobs.filter((j) => j.state !== "imported");
@@ -515,14 +586,17 @@ const Settled = ({ r, seedRatio, onOpen }: { r: Ready; seedRatio?: number; onOpe
             id: "delete",
             label: msg.delete_download(),
             destructive: true,
-            run: () => {
-              for (const j of seeding) void abandon(j, false);
-            },
+            run: () => onAsk({ what: "delete", title: r.title, jobs: seeding }),
           },
         ]
       : [];
   return (
-    <m.li {...rowMotion} onContextMenu={nativeMenu(actions)} className="rounded-lg p-2.5 hover:bg-muted">
+    <m.li
+      {...rowMotion}
+      layoutDependency={order}
+      onContextMenu={nativeMenu(actions)}
+      className="rounded-lg p-2.5 hover:bg-muted"
+    >
       <MediaRow
         size="md"
         thumb={
@@ -601,14 +675,7 @@ const RunRow = ({ r, onDismiss }: { r: RunView; onDismiss?: (r: RunView) => void
   const settled = r.done + r.failed;
   const tail = r.failed ? msg.n_failed({ count: r.failed }) : "";
   return (
-    <m.li
-      layout
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      transition={snappy()}
-      className="flex items-start gap-3 p-2.5"
-    >
+    <m.li {...rowMotion} className="flex items-start gap-3 p-2.5">
       <span
         role="img"
         aria-label={active ? msg.run_running() : r.failed ? msg.run_finished_with_failures() : msg.run_finished()}
@@ -714,6 +781,7 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
   const next = useWatch((s) => s.watch?.next);
   const inFlight = gettingReady(snap, h);
   const done = ready(snap, h);
+  const starting = useStarting();
   const runs = snap?.runs ?? [];
   const processing = runs.filter((r) => r.pending > 0);
   // A finished run only echoes the download it followed, unless something in it failed.
@@ -722,6 +790,14 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
   const newest = [...done.map((r) => r.at), ...failedRuns.map((r) => r.updatedAt)].toSorted().at(-1);
   const files = usePlayable(inFlight.filter((t) => t.downloads.some((j) => j.stream)).map((t) => t.imdbId));
   const [swapping, setSwapping] = useState<{ j: DownloadRow; detail: ItemDetail }>();
+  const [asking, setAsking] = useState<Asking>();
+  // The words stay while the dialog fades out.
+  const [asked, setAsked] = useState(false);
+  const ask = (a: Asking) => {
+    setAsking(a);
+    setAsked(true);
+  };
+  const order = [...starting, ...inFlight, ...shown].map((t) => t.imdbId).join(" ");
   const openSwap = (j: DownloadRow) =>
     void items.get(j.imdbId).match(
       (detail) => setSwapping({ j, detail }),
@@ -733,11 +809,14 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
         <Heading as="h3" variant="eyebrow" className={HEAD}>
           {msg.tray_getting_ready()}
         </Heading>
-        {inFlight.length === 0 ? (
+        {inFlight.length + starting.length === 0 ? (
           <EmptyState size="sm" icon={<Download />} title={msg.tray_nothing()} />
         ) : (
           <ul>
             <AnimatePresence initial={false}>
+              {starting.map((s) => (
+                <StartingRow key={`starting-${s.imdbId}`} s={s} />
+              ))}
               {inFlight.map((t) => (
                 <InFlight
                   key={t.imdbId}
@@ -747,6 +826,8 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
                   onOpen={onOpen}
                   onPlay={(id, key) => navigate(playPath(id, key))}
                   onSwap={openSwap}
+                  onAsk={ask}
+                  order={order}
                 />
               ))}
             </AnimatePresence>
@@ -785,7 +866,7 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
           <ul>
             <AnimatePresence initial={false}>
               {shown.map((r) => (
-                <Settled key={r.imdbId} r={r} seedRatio={snap?.seedRatio} onOpen={onOpen} />
+                <Settled key={r.imdbId} r={r} seedRatio={snap?.seedRatio} onOpen={onOpen} onAsk={ask} order={order} />
               ))}
               {failedRuns.map((r) => (
                 <RunRow key={`run-${r.id}`} r={r} onDismiss={(x) => dismissRuns([x.id])} />
@@ -798,6 +879,24 @@ const Tray = ({ snap, onOpen }: Pick<SheetProps, "snap" | "onOpen">) => {
             </Button>
           )}
         </section>
+      )}
+      {asking && (
+        <ConfirmDialog
+          open={asked}
+          onOpenChange={setAsked}
+          icon={<Trash2 />}
+          title={
+            asking.what === "cancel"
+              ? msg.cancel_download_q({ name: asking.title })
+              : msg.delete_download_q({ name: asking.title })
+          }
+          description={asking.what === "cancel" ? msg.cancel_download_hint() : msg.delete_download_hint()}
+          cancel={msg.keep_it()}
+          confirm={asking.what === "cancel" ? msg.cancel_download() : msg.delete_download()}
+          onConfirm={() => {
+            for (const j of asking.jobs) void abandon(j, false);
+          }}
+        />
       )}
       {swapping && <Swap {...swapping} onClose={() => setSwapping(undefined)} />}
     </div>

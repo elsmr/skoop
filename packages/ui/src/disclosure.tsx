@@ -40,13 +40,13 @@ function DisclosureTrigger({
   );
 }
 
-// Fades in when opened; no height tween, which would need overflow hidden and clip focus rings.
+// Opens and closes by its height. Clipped rather than hidden, with a margin, so focus rings at the edge still show.
 function DisclosureContent({ className, ...props }: React.ComponentProps<typeof CollapsiblePrimitive.Content>) {
   return (
     <CollapsiblePrimitive.Content
       data-slot="disclosure-content"
       className={cn(
-        "duration-(--duration-base) ease-(--ease-out) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-1",
+        "overflow-clip [overflow-clip-margin:--spacing(1)] duration-(--duration-base) ease-(--ease-out) data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none",
         className,
       )}
       {...props}
