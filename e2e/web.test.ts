@@ -1037,7 +1037,7 @@ test("desktop: the connect page hands its own old choice to the app once, and co
   const old = JSON.stringify({ mode: "server", url: "media.example.com" });
   const { context, p, calls } = await withServers({ builtin: false, servers: [] }, { old });
   await p.goto(CONNECT_PAGE);
-  await visible(p.getByText("media.example.com: no answer"));
+  await visible(p.getByRole("alert").getByText("media.example.com isn’t answering"));
   expect(await calls()).toEqual([
     'adopt {"mode":"server","url":"media.example.com"}',
     'connect {"server":"media.example.com","auto":true}',
