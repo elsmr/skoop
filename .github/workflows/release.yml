@@ -117,6 +117,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Signs in to Google Cloud, which trusts only this repository's main branch.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,7 +155,7 @@ jobs:
           name: skoop-tv-${{ needs.version.outputs.tv }}
           path: skoop-tv.apk
           if-no-files-found: error
-      # Uploaded by hand to Play's internal testing track, which takes only bundles.
+      # Play takes only bundles.
       - uses: actions/upload-artifact@v4
         with:
           name: skoop-tv-play-${{ needs.version.outputs.tv }}
@@ -177,6 +179,22 @@ jobs:
             gh release create tv-latest --target "$SHA" --title "Skoop TV, newest" --latest=false \
               --notes "The newest skoop-tv.apk, replaced by every tv-v* release."
           gh release upload tv-latest skoop-tv.apk --clobber
+      - id: google
+        if: needs.version.outputs.publish == 'true'
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/859589313042/locations/global/workloadIdentityPools/github/providers/skoop
+          service_account: play-upload@skoop-play-24520.iam.gserviceaccount.com
+      # Internal testing only; anything wider is a click in Play Console. Pinned, as it acts with the token.
+      - if: needs.version.outputs.publish == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.google.outputs.credentials_file_path }}
+          packageName: io.github.elsmr.skoop
+          releaseFiles: packages/tv/app/build/outputs/bundle/release/app-release.aab
+          # Play's name for the internal testing track of the Android TV form factor.
+          tracks: tv:qa
+          releaseName: ${{ needs.version.outputs.tv }}
 
   # UNPROVEN: written while Actions could not run; each command worked on a Mac, except
   # that the Windows installer was cross-built there and not on Ubuntu.

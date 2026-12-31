@@ -259,6 +259,8 @@ server 0.1.4, web 0.1.1` and publishes a release per moved component:
   the repository's latest, so `install.sh` finds it.
 - `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
   from the TV version. Its APK also replaces the one on the rolling `tv-latest` release.
+  The bundle goes to internal testing on Google Play; there is no key for that, Google Cloud trusts
+  the workflow on main.
 - `desktop-v<version>`: the Windows installer and the macOS `.dmg`.
 
 macOS and Windows files are signed by `packaging/codesign.ts` with our own certificate; its
