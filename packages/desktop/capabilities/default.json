@@ -22,6 +22,7 @@
     "core:window:allow-close",
     "allow-own-title-bar",
     "allow-app-menu",
-    "allow-open-logs"
+    "allow-open-logs",
+    "allow-edit-menu"
   ]
 }

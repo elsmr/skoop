@@ -44,6 +44,7 @@ fn main() {
         "own_title_bar",
         "app_menu",
         "context_menu",
+        "edit_menu",
         "pick_folders",
         "servers",
     ]);
