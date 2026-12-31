@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { metadataService } from "../../flow/metadata";
 import { mdblist } from "./mdblist";
 import "../../test";
 
@@ -34,6 +35,48 @@ test("ratings come from the imdb and tomatoes sources; null and zero are absent"
     ratings: { imdb: 5.6, rottenTomatoes: 47 },
     ids: { tmdb: 950387 },
   });
+});
+
+// As api.mdblist.com answers: movie or show and nothing else, and 404 for a title of the other type.
+const site = () => {
+  const types = new Map([
+    ["tt0111161", "movie"],
+    ["tt0000002", "show"],
+  ]);
+  const asked: string[] = [];
+  const answer = async (input: string | URL | Request) => {
+    const [, provider, type, id = ""] = new URL(input instanceof Request ? input.url : String(input)).pathname.split(
+      "/",
+    );
+    asked.push(`${provider}/${type}/${id}`);
+    if (type !== "movie" && type !== "show")
+      return Response.json({ error: "Invalid media_type. Must be movie or show." }, { status: 400 });
+    return types.get(id) === type
+      ? Response.json({ title: "Vellmar", year: 1979, type, ratings: [{ source: "imdb", value: 8.1 }] })
+      : Response.json({ error: "Not found" }, { status: 404 });
+  };
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(answer, { preconnect: fetch.preconnect }));
+  return asked;
+};
+
+test("a title of a known kind costs one request, and the check one", async () => {
+  const asked = site();
+  const p = mdblist({ api_key: "k" });
+  expect(await p.get("tt0111161", "movie")).toBeOk(expect.objectContaining({ kind: "movie", ratings: { imdb: 8.1 } }));
+  expect(await p.get("tt0000002", "series")).toBeOk(
+    expect.objectContaining({ kind: "series", ratings: { imdb: 8.1 } }),
+  );
+  expect(await p.test()).toMatchObject({ ok: true });
+  expect(asked).toEqual(["imdb/movie/tt0111161", "imdb/show/tt0000002", "imdb/movie/tt0111161"]);
+});
+
+test("an id of unknown kind is asked for as a movie, then as a show", async () => {
+  const asked = site();
+  const { get } = metadataService({ metadata: [mdblist({ api_key: "k" })] });
+  expect(await get("tt0111161")).toBeOk(expect.objectContaining({ kind: "movie" }));
+  expect(asked.splice(0)).toEqual(["imdb/movie/tt0111161"]);
+  expect(await get("tt0000002")).toBeOk(expect.objectContaining({ kind: "series", ratings: { imdb: 8.1 } }));
+  expect(asked).toEqual(["imdb/movie/tt0000002", "imdb/show/tt0000002"]);
 });
 
 test("404 is not found, not a failure", async () => {

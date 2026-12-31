@@ -1,19 +1,25 @@
 import { m as msg } from "@/paraglide/messages";
 import { LanguageInput } from "./LanguageTags";
+import opensubtitles from "./logos/opensubtitles.png";
+import subdl from "./logos/subdl.png";
 import { type Service, ServicePicker, useWorking } from "./Services";
-import { Advanced, OrderSetting, Setting, SettingsForm, SettingsPage, texts } from "./Setting";
+import { Advanced, Setting, SettingsForm, SettingsPage, texts } from "./Setting";
 
 const IN_USE = "enrich.subtitles.providers";
 const SITES: Service[] = [
   {
     id: "subdl",
     name: "SubDL",
+    logo: subdl,
+    site: "subdl.com",
     href: "https://subdl.com/panel/api",
     keys: ["enrich.subtitles.subdl.api_key"],
   },
   {
     id: "opensubtitles",
     name: "OpenSubtitles",
+    logo: opensubtitles,
+    site: "www.opensubtitles.com",
     href: "https://www.opensubtitles.com/en/consumers",
     keys: ["enrich.subtitles.opensubtitles.api_key"],
   },
@@ -51,7 +57,6 @@ export const SubtitleSearchTab = () => (
           as="number"
           unit={msg.unit_days()}
         />
-        <OrderSetting k={IN_USE} label={msg.subs_order()} all={{ subdl: "SubDL", opensubtitles: "OpenSubtitles" }} />
       </Advanced>
     </SettingsForm>
   </SettingsPage>

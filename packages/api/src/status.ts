@@ -75,7 +75,10 @@ export const statusApi = (ctx: Omit<Ctx, "publish">) => {
   // The run as the snapshot will show it, right after it was made.
   const runView = (id: number): RA<T.RunView | undefined> =>
     lift(listEnrichments(db)).andThen((rows) => lift(runs(rows)).map((rs) => rs.find((r) => r.id === id)));
-  const publish = () => void snapshot().match((s) => sse.publish("status", s), log.failure);
+  const publish = () =>
+    void snapshot()
+      .map((s) => sse.publish("status", s))
+      .orTee(log.failure);
   // Torrent and enrichment progress are not events; while a tab is open and
   // something is moving, push a fresh snapshot every few seconds.
   const tick = setInterval(() => {

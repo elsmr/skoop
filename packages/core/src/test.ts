@@ -6,6 +6,16 @@ export { type FakeOidc, fakeOidc, type LogoutTwist, type Person, serveFakeOidc, 
 // Expected paths in tests are written POSIX; this makes a native one comparable.
 export const posix = (path: string) => path.replaceAll(sep, "/");
 
+// Windows only: another program has the file open, and lets nobody else rename or delete it (nor
+// read it, unless `read`), for `ms` from when this resolves. The answer lets go of it.
+export const hold = async (path: string, ms: number, { read = false } = {}): Promise<() => Promise<unknown>> => {
+  const share = read ? "Read" : "None";
+  const script = `$f = [IO.File]::Open('${path.replaceAll("'", "''")}', 'Open', 'Read', '${share}'); 'held'; Start-Sleep -Milliseconds ${ms}; $f.Close()`;
+  const proc = Bun.spawn(["powershell", "-NoProfile", "-Command", script], { stdout: "pipe" });
+  await proc.stdout.getReader().read();
+  return () => (proc.kill(), proc.exited);
+};
+
 type Bencodable = number | string | Uint8Array | Bencodable[] | { [k: string]: Bencodable };
 const bencode = (x: Bencodable): Uint8Array => {
   if (typeof x === "number") return Buffer.from(`i${x}e`);

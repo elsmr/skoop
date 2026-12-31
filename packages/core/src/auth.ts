@@ -1,5 +1,5 @@
-import { writeFile } from "node:fs/promises";
 import { type AuthScope, type Role, SCOPES, USER_NAME_MAX } from "@skoop/contract";
+import { replaceFile } from "./files";
 import { attemptAsync, type RA } from "@skoop/std/result";
 
 // Routes check a scope, never a role, so a token can carry less than its
@@ -93,7 +93,7 @@ const persisted = (path: string, make: () => Promise<string>): RA<string> =>
       const file = Bun.file(path);
       if (await file.exists()) return (await file.text()).trim();
       const value = await make();
-      await writeFile(path, value, { mode: 0o600 });
+      await replaceFile(path, value, 0o600);
       return value;
     })(),
   );

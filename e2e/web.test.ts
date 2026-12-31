@@ -74,12 +74,15 @@ const asDesktop = async (
 };
 const claimWording = /claim|setup code|owner/i;
 
-// A server as an install leaves it: no folders, no indexer, no keys.
+// A server as an install leaves it: no folders, no indexer, no keys, no profile.
 const bare = async () => {
   const fresh = await home(fake.url);
   const config = Bun.file(join(fresh.dir, "config.toml"));
   await config.write(
-    (await config.text()).replace(/\[(library|indexers\.torznab\.fake|enrich\.subtitles\.subdl)\]\n([^[].*\n)+/g, ""),
+    (await config.text()).replace(
+      /\[(library|quality|indexers\.torznab\.fake|enrich\.subtitles\.subdl)\]\n([^[].*\n)+/g,
+      "",
+    ),
   );
   return fresh;
 };
@@ -168,6 +171,12 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByLabel("API key for torznab.fake").fill("x");
   await p.keyboard.press("Enter");
   await visible(p.getByRole("switch", { name: /enabled$/ }));
+  const quality = p.getByLabel("Quality", { exact: true });
+  await until(async () => (await quality.inputValue()) === "compact" || undefined);
+  expect(await quality.inputValue()).toBe("compact");
+  // The release below is x264, which compact turns away.
+  await quality.selectOption({ label: "1080p" });
+  await visible(p.getByText("New downloads use 1080p"));
   await leave(p, "Downloads", "Continue");
 
   // Closed halfway: Home goes on where it stopped.
@@ -199,6 +208,20 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await subdl.getByLabel("API key").fill("a-real-key");
   await subdl.getByRole("button", { name: "Test and save" }).click();
   await visible(subdl.getByText("SubDL accepts it."));
+  // Who the site is, by keyboard; then it goes one down, and stays there.
+  await p.getByRole("checkbox", { name: "SubDL" }).press("Tab");
+  await visible(p.getByRole("link", { name: "Get a free key" }));
+  await p.keyboard.press("Escape");
+  const moved = p.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");
+  await p.getByRole("button", { name: "Move SubDL" }).press("ArrowDown");
+  expect((await moved).ok()).toBe(true);
+  await p.reload();
+  await visible(p.getByRole("button", { name: "Move SubDL" }));
+  const sites = p.getByRole("list", { name: "Subtitle sites" }).getByRole("checkbox");
+  expect(await sites.evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")))).toEqual([
+    "OpenSubtitles",
+    "SubDL",
+  ]);
   await leave(p, "Subtitles", "Continue");
 
   await leave(p, "Setup is done", "Find something to watch");

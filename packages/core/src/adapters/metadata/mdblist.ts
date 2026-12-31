@@ -8,6 +8,8 @@ import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/resul
 // keeps them fresh where OMDb has gone stale. Identity comes from the
 // providers before it; this one fills the ratings gaps they leave.
 const BASE = "https://api.mdblist.com";
+// Its docs offer `any` as well, which it answers with a 400.
+const TYPE: Record<Kind, string> = { movie: "movie", series: "show" };
 const KIND = new Map<string, Kind>([
   ["movie", "movie"],
   ["show", "series"],
@@ -52,32 +54,32 @@ const KNOWN: ImdbId = "tt0111161";
 const Refusal = v.object({ error: v.string() });
 
 export const mdblist = (cfg: { api_key: string }): Metadata => {
-  // `any` answers whatever the id is and names the kind; a typed lookup would
-  // 404 for a show asked for as a movie.
-  const url = (id: ImdbId) => `${BASE}/imdb/any/${id}/?${qs({ apikey: cfg.api_key })}`;
+  const url = (id: ImdbId, kind: Kind) => `${BASE}/imdb/${TYPE[kind]}/${id}/?${qs({ apikey: cfg.api_key })}`;
   // Asked once and whatever the status, since the body says why: a used-up day and a blocked account among them.
   const check = (): RA<unknown> =>
-    request("mdblist", url(KNOWN), { anyStatus: true, headers: { Accept: "application/json" } }).andThen((res) =>
-      attemptAsync<unknown>("mdblist", res.json())
-        .mapErr(() => fail("mdblist", `HTTP ${res.status}, and the answer is not JSON`))
-        .andThen((body) => {
-          if (!res.ok) {
-            const why = v.is(Refusal, body) ? body.error : "no reason given";
-            const refused = fail("mdblist", `HTTP ${res.status}: ${why}`);
-            return errAsync(res.status === 401 ? { ...refused, code: "key_refused" } : refused);
-          }
-          const media = v.safeParse(Media, body);
-          if (media.success && toItem(KNOWN, media.output)) return okAsync(body);
-          const fields = typeof body === "object" && body !== null ? Object.keys(body).join(", ") : typeof body;
-          return errAsync(fail("mdblist", `the answer has no title or type in it, only: ${fields}`));
-        }),
+    request("mdblist", url(KNOWN, "movie"), { anyStatus: true, headers: { Accept: "application/json" } }).andThen(
+      (res) =>
+        attemptAsync<unknown>("mdblist", res.json())
+          .mapErr(() => fail("mdblist", `HTTP ${res.status}, and the answer is not JSON`))
+          .andThen((body) => {
+            if (!res.ok) {
+              const why = v.is(Refusal, body) ? body.error : "no reason given";
+              const refused = fail("mdblist", `HTTP ${res.status}: ${why}`);
+              return errAsync(res.status === 401 ? { ...refused, code: "key_refused" } : refused);
+            }
+            const media = v.safeParse(Media, body);
+            if (media.success && toItem(KNOWN, media.output)) return okAsync(body);
+            const fields = typeof body === "object" && body !== null ? Object.keys(body).join(", ") : typeof body;
+            return errAsync(fail("mdblist", `the answer has no title or type in it, only: ${fields}`));
+          }),
     );
   return {
     name: "mdblist",
     kinds: ["movie", "series"],
     search: () => okAsync([]),
-    get: (id) =>
-      getJson("mdblist", url(id), Media)
+    // Only as the kind asked for: a second try as the other one would count against the key's daily limit.
+    get: (id, kind) =>
+      getJson("mdblist", url(id, kind), Media)
         .map((m) => toItem(id, m))
         .orElse((f) => (statusOf(f) === 404 ? okAsync(undefined) : errAsync(f))),
     episodes: () => okAsync([]),

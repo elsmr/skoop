@@ -10,10 +10,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 // Below 0xF000, where Windows' own commands start, with the low four bits
 // clear, which it uses itself.
-const ENTRIES: [(usize, &str, &str); 3] = [
+const ENTRIES: [(usize, &str, &str); 4] = [
     (0x10, "settings", "Settings…\tCtrl+,"),
     (0x20, "switch", "Switch Server…\tCtrl+Shift+S"),
-    (0x30, "licences", "Open Source Licences"),
+    (0x30, "logs", "Open Logs"),
+    (0x40, "licences", "Open Source Licences"),
 ];
 
 unsafe extern "system" fn on_message(

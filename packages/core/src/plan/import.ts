@@ -1,8 +1,9 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { link, mkdir, rename } from "node:fs/promises";
+import { link, mkdir, rename, rm, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join, normalize, relative, sep } from "node:path";
 import type { MediaItem, Torrent, TorrentFile } from "@skoop/contract";
+import { flush, patient } from "../files";
 import { inSpan } from "../telemetry";
 import { isWithin, key, MOVIE } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
@@ -18,6 +19,7 @@ import {
   okAsync,
   type R,
   type RA,
+  ResultAsync,
   traverse,
 } from "@skoop/std/result";
 
@@ -220,17 +222,16 @@ const relativeFirstSegment = (root: string, path: string) => relative(root, path
 const SCOPE = "import";
 const fs = <T>(p: Promise<T>) => attemptAsync(SCOPE, p);
 
-const exists = (p: string) =>
-  fs(Bun.file(p).stat()).match(
-    () => true,
-    () => false,
-  );
-
 const errno = (f: Failure) =>
   f.cause instanceof Error && "code" in f.cause && typeof f.cause.code === "string" ? f.cause.code : undefined;
 
-const copy = (m: Move): RA<Strategy> => fs(Bun.write(m.dst, Bun.file(m.src))).map((): Strategy => "copy");
-const copyThenUnlink = (m: Move): RA<Strategy> => copy(m).andThen((s) => fs(Bun.file(m.src).delete()).map(() => s));
+// One that cannot be looked at is not one that is missing: a rename onto it would replace it.
+export const exists = (p: string): RA<boolean> =>
+  fs(stat(p))
+    .map(() => true)
+    .orElse((f) => (["ENOENT", "ENOTDIR"].includes(errno(f) ?? "") ? okAsync(false) : errAsync(f)));
+
+const unlinkSource = (m: Move): RA<void> => fs(patient(() => rm(m.src)));
 
 // A truncated destination is a verified prefix of the source (see `relation`);
 // only the rest is copied. Multi-GB copies across a mount are the ones that get killed.
@@ -239,24 +240,58 @@ const finishCopy = (m: Move): RA<void> =>
     fs(pipeline(createReadStream(m.src, { start: sd.size }), createWriteStream(m.dst, { flags: "a" }))),
   );
 
+const sizeOf = (path: string) => fs(Bun.file(path).stat()).map((s) => s.size);
+
+// Under a name of its own until it is whole and on disk: Windows gives a copy its full size
+// before its bytes, so one cut short under the final name passes for another file, the user's,
+// and the source goes. A part a killed run left is picked up where it stopped.
+const copy = (m: Move): RA<Strategy> => {
+  const part: Move = { src: m.src, dst: `${m.dst}.part` };
+  return (
+    exists(part.dst)
+      .andThen((there) => (there ? relation(part.src, part.dst) : okAsync<Relation>("different")))
+      .andThen((rel): RA<unknown> => {
+        if (rel === "same") return okAsync(undefined);
+        return rel === "truncated"
+          ? finishCopy(part)
+          : fs(rm(part.dst, { force: true }).then(() => Bun.write(part.dst, Bun.file(part.src))));
+      })
+      .andThen(() => fs(flush(part.dst)))
+      .andThen(() => ResultAsync.combine([sizeOf(part.src), sizeOf(part.dst), exists(m.dst)]))
+      .andThen(([want, got, taken]) => {
+        if (want !== got) return errAsync(fail(SCOPE, `${m.dst}: ${got} of ${want} bytes were copied`));
+        if (taken) return errAsync(fail(SCOPE, `${m.dst}: appeared while its copy was made`));
+        return fs(patient(() => rename(part.dst, m.dst)));
+      })
+      .map((): Strategy => "copy")
+      // The next pass goes on with the part, but not on a disk it fills.
+      .orElse((f) =>
+        errno(f) === "ENOSPC"
+          ? fromSafe(Promise.allSettled([rm(part.dst, { force: true })])).andThen(() => errAsync(f))
+          : errAsync(f),
+      )
+  );
+};
+const copyThenUnlink = (m: Move): RA<Strategy> => copy(m).andThen((s) => unlinkSource(m).map(() => s));
+
 const fallbackOn = (codes: string[], fallback: () => RA<Strategy>) => (f: Failure) =>
   codes.includes(errno(f) ?? "") ? fallback() : errAsync(f);
 // Only a filesystem boundary justifies copying under `move`; a permission
 // problem must surface, not turn into a silent multi-GB copy.
 const CROSS_DEVICE = ["EXDEV"];
 // A hardlink needs one filesystem that has them: FAT and exFAT refuse with
-// EPERM (Linux) or ENOTSUP (macOS). The copy leaves the source alone, so
+// EPERM (Linux), ENOTSUP (macOS) or EISDIR (Windows). The copy leaves the source alone, so
 // falling back on Linux's ambiguous EPERM loses nothing.
-const NO_LINK = ["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP"];
+const NO_LINK = ["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "EISDIR"];
 
 const place = (strategy: Strategy, m: Move): RA<Strategy> =>
   fs(mkdir(dirname(m.dst), { recursive: true })).andThen(() => {
     if (strategy === "move")
-      return fs(rename(m.src, m.dst))
+      return fs(patient(() => rename(m.src, m.dst)))
         .map((): Strategy => "move")
         .orElse(fallbackOn(CROSS_DEVICE, () => copyThenUnlink(m)));
     if (strategy === "hardlink")
-      return fs(link(m.src, m.dst))
+      return fs(patient(() => link(m.src, m.dst)))
         .map((): Strategy => "hardlink")
         .orElse(fallbackOn(NO_LINK, () => copy(m)));
     return copy(m);
@@ -291,17 +326,18 @@ const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
 // Re-runnable: whatever state a previous, possibly killed, run left behind
 // converges to "source gone, destination complete".
 const converge = (strategy: Strategy, m: Move): RA<Applied> =>
-  fromSafe(exists(m.dst)).andThen((there) => {
+  exists(m.dst).andThen((there) => {
     if (!there) return place(strategy, m).map((s): Applied => ({ ...m, strategy: s }));
     return relation(m.src, m.dst).andThen((rel): RA<Applied> => {
       if (rel === "same")
-        return (strategy === "move" ? fs(Bun.file(m.src).delete()) : okAsync(undefined)).map(() => ({
+        return (strategy === "move" ? unlinkSource(m) : okAsync(undefined)).map(() => ({
           ...m,
           strategy: "dedupe",
         }));
       if (rel === "truncated")
         return finishCopy(m)
-          .andThen(() => (strategy === "move" ? fs(Bun.file(m.src).delete()) : okAsync(undefined)))
+          .andThen(() => fs(flush(m.dst)))
+          .andThen(() => (strategy === "move" ? unlinkSource(m) : okAsync(undefined)))
           .map(() => ({ ...m, strategy: "repaired" }));
       return okAsync({ ...m, strategy: "exists" });
     });

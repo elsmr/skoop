@@ -217,8 +217,8 @@ const watch = (ctx: Ctx, everyMs: number): RA<number> =>
           ({ text }) => process.stdout.write(`\x1b[2J\x1b[H${text}\n`),
           (f) => process.stdout.write(`\x1b[2J\x1b[H${f.scope}: ${f.message}\n`),
         );
-      void frame();
-      const timer = setInterval(() => void frame(), everyMs);
+      void fromSafe(frame());
+      const timer = setInterval(() => void fromSafe(frame()), everyMs);
       const stop = () => {
         clearInterval(timer);
         resolve(EXIT.ok);

@@ -241,10 +241,9 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
             body.resolve(ok(b));
           });
         }),
-      ).match(
-        () => body.resolve(err(fail(SCOPE, `segment ${n} produced nothing`))),
-        (f) => body.resolve(err(f)),
-      );
+      )
+        .map(() => body.resolve(err(fail(SCOPE, `segment ${n} produced nothing`))))
+        .orTee((f) => body.resolve(err(f)));
       return attemptAsync(SCOPE, body.promise).andThen((r) => r);
     },
     init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>

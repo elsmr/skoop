@@ -48,12 +48,13 @@ const EXTERNALS = { contract: ["valibot", "bun:test"], std: ["neverthrow", "bun:
 
 // Inside core, directories are layers: which ones each may import. A top-level
 // file is a layer of its own (`config` is config.ts). Tests are outside the graph.
-const BASE = ["log", "telemetry", "backoff", "auth"];
+const BASE = ["log", "telemetry", "backoff", "auth", "files"];
 const CORE = {
   log: ["telemetry"],
   telemetry: [],
   backoff: [],
-  auth: [],
+  auth: ["files"],
+  files: [],
   vocabulary: ["vocabulary"],
   plan: [...BASE, "vocabulary", "plan"],
   adapters: [...BASE, "vocabulary", "plan", "adapters"],

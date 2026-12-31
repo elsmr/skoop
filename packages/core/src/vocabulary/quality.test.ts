@@ -130,7 +130,11 @@ test("layers: named profile ← [quality] keys ← per-kind; bitrate merges per 
   expect(pinned.name).toBe("small");
   const flagged = resolveProfile({ profile: "hd" }, user, "movie", { flag: "compact" });
   expect(flagged.name).toBe("compact");
-  expect(resolveProfile({}, {}, "movie").name).toBe("uhd");
+  expect(resolveProfile({}, {}, "movie")).toEqual({ name: "compact", profile: compact });
+});
+
+test("a profile without a base starts from uhd, whatever the default is", () => {
+  expect(namedProfile("mine", { mine: { min_seeders: 1 } })).toEqual({ ...uhd, min_seeders: 1 });
 });
 
 test("a profile named like a builtin takes its place, and may start from it", () => {

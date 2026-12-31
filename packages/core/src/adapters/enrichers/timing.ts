@@ -1,5 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
+import { replaceFile } from "../../files";
 import * as v from "valibot";
 import { decodeSubtitle } from "../../plan/subtitles";
 import {
@@ -179,7 +180,8 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
           })),
         )
         .andThen(({ r, found }) =>
-          fs(stat(t.path)).andThen((s) => {
+          // Read again: a viewer may have nudged a track while this one listened.
+          ResultAsync.combine([fs(stat(t.path)), readTiming(t.path)]).andThen(([s, now]) => {
             const next: Timing = {
               duration: r.duration,
               speech: r.speech,
@@ -187,11 +189,11 @@ const tools = (ffmpeg: string, ffprobe: string, nice: string | undefined, fetche
                 ...have?.tracks,
                 ...Object.fromEntries(found.map(([x, a]) => [x.key, { ...a, source: x.source }])),
               },
-              manual: have?.manual,
+              manual: now?.manual,
               size: s.size,
               mtimeMs: s.mtimeMs,
             };
-            return fs(Bun.write(timingPath(t.path), JSON.stringify(next))).map((): EnrichOutcome => ({
+            return fs(replaceFile(timingPath(t.path), JSON.stringify(next))).map((): EnrichOutcome => ({
               status: "done",
               note: found.map(([x, a]) => describe(x.label, a)).join(", "),
             }));

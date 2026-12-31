@@ -30,6 +30,8 @@ export const attemptAsync = <T>(scope: string, p: Promise<T>): RA<T> => ResultAs
 
 export const describe = (f: Failure) => `${f.scope}: ${f.message}`;
 
+// For a promise that cannot reject. A bare `void promise` is a lint error; `void fromSafe(promise)`
+// says it was looked at, and one that rejects after all still ends the process, as a bug should.
 export const fromSafe = <T>(p: Promise<T>): RA<T> => ResultAsync.fromSafePromise(p);
 
 // Fan-out where one failing source must not fail the whole: keeps successes,
@@ -100,7 +102,7 @@ export const serialize = <K>() => {
       () => undefined,
     );
     tails.set(key, tail);
-    void tail.then(() => tails.get(key) === tail && tails.delete(key));
+    void fromSafe(tail.then(() => tails.get(key) === tail && tails.delete(key)));
     return fromSafe(p).andThen((r) => r);
   };
 };
