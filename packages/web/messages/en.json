@@ -927,6 +927,7 @@
   "default_profile_label": "Default profile",
   "default_profile_hint": "Which release to pick when a download does not name one.",
   "profiles": "Profiles",
+  "profile_make_own": "You can make your own in Settings › Quality.",
   "built_in": "Built in",
   "built_in_changed": "Built in, changed by you",
   "quality_over": "Whatever a profile says about {keys}, what counts is set in the config file.",

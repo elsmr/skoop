@@ -649,7 +649,7 @@ preset = "jellyfin"        # or plex; or your own:
 # filters: clean upper lower title kebab pad2
 
 [quality]
-profile = "uhd"                 # built in: uhd | uhd-sdr | uhd-compact | hd | compact | 720p
+profile = "compact"             # built in: compact | uhd | uhd-sdr | uhd-compact | hd | 720p
                                 # `skoop quality <name>` shows one; the web app edits them too
 # any profile key here counts over every profile; [quality.movie] / [quality.episode] per kind:
 # resolutions = ["2160p", "1080p", "720p"]   ordered, best first; missing = rejected
@@ -658,7 +658,7 @@ profile = "uhd"                 # built in: uhd | uhd-sdr | uhd-compact | hd | c
 # audio       = ["en"]                       untagged = original language; foreign-only tags penalised
 # bitrate     = { "2160p" = { min = 6, max = 60 }, "1080p" = { min = 2, max = 25 } }   Mbps
 
-[quality.profiles.living-room]  # your own, layered on `base`; one named "hd" takes the place of the built-in hd
+[quality.profiles.living-room]  # your own, layered on `base` (uhd when left out); one named "hd" takes the place of the built-in hd
 base = "uhd"
 audio = ["en", "nl"]
 

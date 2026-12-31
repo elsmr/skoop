@@ -21,6 +21,7 @@ import {
   Skeleton,
 } from "@skoop/ui";
 import { SOURCE } from "@/shared/format";
+import { Help } from "@/shared/Help";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import type { ProfileLayer, QualityOverlay, QualityView } from "@skoop/contract";
@@ -333,17 +334,9 @@ const Editor = ({
   );
 };
 
-// The built-in profiles, any from config.toml, and those made here. Editing a
-// built-in one saves a profile of the same id, which takes its place; taking
-// that away brings the built-in one back. The default is set here only while
-// config.toml leaves it unset.
-const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) => {
+const useProfiles = () => {
   const [view, setView] = useFetched(() => quality.get());
-  const [editor, setEditor] = useState<{ id?: string }>();
   const [busy, run] = useTask();
-  if (!view) return <Skeleton className="h-40" />;
-  const locked = view.default.source === "config";
-  const nameOf = (id: string) => view.profiles.find((p) => p.id === id)?.label ?? id;
   const put = (overlay: QualityOverlay, done: string) =>
     run(
       () => quality.set(overlay),
@@ -352,8 +345,67 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
         toast.success(done);
       },
     );
-  const setDefault = (id: string) =>
-    put({ ...overlayOf(view), profile: id }, msg.new_downloads_use({ name: nameOf(id) }));
+  return { view, setView, busy, put };
+};
+
+// Only while config.toml leaves the default unset.
+const DefaultProfile = ({
+  view,
+  busy,
+  put,
+}: Pick<ReturnType<typeof useProfiles>, "busy" | "put"> & { view: QualityView }) => {
+  const locked = view.default.source === "config";
+  const nameOf = (id: string) => view.profiles.find((p) => p.id === id)?.label ?? id;
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        id="q-default"
+        value={view.default.name}
+        disabled={locked || busy}
+        onChange={(e) =>
+          void put(
+            { ...overlayOf(view), profile: e.target.value },
+            msg.new_downloads_use({ name: nameOf(e.target.value) }),
+          )
+        }
+      >
+        {view.profiles.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}
+          </option>
+        ))}
+      </Select>
+      {locked && <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} />}
+    </div>
+  );
+};
+
+// The default alone, for setup.
+export const ProfileChoice = () => {
+  const { view, busy, put } = useProfiles();
+  if (!view) return <Skeleton className="h-9" />;
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center gap-1.5">
+        <label htmlFor="q-default" className="text-body">
+          {msg.quality()}
+        </label>
+        <Help label={msg.quality_profile()}>
+          <p className="max-w-64">{msg.profile_make_own()}</p>
+        </Help>
+      </div>
+      <DefaultProfile view={view} busy={busy} put={put} />
+    </div>
+  );
+};
+
+// The built-in profiles, any from config.toml, and those made here. Editing a
+// built-in one saves a profile of the same id, which takes its place; taking
+// that away brings the built-in one back.
+const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) => {
+  const { view, setView, busy, put } = useProfiles();
+  const [editor, setEditor] = useState<{ id?: string }>();
+  if (!view) return <Skeleton className="h-40" />;
   const remove = (id: string, done: string) => {
     const o = overlayOf(view);
     const { [id]: _, ...profiles } = o.profiles;
@@ -362,21 +414,7 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
   return (
     <div className="space-y-4">
       <Field label={msg.default_profile_label()} hint={msg.default_profile_hint()} htmlFor="q-default">
-        <div className="flex items-center gap-2">
-          <Select
-            id="q-default"
-            value={view.default.name}
-            disabled={locked || busy}
-            onChange={(e) => void setDefault(e.target.value)}
-          >
-            {view.profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </Select>
-          {locked && <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} />}
-        </div>
+        <DefaultProfile view={view} busy={busy} put={put} />
       </Field>
       <div className="flex items-center justify-between gap-3">
         <span className="text-body">{msg.profiles()}</span>

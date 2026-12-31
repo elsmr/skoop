@@ -4120,7 +4120,7 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
+          "description": "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd."
         },
         "resolutions": {
           "type": "array",

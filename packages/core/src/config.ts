@@ -2,7 +2,15 @@ import { homedir, networkInterfaces } from "node:os";
 import { existsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import * as v from "valibot";
-import { Client, CustomIndexerSchema, doc, parse, ProfileLayer, TorznabIndexerSchema } from "@skoop/contract";
+import {
+  Client,
+  CustomIndexerSchema,
+  DEFAULT_PROFILE,
+  doc,
+  parse,
+  ProfileLayer,
+  TorznabIndexerSchema,
+} from "@skoop/contract";
 import { enrichSchemas } from "./adapters/enrichers";
 import { isSecureUrl } from "./adapters/http";
 import { KINDS as HWACCEL_KINDS } from "./plan/hwaccel";
@@ -187,7 +195,7 @@ const INIT_DEFAULTS: Record<string, unknown> = {
   "handoff.strategy": "hardlink",
   "handoff.seed_ratio": 1,
   "naming.preset": "jellyfin",
-  "quality.profile": "uhd",
+  "quality.profile": DEFAULT_PROFILE,
   "disk.min_free_gb": 20,
   "metadata.order": ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"],
   "enrich.subtitles.languages": ["en"],
@@ -264,7 +272,7 @@ const Raw = v.strictObject({
         profile: v.optional(
           doc(
             v.string(),
-            "Default quality profile. Built in: uhd (the default), uhd-sdr, uhd-compact, hd, compact and 720p; or one from [quality.profiles].",
+            `Default quality profile; ${DEFAULT_PROFILE} when left out. Built in: compact, uhd, uhd-sdr, uhd-compact, hd and 720p; or one from [quality.profiles].`,
           ),
         ),
         profiles: doc(
@@ -783,8 +791,14 @@ export const parseToml = (text: string): R<Table> =>
     .mapErr((f) => fail("config", f.message.replace(/: ".*$/s, "")))
     .andThen(parse("config", Table));
 
-const withoutInitDefaults = (file: Table): Table =>
-  Object.entries(INIT_DEFAULTS).reduce((acc, [key, value]) => {
+// `skoop init` up to 0.6.0 wrote this line. Its comment tells it from a "uhd" someone typed, which counts.
+const OLD_INIT_PROFILE = /^profile = "uhd" +# builtin: /m;
+
+const withoutInitDefaults = (file: Table, text: string): Table =>
+  Object.entries({
+    ...INIT_DEFAULTS,
+    ...(OLD_INIT_PROFILE.test(text) && { "quality.profile": "uhd" }),
+  }).reduce((acc, [key, value]) => {
     const path = key.split(".");
     return Bun.deepEquals(getPath(acc, path), value) ? dropPath(acc, path) : acc;
   }, file);
@@ -805,5 +819,6 @@ export const loadSources = (path = paths.configFile): RA<Sources> =>
             ),
           ),
     )
-    .andThen(parseToml)
-    .map((file) => ({ path, file: withoutInitDefaults(file), env: process.env }));
+    .andThen((text) =>
+      parseToml(text).map((file) => ({ path, file: withoutInitDefaults(file, text), env: process.env })),
+    );

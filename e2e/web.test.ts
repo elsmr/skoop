@@ -74,12 +74,15 @@ const asDesktop = async (
 };
 const claimWording = /claim|setup code|owner/i;
 
-// A server as an install leaves it: no folders, no indexer, no keys.
+// A server as an install leaves it: no folders, no indexer, no keys, no profile.
 const bare = async () => {
   const fresh = await home(fake.url);
   const config = Bun.file(join(fresh.dir, "config.toml"));
   await config.write(
-    (await config.text()).replace(/\[(library|indexers\.torznab\.fake|enrich\.subtitles\.subdl)\]\n([^[].*\n)+/g, ""),
+    (await config.text()).replace(
+      /\[(library|quality|indexers\.torznab\.fake|enrich\.subtitles\.subdl)\]\n([^[].*\n)+/g,
+      "",
+    ),
   );
   return fresh;
 };
@@ -168,6 +171,12 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByLabel("API key for torznab.fake").fill("x");
   await p.keyboard.press("Enter");
   await visible(p.getByRole("switch", { name: /enabled$/ }));
+  const quality = p.getByLabel("Quality", { exact: true });
+  await until(async () => (await quality.inputValue()) === "compact" || undefined);
+  expect(await quality.inputValue()).toBe("compact");
+  // The release below is x264, which compact turns away.
+  await quality.selectOption({ label: "1080p" });
+  await visible(p.getByText("New downloads use 1080p"));
   await leave(p, "Downloads", "Continue");
 
   // Closed halfway: Home goes on where it stopped.
