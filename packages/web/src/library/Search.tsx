@@ -20,7 +20,7 @@ import { ListFilter, Play, SearchX } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { can } from "@/auth/session";
-import { CatalogueActions, useCatalogue, usePlayNow } from "@/add/Add";
+import { CatalogueActions, useAsk, useCatalogue } from "@/add/Add";
 import { Poster } from "@/shared/Poster";
 import { hint, MAC, SHORTCUTS, type ShortcutId } from "@/keys";
 import { facets, NO_FILTERS, view } from "@/library/filters";
@@ -115,7 +115,7 @@ const Field = ({
   const allowed = can("downloads:write");
   const catalogue = useCatalogue(tokens.rest.trim(), tokens.tab, allowed);
   const watch = useWatch((x) => x.watch);
-  const [playing, playNow] = usePlayNow(onLeave);
+  const ask = useAsk(onLeave);
 
   // Suggestions for the word at the caret; Esc closes them until the text or the caret moves.
   const suggestions = useMemo(() => suggest(q, caret, titles, lib, watch), [q, caret, titles, lib, watch]);
@@ -358,15 +358,14 @@ const Field = ({
                   <CatalogueActions
                     h={h}
                     streams={catalogue.streams}
-                    playing={playing === h.imdbId}
-                    onPlayNow={() => playNow(h.imdbId)}
-                    onAdded={() => input.current?.focus()}
+                    onPlayNow={() => ask.playNow(h)}
+                    onAdd={() => ask.add(h)}
                   />
                 }
               >
                 <CommandItem
                   value={`cat ${h.imdbId}`}
-                  onSelect={() => (mod.current && catalogue.streams ? playNow(h.imdbId) : onOpen(h.imdbId, seedOf(h)))}
+                  onSelect={() => (mod.current && catalogue.streams ? ask.playNow(h) : onOpen(h.imdbId, seedOf(h)))}
                   className={ROW_ITEM}
                 >
                   <MediaRow

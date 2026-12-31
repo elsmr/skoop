@@ -32,6 +32,7 @@ import { clock } from "@/player/labels";
 import { nativeMenu } from "@/player/native";
 import { artOf, cardView, type Tag as TagView } from "@/library/card";
 import { m as msg } from "@/paraglide/messages";
+import { useIsStarting } from "@/activity/starting";
 import { useMe, usePrefs } from "@/prefs";
 import { playPath, titlePath } from "@/routes";
 import { refreshWatch, useWatch, markWatch, markUndoable, reportWatch } from "@/api/watch";
@@ -157,6 +158,7 @@ export const TitleCard = memo(
     const pick = () => useOrigin.setState({ card: id, taken: false });
     // Rating sources to show on hover; unset = all.
     const ratings = useMe((s) => s.me?.ratings);
+    const starting = useIsStarting(t.imdbId);
     // The key alone is the caption until its name lands.
     const episodeTitle = useEpisodeTitle(t.imdbId, resume ? targetKey(t, watch) : undefined);
     const {
@@ -176,7 +178,7 @@ export const TitleCard = memo(
       extra,
       imdb,
       meta,
-    } = cardView(t, watch, { resume, direct, ratings, episodeTitle });
+    } = cardView(t, watch, { resume, starting, direct, ratings, episodeTitle });
     const put = (said: string, p: () => RA<unknown>, o?: { hidden?: boolean }) =>
       void undoable(said, () => markUndoable(t.imdbId, p, o), { after: refreshWatch });
     const name = { name: t.title };

@@ -14,17 +14,14 @@ import {
   SplitButton,
   SplitButtonTrigger,
   cn,
-  toast,
 } from "@skoop/ui";
 import { cap, shortKey, size } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { stalledWords } from "@/library/card";
 import { today } from "@/library/model";
-import type { CastState, PlayLink, AddRequest, AddResult, DownloadRow, ItemDetail, MediaItem } from "@skoop/contract";
+import type { CastState, PlayLink, AddRequest, DownloadRow, ItemDetail, MediaItem } from "@skoop/contract";
 import { clock } from "@/player/labels";
-import { playPath } from "@/routes";
 import { mediaUrl } from "@/api/streams";
-import { useLive } from "@/api/status";
 import { s00 } from "./AutoDialog";
 import type { Pick } from "./ReleasePicker";
 import type { heroActions, Lead } from "./actions";
@@ -72,15 +69,6 @@ export const playNowSource = (
 ): Source | undefined => {
   const added = r.downloads.find((j) => brings(j, imdbId, key));
   return added ? { ...added, stream: true } : rows.find((j) => j.state === "downloading" && brings(j, imdbId, key));
-};
-
-// Opens the player on what Play now asked for, if it plays while it
-// downloads; says so when another client has it. False when nothing opened.
-export const openPlayNow = (r: AddResult, imdbId: string, key: string, navigate: (to: string) => void): boolean => {
-  const from = playNowSource(r, useLive.getState().snapshot?.downloads ?? [], imdbId, key);
-  if (from?.stream) navigate(playPath(imdbId, key));
-  else if (from) toast(msg.play_now_elsewhere({ client: cap(from.client) }));
-  return from?.stream === true;
 };
 
 // One way to play a file: ours run in place, servers and the user's app open a link.
@@ -304,6 +292,10 @@ export const HeroActions = ({
               )}
             </>
           )}
+        </Button>
+      ) : primary === "starting" ? (
+        <Button size="lg" loading className={cn(lg, "max-sm:w-full")}>
+          {msg.state_starting()}
         </Button>
       ) : primary === "downloading" || primary === "waiting" ? (
         <Button size="lg" disabled className={cn(lg, "max-sm:w-full")}>

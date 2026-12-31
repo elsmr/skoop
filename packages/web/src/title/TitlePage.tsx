@@ -1,3 +1,4 @@
+import { okAsync } from "@skoop/std/result";
 import { useIsPresent, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
@@ -35,20 +36,20 @@ import type { PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { AutoDialog, scopeWords } from "./AutoDialog";
 import { alike, bandOf, strongest } from "./connections";
-import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
+import { type Pick, ReleasePicker } from "./ReleasePicker";
 import { heroActions } from "./actions";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
 import { Conn } from "./Peek";
 import { removeTitle } from "./MoreMenu";
-import { HeroActions, openPlayNow, type PlayOption, playNow, playOptions } from "./play";
-import { reportAdd } from "./report";
+import { HeroActions, type PlayOption, playNow, playOptions } from "./play";
+import { startDownload, startPlayNow } from "./report";
 import { Seasons } from "./Seasons";
 import { useTitle } from "./useTitle";
 import type { Seed } from "./seed";
 import { refreshWatch, useWatch, markWatch, markUndoable, reportWatch } from "@/api/watch";
 import { useLive } from "@/api/status";
-import { downloads } from "@/api/downloads";
+import { useIsStarting } from "@/activity/starting";
 import { follows, unfollowLater } from "@/api/follows";
 import { playback as playbackSetting } from "@/api/settings";
 import { mediaUrl } from "@/api/streams";
@@ -156,6 +157,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
   const [leaving, setLeaving] = useState<number>();
   const followed: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId && f.id !== leaving);
   const follow = followed.find((f) => f.state !== "done") ?? followed[0];
+  const starting = useIsStarting(imdbId);
   const active = jobs.some(isActive);
   const status = self && cardStatus(self);
   const stalled = status?.kind === "download" && status.hold === "stalled";
@@ -179,6 +181,10 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
       reloadFiles();
     };
   }, [downloading, reloadFiles]);
+  // Play now shows the player at once, so its chunk has to be here.
+  useEffect(() => {
+    if (streams) void import("@/player/PlayerPage");
+  }, [streams]);
   // Where this user left off; else the movie, or the first episode on disk.
   const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
   const target =
@@ -233,27 +239,17 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
     follow?.releasableAt !== null &&
     follow?.releasableAt !== undefined &&
     follow.releasableAt > today();
-  const add = (r: Omit<AddRequest, "imdbId">, key = "add") =>
-    run(
-      key,
-      () => downloads.add({ imdbId, quality: chosenProfile, ...r }),
-      (added) => {
-        reportAdd(added, navigate);
-        setChoosing(undefined);
-        load();
-      },
-    );
-  const startPlayNow = (p?: Pick) => {
+  const asked = { imdbId, seed: { title, kind, year, art, poster: seed?.poster, back: seed?.back } };
+  const add = (r: Omit<AddRequest, "imdbId">, key = "add") => {
+    setChoosing(undefined);
+    return run(key, () => startDownload(asked, { quality: chosenProfile, ...r }, navigate), load);
+  };
+  const playIt = (p?: Pick) => {
     if (!detail) return;
     const { request, key } = playNow(detail, p);
-    void run(
-      p ? PLAY + p.release : "play",
-      () => downloads.add({ quality: chosenProfile, ...request }),
-      (added) => {
-        reportAdd(added, navigate);
-        setChoosing(undefined);
-        if (!openPlayNow(added, imdbId, key, navigate)) load();
-      },
+    setChoosing(undefined);
+    void run("play", () =>
+      startPlayNow(asked, key, okAsync({ request: { quality: chosenProfile, ...request }, key }), navigate),
     );
   };
 
@@ -294,6 +290,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
   const actions = heroActions({
     kind,
     owned,
+    starting,
     active,
     stalled,
     missing,
@@ -497,7 +494,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
                 active={active}
                 on={{
                   add: () => void add({}),
-                  playNow: () => startPlayNow(),
+                  playNow: () => playIt(),
                   notify: () => void startAuto("*"),
                   follow: () => (follow?.state === "paused" ? void setAuto("active") : setFollowing(true)),
                   unfollow: stopAuto,
@@ -691,7 +688,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
               p.release,
             )
           }
-          onPlay={streams ? startPlayNow : undefined}
+          onPlay={streams ? playIt : undefined}
           onClose={() => setChoosing(undefined)}
         />
       )}
