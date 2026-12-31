@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -725,10 +726,11 @@ fun IconPill(
   modifier: Modifier = Modifier,
   selected: Boolean = false,
   ink: Color? = null,
+  shape: Shape = MaterialTheme.shapes.small,
 ) {
   Surface(
     onClick = onClick,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.small),
+    shape = ClickableSurfaceDefaults.shape(shape),
     colors =
       ink?.let { inked(it) }
         ?: ClickableSurfaceDefaults.colors(
